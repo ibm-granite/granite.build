@@ -1,0 +1,44 @@
+granite.build:
+  name: skypilot-slurm-site-eval-lmeval-test
+  targets:
+    lmeval-test:
+      # The SLURM site environment: the shared template rendered with your site
+      # file by `make test-env SITE=<site file>` (see steps/README.md).
+      environment_uri: file:site-env
+      outputs:
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/lmeval
+          config:
+            poll_interval_seconds: 5
+            log_retrieval_interval_seconds: 30
+            benchmark: "mmlu-prox-lite"
+            image: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:136b0f80"
+            # answers=gold: the GoldLM answers every question with its reference
+            # letter, so no model is served and nothing needs a GPU or a key.
+            model_path: "none"
+            # Relative: composes and then resolves against the per-run
+            # $GB_BUILD_WORKDIR (the output_dir rule) -- no cluster path.
+            output_root: "lmeval"
+            run_name: "buildtest"
+            # Smoke knob: first N per (question_id, language), so a small N
+            # still covers every language.
+            limit: "5"
+            workers: "8"
+            options: "answers=gold"
+            phase: "all"
+            # lmeval runs no sandbox; the dataset (li-lab/MMLU-ProX-Lite, pinned)
+            # downloads into the image's own HF cache.
+            sandbox_cache: ""
+            hf_home: ""
+            launcher_config:
+              resources:
+                # Gold mode is CPU-only: run on the cpu partition and drop the
+                # environment's GPU constraint (as byoc's SLURM test does).
+                zone: "cpu"
+                memory: 32
+                cpus: 8
+              sbatch_options:
+                constraint: null

@@ -47,23 +47,24 @@ provides everything. It is generated from the sources here by the shared Makefil
 
   `make publish-step` copies it to `test/steps/eval/unitxt/skypilot/slurm-cpu/`,
   where the nightly extended suite runs it against the published step.
-- `test/slurm-bluevela/` + `test-data/slurm-bluevela/`: the GPU build test, on an
-  internal GPU SLURM cluster through the in-repo environment
-  `space://environments/skypilot/slurm/bluevela`. It evaluates
+- `test/slurm-site/` + `test-data/slurm-site/`: the GPU build test, on a GPU SLURM
+  cluster, from a site file (`make test-env SITE=<site file>`), through the site
+  environment `file:site-env`. It evaluates
   `ibm-granite/granite-4.2-3b` on one H200 (`device=cuda`, PyPI's default CUDA torch)
   on 10 instances, and pushes `results` the same way as `slurm-cpu`. The environment
-  logs in with the key in the `BV_SSH_PRIVATE_KEY` space secret: create it once in the
-  local space with `gb secret create BV_SSH_PRIVATE_KEY --from-file
-  ~/.ssh/ibm-bluevela.key`. It is marked `ibm`, skips unless the local space holds that
-  secret, and is skipped in SPS CI/CD. Run it by hand from the IBM venv (`make ibm-venv`), with an
+  logs in with the SSH key secret the site file names (`SSH_KEY_SECRET`): create it
+  once in the local space with `gb secret create <name> --from-file <private key>`.
+  It skips until the environment is rendered and the local space holds that secret,
+  and is skipped in SPS CI/CD. Run it by hand with an
   `HF_TOKEN` that can write to `GBTEST_HF_PUSH_ORG` (a read-only token fails the push
   with `Could not resolve resource group id`):
 
   ```sh
   make -C steps/eval/unitxt/skypilot space
+  make -C steps/eval/unitxt/skypilot test-env SITE=<site file>
   cd steps/eval/unitxt/skypilot
   GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \
-    PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-bluevela
+    PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-site
   ```
 
   The step job goes to the environment's default GPU partition. When your group's
@@ -86,7 +87,7 @@ make -C steps/eval/unitxt/skypilot check-published  # diff the published trees a
 First cut for granite.build issue #235. Published to
 `configurations/assets/environments/skypilot/steps/eval/unitxt/`. Two build tests:
 the CPU `slurm-cpu` one, which passes on the local Docker SLURM cluster, and the GPU
-`slurm-bluevela` one, which passes on the internal GPU SLURM cluster (one H200, 13
+`slurm-site` one, which passes on the GPU SLURM cluster it was calibrated on (one H200, 13
 minutes end to end). Planned follow-ups:
 
 - Kubernetes, LSF and AWS build tests.
