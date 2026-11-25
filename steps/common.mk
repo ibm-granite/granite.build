@@ -30,6 +30,11 @@
 #                 before `make test`; it is deliberately NOT a prerequisite of
 #                 `test`. common.mk supplies a no-op default; a step overrides it
 #                 (see HAS_TEST_SETUP below)
+#   test-env      render the site-file environment of the step's SLURM build tests:
+#                 the shared SLURM template + SITE=<site file> ->
+#                 test-data/<dir>/site-env/environment.yaml (and the published copy),
+#                 for every fixture whose build.yaml uses `environment_uri:
+#                 file:site-env`. git-ignored; never published (see below)
 #   clean         remove the generated Space directory
 #   help          list the targets and point at the shared steps/README.md
 #
@@ -331,7 +336,7 @@ PUBLISH_REQUIRE_IMAGE ?= true
 # STEP_PUBLISHABLE gates `publish-step` (see the includer variables above).
 STEP_PUBLISHABLE ?= true
 
-.PHONY: all help image publish-image space publish-step check-published test test-setup clean
+.PHONY: all help image publish-image space publish-step check-published test test-env test-setup clean
 
 # ---- Default goal ----------------------------------------------------------
 # `space` deliberately does NOT depend on image/publish-image so it stays a cheap,
@@ -357,6 +362,7 @@ help:
 	@echo "  all            $(if $(filter true,$(STEP_USES_IMAGE)),image + publish-image + space,space (this step builds no image))"
 	@echo "  test           render the Space + build the image locally, then run the step's tests in $(TEST_DIR)/ (no-op when absent)"
 	@echo "                 narrow with TESTS=<paths|node ids> (e.g. TESTS=test/slurm) and/or PYTEST_ARGS='-k ...'"
+	@echo "  test-env       render test-data/<dir>/site-env/environment.yaml for the step's site-file (SLURM) build tests: make test-env SITE=<site file> [TEST_ENV_DIRS='<dir> ...']"
 	@echo "  test-setup     stand up infra the step's tests need (run once before 'make test'; no-op unless the step defines it)"
 	@echo "  clean          remove the generated Space $(SPACE_DIR)/"
 	@echo "  help           show this message"
@@ -588,6 +594,55 @@ space:
 	fi
 	@echo "[$(STEP_NAME)] wrote Space $(SPACE_DIR)/ (step space://steps/$(STEP_PATH); base_uri $(SPACE_BASE_URI); image_ref='$(IMAGE_REF)')"
 
+# ---- Site-file build-test environment ---------------------------------------
+# A build test that names no cluster sets its targets' `environment_uri:
+# file:site-env`. A relative file: URI resolves against the build's own directory,
+# so the environment is <fixture>/site-env/environment.yaml. `make test-env
+# SITE=<site file>` renders it from the shared SLURM template with
+# scripts/render_env_template.py, the renderer scripts/setup-local-space.sh uses for
+# the recipes. The site file is a flat YAML mapping of the template's keys, kept
+# outside this repo; recipes/*/site.example.yaml lists them with fake values. It
+# renders every fixture under test-data/ whose build.yaml uses file:site-env
+# (TEST_ENV_DIRS='<dir> ...' narrows it), and the published copy under test-data/steps/
+# when there is one, so both test modes run. The output has mode 600.
+#
+# site-env/ holds one site's values, so .gitignore keeps it out of git, publish-step
+# doesn't copy it and check-published doesn't compare it. A re-publish removes the
+# published copy's site-env/; re-run test-env. SITE is read relative to the step
+# dir, so pass an absolute path.
+TEST_ENV_SUBDIR   := site-env
+TEST_ENV_TEMPLATE ?= $(REPO_ROOT)/recipes/environments/skypilot-slurm.template.yaml
+TEST_ENV_RENDER   ?= $(REPO_ROOT)/scripts/render_env_template.py
+TEST_ENV_DIRS     ?=
+SITE              ?=
+# A fixture build.yaml line that selects the site environment (optionally quoted).
+TEST_ENV_URI_RE   := ^[[:space:]]*environment_uri:[[:space:]]*["'"'"']?file:$(TEST_ENV_SUBDIR)["'"'"']?([[:space:]]|$$)
+
+test-env:
+	@test -n "$(SITE)" || { echo "[$(STEP_NAME)] usage: make test-env SITE=<site file> [TEST_ENV_DIRS='<dir> ...']" >&2; exit 2; }
+	@test -f "$(SITE)" || { echo "[$(STEP_NAME)] SITE=$(SITE): no such file" >&2; exit 1; }
+	@test -x "$(VENV_DIR)/bin/python" || { echo "[$(STEP_NAME)] ERROR: no virtualenv at $(VENV_DIR); create it with 'make -C $(REPO_ROOT) venv' (or set VENV_DIR)." >&2; exit 1; }
+	@dirs="$(TEST_ENV_DIRS)"; \
+	if [ -z "$$dirs" ]; then \
+		for f in test-data/*/build.yaml; do \
+			[ -f "$$f" ] || continue; \
+			grep -Eq '$(TEST_ENV_URI_RE)' "$$f" && dirs="$$dirs $$(basename "$$(dirname "$$f")")"; \
+		done; \
+	fi; \
+	[ -n "$$dirs" ] || { echo "[$(STEP_NAME)] no fixture under test-data/ uses environment_uri: file:$(TEST_ENV_SUBDIR); nothing to render." >&2; exit 1; }; \
+	umask 077; \
+	for d in $$dirs; do \
+		[ -d "test-data/$$d" ] || { echo "[$(STEP_NAME)] test-data/$$d: no such fixture dir" >&2; exit 1; }; \
+		for root in test-data "$(PUBLISH_TESTDATA_DIR)"; do \
+			[ -d "$$root/$$d" ] || continue; \
+			mkdir -p "$$root/$$d/$(TEST_ENV_SUBDIR)" || exit 1; \
+			out="$$root/$$d/$(TEST_ENV_SUBDIR)/environment.yaml"; \
+			GB_ENVIRONMENT=STANDALONE "$(VENV_DIR)/bin/python" "$(TEST_ENV_RENDER)" \
+				"$(TEST_ENV_TEMPLATE)" "$(SITE)" "$$out" || exit 1; \
+			echo "[$(STEP_NAME)] rendered $$out"; \
+		done; \
+	done
+
 # ---- Publish ---------------------------------------------------------------
 
 # Promote the step into the committed assets tree and copy its build tests into
@@ -623,7 +678,8 @@ space:
 # configurations/spaces/local instead of the local space/. Only LOCAL space_uris
 # are rewritten. A REMOTE one (see REMOTE_SPACE_URI_RE, e.g. the IBM
 # git+ssh://github.ibm.com space used by tests marked `ibm`) is copied unchanged:
-# it already resolves the step from that remote space in both modes. Deliberately NOT part
+# it already resolves the step from that remote space in both modes. A fixture's
+# `site-env/` (rendered by `test-env`, git-ignored) is not published. Deliberately NOT part
 # of `all`: publish-step writes the committed assets tree.
 publish-step:
 	$(call require-publishable)
@@ -660,6 +716,7 @@ publish-step:
 	fi
 	@find "$(PUBLISH_STEP_DIR)" "$(PUBLISH_TEST_DIR)" "$(PUBLISH_TESTDATA_DIR)" \
 		-name __pycache__ -type d -prune -exec rm -rf {} +
+	@find "$(PUBLISH_TESTDATA_DIR)" -name $(TEST_ENV_SUBDIR) -type d -prune -exec rm -rf {} +
 	@find "$(PUBLISH_TESTDATA_DIR)" -name buildtest.yaml -exec \
 		sed -E -i.bak \
 			-e '\#$(FILE_SPACE_URI_RE)#s#^space_uri:.*#space_uri: $(MODE2_SPACE_URI)#' \
@@ -770,7 +827,7 @@ define diff-published
 		committed=$${pair%:*}; fresh=$${pair##*:}; \
 		[ -e "$$committed" ] || committed="$$empty"; \
 		[ -e "$$fresh" ] || fresh="$$empty"; \
-		diff -r -x '__pycache__' -x '*.pyc' "$$committed" "$$fresh" || rc=1; \
+		diff -r -x '__pycache__' -x '*.pyc' -x '$(TEST_ENV_SUBDIR)' "$$committed" "$$fresh" || rc=1; \
 	done; \
 	if [ $$rc = 0 ]; then echo "[$(STEP_NAME)] OK: committed artifacts match current source."; \
 	else echo "[$(STEP_NAME)] DRIFT: re-run 'make publish-step' and commit the regenerated files."; fi; \
