@@ -18,7 +18,7 @@ gbserver's REST API at `/api/v1`.
 
 Server target and credentials are picked up from environment variables
 configured during `gb auth login`. See
-[Authentication](#auth) and the
+[Authentication](#auth--authentication) and the
 [REST API docs](../rest-api/README.md#authentication)
 for the full credential model.
 
