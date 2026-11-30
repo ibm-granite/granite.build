@@ -58,9 +58,9 @@ def test_v3_legacy_granite_gets_its_own_dir(tmp_path):
 
 def test_the_last_handler_wins_as_option_does(tmp_path):
     # The recipes put handler= first and the user's OPTIONS after it.
-    assert _out(
-        tmp_path, "bfcl-v3", "handler=fc handler=legacy-granite"
-    ) == Path("root/granite/bfcl-v3-legacy-granite")
+    assert _out(tmp_path, "bfcl-v3", "handler=fc handler=legacy-granite") == Path(
+        "root/granite/bfcl-v3-legacy-granite"
+    )
     assert _out(tmp_path, "bfcl-v3", "handler=legacy-granite handler=fc") == Path(
         "root/granite/bfcl-v3"
     )
