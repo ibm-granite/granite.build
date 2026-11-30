@@ -10,7 +10,8 @@ from that commit in these ways, and in no other:
 - **Local patches** in `custom_gold_config.py`, `custom_gold_trainer.py` and `masking.py`,
   described below: the two on-policy study patches, the ULD base-path fix, the crop for a
   teacher that reuses the student's input, the ULD alignment guard, check-config's
-  `last_message_only` rule, and the hybrid loss's EOS mapping.
+  `last_message_only` rule, the hybrid loss's EOS mapping, and the sampled-OPD loss's
+  lmbda at every step.
 
 ## Licence
 
@@ -72,6 +73,18 @@ files here match it apart from formatting.
 `steps/train/distill/logit-distill/skypilot/test/test_vendored_lmbda.py` runs these methods
 from the source text against stubs, since the module's torch/trl imports are not in the
 granite.build venv.
+
+## Local fix: the sampled-OPD loss needs lmbda 1.0 at every step (#793)
+
+`CustomGOLDConfig.__post_init__` refused `use_sampled_opd_loss` unless `lmbda == 1.0`.
+Under the restored linear schedule, `lmbda` is the ramp's end value, so a ramp from
+`lmbda_init: 0.0` to `lmbda: 1.0` passed. Every step before the ramp's end drew corpus
+batches when the draw missed, and the loss's branch in `compute_loss` does not read
+`inputs["on_policy"]`, so it scored corpus tokens the student never sampled. The rule is
+now `lmbda` 1.0 at every step: a constant schedule, or a linear one that does not move
+(`lmbda_init` equal to `lmbda`), as `render_gold_config.py` and
+the distill recipe also require. `test_vendored_lmbda.py` checks it against the real
+dataclass where trl is installed (the GPU image's `make test-in-image`).
 
 ## Local port: trl 0.26.2 -> 1.18.2 (#676)
 

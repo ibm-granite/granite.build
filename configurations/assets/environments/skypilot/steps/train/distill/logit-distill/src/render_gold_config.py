@@ -195,7 +195,11 @@ LOSS_ARMS: Dict[str, Dict[str, Any]] = {
         # The dataclass's own rules, surfaced rather than coerced: quietly rewriting a
         # requested lmbda to satisfy a loss arm would change the experiment without saying so.
         "requires": {"lmbda_eq": 1.0, "last_message_only": True},
-        "why": "CustomGOLDConfig.__post_init__ demands both",
+        "why": (
+            "CustomGOLDConfig.__post_init__ demands both; lmbda 1.0 at every step, because "
+            "the loss is a policy gradient on the sampled token and scores a corpus batch "
+            "as if the student had sampled it (#793)"
+        ),
     },
     "uld": {
         "flags": {"use_uld_loss": True},
@@ -239,6 +243,8 @@ LOSS_ARMS: Dict[str, Dict[str, Any]] = {
 
 # Requirement kinds _validate_arm knows how to enforce. Named separately so a typo'd
 # requirement key is an error rather than a requirement that silently does not apply.
+# lmbda_eq means "lmbda is this value at EVERY step" (see _lmbda_always), not "the
+# lmbda argument, which under a linear schedule is only the ramp's end value, equals it".
 _REQUIREMENT_KINDS = frozenset(
     {"lmbda_eq", "lmbda_strictly_between", "beta_strictly_between", "last_message_only"}
 )
@@ -275,6 +281,30 @@ def _lmbda_range_enters(args: argparse.Namespace, bound: Tuple[float, float]) ->
     if lo == hi:
         return bound[0] < lo < bound[1]
     return lo < bound[1] and hi > bound[0]
+
+
+def _lmbda_always(args: argparse.Namespace, value: float) -> bool:
+    """Whether lmbda is ``value`` at every step.
+
+    A constant schedule is. A linear one is only when it never moves (lmbda_init equals
+    lmbda equals ``value``): ``lmbda`` is the ramp's END value, so a ramp that moves has
+    other values before it (#793). Judged by value, as _lmbda_range_enters does.
+    """
+    if args.lmbda != value:
+        return False
+    if args.lmbda_schedule == "linear":
+        return float(args.lmbda_init) == value
+    return True
+
+
+def _lmbda_fix(args: argparse.Namespace, value: float) -> str:
+    """How to satisfy an lmbda-at-every-step requirement, for the schedule `args` has."""
+    if args.lmbda_schedule == "linear":
+        return (
+            f"Set lmbda_schedule constant with lmbda {value} (and drop lmbda_init and the "
+            f"ramp window), or set lmbda_init and lmbda both to {value}"
+        )
+    return f"Set lmbda {value} explicitly rather than having it changed for you"
 
 
 def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
@@ -317,10 +347,18 @@ def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
     # to read it: a requirement that exists, reads as enforced, and is not. The final branch
     # makes that impossible.
     for kind, bound in arm.get("requires", {}).items():
-        if kind == "lmbda_eq" and args.lmbda != bound:
+        # lmbda at this value at every step: under a linear schedule lmbda is only the ramp's
+        # END value, and every step before the end draws at another value (#793).
+        if kind == "lmbda_eq" and not _lmbda_always(args, bound):
+            got = f"lmbda={args.lmbda}" + (
+                f" (linear from lmbda_init={args.lmbda_init})"
+                if args.lmbda_schedule == "linear"
+                else ""
+            )
             raise ValueError(
-                f"loss_arm={args.loss_arm!r} requires lmbda={bound}; got {args.lmbda}."
-                f"{tail} Set lmbda explicitly rather than having it changed for you"
+                f"loss_arm={args.loss_arm!r} requires lmbda={bound} at every step (a "
+                f"constant schedule, or a linear one that does not move); got {got}."
+                f"{tail} {_lmbda_fix(args, bound)}"
             )
         if kind == "beta_strictly_between" and not bound[0] < args.beta < bound[1]:
             raise ValueError(
@@ -633,15 +671,19 @@ def build_config(args: argparse.Namespace) -> Dict[str, Any]:
         raise ValueError(
             "use_sampled_opd_loss is emitted only on the on-policy path (vllm_num_servers "
             "> 0); off-policy it would be dropped and the run would train plain JSD instead "
-            "of the sampled-OPD loss. Set vllm_num_servers > 0 (the loss needs lmbda 1.0), "
-            "or leave use_sampled_opd_loss false"
+            "of the sampled-OPD loss. Set vllm_num_servers > 0 (the loss needs lmbda 1.0 "
+            "at every step), or leave use_sampled_opd_loss false"
         )
-    # On-policy, the loss needs lmbda 1.0 too. LOSS_ARMS refuses other values for the arm
-    # (_validate_arm); the switch alone left them for CustomGOLDConfig to refuse at startup.
-    if args.use_sampled_opd_loss and args.lmbda != 1.0:
+    # On-policy, the loss needs lmbda 1.0 at every step too. LOSS_ARMS refuses other values
+    # for the arm (_validate_arm); the switch alone left them for CustomGOLDConfig to refuse
+    # at startup. A linear schedule's lmbda is its END value: a ramp to 1.0 draws corpus
+    # batches, which the loss would score as if the student had sampled them (#793).
+    if args.use_sampled_opd_loss and not _lmbda_always(args, 1.0):
         raise ValueError(
-            f"use_sampled_opd_loss requires lmbda 1.0 (fully on-policy), as "
-            f"CustomGOLDConfig.__post_init__ does; got {args.lmbda}"
+            "use_sampled_opd_loss requires lmbda 1.0 at every step (a constant schedule, "
+            "or a linear one that does not move), as CustomGOLDConfig.__post_init__ does; "
+            f"got lmbda {args.lmbda}, lmbda_schedule {args.lmbda_schedule!r}, lmbda_init "
+            f"{args.lmbda_init}. {_lmbda_fix(args, 1.0)}"
         )
     # And its other two rules, for the same reason.
     if args.use_sampled_opd_loss and not args.last_message_only:

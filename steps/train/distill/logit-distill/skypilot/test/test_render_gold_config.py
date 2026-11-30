@@ -642,8 +642,101 @@ class TestLossArms:
         result = _render(
             tmp_path, extra=["--loss-arm", "ce", "--lmbda", "0.5"], expect_rc=2
         )
-        assert "requires lmbda=0.0" in result.stderr
+        assert "requires lmbda=0.0 at every step" in result.stderr
         assert "not a control" in result.stderr
+
+    @pytest.mark.parametrize(
+        "arm, ramp",
+        [
+            ("sampled_opd", ["--lmbda", "1.0", "--lmbda-init", "0.0"]),
+            ("ce", ["--lmbda", "0.0", "--lmbda-init", "0.5"]),
+        ],
+        ids=["sampled_opd-0-to-1", "ce-0.5-to-0"],
+    )
+    def test_an_lmbda_eq_arm_refuses_a_linear_schedule(self, tmp_path, arm, ramp):
+        """#793: under lmbda_schedule linear, lmbda is the ramp's END value, so a 0 -> 1
+        ramp passed sampled_opd's lmbda_eq 1.0 and drew corpus batches until its end (and
+        a 0.5 -> 0 ramp passed ce's lmbda_eq 0.0 and generated). An lmbda_eq arm needs lmbda at its
+        value at every step: a ramp that moves is refused (one that does not, below)."""
+        extra = [
+            "--loss-arm",
+            arm,
+            "--vllm-num-servers",
+            "1",
+            "--lmbda-schedule",
+            "linear",
+        ]
+        extra += ["--last-message-only", "true", *ramp]
+        result = _render(tmp_path, total_nodes=2, extra=extra, expect_rc=2)
+        assert f"loss_arm='{arm}' requires lmbda=" in result.stderr
+        assert "at every step" in result.stderr
+        assert "linear from lmbda_init=" in result.stderr
+        assert "Set lmbda_schedule constant" in result.stderr
+
+    def test_the_sampled_opd_arm_accepts_a_linear_schedule_that_does_not_move(
+        self, tmp_path
+    ):
+        """lmbda 1.0 at every step is what the loss needs: a 1 -> 1 ramp is that."""
+        extra = ["--loss-arm", "sampled_opd", "--use-sampled-opd-loss", "true"]
+        extra += [
+            "--vllm-num-servers",
+            "1",
+            "--lmbda",
+            "1.0",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            "1.0",
+        ]
+        extra += ["--last-message-only", "true"]
+        cfg = _render(tmp_path, total_nodes=2, extra=extra)
+        assert cfg["use_sampled_opd_loss"] is True and cfg["lmbda_init"] == 1.0
+
+    def test_the_ce_arm_with_a_linear_schedule_that_does_not_move(self, tmp_path):
+        """ce 0 -> 0: lmbda is 0.0 at every step, so the arm's gate passes (the linear
+        schedule itself needs a vLLM server, as it always did)."""
+        extra = [
+            "--loss-arm",
+            "ce",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            "0.0",
+        ]
+        extra += ["--vllm-num-servers", "1"]
+        cfg = _render(tmp_path, extra=extra)
+        assert cfg["use_ce_loss"] is True and cfg["lmbda"] == 0.0
+
+    def test_the_sampled_opd_switch_refuses_a_linear_schedule(self, tmp_path):
+        """#793, the switch form (no arm): refused by the renderer, as CustomGOLDConfig
+        refuses it."""
+        lmbda_init = "0.0"
+        extra = ["--use-sampled-opd-loss", "true", "--vllm-num-servers", "1"]
+        extra += [
+            "--lmbda",
+            "1.0",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            lmbda_init,
+        ]
+        extra += ["--last-message-only", "true"]
+        result = _render(tmp_path, total_nodes=2, extra=extra, expect_rc=2)
+        assert "use_sampled_opd_loss requires lmbda 1.0 at every step" in result.stderr
+
+    def test_the_sampled_opd_arm_renders_at_a_constant_lmbda_one(self, tmp_path):
+        extra = [
+            "--loss-arm",
+            "sampled_opd",
+            "--vllm-num-servers",
+            "1",
+            "--lmbda",
+            "1.0",
+        ]
+        extra += ["--use-sampled-opd-loss", "true", "--last-message-only", "true"]
+        cfg = _render(tmp_path, total_nodes=2, extra=extra)
+        assert cfg["use_sampled_opd_loss"] is True and cfg["lmbda"] == 1.0
+        assert cfg.get("lmbda_schedule", "constant") == "constant"
 
     def test_ce_renders_at_lmbda_zero(self, tmp_path):
         assert _render(tmp_path, extra=["--loss-arm", "ce"])["use_ce_loss"] is True
@@ -772,7 +865,7 @@ class TestLossArms:
             extra=["--loss-arm", "sampled_opd", "--vllm-num-servers", "1"],
             expect_rc=2,
         )
-        assert "requires lmbda=1.0" in result.stderr
+        assert "requires lmbda=1.0 at every step" in result.stderr
 
 
 class TestTheArmTableCannotDeclareAnUnenforcedRequirement:

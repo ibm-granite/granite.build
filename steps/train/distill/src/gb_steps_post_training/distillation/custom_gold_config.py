@@ -543,9 +543,24 @@ class CustomGOLDConfig(GOLDConfig):
 
         # Validate sampled OPD loss requirements
         if self.use_sampled_opd_loss:
-            if self.lmbda != 1.0:
+            # lmbda 1.0 at every step: under lmbda_schedule linear, lmbda is the ramp's END
+            # value, and a ramp that moves draws corpus batches before it, which the loss (a
+            # policy gradient on the sampled token) would score as if the student had sampled
+            # them (#793). A linear schedule whose lmbda_init equals lmbda never moves.
+            if self.lmbda != 1.0 or (
+                self.lmbda_schedule == "linear" and self.lmbda_init != 1.0
+            ):
                 raise ValueError(
-                    "use_sampled_opd_loss requires lmbda=1.0 (fully on-policy)."
+                    "use_sampled_opd_loss requires lmbda=1.0 at every step (a constant "
+                    "schedule, or a linear one that does not move); got "
+                    f"lmbda={self.lmbda}, lmbda_schedule={self.lmbda_schedule!r}, "
+                    f"lmbda_init={self.lmbda_init}. "
+                    + (
+                        "Set lmbda_schedule='constant' with lmbda=1.0, or set lmbda_init "
+                        "and lmbda both to 1.0."
+                        if self.lmbda_schedule == "linear"
+                        else "Set lmbda=1.0."
+                    )
                 )
             if not self.last_message_only:
                 raise ValueError(

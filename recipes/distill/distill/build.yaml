@@ -105,11 +105,13 @@ $${ LAST_MESSAGE_ONLY_must_be_true_when_LOSS_ARM_is_uld }
 # config both refuse it without), whether it is named as LOSS_ARM sampled_opd or switched
 # on by USE_SAMPLED_OPD_LOSS.
 <%- set SOPD = LOSS_ARM | string | trim | lower == "sampled_opd" or (USE_SAMPLED_OPD_LOSS | string | trim | lower) in YES %>
-# And it is on-policy only: off-policy nothing renders use_sampled_opd_loss (the
-# on-policy block below carries it), so the switch would be dropped and the run would
-# train plain JSD; the arm the step refuses, but only once the allocation is up.
-<%- if SOPD and not ONLINE %>
-$${ LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss }
+# And it is on-policy only, at lmbda 1.0 at every step: off-policy nothing renders
+# use_sampled_opd_loss (the on-policy block below carries it), so the switch would be
+# dropped and the run would train plain JSD; a ramp draws corpus batches until its end,
+# which the loss would score as if the student had sampled them (#793). The step's
+# renderer refuses both, but only once the allocation is up.
+<%- if SOPD and MODE != "on-policy" %>
+$${ LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss }
 <%- endif %>
 # And fully on-policy: CustomGOLDConfig requires lmbda 1.0 for it, so an LMBDA override
 # other than 1 would fail at trainer start (the arm, at the step's launch).

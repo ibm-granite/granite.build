@@ -123,7 +123,7 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `vllm_mode` | string | `server` = talk to a vLLM HTTP server (the reference launcher's value). Passed to the trainer on the external-server path; every on-policy config also states `vllm_mode: server`, because trl 1.x's own default is `colocate`. Default: `server`. |
 | `vllm_sync_frequency` | integer | How often, in optimizer steps, the trainer pushes updated weights to the server; a larger value samples from a staler policy. Passed to the trainer only on the external-server path. Default: `1`. |
 | `top_p` | number | Rollout sampling `top_p`; emitted only on-policy. Default: `0.95`. |
-| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy, and `true` is refused off-policy or with `lmbda` other than 1.0. Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
+| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy, and `true` is refused off-policy, with `lmbda` other than 1.0, or under a `lmbda_schedule: linear` ramp that moves (it needs lmbda 1.0 at every step: a constant schedule, or a linear one that does not move). Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
 | `last_message_only` | boolean | Trainer `last_message_only`: supervise only the final assistant turn. Emitted on-policy, and off-policy only for `loss_arm: uld` (every other off-policy render leaves the trainer at its default, `false`). Required `true` by the `sampled_opd` and `uld` arms. Default: `false`. |
 | `clip_alpha` | number | Trainer `clip_alpha`; emitted only on-policy. Default: `0.1`. |
 | `opd_importance_sampling` | boolean | Truncated importance sampling for the sampled OPD loss; emitted only on-policy. Default: `false`. |
@@ -505,9 +505,25 @@ it silently becomes a different arm.
 | `distillm2` | DistiLLM-2, comparative: reverse KL on on-policy tokens, forward KL off | `0 < lmbda < 1` |
 | `distillm2_like` | DistiLLM-2 shape, non-comparative; policy class per microbatch | `0 < lmbda < 1` |
 | `reversed_distillm2_like` | `distillm2_like` with the divergence roles exchanged | `0 < lmbda < 1` |
-| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0`, `last_message_only: true` |
+| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0` at every step (a constant schedule, or a linear one that does not move), `last_message_only: true` |
 | `uld` | Universal Logit Distillation over sorted logits; the cross-tokenizer arm | `last_message_only: true` (ULD's teacher is the last assistant turn; with `false` the student's span starts at the first, so no multi-turn row aligns and the loss is zero) |
-| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` |
+| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` at every step (a constant schedule, or a linear one that does not move) |
+
+An `lmbda ==` requirement means lmbda is that value at every step: a constant schedule at
+that value, or a linear one whose `lmbda_init` and `lmbda` are both that value (a ramp that
+never moves). Under `lmbda_schedule: linear`, `lmbda` is only the ramp's end value, so any
+ramp that moves is refused.
+
+- For `sampled_opd`, a ramp from `lmbda_init` 0 to `lmbda` 1 draws corpus batches until its
+  end, which the loss (a policy gradient on the sampled token) would score as if the student
+  had sampled them.
+- For `ce`, a ramp down to 0 generates on-policy before its end, and the trainer reads only
+  the end value to decide the run is off-policy (`custom_gold_trainer.py` filters the
+  dataset on `args.lmbda == 0.0`, and `gold.py` labels the run off-policy from `lmbda`). So
+  the run would be treated as off-policy while it trains on the student's own samples.
+
+To fix a refusal, use `lmbda_schedule: constant` (dropping `lmbda_init` and the ramp window),
+or set `lmbda_init` and `lmbda` both to the required value.
 
 Under `lmbda_schedule: linear`, `0 < lmbda < 1` is judged over the whole ramp: a ramp from
 `lmbda_init` 0 to `lmbda` 1 has both policy classes at every step but its two ends, so it
