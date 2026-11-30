@@ -271,7 +271,8 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.
 `make test` and a plain `pytest test` do not deselect `extended`, so with AWS
-credentials or the BlueVela key present they provision real clusters:
+credentials, or a rendered site environment (`make test-env SITE=<site file>`) and
+its SSH key secret, present they provision real clusters:
 
 ```bash
 cd steps/train/openinstruct-sft/skypilot
@@ -286,7 +287,7 @@ need the image published first.
 |---|---|---|
 | environment | `skypilot/aws` | `file:site-env` (rendered from a site file) |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`), `memory: "64"` |
+| GPU | `A10G:1` | `H200:1` (the environment's GPU constraint; calibrated on H200), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
 | DeepSpeed | ZeRO-3 (default) | none (`deepspeed_config: ""`) |
 | ClearML | `auto` (off without creds) | `true`, `CLEARML_OFFLINE_MODE=1` |

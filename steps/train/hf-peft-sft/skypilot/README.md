@@ -384,7 +384,8 @@ emits.
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.
 `make test` and a plain `pytest test` do not deselect `extended`, so with AWS
-credentials or the BlueVela key present they provision real clusters:
+credentials, or a rendered site environment (`make test-env SITE=<site file>`) and
+its SSH key secret, present they provision real clusters:
 
 ```bash
 cd steps/train/hf-peft-sft/skypilot

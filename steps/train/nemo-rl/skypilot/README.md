@@ -78,7 +78,8 @@ only entrypoint into the image) so they can pin the exact argv the step emits:
 
 The **cluster tests** are marked `extended` and skip unless their backend is
 available. `make test` and a plain `pytest test/` do **not** deselect `extended`, so
-with AWS credentials (or the BlueVela key) present they provision real resources.
+with AWS credentials, or a rendered site environment (`make test-env SITE=<site file>`)
+and its SSH key secret, present they provision real resources.
 To run only the unit tests, use `pytest test/ -m "not extended"`.
 
 ### aws-sft (real EC2)
@@ -162,10 +163,10 @@ change that undoes one fails fast instead of on a GPU node.
   sets from the GPUs it allocated (including an `instance_type`'s), so the count is not
   repeated where it could drift. `nemo_rl_config.gpus_per_node` overrides it, and a
   count that is not a whole number is logged rather than dropped silently.
-- **SLURM launches from a cached image.** Importing the NGC image inside a BlueVela
-  GPU job took 73 minutes, longer than a gpu-mid job's 2-hour preemption protection
-  can safely absorb on top of training. `slurm-sft` therefore sets no `image_id`:
-  bluevela's `slurm_image_cache` (#560) imports the step's pinned registry image
+- **SLURM launches from a cached image.** Importing the NGC image inside a GPU job
+  can take over an hour, more than a GPU job's preemption window can safely absorb
+  on top of training. `slurm-sft` therefore sets no `image_id`: the environment's
+  `slurm_image_cache` (#560) imports the step's pinned registry image
   once into a shared `.sqsh`, in a CPU job before the GPU job is submitted, and
   later launches start from that file. `test_exemplar_build.py` checks the fixture
   keeps it that way. An `image_id` that is already a `.sqsh` path still works and is
@@ -182,6 +183,6 @@ where the cluster forces it:
 |---|---|---|
 | environment | `skypilot/aws` | `file:site-env` (rendered from a site file) |
 | image | NGC registry ref (pulled at launch) | same ref, launched from the environment's shared `.sqsh` cache |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`) |
+| GPU | `A10G:1` | `H200:1` (the environment's GPU constraint; calibrated on H200) |
 | `step_count` | 1 (aws stages `hf://` inline) | 2 (separate hfpull step) |
 | Hub push | yes (`hf_output_repo`) | no |

@@ -767,7 +767,8 @@ it outside this repo. `test-env` writes `test-data/<dir>/site-env/environment.ya
 `site-env/`, so re-run `test-env`. The tests skip, with a message naming `make
 test-env`, until the file is rendered and the local space holds the SSH key secret
 it names (`SSH_KEY_SECRET` in the site file). Values a fixture still hard-codes (GPU
-model, CPU partition name, step counts) are the ones it was calibrated with.
+model, CPU partition name, step counts) are the ones it was calibrated with. The step
+still comes from the generated space, so the test exercises your local source.
 
 **A committed environment (`file:.`), for a variant.** Put an `environment.yaml` next
 to the fixture's `build.yaml` and set `environment_uri: file:.`:
