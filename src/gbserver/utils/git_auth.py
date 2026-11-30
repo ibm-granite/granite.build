@@ -20,7 +20,7 @@ it belongs to:
 
 import base64
 import os
-import re
+import string
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Mapping, Optional
@@ -37,11 +37,7 @@ logger = get_logger(__name__)
 
 SECRET_TOKEN_PREFIX = "GIT_TOKEN_"
 
-# A DNS hostname: dot-separated labels of [a-z0-9-], not starting or ending
-# with "-". host_slug is one-to-one only on these.
-_HOSTNAME = re.compile(
-    r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*"
-)
+_LABEL_CHARS = frozenset(string.ascii_lowercase + string.digits + "-")
 
 
 class GitTransport(str, Enum):
@@ -73,14 +69,32 @@ def get_git_transport() -> GitTransport:
         return DEFAULT_GIT_TRANSPORT
 
 
+def is_hostname(host: str) -> bool:
+    """True for an RFC 1123 hostname (lowercase, without a trailing dot).
+
+    At most 253 characters; dot-separated labels of 1-63 characters from
+    ``[a-z0-9-]``, not starting or ending with ``-``.
+    """
+    if not 0 < len(host) <= 253:
+        return False
+    return all(
+        0 < len(label) <= 63
+        and set(label) <= _LABEL_CHARS
+        and not label.startswith("-")
+        and not label.endswith("-")
+        for label in host.split(".")
+    )
+
+
 def host_slug(host: str) -> str:
     """``git.example.com`` -> ``GIT_EXAMPLE_COM``; ``my-git.com`` -> ``MY__GIT_COM``.
 
     "-" becomes "__" so that look-alike hosts (``a-b.com``, ``a.b.com``) never
-    share a token name. Returns "" for anything that isn't a DNS hostname.
+    share a token name; that is one-to-one only on hostnames, so anything else
+    returns "".
     """
     host = host.strip().lower()
-    if not _HOSTNAME.fullmatch(host):
+    if not is_hostname(host):
         return ""
     return host.replace("-", "__").replace(".", "_").upper()
 
@@ -126,6 +140,11 @@ def get_token_candidates(
     The service token is the HTTPS stand-in for the server's SSH identity; the
     build's token covers repos the service account can't read.
     """
+    if not host_slug(host):
+        logger.warning(
+            "%r is not an RFC 1123 hostname, so no git token is used for it", host
+        )
+        return []
     service, build = service_token(host), secret_token(host, secrets)
     if service and build and service.token == build.token:
         build = None

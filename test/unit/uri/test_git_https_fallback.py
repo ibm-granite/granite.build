@@ -20,6 +20,7 @@ from gbserver.utils.git_auth import (
     get_token_candidates,
     git_auth_env,
     host_slug,
+    is_hostname,
 )
 
 SSH_REFUSED = (
@@ -101,10 +102,41 @@ def test_look_alike_hosts_never_get_another_hosts_token(monkeypatch, host):
 
 
 @pytest.mark.parametrize("host", ["", "git_example.com", "-git.com", "git..com", "a/b"])
-def test_non_hostnames_get_no_token(monkeypatch, host):
+def test_non_hostnames_get_no_token(monkeypatch, host, caplog):
     monkeypatch.setenv("GBSERVER_GIT_TOKEN_", "svc")
     assert host_slug(host) == ""
-    assert get_token_candidates(host, {"GIT_TOKEN_": "usr"}) == []
+    with caplog.at_level(logging.WARNING):
+        assert get_token_candidates(host, {"GIT_TOKEN_": "usr"}) == []
+    assert any("not an RFC 1123 hostname" in r.getMessage() for r in caplog.records)
+
+
+def test_non_hostname_clones_anonymously(monkeypatch):
+    monkeypatch.setenv("GBSERVER_GIT_TRANSPORT", "https")
+    monkeypatch.setenv("GBSERVER_GIT_TOKEN_", "svc")
+    fake = FakeClone({})
+    with patch.object(Repo, "clone_from", side_effect=fake):
+        _ssh_uri("git_server.internal").get_repo_from_cache()
+    assert fake.calls == [("https://git_server.internal/org/assets", None)]
+
+
+@pytest.mark.parametrize(
+    "host, valid",
+    [
+        ("github.com", True),
+        ("3com.com", True),  # RFC 1123 allows a leading digit
+        ("10.0.0.1", True),
+        ("xn--bcher-kva.example", True),  # punycode
+        ("a" * 63 + ".com", True),
+        ("a" * 64 + ".com", False),  # label over 63
+        (".".join(["a" * 63] * 3 + ["a" * 61]), True),  # 253 total
+        (".".join(["a" * 63] * 3 + ["a" * 62]), False),  # 254 total
+        ("github.com.", False),  # trailing dot
+        ("git-.com", False),
+        ("GitHub.com", False),  # callers lowercase first
+    ],
+)
+def test_is_hostname_follows_rfc_1123(host, valid):
+    assert is_hostname(host) is valid
 
 
 def test_token_candidates_are_per_host(monkeypatch):

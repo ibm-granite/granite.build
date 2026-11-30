@@ -256,11 +256,16 @@ class GitURI(URI):
             logger.info("cfg_branch: %s", cfg_branch)
         elif token == "":
             host = uriobj.hostname or ""
+            slug = host_slug(host)
             logger.warning(
-                "no GitHub token for %s, so not looking for a %s branch; set %s",
+                "no GitHub token for %s, so not looking for a %s branch%s",
                 host,
                 config_branch_name,
-                ENV_VAR_GIT_TOKEN_PREFIX + host_slug(host),
+                (
+                    f"; set {ENV_VAR_GIT_TOKEN_PREFIX}{slug}"
+                    if slug
+                    else " (not an RFC 1123 hostname)"
+                ),
             )
         else:
             logger.info("no %s branch in %s", config_branch_name, uri)
