@@ -4,6 +4,7 @@ evaluator in the side venv) when that venv is present (GRANITE_BFCL_V3_PYTHON,
 or the image's /opt/bfcl-v3), skipped otherwise. No model, no network."""
 
 import ast
+import csv
 import json
 import os
 import subprocess
@@ -79,6 +80,18 @@ def test_read_overall_and_category_scores(tmp_path):
     assert per == {"simple": {"accuracy": 0.5, "correct_count": 1, "total_count": 2}}
 
 
+@pytest.mark.parametrize("row", ["1,40.00%,m (FC, x),50.00%,N/A,N/A,N/A,N/A", "1,40.00%,m"], ids=["too-many", "too-few"])
+def test_read_overall_refuses_a_shifted_overall_row(tmp_path, row):
+    """data_overall.csv is unquoted: a ',' in the model name must not shift the groups
+    silently, and a row cut short must not read as N/A groups."""
+    _write_scores(tmp_path)
+    scores = bfcl_v3_child.score_dir(tmp_path)
+    cols = ["Rank", "Overall Acc", "Model", *bfcl_v3.OVERALL_GROUPS.values()]
+    (scores / "data_overall.csv").write_text(",".join(cols) + "\n" + row + "\n")
+    with pytest.raises(RuntimeError, match="data_overall.csv: more or fewer cells than columns"):
+        bfcl_v3.read_overall(scores)
+
+
 def test_read_overall_refuses_a_shifted_non_live_row(tmp_path):
     """data_non_live.csv is unquoted too: a ',' in the model name must not shift
     groups.non_live silently (data_overall.csv gets the same refusal)."""
@@ -94,6 +107,7 @@ def test_read_overall_refuses_a_shifted_non_live_row(tmp_path):
 def test_display_name_has_no_comma(handler, suffix):
     assert bfcl_v3_child.display_name({"served_model_name": "m", "handler": handler}) == f"m ({suffix})"
     assert bfcl_v3_child.display_name({"served_model_name": "a,b,c", "handler": handler}) == f"a b c ({suffix})"
+    assert bfcl_v3_child.display_name({"served_model_name": 'a"b\r\nc', "handler": handler}) == f"a b  c ({suffix})"
 
 
 def test_each_handler_scores_in_its_own_dir(tmp_path, monkeypatch, v3_python):
@@ -401,10 +415,11 @@ def _gold_results(root: Path, category: str, n: int) -> list[str]:
 
 
 @needs_v3_venv
-def test_real_child_scores_with_v3_formula(tmp_path):
+@pytest.mark.parametrize("name,shown", [("m", "m (FC fc)"), ("m,x", "m x (FC fc)"), ('"ab', " ab (FC fc)")])
+def test_real_child_scores_with_v3_formula(tmp_path, name, shown):
     root = tmp_path / "bfcl"
     root.mkdir()
-    cfg = {"served_model_name": "m", "categories": ["simple", "irrelevance"], "limit": 2, "num_threads": 1,
+    cfg = {"served_model_name": name, "categories": ["simple", "irrelevance"], "limit": 2, "num_threads": 1,
            "sampling": {}, "include_input_log": False, "phase": "score"}
     (root / bfcl_v3.CHILD_CONFIG).write_text(json.dumps(cfg))
     child = [V3_PYTHON, "-I", str(bfcl_v3.CHILD), str(root / bfcl_v3.CHILD_CONFIG)]
@@ -427,6 +442,9 @@ def test_real_child_scores_with_v3_formula(tmp_path):
     non_live = (simple + 0 + 0 + 0 + 0.5) / 5
     assert out["groups"]["non_live"] == pytest.approx(non_live, abs=5e-5)
     assert out["overall"] == pytest.approx(non_live / 3, abs=5e-5)
+    # A comma or a quote in served_model_name reaches BFCL's unquoted CSVs only through display_name.
+    with (bfcl_v3_child.score_dir(root) / "data_overall.csv").open(newline="") as f:
+        assert [r["Model"] for r in csv.DictReader(f)] == [shown]
     versions = json.loads((root / bfcl_v3_child.HARNESS_VERSIONS).read_text())
     assert versions["bfcl-eval"] == bfcl_v3.HARNESS_VERSION
 

@@ -233,8 +233,7 @@ def read_overall(path: Path) -> dict[str, Any]:
     if len(rows) != 1:
         raise RuntimeError(f"{path}: expected one model row, found {len(rows)}")
     row = rows[0]
-    if None in row:  # BFCL writes unquoted: a "," in a cell shifts every later column
-        raise RuntimeError(f"{path}: more cells than columns (a ',' in the model name?)")
+    check_cells(path, row)
     return {
         "overall": _pct(row["Overall Acc"]) or 0.0,
         "groups": {k: _pct(row[col]) for k, col in OVERALL_GROUPS.items()},
@@ -494,11 +493,22 @@ def _make_handler(sampling: dict[str, Any], progress: dict[str, int]):
     return GraniteFCHandler
 
 
+CSV_UNSAFE = r'[,"\r\n]'
+
+
+def check_cells(path: Path, row: dict[str, Any]) -> None:
+    """Refuse a csv.DictReader row with more or fewer cells than the header has columns (BFCL
+    writes its CSVs unquoted, so a "," in the model name shifts the columns after it)."""
+    if None in row or None in row.values():  # a surplus cell sits under the key None, a missing one is None
+        raise RuntimeError(f"{path}: more or fewer cells than columns (a ',' in the model name?)")
+
+
 def display_name(cfg: dict[str, Any]) -> str:
-    """The model's name in BFCL's score CSVs. No "," in it: BFCL writes them unquoted, so one
-    would shift every column after "Model" in data_overall.csv. served_model_name is a step
-    parameter, so a user may set one with a comma; read_overall refuses what still splits."""
-    return f"{cfg['served_model_name'].replace(',', ' ')} (FC granite)"
+    """The model's name in BFCL's score CSVs. No ",", quote or line break in it: BFCL writes the
+    CSVs unquoted, so a comma would shift every column after "Model" in data_overall.csv, and a
+    quote or line break would make csv parse the row differently. served_model_name is a step
+    parameter, so a user may set one with any of them; check_cells refuses what still splits."""
+    return f"{re.sub(CSV_UNSAFE, ' ', cfg['served_model_name'])} (FC granite)"
 
 
 def child_main(config_path: str) -> None:

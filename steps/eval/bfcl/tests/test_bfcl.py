@@ -1,6 +1,7 @@
 """BFCL v4 adapter tests: result parsing, --limit selection, resume pruning and
 the MCP web-search backend, with fakes (no model, no network)."""
 
+import csv
 import json
 import os
 import subprocess
@@ -346,12 +347,13 @@ def test_score_with_a_missing_generation_fails(tmp_path, monkeypatch):
         bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path / "out", limit=2, phase="score")).run("", "m")
 
 
-def test_child_score_phase_evaluates_saved_results_only(tmp_path, harness_env):
+@pytest.mark.parametrize("name,shown", [("m", "m (FC granite)"), ("m,x", "m x (FC granite)"), ('"ab', " ab (FC granite)")])
+def test_child_score_phase_evaluates_saved_results_only(tmp_path, harness_env, name, shown):
     """The real child in the score phase: no search, no generation, BFCL's evaluation
     on the saved result file (endpoint and search server unreachable: never called).
     A subprocess, as in a run: bfcl_eval fixes its paths from BFCL_PROJECT_ROOT at import."""
     root = tmp_path / "bfcl"
-    cfg = {"served_model_name": "m", "categories": ["simple_python"], "limit": 1, "num_threads": 1,
+    cfg = {"served_model_name": name, "categories": ["simple_python"], "limit": 1, "num_threads": 1,
            "sampling": {}, "search_mcp_url": "http://127.0.0.1:9/mcp", "include_input_log": False, "phase": "score"}
     root.mkdir(exist_ok=True)
     (root / bfcl.CHILD_CONFIG).write_text(json.dumps(cfg))
@@ -363,6 +365,9 @@ def test_child_score_phase_evaluates_saved_results_only(tmp_path, harness_env):
     # The groups parse at their own columns: no category of the live group ran, which
     # BFCL reports as 0.00%, not N/A (a shifted row would read the previous column's N/A).
     assert bfcl.read_overall(root / "score" / "data_overall.csv")["groups"]["live"] == 0.0
+    # A comma or a quote in served_model_name reaches BFCL's unquoted CSV only through display_name.
+    with (root / "score" / "data_overall.csv").open(newline="") as f:
+        assert [r["Model"] for r in csv.DictReader(f)] == [shown]
 
 
 INFRA = "Error during inference: Connection error."
@@ -673,13 +678,15 @@ def test_child_regenerates_a_memory_category_with_infra_errors(tmp_path, harness
 def test_display_name_has_no_comma():
     assert bfcl.display_name({"served_model_name": "m"}) == "m (FC granite)"
     assert bfcl.display_name({"served_model_name": "a,b"}) == "a b (FC granite)"
+    assert bfcl.display_name({"served_model_name": 'a"b\r\nc'}) == "a b  c (FC granite)"
 
 
-def test_read_overall_refuses_a_shifted_row(tmp_path):
+@pytest.mark.parametrize("row", [["1", "5.00%", "m (FC, x)"] + ["N/A"] * 7, ["1", "5.00%"]], ids=["too-many", "too-few"])
+def test_read_overall_refuses_a_shifted_row(tmp_path, row):
     cols = ["Rank", "Overall Acc", "Model", *bfcl.OVERALL_GROUPS.values()]
     path = tmp_path / "data_overall.csv"
-    path.write_text(",".join(cols) + "\n" + ",".join(["1", "5.00%", "m (FC, x)"] + ["N/A"] * 7) + "\n")
-    with pytest.raises(RuntimeError, match="more cells than columns"):
+    path.write_text(",".join(cols) + "\n" + ",".join(row) + "\n")
+    with pytest.raises(RuntimeError, match="more or fewer cells than columns"):
         bfcl.read_overall(path)
 
 

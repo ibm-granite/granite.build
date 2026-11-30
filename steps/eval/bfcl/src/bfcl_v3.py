@@ -45,7 +45,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from granite_evals.benchmarks.bfcl import _pct, budget_record, infra_failure, prune_infra_errors
+from granite_evals.benchmarks.bfcl import _pct, budget_record, check_cells, infra_failure, prune_infra_errors
 from granite_evals.benchmarks.bfcl_v3_child import (
     HARNESS_VERSIONS,
     INFRA_EXIT,
@@ -95,15 +95,13 @@ def read_overall(score_dir: Path) -> dict[str, Any]:
         rows = list(csv.DictReader(f))
     if len(rows) != 1:
         raise RuntimeError(f"{score_dir}/data_overall.csv: expected one model row, found {len(rows)}")
-    if None in rows[0]:  # BFCL writes unquoted: a "," in a cell shifts every later column
-        raise RuntimeError(f"{score_dir}/data_overall.csv: more cells than columns (a ',' in the model name?)")
+    check_cells(score_dir / "data_overall.csv", rows[0])
     groups = {k: _pct(rows[0][col]) for k, col in OVERALL_GROUPS.items()}
     non_live = score_dir / "data_non_live.csv"
     if non_live.exists():
         with non_live.open(newline="") as f:
             row = next(csv.DictReader(f))
-        if None in row or None in row.values():  # as above: a "," in a cell shifts the columns
-            raise RuntimeError(f"{non_live}: more or fewer cells than columns (a ',' in the model name?)")
+        check_cells(non_live, row)
         groups["non_live"] = _pct(row[NON_LIVE_OVERALL])
     return {"overall": _pct(rows[0]["Overall Acc"]) or 0.0, "groups": groups}
 

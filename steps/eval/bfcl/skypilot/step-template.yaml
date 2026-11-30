@@ -165,6 +165,20 @@ environment_configs:
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
 
             {{ granite_output_dir(config) }}
+            # bfcl-v3's handler: the last handler= in options wins, as --option does. Refuse an
+            # unknown or empty one here, with the choices, rather than after the GPU job has
+            # started (the harness would refuse it too, late). OPT_WORDS is the macro's
+            # reading of options. The output dir needs no handler code: the macro names every
+            # run by its result-changing options, so handler=legacy-granite lands in its own dir.
+            if [ "$BENCHMARK" = bfcl-v3 ]; then
+                HANDLER=fc
+                for kv in "${OPT_WORDS[@]}"; do
+                    case "$kv" in handler=*) HANDLER="${kv#handler=}" ;; esac
+                done
+                case "$HANDLER" in fc|legacy-granite) ;;
+                    *) echo "granite: bfcl-v3 handler '$HANDLER' is not one of fc, legacy-granite" >&2; exit 1 ;;
+                esac
+            fi
 
             {% if config.sandbox_cache %}
             # Sandboxes: enroot inside this job's container. Image squashfs files go to

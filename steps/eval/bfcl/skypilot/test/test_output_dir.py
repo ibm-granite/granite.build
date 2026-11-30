@@ -16,7 +16,7 @@ import yaml
 TEMPLATE = Path(__file__).resolve().parent.parent / "step-template.yaml"
 
 
-def _out(tmp_path, benchmark, options, run_name="", output_dir="", model="/m/granite"):
+def _run(tmp_path, benchmark, options, run_name="", output_dir="", model="/m/granite"):
     step = yaml.safe_load(TEMPLATE.read_text())
     run = step["environment_configs"]["Skypilot"]["launchers"]["granite"]["config"][
         "run"
@@ -36,7 +36,11 @@ def _out(tmp_path, benchmark, options, run_name="", output_dir="", model="/m/gra
         block = block.replace(key, value)
     assert "{{" not in block, block
     script = f"set -e\nBENCHMARK={benchmark}\nGB_BUILD_WORKDIR={tmp_path}\n{block}echo $OUTPUT_DIR"
-    proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+
+def _out(tmp_path, *args, **kwargs):
+    proc = _run(tmp_path, *args, **kwargs)
     assert proc.returncode == 0, proc.stderr
     return Path(proc.stdout.strip()).relative_to(tmp_path)
 
@@ -73,3 +77,11 @@ def test_v4_and_an_explicit_dir_are_untouched(tmp_path):
     assert _out(
         tmp_path, "bfcl-v3", "handler=legacy-granite", output_dir="x/y"
     ) == Path("x/y")
+
+
+@pytest.mark.parametrize("output_dir", ["", "x/y"])
+def test_v3_refuses_an_unknown_handler_before_creating_a_dir(tmp_path, output_dir):
+    proc = _run(tmp_path, "bfcl-v3", "handler=legacy_granite", output_dir=output_dir)
+    assert proc.returncode == 1
+    assert "handler 'legacy_granite' is not one of fc, legacy-granite" in proc.stderr
+    assert not any(tmp_path.iterdir())  # nothing was created

@@ -58,7 +58,7 @@ outside the step needs it as a `--vllm-arg`. The step keeps its decision in the 
 dir generated over several attempts with different settings (say `base_url`, then served)
 reports that last one, though earlier results came from the other. A `legacy-granite` run of
 `bfcl-v3` has its own output dir (`.../bfcl-v3-legacy-granite`, see `output_root`), so it
-never touches fc's record or files.
+never touches fc's record or files unless `output_dir` is set (then both use that one).
 `bfcl-v3` also has `--option
 handler=legacy-granite`: BFCL prompt mode with the Granite 4.0 chat template's prompt
 format rendered by the handler, sent as text to the completions endpoint, the format

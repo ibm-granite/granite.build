@@ -554,12 +554,16 @@ def evaluate(cfg: dict, failed: set[str] = frozenset()) -> None:
     evaluation_main([registry_name(cfg["handler"])], cfg["categories"], None, str(scores))
 
 
+CSV_UNSAFE = r'[,"\r\n]'
+
+
 def display_name(cfg: dict) -> str:
-    """The model's name in BFCL's score CSVs. No "," in it: BFCL writes them unquoted, so one
-    would shift every later column. served_model_name is a step parameter, so a user may set
-    one with a comma; bfcl_v3.read_overall refuses what still splits."""
+    """The model's name in BFCL's score CSVs. No ",", quote or line break in it: BFCL writes the
+    CSVs unquoted, so a comma would shift every later column, and a quote or line break would make
+    csv parse the row differently. served_model_name is a step parameter, so a user may set one
+    with any of them; bfcl_v3.read_overall refuses what still splits."""
     handler = cfg["handler"]
-    return f"{cfg['served_model_name'].replace(',', ' ')} ({'FC' if handler == 'fc' else 'prompt'} {handler})"
+    return f"{re.sub(CSV_UNSAFE, ' ', cfg['served_model_name'])} ({'FC' if handler == 'fc' else 'prompt'} {handler})"
 
 
 def child_main(config_path: str) -> None:

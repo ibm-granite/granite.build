@@ -10,16 +10,16 @@
 # https://huggingface.co/ibm-granite/granite-4.0-micro (vLLM downloads a hub id into the HF cache).
 MODEL_PATH: "ibm-granite/granite-4.0-micro"
 SERVED_MODEL_NAME: ""
-# Unique per run: a new build with the same RUN_NAME emits the same artifact URIs (this run's
-# generation.json and results.json), which gbserver refuses to register for a second build
-# ("Same artifact URI found ... for another build"). Target reuse is within one build only:
+# Unique per run: a new build with the same RUN_NAME and handler emits the same artifact URIs
+# (this run's generation.json and results.json), which gbserver refuses to register for a second
+# build ("Same artifact URI found ... for another build"). Target reuse is within one build only:
 # a retry or `gb build restart` reuses that build's own SUCCESS targets.
 # Empty derives it from MODEL_PATH's basename (the step's own defaulting).
 RUN_NAME: ""
-# Runs land in $OUTPUT_ROOT/$RUN_NAME/bfcl-v3, or .../bfcl-v3-<HANDLER> for a HANDLER other
-# than fc, so the default RUN_NAME serves both handlers without sharing files or artifact URIs.
-# Required, no default: pass
-# --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
+# Runs land in $OUTPUT_ROOT/$RUN_NAME/bfcl-v3, or .../bfcl-v3-<handler> when the effective
+# handler is not fc (the last handler= in OPTIONS wins over HANDLER), so the default RUN_NAME
+# serves both handlers without sharing files or artifact URIs.
+# Required, no default: pass --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
 OUTPUT_ROOT: ""
 # HF cache the container reads and writes (model + datasets). Empty = the image's /opt/hf-cache.
 HF_HOME: ""
