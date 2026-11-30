@@ -15,6 +15,7 @@ OPEN_INSTRUCT_HOME (default /opt/open-instruct) points them at another checkout.
 """
 
 import importlib.metadata
+import importlib.util
 import os
 import pathlib
 import re
@@ -26,12 +27,29 @@ _STEP_DIR = pathlib.Path(__file__).resolve().parents[1]
 _OI_HOME = pathlib.Path(os.environ.get("OPEN_INSTRUCT_HOME", "/opt/open-instruct"))
 _VENV = _OI_HOME / ".venv"
 
-# Every "name==version" the Dockerfile passes to `uv pip install`.
-_PINS = dict(
-    re.findall(
-        r'"([A-Za-z0-9_.-]+)==([0-9][^"]*)"', (_STEP_DIR / "Dockerfile").read_text()
-    )
+# Every "name==version" on the Dockerfile's `uv pip install --python .venv/bin/python`
+# commands (the continuation lines included), and only those: a quoted pin elsewhere in
+# the file is for another interpreter and is not expected in this venv.
+_INSTALL_COMMAND = re.compile(
+    r"uv pip install --python \.venv/bin/python((?:[^\n\\]|\\\n)*)"
 )
+_PINS = {
+    name: version
+    for command in _INSTALL_COMMAND.findall((_STEP_DIR / "Dockerfile").read_text())
+    for name, version in re.findall(r'"([A-Za-z0-9_.-]+)==([0-9][^"]*)"', command)
+}
+
+
+def _security_patches():
+    """The security pins test_dockerfile.py keeps, loaded by path: several steps have
+    a test_dockerfile.py, so importing it by name could pick another step's."""
+    spec = importlib.util.spec_from_file_location(
+        "_openinstruct_sft_test_dockerfile", _STEP_DIR / "test" / "test_dockerfile.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._PATCHED
+
 
 pytestmark = pytest.mark.skipif(
     not _VENV.is_dir(), reason=f"no Open-Instruct venv at {_VENV}"
@@ -43,8 +61,10 @@ def test_runs_in_the_image_venv():
 
 
 def test_pins_parsed_from_the_dockerfile():
-    assert _PINS.get("wandb") == "0.31.2"
-    assert "clearml" in _PINS
+    # The regex found exactly the security pins plus clearml: no more, none missed.
+    assert set(_PINS) == set(_security_patches()) | {"clearml"}
+    for pkg, version in _security_patches().items():
+        assert _PINS[pkg] == version, pkg
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))
