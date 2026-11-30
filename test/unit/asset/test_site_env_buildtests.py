@@ -83,3 +83,25 @@ def test_the_build_test_names_no_site(fixture_dir):
 def test_every_target_uses_the_site_env(fixture_dir):
     uris = _env_uris(fixture_dir / "build.yaml")
     assert uris and set(uris) == {SITE_ENV_URI}, uris
+
+
+# The SLURM environments a step build test may name: the local Docker cluster's.
+# A real cluster comes from a site file (file:site-env), never from a shipped
+# environment.
+_SHIPPED_SLURM = "space://environments/skypilot/slurm/"
+_ALLOWED_SHIPPED_SLURM = {"space://environments/skypilot/slurm/local"}
+
+
+def test_no_step_build_test_names_a_shipped_slurm_cluster_environment():
+    bad = [
+        f"{p.relative_to(REPO_ROOT)}: {uri}"
+        for root in (STEPS, PUBLISHED_TESTDATA)
+        for p in sorted(root.glob("**/build.yaml"))
+        if not _SKIP_PARTS.intersection(p.parts)
+        for uri in _env_uris(p)
+        if uri.startswith(_SHIPPED_SLURM) and uri not in _ALLOWED_SHIPPED_SLURM
+    ]
+    assert not bad, (
+        "step build tests on a real SLURM cluster use environment_uri: "
+        f"{SITE_ENV_URI} (make test-env):\n" + "\n".join(bad)
+    )

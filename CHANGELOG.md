@@ -132,6 +132,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the new name to resume it. A curated recipe run with no options and its own data keeps
   `<benchmark>`.
 
+- **The SLURM step build tests run on any SLURM cluster, from a site file (#767).** The
+  17 SLURM build tests under `steps/` (byoc, 12 evals, fms-hf-tuning, hf-peft-sft,
+  openinstruct-sft and nemo-rl's `slurm-sft`) no longer name a shipped environment.
+  Their targets use `environment_uri: file:site-env`, which
+  `make test-env SITE=<site file>` (steps/common.mk) renders from the shared
+  `recipes/environments/skypilot-slurm.template.yaml`. The output is git-ignored, and
+  `publish-step` and `check-published` skip it. The test dirs move from
+  `test{,-data}/slurm-bluevela/` to `test{,-data}/slurm-site/`, and the tests are no
+  longer marked `ibm`. They skip until the environment is rendered and the local space
+  holds the SSH key secret it names. byoc's example `environment.yaml` is removed.
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the
