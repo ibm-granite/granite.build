@@ -1352,3 +1352,37 @@ def _guard_rank(rank, world, rendezvous, out_dir):
         Path(os.path.join(out_dir, f"rank{rank}.txt")).write_text(f"{result}|{outcome}")
     finally:
         torch.distributed.destroy_process_group()
+
+
+class TestHybridSampledOpdHasNoOnPolicyGate:
+    """Tripwire. The hybrid ULD loss's sampled-OPD term (uld_hybrid_sampled_opd_weight) is a
+    policy gradient on the sampled token, and CustomULDLoss deliberately has no on-policy
+    gate: its __call__ takes no flag saying whether the student sampled the batch.
+    CustomGOLDConfig makes that safe by refusing the weight unless lmbda is 1.0 at every
+    step (test_vendored_lmbda.py), so every training batch is student-sampled.
+
+    If this test fails, someone gave the loss a gate. Replace this test with one of that
+    gate and relax the config rule in the same change. Do NOT gate on `vllm_logprobs is
+    None`: on-policy batches also pass None when importance sampling is off
+    (opd_importance_sampling false), so that gate would silently zero the term on exactly
+    the batches it is meant for.
+
+    A signature check rather than a numeric one: the earlier numeric test asserted the
+    ungated behaviour (a non-zero loss on a corpus-style batch) as if it were wanted, and
+    would still pass after a gate that defaulted to on-policy. The signature changes
+    exactly when a gate is added."""
+
+    def test_the_loss_takes_no_on_policy_argument(self):
+        import inspect
+
+        params = set(inspect.signature(CustomULDLoss.__call__).parameters)
+        assert params == {
+            "self",
+            "student_logits",
+            "teacher_logits",
+            "student_labels",
+            "teacher_labels",
+            "student_input_ids",
+            "teacher_input_ids",
+            "vllm_logprobs",
+        }, params

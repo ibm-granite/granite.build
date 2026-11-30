@@ -11,7 +11,8 @@ from that commit in these ways, and in no other:
   described below: the two on-policy study patches, the ULD base-path fix, the crop for a
   teacher that reuses the student's input, the ULD alignment guard, check-config's
   `last_message_only` rule, the hybrid loss's EOS mapping, the sampled-OPD loss's
-  lmbda at every step, and the teacher's turn-suffix tail.
+  lmbda at every step (#793), the same rule for the hybrid loss's sampled-OPD term
+  (#803), and the teacher's turn-suffix tail.
 
 ## Licence
 
@@ -85,6 +86,21 @@ now `lmbda` 1.0 at every step: a constant schedule, or a linear one that does no
 (`lmbda_init` equal to `lmbda`), as `render_gold_config.py` and
 the distill recipe also require. `test_vendored_lmbda.py` checks it against the real
 dataclass where trl is installed (the GPU image's `make test-in-image`).
+
+## Local fix: the hybrid ULD loss's sampled-OPD term needs lmbda 1.0 at every step (#803)
+
+The hybrid ULD loss's sampled-OPD term (`uld_hybrid_sampled_opd_weight` > 0) is the same
+policy gradient on the sampled token and had the same gap as #793: `CustomULDLoss` takes no
+`on_policy` argument and a corpus step carries no `vllm_logprobs`, so on a training step the
+lmbda draw missed the term was computed on corpus tokens, unweighted. `CustomGOLDConfig` now
+applies #793's rule to it (`lmbda` 1.0 at every step), and also refuses a positive weight
+without `use_uld_loss` and `uld_use_hybrid_loss`. At lmbda 1.0 the draw always generates, so
+no training step draws a corpus batch. Evaluation batches (trl's `prediction_step`, corpus
+rows) still run the term under `no_grad`, so only the logged eval loss sees it. No step or
+recipe key reaches the term (`render_gold_config.py` has no flag for it), so only a
+hand-written gold config could set it. `TestHybridSampledOpdHasNoOnPolicyGate` in
+`test_loss_numerics.py` is a tripwire that the loss itself has no gate;
+`test_distill_recipe.py` runs the config's real `__post_init__` without trl for both rules.
 
 ## Local port: trl 0.26.2 -> 1.18.2 (#676)
 
