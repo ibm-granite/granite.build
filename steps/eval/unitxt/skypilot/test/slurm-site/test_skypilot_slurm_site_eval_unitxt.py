@@ -33,7 +33,7 @@ SPS CI/CD.
 Run it with::
 
     make -C steps/eval/unitxt/skypilot test-env SITE=<site file>
-    make -C steps/eval/unitxt/skypilot test TESTS=test/slurm-site
+    GB_ENVIRONMENT=STANDALONE make -C steps/eval/unitxt/skypilot test TESTS=test/slurm-site
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by
 ``_get_yaml_spec_dir`` below.

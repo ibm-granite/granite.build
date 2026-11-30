@@ -19,7 +19,7 @@ The step comes from the Space ``make space`` renders (``space_uri:
 Run it with::
 
     make -C steps/eval/judged/skypilot test-env SITE=<site file>
-    make -C steps/eval/judged/skypilot test TESTS=test/slurm-site
+    GB_ENVIRONMENT=STANDALONE make -C steps/eval/judged/skypilot test TESTS=test/slurm-site
 
 **Real cluster.** Extended-suite only. The environment is ``file:site-env``: the
 shared SLURM template (recipes/environments/skypilot-slurm.template.yaml) rendered

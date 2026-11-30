@@ -454,7 +454,7 @@ UP (removed with `sky down`). If a BlueVela run fails that way, rerun it, and ru
 AWS_PROFILE=gb-skypilot PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/aws
 # A SLURM cluster: render its environment first (make test-env SITE=<site file>)
 make -C steps/train/fms-hf-tuning/skypilot test-env SITE=<site file>
-env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-site
+env -u AWS_PROFILE PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-site
 ```
 
 ## Follow-ups

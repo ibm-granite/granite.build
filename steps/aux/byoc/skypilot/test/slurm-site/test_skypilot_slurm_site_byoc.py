@@ -8,7 +8,7 @@ The step comes from the Space ``make space`` renders (``space_uri: ../../space``
 i.e. from your local source. Run it with::
 
     make -C steps/aux/byoc/skypilot test-env SITE=<site file>
-    make -C steps/aux/byoc/skypilot test TESTS=test/slurm-site
+    GB_ENVIRONMENT=STANDALONE make -C steps/aux/byoc/skypilot test TESTS=test/slurm-site
 
 **Real cluster.** Extended-suite only. The environment is ``file:site-env``: the
 shared SLURM template (recipes/environments/skypilot-slurm.template.yaml)

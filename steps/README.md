@@ -753,8 +753,12 @@ both test modes:
 
 ```
 make -C steps/<path>/skypilot test-env SITE=/abs/path/to/site.yaml
-make -C steps/<path>/skypilot test TESTS=test/slurm-site
+GB_ENVIRONMENT=STANDALONE make -C steps/<path>/skypilot test TESTS=test/slurm-site
 ```
+
+A `file:` environment needs a standalone server. `make test` defaults `GB_ENVIRONMENT`
+to `STANDALONE` only when it is unset, so set it explicitly if your shell exports
+another value.
 
 The site file lists the template's keys for your cluster, as for the recipes. Start
 from a recipe's `site.example.yaml`, e.g.
@@ -790,7 +794,8 @@ Notes:
 * Start from the shared environment (`configurations/assets/environments/...`) and
   edit the copy; the shared one is unaffected. Say in its header comment where it came
   from.
-* `file:` environment URIs work only on a standalone server, which `make test` uses.
+* `file:` environment URIs work only on a standalone server, which `make test` uses
+  unless `GB_ENVIRONMENT` is already set to something else.
 * The same rule applies to a relative `file:` `step_uri`, so a fixture can also ship a
   small helper step (`file:steps/<name>`). Don't use it for the step under test: that
   should come from the generated space (`space://steps/<path>`), so the test exercises
