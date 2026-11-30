@@ -61,20 +61,19 @@ step state is persisted (SQLite in standalone mode, PostgreSQL in shared deploym
 events are published on an event bus for notifications and the web UI.
 
 ```
-build.yaml
+build.yaml - defines computation
     │  
     ▼
-G.B  CLI via "gb build start"
-    │  sends build to gbserver 
+G.B  CLI via "gb build start" - sends build to gbserver 
+    │  
     ▼
-G.B  REST Server 
-    │  registers pending build
+G.B  REST Server - registers a build as pending
+    │  
     ▼
-G.B BuildWatcher
-    │  starts pending builds 
+G.B BuildWatcher - starts pending builds 
+    │  
     ▼
-G.B BuildRunner
-    │  orchestrates a single build execution
+G.B BuildRunner - orchestrates a single build execution
 ```
 
 #### Capabilities
@@ -96,7 +95,7 @@ G.B BuildRunner
 
 #### Build run-time components 
 
-Every build runs **in a space**. A space is a named, self-contained context that supplies
+Every build runs in a **space**. A space is a named, self-contained context that supplies
 everything a build references but does not define inline. A `build.yaml` therefore stays short
 and portable with references into the space, for example
 [`space://environments/skypilot/slurm/bluevela`](../../configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml) or
@@ -114,11 +113,11 @@ gbserver. A space can therefore override any shared environment, step or asset s
 its own copy. Spaces are registered in gbserver by name (`public`, for example), and the CLI and
 builds refer to them by that name. For the full `space.yaml` schema, `space://` resolution, and
 how to create and register a space, see
-[Spaces and `space.yaml`](../spaces/README.md).
+[Spaces and space.yaml](../spaces/README.md).
 
 **Secret managers:** Assets never contain credentials. They name secrets such as `HF_TOKEN`,
 `COS_ACCESS_KEY_ID` or an SSH key, and the space's secret manager resolves the values at build
-time. Four backends are available:
+time. Four secret managers are available:
 
 - `local`: file-backed secrets, with optional sync from a remote manager.
 - `env`: environment variables, convenient for CI.
@@ -136,7 +135,7 @@ that gives the environment `type` (the Python class that drives it), an optional
 from that compute. A `build.yaml` execution block (i.e. target) selects an environment with `environment_uri`. 
 The environment owns and executes the target lifecycle: 
 setup, launch, monitor and cleanup. It also owns the movement of artifacts to/from 
-the available asset stores and the compute.
+the available asset stores.
 For the full `environment.yaml` schema, 
 see [Environments](../environments/README.md).
 
@@ -246,7 +245,7 @@ Every other store type is supported per environment, as declared in its `environ
 > environment, used to support multiple compute clouds,
 > is discussed in [section III](#iii-skypilot-environment-specifics).
 
-A `build.yaml` is the generally the only file a user must write to run work on Granite.Build.
+A `build.yaml` is generally the only file a user must write to run work in Granite.Build.
 It names the targets, the environment each runs in, the artifacts each consumes and produces, and
 the steps, with their configuration. The file is purely declarative: it contains no
 orchestration logic, and everything it references by `space://` URI is resolved relative to
@@ -473,7 +472,7 @@ The output's `uri` then decides where the environment pushes the artifact.
 
 | Field | Type | Required | Default | Meaning |
 |-------|------|----------|---------|---------|
-| `uri` | string | no | — | Where the output is pushed. Templated at push time (see [II.6](#ii6-parameters-and-jinja-templating)). |
+| `uri` | string | yes | — | Where the output is pushed. Templated at push time (see [II.6](#ii6-parameters-and-jinja-templating)). |
 | `type` | string | no | — | The artifact type: `model`, `dataset`, `fileset` and so on. |
 | `public` | bool | no | `false` | `hf://` only: publish the pushed repository. Repositories are private by default. |
 | `store_push` | object | no | — | Push options for the output's store (see below). |
@@ -573,12 +572,12 @@ the store's pull and push and declare the store in its `assetstores`.
 
 ### II.4 Steps
 
-A step is the **reusable unit of computation**. The same `space://steps/train/hf-peft-sft` serves
-every build in a space, and its author maintains it in one place. Steps are **implemented and
-resolved per environment**. A step's `step.yaml` carries an `environment_configs` section with
+A step is the **reusable unit of computation**. The same step definition within
+a space servers every build in that space. Steps are **implemented and
+resolved per environment** wihtin the space. A step's `step.yaml` carries an `environment_configs` section with
 one entry per environment class it supports, and the resolver picks the copy that matches the
 target's environment. So `space://steps/command` resolves to a bash script under the Bash
-environment and to a SkyPilot task under Skypilot. A step that has no implementation for the
+environment and to a SkyPilot task under Skypilot environment. A step that has no implementation for the
 target's environment fails validation.
 
 ```yaml
@@ -604,14 +603,13 @@ on the step implementation. It can take them through its `config`, with the boun
 templated into its own fields. Alternatively, the step may expect inputs of a specific name and
 reference the bindings inside the step implementation.
 
-**Step-specific and step-independent configuration:** A step's `config` mixes two kinds of block:
+**Step-specific and step-independent configuration:** A step's `config` uses two separate dictionaries:
 
 - **Step-specific** keys and blocks are defined by the step's author and documented in the
-  step's `USAGE.md`. Examples: `command_config.command`, `hf_peft_sft_config.lora.r`, and
-  lmeval's top-level `benchmark` and `model_path`.
+  step's `USAGE.md`. For examples: `config.command_config.command`, `config.hf_peft_sft_config.lora.r`
 - **Step-independent** blocks are understood by gbserver or the environment for any step:
-  - `compute_config`;
-  - `launcher_config`, which overrides the launcher ([II.5](#ii5-overrides));
+  - `config.compute_config`;
+  - `config.launcher_config`, which overrides the launcher ([II.5](#ii5-overrides));
   - monitor settings such as `poll_interval_seconds`;
   - secret declarations (`config.<env>.secrets`).
 
