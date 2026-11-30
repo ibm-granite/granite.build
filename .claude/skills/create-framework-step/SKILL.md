@@ -123,12 +123,13 @@ like `items` or `keys`, suggest another name, or read it as
 - Basenames must be unique across all cluster dirs (no `__init__.py`; duplicates
   fail collection), including other categories' published copies under `test/steps/`. Use
   `test_<env>_<cluster>[_<variant>]_<category>_<name>.py`, with every hyphen
-  turned into an underscore (`test_skypilot_slurm_bluevela_text_norm.py`).
+  turned into an underscore (`test_skypilot_slurm_site_text_norm.py`).
 - Every build test gets `@extended_testing_only` and a skip gate for its infrastructure.
 - Mode-1 fixtures use `space_uri: ../../space`; `publish-step` rewrites it.
 - **A fixture whose `space_uri` points at `github.ibm.com` gets
-  `pytestmark = pytest.mark.ibm`.** So does a test on an IBM-only cluster (BlueVela) that uses the
-  local space. A remote `space_uri` is copied through publish unchanged, and it resolves
+  `pytestmark = pytest.mark.ibm`.** So does a test on an IBM-only cluster that uses the
+  local space (`lsf-bluevela`). `slurm-site` tests aren't marked `ibm`: they get their
+  environment from a site file (`make test-env`), see `references/clusters.md`. A remote `space_uri` is copied through publish unchanged, and it resolves
   the step **from that remote space**, not from your source. Say so in the test
   docstring. Tell the user the step must be published into the assets repo that
   space's `base_uris` chain to, before that test can pass. That publish is outside
