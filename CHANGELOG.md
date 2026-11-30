@@ -630,12 +630,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other package or version. `osv-gate.py` reads the same optional `exp:` / `pkg:`
   fields, and bare ids keep their old meaning. It also counts an OSV range that ends
   in `last_affected` as fixable when a later release exists.
-- **The gbserver image's wandb moves from 0.27.2 to 0.31.2 (#787).** 0.27.2's bundled
-  `wandb-core` binary has 49 trivy findings, 24 of them HIGH; 0.31.2's has none. SkyPilot
-  still caps `click<8.2`, so wandb is still installed with `--no-deps`, now also with
-  `--require-hashes` from `requirements-image-wandb.txt`. Its new `cwevals` requirement (a
-  pre-release that wandb imports only to log CES eval tables) is left out. The image build
-  now fails on a broken `import wandb, sky` and on any unmet requirement other than wandb's
-  `click>=8.2` floor and `cwevals`. wandb 0.31.2 verifies the API key over the network at
-  `wandb.login` by default and raises if the server is unreachable, so the lineage service
-  and indexer now pass `verify=False`, as 0.27.2 did by default.
+- **The gbserver image's wandb moves to 0.31.2 (#787).** The bundled `wandb-core` binary of
+  the previous release had HIGH trivy findings; this one has none. SkyPilot still caps
+  `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
+  an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
+  indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
