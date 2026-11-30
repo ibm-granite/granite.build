@@ -8,6 +8,12 @@ positional split, so it used to be reported as a problem on every config. That i
 the arms that scan, and wrong for the two arms whose LOSS_ARMS entry REQUIRES it: uld (ULD's
 teacher is the last assistant turn alone) and sampled_opd. For those, true is the contract and
 false or unset is the problem, which is the config the renderer refuses.
+
+The step form (#781, #795) is also checked against what the step does with a block: the
+keys its template drops (last_message_only off-policy for every arm but uld, use_uld_loss
+and every uld_* key, reported unless null or CustomGOLDConfig's default), and the values
+its renderer refuses (a loss_arm that is not exactly one of its arms, a vllm_num_servers
+argparse does not read as an integer).
 """
 
 import dataclasses
@@ -30,6 +36,8 @@ _REQUIRING = sorted(
     for arm, spec in rgc.LOSS_ARMS.items()
     if spec.get("requires", {}).get("last_message_only") is True
 )
+# Every other arm, and none.
+_NON_REQUIRING = sorted(a for a in rgc.LOSS_ARMS if a not in _REQUIRING) + [""]
 
 
 _STEP = masking.STEP_BLOCK
@@ -214,6 +222,12 @@ def _step_renders(tmp_path, gold):
     `gold` merged into gold_config (on-policy, one external server, lmbda 0.5, the two
     delivered-file checks off), and its render_gold_config.py command run under bash.
     Returns (exit code, the gold config written, or None)."""
+    rc, cfg, _ = _step_run(tmp_path, gold)
+    return rc, cfg
+
+
+def _step_run(tmp_path, gold):
+    """_step_renders, with the renderer's stderr: (exit code, config or None, stderr)."""
     import os
 
     from jinja2 import Template
@@ -255,11 +269,15 @@ def _step_renders(tmp_path, gold):
     env = dict(os.environ, PYBIN=sys.executable, DISTILL_HOME=str(home), CFG=str(out))
     env["NODES"] = "2"
     result = subprocess.run(
-        ["bash", "-c", "\n".join(lines)], env=env, capture_output=True, check=False
+        ["bash", "-c", "\n".join(lines)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.returncode != 0:
-        return result.returncode, None
-    return 0, yaml.safe_load(out.read_text())
+        return result.returncode, None, result.stderr
+    return 0, yaml.safe_load(out.read_text()), result.stderr
 
 
 @pytest.mark.parametrize("value", _READER_VALUES, ids=repr)
@@ -546,17 +564,41 @@ def test_the_cli_refuses_an_unknown_form(tmp_path):
         ("uld_reuse_student_input", "off", False),
         ("uld_reuse_student_input", None, False),
         ("uld_reuse_student_input", "t", True),
-        ("uld_max_unaligned_fraction", 0.5, True),
+        ("uld_max_unaligned_fraction", 0.5, False),
+        ("uld_max_unaligned_fraction", "0.5", False),
+        ("uld_max_unaligned_fraction", 0.4, True),
         ("uld_use_hybrid_loss", True, True),
+        ("uld_use_hybrid_loss", False, False),
+        ("uld_use_hybrid_loss", "off", False),
+        ("uld_crossentropy_weight", 0.0, False),
+        ("uld_crossentropy_weight", 0, False),
+        ("uld_crossentropy_weight", "0.0", False),
+        ("uld_crossentropy_weight", False, True),
+        ("uld_crossentropy_weight", 0.1, True),
+        ("uld_crossentropy_weight", "x", True),
+        ("uld_skip_student_eos", True, False),
+        ("uld_skip_student_eos", "true", False),
+        ("uld_skip_student_eos", False, True),
+        ("uld_matched_top_k", 0, False),
+        ("uld_matched_top_k", "0", False),
+        ("uld_matched_top_k", 4, True),
+        ("uld_token_merge_strategy", "observed", False),
+        ("uld_token_merge_strategy", "other", True),
+        ("uld_teacher_template_kwargs", [], False),
+        ("uld_teacher_template_kwargs", ["enable_thinking=true"], True),
+        ("uld_hybrid_matched_weight", None, False),
+        ("uld_hybrid_matched_weight", 0.5, True),
+        ("uld_not_a_field", 0, True),
     ],
     ids=repr,
 )
 def test_a_step_blocks_uld_keys_are_reported_when_they_ask_for_something(
     key, value, reported
 ):
-    """The step drops every uld_* key, and nothing reads the value. A mode that either
-    parser reads as false, or null, asks for nothing; any other uld_* key is a setting
-    that has no effect."""
+    """The step drops every uld_* key, and nothing reads the value, so the trainer's
+    default applies. Null, or CustomGOLDConfig's default for the field (a boolean by
+    either parser's reading, a number by its value), asks for nothing; any other value is
+    a setting that has no effect. A key that is not a field has no default."""
     cfg = {"response_template": _TEMPLATE, "loss_arm": "uld", "last_message_only": True}
     problems = masking.check_config(_DOC, {**cfg, key: value}, form=_STEP)
     assert any(p.startswith(f"{key} in a step's gold_config") for p in problems) is (
@@ -572,12 +614,12 @@ def test_a_requiring_arm_with_it_is_sound(arm):
         assert masking.check_config(_DOC, cfg, form=form) == []
 
 
-@pytest.mark.parametrize(
-    "arm", sorted(a for a in rgc.LOSS_ARMS if a not in _REQUIRING) + [""]
-)
+@pytest.mark.parametrize("arm", _NON_REQUIRING)
 def test_every_other_arm_keeps_todays_rule(arm):
     """Unchanged for the scanning arms: true bypasses the scan masking.json describes, and
-    false or unset is sound."""
+    false or unset is sound. In a step block off-policy, where the renderer drops it, true
+    is a setting with no effect instead (test_a_dropped_last_message_only_is_reported).
+    """
     forms = _forms(arm) if arm else [({}, _TRAINER), ({"loss_arm": ""}, _STEP)]
     for named, form in forms:
         base = {"response_template": _TEMPLATE, **named}
@@ -585,7 +627,15 @@ def test_every_other_arm_keeps_todays_rule(arm):
             # The renderer emits a step block's last_message_only on-policy only (for
             # these arms), so the bypass exists there; off-policy it is dropped.
             off = {**base, "last_message_only": True}
-            assert masking.check_config(_DOC, off, form=form) == []
+            (problem,) = masking.check_config(_DOC, off, form=form)
+            assert problem.startswith("last_message_only in a step's gold_config")
+            assert "bypasses" not in problem
+            assert (
+                masking.check_config(
+                    _DOC, {**off, "last_message_only": False}, form=form
+                )
+                == []
+            )
             base["vllm_num_servers"] = 1
         check = lambda cfg: masking.check_config(_DOC, cfg, form=form)  # noqa: E731
         assert check(base) == []
@@ -594,8 +644,10 @@ def test_every_other_arm_keeps_todays_rule(arm):
         assert "bypasses the response_template scan" in problem
 
 
-def _render(tmp_path, extra, nodes=1):
+def _render_rc(tmp_path, extra, nodes=1):
+    """Run the renderer; (exit code, rendered config or None, stderr)."""
     out = tmp_path / "gold_config.yaml"
+    out.unlink(missing_ok=True)
     cmd = [
         sys.executable,
         str(_RENDER),
@@ -606,8 +658,15 @@ def _render(tmp_path, extra, nodes=1):
     ]
     cmd += ["--model-name-or-path", "/s", "--teacher-model-name-or-path", "/t"]
     cmd += ["--dataset-name", "/d.jsonl", "--response-template", _TEMPLATE, *extra]
-    subprocess.run(cmd, check=True, capture_output=True)
-    return yaml.safe_load(out.read_text())
+    done = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    cfg = yaml.safe_load(out.read_text()) if done.returncode == 0 else None
+    return done.returncode, cfg, done.stderr
+
+
+def _render(tmp_path, extra, nodes=1):
+    rc, cfg, err = _render_rc(tmp_path, extra, nodes)
+    assert rc == 0, err
+    return cfg
 
 
 def test_what_the_renderer_emits_for_uld_passes(tmp_path):
@@ -629,3 +688,205 @@ def test_what_the_renderer_emits_for_jsd_with_it_is_still_reported(tmp_path):
     assert cfg["last_message_only"] is True
     (problem,) = _lmo_problems(cfg)
     assert "bypasses" in problem
+
+
+# The minimal flags each arm needs to render, beyond the arm (as in
+# test_render_gold_config_arms_golden.py's _ARM_ARGS).
+_ARM_RENDER_ARGS = {
+    "kl_interpolation": ["--beta", "0.5"],
+    "liger_fused_jsd": ["--use-liger-fused-jsd", "true"],
+    "liger_fused_kl_interpolation": ["--use-liger-fused-jsd", "true", "--beta", "0.5"],
+}
+
+
+def test_the_step_arms_are_the_renderers():
+    """check_config's list of a step block's arms is render_gold_config.py's LOSS_ARMS,
+    plus "" (the template's default, no arm)."""
+    assert set(masking._STEP_LOSS_ARMS) == {"", *rgc.LOSS_ARMS}
+    assert len(masking._STEP_LOSS_ARMS) == len(set(masking._STEP_LOSS_ARMS))
+
+
+@pytest.mark.parametrize("arm", _NON_REQUIRING, ids=lambda a: a or "<none>")
+def test_a_dropped_last_message_only_is_reported(tmp_path, arm):
+    """#795 item 1, against the renderer: off-policy, a step block's last_message_only:
+    true is dropped for every arm but uld (the renderer's output has no such key), and
+    check_config reports it as a setting with no effect. On-policy the key is emitted,
+    and true is the scan bypass. An arm the renderer refuses under one policy for its own
+    lmbda rule (ce on-policy, the distillm2 arms off-policy) is checked under the other.
+    """
+    extra = [
+        "--loss-arm",
+        arm,
+        *_ARM_RENDER_ARGS.get(arm, []),
+        "--last-message-only",
+        "true",
+    ]
+    cfg = {"response_template": _TEMPLATE, "loss_arm": arm, "last_message_only": True}
+    checked = 0
+
+    rc, rendered, err = _render_rc(tmp_path, extra)
+    if rc == 0:
+        assert "last_message_only" not in rendered
+        problems = masking.check_config(_DOC, cfg, form=_STEP)
+        assert [p for p in problems if "last_message_only" in p] == [
+            masking._dropped_by_the_step("last_message_only", arm)
+        ]
+        checked += 1
+    else:
+        assert "requires" in err and "lmbda" in err, err
+
+    on = ["--vllm-num-servers", "1", "--lmbda", "0.5"]
+    rc, rendered, err = _render_rc(tmp_path, [*extra, *on], nodes=2)
+    if rc == 0:
+        assert rendered["last_message_only"] is True
+        on_cfg = {**cfg, "vllm_num_servers": 1}
+        (problem,) = masking.check_config(_DOC, on_cfg, form=_STEP)
+        assert "bypasses the response_template scan" in problem
+        checked += 1
+    else:
+        assert "requires" in err and "lmbda" in err, err
+    assert checked
+
+
+def test_uld_keeps_last_message_only_off_policy(tmp_path):
+    """The one arm whose off-policy config keeps the key: not reported."""
+    rc, rendered, err = _render_rc(
+        tmp_path, ["--loss-arm", "uld", "--last-message-only", "true"]
+    )
+    assert rc == 0, err
+    assert rendered["last_message_only"] is True
+    cfg = {"response_template": _TEMPLATE, "loss_arm": "uld", "last_message_only": True}
+    assert masking.check_config(_DOC, cfg, form=_STEP) == []
+
+
+def test_the_dropped_key_defaults_are_custom_gold_configs():
+    """_DROPPED_KEY_DEFAULTS is CustomGOLDConfig's default for use_uld_loss and every
+    uld_* field, trl's GOLDConfig's included: no field missing, none extra, none
+    different. Needs trl, so it runs in the GPU image (`make test-in-image`)."""
+    pytest.importorskip("trl")
+    from gb_steps_post_training.distillation.custom_gold_config import (
+        CustomGOLDConfig,
+    )
+
+    defaults = {}
+    for f in dataclasses.fields(CustomGOLDConfig):
+        if f.name == "use_uld_loss" or f.name.startswith("uld_"):
+            if f.default is not dataclasses.MISSING:
+                defaults[f.name] = f.default
+            else:
+                defaults[f.name] = f.default_factory()
+    assert masking._DROPPED_KEY_DEFAULTS == defaults
+    for key, value in defaults.items():
+        assert type(masking._DROPPED_KEY_DEFAULTS[key]) is type(value), key
+
+
+@pytest.mark.parametrize(
+    "value",
+    [" uld", "Uld", "ULD", "uld ", "adaptive_kld", "nope", None, True, 1],
+    ids=repr,
+)
+def test_a_loss_arm_the_step_refuses_is_reported(tmp_path, value):
+    """#795 item 3, through the step's real template and renderer: the template passes
+    loss_arm quoted, as written, and render_gold_config.py refuses any value that is not
+    exactly one of its arms. check_config reports that refusal, and only that: it does
+    not normalise the value, and says nothing about last_message_only for a block the
+    renderer refuses before it emits anything."""
+    gold = {"loss_arm": value, "last_message_only": True}
+    rc, _, err = _step_run(tmp_path, gold)
+    assert rc != 0
+    assert "loss_arm=" in err
+    cfg = {"response_template": _TEMPLATE, **gold, "vllm_num_servers": 1}
+    (problem,) = masking.check_config(_DOC, cfg, form=_STEP)
+    assert problem.startswith(f"loss_arm is {value!r}, which is not one of")
+    off = {k: v for k, v in cfg.items() if k != "vllm_num_servers"}
+    (problem,) = masking.check_config(_DOC, off, form=_STEP)
+    assert problem.startswith(f"loss_arm is {value!r}, which is not one of")
+
+
+@pytest.mark.parametrize("arm", ["", "jsd", "uld"], ids=lambda a: a or "<none>")
+def test_the_step_takes_an_exact_arm(tmp_path, arm):
+    """The other direction, through the same template: an exact arm renders."""
+    gold = {"loss_arm": arm, "last_message_only": True}
+    rc, _, err = _step_run(tmp_path, gold)
+    assert rc == 0, err
+    cfg = {"response_template": _TEMPLATE, **gold, "vllm_num_servers": 1}
+    problems = masking.check_config(_DOC, cfg, form=_STEP)
+    assert not any(p.startswith("loss_arm is ") for p in problems)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [0, 1, 2, -1, "+1", "01", "1", " 1", None, "", " ", "abc", 1.5, "1.0", True, [1]],
+    ids=repr,
+)
+def test_vllm_num_servers_is_read_as_the_step_renders_it(tmp_path, value):
+    """The step renders vllm_num_servers unquoted onto the renderer's command line, which
+    parses it with argparse's int. check_config reads it the same way: a value the
+    renderer refuses is reported as that refusal, and no last_message_only report is
+    made for it."""
+    gold = {"vllm_num_servers": value, "loss_arm": "jsd", "last_message_only": True}
+    servers = masking._step_vllm_num_servers(gold)
+    if servers == 0:
+        # Off-policy: lmbda 0.5 would be refused there for a reason of its own.
+        gold["lmbda"] = 0.0
+    rc, _, err = _step_run(tmp_path, gold)
+    # Only the parse is compared: at 0 the renderer also refuses the step's external
+    # vLLM binding, for a reason of its own.
+    parse_refused = "invalid int value" in err or "expected one argument" in err
+    assert parse_refused is (servers is None), err
+    if servers is not None and servers > 0:
+        assert rc == 0, err
+    problems = masking.check_config(
+        _DOC, {"response_template": _TEMPLATE, **gold}, form=_STEP
+    )
+    if servers is None:
+        (problem,) = problems
+        assert problem.startswith(f"vllm_num_servers is {value!r}: ")
+    elif servers > 0:
+        (problem,) = problems
+        assert "bypasses the response_template scan" in problem
+    else:
+        assert problems == [masking._dropped_by_the_step("last_message_only", "jsd")]
+
+
+def _perturbed(default):
+    """A value other than `default`, of the field's type."""
+    if isinstance(default, bool):
+        return not default
+    if default is None:
+        return 0.5
+    if isinstance(default, float):
+        return default + 0.25
+    if isinstance(default, int):
+        return default + 1
+    if isinstance(default, str):
+        return default + "-other"
+    if isinstance(default, list):
+        return ["x=y"]
+    raise AssertionError(f"no perturbation for {default!r}")
+
+
+@pytest.mark.parametrize("key", sorted(masking._DROPPED_KEY_DEFAULTS))
+def test_every_dropped_key_is_silent_at_its_default_and_reported_otherwise(key):
+    """Every entry of _DROPPED_KEY_DEFAULTS, without trl: its default (and null) asks for
+    nothing, and any other value is reported. The table itself is compared with the
+    dataclass in test_the_dropped_key_defaults_are_custom_gold_configs, which needs trl.
+    """
+    default = masking._DROPPED_KEY_DEFAULTS[key]
+    cfg = {"response_template": _TEMPLATE, "loss_arm": "uld", "last_message_only": True}
+    reported = lambda v: any(  # noqa: E731
+        p.startswith(f"{key} in a step's gold_config")
+        for p in masking.check_config(_DOC, {**cfg, key: v}, form=_STEP)
+    )
+    assert not reported(default)
+    assert not reported(None)
+    assert reported(_perturbed(default))
+
+
+@pytest.mark.parametrize(
+    "arm", sorted(masking._STEP_LOSS_ARMS), ids=lambda a: a or "<none>"
+)
+def test_a_named_arm_is_not_reported_as_unknown(arm):
+    cfg = {"response_template": _TEMPLATE, "loss_arm": arm, "last_message_only": True}
+    problems = masking.check_config(_DOC, cfg, form=_STEP)
+    assert not any(p.startswith("loss_arm is ") for p in problems)

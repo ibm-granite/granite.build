@@ -648,8 +648,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       an empty value, which the renderer refuses, are reported.
     - A `loss_arm` key in a trainer config is reported: `TrlParser` refuses it.
     - In a step block, `last_message_only: true` off-policy is no longer reported as the
-      scan bypass for an arm other than uld: the renderer drops it there. Every other
-      `uld_*` key in a step block is reported as having no effect.
+      scan bypass for an arm other than uld: the renderer drops it there, so it is
+      reported as a setting with no effect (#795). Every other `uld_*` key in a step
+      block is reported as having no effect unless it is null or `CustomGOLDConfig`'s
+      default for the field (#795).
+    - In a step block, check-config reports two of the step's renderer refusals, and
+      then makes no scan-bypass or no-effect report for
+      `last_message_only` (#795; a requiring arm's own problem is still reported): a
+      `loss_arm` that is not exactly one of its arms (`" uld"`, `"Uld"`, `"ULD"`; the
+      template passes the value as written), and a `vllm_num_servers` that argparse does
+      not read as an integer (null, `""`, `1.5`, `"1.0"`, `true`). The defaults table is
+      compared with `CustomGOLDConfig` where trl is installed (the GPU image's
+      `make test-in-image`); the arm list with the renderer's `LOSS_ARMS` in CI. It
+      still reads no lmbda key. `masking.py` is baked into both distill images, so the
+      change reaches a step run once the images are rebuilt and the steps repinned.
   - The distill recipe refuses, before submission, every arm configuration the step's
     renderer refuses: an unknown or rejected arm, a switch set against the arm
     (`USE_LIGER_FUSED_JSD`, `USE_SAMPLED_OPD_LOSS`), ce off its lmbda 0, the distillm2

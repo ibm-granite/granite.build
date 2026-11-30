@@ -13,6 +13,7 @@ rollout server, the ladder and the trainer's save grid, the recipe's config keys
 and the steps' schemas.
 """
 
+import ast
 import pathlib
 import re
 import sys
@@ -583,6 +584,68 @@ def test_every_config_the_recipe_accepts_the_step_renderer_accepts(tmp_path, par
     rendered = _recipe_refusal(tmp_path, params)
     if rendered is not None:
         _logit_distill_renders(tmp_path, rendered)
+
+
+def test_check_configs_step_arms_are_the_renderers():
+    """masking.py check-config's list of a step block's arms (#795) is the step
+    renderer's LOSS_ARMS, plus "". Here as well as in the step's own suite, because CI
+    runs test/unit and not the steps' suites. masking imports without trl."""
+    sys.path.insert(0, str(_STEPS / "train/distill/src"))
+    from gb_steps_post_training.distillation import masking
+
+    assert set(masking._STEP_LOSS_ARMS) == {"", *_RGC.LOSS_ARMS}
+
+
+def test_the_dropped_key_defaults_cover_the_in_repo_uld_fields():
+    """masking.py's _DROPPED_KEY_DEFAULTS has, for every use_uld_loss / uld_* field that
+    CustomGOLDConfig itself defines, an entry of equal value and type. Read with ``ast``
+    from the field(default=...) literals: nothing is imported or executed, so it needs
+    neither trl nor torch and cannot leak a stub into another test. A field whose default
+    is not a literal (or a bare list/dict factory) fails here rather than being skipped.
+    The fields that come from trl's GOLDConfig are compared only where trl is installed,
+    by the step's test_the_dropped_key_defaults_are_custom_gold_configs."""
+    sys.path.insert(0, str(_STEPS / "train/distill/src"))
+    from gb_steps_post_training.distillation import masking
+
+    path = (
+        _STEPS
+        / "train/distill/src/gb_steps_post_training/distillation/custom_gold_config.py"
+    )
+    tree = ast.parse(path.read_text(), filename=str(path))
+    (cls,) = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.ClassDef) and n.name == "CustomGOLDConfig"
+    ]
+    own = {}
+    for node in cls.body:
+        if not (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and (node.target.id == "use_uld_loss" or node.target.id.startswith("uld_"))
+        ):
+            continue
+        name, value = node.target.id, node.value
+        assert value is not None, f"{name} has no default"
+        if (
+            isinstance(value, ast.Call)
+            and ast.unparse(value.func) == "field"
+            and value.keywords
+        ):
+            kw = {k.arg: k.value for k in value.keywords}
+            if "default" in kw:
+                value = kw["default"]
+            else:
+                factory = ast.unparse(kw["default_factory"])
+                assert factory in ("list", "dict"), f"{name}: factory {factory}"
+                own[name] = {"list": [], "dict": {}}[factory]
+                continue
+        own[name] = ast.literal_eval(value)
+    assert len(own) >= 15, sorted(own)  # the class's own fields were found
+    for name, default in own.items():
+        assert name in masking._DROPPED_KEY_DEFAULTS, name
+        table = masking._DROPPED_KEY_DEFAULTS[name]
+        assert table == default and type(table) is type(default), name
 
 
 @pytest.mark.parametrize("arm", sorted(_RGC.LOSS_ARMS))
