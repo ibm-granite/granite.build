@@ -62,23 +62,19 @@ events are published on an event bus for notifications and the web UI.
 
 ```
 build.yaml
-    │  gb build start
+    │  
     ▼
-gbserver REST API
+G.B  CLI via `gb build start`
+    │  sends build to gbserver 
+    ▼
+G.B  REST Server 
     │  registers pending build
     ▼
-BuildWatcher
+G.B BuildWatcher
     │  starts pending builds 
     ▼
-BuildRunner
+G.B BuildRunner
     │  orchestrates a single build execution
-    ▼
-Environment
-(bash, docker, k8s, lsf, skypilot)
-    │  pull inputs · run steps · push outputs
-    ▼
-Asset stores
-(hf, s3, env, mem, …)
 ```
 
 #### Capabilities
