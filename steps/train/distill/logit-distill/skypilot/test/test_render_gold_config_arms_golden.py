@@ -1,28 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Every loss arm renders byte-identically to main, except `uld`, which changes as stated.
+r"""Every loss arm renders as recorded in render_gold_config_golden.json.
 
-On main (a86c3405, "move the distill images to vLLM 0.33 and trl 1.18 (#779)") the renderer
+The fixture holds, for every arm, on- and off-policy, with last_message_only false and true,
+the renderer's exit code and output bytes. It was first recorded from main's renderer at
+a86c3405 ("move the distill images to vLLM 0.33 and trl 1.18 (#779)"), where the renderer
 dropped last_message_only off-policy (_ONLINE_ONLY), so the uld arm could not get the
-last_message_only=true its alignment needs. The uld arm now requires it, and the key is
-emitted off-policy for that arm alone. This test pins the "alone". For every arm, on- and
-off-policy, with last_message_only false and true, it compares the renderer's exit code and
-output bytes with those of main's renderer, recorded in
-render_gold_config_golden_main_a86c3405.json. For uld the expected difference is spelled out:
-false now fails to render, and true off-policy gains exactly one trailing
-`last_message_only: true` line.
+last_message_only=true its alignment needs. It was then regenerated from the current
+renderer, and only the four uld cases changed: false now fails to render (rc 2), and true
+off-policy gains `last_message_only: true`. Every other arm is byte-identical to main's.
 
-The fixture was written by running this module against main's renderer. a86c3405 is a main
-commit, so this still works after the branch is squash-merged. Run it from the step
-directory (steps/train/distill/logit-distill/skypilot):
+Two tests. test_every_arm_renders_as_recorded compares the current renderer with the fixture
+for every case. test_uld_contract_is_pinned_in_the_fixture reads the fixture and pins what
+uld's entries must say, so that regenerating it from a renderer that lost the contract fails
+there instead of being recorded.
 
-    git show a86c3405:steps/train/distill/logit-distill/skypilot/src/render_gold_config.py \\
-        > /tmp/render_main.py
-    python test/test_render_gold_config_arms_golden.py --write /tmp/render_main.py \\
-        test/render_gold_config_golden_main_a86c3405.json
+After a deliberate renderer change that alters some arm's output, regenerate the fixture from
+the CURRENT renderer, review its diff (it must show only the intended change) and say so in
+that commit. Run from the step directory (steps/train/distill/logit-distill/skypilot):
 
-Regenerate it only for a renderer change that is meant to alter other arms' output, and say
-so in that commit.
+    python3 test/test_render_gold_config_arms_golden.py --write src/render_gold_config.py test/render_gold_config_golden.json
 """
 
 import json
@@ -33,7 +30,7 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _RENDER = _HERE.parent / "src" / "render_gold_config.py"
-_GOLDEN = _HERE / "render_gold_config_golden_main_a86c3405.json"
+_GOLDEN = _HERE / "render_gold_config_golden.json"
 
 _REQUIRED = [
     "--model-name-or-path",
@@ -99,8 +96,12 @@ def _render_all(renderer):
     }
 
 
-def test_every_arm_but_uld_is_byte_identical_and_uld_changes_as_stated():
-    golden = json.loads(_GOLDEN.read_text(encoding="utf-8"))
+def _load():
+    return json.loads(_GOLDEN.read_text(encoding="utf-8"))
+
+
+def test_every_arm_renders_as_recorded():
+    golden = _load()
     current = _render_all(_RENDER)
     assert sorted(current) == sorted(
         golden
@@ -111,23 +112,21 @@ def test_every_arm_but_uld_is_byte_identical_and_uld_changes_as_stated():
     assert rendered_arms == {f"arm={a or '<none>'}" for a in _ARM_ARGS} - {
         "arm=adaptive_kld"
     }
-    for case_id, want in golden.items():
-        got = current[case_id]
-        if not case_id.startswith("arm=uld "):
-            assert got == want, case_id
-            continue
-        if case_id.endswith("last_message_only=false"):
-            # Rendered on main, and trained on nothing; refused now.
-            assert want["rc"] == 0 and got == {"rc": 2, "yaml": None}, case_id
-        elif "policy=off " in case_id:
-            # The one off-policy addition, appended after the arm's own switch.
-            assert want["rc"] == 0, case_id
-            assert got["rc"] == 0, case_id
-            assert got["yaml"] == want["yaml"] + "last_message_only: true\n", case_id
-        else:
-            # On-policy the key was already emitted, for every arm.
-            assert got == want, case_id
-            assert "last_message_only: true\n" in got["yaml"], case_id
+    changed = sorted(c for c in golden if current[c] != golden[c])
+    assert not changed, f"rendered differently from the fixture: {changed}"
+
+
+def test_uld_contract_is_pinned_in_the_fixture():
+    """The uld arm's contract, read from the fixture so that regenerating it from a
+    renderer that lost the contract fails here rather than being recorded."""
+    golden = _load()
+    for policy in _POLICY_ARGS:
+        assert golden[f"arm=uld policy={policy} last_message_only=false"] == {
+            "rc": 2,
+            "yaml": None,
+        }, policy
+        yaml_true = golden[f"arm=uld policy={policy} last_message_only=true"]["yaml"]
+        assert "last_message_only: true\n" in yaml_true, policy
 
 
 if __name__ == "__main__":
@@ -135,7 +134,14 @@ if __name__ == "__main__":
         sys.exit(
             "usage: test_render_gold_config_arms_golden.py --write RENDERER OUT.json"
         )
+    rendered = _render_all(Path(sys.argv[2]))
+    # rc 0 is a rendered config and rc 2 is a refusal; anything else is a crash, which must
+    # not be recorded as the expected output.
+    crashed = sorted(c for c, g in rendered.items() if g["rc"] not in (0, 2))
+    if crashed:
+        sys.exit(
+            f"refusing to write: the renderer crashed (rc not 0 or 2) on {crashed}"
+        )
     Path(sys.argv[3]).write_text(
-        json.dumps(_render_all(Path(sys.argv[2])), indent=1, sort_keys=True) + "\n",
-        encoding="utf-8",
+        json.dumps(rendered, indent=1, sort_keys=True) + "\n", encoding="utf-8"
     )
