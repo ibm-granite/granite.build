@@ -340,11 +340,12 @@ sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/fms-hf-
 exists. Run `make check-published` after any change to the template, `src/`,
 `USAGE.md` or a build test.
 
-## BlueVela image cache
+## SLURM image cache
 
-The `bluevela` environment's `slurm_image_cache` (#560) imports the registry image
-once into `/proj/granite-build/g4os/enroot/<image>.sqsh` in a CPU job; later runs
-start from it. A new `IMAGE_VERSION` is imported on its first run.
+On SLURM, the site environment's `slurm_image_cache` (#560) imports the registry
+image once into `<share_path>/enroot/<image>.sqsh` in a CPU job (`share_path` is the
+site file's `IMAGE_CACHE_SHARE_PATH`); later runs start from it. A new
+`IMAGE_VERSION` is imported on its first run.
 
 ## How ClearML is wired
 
@@ -405,7 +406,7 @@ published, and need `PYTEST_ADDOPTS=-s` (two launches in one pytest process).
 | Cluster | Targets (peft_method / distributed) | Proves |
 |---|---|---|
 | `test/aws` (A10G:1) | `full` (none / ddp), `alora` (alora / ddp) | image pull, inline `hf download`, full fine-tuning with flash-attn on Ampere, aLoRA, the chat handler on HF-id data |
-| `test/slurm-bluevela` (H200:2, `ibm`) | `lora-fsdp` (lora / fsdp, bound `dataset`), `full-fsdp` (none / fsdp, `data_config`) | Pyxis + `.sqsh`, FSDP1 saving a non-empty adapter, `data_config` reading a bound input, ClearML offline |
+| `test/slurm-site` (H200:2, site environment) | `lora-fsdp` (lora / fsdp, bound `dataset`), `full-fsdp` (none / fsdp, `data_config`) | Pyxis + `.sqsh`, FSDP1 saving a non-empty adapter, `data_config` reading a bound input, ClearML offline |
 
 **aws result on `fms-v3.2.2-5`** (build `bffe21f8`, 2026-11-13): passed in 6m57s, both
 targets on g5.xlarge, loss to about 1.62 as on `-4`. The new `tensor_count` metadata
@@ -451,8 +452,9 @@ UP (removed with `sky down`). If a BlueVela run fails that way, rerun it, and ru
 ```bash
 # aws (costs money)
 AWS_PROFILE=gb-skypilot PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/aws
-# BlueVela (needs ~/.ssh/ibm-bluevela.key and the BV_SSH_PRIVATE_KEY space secret)
-env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-bluevela
+# A SLURM cluster: render its environment first (make test-env SITE=<site file>)
+make -C steps/train/fms-hf-tuning/skypilot test-env SITE=<site file>
+env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-site
 ```
 
 ## Follow-ups

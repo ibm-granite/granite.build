@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.site_env import SITE_ENV_URI
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -19,7 +20,7 @@ _TEMPLATE_TEXT = (_HERE.parent / "step-template.yaml").read_text()
 _VALIDATE_TEXT = (_HERE.parent / "macros" / "validate.j2").read_text()
 _DEFAULTS = yaml.safe_load(_TEMPLATE_TEXT)["config"]["hf_peft_sft_config"]
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-BUILDS = ["build.yaml", "aws/build.yaml", "slurm-bluevela/build.yaml"]
+BUILDS = ["build.yaml", "aws/build.yaml", "slurm-site/build.yaml"]
 _OWNED = frozenset(
     re.findall(
         r'"([a-z_0-9]+)"', re.findall(r"set owned = \[(.*?)\]", _VALIDATE_TEXT)[0]
@@ -124,13 +125,14 @@ def test_fixtures_cover_every_method_and_sharding_mode():
     }
 
 
-def test_bluevela_fixture_stages_a_small_base_model():
-    # BlueVela's hfpull runs in the cpu partition's 1 GiB cgroup (gbserver drops
-    # compute_config memory on slurm) and downloads the whole repo with parallel
-    # workers. SmolLM2-135M-Instruct also ships 1.7 GB of onnx exports and is
-    # OOM-killed there (probe jobs 563715/563716); the base repo is 272 MB. The
-    # Instruct chat template is cloned at train time instead (same vocab).
-    for target in _targets("slurm-bluevela/build.yaml"):
+def test_slurm_fixture_stages_a_small_base_model():
+    # On SLURM, hfpull runs in the CPU partition's 1 GiB per-job memory default
+    # (gbserver drops compute_config memory on slurm) and downloads the whole repo
+    # with parallel workers. SmolLM2-135M-Instruct also ships 1.7 GB of onnx
+    # exports and is OOM-killed there (measured on probe jobs); the base repo is
+    # 272 MB. The Instruct chat template is cloned at train time instead (same
+    # vocab).
+    for target in _targets("slurm-site/build.yaml"):
         assert (
             target["inputs"]["base_model"]["uri"] == "hf:///HuggingFaceTB/SmolLM2-135M"
         )
@@ -141,22 +143,14 @@ def test_bluevela_fixture_stages_a_small_base_model():
         )
 
 
-def test_bluevela_fixture_matches_the_environment():
-    repo = _HERE.parents[4]
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        ).read_text()
-    )
-    for target in _targets("slurm-bluevela/build.yaml"):
-        assert (
-            target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
-        )
+def test_slurm_fixture_runs_on_the_site_environment():
+    # The environment is the shared SLURM template rendered from a site file
+    # (make test-env). Its GPU constraint pins jobs to one GPU model, so every GPU
+    # request names a model (the fixture's calibrated one), not a bare count.
+    for target in _targets("slurm-site/build.yaml"):
+        assert target["environment_uri"] == SITE_ENV_URI
         acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-        assert (
-            acc.split(":")[0].lower() == env["config"]["sbatch_options"]["constraint"]
-        )
+        assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*:[1-9][0-9]*", acc), acc
 
 
 def test_every_referenced_param_is_defined():

@@ -39,14 +39,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_openinstruct_sft_setup_sh.py
   test_skypilot_train_openinstruct_sft_render.py
   aws/test_skypilot_aws_train_openinstruct_sft.py                   real EC2 (A10G:1)
-  slurm-bluevela/test_skypilot_slurm_bluevela_train_openinstruct_sft.py  real BlueVela (H200:1)
+  slurm-site/test_skypilot_slurm_site_train_openinstruct_sft.py     a real SLURM cluster (site environment, H200:1)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture
   aws/buildtest.yaml        aws build test expectations
-  slurm-bluevela/build.yaml       BlueVela build test fixture
-  slurm-bluevela/buildtest.yaml   BlueVela build test expectations
+  slurm-site/build.yaml     SLURM build test fixture
+  slurm-site/buildtest.yaml SLURM build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -182,9 +182,9 @@ per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 - Bump the suffix (`-1` to `-2`) when the Dockerfile or `src/` changes.
 - Bump the prefix with the Open-Instruct pin (for example `oi-v0.4.0-1`).
 
-After a bump, publish the image, then re-run `make publish-step`. BlueVela
-re-imports the new tag automatically on its next run (see
-[BlueVela image cache](#bluevela-image-cache)).
+After a bump, publish the image, then re-run `make publish-step`. A SLURM
+cluster re-imports the new tag automatically on its next run (see
+[SLURM image cache](#slurm-image-cache)).
 
 ## Publishing the image
 
@@ -213,15 +213,16 @@ build needs well over 60 GB free in the podman machine.
 registry, so publish the image first. Run `make check-published` after any change
 to the template, `src/`, `USAGE.md` or a build test.
 
-## BlueVela image cache
+## SLURM image cache
 
-The `bluevela` SLURM environment's `slurm_image_cache` block (#560) caches the
-step's registry image as `/proj/granite-build/g4os/enroot/<image>.sqsh`. A cold cache
-is filled by a CPU import job before the first GPU job (gbserver waits up to 5 h,
-queueing included); later launches start the container from the `.sqsh` in seconds.
-Bumping `IMAGE_VERSION` therefore needs nothing on BlueVela: the next run imports
-the new tag. To force a re-import of an unchanged tag, delete its `.sqsh` there.
-See `docs/environments/skypilot-slurm.md`, "slurm_image_cache".
+The SLURM site environment's `slurm_image_cache` block (#560) caches the step's
+registry image as `<share_path>/enroot/<image>.sqsh` (`share_path` is the site
+file's `IMAGE_CACHE_SHARE_PATH`). A cold cache is filled by a CPU import job before
+the first GPU job (gbserver waits up to 5 h, queueing included); later launches
+start the container from the `.sqsh` in seconds. Bumping `IMAGE_VERSION` therefore
+needs nothing on the cluster: the next run imports the new tag. To force a
+re-import of an unchanged tag, delete its `.sqsh` there. See
+`docs/environments/skypilot-slurm.md`, "slurm_image_cache".
 
 ## How ClearML is wired
 
@@ -281,9 +282,9 @@ env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
 The two build tests are marked `extended` and train three steps on a real GPU. Both
 need the image published first.
 
-| | aws | slurm-bluevela |
+| | aws | slurm-site |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `file:site-env` (rendered from a site file) |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | GPU | `A10G:1` | `H200:1` (the environment pins `h200`), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
@@ -309,17 +310,20 @@ cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
 reuses the published image.
 
-### slurm-bluevela
+### slurm-site
 
-Marked `ibm`. Skips unless the BlueVela key for the `granitebuild` functional ID is
-at `~/.ssh/ibm-bluevela.key`, and skips in SPS CI. A cold image cache adds an
-import job before the GPU job (about 10 minutes, plus CPU-partition queueing; see
-[BlueVela image cache](#bluevela-image-cache)).
+Runs on the site environment (`file:site-env`), which `make test-env SITE=<site
+file>` renders from the shared SLURM template and your site file. Skips until it is
+rendered and the local space holds the SSH key secret the site file names
+(`SSH_KEY_SECRET`; `gb secret create <name> --from-file <private key>`), and skips
+in SPS CI. A cold image cache adds an import job before the GPU job (about 10
+minutes, plus CPU-partition queueing; see [SLURM image cache](#slurm-image-cache)).
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot space
+make -C steps/train/openinstruct-sft/skypilot test-env SITE=<site file>
 cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
-  python -m pytest -s test/slurm-bluevela -k test_runner    # with the repo .venv active
+  python -m pytest -s test/slurm-site -k test_runner    # with the repo .venv active
 ```
 
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call

@@ -1,13 +1,12 @@
-# YAML spec for test_skypilot_slurm_bluevela_train_hf_peft_sft.py.
+# YAML spec for test_skypilot_slurm_site_train_hf_peft_sft.py.
 targets:
   - lora-fsdp
   - qlora-deepspeed
 target_expectations:
   - target_name: lora-fsdp
     # skypilot/slurm runs each hf:// pull as its own hfpull step:
-    # hfpull(base_model) + hfpull(dataset) + step. Calibrated on BlueVela,
-    # build 611571b7 (2026-10-31, peft-v0.21.2-3); re-confirmed on -4 (48212174), -5 (1611018c)
-    # and -6 (e09542a3).
+    # hfpull(base_model) + hfpull(dataset) + step. Calibrated on the cluster's
+    # last run (peft-v0.21.2-3); re-confirmed on -4, -5 and -6.
     step_count: 3
     input_artifact_count: 2
     output_artifact_count: 1
@@ -33,10 +32,10 @@ target_expectations:
         metadata_matches:
           method: "qlora"
           peft_version: "0\\.21\\.2"
-space_uri: ../../space
+space_uri: ../../../../../../configurations/spaces/local
 tests:
   - runner
 simulate_step_failure: false
-# A cold image cache adds a CPU import job first; then gpu-mid queueing for two
+# A cold image cache adds a CPU import job first; then GPU-partition queueing for two
 # 2-GPU jobs, hfpull jobs, and short runs.
 timeout_minutes: 300

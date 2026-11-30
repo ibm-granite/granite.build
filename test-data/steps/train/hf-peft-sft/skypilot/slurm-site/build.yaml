@@ -1,17 +1,19 @@
 granite.build:
-  name: skypilot-slurm-bluevela-hf-peft-sft
-  # HF-PEFT SFT on IBM BlueVela over SLURM: the two SHARDED paths, each on two
-  # H200s. SUCCESS proves: hfpull steps stage inputs onto shared /proj, the image
-  # runs under Pyxis from the shared .sqsh cache, LoRA trains under FSDP on a
+  name: skypilot-slurm-site-hf-peft-sft
+  # HF-PEFT SFT over SLURM: the two SHARDED paths, each on two H200s. SUCCESS
+  # proves: hfpull steps stage inputs onto the shared filesystem, the image runs
+  # under Pyxis from the shared .sqsh cache, LoRA trains under FSDP on a
   # BOUND dataset and QLoRA under DeepSpeed ZeRO-3 on HF-id data, ClearML tracks
   # in offline mode, and each `adapter` artifact is registered.
   #
-  # The base model is SmolLM2-135M, not -Instruct as on aws: BlueVela's hfpull runs
-  # in a 1 GiB cpu-partition cgroup and pulls the whole repo, and the Instruct repo's
-  # 1.7 GB of onnx exports get it OOM-killed. TRL clones the Instruct chat template.
+  # The base model is SmolLM2-135M, not -Instruct as on aws: hfpull runs in the CPU
+  # partition's 1 GiB per-job memory default and pulls the whole repo, and the
+  # Instruct repo's 1.7 GB of onnx exports get it OOM-killed. TRL clones the Instruct chat template.
   targets:
     lora-fsdp:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      # The SLURM site environment: the shared template rendered with your site
+      # file by `make test-env SITE=<site file>` (see steps/README.md).
+      environment_uri: file:site-env
       inputs:
         base_model:
           uri: hf:///HuggingFaceTB/SmolLM2-135M
@@ -28,7 +30,8 @@ granite.build:
             poll_interval_seconds: 30
             launcher_config:
               resources:
-                # H200 is the only GPU bluevela schedules (its constraint).
+                # A typed GPU: the environment's GPU constraint pins jobs to one
+                # model (calibrated on H200).
                 accelerators: "H200:2"
                 # Explicit memory wins over compute_config on every cluster; bare
                 # GiB string.
@@ -54,7 +57,7 @@ granite.build:
                 logging_steps: 1
                 seed: 123
     qlora-deepspeed:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: file:site-env
       inputs:
         base_model:
           uri: hf:///HuggingFaceTB/SmolLM2-135M

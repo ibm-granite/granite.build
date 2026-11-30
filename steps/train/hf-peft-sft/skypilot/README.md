@@ -46,14 +46,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_hf_peft_sft_train_cpu.py
   test_skypilot_train_hf_peft_sft_render.py
   aws/test_skypilot_aws_train_hf_peft_sft.py                         real EC2 (A10G:1)
-  slurm-bluevela/test_skypilot_slurm_bluevela_train_hf_peft_sft.py   real BlueVela (H200:2)
+  slurm-site/test_skypilot_slurm_site_train_hf_peft_sft.py           a real SLURM cluster (site environment, H200:2)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture (qlora, alora)
   aws/buildtest.yaml        aws build test expectations
-  slurm-bluevela/build.yaml       BlueVela build test fixture (lora/fsdp, qlora/deepspeed)
-  slurm-bluevela/buildtest.yaml   BlueVela build test expectations
+  slurm-site/build.yaml     SLURM build test fixture (lora/fsdp, qlora/deepspeed)
+  slurm-site/buildtest.yaml SLURM build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -294,9 +294,9 @@ After any edit to `requirements.in`, run `make lock` to recompile
 `requirements.lock` (uv 0.13.6, linux x86_64, Python 3.12, with hashes) and commit
 both files. `test_dockerfile.py` checks the direct pins agree between the two.
 
-After a bump, publish the image, then re-run `make publish-step`. BlueVela
-re-imports the new tag automatically on its next run (see
-[BlueVela image cache](#bluevela-image-cache)).
+After a bump, publish the image, then re-run `make publish-step`. A SLURM
+cluster re-imports the new tag automatically on its next run (see
+[SLURM image cache](#slurm-image-cache)).
 
 ## Publishing the image
 
@@ -327,15 +327,16 @@ The image is large (CUDA devel, torch, DeepSpeed). A local build needs well over
 registry, so publish the image first. Run `make check-published` after any change
 to the template, `src/`, `USAGE.md` or a build test.
 
-## BlueVela image cache
+## SLURM image cache
 
-The `bluevela` SLURM environment's `slurm_image_cache` block (#560) caches the
-step's registry image as `/proj/granite-build/g4os/enroot/<image>.sqsh`. A cold cache
-is filled by a CPU import job before the first GPU job (gbserver waits up to 5 h,
-queueing included); later launches start the container from the `.sqsh` in seconds.
-Bumping `IMAGE_VERSION` therefore needs nothing on BlueVela: the next run imports
-the new tag. To force a re-import of an unchanged tag, delete its `.sqsh` there.
-See `docs/environments/skypilot-slurm.md`, "slurm_image_cache".
+The SLURM site environment's `slurm_image_cache` block (#560) caches the step's
+registry image as `<share_path>/enroot/<image>.sqsh` (`share_path` is the site
+file's `IMAGE_CACHE_SHARE_PATH`). A cold cache is filled by a CPU import job before
+the first GPU job (gbserver waits up to 5 h, queueing included); later launches
+start the container from the `.sqsh` in seconds. Bumping `IMAGE_VERSION` therefore
+needs nothing on the cluster: the next run imports the new tag. To force a
+re-import of an unchanged tag, delete its `.sqsh` there. See
+`docs/environments/skypilot-slurm.md`, "slurm_image_cache".
 
 ## How ClearML is wired
 
@@ -423,9 +424,9 @@ GPUs. Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: ea
 runs two targets (two launches in one pytest process), which otherwise fails on
 click's captured file descriptors.
 
-| | aws | slurm-bluevela |
+| | aws | slurm-site |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `file:site-env` (rendered from a site file) |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | base model | `hf:///HuggingFaceTB/SmolLM2-135M-Instruct` | `hf:///HuggingFaceTB/SmolLM2-135M` with `args.chat_template_path: HuggingFaceTB/SmolLM2-135M-Instruct`. The Instruct repo also ships 1.7 GB of onnx exports, and BlueVela's hfpull (1 GiB cpu-partition cgroup, whole-repo parallel download) is OOM-killed on it; the base repo is 272 MB with the same vocab |
 | target 1 | `qlora`, `ddp`, `A10G:1` | `lora`, `fsdp`, `H200:2`, `memory: "128"` |
@@ -438,7 +439,7 @@ click's captured file descriptors.
 Both check each target's `adapter` artifact and the `method` and `peft_version`
 metadata.
 
-| Result | aws | slurm-bluevela |
+| Result | aws | slurm-site |
 |---|---|---|
 | status | **passed** 2026-11-03, 7m56s for both targets (`peft-v0.21.2-6`; first passed 2026-10-30 on `-1`) | **passed** 2026-11-03, 20m01s for both targets, build e09542a3 (`peft-v0.21.2-6`, `.sqsh` cache hit) |
 | loss, steps 1→3 | qlora 1.94 → 1.71 → 2.79, alora 2.13 → 1.87 → 2.97 (same as `-4` and `-5`) | lora/fsdp 2.15 → 4.26 → 2.27, qlora/deepspeed 2.39 → 4.54 → 2.52 (same as `-4` and `-5`) |
@@ -482,20 +483,20 @@ cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALO
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
 reuses the published image.
 
-#### slurm-bluevela
+#### slurm-site
 
-Marked `ibm`. Skips unless `~/.ssh/ibm-bluevela.key` exists on the host, and skips
-in SPS CI. The `bluevela` environment does not read that path: it authenticates
-with the `BV_SSH_PRIVATE_KEY` space secret (`IdentityKey`, #519), so the space the
-test runs in must hold it
-(`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key`). A cold
-image cache adds an import job before the GPU jobs (see
-[BlueVela image cache](#bluevela-image-cache)).
+Runs on the site environment (`file:site-env`), which `make test-env SITE=<site
+file>` renders from the shared SLURM template and your site file. Skips until it is
+rendered and the local space holds the SSH key secret the site file names
+(`SSH_KEY_SECRET`; `gb secret create <name> --from-file <private key>`), and skips
+in SPS CI. A cold image cache adds an import job before the GPU jobs (see
+[SLURM image cache](#slurm-image-cache)).
 
 ```bash
 make -C steps/train/hf-peft-sft/skypilot space
+make -C steps/train/hf-peft-sft/skypilot test-env SITE=<site file>
 cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
-  python -m pytest test/slurm-bluevela -k test_runner    # with the repo .venv active
+  python -m pytest test/slurm-site -k test_runner    # with the repo .venv active
 ```
 
 ## Follow-ups
