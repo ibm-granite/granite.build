@@ -2,8 +2,8 @@
 
 Repository: <https://github.com/ibm-granite/granite.build>
 
-> **Audience:** engineers and researchers who write, review, or maintain `build.yaml` files, and
-> anyone who needs a conceptual map of how Granite.Build runs them. This is the reference for
+> **Audience:** engineers, researchers and agents that write, review, or maintain `build.yaml` files,
+> andy anyone or agent who needs a conceptual map of how Granite.Build runs them. This is the reference for
 > the `build.yaml` format: it explains the model behind the file and specifies each part of it,
 > field by field, with examples.
 
@@ -11,9 +11,9 @@ Repository: <https://github.com/ibm-granite/granite.build>
 
 - [I. Granite.Build background](#i-granitebuild-background)
   - [I.1 Granite.Build architecture](#i1-granitebuild-architecture)
-  - [I.2 Build orchestration](#i2-build-orchestration)
+  - [I.2 Build orchestration review](#i2-build-orchestration)
 - [II. The `build.yaml` specification](#ii-the-buildyaml-specification)
-  - [II.0 Top-level fields](#ii0-top-level-fields)
+  - [II.0 Top-level build settings](#ii0-top-level-fields)
   - [II.1 Targets](#ii1-targets)
   - [II.2 Environments](#ii2-environments)
   - [II.3 Input and output artifacts](#ii3-input-and-output-artifacts)
@@ -65,13 +65,13 @@ build.yaml
     │  gb build start
     ▼
 gbserver REST API
-    │
+    │  registers pending build
     ▼
 BuildWatcher
-    │
+    │  starts pending builds 
     ▼
 BuildRunner
-    │  walks the target graph
+    │  orchestrates a single build execution
     ▼
 Environment
 (bash, docker, k8s, lsf, skypilot)
@@ -98,7 +98,7 @@ Asset stores
 - **Parameterization:** `$${PARAM}` placeholders and Jinja templates let one `build.yaml` serve
   many runs. See [II.6 Parameters and Jinja templating](#ii6-parameters-and-jinja-templating).
 
-#### Build orchestration within a space
+#### Build run-time components 
 
 Every build runs **in a space**. A space is a named, self-contained context that supplies
 everything a build references but does not define inline. A `build.yaml` therefore stays short
@@ -181,19 +181,24 @@ script on one backend and a SkyPilot task on another.
 The diagram below shows how these entities relate.
 
 <p align="center">
-<img src="../images/space-entities.svg" width="480"
+<img src="../images/space-entities.svg" width="720"
   alt="Entity relationships: a space provides environments, steps and asset stores, resolves secrets through one secret manager, and runs builds; a build contains targets; each target runs in one environment, executes steps, consumes input artifacts and produces output artifacts, which are located in asset stores">
 </p>
 
-Line ends use crow's-foot notation: a double bar means exactly one, a circle with a bar means zero
-or one, a circle with a fork means zero or more, and a bar with a fork means one or more.
+Each arrow reads in its direction: Target → Output artifact means "a target produces output
+artifacts". The numbers at the ends say how many: `1` is exactly one, `0..1` zero or one, `0..*`
+zero or more, and `1..*` one or more. Arrows from Space have no number at the Space end, because
+everything belongs to exactly one space.
 
-<!-- Diagram source: docs/images/space-entities.d2. Regenerate with:
-     d2 --layout elk docs/images/space-entities.d2 docs/images/space-entities.svg -->
+The colours show where each entity is defined. **Amber** boxes (Build, Target, Input artifact and
+Output artifact) are declared in a `build.yaml`. **Blue** boxes (Environment, Step, Asset store and
+Secret manager) are provided by the space, which the build refers to.
+
+<!-- Diagram source: docs/images/space-entities.d2. Regenerate with: make docs-diagrams -->
 
 ---
 
-### I.2 Build orchestration
+### I.2 Build orchestration review
 
 A **build** is a directed acyclic graph of **targets**. A target is one logical stage of work,
 such as "download", "fine-tune", "evaluate" or "publish". A target:
@@ -217,53 +222,52 @@ upstream targets are needed.
 **Inputs, outputs and asset stores:** An artifact is identified by a URI, and the URI scheme
 selects an asset store: `hf://` selects the HuggingFace store, `s3://` the S3/COS store, and so
 on. A target can use an artifact only if its environment can reach the artifact's store. Before a
-target's steps run, the environment **pulls** each input. On SkyPilot, for instance, an `hf://`
-input is pulled by a built-in `hfpull` step into a cache on the shared filesystem. The input is
-then **bound** to a local path (or, for `mem://`, a value) that the steps can reference. When a
-step finishes and reports an output artifact, the environment **pushes** it to the store the
-output's URI names (for example an `s3push` to a bucket) and records it. A bound input is pulled
+target's steps run, the environment **pulls** each input into the compute environment of the target.
+The input is then **bound** to a local path (or, for `mem://`, a value) that the steps can reference.
+When a step finishes and reports an output artifact, the environment **pushes** it to the store
+identified by the output URI (for example an `s3push` to a bucket) and records it. A bound input is pulled
 the same way: the upstream output's URI is passed to the consuming target, and the consumer's
-environment pulls it through its own asset store. There is no shortcut for bound inputs. Only an
-environment's own cache avoids downloading the same artifact again.
+environment pulls it through its own asset store. 
 
-Two stores need no configuration and transfer nothing:
+Two stores, supported by all environments, need no configuration and transfer nothing:
 
 - **`env://`** names a path already on the worker's filesystem, such as a shared GPFS directory.
 - **`mem://`** passes an opaque value, such as a service URL, through the build's shared memory.
 
-Every environment supports both. Every other store type is supported per environment, as
-declared in its `environment.yaml`.
+Every other store type is supported per environment, as declared in its `environment.yaml`.
 
 <p align="center">
 <img src="../images/build-target-flow.svg" width="400"
   alt="A target containing its execution environment: input artifacts arrive by pull from asset stores or by binding from an upstream target, the steps run in order within the environment, and output artifacts are pushed to asset stores or bound to a downstream target">
 </p>
 
-<!-- Diagram source: docs/images/build-target-flow.d2. Regenerate with:
-     d2 --layout elk docs/images/build-target-flow.d2 docs/images/build-target-flow.svg -->
+<!-- Diagram source: docs/images/build-target-flow.d2. Regenerate with: make docs-diagrams -->
 
 ---
 
 ## II. The `build.yaml` specification
 
-A `build.yaml` is the **only file a user must write** to run work on Granite.Build. It names the
-targets, the environment each runs in, the artifacts each consumes and produces, and the steps,
-with their configuration. The file is purely declarative: it contains no orchestration logic, and
-everything it references by `space://` URI is resolved relative to the active space at run time.
+> This section is **environment-neutral**: everything here applies to every environment type.
+> The configuration of the [Skypilot](https://docs.skypilot.ai/en/latest/docs/index.html)
+> environment, used to support multiple compute clouds,
+> is discussed in [section III](#iii-skypilot-environment-specifics).
+
+A `build.yaml` is the generally the only file a user must write to run work on Granite.Build.
+It names the targets, the environment each runs in, the artifacts each consumes and produces, and
+the steps, with their configuration. The file is purely declarative: it contains no
+orchestration logic, and everything it references by `space://` URI is resolved relative to
+the active space at run time.
 
 The `gb` CLI uses the file in three ways:
 
 - `gb build validate -f build.yaml` checks the build without running it.
 - `gb build describe -f build.yaml --raw` renders it with parameters applied.
-- `gb build start -f build.yaml [TARGETS…]` submits it.
+- `gb build start -f build.yaml [TARGETS…]` submits it to the `build watcher` for execution.
 
 Parameters (`--param`, `--param-file`) are applied by the CLI before submission. Templates
 (`{{ … }}`) are evaluated by gbserver when each target runs.
 For a more detailed discussion of the `gb` CLI, see the
 [`gb` CLI reference](../cli/gb-cli-reference.md).
-
-This section is **environment-neutral**: everything here applies to every environment type.
-SkyPilot-specific configuration is collected in [section III](#iii-skypilot-environment-specifics).
 
 <p align="center">
 <img src="../images/build-yaml-containment.svg" width="600"
@@ -274,8 +278,7 @@ A build has one or more targets, and a target has one or more steps and zero or 
 outputs. Each target names its own environment through `environment_uri`, so a single build can
 run across multiple compute environments.
 
-<!-- Diagram source: docs/images/build-yaml-containment.d2. Regenerate with:
-     d2 --layout elk docs/images/build-yaml-containment.d2 docs/images/build-yaml-containment.svg -->
+<!-- Diagram source: docs/images/build-yaml-containment.d2. Regenerate with: make docs-diagrams -->
 
 The parts in brief:
 
@@ -300,7 +303,7 @@ The parts in brief:
   for example `config.launcher_config.resources.accelerators: "H100:8"`. See
   [II.5 Overrides](#ii5-overrides).
 
-### II.0 Top-level fields
+### II.0 Top-level build settings 
 
 ```yaml
 granite.build:              # required root key ("llm.build" is the accepted legacy alias)
@@ -318,7 +321,7 @@ granite.build:              # required root key ("llm.build" is the accepted leg
 | `version` | string | no | `0.0.1` | Schema version. |
 | `name` | string | no | `""` | Label shown in `gb build list` and the UI. |
 | `retries` | object | no | no retries | Build-level retry policy. |
-| `targets` | map | **yes** | — | The build's targets, keyed by name. |
+| `targets` | map | **yes** | — | A dictionary of the build's named targets. |
 
 ### II.1 Targets
 
@@ -913,6 +916,10 @@ Run `gb build validate` and read the error; it names the field at fault.
 
 ## III. SkyPilot environment specifics
 
+> Granite.Build is architected to be agnostic to backend compute implementations (k8s, bash, etc),
+> and uses [Skypilot](https://docs.skypilot.ai/en/latest/docs/index.html) as an additional
+> layer of abstraction to facilitate easier connection to the backends its supports. 
+
 The `Skypilot` environment fronts several compute backends through the
 [SkyPilot](https://docs.skypilot.co/) SDK. For **each step** it provisions a fresh SkyPilot
 cluster with `sky.launch()`, runs the step's `run` script, retrieves the job log for the monitor,
@@ -927,15 +934,22 @@ standard assets, each backend is a separate environment with a matching `subtype
   (`image_id`) require the cluster's Pyxis plugin. On bare-host SLURM, omit the image.
   Examples: [`space://environments/skypilot/slurm/bluevela`](../../configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml) and
   [`…/slurm/local`](../../configurations/assets/environments/skypilot/slurm/local/environment.yaml).
-- **Kubernetes (`default_cloud: kubernetes`):** Each step runs as a pod on an existing cluster,
-  using the kube context from `~/.kube/config` on the gbserver host. There is no SSH
-  configuration. `image_id` is the pod image. Kubernetes-specific tuning goes in `cloud_config`.
+- **Kubernetes (`default_cloud: kubernetes`):** Each step runs as a pod on an existing cluster.
+  The kube context comes either from the gbserver host's kubeconfig (`KUBECONFIG` or
+  `~/.kube/config`), or from the environment's `kube_configs`. Each `kube_configs` entry names a
+  context and a space secret holding a kubeconfig for it, and the context must be pinned in
+  `cloud_config` `allowed_contexts`. There is no SSH configuration. `image_id` is the pod image.
+  For a `shared_workdir`, mount a ReadWriteMany PersistentVolumeClaim at that path through
+  `cloud_config` `kubernetes.context_configs.<context>.pod_config`. Other Kubernetes-specific
+  tuning also goes in `cloud_config`.
   Examples: [`…/skypilot/kubernetes`](../../configurations/assets/environments/skypilot/kubernetes/environment.yaml) and
   [`…/skypilot/kubernetes/local`](../../configurations/assets/environments/skypilot/kubernetes/local/environment.yaml).
-- **AWS (`default_cloud: aws`):** SkyPilot provisions EC2 instances per step, using the
-  credential profiles declared under `aws_credentials` (secret names, written to
-  `~/.aws/credentials` at launch). GPU instances are chosen with `accelerators` or
-  `instance_type`. Images run under Docker on the host. Example:
+- **AWS (`default_cloud: aws`):** SkyPilot provisions EC2 instances per step. Credentials come
+  from the profiles declared under `aws_credentials` (secret names, written to
+  `~/.aws/credentials` at launch). The block can be left out if the gbserver host already has
+  working AWS credentials. GPU instances are chosen with `accelerators` or `instance_type`.
+  Images run under Docker on the host. `s3://` and `cos://` inputs and outputs need the
+  environment's `shared_filesystem` (an EFS mount) enabled. Example:
   [`…/skypilot/aws`](../../configurations/assets/environments/skypilot/aws/environment.yaml).
 
 ### III.1 `environment.yaml` configuration
@@ -945,15 +959,16 @@ name: bluevela
 type: Skypilot
 subtype: slurm
 config:
-  default_cloud: slurm                 # slurm | kubernetes (k8s) | aws | lsf | …
+  default_cloud: slurm                 # slurm | kubernetes (k8s, the default) | aws | lsf | …
   cluster: bluevela                    # SLURM: composes infra=slurm/<cluster>[/<zone>]
   zone: normal                         # partition (SLURM) / queue (LSF) / zone (cloud)
   shared_workdir: /proj/team/builds/   # shared FS on every worker; per-run workdirs and caches live here
-  idle_minutes_to_autostop: 10         # safety-net autostop (ignored on slurm/lsf)
+  idle_minutes_to_autostop: 10         # safety-net autostop; autodown on k8s; ignored on slurm/lsf
   sbatch_options: { time: "4:00:00" }  # SLURM-only #SBATCH defaults
   cluster_ssh_configs: { ... }         # SLURM/LSF SSH reachability
   cloud_config: { ... }                # merged into ~/.sky/config.yaml
-  aws_credentials: [ ... ]             # AWS credential profiles (secret names)
+  aws_credentials: [ ... ]             # AWS credential profiles (secret names); optional
+  kube_configs: [ ... ]                # Kubernetes contexts from space-secret kubeconfigs
   steps:                               # per-step-type defaults (II.5)
     hfpull: { zone: io }
 assetstores:
@@ -961,7 +976,7 @@ assetstores:
     pull: [ { mode: default } ]
     push: [ { mode: default } ]
   - store_uri: space://assetstores/s3/
-    pull: [ { mode: default, config: { cache_max_age_days: 30 } } ]
+    pull: [ { mode: default, config: { cache_max_age_days: 30, lease_max_age_days: 0 } } ]
     push: [ { mode: default } ]
 ```
 
@@ -970,6 +985,21 @@ separate SkyPilot tasks from the main step, so the only way for them to share fi
 filesystem every node mounts. gbserver creates a per-target-run workdir under it. That workdir is
 each step's current directory, so relative output paths written by one step are visible to the
 push step and to later steps.
+
+- **Without `shared_workdir`,** an `hf://`, `s3://` or `cos://` pull needs the store's pull config
+  to set a `cache_path`. With neither, the pull fails before anything launches; there is no
+  fallback to the home directory.
+- **Containerized steps must see the workdir inside the container,** or their output is lost.
+  The requirement differs by backend:
+  - On SLURM, set the SkyPilot `workdir`
+    (`cloud_config.slurm.cluster_configs.<cluster>.workdir`) to an ancestor of, or equal to,
+    `shared_workdir`.
+  - On Kubernetes, the volume must be ReadWriteMany, even on a single node.
+  - On AWS, `shared_filesystem` mounts EFS on each instance, and `shared_workdir` must be at or
+    under its `mount_point`.
+
+See [SkyPilot — `shared_workdir`](https://github.com/ibm-granite/granite.build/blob/main/docs/environments/skypilot.md#shared_workdir)
+for the per-backend setup.
 
 ### III.2 Step execution: environment variables and compute resources
 
@@ -1003,7 +1033,8 @@ config:
 ```
 
 **Compute resources:** SkyPilot reads `compute_config.num_cpus_per_node` and
-`total_memory_per_node` as a low-priority floor. `num_nodes` becomes `sky.Task(num_nodes=…)`.
+`total_memory_per_node` as a low-priority floor. `total_memory_per_node` is skipped on LSF, and
+on SLURM clusters that don't track memory. `num_nodes` becomes `sky.Task(num_nodes=…)`.
 Everything else comes from `launcher_config.resources`, which maps onto `sky.Resources`:
 
 ```yaml
@@ -1029,18 +1060,31 @@ Jinja-templated against the step config, run under `set -eu`, and start in the s
 directory, which is the per-run workdir when `shared_workdir` is set. `image_id`
 (`docker:<image>`) selects a container. An empty value runs on the bare node.
 
+Keep these in mind when choosing settings:
+
+- **Images must be Debian/Ubuntu-based.** On SLURM, SkyPilot bootstraps a container with
+  `apt-get`, so an RPM-based image fails at job start. On Kubernetes, an image must be apt-based
+  or already contain SkyPilot's bootstrap packages.
+- **Artifacts register when the job ends.** With the default `log_retrieval_mode`,
+  `on_completion`, the log is read once at the end. A downstream target that needs an output
+  while the step is still running, such as a server's URL, needs `periodic` or `startup_window`.
+- **`cpus: "1+"` breaks on LSF.** LSF reads the value as a number without stripping the `+`, so
+  steps meant to run anywhere leave `resources` empty and let the build supply them.
+
 ### III.3 Artifacts on SkyPilot
 
 - **`hf://`:** Input is pulled by the built-in `hfpull` step into `cache_path`, which defaults to
-  `{shared_workdir}/hf_cache`. Output is pushed by `hfpush`.
-- **`s3://` and `cos://`:** These use `s3pull` and `s3push`, built on the AWS CLI. The store
-  **must** set `cos_endpoint`. Pulls go into a shared cache, by default
-  `{shared_workdir}/cos_cache`, and the cache has these properties:
+  `{shared_workdir}/hf_cache`. With neither set, the pull fails. Output is pushed by `hfpush`.
+- **`s3://` and `cos://`:** These use `s3pull` and `s3push`, built on the AWS CLI. They run as
+  separate steps with no inline mode, so they need a `shared_workdir` (on AWS, with
+  `shared_filesystem` enabled). The store **must** set `cos_endpoint`. Pulls go into a shared
+  cache, by default `{shared_workdir}/cos_cache`, and the cache has these properties:
   - pulls of the same URI are serialized by a per-URI lock;
   - the cached copy is replaced atomically by a version swap;
   - each run reads a pinned version through its own `.gb_inputs/<hash>` link;
   - leases protect versions still in use, and stale entries are evicted after
-    `cache_max_age_days`.
+    `cache_max_age_days` (default 30; 0 disables). `lease_max_age_days` can expire leases left
+    by builds that crashed (default 0: a lease lasts as long as its build).
 - **`env://` and `mem://`:** These work as described in [`env://`](#env-worker-local-filesystem) and
   [`mem://`](#mem-in-memory-value). The SkyPilot monitor recognizes
   both `GB_ARTIFACT_PATH` and `GB_ARTIFACT_STATE`.
@@ -1154,8 +1198,9 @@ A build can override these SkyPilot launcher settings under the step's `config.l
 - **Monitor and environment settings:**
   - `poll_interval_seconds` and `log_retrieval_mode` are set at the step's `config` level, not
     under `launcher_config`. The default poll interval is 300 seconds; lower it for quick steps.
-  - `zone` and `cluster` can be steered per step type from the environment's `config.steps`
-    ([II.5](#ii5-overrides)).
+  - `zone` and `cluster` can also be set as plain top-level keys in a step's `config`. They can
+    be steered per step type from the environment's `config.steps` too
+    ([II.5](#ii5-overrides)). A value under `launcher_config.resources` wins over both.
 
 A build **cannot** override the following launcher settings:
 
@@ -1173,7 +1218,7 @@ granite.build:
   retries: { max_retries: 1, target_reuse_enabled: true }
   targets:
     train:
-      environment_uri: space://environments/$${ENVIRONMENT}      # e.g. skypilot/slurm/bluevela
+      environment_uri: space://environments/$${ENVIRONMENT}      # a SkyPilot env with shared_workdir
       inputs:
         base_model: { uri: "hf:///$${BASE_MODEL_ID}" }
       outputs:
@@ -1228,7 +1273,13 @@ adapter, merges it into the base model, and publishes the result to HuggingFace.
 binds to the merged model and scores it. lmeval exits with an error unless `output_dir` or
 `output_root` is set, so `EVAL_OUTPUT_ROOT` must be an absolute path that every node can reach.
 All three targets run on the environment chosen by the `ENVIRONMENT` parameter, so the same file
-targets SLURM, Kubernetes or AWS.
+can target SLURM, Kubernetes or AWS:
+
+- The chosen environment must define a `shared_workdir`, because the pulls, the pushes and the
+  main steps run separately. On AWS it must also have `shared_filesystem` enabled.
+- `sbatch_options` applies only on SLURM; elsewhere it is ignored with a warning.
+- Use an accelerator the cluster offers: a SLURM partition that schedules only H200 nodes, for
+  example, can't satisfy `H100:4`.
 
 ---
 

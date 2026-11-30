@@ -9,22 +9,22 @@ grid-gap: 160
 classes: {
   store: {
     shape: cylinder
-    width: 120
-    style: {fill: "#ffffff"; stroke: "#5b6b7f"; font-size: 22}
+    width: 180
+    style: {fill: "#ffffff"; stroke: "#5b6b7f"; font-size: 36}
   }
   artifact: {
-    width: 600
-    style: {fill: "#ffffff"; stroke: "#5b6b7f"; border-radius: 4; font-size: 22; multiple: true}
+    width: 950
+    style: {fill: "#ffffff"; stroke: "#5b6b7f"; border-radius: 4; font-size: 36; multiple: true}
   }
   step: {
-    width: 600
-    style: {fill: "#fff3f0"; stroke: "#d84315"; font-size: 22}
+    width: 950
+    style: {fill: "#fff3f0"; stroke: "#d84315"; font-size: 36}
   }
   ref: {
-    style: {fill: "#f5f5f5"; stroke: "#9e9e9e"; stroke-dash: 4; font-size: 22}
+    style: {fill: "#f5f5f5"; stroke: "#9e9e9e"; stroke-dash: 4; font-size: 36}
   }
   edge: {
-    style: {font-size: 20; stroke: "#5b6b7f"}
+    style: {font-size: 30; stroke: "#5b6b7f"; stroke-width: 2}
   }
 }
 
@@ -38,7 +38,7 @@ sources: "" {
   stores: "Asset stores" {
     grid-columns: 4
     grid-gap: 20
-    style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 22}
+    style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 36}
     hf: "hf://" {class: store}
     s3: "s3://" {class: store}
     env: "env://" {class: store}
@@ -47,12 +47,12 @@ sources: "" {
 }
 
 target: "Target" {
-  style: {fill: "#fffaf0"; stroke: "#b58900"; stroke-width: 2; font-size: 24; bold: true}
+  style: {fill: "#fffaf0"; stroke: "#b58900"; stroke-width: 2; font-size: 38; bold: true}
 
   env: "Execution environment" {
     grid-columns: 1
-    grid-gap: 40
-    style: {fill: "#e8f5e9"; stroke: "#2e7d32"; font-size: 22}
+    grid-gap: 70
+    style: {fill: "#e8f5e9"; stroke: "#2e7d32"; font-size: 36}
 
     inputs: "Input artifacts" {class: artifact}
     s1: "Step 1" {class: step}
@@ -70,7 +70,7 @@ sinks: "" {
   stores: "Asset stores" {
     grid-columns: 4
     grid-gap: 20
-    style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 22}
+    style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 36}
     hf: "hf://" {class: store}
     s3: "s3://" {class: store}
     env: "env://" {class: store}
