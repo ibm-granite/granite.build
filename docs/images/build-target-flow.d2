@@ -1,10 +1,13 @@
 # How a target turns input artifacts into output artifacts inside its execution environment.
 # Render: d2 --layout elk docs/images/build-target-flow.d2 docs/images/build-target-flow.svg
-# Laid out as a single top-to-bottom column so the text stays large in narrow viewers.
+# Laid out left to right: what feeds the target on the left, where its outputs go on the right.
+# Inside the Target the steps still run top to bottom, which keeps the diagram compact.
+# The invisible spacer at the top of the right-hand column lowers its boxes to the level of
+# Output artifacts, so the push and binding lines leave it without crossing the steps.
 # The Target is outermost, matching the containment diagram (a target names its environment).
 
-grid-columns: 1
-grid-gap: 160
+grid-rows: 1
+grid-gap: 140
 
 classes: {
   store: {
@@ -13,11 +16,11 @@ classes: {
     style: {fill: "#ffffff"; stroke: "#5b6b7f"; font-size: 36}
   }
   artifact: {
-    width: 950
+    width: 520
     style: {fill: "#ffffff"; stroke: "#5b6b7f"; border-radius: 4; font-size: 36; multiple: true}
   }
   step: {
-    width: 950
+    width: 520
     style: {fill: "#fff3f0"; stroke: "#d84315"; font-size: 36}
   }
   ref: {
@@ -29,14 +32,14 @@ classes: {
 }
 
 sources: "" {
-  grid-columns: 2
-  grid-gap: 40
+  grid-columns: 1
+  grid-gap: 80
   style: {fill: transparent; stroke: transparent}
 
   upstream: "Upstream\ntarget output" {class: ref}
 
   stores: "Asset stores" {
-    grid-columns: 4
+    grid-rows: 2
     grid-gap: 20
     style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 36}
     hf: "hf://" {class: store}
@@ -63,12 +66,17 @@ target: "Target" {
 }
 
 sinks: "" {
-  grid-columns: 2
-  grid-gap: 40
+  grid-columns: 1
+  grid-gap: 80
   style: {fill: transparent; stroke: transparent}
 
+  spacer: "" {
+    height: 230
+    style: {fill: transparent; stroke: transparent}
+  }
+
   stores: "Asset stores" {
-    grid-columns: 4
+    grid-rows: 2
     grid-gap: 20
     style: {fill: "#f3f6fa"; stroke: "#5b6b7f"; font-size: 36}
     hf: "hf://" {class: store}

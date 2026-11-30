@@ -64,7 +64,7 @@ events are published on an event bus for notifications and the web UI.
 build.yaml
     │  
     ▼
-G.B  CLI via `gb build start`
+G.B  CLI via "gb build start"
     │  sends build to gbserver 
     ▼
 G.B  REST Server 
@@ -197,25 +197,14 @@ Secret manager) are provided by the space, which the build refers to.
 ### I.2 Build orchestration review
 
 A **build** is a directed acyclic graph of **targets**. A target is one logical stage of work,
-such as "download", "fine-tune", "evaluate" or "publish". A target:
+such as "fine-tune", "evaluate" or "publish". A target:
 
+- runs **within a single execution environment**.
 - takes **zero or more input artifacts**;
 - produces **zero or more output artifacts**;
-- runs **one or more steps** in order;
-- runs **within a single execution environment**.
+- runs **one or more steps**, in order, on the inputs to produce the outputs;
 
-A target with no inputs is a source, for example a data-generation stage. A target with no
-outputs is a sink, for example a smoke test or a notification. Each step in the target runs on
-the target's environment, and all the steps share the target's inputs and its per-run working directory.
-
-Targets are joined by **bindings**. When a target's input says
-`binding: train.checkpoint`, the BuildRunner treats it as an edge from the `train` target's
-`checkpoint` output to this input. The consumer target starts only when the producer has emitted
-that artifact. Targets with no path between them run concurrently. A build can also run only
-selected targets (`gb build start -f build.yaml evaluate`), and the runner works out which
-upstream targets are needed.
-
-**Inputs, outputs and asset stores:** An artifact is identified by a URI, and the URI scheme
+**Inputs, outputs and asset stores:** An input or output artifact is identified by a URI, and the URI scheme
 selects an asset store: `hf://` selects the HuggingFace store, `s3://` the S3/COS store, and so
 on. A target can use an artifact only if its environment can reach the artifact's store. Before a
 target's steps run, the environment **pulls** each input into the compute environment of the target.
@@ -225,6 +214,15 @@ identified by the output URI (for example an `s3push` to a bucket) and records i
 the same way: the upstream output's URI is passed to the consuming target, and the consumer's
 environment pulls it through its own asset store. 
 
+Alternatively, targets can be joined by **bindings** between outputs and inputs. For example, when a
+target's input is defined with  `binding: train.checkpoint`, the BuildRunner treats it as an
+edge from the `train` target's `checkpoint` output to this input. The consumer target starts only
+when the producer has emitted that artifact. 
+
+Targets with no path between them run concurrently. A build can also run only
+selected targets (`gb build start -f build.yaml evaluate`), and the runner works out which
+upstream targets are needed.
+
 Two stores, supported by all environments, need no configuration and transfer nothing:
 
 - **`env://`** names a path already on the worker's filesystem, such as a shared GPFS directory.
@@ -233,7 +231,7 @@ Two stores, supported by all environments, need no configuration and transfer no
 Every other store type is supported per environment, as declared in its `environment.yaml`.
 
 <p align="center">
-<img src="../images/build-target-flow.svg" width="400"
+<img src="../images/build-target-flow.svg" width="720"
   alt="A target containing its execution environment: input artifacts arrive by pull from asset stores or by binding from an upstream target, the steps run in order within the environment, and output artifacts are pushed to asset stores or bound to a downstream target">
 </p>
 
