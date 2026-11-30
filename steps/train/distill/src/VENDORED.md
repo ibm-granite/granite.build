@@ -10,8 +10,8 @@ from that commit in these ways, and in no other:
 - **Local patches** in `custom_gold_config.py`, `custom_gold_trainer.py` and `masking.py`,
   described below: the two on-policy study patches, the ULD base-path fix, the crop for a
   teacher that reuses the student's input, the ULD alignment guard, check-config's
-  `last_message_only` rule, the hybrid loss's EOS mapping, and the sampled-OPD loss's
-  lmbda at every step.
+  `last_message_only` rule, the hybrid loss's EOS mapping, the sampled-OPD loss's
+  lmbda at every step, and the teacher's turn-suffix tail.
 
 ## Licence
 
@@ -311,6 +311,35 @@ and now maps 2 -> 2. Hybrid-loss values for affected pairs differ from earlier r
 `TestHybridEosMapping` in `test_loss_numerics.py` pins these cases; it needs trl, so it runs
 in the GPU image (`make test-in-image`). Only the hybrid loss
 (`uld_use_hybrid_loss`) reads the mapping, and the logit-distill step does not render it.
+
+## Local fix: the teacher keeps the turn suffix a base student's region ends with
+
+In `compute_loss`, the single-region teacher render strips the template's turn suffix
+(`<|im_end|>\n` for Qwen) from the completion, and the teacher's own EOS is appended in its
+place when the student's row ends with the student's EOS. The student side cuts a row after
+its last EOS token in `tokenize_with_original_text`. When the student's EOS is not the
+turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an instruct teacher), there is no
+such token in the row: nothing is cut, `append_eos` is false, and the collator labels
+`<|im_end|>` and the newline. The student's region then ended two tokens past the teacher's.
+`_build_alignment_groups_from_ids` left them unconsumed, counted the row in
+`_alignment_truncated`, and no ULD term covered them, so the stop position was unsupervised.
+The row still had groups, so `ULDAlignmentGuard` (which counts only rows with none) did not
+see it; only `train/alignment_truncation_rate` rose. The new `_strip_teacher_turn_suffix`
+keeps the suffix when the row does not end in the student's EOS and the decoded labelled
+student region ends with it. Rows ending in the student's EOS, rows cut short by
+`max_length` (including an on-policy completion cut right after a generated suffix, which
+keeps one copy), and pairs whose student EOS is the turn-end token are unchanged.
+
+Scope: a base student and a teacher with the same newline-terminated turn-suffix text
+(ChatML-style). Pairs whose suffixes differ (the suffix is only the teacher's EOS, or one
+suffix is a prefix of the other) are not fixed and still show in
+`train/alignment_truncation_rate`. `uld_per_turn_regions` (`teacher_turn_segments`) does not
+reach the helper. Tests: `TestTeacherTurnSuffixTail` in `test_loss_numerics.py` covers the
+helper's decision with a stub tokenizer (including the row index, the `append_eos` flag, a
+suffix mid-region, and `skip_special_tokens`) and the alignment shapes; two tests in
+`test_uld_guard_wiring.py` run the real `compute_loss` with a base-like student on a batch of
+a complete row and a row cut by `max_length`, and on an on-policy row cut after a generated
+suffix. They need trl, so they run in the GPU image (`make test-in-image`).
 
 ## A second copy elsewhere
 
