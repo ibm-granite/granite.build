@@ -59,13 +59,15 @@ unexpected.
 
 Each `steps/eval/<family>/skypilot/` is one step: `step-template.yaml` (the source
 of truth), `README.md` / `USAGE.md`, and `test/test_step_template.py` (a shared
-contract test — every sibling has the identical copy, which is what lets one test
+contract test, near-identical across the siblings, which is what lets one test
 file assert all eleven steps follow the same shape). The rendered, committed form
 that `space://steps/eval/<family>` actually resolves to lives under
 `configurations/assets/environments/skypilot/steps/eval/<family>/`, produced by
 `make publish-step` from the source template — never hand-edited. The run-script
 block the eleven templates share lives once, in `shared/output_dir.j2`; after
-editing it, re-run `make publish-step` in all eleven step dirs.
+editing it, re-run `make publish-step` in all eleven step dirs. Its run-dir naming
+and offline-cache behaviour are tested once, through every family, by
+`test/unit/asset/test_eval_output_dir_block.py` (which CI runs).
 
 ## The generic bridges
 

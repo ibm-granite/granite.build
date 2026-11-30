@@ -191,7 +191,8 @@ environment_configs:
                 env, the options read once as words (OPT_WORDS, never globbed), and the
                 composed, created $OUTPUT_DIR. After an edit, re-run make publish-step in
                 all eleven (CI's test_published_steps_match_their_templates.py fails until
-                then). -#}
+                then). Tested through every family by
+                test/unit/asset/test_eval_output_dir_block.py. -#}
             {%- macro granite_output_dir(config) -%}
             {#- hf_offline is a word, not a Jinja truth value ("0" and "false" are
                 non-empty strings): 1/true/yes/on turn it on, empty/0/false/no/off leave
