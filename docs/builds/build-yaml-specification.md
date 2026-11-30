@@ -1493,8 +1493,6 @@ A downstream target could now bind to `hello.greeting` and read
 
 - [`samples/standalone/standalone-quickstart`](../../samples/standalone/standalone-quickstart):
   a single target with several environment options and a basic `compute_config`.
-- [`samples/templates/local_multi_stage`](../../samples/templates/local_multi_stage):
-  four targets chained by bindings.
 - [`test-data/integration/standalone/buildrunner/bash/retry`](../../test-data/integration/standalone/buildrunner/bash/retry):
   a top-level `retries` block with `max_retries`.
 
