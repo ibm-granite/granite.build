@@ -18,6 +18,7 @@
 # gb_steps_post_training/distillation/custom_gold_trainer.py, which carries the HuggingFace
 # notice above. Local patches are listed in steps/train/distill/src/VENDORED.md.
 
+import copy
 import html
 import json
 import math
@@ -840,6 +841,58 @@ class CustomULDLoss(ULDLoss):
         self._opd_batch_norm_stats_count = 0
 
         self._reward_html_buffer = []
+
+    # The accumulators log() reads and resets on a training log line. An evaluation pass runs
+    # this loss too (trl's prediction_step -> compute_loss), and none of these writes knows which
+    # mode it is in, so compute_loss brackets an evaluation call with snapshot/restore. The
+    # alignment guard's own counters are not here: its on_evaluate resets only `_alignment_rows`
+    # and `_alignment_unaligned`; `_alignment_unpredictable` deliberately survives an evaluation,
+    # so the guard refuses an evaluated completion at position 0 at the next step. None of the
+    # three is restored here.
+    _TRAIN_LOG_STATS = (
+        "_opd_is_stats_accum",
+        "_opd_is_stats_count",
+        "_opd_reward_stats_accum",
+        "_opd_reward_stats_count",
+        "_opd_reward_1to1_stats_accum",
+        "_opd_reward_1to1_stats_count",
+        "_opd_reward_multi_stats_accum",
+        "_opd_reward_multi_stats_count",
+        "_opd_reward_1toN_stats_accum",
+        "_opd_reward_1toN_stats_count",
+        "_opd_reward_Nto1_stats_accum",
+        "_opd_reward_Nto1_stats_count",
+        "_opd_reward_NtoN_stats_accum",
+        "_opd_reward_NtoN_stats_count",
+        "_opd_group_type_accum",
+        "_opd_batch_norm_stats_accum",
+        "_opd_batch_norm_stats_count",
+        "_alignment_total",
+        "_alignment_truncated",
+        "_uld_span_mismatch_rows",
+        "_uld_regions_seen",
+        "_uld_rows_seen",
+        "_uld_scaffold_tokens_trimmed",
+        "_uld_scaffold_regions_trimmed",
+        "_uld_region_chunks",
+        "_reward_html_buffer",
+    )
+
+    def snapshot_train_log_stats(self) -> dict:
+        """A copy of the accumulators in _TRAIN_LOG_STATS (those not created yet are absent)."""
+        return {
+            name: copy.copy(getattr(self, name))
+            for name in self._TRAIN_LOG_STATS
+            if hasattr(self, name)
+        }
+
+    def restore_train_log_stats(self, snapshot: dict) -> None:
+        """Put the accumulators back as `snapshot` had them, dropping any made since."""
+        for name in self._TRAIN_LOG_STATS:
+            if name in snapshot:
+                setattr(self, name, copy.copy(snapshot[name]))
+            elif name in vars(self):
+                delattr(self, name)
 
     def _initialize_vocabulary_mapping(self):
         super()._initialize_vocabulary_mapping()
@@ -5705,9 +5758,10 @@ class CustomGOLDTrainer(GOLDTrainer):
                                     stats=_turn_stats,
                                 )
                             )
-                            self._uld_relaxed_boundaries = getattr(
-                                self, "_uld_relaxed_boundaries", 0
-                            ) + _turn_stats.get("relaxed_ws_boundaries", 0)
+                            if self.model.training:  # logged on train lines only
+                                self._uld_relaxed_boundaries = getattr(
+                                    self, "_uld_relaxed_boundaries", 0
+                                ) + _turn_stats.get("relaxed_ws_boundaries", 0)
                             continue
                         teacher_prompt = self.teacher_tokenizer.apply_chat_template(
                             prompt_msgs,
@@ -6078,9 +6132,11 @@ class CustomGOLDTrainer(GOLDTrainer):
                     loss = (
                         loss + self.args.hidden_loss_gamma * lmbda_weight * hidden_loss
                     )
-                    ga = max(1, int(self.args.gradient_accumulation_steps))
-                    self._hidden_loss_total += hidden_loss.item()
-                    self._hidden_loss_step_equiv += 1.0 / ga
+                    # Train lines read these; an evaluation pass must not feed them.
+                    if self.model.training:
+                        ga = max(1, int(self.args.gradient_accumulation_steps))
+                        self._hidden_loss_total += hidden_loss.item()
+                        self._hidden_loss_step_equiv += 1.0 / ga
             else:
                 # Original behavior for same tokenizer or when teacher_tokenizer is not provided
                 _need_hidden = self.args.use_hidden_loss
@@ -6135,14 +6191,15 @@ class CustomGOLDTrainer(GOLDTrainer):
 
                     if isinstance(opd_result, tuple):
                         loss, is_stats = opd_result
-                        self._is_stats_accum["mean"] += is_stats["mean"]
-                        self._is_stats_accum["std"] += is_stats["std"]
-                        self._is_stats_accum["min"] += is_stats["min"]
-                        self._is_stats_accum["max"] += is_stats["max"]
-                        self._is_stats_accum["masked_fraction"] += is_stats[
-                            "masked_fraction"
-                        ]
-                        self._is_stats_count += 1
+                        if self.model.training:  # logged on train lines only
+                            self._is_stats_accum["mean"] += is_stats["mean"]
+                            self._is_stats_accum["std"] += is_stats["std"]
+                            self._is_stats_accum["min"] += is_stats["min"]
+                            self._is_stats_accum["max"] += is_stats["max"]
+                            self._is_stats_accum["masked_fraction"] += is_stats[
+                                "masked_fraction"
+                            ]
+                            self._is_stats_count += 1
                     else:
                         loss = opd_result
                 elif self.args.use_distillm2:
@@ -6187,9 +6244,11 @@ class CustomGOLDTrainer(GOLDTrainer):
                     )
 
                     # Track for logging
-                    ga = max(1, int(self.args.gradient_accumulation_steps))
-                    self._hidden_loss_total += hidden_loss.item()
-                    self._hidden_loss_step_equiv += 1.0 / ga
+                    # Train lines read these; an evaluation pass must not feed them.
+                    if self.model.training:
+                        ga = max(1, int(self.args.gradient_accumulation_steps))
+                        self._hidden_loss_total += hidden_loss.item()
+                        self._hidden_loss_step_equiv += 1.0 / ga
 
                     # Free hidden states
                     del outputs_student, outputs_teacher
@@ -6247,7 +6306,19 @@ class CustomGOLDTrainer(GOLDTrainer):
             )
             if isinstance(self.uld_loss_fn, CustomULDLoss):
                 uld_kwargs["vllm_logprobs"] = vllm_lp
-            loss = self.uld_loss_fn(**uld_kwargs)
+            # The loss object's counters feed train log lines only: an evaluation call leaves
+            # them as they were (see CustomULDLoss._TRAIN_LOG_STATS).
+            eval_stats = (
+                None
+                if self.model.training
+                or not hasattr(self.uld_loss_fn, "snapshot_train_log_stats")
+                else self.uld_loss_fn.snapshot_train_log_stats()
+            )
+            try:
+                loss = self.uld_loss_fn(**uld_kwargs)
+            finally:
+                if eval_stats is not None:
+                    self.uld_loss_fn.restore_train_log_stats(eval_stats)
 
             # If ULD hybrid mode produced per-step matched/unmatched components, accumulate them for logging.
             # Use gradient_accumulation_steps to mirror Trainer's windowing behavior.
@@ -6277,12 +6348,24 @@ class CustomGOLDTrainer(GOLDTrainer):
                     else 0.0
                 )
 
-                self._matched_sum += matched_val * step_eq
-                self._unmatched_sum += unmatched_val * step_eq
-                self._sampled_opd_sum += sampled_opd_val * step_eq
-                self._matched_step_eq += step_eq
-                self._unmatched_step_eq += step_eq
-                self._sampled_opd_step_eq += step_eq
+                if self.model.training:
+                    self._matched_sum += matched_val * step_eq
+                    self._unmatched_sum += unmatched_val * step_eq
+                    self._sampled_opd_sum += sampled_opd_val * step_eq
+                    self._matched_step_eq += step_eq
+                    self._unmatched_step_eq += step_eq
+                    self._sampled_opd_step_eq += step_eq
+                else:
+                    # trl's convention (GOLDTrainer.log): a per-mode list, averaged and
+                    # prefixed `eval_` on the evaluation log line, then cleared. The train
+                    # accumulators above are summed over a window and all-reduced, so an
+                    # evaluation batch added to them lands in the NEXT training log line.
+                    self._metrics["eval"]["matched_loss"].append(matched_val)
+                    self._metrics["eval"]["unmatched_loss"].append(unmatched_val)
+                    if self.args.uld_hybrid_sampled_opd_weight > 0:
+                        self._metrics["eval"]["sampled_opd_loss"].append(
+                            sampled_opd_val
+                        )
 
         empty_cache()
 
@@ -6629,5 +6712,31 @@ class CustomGOLDTrainer(GOLDTrainer):
             and self.uld_loss_fn._reward_html_buffer
         ):
             self.uld_loss_fn._flush_reward_html(self.state.global_step)
+
+        # The eval_* values appended in compute_loss are rank-local (eval_loss is gathered by the
+        # Trainer), so average them over ranks here. Sum/count rather than a gather in
+        # compute_loss: that call site sits behind state (`hasattr(last_matched_loss)`, a
+        # per-row loop), and one rank skipping it would hang the others. Here the vector has a
+        # fixed length and the gate is the config only, so every rank makes this one call;
+        # a rank with no values contributes zeros. The result replaces each list with its
+        # global mean, which is what trl's per-mode average then logs.
+        if mode == "eval" and getattr(self, "use_uld_loss", False):
+            keys = ("matched_loss", "unmatched_loss", "sampled_opd_loss")
+            vals = [self._metrics["eval"].get(k, []) for k in keys]
+            device = (
+                self.accelerator.device
+                if hasattr(self.accelerator, "device")
+                else torch.device("cpu")
+            )
+            reduced = _all_reduce_sum(
+                [sum(v) for v in vals] + [len(v) for v in vals],
+                device,
+                getattr(self.accelerator, "distributed_type", DistributedType.NO)
+                != DistributedType.NO,
+            )
+            sums, counts = reduced[:3], reduced[3:]
+            for k, total, n in zip(keys, sums, counts):
+                if n > 0:
+                    self._metrics["eval"][k] = [total / n]
 
         super().log(logs, start_time)

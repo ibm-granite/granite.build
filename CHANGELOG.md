@@ -579,6 +579,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: an evaluation pass no longer leaks into the next training log line (#810).**
+  `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
+  guard, and trl's evaluation runs `compute_loss`, so after an evaluation the next training
+  line averaged the evaluation batches in: `sampled_opd_loss`, `matched_loss`,
+  `unmatched_loss`, `hidden_loss`, the `train/hybrid_opd_reward_*` and `train/hybrid_opd_group_*`
+  statistics, `train/alignment_total`, `_truncated` and `_truncation_rate`, and the `uld/*`
+  per-turn counters. Evaluation batches now go to trl's per-mode `_metrics["eval"]` (logged as
+  `eval_sampled_opd_loss`, `eval_matched_loss`, `eval_unmatched_loss`) or to nothing, and the
+  loss object's counters are put back after an evaluation call (also when the loss raises).
+  The `eval_*` values are rank-local, so `log()` averages them over ranks with one fixed-length
+  sum/count all-reduce, gated on the config only. Training lines are unchanged on a run with no
+  evaluation. `test_eval_log_isolation.py` runs the real trainer on CPU and
+  `test_log_accumulator_sites.py` checks, from the source, that plain assignments,
+  augmented assignments and the named mutating calls in `compute_loss` and the `CustomULDLoss`
+  methods are guarded, restored or listed as exempt.
+  The tests need trl, so they run in the GPU image (`make test-in-image`). Rollout: the fix
+  reaches a run once the distill images are rebuilt and the steps repinned.
+
 - **distill: the hybrid ULD loss's sampled-OPD term needs lmbda 1.0 at every step (#803).**
   `uld_hybrid_sampled_opd_weight` > 0 adds a policy gradient on the sampled token to the
   hybrid ULD loss. The loss does not read whether the batch was sampled by the student, and a
