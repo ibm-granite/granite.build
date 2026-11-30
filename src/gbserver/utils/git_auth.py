@@ -5,9 +5,9 @@
 """
 Per-host git transport and token selection.
 
-Each GitHub instance (github.com or an enterprise host)
-has its own token, looked up by a slug of its hostname, so a token is only ever
-sent to the host it belongs to:
+Each GitHub instance (github.com or an enterprise host) has its own token,
+looked up by a slug of its hostname, so a token is only ever sent to the host
+it belongs to:
 
 - service token (deployment env): ``GBSERVER_GIT_TOKEN_<SLUG>``; for
   ``DEFAULT_GH_DOMAIN`` also the legacy ``GBSERVER_GITHUB_TOKEN`` (or
@@ -26,14 +26,22 @@ from enum import Enum
 from typing import Dict, List, Mapping, Optional
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
-from gbserver.types.constants import ENV_VAR_DEFAULT_GITHUB_TOKEN
+from gbserver.types.constants import (
+    ENV_VAR_DEFAULT_GITHUB_TOKEN,
+    ENV_VAR_GIT_TOKEN_PREFIX,
+    ENV_VAR_GIT_TRANSPORT,
+)
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-ENV_VAR_GIT_TRANSPORT = "GBSERVER_GIT_TRANSPORT"
-SERVICE_TOKEN_ENV_PREFIX = "GBSERVER_GIT_TOKEN_"
 SECRET_TOKEN_PREFIX = "GIT_TOKEN_"
+
+# A DNS hostname: dot-separated labels of [a-z0-9-], not starting or ending
+# with "-". host_slug is one-to-one only on these.
+_HOSTNAME = re.compile(
+    r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*"
+)
 
 
 class GitTransport(str, Enum):
@@ -66,8 +74,15 @@ def get_git_transport() -> GitTransport:
 
 
 def host_slug(host: str) -> str:
-    """``git.example.com`` -> ``GIT_EXAMPLE_COM``."""
-    return re.sub(r"[^a-z0-9]", "_", host.strip().lower()).upper()
+    """``git.example.com`` -> ``GIT_EXAMPLE_COM``; ``my-git.com`` -> ``MY__GIT_COM``.
+
+    "-" becomes "__" so that look-alike hosts (``a-b.com``, ``a.b.com``) never
+    share a token name. Returns "" for anything that isn't a DNS hostname.
+    """
+    host = host.strip().lower()
+    if not _HOSTNAME.fullmatch(host):
+        return ""
+    return host.replace("-", "__").replace(".", "_").upper()
 
 
 @dataclass(frozen=True)
@@ -78,24 +93,29 @@ class GitToken:
     token: str = field(repr=False)
 
 
-def service_tokens(host: str) -> List[GitToken]:
-    """Deployment tokens for ``host``, most specific name first."""
-    names = [SERVICE_TOKEN_ENV_PREFIX + host_slug(host)]
-    if host.lower() == DEFAULT_GH_DOMAIN.lower():
+def service_token(host: str) -> Optional[GitToken]:
+    """The deployment token for ``host``, most specific name first."""
+    slug = host_slug(host)
+    if not slug:
+        return None
+    names = [ENV_VAR_GIT_TOKEN_PREFIX + slug]
+    if host.strip().lower() == DEFAULT_GH_DOMAIN.lower():
         names += [ENV_VAR_DEFAULT_GITHUB_TOKEN, "GITHUB_TOKEN"]
     for name in names:
         value = os.getenv(name, "")
         if value:
-            # Only the first one set: GITHUB_TOKEN is just a fallback name.
-            return [GitToken(label=f"service:{name}", token=value)]
-    return []
+            return GitToken(label=f"service:{name}", token=value)
+    return None
 
 
-def secret_tokens(host: str, secrets: Optional[Mapping[str, str]]) -> List[GitToken]:
+def secret_token(host: str, secrets: Optional[Mapping[str, str]]) -> Optional[GitToken]:
     """The build's token for ``host``: user secrets already override space ones."""
-    name = SECRET_TOKEN_PREFIX + host_slug(host)
+    slug = host_slug(host)
+    if not slug:
+        return None
+    name = SECRET_TOKEN_PREFIX + slug
     value = (secrets or {}).get(name) or ""
-    return [GitToken(label=f"secret:{name}", token=value)] if value else []
+    return GitToken(label=f"secret:{name}", token=value) if value else None
 
 
 def get_token_candidates(
@@ -104,22 +124,12 @@ def get_token_candidates(
     """Tokens to try for ``host`` on the server: service first, then the build's.
 
     The service token is the HTTPS stand-in for the server's SSH identity; the
-    build's token covers repos the service account can't read. Duplicates are
-    dropped.
+    build's token covers repos the service account can't read.
     """
-    seen = set()
-    result = []
-    for candidate in service_tokens(host) + secret_tokens(host, secrets):
-        if candidate.token not in seen:
-            seen.add(candidate.token)
-            result.append(candidate)
-    return result
-
-
-def get_service_token(host: str) -> str:
-    """The deployment token for ``host``, or ``""``."""
-    tokens = service_tokens(host)
-    return tokens[0].token if tokens else ""
+    service, build = service_token(host), secret_token(host, secrets)
+    if service and build and service.token == build.token:
+        build = None
+    return [t for t in (service, build) if t]
 
 
 def git_auth_env(

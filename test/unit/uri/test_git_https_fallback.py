@@ -87,6 +87,24 @@ def _ssh_uri(host=DEFAULT_GH_DOMAIN, secrets=None):
 def test_host_slug():
     assert host_slug("git.example.com") == "GIT_EXAMPLE_COM"
     assert host_slug("GitHub.com") == "GITHUB_COM"
+    assert host_slug("my-git.example.com") == "MY__GIT_EXAMPLE_COM"
+
+
+@pytest.mark.parametrize(
+    "host", ["git-example.com", "git.example-com", "gitexample.com"]
+)
+def test_look_alike_hosts_never_get_another_hosts_token(monkeypatch, host):
+    monkeypatch.setenv("GBSERVER_GIT_TOKEN_GIT_EXAMPLE_COM", "svc")
+    secrets = {"GIT_TOKEN_GIT_EXAMPLE_COM": "usr"}
+    assert host_slug(host) != host_slug("git.example.com")
+    assert get_token_candidates(host, secrets) == []
+
+
+@pytest.mark.parametrize("host", ["", "git_example.com", "-git.com", "git..com", "a/b"])
+def test_non_hostnames_get_no_token(monkeypatch, host):
+    monkeypatch.setenv("GBSERVER_GIT_TOKEN_", "svc")
+    assert host_slug(host) == ""
+    assert get_token_candidates(host, {"GIT_TOKEN_": "usr"}) == []
 
 
 def test_token_candidates_are_per_host(monkeypatch):
@@ -288,13 +306,21 @@ def test_clone_with_a_build_token_is_not_shared(monkeypatch):
     assert fake.calls == [(url, "usr"), (url, None)]
 
 
-def test_ssh_is_tried_once_before_falling_back():
-    """Even a transient-looking ssh error goes straight to https."""
+def test_ssh_connect_failure_falls_back_without_retrying():
+    ssh_url = "git@github.com:org/assets"
+    fake = FakeClone({(ssh_url, None): SSH_REFUSED})
+    with patch.object(Repo, "clone_from", side_effect=fake):
+        _ssh_uri("github.com").get_repo_from_cache()
+    assert fake.calls == [(ssh_url, None), ("https://github.com/org/assets", None)]
+
+
+def test_transient_ssh_error_is_retried_before_falling_back():
     ssh_url = "git@github.com:org/assets"
     fake = FakeClone({(ssh_url, None): "fatal: early EOF"})
     with patch.object(Repo, "clone_from", side_effect=fake):
         _ssh_uri("github.com").get_repo_from_cache()
-    assert fake.calls == [(ssh_url, None), ("https://github.com/org/assets", None)]
+    assert fake.calls.count((ssh_url, None)) > 1
+    assert fake.calls[-1] == ("https://github.com/org/assets", None)
 
 
 def test_refused_credentials_are_not_retried(monkeypatch):
