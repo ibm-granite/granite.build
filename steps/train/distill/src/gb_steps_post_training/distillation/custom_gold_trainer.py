@@ -853,13 +853,18 @@ class CustomULDLoss(ULDLoss):
         print(f"Matched Vocab: {matched}")
         print(f"Jaccard Index: {self.jaccard:.4f}")
 
-        # Force EOS mapping so EOS-only completions produce aligned groups
+        # Map the teacher's EOS onto the student's only when trl's mapping has no entry for
+        # it, i.e. its token is absent from the student's vocabulary, so the hybrid loss
+        # compares the two EOS columns. When the token is in both vocabularies the mapping
+        # already pairs it with the student's id for the same token, and that entry is kept
+        # (#794). This used to overwrite it whenever the teacher's EOS did not already map
+        # to the student's EOS id, which pointed the teacher's EOS at the student's EOS
+        # instead of the student's copy of the same token. With equal vocabularies and
+        # different EOS ids (a base student, an instruct teacher), the student's
+        # `<|im_end|>` column was then left out of the matched block and its
+        # `<|endoftext|>` column counted twice.
         if self._teacher_eos_id is not None and self._student_eos_id is not None:
-            already_mapped = (
-                self._teacher_eos_id in self._vocab_mapping
-                and self._vocab_mapping[self._teacher_eos_id] == self._student_eos_id
-            )
-            if not already_mapped:
+            if self._teacher_eos_id not in self._vocab_mapping:
                 self._vocab_mapping[self._teacher_eos_id] = self._student_eos_id
                 self._teacher_matched_ids.add(self._teacher_eos_id)
                 self._student_matched_ids.add(self._student_eos_id)
@@ -883,8 +888,18 @@ class CustomULDLoss(ULDLoss):
                 )
             else:
                 print(
-                    f"EOS mapping already present: teacher {self._teacher_eos_id} -> student {self._student_eos_id}"
+                    f"EOS mapping from the vocabularies: teacher {self._teacher_eos_id} "
+                    f"-> student {self._vocab_mapping[self._teacher_eos_id]}"
                 )
+
+        if (
+            self._student_eos_id is not None
+            and self._student_eos_id not in self._vocab_mapping.values()
+        ):
+            print(
+                f"Student EOS {self._student_eos_id} is not in the vocabulary mapping: "
+                "it has no matched-block column"
+            )
 
         # self._inverse_vocab_mapping = {v:k for k,v in self._vocab_mapping.items()} # for degub; remove later
 

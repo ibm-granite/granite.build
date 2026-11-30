@@ -789,6 +789,98 @@ class TestULDCompletionAtPositionZero:
             assert (tmp_path / f"rank{rank}.txt").read_text() == "raised"
 
 
+class TestHybridEosMapping:
+    """#794: the hybrid ULD loss's vocabulary mapping and the teacher's EOS. trl maps every
+    token both vocabularies share onto the student's id for it; CustomULDLoss adds the
+    teacher's EOS -> the student's EOS only when the teacher's EOS has no entry."""
+
+    @staticmethod
+    def _loss(s_pieces, s_eos, t_pieces, t_eos):
+        return CustomULDLoss(
+            _uld_config(uld_use_hybrid_loss=True),
+            student_tokenizer=_PieceTokenizer(s_pieces, s_eos),
+            teacher_tokenizer=_PieceTokenizer(t_pieces, t_eos),
+        )
+
+    def test_equal_vocabularies_keep_the_identity(self):
+        """A base student and an instruct teacher of one family: one vocabulary, EOS ids
+        <|endoftext|> (student) and <|im_end|> (teacher). The teacher's <|im_end|> keeps
+        its identity entry, every student column is matched once, and the mapping tensor
+        agrees with the dict."""
+        pieces = ["a", "b", "<|endoftext|>", "<|im_end|>"]
+        loss = self._loss(pieces, 2, pieces, 3)
+        assert loss._vocab_mapping == {0: 0, 1: 1, 2: 2, 3: 3}
+        # what the loss builds for the matched block: each student column once
+        assert sorted(loss._student_matched_ids) == [0, 1, 2, 3]
+        assert sorted(loss._teacher_matched_ids) == [0, 1, 2, 3]
+        assert loss.mapping_tensor.tolist() == [0, 1, 2, 3]
+
+    def test_a_teacher_eos_the_student_lacks_is_mapped_onto_the_student_eos(self):
+        """Different vocabularies, the teacher's EOS absent from the student's: mapped
+        onto the student's EOS, as before, in the dict, the id sets and the tensor."""
+        s_pieces = ["a", "b", "</s>"]
+        t_pieces = ["a", "b", "x", "<|end_of_text|>"]
+        loss = self._loss(s_pieces, 2, t_pieces, 3)
+        assert loss._vocab_mapping[3] == 2
+        assert 3 in loss._teacher_matched_ids and 2 in loss._student_matched_ids
+        assert loss.mapping_tensor[3].item() == 2
+        assert loss._vocab_mapping[0] == 0 and loss._vocab_mapping[1] == 1
+
+    def test_equal_eos_ids_are_unchanged(self):
+        """The same EOS id on both sides: trl's identity entry is already there, so the
+        mapping is what trl built, with or without the fix."""
+        pieces = ["a", "b", "<eos>"]
+        loss = self._loss(pieces, 2, pieces, 2)
+        assert loss._vocab_mapping == {0: 0, 1: 1, 2: 2}
+
+    def test_a_teacher_eos_token_both_vocabularies_have_keeps_its_own_entry(self):
+        """Different vocabularies that both contain the teacher's EOS token: it maps onto
+        the student's id for that token (2), not onto the student's EOS (0). The old rule
+        gave 2 -> 0."""
+        s_pieces = ["</s>", "a", "<|im_end|>", "b"]
+        t_pieces = ["a", "b", "<|im_end|>"]
+        loss = self._loss(s_pieces, 0, t_pieces, 2)
+        assert loss._vocab_mapping[2] == 2
+        assert loss._vocab_mapping[0] == 1 and loss._vocab_mapping[1] == 3
+        assert loss.mapping_tensor[2].item() == 2
+
+    @pytest.mark.parametrize("which", ["student", "teacher", "both"])
+    def test_a_missing_eos_leaves_trls_mapping_untouched(self, which):
+        """No EOS id on a side: nothing is added, and the mapping is trl's own. Not
+        affected by the fix (the old code skipped this case too)."""
+        s_pieces = ["a", "b", "<s>"]
+        t_pieces = ["a", "b", "x", "<eos>"]
+        s_eos = None if which in ("student", "both") else 2
+        t_eos = None if which in ("teacher", "both") else 3
+        loss = self._loss(s_pieces, s_eos, t_pieces, t_eos)
+        assert loss._vocab_mapping == {0: 0, 1: 1}
+        assert loss._teacher_matched_ids == {0, 1}
+        assert loss._student_matched_ids == {0, 1}
+
+    def test_the_hybrid_loss_of_identical_models_is_zero_across_eos_ids(self):
+        """One vocabulary, EOS ids that differ (student <|endoftext|>, teacher <|im_end|>),
+        student logits equal to the teacher's: the matched block compares each column with
+        itself, so the loss is ~0. With the teacher's <|im_end|> forced onto the student's
+        <|endoftext|> it was not."""
+        pieces = ["a", "b", "c", "<|endoftext|>", "<|im_end|>", "<pad>"]
+        s_eos, t_eos, pad = 3, 4, 5
+        loss_fn = self._loss(pieces, s_eos, pieces, t_eos)
+        s_ids, s_labels = _rows([([5], [0, 1, 2, s_eos]), ([5, 5], [2, 0, s_eos])], pad)
+        t_ids, t_labels = _rows([([5], [0, 1, 2, t_eos]), ([5, 5], [2, 0, t_eos])], pad)
+        g = torch.Generator().manual_seed(21)
+        logits = torch.randn(*s_ids.shape, len(pieces), generator=g, dtype=DTYPE)
+        loss = loss_fn(
+            student_logits=logits,
+            teacher_logits=logits.clone(),
+            student_labels=s_labels,
+            teacher_labels=t_labels,
+            student_input_ids=s_ids,
+            teacher_input_ids=t_ids,
+        )
+        assert loss_fn._alignment_unaligned == 0
+        assert loss.item() == pytest.approx(0.0, abs=ULD_TOL)
+
+
 def test_vocab_jaccard_is_the_hybrid_losss_number():
     """vocab_jaccard is what CustomULDLoss reports from trl's vocabulary mapping, which
     only the hybrid loss builds: here 4 shared tokens (a, b, c, <pad>) of 12 distinct.
