@@ -134,6 +134,12 @@ start at position 0. That mis-crop is older than this guard; the guard turns it 
 slice into a ValueError. `_require_predictable_start`'s docstring still says no layout can
 do this. It is an image input, so it is left as it is, and the follow-up issue records it.
 
+The `ValueError` is raised on any rank (or subset of ranks) whose batch holds such a row. The
+other ranks do not know and wait at the next collective until the step's `nccl_timeout_ms`
+(1 h by default in the step template; a recipe may set less), so a run that hits it hangs
+instead of stopping. If every rank holds such a row, all of them raise. #796 replaces the
+raise with a refusal coordinated across ranks through the alignment guard.
+
 ## Local addition: refusing a ULD run that trains on nothing
 
 Skipping an unaligned row is right for the rare row and silent when the two renders
