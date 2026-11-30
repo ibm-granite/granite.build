@@ -54,7 +54,11 @@ in its generation_config (only `temperature` 1.0 and `top_p` 0.95). The step's r
 applies it (`granite_evals.benchmarks.bfcl_serving`), not the benchmark, so `granite-evals run`
 outside the step needs it as a `--vllm-arg`. The step keeps its decision in the output dir's
 `fc_budget.json`, which `results.json` reports under `max_tokens` in either phase (a
-`legacy-granite` run leaves it alone, so fc's record survives an output dir both share).
+`legacy-granite` run leaves it alone). It holds only the last generate's decision: an output
+dir generated over several attempts with different settings (say `base_url`, then served)
+reports that last one, though earlier results came from the other. A `legacy-granite` run of
+`bfcl-v3` has its own output dir (`.../bfcl-v3-legacy-granite`, see `output_root`), so it
+never touches fc's record or files.
 `bfcl-v3` also has `--option
 handler=legacy-granite`: BFCL prompt mode with the Granite 4.0 chat template's prompt
 format rendered by the handler, sent as text to the completions endpoint, the format
@@ -103,7 +107,7 @@ steps:
 | `model_path` | `""` (required) | Local HF checkpoint dir, usually `{{ bindings.model.binding.path }}`. |
 | `served_model_name` | basename of `model_path` | Name vLLM serves under. |
 | `output_dir` | `""` | Full output dir, relative to `$GB_BUILD_WORKDIR`. Empty: composed from `output_root`. |
-| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`. |
+| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`; for `bfcl-v3` with a handler other than `fc`, `$output_root/$run_name/bfcl-v3-<handler>` (the last `handler=` in `options` counts), so both handlers can use the default `run_name` and each gets its own artifact URIs. |
 | `run_name` | basename of `model_path` | Run directory under `output_root`. |
 | `limit` | `""` (all: 4,951 for `bfcl-v4`'s default 21 categories, 4,441 for `bfcl-v3`) | **Smoke knob:** first N entries of every category. Memory entries bring their prerequisite conversations. |
 | `repeats` | `""` (1) | Both versions are a single run. |
