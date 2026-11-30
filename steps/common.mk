@@ -34,7 +34,7 @@
 #                 the shared SLURM template + SITE=<site file> ->
 #                 test-data/<dir>/site-env/environment.yaml (and the published copy),
 #                 for every fixture whose build.yaml uses `environment_uri:
-#                 file:site-env`. git-ignored; never published (see below)
+#                 file:site-env`. git-ignored; publish-step doesn't copy it (see below)
 #   clean         remove the generated Space directory
 #   help          list the targets and point at the shared steps/README.md
 #
