@@ -512,7 +512,14 @@ def build_handler(cfg: dict, progress: dict[str, int]):
 def restrict_evaluation_to(ids: set[str]) -> None:
     """Partial evaluation for v3: every file BFCL's evaluator loads (prompts,
     possible answers, results) is cut to the selected ids, so its per-category
-    length checks hold and its scores cover exactly what was generated."""
+    length checks hold and its scores cover exactly what was generated.
+
+    Unlike bfcl-v4 (which filters only the result files: its release has ground-truth ids
+    that differ from the prompt ids, and BFCL aligns the two by position), cutting the
+    possible answers by id is safe here: in the pinned 2025.8.6.2 wheel every category's
+    possible-answer ids equal its prompt ids, in the same order (checked for all 17 by
+    test_v3_ground_truth_ids_equal_prompt_ids, which runs where the side venv exists). A
+    wheel bump must keep that test green."""
     from bfcl_eval.eval_checker import eval_runner
 
     load = eval_runner.load_file
@@ -547,6 +554,14 @@ def evaluate(cfg: dict, failed: set[str] = frozenset()) -> None:
     evaluation_main([registry_name(cfg["handler"])], cfg["categories"], None, str(scores))
 
 
+def display_name(cfg: dict) -> str:
+    """The model's name in BFCL's score CSVs. No "," in it: BFCL writes them unquoted, so one
+    would shift every later column. served_model_name is a step parameter, so a user may set
+    one with a comma; bfcl_v3.read_overall refuses what still splits."""
+    handler = cfg["handler"]
+    return f"{cfg['served_model_name'].replace(',', ' ')} ({'FC' if handler == 'fc' else 'prompt'} {handler})"
+
+
 def child_main(config_path: str) -> None:
     cfg = json.loads(Path(config_path).read_text())
     cfg.setdefault("handler", DEFAULT_HANDLER)
@@ -572,8 +587,7 @@ def child_main(config_path: str) -> None:
     fc = cfg["handler"] == "fc"
     MODEL_CONFIG_MAPPING[registry] = ModelConfig(
         model_name=cfg["served_model_name"],
-        # No "," in the name: BFCL writes its score CSVs unquoted.
-        display_name=f"{cfg['served_model_name']} ({'FC' if fc else 'prompt'} {cfg['handler']})",
+        display_name=display_name(cfg),
         url="",
         org="",
         license="",

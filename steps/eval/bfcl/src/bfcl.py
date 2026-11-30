@@ -494,6 +494,13 @@ def _make_handler(sampling: dict[str, Any], progress: dict[str, int]):
     return GraniteFCHandler
 
 
+def display_name(cfg: dict[str, Any]) -> str:
+    """The model's name in BFCL's score CSVs. No "," in it: BFCL writes them unquoted, so one
+    would shift every column after "Model" in data_overall.csv. served_model_name is a step
+    parameter, so a user may set one with a comma; read_overall refuses what still splits."""
+    return f"{cfg['served_model_name'].replace(',', ' ')} (FC granite)"
+
+
 def child_main(config_path: str) -> None:
     from types import SimpleNamespace
 
@@ -527,9 +534,7 @@ def child_main(config_path: str) -> None:
 
     MODEL_CONFIG_MAPPING[REGISTRY_NAME] = ModelConfig(
         model_name=cfg["served_model_name"],
-        # No "," in the name: BFCL writes its score CSVs unquoted, so one would
-        # shift every column after "Model" in data_overall.csv.
-        display_name=f"{cfg['served_model_name']} (FC granite)",
+        display_name=display_name(cfg),
         url="",
         org="",
         license="",

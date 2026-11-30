@@ -79,6 +79,23 @@ def test_read_overall_and_category_scores(tmp_path):
     assert per == {"simple": {"accuracy": 0.5, "correct_count": 1, "total_count": 2}}
 
 
+def test_read_overall_refuses_a_shifted_non_live_row(tmp_path):
+    """data_non_live.csv is unquoted too: a ',' in the model name must not shift
+    groups.non_live silently (data_overall.csv gets the same refusal)."""
+    _write_scores(tmp_path)
+    scores = bfcl_v3_child.score_dir(tmp_path)
+    for row in ("1,m (FC, x),25.00%", "1,m"):  # one cell too many, one too few
+        (scores / "data_non_live.csv").write_text(f"Rank,Model,Non_Live Overall Acc\n{row}\n")
+        with pytest.raises(RuntimeError, match="data_non_live.csv: more or fewer cells than columns"):
+            bfcl_v3.read_overall(scores)
+
+
+@pytest.mark.parametrize("handler,suffix", [("fc", "FC fc"), ("legacy-granite", "prompt legacy-granite")])
+def test_display_name_has_no_comma(handler, suffix):
+    assert bfcl_v3_child.display_name({"served_model_name": "m", "handler": handler}) == f"m ({suffix})"
+    assert bfcl_v3_child.display_name({"served_model_name": "a,b,c", "handler": handler}) == f"a b c ({suffix})"
+
+
 def test_each_handler_scores_in_its_own_dir(tmp_path, monkeypatch, v3_python):
     """Both handlers' results in one run dir (an old-layout score dir too): each
     score phase reads only its own handler's scores."""
@@ -263,6 +280,33 @@ def test_child_check_failures_fails_a_category_left_empty(tmp_path):
     (d / "BFCL_v3_simple_result.json").write_text(json.dumps({"id": "simple_0", "result": INFRA}) + "\n")
     assert bfcl_v3_child.check_failures(root, "fc", 0.05) == {"simple_0"}
     assert bfcl_v3_child.failed_entries(root, "legacy-granite") == ([], 51, {"simple": (0, 50), "java": (0, 1)})  # the other handler's results
+
+
+@needs_v3_venv
+def test_v3_ground_truth_ids_equal_prompt_ids(tmp_path):
+    """Why restrict_evaluation_to may filter the possible answers by id (bfcl-v4 may not):
+    in the pinned wheel, every category that has a possible-answer file has the same ids,
+    in the same order, as its prompt file, so cutting both to the selected ids keeps BFCL's
+    positional alignment."""
+    code = (
+        "import json\n"
+        "from bfcl_eval.utils import load_file, parse_test_category_argument\n"
+        "from bfcl_eval.constants.category_mapping import TEST_FILE_MAPPING\n"
+        "from bfcl_eval.constants.eval_config import POSSIBLE_ANSWER_PATH, PROMPT_PATH\n"
+        "_, cats = parse_test_category_argument(['all'])\n"
+        "out = {}\n"
+        "for c in cats:\n"
+        "    f = POSSIBLE_ANSWER_PATH / TEST_FILE_MAPPING[c]\n"
+        "    out[c] = [[e['id'] for e in load_file(PROMPT_PATH / TEST_FILE_MAPPING[c])],\n"
+        "              [e['id'] for e in load_file(f)] if f.exists() else None]\n"
+        "print(json.dumps(out))\n"
+    )
+    ids = json.loads(_v3(code, tmp_path))
+    assert len(ids) == 17
+    with_answers = {c: v for c, v in ids.items() if v[1] is not None}
+    assert len(with_answers) == 14  # irrelevance, live_irrelevance and live_relevance have none
+    for cat, (prompt_ids, answer_ids) in with_answers.items():
+        assert prompt_ids == answer_ids, cat
 
 
 @needs_v3_venv
