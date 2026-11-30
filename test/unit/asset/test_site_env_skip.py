@@ -64,6 +64,15 @@ def test_skip_when_the_rendered_file_is_not_yaml(tmp_path):
     assert reason is not None and "make test-env" in reason
 
 
+def test_skip_on_bad_yaml_does_not_quote_the_file(tmp_path):
+    # A YAML error message quotes the offending line; the skip reason must not.
+    _render(tmp_path, "host: site-secret-host.example\nbad: [unclosed: x\n  - y\n")
+    reason = site_env.site_env_skip_reason(tmp_path)
+    assert reason is not None
+    assert "site-secret-host" not in reason and "unclosed" not in reason
+    assert "Error" in reason and "line " in reason and "column " in reason
+
+
 def test_skip_names_the_missing_secrets(tmp_path):
     _render(tmp_path)
     with mock.patch.object(

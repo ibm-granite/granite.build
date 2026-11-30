@@ -136,6 +136,21 @@ def test_test_env_refuses_an_unknown_fixture_dir(step):
     assert "test-data/nope: no such fixture dir" in result.stderr
 
 
+@pytest.mark.parametrize("dirs", ["../test", "site-plain/sub", ".hidden"])
+def test_test_env_dirs_refuses_a_path_that_is_not_a_fixture_name(step, dirs):
+    # Each one names an existing dir, so only the name check stops a render into a
+    # site-env/ outside test-data/*/, which .gitignore and the guards don't cover.
+    (step / "test-data" / "site-plain" / "sub").mkdir()
+    (step / "test-data" / ".hidden").mkdir()
+    result = _make(
+        step, "test-env", f"SITE={EXAMPLE_SITE}", f"TEST_ENV_DIRS={dirs}", check=False
+    )
+    assert result.returncode != 0
+    assert f"TEST_ENV_DIRS: '{dirs}' must be a fixture dir name" in result.stderr
+    root = step.parents[2]
+    assert not [p for p in root.rglob("site-env") if p.is_dir()]
+
+
 def test_test_env_reports_a_site_file_missing_a_key(step, tmp_path):
     site = tmp_path / "partial.yaml"
     site.write_text("ENV_NAME: partial\n")
@@ -184,6 +199,8 @@ def test_check_published_still_reports_a_drifted_custom_environment(step):
         "steps/aux/byoc/skypilot/test-data/slurm-site/site-env/environment.yaml",
         "steps/train/nemo-rl/skypilot/test-data/slurm-sft/site-env/environment.yaml",
         "test-data/steps/eval/bfcl/skypilot/slurm-site/site-env/environment.yaml",
+        "steps/eval/officeqa/skypilot/test-data/slurm-site/officeqa-synthetic/"
+        "site-env/environment.yaml",
     ],
 )
 def test_rendered_environments_are_git_ignored(path):

@@ -632,6 +632,7 @@ test-env:
 	[ -n "$$dirs" ] || { echo "[$(STEP_NAME)] no fixture under test-data/ uses environment_uri: file:$(TEST_ENV_SUBDIR); nothing to render." >&2; exit 1; }; \
 	umask 077; \
 	for d in $$dirs; do \
+		case "$$d" in */*|.*) echo "[$(STEP_NAME)] TEST_ENV_DIRS: '$$d' must be a fixture dir name under test-data/" >&2; exit 1;; esac; \
 		[ -d "test-data/$$d" ] || { echo "[$(STEP_NAME)] test-data/$$d: no such fixture dir" >&2; exit 1; }; \
 		for root in test-data "$(PUBLISH_TESTDATA_DIR)"; do \
 			[ -d "$$root/$$d" ] || continue; \

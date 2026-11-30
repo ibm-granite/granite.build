@@ -12,8 +12,10 @@ and holds the site's values.
 
 import pathlib
 import re
+import subprocess
 
 import pytest
+import yaml
 from libgbtest.site_env import SITE_ENV_DIR, SITE_ENV_URI
 from libgbtest.site_template import REPO_ROOT, leak_hits
 
@@ -83,6 +85,51 @@ def test_the_build_test_names_no_site(fixture_dir):
 def test_every_target_uses_the_site_env(fixture_dir):
     uris = _env_uris(fixture_dir / "build.yaml")
     assert uris and set(uris) == {SITE_ENV_URI}, uris
+
+
+def _step_configs(build_yaml: pathlib.Path):
+    """(target, step index, config) for every step of every target."""
+    doc = yaml.safe_load(build_yaml.read_text(encoding="utf-8")) or {}
+    targets = (doc.get("granite.build") or {}).get("targets") or {}
+    for target, spec in targets.items():
+        for i, step in enumerate((spec or {}).get("steps") or []):
+            yield target, i, (step or {}).get("config") or {}
+
+
+@pytest.mark.parametrize("fixture_dir", FIXTURES, ids=_id)
+def test_no_step_pins_a_cluster_or_a_gpu_zone(fixture_dir):
+    """The rendered environment supplies cluster and GPU zone; a step may only pick
+    the CPU partition (zone: cpu) for a CPU-only job."""
+    bad = []
+    for target, i, config in _step_configs(fixture_dir / "build.yaml"):
+        resources = (config.get("launcher_config") or {}).get("resources") or {}
+        where = f"{target} step {i}"
+        if "cluster" in resources:
+            bad.append(f"{where}: launcher_config.resources.cluster")
+        for key, zone in (
+            ("zone", config.get("zone")),
+            ("launcher_config.resources.zone", resources.get("zone")),
+        ):
+            if zone is not None and zone != "cpu":
+                bad.append(f"{where}: {key}: {zone}")
+    assert not bad, (
+        "a site-env build test takes its cluster and GPU zone from the environment "
+        "(only zone: cpu is allowed):\n" + "\n".join(bad)
+    )
+
+
+def test_git_tracks_no_site_env_path():
+    """Backstop for .gitignore: a rendered site-env/ is never committed, at any depth."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.split("\0")
+    bad = [p for p in tracked if p and SITE_ENV_DIR in pathlib.PurePosixPath(p).parts]
+    assert not bad, "tracked files under a site-env/ dir:\n" + "\n".join(bad)
 
 
 # The SLURM environments a step build test may name: the local Docker cluster's.

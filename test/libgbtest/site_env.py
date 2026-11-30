@@ -69,7 +69,16 @@ def site_env_skip_reason(fixture_dir) -> Optional[str]:
     try:
         env = yaml.safe_load(env_file.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as e:
-        return f"{env_file} is unreadable ({e}): re-run `{_RENDER_HINT}`"
+        # Not str(e): a YAML error quotes the offending line, which may hold site
+        # values, and the reason lands in the test report.
+        where = ""
+        mark = getattr(e, "problem_mark", None)
+        if mark is not None:
+            where = f" at line {mark.line + 1}, column {mark.column + 1}"
+        return (
+            f"{env_file} is unreadable ({type(e).__name__}{where}): "
+            f"re-run `{_RENDER_HINT}`"
+        )
     missing = [s for s in ssh_key_secrets(env) if not local_secret_present(s)]
     if missing:
         return (

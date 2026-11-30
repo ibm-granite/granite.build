@@ -13,6 +13,9 @@ recipes/
 samples/
 .github/
 .claude/
+# Site-file build-test environments that `make test-env` renders (git-ignored): one
+# site's values, which a `COPY . .` must never bake into an image.
+**/site-env/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
