@@ -11,9 +11,9 @@ Repository: <https://github.com/ibm-granite/granite.build>
 
 - [I. Granite.Build background](#i-granitebuild-background)
   - [I.1 Granite.Build architecture](#i1-granitebuild-architecture)
-  - [I.2 Build orchestration review](#i2-build-orchestration)
+  - [I.2 Build orchestration review](#i2-build-orchestration-review)
 - [II. The `build.yaml` specification](#ii-the-buildyaml-specification)
-  - [II.0 Top-level build settings](#ii0-top-level-fields)
+  - [II.0 Top-level build settings](#ii0-top-level-build-settings)
   - [II.1 Targets](#ii1-targets)
   - [II.2 Environments](#ii2-environments)
   - [II.3 Input and output artifacts](#ii3-input-and-output-artifacts)
@@ -627,13 +627,18 @@ environment-neutral resource request. Each environment reads the fields that mak
 | Field | Read by | Meaning |
 |-------|---------|---------|
 | `num_nodes` | K8s, LSF, SkyPilot | Number of nodes. |
-| `num_gpus_per_node` | K8s, LSF | GPUs per node. |
-| `num_cpus_per_node` | Docker, K8s, SkyPilot | CPU cores per node. |
-| `total_memory_per_node` | Docker, K8s, SkyPilot | Memory per node, e.g. `"32Gi"`. |
+| `num_gpus_per_node` | Docker, K8s, LSF, RunPod | GPUs per node. |
+| `num_cpus_per_node` | Docker, K8s, LSF, SkyPilot | CPU cores per node. |
+| `total_memory_per_node` | Docker, K8s, LSF, SkyPilot | Memory per node, e.g. `"32Gi"`. |
 
-On LSF, an unset `num_gpus_per_node` means **1** GPU, whereas K8s defaults to 0. A step that needs
-no GPU, such as a pull or push step, must set `num_gpus_per_node: 0` on LSF. Otherwise its job
-waits for a GPU instead of being scheduled on the normal queue.
+Defaults for unset fields differ by environment:
+
+- **LSF and RunPod** treat an unset `num_gpus_per_node` as **1** GPU; Docker and K8s treat it as
+  0. A step that needs no GPU, such as a pull or push step, must set `num_gpus_per_node: 0` on
+  LSF, or its job waits for a GPU instead of being scheduled on the normal queue.
+- **LSF** also sizes unset CPU and memory from the GPU count: 8 CPUs and 64 GB of memory per GPU.
+- **SkyPilot** requests GPUs through `launcher_config.resources` instead (see
+  [III.2](#iii2-step-execution-environment-variables-and-compute-resources)).
 
 Environments with richer resource models, such as SkyPilot, accept additional backend-specific
 settings through the step's `launcher_config` (see
@@ -916,7 +921,7 @@ Run `gb build validate` and read the error; it names the field at fault.
 
 ## III. SkyPilot environment specifics
 
-> Granite.Build is architected to be agnostic to backend compute implementations (k8s, bash, etc),
+> Granite.Build is architected to be agnostic to backend compute implementations (k8s, lsf, bash, etc),
 > and uses [Skypilot](https://docs.skypilot.ai/en/latest/docs/index.html) as an additional
 > layer of abstraction to facilitate easier connection to the backends its supports. 
 
