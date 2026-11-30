@@ -743,7 +743,7 @@ config:
     hfpull: { zone: io }
     s3push: { zone: io }
 
-# build.yaml (layer 4): this target's command step gets more memory and a container image
+# build.yaml (layer 3): this target's command step gets more memory and a container image
 steps:
   - step_uri: space://steps/command
     config:
