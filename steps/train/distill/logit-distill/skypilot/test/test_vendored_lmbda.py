@@ -329,6 +329,9 @@ def test_the_sampled_opd_loss_needs_lmbda_1_at_every_step(tmp_path, schedule):
     kwargs = dict(
         output_dir=str(tmp_path),
         report_to=[],
+        # CPU-only: CustomGOLDConfig defaults to bf16, which TrainingArguments refuses
+        # without a bf16 GPU unless use_cpu is set (the GPU image's test-in-image).
+        use_cpu=True,
         use_sampled_opd_loss=True,
         last_message_only=True,
         lmbda=1.0,
