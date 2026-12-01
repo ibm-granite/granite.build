@@ -16,6 +16,7 @@ from gbcommon.uri.space import SpaceURI
 from gbserver.utils.git_auth import (
     ENV_VAR_GIT_TRANSPORT,
     GitTransport,
+    _warn_not_hostname,
     get_git_transport,
     get_token_candidates,
     git_auth_env,
@@ -48,6 +49,7 @@ def _clean_env(monkeypatch):
         monkeypatch.delenv(f"GBSERVER_GIT_TOKEN_{host_slug(host)}", raising=False)
     monkeypatch.delattr(SpaceURI._thread_local, "space_secrets", raising=False)
     monkeypatch.delattr(GitURI._thread_local, "repo_cache", raising=False)
+    _warn_not_hostname.cache_clear()
     # No backoff sleeps between retried attempts.
     with patch("tenacity.nap.time.sleep"):
         yield
@@ -119,6 +121,31 @@ def test_non_hostname_clones_anonymously(monkeypatch):
     assert fake.calls == [("https://git_server.internal/org/assets", None)]
 
 
+def test_non_hostname_warning_is_logged_once_per_host(caplog):
+    with caplog.at_level(logging.WARNING):
+        for host in ("git_a.internal", "git_a.internal", "git_b.internal"):
+            get_token_candidates(host)
+    warned = [r.getMessage() for r in caplog.records if "RFC 1123" in r.getMessage()]
+    assert len(warned) == 2
+
+
+@pytest.mark.parametrize(
+    "uri, expected",
+    [
+        (
+            "git+https://my-git.example.com/org/r.git",
+            {"token_secretname": "GIT_TOKEN_MY__GIT_EXAMPLE_COM"},
+        ),
+        ("git+https://git_server.internal/org/r.git", {}),
+    ],
+)
+def test_gitstore_names_the_per_host_secret(uri, expected):
+    from gbserver.asset.gitstore import Gitstore
+
+    store = Gitstore.__new__(Gitstore)
+    assert Gitstore.get_metadata(store, GitURI.get_uri(uri)) == expected
+
+
 @pytest.mark.parametrize(
     "host, valid",
     [
@@ -176,7 +203,7 @@ def test_auth_env_is_scoped_to_host_and_appends():
     assert env["GIT_CONFIG_COUNT"] == "3"
     assert env["GIT_CONFIG_KEY_2"] == "http.https://github.com/.extraHeader"
     assert _auth_token(env) == "tok"
-    assert git_auth_env("github.com", None) == {"GIT_TERMINAL_PROMPT": "0"}
+    assert git_auth_env("github.com", None) == {}
 
 
 def test_ssh_failure_falls_back_to_https_with_service_token(monkeypatch, caplog):
@@ -201,12 +228,19 @@ def test_ssh_failure_falls_back_to_https_with_service_token(monkeypatch, caplog)
     assert not any("svc" in m for m in warning)
 
 
-def test_https_mode_skips_ssh(monkeypatch):
+def test_https_mode_skips_ssh_and_logs_at_info(monkeypatch, caplog):
+    """Configured https is not a degradation, so no warning."""
     monkeypatch.setenv("GBSERVER_GIT_TRANSPORT", "https")
     fake = FakeClone({})
-    with patch.object(Repo, "clone_from", side_effect=fake):
+    with (
+        patch.object(Repo, "clone_from", side_effect=fake),
+        caplog.at_level(logging.INFO),
+    ):
         _ssh_uri("github.com").get_repo_from_cache()
     assert fake.calls == [("https://github.com/org/assets", None)]
+    over_https = [r for r in caplog.records if "over https" in r.getMessage()]
+    assert [r.levelno for r in over_https] == [logging.INFO]
+    assert "GBSERVER_GIT_TRANSPORT=https" in over_https[0].getMessage()
 
 
 def test_ssh_mode_does_not_fall_back(monkeypatch):

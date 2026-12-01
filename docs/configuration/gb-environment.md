@@ -15,6 +15,12 @@ are defaults — individual environment variables still override them.
 | SQL schema | `granite_dot_build_prod` | `granite_dot_build_staging` | `granite_dot_build_dev` | `standalone` |
 | Space-config branch | `gbspace-config` | `gbspace-config` | `gbspace-config` | `main` |
 
+gbserver uses the space-config branch only once it has confirmed the branch exists in the space repo.
+That check needs the deployment's token for the repo's host: `GBSERVER_GITHUB_TOKEN` for `GB_GH_DOMAIN`,
+or `GBSERVER_GIT_TOKEN_<HOST>` for any other host (see
+[environment-variables.md](environment-variables.md#github--git)). Without one, the space loads from the
+repo's default branch, and a warning is logged.
+
 You can define or override an environment's defaults with a
 [`--server-runtime-config`](config-files.md#server-runtime-config---server-runtime-config) YAML file.
 

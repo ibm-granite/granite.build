@@ -19,6 +19,7 @@ it belongs to:
 """
 
 import base64
+import functools
 import os
 import string
 from dataclasses import dataclass, field
@@ -132,6 +133,14 @@ def secret_token(host: str, secrets: Optional[Mapping[str, str]]) -> Optional[Gi
     return GitToken(label=f"secret:{name}", token=value) if value else None
 
 
+@functools.lru_cache(maxsize=256)
+def _warn_not_hostname(host: str) -> None:
+    """Warn once per host (per process), not on every clone."""
+    logger.warning(
+        "%r is not an RFC 1123 hostname, so no git token is used for it", host
+    )
+
+
 def get_token_candidates(
     host: str, secrets: Optional[Mapping[str, str]] = None
 ) -> List[GitToken]:
@@ -141,9 +150,7 @@ def get_token_candidates(
     build's token covers repos the service account can't read.
     """
     if not host_slug(host):
-        logger.warning(
-            "%r is not an RFC 1123 hostname, so no git token is used for it", host
-        )
+        _warn_not_hostname(host)
         return []
     service, build = service_token(host), secret_token(host, secrets)
     if service and build and service.token == build.token:
@@ -159,21 +166,18 @@ def git_auth_env(
     The token goes into an ``http.<url>.extraHeader`` set through
     ``GIT_CONFIG_*``, so it stays out of the URL, argv and ``.git/config``.
     Entries already in ``base_env`` (default: ``os.environ``) are kept.
+    Returns no entries without a token.
     """
-    env = {"GIT_TERMINAL_PROMPT": "0"}
     if not token:
-        return env
+        return {}
     base = os.environ if base_env is None else base_env
     try:
         count = int(base.get("GIT_CONFIG_COUNT", "0") or "0")
     except ValueError:
         count = 0
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    env.update(
-        {
-            "GIT_CONFIG_COUNT": str(count + 1),
-            f"GIT_CONFIG_KEY_{count}": f"http.https://{host}/.extraHeader",
-            f"GIT_CONFIG_VALUE_{count}": f"Authorization: Basic {basic}",
-        }
-    )
-    return env
+    return {
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": f"http.https://{host}/.extraHeader",
+        f"GIT_CONFIG_VALUE_{count}": f"Authorization: Basic {basic}",
+    }

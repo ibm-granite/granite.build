@@ -43,7 +43,7 @@ builds refer to them via `space://assetstores/<name>` URIs resolved through the 
 | Store | URI scheme(s) | Maps a URI to… | Credentials (default secret name) |
 |-------|---------------|----------------|-----------------------------------|
 | File | `file://` | a local filesystem path | none |
-| Git | `git+https://`, `git+ssh://`, `git+git://` | a cloned repo (optional `#subdirectory=`, `@ref`) | `GITHUB_PAT_TUNING` (https) or `GIT_SSH_KEY` (ssh) |
+| Git | `git+https://`, `git+ssh://`, `git+git://` | a cloned repo (optional `#subdirectory=`, `@ref`) | `GIT_TOKEN_<HOST>` (https, per host; see [Secrets](../secrets/README.md)) or `GIT_SSH_KEY` (ssh) |
 | COS / S3 | `cos://`, `s3://` | a bucket + object path | `COS_ACCESS_KEY_ID`, `COS_SECRET_ACCESS_KEY` |
 | HuggingFace | `hf://` | `owner/repo[/revision][/path]` | `HF_TOKEN` |
 | Lakehouse | `lh://` | a Lakehouse asset → its backing COS path | `LAKEHOUSE_TOKEN` |
@@ -98,8 +98,9 @@ parsers in [`src/gbcommon/uri/`](../../src/gbcommon/uri/).
 
 A store reads the credentials it needs **by name** from the space's secret manager — nothing sensitive is
 inlined in the store config. Defaults are shown above (`HF_TOKEN`, `COS_ACCESS_KEY_ID` /
-`COS_SECRET_ACCESS_KEY`, `LAKEHOUSE_TOKEN`, `GITHUB_PAT_TUNING` / `GIT_SSH_KEY`); each name is
-**configurable** in the store's `store.yaml` (e.g. `token_secretname`, `cos_access_key_id_secret_name`).
+`COS_SECRET_ACCESS_KEY`, `LAKEHOUSE_TOKEN`, `GIT_SSH_KEY`); each name is **configurable** in the
+store's `store.yaml` (e.g. `token_secretname`, `cos_access_key_id_secret_name`). The git https token
+is the exception: it is always the per-host `GIT_TOKEN_<HOST>`.
 If a secret isn't found in the space, stores fall back to the same-named environment variable. See
 [Secrets](../secrets/README.md) for the backends that resolve these.
 

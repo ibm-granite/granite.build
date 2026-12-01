@@ -357,33 +357,35 @@ class GitURI(URI):
         from git.exc import GitCommandError
 
         if self.scheme != "git+ssh":
-            return self._clone_https(path, fallback_reason=None, **kwargs)
+            return self._clone_https(path, **kwargs)
         transport = get_git_transport()
         if transport == GitTransport.HTTPS:
-            reason = f"{ENV_VAR_GIT_TRANSPORT}={transport.value}"
-        else:
-            # Connect and auth failures ("Could not read from remote
-            # repository") aren't retried, so the fallback is immediate.
-            try:
-                return self._clone_with_retry(self.get_repo_url(), path, **kwargs)
-            except GitCommandError as e:
-                if transport == GitTransport.SSH:
-                    raise
-                shutil.rmtree(path, ignore_errors=True)
-                reason = f"ssh failed: {_git_error_summary(e)}"
-        return self._clone_https(path, fallback_reason=reason, **kwargs)
+            return self._clone_https(path, from_ssh=True, **kwargs)
+        # Connect and auth failures ("Could not read from remote repository")
+        # aren't retried, so the fallback is immediate.
+        try:
+            return self._clone_with_retry(self.get_repo_url(), path, **kwargs)
+        except GitCommandError as e:
+            if transport == GitTransport.SSH:
+                raise
+            shutil.rmtree(path, ignore_errors=True)
+            ssh_error = _git_error_summary(e)
+        return self._clone_https(path, from_ssh=True, ssh_error=ssh_error, **kwargs)
 
     def _clone_https(
-        self: Self, path: Path, fallback_reason: Optional[str], **kwargs
+        self: Self,
+        path: Path,
+        from_ssh: bool = False,
+        ssh_error: Optional[str] = None,
+        **kwargs,
     ) -> "Repo":
         """Clone over HTTPS with each token for the host, then anonymously.
 
         Only an access error moves on to the next token; any other error is
-        raised right away.
+        raised right away. ``from_ssh`` marks a ``git+ssh`` URI, and
+        ``ssh_error`` the ssh failure that led here (None when configured).
         """
         from git.exc import GitCommandError
-
-        from gbserver.utils.git_retry import GIT_STALL_ENV
 
         host, owner, repo = self._repo_parts()
         url = f"https://{host}/{owner}/{repo}"
@@ -396,34 +398,60 @@ class GitURI(URI):
         failures: List[Tuple[str, GitCommandError]] = []
         for candidate in candidates:
             label = candidate.label if candidate else "anonymous"
-            env = {
-                **GIT_STALL_ENV,
-                **git_auth_env(host, candidate.token if candidate else None),
-            }
             try:
-                cloned = self._clone_with_retry(url, path, env=env, **kwargs)
+                cloned = self._clone_https_once(url, path, host, candidate, **kwargs)
             except GitCommandError as e:
-                shutil.rmtree(path, ignore_errors=True)
                 failures.append((label, e))
-                if not _is_access_error(e):
-                    break
-                continue
-            if fallback_reason:
+                if _is_access_error(e):
+                    continue
+                break
+            if ssh_error:
                 logger.warning(
-                    "cloned %s over https (token: %s) instead of ssh (%s);"
+                    "cloned %s over https (token: %s) because ssh failed (%s);"
                     " use git+https:// in this URI to skip ssh",
-                    str(self),
+                    self,
                     label,
-                    fallback_reason,
+                    ssh_error,
+                )
+            elif from_ssh:
+                logger.info(
+                    "cloned %s over https (token: %s): %s=%s",
+                    self,
+                    label,
+                    ENV_VAR_GIT_TRANSPORT,
+                    GitTransport.HTTPS.value,
                 )
             elif failures:
                 logger.info("cloned %s with token %s", url, label)
             return cloned
-        attempts = [fallback_reason] if fallback_reason else []
+        attempts = [f"ssh failed: {ssh_error}"] if ssh_error else []
         attempts += [f"https ({lbl}): {_git_error_summary(e)}" for lbl, e in failures]
         raise GitCommandError(
             ["git", "clone", url], failures[-1][1].status, "; ".join(attempts)
         )
+
+    def _clone_https_once(
+        self: Self,
+        url: str,
+        path: Path,
+        host: str,
+        candidate: Optional[GitToken],
+        **kwargs,
+    ) -> "Repo":
+        """One https clone with ``candidate`` (None: anonymous); cleans up on failure."""
+        from git.exc import GitCommandError
+
+        from gbserver.utils.git_retry import GIT_STALL_ENV
+
+        env = {
+            **GIT_STALL_ENV,
+            **git_auth_env(host, candidate.token if candidate else None),
+        }
+        try:
+            return self._clone_with_retry(url, path, env=env, **kwargs)
+        except GitCommandError:
+            shutil.rmtree(path, ignore_errors=True)
+            raise
 
     def _clone_with_retry(self, repo_url: str, path: Path, **kwargs) -> "Repo":
         """Clone repository with retry logic."""
