@@ -114,6 +114,9 @@ def init_process(
         singleton_storage.set_storage_prefix(gb_admin_table_prefix)
 
     process_initialized = True
+    # One line per process: shows each uvicorn worker initialized, and makes a
+    # double init visible.
+    logger.info("Process initialized: pid %d", os.getpid())
     return log_path
 
 
@@ -139,6 +142,10 @@ def ensure_process_initialized() -> None:
     )
 
 
+# Root options that spawned server workers need must also be read in
+# ensure_process_initialized(), which rebuilds their env var names by hand (workers
+# never go through click). Likewise, per-process init belongs in init_process(), not
+# in the root callback, or spawned workers won't run it.
 @click.command(cls=GraniteBuildServerCLI, context_settings=CONTEXT_SETTINGS)
 @click.option(
     "--log-level",

@@ -2,14 +2,21 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Every lazily cached module global in src/ is either restored per test or
-deliberately exempt, so a new singleton can't silently leak between tests (#605).
+"""Every lazily cached global in a storage-using module of src/ is either restored
+per test or deliberately exempt, so a new storage singleton can't silently leak
+between tests (#605).
 
 A "lazily cached global" is a module-level name initialized to None/False that a
-function in the same module rebinds with ``global``.
+function in the same module rebinds with ``global``. Only modules that reference
+the admin storage singleton or a storage factory are scanned: those are where a
+cached global can pin a db, and limiting the scan keeps unrelated globals (e.g.
+log-once flags, remote clients) from needing an entry here. Dict caches,
+``lru_cache`` and class attributes are not detected; the conftest handles those by
+hand.
 """
 
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -22,44 +29,29 @@ conftest = next(
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
-# Process-wide state that holds no storage, db or GB_HOME_DIR-bound resource, so
-# reusing it across tests is harmless. Each entry must say why.
+_USES_STORAGE = re.compile(r"singleton_storage|StorageFactory|storage_factory")
+
+# State in a scanned module that is not a leak risk. Each entry must say why.
 EXEMPT = {
     # Saved/restored as a pair via singleton_storage._singleton_state().
     ("gbserver.storage.singleton_storage", "__STORAGE"),
     ("gbserver.storage.singleton_storage", "__STORAGE_FACTORY"),
     # Set to True for every test by the conftest fixture itself.
     ("gbserver.cli", "process_initialized"),
-    # Idempotent installs / one-time configuration and log-once flags.
-    ("gbserver.resilience.transport_retry", "_INSTALLED"),
-    ("gbserver.utils.logger", "__LOGGER_CONFIGURED"),
-    ("gbserver.types.gbserverenvconfig", "_LOADED_EXTRA_SERVER_RUNTIME_CONFIGS"),
-    ("gbserver.storage.sql.cert_file", "_SSL_CERT_FILE"),
-    ("gbcli.cli", "_gb_environment_warned"),
-    ("gbcommon.utils.fs_lock", "_rename_fallback_logged"),
-    ("gbserver.api.autotunex_proxy", "_upstream_unreachable_logged"),
-    # Remote-service clients/executors, not tied to a local db or home dir.
-    ("gbserver.api.autotunex_proxy", "_client"),
-    ("gbserver.environment.skypilot", "_LOADED_CLOUD_CONFIG"),
-    ("gbserver.environment.skypilot", "_SKY_EXECUTOR"),
-    ("gbserver.utils.cloud_logquery", "_LOG_MANAGER"),
-    ("gbserver.utils.cloud_logquery_server", "_LOG_SERVER_MANAGER"),
-    ("gb_ui_backend.services.cloud_logs", "_client"),
-    ("gb_ui_backend.services.chat_agents.dashboard_tools", "_artifacts_http_client"),
-    # AI analysis background task state; never started by unit tests.
-    ("gb_ui_backend.api.ai", "_trigger_analyzing"),
-    ("gb_ui_backend.api.ai", "_trigger_task"),
-    ("gb_ui_backend.services.ai_daemon", "_daemon_instance"),
-    ("gb_ui_backend.services.ai_prompts", "_last_prompt_refresh"),
 }
 
 
-def _lazily_cached_globals() -> set[tuple[str, str]]:
+def _lazily_cached_globals(storage_only: bool) -> set[tuple[str, str]]:
     found = set()
     for path in SRC.rglob("*.py"):
-        if "build" in path.relative_to(SRC).parts:
+        rel = path.relative_to(SRC)
+        # setuptools output (src/build/lib/...), not the gbserver.build package.
+        if rel.parts[0] == "build":
             continue
-        tree = ast.parse(path.read_text())
+        source = path.read_text()
+        if storage_only and not _USES_STORAGE.search(source):
+            continue
+        tree = ast.parse(source)
         unset = set()
         for node in tree.body:
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(
@@ -76,14 +68,14 @@ def _lazily_cached_globals() -> set[tuple[str, str]]:
             if isinstance(node, ast.Global)
             for name in node.names
         }
-        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        module = ".".join(rel.with_suffix("").parts)
         found |= {(module, name) for name in unset & rebound}
     return found
 
 
 def test_every_cached_global_is_restored_or_exempt():
     restored = {(module, name) for module, name, _ in conftest._OTHER_SINGLETONS}
-    unclassified = _lazily_cached_globals() - restored - EXEMPT
+    unclassified = _lazily_cached_globals(storage_only=True) - restored - EXEMPT
     assert not unclassified, (
         f"New lazily cached globals {sorted(unclassified)}: add each to "
         "_OTHER_SINGLETONS in test/unit/conftest.py if it holds storage, a db or "
@@ -92,7 +84,9 @@ def test_every_cached_global_is_restored_or_exempt():
 
 
 def test_no_stale_entries():
-    present = _lazily_cached_globals()
+    # Against every module: _OTHER_SINGLETONS also lists globals in modules that
+    # reach storage only indirectly.
+    present = _lazily_cached_globals(storage_only=False)
     restored = {(module, name) for module, name, _ in conftest._OTHER_SINGLETONS}
     stale = (restored | EXEMPT) - present
     assert not stale, f"Entries no longer match a cached global: {sorted(stale)}"

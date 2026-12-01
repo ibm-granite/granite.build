@@ -208,10 +208,13 @@ async def _spa_fallback(
 @root_api.on_event("startup")
 async def _start_background_tasks():
     """Launch background tasks that run for the lifetime of the server."""
-    # Served directly (e.g. `uvicorn gbserver.api.root_api:root_api`) rather than
-    # through gbserver.api.app_factory:create_app or the CLI: run the process init
-    # here, before the first request, so standalone storage/auth, retries and
-    # logging are set up. A no-op when the process is already initialized (the
+    # Best-effort fallback for serving root_api directly (e.g. `uvicorn
+    # gbserver.api.root_api:root_api`) rather than through
+    # `--factory gbserver.api.app_factory:create_app` or the CLI. It runs too late
+    # to be a full init: root_api's imports have already loaded the storage and
+    # space modules, so the constants reload in check_and_init_for_standalone
+    # can't reach values they captured at import. Use the factory for a correct
+    # standalone setup. A no-op when the process is already initialized (the
     # usual paths, and unit tests, whose conftest marks the process initialized so
     # their chosen storage factory is kept).
     from gbserver.cli import ensure_process_initialized
