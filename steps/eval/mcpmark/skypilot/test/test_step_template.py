@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
+from libgbtest.step_templates import expanded_step_template
 
 _HERE = Path(__file__).resolve().parent.parent
 _STEPS = _HERE.parent.parent
@@ -36,7 +36,8 @@ _TEMPLATES = sorted(_STEPS / f / "skypilot" / "step-template.yaml" for f in _FAM
 
 
 def _load(path):
-    return yaml.safe_load(path.read_text())
+    # As `make space` renders it: gb-include lines expanded.
+    return expanded_step_template(path)
 
 
 def _launcher(step):
@@ -59,6 +60,8 @@ def run_script(step):
 
 
 def _as_shell(script):
+    # Jinja comments (a gb-include's header) and tags out, expressions as a word.
+    script = re.sub(r"\{#.*?#\}", " ", script, flags=re.S)
     script = re.sub(r"\{%.*?%\}", " ", script, flags=re.S)
     return re.sub(r"\{\{.*?\}\}", "X", script, flags=re.S)
 
