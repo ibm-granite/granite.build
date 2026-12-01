@@ -229,8 +229,9 @@ no `tracking` block is off. The ClearML check runs on local rank 0 of each node,
 and the other ranks do not repeat it.
 `WANDB_MODE=offline` or `CLEARML_OFFLINE_MODE=1` needs no credentials; `WANDB_MODE=disabled`
 turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
-the environment sets it. If ClearML cannot create a task, the run continues untracked rather
-than fail.
+the environment sets it. If ClearML cannot create its task, the run is refused, on global rank 0,
+before the model loads: at once for credentials it rejects, and for a server that does not answer
+only once clearml's own retries (`api.http.retries` in its config) give up.
 
 The shared GPU image carries both tools: clearml 2.1.12 and wandb 0.31.2
 (`steps/train/distill/images/gpu/pyproject.toml`). The rules live in

@@ -1623,9 +1623,8 @@ if __name__ == "__main__":
         },
         config_path=_cfg_path,
     )
-    # RANK rather than PartialState().is_main_process: PartialState() initialises the distributed
-    # state, and this file deliberately does that later (at the `state = PartialState()` below,
-    # after the tokenizer). Asking a question about logging must not move that.
+    # RANK rather than PartialState().is_main_process: which ranks print or refuse is read from
+    # the launcher's env, so it never depends on when the distributed state is initialised.
     # Which ranks print, and the exit on a refusal, are in tracking.py (testable without torch).
     _track.report_and_refuse()
     _track.apply(training_args)

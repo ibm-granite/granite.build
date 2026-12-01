@@ -172,6 +172,8 @@ class Plan:
         turns on every installed integration (transformers normalises it to that list in
         TrainingArguments.__post_init__, and "none" to []), so without this `tool: none` would
         not stop wandb or clearml.
+
+        Raises SystemExit(1) on global rank 0 when clearml is chosen and no task can be created.
         """
         env = os.environ if environ is None else environ
         env.update(self.env)
@@ -198,16 +200,19 @@ class Plan:
             # one is imported lazily inside. gold.py calls apply() with one argument and gets the
             # real thing.
             if not self._continue_clearml_task(training_args, env, task_init=task_init):
-                # No task could be created. Leaving clearml in report_to would let transformers'
-                # callback call Task.init again, with upstream's defaults (reuse_last_task_id=True,
-                # which deletes the reused task's outputs) and a second chance to fail the job.
-                training_args.report_to = [
-                    r for r in training_args.report_to if r != "clearml"
-                ]
+                # No task could be created. Choosing clearml is a request to track, so the run is
+                # refused, as for missing credentials. (Leaving clearml in report_to instead would
+                # let transformers' callback call Task.init again with upstream's defaults,
+                # reuse_last_task_id=True, which deletes the reused task's outputs.) Only rank 0
+                # creates the task; its exit ends the other ranks through the launcher, before the
+                # model loads. A server that does not answer is retried by clearml itself
+                # (api.http.retries), so that case ends only once clearml gives up.
                 print(
-                    "[tracking] clearml: no task was created, so clearml is removed from "
-                    "report_to and this run trains untracked."
+                    "[tracking] FATAL: clearml could not create a task (the reason is above). "
+                    "The run is refused, not trained untracked. Check that clearml imports and "
+                    f"that its server is reachable and accepts the credentials, or {_SWITCH_OFF}."
                 )
+                raise SystemExit(1)
 
     @staticmethod
     def _pin_wandb_run_id(training_args, env: dict) -> None:
@@ -335,15 +340,14 @@ class Plan:
               also flips the callback's own `_log_model` default from TRUE to FALSE, which agrees
               with the CLEARML_LOG_MODEL=FALSE this module already sets.
 
-        Returns False only when no task could be created at all; apply() then removes clearml
-        from report_to, so the callback does not try again with upstream's defaults.
+        Returns False only when no task could be created at all; apply() then refuses the run
+        (exit 1), so the callback never tries again with upstream's defaults.
 
-        FAILURE POLICY: never fatal, and never fall back to upstream's default. By the time this
-        runs the allocation is already held, so a ClearML server hiccup must not end a job that
-        waited hours in the queue. But simply returning would hand the task back to the callback
-        with `reuse_last_task_id=True` -- the log-deleting path -- so the fallback creates a fresh
-        task with `reuse_last_task_id=False` instead. Worst case a restart's curve lands in a new
-        task; no case deletes the previous one.
+        FAILURE POLICY: never fall back to upstream's default. A prior task that cannot be
+        continued gets a fresh task with `reuse_last_task_id=False` (worst case a restart's curve
+        lands in a new task; no case deletes the previous one). When no task can be created at
+        all, this returns False and apply() refuses the run: clearml was chosen, so training
+        untracked is not an option.
 
         Rank 0 only. The callback initialises on `state.is_world_process_zero`, so a Task.init on
         every rank of a 16-rank job would create 15 stray tasks. RANK rather than
@@ -351,7 +355,7 @@ class Plan:
         constructing a PartialState initialises the distributed state, and asking a question about
         logging must not move when that happens.
         """
-        if int(env.get("RANK", "0") or "0") != 0:
+        if not _is_rank_zero(env.get("RANK")):
             return True
         out = getattr(training_args, "output_dir", None)
         if not out:
@@ -383,7 +387,8 @@ class Plan:
                 from clearml import Task
             except Exception as exc:  # pragma: no cover - resolve() already required it
                 print(
-                    f"[tracking] WARNING: clearml import failed at Task.init time ({exc})."
+                    "[tracking] ERROR: clearml import failed at Task.init time "
+                    f"({type(exc).__name__}: {exc})."
                 )
                 return False
             task_init = Task.init
@@ -414,8 +419,7 @@ class Plan:
                 task = task_init(reuse_last_task_id=False, **kwargs)
             except Exception as exc:
                 print(
-                    f"[tracking] WARNING: clearml Task.init failed ({exc}). Continuing without "
-                    "tracking rather than failing a job that already holds its allocation."
+                    f"[tracking] ERROR: clearml Task.init failed ({type(exc).__name__}: {exc})."
                 )
                 return False
             print(
@@ -1764,19 +1768,92 @@ def _self_test() -> int:
 
         out2 = Path(td) / "ckpt-dir-2"
         a2 = ArgsWithOut(str(out2))
-        a2.report_to = []
-        resolve(
-            cl_cfg,
-            environ=dict(cl_env),
-            home=Path("/nonexistent"),
-            config_path="/c/cfg.yaml",
-            is_installed=yes,
-        ).apply(a2, dict(cl_env), task_init=Refuser())
+        refused = None
+        try:
+            resolve(
+                cl_cfg,
+                environ=dict(cl_env),
+                home=Path("/nonexistent"),
+                config_path="/c/cfg.yaml",
+                is_installed=yes,
+            ).apply(a2, dict(cl_env), task_init=Refuser())
+        except SystemExit as exc:
+            refused = exc.code
         check(
-            "Task.init failing -> clearml leaves report_to, so the callback cannot retry with "
-            "upstream's reuse-and-delete defaults",
-            "clearml" not in a2.report_to and Refuser.calls == 1,
-            f"{a2.report_to} {Refuser.calls}",
+            "Task.init failing on rank 0 refuses the run (exit 1): clearml was chosen, so it "
+            "never trains untracked",
+            refused == 1 and Refuser.calls == 1,
+            f"{refused} {Refuser.calls}",
+        )
+
+        Refuser.calls = 0
+        a3 = ArgsWithOut(str(Path(td) / "ckpt-dir-3"))
+        refused3 = None
+        try:
+            resolve(
+                cl_cfg,
+                environ=dict(cl_env),
+                home=Path("/nonexistent"),
+                config_path="/c/cfg.yaml",
+                is_installed=yes,
+            ).apply(a3, {**cl_env, "RANK": "2"}, task_init=Refuser())
+        except SystemExit as exc:
+            refused3 = exc.code
+        check(
+            "a non-zero RANK creates no task, so it neither calls Task.init nor refuses",
+            refused3 is None and Refuser.calls == 0,
+            f"{refused3} {Refuser.calls}",
+        )
+
+        # A prior task id that cannot be continued, and a new task that fails too: two calls,
+        # then the refusal.
+        Refuser.calls = 0
+        out4 = Path(td) / "ckpt-dir-4"
+        out4.mkdir()
+        (out4 / Plan.CLEARML_ID_FILE).write_text("prior-task-id\n")
+        refused4 = None
+        try:
+            resolve(
+                cl_cfg,
+                environ=dict(cl_env),
+                home=Path("/nonexistent"),
+                config_path="/c/cfg.yaml",
+                is_installed=yes,
+            ).apply(ArgsWithOut(str(out4)), dict(cl_env), task_init=Refuser())
+        except SystemExit as exc:
+            refused4 = exc.code
+        check(
+            "a prior task that cannot be continued, then a new one that fails: refused after "
+            "both attempts",
+            refused4 == 1 and Refuser.calls == 2,
+            f"{refused4} {Refuser.calls}",
+        )
+
+        # clearml failing to import at Task.init time (task_init=None takes the real import).
+        saved = sys.modules.get("clearml", _MISSING := object())
+        sys.modules["clearml"] = (
+            None  # makes `from clearml import Task` raise ImportError
+        )
+        refused5 = None
+        try:
+            resolve(
+                cl_cfg,
+                environ=dict(cl_env),
+                home=Path("/nonexistent"),
+                config_path="/c/cfg.yaml",
+                is_installed=yes,
+            ).apply(ArgsWithOut(str(Path(td) / "ckpt-dir-5")), dict(cl_env))
+        except SystemExit as exc:
+            refused5 = exc.code
+        finally:
+            if saved is _MISSING:
+                del sys.modules["clearml"]
+            else:
+                sys.modules["clearml"] = saved
+        check(
+            "clearml failing to import at Task.init time refuses the run (exit 1)",
+            refused5 == 1,
+            f"{refused5}",
         )
 
         rec4 = Recorder()

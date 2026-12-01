@@ -168,10 +168,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: student-sft's `tracking` block needs `tool` (#752).** A block that sets `clearml_project` or the
   `wandb_*` keys without `tracking.tool` turned that tool on before; it is now refused when gbserver renders the step,
   before anything is launched. Add `tool: clearml` or `tool: wandb`.
-- **Breaking: a chosen tracking tool without credentials ends the run (#752).** With `tracking.tool` (or the
-  recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer now stops before any model loads when it
-  finds no credentials, the way it already did for a missing package, and so when the ClearML config cannot be
-  read. Before, the run went on untracked with a log line. The message names what to set: `TRACKING_SECRETS` in
+- **Breaking: a chosen tracking tool without credentials, or a ClearML task that cannot be created, ends the
+  run (#752).** With `tracking.tool` (or the recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer
+  now stops before any model loads when it finds no credentials, the way it already did for a missing package,
+  and so when the ClearML config cannot be read or ClearML cannot create its task (credentials it rejects, or a
+  server that stays unreachable through clearml's own retries). Before, missing credentials let the run go on
+  untracked with a log line, and a failed `Task.init` was left to transformers' callback, which retried it with
+  upstream's defaults (reusing, and so deleting, the last task). The message names what to set: `TRACKING_SECRETS` in
   the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
   names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
   `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
