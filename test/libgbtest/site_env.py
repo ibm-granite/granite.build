@@ -11,19 +11,21 @@ the drift unit test skip it.
 
 ``site_env_skip`` is the skip those tests share. It skips until the environment is
 rendered and the local space holds every SSH key secret the environment names.
-With ``GBTEST_SITE_FILE=<site file>`` set, it renders a fixture's environment that
-is missing, or older than the site file or the template, when pytest collects the
-test, so a repo-level pytest run needs no ``make test-env`` first.
+With ``GBTEST_SITE_FILE=<site file>`` set, it re-renders the fixture's environment
+from that site file every time pytest collects the test, so a changed or switched
+site file always takes effect and a repo-level pytest run needs no
+``make test-env`` first.
 """
 
 import os
+import shutil
 from pathlib import Path
 from typing import List, Optional
 
 import pytest
 import yaml
 from libgbtest.buildrunner.buildtest import get_test_data_dir_for
-from libgbtest.site_template import SLURM_TEMPLATE, render
+from libgbtest.site_template import render
 
 SITE_ENV_DIR = "site-env"
 SITE_ENV_URI = f"file:{SITE_ENV_DIR}"
@@ -32,10 +34,11 @@ SITE_ENV_URI = f"file:{SITE_ENV_DIR}"
 # the local secrets dir, ~/.granite.build/space_secrets/<name>/.
 SPACE_NAME = "public"
 _RENDER_HINT = "make test-env SITE=<site file>"
-# Name of the environment variable that points at a site file. When it is set, a
-# site-env fixture whose environment is missing, or older than the site file or the
-# template, is rendered when pytest collects its test (see _render_if_needed), so a
-# repo-level pytest run needs no `make test-env` first.
+# Name of the environment variable that points at a site file. When it is set, the
+# shared skip re-renders the fixture's site environment from the site file every time
+# pytest collects the test (see _render_if_needed), so a changed or switched site
+# file always takes effect, and a repo-level pytest run needs no `make test-env`
+# first.
 SITE_FILE_ENV = "GBTEST_SITE_FILE"
 
 
@@ -69,11 +72,17 @@ def local_secret_present(name: str) -> bool:
 
 
 def _render_if_needed(fixture_dir) -> Optional[str]:
-    """Render ``fixture_dir``'s site environment from $GBTEST_SITE_FILE if it's stale.
+    """Re-render ``fixture_dir``'s site environment from $GBTEST_SITE_FILE.
+
+    When the variable is set, this re-renders the fixture's site environment from the
+    site file every time pytest collects the test, so a changed or switched site file
+    always takes effect. No freshness check: an mtime can't tell which site file a
+    render came from. The renderer writes atomically, so a failed render leaves any
+    earlier file whole; a ``site-env/`` dir this call created is removed again.
 
     Returns a skip reason when the variable names a file that can't be used or the
-    render fails, else None (nothing to do, or rendered). The reason never quotes
-    the renderer's output, which may echo site values.
+    render fails, else None (unset, or rendered). The reason never quotes the
+    renderer's output, which may echo site values.
     """
     site = os.environ.get(SITE_FILE_ENV, "").strip()
     if not site:
@@ -82,12 +91,14 @@ def _render_if_needed(fixture_dir) -> Optional[str]:
     if not site_path.is_file():
         return f"{SITE_FILE_ENV}={site}: no such file"
     env_file = site_env_file(fixture_dir)
-    newest_input = max(site_path.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime)
-    if env_file.is_file() and env_file.stat().st_mtime >= newest_input:
-        return None
+    created = not env_file.parent.exists()
     env_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # mkdir's mode is masked by umask and skips an existing dir: tighten it either way.
+    os.chmod(env_file.parent, 0o700)
     result = render(site_path, env_file)
     if result.returncode != 0:
+        if created:
+            shutil.rmtree(env_file.parent, ignore_errors=True)
         return (
             f"rendering {env_file} from {SITE_FILE_ENV} failed (exit "
             f"{result.returncode}): run `{_RENDER_HINT}` in the step's directory "

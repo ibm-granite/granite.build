@@ -165,28 +165,61 @@ def test_site_file_env_render_failure_skips_without_quoting(tmp_path, monkeypatc
     assert "failed (exit" in reason and "make test-env" in reason
     assert "site-secret-value-x" not in reason
     assert not (fixture / "site-env" / "environment.yaml").exists()
+    assert not (fixture / "site-env").exists()
 
 
-def test_site_file_env_refreshes_a_stale_render(tmp_path, monkeypatch):
-    env_file = _render(tmp_path, "name: old\n")
-    old = min(_EXAMPLE_SITE.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime) - 3600
-    os.utime(env_file, (old, old))
+def test_site_file_env_tightens_an_existing_loose_dir(tmp_path, monkeypatch):
+    loose = tmp_path / "site-env"
+    loose.mkdir()
+    loose.chmod(0o755)
     monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
     with mock.patch.object(site_env, "local_secret_present", return_value=True):
-        site_env.site_env_skip_reason(tmp_path)
-    example = yaml.safe_load(_EXAMPLE_SITE.read_text(encoding="utf-8"))
-    rendered = yaml.safe_load(env_file.read_text(encoding="utf-8"))
-    assert rendered["name"] == example["ENV_NAME"] != "old"
+        assert site_env.site_env_skip_reason(tmp_path) is None
+    assert _mode(loose) == 0o700
+    assert _mode(loose / "environment.yaml") == 0o600
 
 
-def test_site_file_env_keeps_a_fresh_render(tmp_path, monkeypatch):
-    env_file = _render(tmp_path, "name: keep-me-marker\ntype: Skypilot\n")
+def _example_env_name():
+    return yaml.safe_load(_EXAMPLE_SITE.read_text(encoding="utf-8"))["ENV_NAME"]
+
+
+def _rendered_name(env_file):
+    return yaml.safe_load(env_file.read_text(encoding="utf-8"))["name"]
+
+
+def test_site_file_env_re_renders_even_a_newer_render(tmp_path, monkeypatch):
+    env_file = _render(tmp_path, "name: old\n")
     new = max(_EXAMPLE_SITE.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime) + 3600
     os.utime(env_file, (new, new))
     monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
     with mock.patch.object(site_env, "local_secret_present", return_value=True):
         assert site_env.site_env_skip_reason(tmp_path) is None
-    assert env_file.read_text(encoding="utf-8") == (
-        "name: keep-me-marker\ntype: Skypilot\n"
+    assert _rendered_name(env_file) == _example_env_name() != "old"
+
+
+def test_site_file_env_switching_sites_takes_effect(tmp_path, monkeypatch):
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    with mock.patch.object(site_env, "local_secret_present", return_value=True):
+        assert site_env.site_env_skip_reason(fixture) is None
+    env_file = fixture / "site-env" / "environment.yaml"
+    assert _rendered_name(env_file) == _example_env_name()
+
+    # Site B: the example with another ENV_NAME, last edited before the A render.
+    site_b = tmp_path / "site-b.yaml"
+    site_b.write_text(
+        _EXAMPLE_SITE.read_text(encoding="utf-8").replace(
+            f'ENV_NAME: "{_example_env_name()}"', 'ENV_NAME: "site-b-env"'
+        ),
+        encoding="utf-8",
     )
-    assert env_file.stat().st_mtime == new
+    assert yaml.safe_load(site_b.read_text(encoding="utf-8"))["ENV_NAME"] == (
+        "site-b-env"
+    )
+    old = env_file.stat().st_mtime - 3600
+    os.utime(site_b, (old, old))
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(site_b))
+    with mock.patch.object(site_env, "local_secret_present", return_value=True):
+        assert site_env.site_env_skip_reason(fixture) is None
+    assert _rendered_name(env_file) == "site-b-env"
