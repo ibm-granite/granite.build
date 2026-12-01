@@ -8,9 +8,25 @@ the file is missing or unreadable, or the local space lacks an SSH key secret th
 environment names as IdentityKey.
 """
 
+import os
+import stat
 from unittest import mock
 
+import pytest
+import yaml
 from libgbtest import site_env
+from libgbtest.site_template import REPO_ROOT, SLURM_TEMPLATE
+
+# Fake values only: the file test_step_test_env.py renders too.
+_EXAMPLE_SITE = (
+    REPO_ROOT
+    / "recipes"
+    / "granite-switch"
+    / "skypilot"
+    / "slurm"
+    / "answerability-lora"
+    / "site.example.yaml"
+)
 
 _ENV = """\
 name: example
@@ -26,6 +42,12 @@ config:
       - Host: c3
         IdentityKey: KEY_TWO
 """
+
+
+@pytest.fixture(autouse=True)
+def _no_site_file_env(monkeypatch):
+    # The tests must not depend on the caller's GBTEST_SITE_FILE.
+    monkeypatch.delenv("GBTEST_SITE_FILE", raising=False)
 
 
 def _render(fixture_dir, text=_ENV):
@@ -56,6 +78,7 @@ def test_skip_names_make_test_env_when_not_rendered(tmp_path):
     assert reason is not None
     assert "make test-env SITE=<site file>" in reason
     assert str(tmp_path / "site-env" / "environment.yaml") in reason
+    assert "GBTEST_SITE_FILE=<site file>" in reason
 
 
 def test_skip_when_the_rendered_file_is_not_yaml(tmp_path):
@@ -105,3 +128,65 @@ def test_site_env_skip_reads_the_test_data_mirror_of_the_test(tmp_path):
     with mock.patch.object(site_env, "local_secret_present", return_value=True):
         mark = site_env.site_env_skip(str(test_file)).mark
     assert mark.args == (False,)
+
+
+def _mode(path):
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_site_file_env_renders_a_missing_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
+    with mock.patch.object(site_env, "local_secret_present", return_value=True):
+        assert site_env.site_env_skip_reason(tmp_path) is None
+    env_file = tmp_path / "site-env" / "environment.yaml"
+    assert env_file.is_file()
+    assert _mode(env_file) == 0o600
+    assert _mode(env_file.parent) == 0o700
+    assert yaml.safe_load(env_file.read_text(encoding="utf-8"))["type"] == "Skypilot"
+
+
+def test_site_file_env_naming_a_missing_file_skips(tmp_path, monkeypatch):
+    missing = tmp_path / "no-such-site.yaml"
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(missing))
+    reason = site_env.site_env_skip_reason(tmp_path)
+    assert reason is not None
+    assert "GBTEST_SITE_FILE=" in reason and "no such file" in reason
+    assert not (tmp_path / "site-env").exists()
+
+
+def test_site_file_env_render_failure_skips_without_quoting(tmp_path, monkeypatch):
+    site = tmp_path / "site.yaml"
+    site.write_text("ENV_NAME: site-secret-value-x\n", encoding="utf-8")
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(site))
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    reason = site_env.site_env_skip_reason(fixture)
+    assert reason is not None
+    assert "failed (exit" in reason and "make test-env" in reason
+    assert "site-secret-value-x" not in reason
+    assert not (fixture / "site-env" / "environment.yaml").exists()
+
+
+def test_site_file_env_refreshes_a_stale_render(tmp_path, monkeypatch):
+    env_file = _render(tmp_path, "name: old\n")
+    old = min(_EXAMPLE_SITE.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime) - 3600
+    os.utime(env_file, (old, old))
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
+    with mock.patch.object(site_env, "local_secret_present", return_value=True):
+        site_env.site_env_skip_reason(tmp_path)
+    example = yaml.safe_load(_EXAMPLE_SITE.read_text(encoding="utf-8"))
+    rendered = yaml.safe_load(env_file.read_text(encoding="utf-8"))
+    assert rendered["name"] == example["ENV_NAME"] != "old"
+
+
+def test_site_file_env_keeps_a_fresh_render(tmp_path, monkeypatch):
+    env_file = _render(tmp_path, "name: keep-me-marker\ntype: Skypilot\n")
+    new = max(_EXAMPLE_SITE.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime) + 3600
+    os.utime(env_file, (new, new))
+    monkeypatch.setenv("GBTEST_SITE_FILE", str(_EXAMPLE_SITE))
+    with mock.patch.object(site_env, "local_secret_present", return_value=True):
+        assert site_env.site_env_skip_reason(tmp_path) is None
+    assert env_file.read_text(encoding="utf-8") == (
+        "name: keep-me-marker\ntype: Skypilot\n"
+    )
+    assert env_file.stat().st_mtime == new

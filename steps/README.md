@@ -759,6 +759,11 @@ GB_ENVIRONMENT=STANDALONE make -C steps/<path>/skypilot test TESTS=test/slurm-si
 A `file:` environment needs a standalone server. `make test` defaults `GB_ENVIRONMENT`
 to `STANDALONE` only when it is unset, so set it explicitly if your shell exports
 another value.
+Or let the test render it: with `GBTEST_SITE_FILE=/abs/path/to/site.yaml` set, a
+site-env test whose environment is missing, or older than the site file or the
+template, renders it when pytest collects the test. A repo-level run such as
+`GBTEST_SITE_FILE=/abs/site.yaml GB_ENVIRONMENT=STANDALONE pytest test/steps/<path>/skypilot/slurm-site`,
+or `make extended-tests`, then needs no `make test-env` first.
 
 The site file lists the template's keys for your cluster, as for the recipes. Start
 from a recipe's `site.example.yaml`, e.g.

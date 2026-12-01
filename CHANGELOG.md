@@ -143,7 +143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer marked `ibm`. They skip until the environment is rendered and the local space
   holds the SSH key secret it names. Run one with `make test-env SITE=<site file>` and
   `GB_ENVIRONMENT=STANDALONE make test TESTS=test/slurm-site`, with the site file's SSH
-  key secret in the local space. byoc's example `environment.yaml` is removed.
+  key secret in the local space. Setting `GBTEST_SITE_FILE=<site file>` instead renders
+  a missing environment when pytest collects the test, so a repo-level pytest run needs
+  no `make test-env` first. byoc's example `environment.yaml` is removed.
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the

@@ -11,14 +11,19 @@ the drift unit test skip it.
 
 ``site_env_skip`` is the skip those tests share. It skips until the environment is
 rendered and the local space holds every SSH key secret the environment names.
+With ``GBTEST_SITE_FILE=<site file>`` set, it renders a fixture's environment that
+is missing, or older than the site file or the template, when pytest collects the
+test, so a repo-level pytest run needs no ``make test-env`` first.
 """
 
+import os
 from pathlib import Path
 from typing import List, Optional
 
 import pytest
 import yaml
 from libgbtest.buildrunner.buildtest import get_test_data_dir_for
+from libgbtest.site_template import SLURM_TEMPLATE, render
 
 SITE_ENV_DIR = "site-env"
 SITE_ENV_URI = f"file:{SITE_ENV_DIR}"
@@ -27,6 +32,11 @@ SITE_ENV_URI = f"file:{SITE_ENV_DIR}"
 # the local secrets dir, ~/.granite.build/space_secrets/<name>/.
 SPACE_NAME = "public"
 _RENDER_HINT = "make test-env SITE=<site file>"
+# Name of the environment variable that points at a site file. When it is set, a
+# site-env fixture whose environment is missing, or older than the site file or the
+# template, is rendered when pytest collects its test (see _render_if_needed), so a
+# repo-level pytest run needs no `make test-env` first.
+SITE_FILE_ENV = "GBTEST_SITE_FILE"
 
 
 def site_env_file(fixture_dir) -> Path:
@@ -58,13 +68,45 @@ def local_secret_present(name: str) -> bool:
         return False
 
 
+def _render_if_needed(fixture_dir) -> Optional[str]:
+    """Render ``fixture_dir``'s site environment from $GBTEST_SITE_FILE if it's stale.
+
+    Returns a skip reason when the variable names a file that can't be used or the
+    render fails, else None (nothing to do, or rendered). The reason never quotes
+    the renderer's output, which may echo site values.
+    """
+    site = os.environ.get(SITE_FILE_ENV, "").strip()
+    if not site:
+        return None
+    site_path = Path(site).expanduser()
+    if not site_path.is_file():
+        return f"{SITE_FILE_ENV}={site}: no such file"
+    env_file = site_env_file(fixture_dir)
+    newest_input = max(site_path.stat().st_mtime, SLURM_TEMPLATE.stat().st_mtime)
+    if env_file.is_file() and env_file.stat().st_mtime >= newest_input:
+        return None
+    env_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    result = render(site_path, env_file)
+    if result.returncode != 0:
+        return (
+            f"rendering {env_file} from {SITE_FILE_ENV} failed (exit "
+            f"{result.returncode}): run `{_RENDER_HINT}` in the step's directory "
+            "to see why"
+        )
+    return None
+
+
 def site_env_skip_reason(fixture_dir) -> Optional[str]:
     """Why a build test on ``fixture_dir``'s site environment can't run, or None."""
     env_file = site_env_file(fixture_dir)
+    reason = _render_if_needed(fixture_dir)
+    if reason:
+        return reason
     if not env_file.is_file():
         return (
             f"{env_file} is not rendered: run `{_RENDER_HINT}` in the step's "
-            "directory under steps/ (it renders the published copy too)"
+            "directory under steps/ (it renders the published copy too), or set "
+            f"{SITE_FILE_ENV}=<site file>"
         )
     try:
         env = yaml.safe_load(env_file.read_text(encoding="utf-8"))
