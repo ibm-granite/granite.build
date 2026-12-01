@@ -130,6 +130,18 @@ $${ TRACKING_WANDB_parameters_must_be_empty_unless_TRACKING_TOOL_is_wandb }
 <%- if TRACK != "clearml" and T_CL %>
 $${ TRACKING_CLEARML_PROJECT_must_be_empty_unless_TRACKING_TOOL_is_clearml }
 <%- endif %>
+# These values (and RUN_NAME, which names the runs) are pasted into the steps' shell commands
+# inside double quotes, so a quote, $, backtick, backslash or newline would break the script or
+# expand in it. The steps refuse the same characters when they render.
+<%- if TRACK != "none" %>
+<%- for _v in (TRACKING_WANDB_ENTITY | string, TRACKING_WANDB_PROJECT | string, TRACKING_CLEARML_PROJECT | string, RUN_NAME | string) %>
+<%- for _c in ['"', "$", "`", "\\", "\n"] %>
+<%- if _c in _v %>
+$${ TRACKING_values_and_RUN_NAME_must_not_contain_a_double_quote_dollar_backtick_backslash_or_newline }
+<%- endif %>
+<%- endfor %>
+<%- endfor %>
+<%- endif %>
 # Credentials (and a server) from space secrets of the same names, for the chosen tool only. A
 # declared secret the space does not hold fails the target, so none is declared by default.
 <%- set T_SECRET_OK = {"none": (), "wandb": ("WANDB_API_KEY", "WANDB_BASE_URL"), "clearml": ("CLEARML_API_HOST", "CLEARML_WEB_HOST", "CLEARML_FILES_HOST", "CLEARML_API_ACCESS_KEY", "CLEARML_API_SECRET_KEY")} %>

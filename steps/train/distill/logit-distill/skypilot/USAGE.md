@@ -214,8 +214,12 @@ left empty, it is derived from the student, the corpus and the arm.
   `$CLEARML_CONFIG_PATH/default/*.conf` when that is set, in any HOCON form. One key without
   the other is not enough to log in.
 
-The distill recipe can pass these from space secrets (`TRACKING_SECRETS`). None found means the
-run trains untracked, and its log says `NO CREDENTIALS` and where it looked.
+The distill recipe can pass these from space secrets (`TRACKING_SECRETS`); a step used on its own
+declares them under `config.skypilot.secrets`. With a tool chosen, none found ends the run
+before any model loads (like a missing package), and the message says what to set and where it
+looked. So does a ClearML configuration that cannot be read. Only `tool: none`, an empty tool or
+no `tracking` block is off. The ClearML check runs on local rank 0 of each node, once per node,
+and the other ranks do not repeat it.
 `WANDB_MODE=offline` or `CLEARML_OFFLINE_MODE=1` needs no credentials; `WANDB_MODE=disabled`
 turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
 the environment sets it. If ClearML cannot create a task, the run continues untracked rather

@@ -16,9 +16,13 @@ THE RULES THIS ENCODES (as specified for this project):
     (clearml/backend_api/session/session.py, Session.default_host/_web/_files). Setting a
     ClearML server here would override a self-hosted one the config file names: clearml lets the
     environment win over its config, so the file's credentials would then go to api.clear.ml.
-  * No credentials present -> the tool is not used. They are looked up the way the tool itself
-    looks them up, against the server it will talk to: for ClearML by clearml's own config
-    loader, run in a subprocess (clearml_probe()).
+  * A CHOSEN tool needs credentials, and without them the run is refused, like a missing
+    package. Choosing the tool is an explicit request to track; a run that goes on untracked
+    after that costs days before anyone notices. Only "none", "" or no tool at all is off. The
+    credentials are looked up the way the tool itself looks them up, against the server it will
+    talk to: for ClearML by clearml's own config loader, run in a subprocess (clearml_probe()),
+    on local rank 0 of each node only. A probe that fails (clearml's config unreadable, or the
+    subprocess dying) is refused the same way: the credentials could not be shown to be there.
   * The chosen tool is the only remote tracker the Trainer reports to: apply() drops any other
     integration a config put in `report_to` (tensorboard, which writes local files, stays).
   * The run name may be omitted, and is then auto-generated from the build yaml.
@@ -60,16 +64,16 @@ WHY A PARTIAL CONFIG IS REFUSED RATHER THAN FILLED IN. Look at those upstream de
 incomplete ClearML config does not fail. It logs a multi-day distillation run into a project
 called "HuggingFace Transformers" under the name "Trainer", and you find out when you go looking
 for the curve. A config that names a project but no entity is an EXPRESSED INTENT to track that
-cannot be honoured as written, so it aborts the launch. Nothing configured at all is a different
-condition -- that is simply "tracking off", and it is reported, not fatal.
+cannot be honoured as written, so it aborts the launch, and so does a chosen tool with no
+credentials. No tool chosen at all is a different condition -- that is simply "tracking off",
+and it is reported, not fatal.
 
 "ENTITY" IS NOT SYMMETRIC BETWEEN THE TWO, and that is a reading of the spec rather than a
 detail. W&B's entity is a real, separate coordinate: the team that owns the run, independent of
 the credentials. ClearML has no entity -- which workspace receives a task is carried by the
 CREDENTIALS (clearml.conf, or CLEARML_API_HOST/ACCESS_KEY/SECRET_KEY), not by the run config. So
 ClearML's third coordinate is established by the same check that answers "is a key present",
-and inventing a `clearml_entity` field would mean shipping a field that does nothing. FLAGGED
-FOR HEW rather than silently decided, in HANDOFF.md.
+and inventing a `clearml_entity` field would mean shipping a field that does nothing.
 
 CREDENTIALS ARE DETECTED, NEVER REPORTED. This module establishes presence and reports which
 source supplied it; a key never ends up in a log line or a return value. ClearML's are checked
@@ -190,19 +194,15 @@ class Plan:
     def _pin_wandb_run_id(training_args, env: dict) -> None:
         """Give W&B a DETERMINISTIC run id keyed on output_dir, so a restart continues one run.
 
-        THE PROBLEM THIS SOLVES, measured rather than assumed. Preemption on this cluster's
-        `preemptable` queue is requeue-and-restart-from-argv, not suspend/resume, confirmed
-        directly: it printed "preflight OK" three times. transformers' WandbCallback calls `wandb.init()` with
+        THE PROBLEM THIS SOLVES. A job that is preempted or fails and is requeued restarts from
+        its argv, not from where it stopped. transformers' WandbCallback calls `wandb.init()` with
         no run id, and a W&B run is identified by its ID, NOT its name -- names are free to
         collide. So every restart opens a SECOND run, and the loss curve of a preempted job
         arrives as N disjoint fragments that no view stitches back together.
 
-        WHY THE NAME DOES NOT ALREADY HANDLE IT. auto_run_name() appends the LSF job id, and its
-        docstring's reasoning is right as far as it goes -- LSF preserves the job id across
-        preemption and requeue, so the segments of one preempted run do share a name. But a name
-        is not an identity to W&B, so sharing one changes nothing; and the reasoning does not
-        cover the other resume path at all, since `bkill` plus resubmit is a NEW job id and
-        therefore even a different name.
+        WHY THE NAME DOES NOT HANDLE IT. A name is not an identity to W&B, so two legs sharing
+        one changes nothing. And a name derived from a scheduler job id does not even stay equal
+        when the job is cancelled and resubmitted, which gets a new id.
 
         WHY output_dir IS THE RIGHT KEY. It is where the checkpoints live, which makes it the
         thing that actually defines run continuity: two invocations that share an output_dir
@@ -228,12 +228,12 @@ class Plan:
         if not out:
             return
         if not os.path.isabs(str(out)):
-            # Every launcher here passes an absolute path ($REPO/data/distillation/checkpoints/...),
+            # The steps always pass an absolute path,
             # so this branch is for a hand-set OUTPUT_DIR. Say so rather than pin silently: abspath
-            # of a relative path is resolved against the CWD, and gold-train-*.sh does
-            # `cd "$GOLD_SRC"` before exec'ing the trainer, so the same relative string typed from
-            # the repo root and from the submit script would key two DIFFERENT runs -- the exact
-            # failure this function exists to remove.
+            # of a relative path is resolved against the CWD, and a launcher may change directory
+            # before it execs the trainer, so the same relative string typed from the repo root
+            # and from the submit script would key two DIFFERENT runs -- the exact failure this
+            # function exists to remove.
             print(
                 f"[tracking] WARNING: output_dir {out!r} is relative, so the pinned W&B run id "
                 f"depends on the CWD ({os.getcwd()}). Pass an absolute --output_dir for a run "
@@ -245,12 +245,11 @@ class Plan:
         # which `hash()` would not be, since Python salts str hashing per process.
         env.setdefault("WANDB_RUN_ID", hashlib.sha256(key.encode()).hexdigest()[:16])
         env.setdefault("WANDB_RESUME", "allow")
-        # And put the local run directory WITH the run. wandb defaults WANDB_DIR to the CWD, and
-        # gold-train-*.sh does `cd "$GOLD_SRC"` first, so a direct measurement wrote its run data into
-        # src/gb_steps_post_training/distillation/wandb/ -- inside the source tree, under a path
-        # that says nothing about which run it belongs to, and picked up by `git status`. Keying it
-        # on output_dir puts it beside the checkpoints it describes, which is also what makes
-        # `wandb sync` usable after a run that was killed before it could flush.
+        # And put the local run directory WITH the run. wandb defaults WANDB_DIR to the CWD, which
+        # for this trainer is its source directory: run data would land inside the source tree,
+        # under a path that says nothing about which run it belongs to. Keying it on output_dir
+        # puts it beside the checkpoints it describes, which is also what makes `wandb sync`
+        # usable after a run that was killed before it could flush.
         env.setdefault("WANDB_DIR", key)
 
     # The file that carries ClearML run continuity across a restart. Inside output_dir for exactly
@@ -298,8 +297,8 @@ class Plan:
         THE EXACT CALL, and every argument in it is load-bearing:
 
           reuse_last_task_id=<task id>  -- resolves the task to continue by ID rather than by
-              project+name. Name resolution would not do: auto_run_name() appends the LSF job id,
-              so a bkill-plus-resubmit produces a different name, and a renamed config produces a
+              project+name. Name resolution would not do: a name derived from a job id changes
+              when the job is cancelled and resubmitted, and a renamed config produces a
               different name again, while the run is the same run.
 
           continue_last_task=0  -- an INT, not True, and the difference matters. `True` calls
@@ -456,9 +455,14 @@ def _truthy(value) -> bool:
 # that, clearml_probe() runs clearml's own loader -- clearml.config.config_obj and
 # Session.get_api_server_host / get_app_server_host / get_files_server_host, and the expressions
 # Session.__init__ uses for the keys and CLEARML_AUTH_TOKEN -- in a subprocess with the run's
-# environment and HOME. It needs no network. The subprocess prints booleans and server URLs
-# only, never a key. Where clearml is not importable there is no probe (None), and resolve()
-# then refuses the clearml tool for the missing package anyway.
+# environment and HOME. It needs no network. The subprocess prints booleans only: never a key
+# and never a server URL (a URL can carry userinfo). Where clearml is not importable there is
+# no probe (None), and resolve() then refuses the clearml tool for the missing package anyway.
+#
+# The subprocess runs with -I, so a clearml importable only through PYTHONPATH is found by the
+# parent's find_spec but not by the probe, which then reports an error. That is no longer a
+# silent "tracking off": resolve() refuses a chosen tool whose probe errored. (The GPU image
+# has clearml in its venv, so it does not arise there.)
 
 _CLEARML_PROBE = r"""
 import json
@@ -817,20 +821,21 @@ def auto_run_name(
 
     TWO SOURCES, in order, because the two launch paths differ in what is meaningful:
 
-      1. The config FILE STEM. In the reference training environment the gold yamls are
-         already named
+      1. The config FILE STEM, when a hand-written config is named for the run, e.g.
          `granite-4.1-3b-base_from-4.2-30b_en-sft-4.1-0.2-16K_onpolicy_node2` -- student,
          teacher, corpus, arm and topology, which is a better run name than anything this
          function could compose. Use it.
       2. COMPOSED from the semantic keys, when the stem carries no information. Under
-         granite.build the config is RENDERED by run-gold.sh to `gold-config.rendered.yaml`,
-         so every run would otherwise be called the same thing -- which is why step 2 exists
+         granite.build the steps render the config to a generic name
+         (`gold-config.rendered.yaml`, `sft-config.rendered.yaml`), so every run would
+         otherwise be called the same thing -- which is why step 2 exists
          and is not defensive padding.
 
-    Then the LSF job id is appended when there is one. A timestamp was the obvious alternative
-    and is worse here: LSF keeps the job id across preemption and requeue, and this recipe runs
-    on preemptable capacity where that happens routinely. Job id therefore groups the segments
-    of one preempted run under one name, where a timestamp would scatter them.
+    Then an LSF job id (LSB_JOBID) is appended when the environment has one, which keeps the
+    segments of a requeued job under one name where a timestamp would scatter them. SLURM sets
+    no LSB_JOBID, so there the name carries no suffix: two runs of one config share a name, and
+    the W&B run id (_pin_wandb_run_id) or the ClearML task id file, not the name, is what keys
+    them.
     """
     stem = Path(config_path).stem if config_path else None
     if stem and stem.lower() not in GENERIC_STEMS:
@@ -863,6 +868,46 @@ def auto_run_name(
                 base += f"_lmbda{lmbda}"
     job = _clean(environ.get("LSB_JOBID"))
     return f"{base}-lsf{job}" if job else base
+
+
+# The message tail that says exactly where credentials come from. The recipe passes them from
+# space secrets with TRACKING_SECRETS; a step used directly takes them from its own secrets
+# config; either way the tool also reads its own files in the container's $HOME.
+_CREDENTIAL_HINT = {
+    "wandb": (
+        "Give the run WANDB_API_KEY: in the distill recipe set TRACKING_SECRETS=WANDB_API_KEY "
+        "(a space secret of that name); on a step, declare it under config.skypilot.secrets "
+        "(secret_names_to_use_as_env_variable). A ~/.netrc entry for the server in the "
+        "container also works."
+    ),
+    "clearml": (
+        "Give the run CLEARML_API_ACCESS_KEY and CLEARML_API_SECRET_KEY (and "
+        "CLEARML_API_HOST for a self-hosted server): in the distill recipe set "
+        "TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY "
+        "(space secrets of those names); on a step, declare them under config.skypilot.secrets "
+        "(secret_names_to_use_as_env_variable). A clearml.conf in the container's $HOME also "
+        "works."
+    ),
+}
+
+# What a rank that does not probe uses in place of a probe result (see _probes_on_this_rank).
+_NOT_PROBED = object()
+
+
+def _probes_on_this_rank(environ: Mapping[str, str]) -> bool:
+    """Whether this process runs the ClearML probe: local rank 0 of its node only.
+
+    The probe is a `python -I` subprocess that imports clearml, and resolve() runs on every
+    rank, so without this gate a node starts one per GPU at the same moment. Its result matters
+    to two things only. The refusal: clearml's config is per node (HOME, clearml.conf), so each
+    node's local rank 0 checks its own, and a refusal there ends the job through the launcher.
+    And the report line, which global rank 0 prints and which is a local rank 0. Every other
+    rank needs the Plan only for report_to and the env vars, which the probe's result does not
+    change -- once credentials are mandatory there is no "off because no key" outcome left to
+    diverge on -- and the ClearML callback acts on global rank 0 alone. So the other ranks
+    assume credentials, and nothing is shared between ranks: no collective, no file.
+    """
+    return (environ.get("LOCAL_RANK", "0") or "0").strip() == "0"
 
 
 def resolve(
@@ -987,14 +1032,18 @@ def resolve(
             server = f"server={url} (default)"
         else:
             server = f"server={url} (set by {source})"
-    else:
+    elif _probes_on_this_rank(environ):
         # Nothing is set for ClearML: clearml's own resolution is reported, not overridden.
         probe = (clearml_probe_fn or clearml_probe)(environ, home)
         _, _, server = clearml_verdict(probe)
+    else:
+        probe, server = _NOT_PROBED, "server not checked on this rank"
 
     # ---- Credentials, for that server.
     if is_offline(backend, environ):
         keyed, where = True, "offline mode -- no credentials needed"
+    elif probe is _NOT_PROBED:
+        keyed, where = True, "not probed on this rank (local rank 0 of the node does)"
     elif backend == "clearml":
         keyed, where, _ = clearml_verdict(probe)
     else:
@@ -1006,13 +1055,18 @@ def resolve(
     origin = "from config" if vals.get(f"{backend}_run_name") else "auto-generated"
 
     if not keyed:
-        # Configured completely, but no key. Per the rules this is OFF, not fatal -- and it
-        # is printed at full volume, because "I configured tracking and got none" is the
-        # exact surprise this line exists to prevent. The server env is dropped with it.
+        # Configured completely, but no way to log in. The tool was CHOSEN, so this is fatal,
+        # like a missing package: before #752 the keys themselves switched tracking on and
+        # their absence meant off, but `tool: wandb` is an explicit request, and a run that
+        # trains for days with nothing logged is the failure this module exists to prevent.
+        # This includes a ClearML probe that could not read clearml's config (no credentials
+        # can be shown to be there). Only no tool, "" or "none" is off.
         plan.env.clear()
-        plan.lines.append(
-            f"tracking : {backend:8s} OFF      config is complete but NO CREDENTIALS ({where}); "
-            f"{server}. Not tracking. Would have been: {run_name}"
+        plan.fatal.append(
+            f"tracking_tool is {backend}, but there are no credentials for it ({where}); "
+            f"{server}. Training would proceed UNTRACKED. {_CREDENTIAL_HINT[backend]} "
+            "Or set tracking_tool to none. Run name would have been: "
+            f"{run_name}."
         )
         return plan
 
@@ -1210,8 +1264,8 @@ def _self_test() -> int:
         f"{p.enabled} {p.env} {p.run_name}",
     )
 
-    # 6. Complete but unkeyed -> off, NOT fatal, and loud. This is the specified behaviour and
-    #    the one most likely to be quietly mis-implemented as either fatal or silent.
+    # 6. Complete but unkeyed -> FATAL for a CHOSEN tool, like a missing package, and the message
+    #    says what to set. (Only no tool at all is off: case 1.)
     p = resolve(
         {"tracking_tool": "clearml", "clearml_project": "distill"},
         environ={},
@@ -1219,9 +1273,13 @@ def _self_test() -> int:
         is_installed=yes,
     )
     check(
-        "complete but no key -> off, not fatal, says NO CREDENTIALS",
-        not p.enabled and not p.fatal and any("NO CREDENTIALS" in l for l in p.lines),
-        f"{p.lines}",
+        "complete but no key -> FATAL, naming TRACKING_SECRETS and the step's secrets config",
+        not p.enabled
+        and not p.env
+        and len(p.fatal) == 1
+        and "TRACKING_SECRETS" in p.fatal[0]
+        and "config.skypilot.secrets" in p.fatal[0],
+        f"{p.lines} {p.fatal}",
     )
 
     # 7. Offline mode needs no key, so it must NOT be reported as unkeyed.
@@ -1360,7 +1418,7 @@ def _self_test() -> int:
         is_installed=no,
     )
     check(
-        "wandb chosen, no credentials, wandb not installed -> FATAL not installed (not off)",
+        "wandb chosen, no credentials, wandb not installed -> FATAL not installed",
         any("not installed" in f for f in p.fatal),
         f"{p.lines} {p.fatal}",
     )
@@ -1962,9 +2020,64 @@ def _self_test() -> int:
             },
         )
         check(
-            "clearml: one key -> off with NO CREDENTIALS, and no env left behind",
-            not p.enabled and not p.env and any("only one of" in l for l in p.lines),
-            f"{p.lines} {p.env}",
+            "clearml: one key -> FATAL (no credentials), and no env left behind",
+            not p.enabled and not p.env and any("only one of" in f for f in p.fatal),
+            f"{p.fatal} {p.env}",
+        )
+        p = resolve(
+            cl,
+            environ={},
+            home=h,
+            is_installed=yes,
+            clearml_probe_fn=lambda e, hh: {"error": "ModuleNotFoundError"},
+        )
+        check(
+            "clearml: a probe error with the tool chosen -> FATAL, not off",
+            not p.enabled
+            and any("could not be read (ModuleNotFoundError)" in f for f in p.fatal),
+            f"{p.fatal}",
+        )
+        # The probe runs on local rank 0 of a node only. Another rank neither starts it nor
+        # refuses on it, and still plans the same report_to and env.
+        calls = []
+
+        def counting_probe(e, hh):
+            calls.append(1)
+            return corp
+
+        p0 = resolve(
+            cl,
+            environ={"LOCAL_RANK": "0"},
+            home=h,
+            is_installed=yes,
+            clearml_probe_fn=counting_probe,
+        )
+        p3 = resolve(
+            cl,
+            environ={"LOCAL_RANK": "3"},
+            home=h,
+            is_installed=yes,
+            clearml_probe_fn=counting_probe,
+        )
+        check(
+            "clearml: only local rank 0 probes; the other rank plans the same env",
+            len(calls) == 1
+            and p0.enabled == p3.enabled == ("clearml",)
+            and p0.env == p3.env
+            and not p3.fatal,
+            f"{len(calls)} {p3.lines} {p3.fatal}",
+        )
+        p3 = resolve(
+            cl,
+            environ={"LOCAL_RANK": "3"},
+            home=h,
+            is_installed=yes,
+            clearml_probe_fn=lambda e, hh: {"error": "X"},
+        )
+        check(
+            "clearml: a failing probe is not run on another local rank, so it does not refuse there",
+            p3.enabled == ("clearml",) and not p3.fatal,
+            f"{p3.fatal}",
         )
         p = resolve(
             cl,
@@ -2053,17 +2166,20 @@ def _self_test() -> int:
             )
         p = resolve(wb, environ={}, home=h, is_installed=yes)
         check(
-            "wandb: unkeyed -> off, and the default WANDB_BASE_URL is not left in plan.env",
-            not p.enabled and not p.env,
-            f"{p.env}",
+            "wandb: unkeyed -> FATAL, and the default WANDB_BASE_URL is not left in plan.env",
+            not p.enabled
+            and not p.env
+            and len(p.fatal) == 1
+            and "TRACKING_SECRETS=WANDB_API_KEY" in p.fatal[0],
+            f"{p.env} {p.fatal}",
         )
         p = resolve(wb, environ={"WANDB_MODE": "disabled"}, home=h, is_installed=yes)
         check(
-            "wandb: WANDB_MODE=disabled -> off, said as disabled, not as NO CREDENTIALS",
+            "wandb: WANDB_MODE=disabled -> off, said as disabled, not refused for credentials",
             not p.enabled
             and not p.fatal
             and any("WANDB_MODE=disabled" in l for l in p.lines)
-            and not any("NO CREDENTIALS" in l for l in p.lines),
+            and not any("no credentials" in l for l in p.lines),
             f"{p.lines}",
         )
         check(
@@ -2217,7 +2333,7 @@ def _self_test() -> int:
 
     if not bad:
         print(
-            "\nTRACKING RESOLUTION EXERCISED: the tool choice, on, off, partial-fatal, unkeyed, "
+            "\nTRACKING RESOLUTION EXERCISED: the tool choice, on, off, partial-fatal, unkeyed-fatal, "
             "offline, the default servers and user-set ones, auto-name (both sources), "
             "credential detection on disk, netrc parity with wandb 0.31.2, apply(), the "
             "output_dir-pinned W&B run id, and output_dir-keyed ClearML task continuation"

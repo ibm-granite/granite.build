@@ -940,6 +940,31 @@ def test_bad_tracking_settings_fail_to_render(tmp_path, params, needle):
     assert needle in str(err.value)
 
 
+_FORBIDDEN_CHARS = ['"', "$", "`", "\\", "\n"]
+
+
+@pytest.mark.parametrize("char", _FORBIDDEN_CHARS, ids=repr)
+@pytest.mark.parametrize(
+    "param",
+    ["TRACKING_WANDB_ENTITY", "TRACKING_WANDB_PROJECT", "RUN_NAME"],
+)
+def test_a_shell_character_in_a_tracking_value_fails_to_render(tmp_path, param, char):
+    """The values are pasted inside double quotes into the steps' shell commands."""
+    params = {"TRACKING_TOOL": "wandb", **_TRACKING_OK["wandb"], param: f"a{char}b"}
+    with pytest.raises(jinja2.exceptions.UndefinedError) as err:
+        _render_text(tmp_path, **params)
+    assert "TRACKING_values_and_RUN_NAME_must_not_contain" in str(err.value)
+
+
+@pytest.mark.parametrize("char", _FORBIDDEN_CHARS, ids=repr)
+def test_a_shell_character_in_the_clearml_project_fails_to_render(tmp_path, char):
+    with pytest.raises(jinja2.exceptions.UndefinedError) as err:
+        _render_text(
+            tmp_path, TRACKING_TOOL="clearml", TRACKING_CLEARML_PROJECT=f"d{char}e"
+        )
+    assert "TRACKING_values_and_RUN_NAME_must_not_contain" in str(err.value)
+
+
 def test_tracking_tool_is_case_and_space_insensitive(tmp_path):
     rendered = _render(tmp_path, TRACKING_TOOL=" WandB ", **_TRACKING_OK["wandb"])
     assert _config(rendered, "train")["tracking"]["tool"] == "wandb"

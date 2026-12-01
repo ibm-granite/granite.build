@@ -168,6 +168,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: student-sft's `tracking` block needs `tool` (#752).** A block that sets `clearml_project` or the
   `wandb_*` keys without `tracking.tool` turned that tool on before; it is now refused when gbserver renders the step,
   before anything is launched. Add `tool: clearml` or `tool: wandb`.
+- **Breaking: a chosen tracking tool without credentials ends the run (#752).** With `tracking.tool` (or the
+  recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer now stops before any model loads when it
+  finds no credentials, the way it already did for a missing package, and so when the ClearML config cannot be
+  read. Before, the run went on untracked with a log line. The message names what to set: `TRACKING_SECRETS` in
+  the recipe, or `config.skypilot.secrets` on a step. Only `tool: none`, an empty tool or no `tracking` block is
+  off. `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML
+  check runs on local rank 0 of each node only. The step templates and the recipe also refuse a project, entity
+  or run name containing a double quote, `$`, a backtick, a backslash or a newline. student-sft's
+  `extra_config_yaml` accepts `report_to: none` and `report_to: []` (both mean `[]`); any other `report_to` is
+  still refused.
 - **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
   `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
   keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without

@@ -378,18 +378,23 @@ def render(args: argparse.Namespace) -> dict[str, Any]:
         # per run, or none. Through here, `report_to: all` would turn on every installed one. The
         # one exception is TensorBoard, which only writes local files: `report_to: tensorboard`
         # (or a list of just that) is passed through, and tracking.py keeps it beside the tool.
+        # `report_to: none` and `report_to: []` only turn integrations off, so they cannot
+        # conflict with the tracking block; configs use them to silence integrations, and they
+        # are accepted, normalized to [] (transformers' own reading of "none").
         if "report_to" in extra:
             value = extra["report_to"]
             names = [value] if isinstance(value, str) else value
-            if not (
+            if value == "none" or value == []:
+                extra["report_to"] = []
+            elif not (
                 isinstance(names, list)
                 and names
                 and all(n == "tensorboard" for n in names)
             ):
                 raise ConfigError(
-                    f"extra_config_yaml sets report_to: {value!r}. Only tensorboard may be set "
-                    "here; the tracking tool is the step's tracking block's to choose: set "
-                    "tracking.tool (wandb, clearml or none) instead."
+                    f"extra_config_yaml sets report_to: {value!r}. Only tensorboard, none or [] "
+                    "may be set here; the tracking tool is the step's tracking block's to "
+                    "choose: set tracking.tool (wandb, clearml or none) instead."
                 )
         collisions = sorted(set(extra) & set(cfg))
         if collisions:

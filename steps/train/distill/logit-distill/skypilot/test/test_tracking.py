@@ -129,6 +129,26 @@ class TestTemplate:
             ),
             ({"tool": "wandb", "wandb_project": "p"}, "needs tracking.wandb_entity"),
             ({"tool": "clearml"}, "needs tracking.clearml_project"),
+            *[
+                (
+                    {"tool": "wandb", "wandb_entity": "e", "wandb_project": bad},
+                    "must not contain",
+                )
+                for bad in ('p"x', "p$HOME", "p`id`", "p\\x", "p\nx")
+            ],
+            (
+                {
+                    "tool": "wandb",
+                    "wandb_entity": "e",
+                    "wandb_project": "p",
+                    "wandb_run_name": 'r"',
+                },
+                "tracking.wandb_run_name must not contain",
+            ),
+            (
+                {"tool": "clearml", "clearml_project": "d", "clearml_run_name": "r$x"},
+                "tracking.clearml_run_name must not contain",
+            ),
         ],
     )
     def test_a_bad_tracking_block_is_refused_when_gbserver_renders_it(
@@ -442,8 +462,10 @@ def test_clearml_server_and_credentials_follow_clearml(
         for k in ("CLEARML_API_HOST", "CLEARML_WEB_HOST", "CLEARML_FILES_HOST")
     )
     assert (plan.enabled == ("clearml",)) is keyed, plan.lines
+    # A chosen tool without credentials is refused, and says which server it looked at.
+    assert bool(plan.fatal) is (not keyed), plan.fatal
     where = "public ClearML server" if api == "https://api.clear.ml" else "self-hosted"
-    assert any(where in line for line in plan.lines), plan.lines
+    assert any(where in line for line in plan.lines + plan.fatal), plan.lines
 
 
 def test_the_probe_prints_booleans_only(tmp_path):

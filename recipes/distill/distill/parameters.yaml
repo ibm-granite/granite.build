@@ -264,7 +264,9 @@ RESUME_EMIT_SEEDED: true
 # are looked up on the cluster node, the way the tool does: WANDB_API_KEY or a
 # ~/.netrc entry for W&B; CLEARML_API_ACCESS_KEY/SECRET_KEY, CLEARML_AUTH_TOKEN
 # or clearml.conf for ClearML. TRACKING_SECRETS passes them from space secrets.
-# None found means the run trains untracked, said in its log.
+# With a tool chosen, none found ends the target before any model loads, and its
+# log says what to set. The project, entity and RUN_NAME may not contain a double
+# quote, $, a backtick, a backslash or a newline: the render fails.
 TRACKING_TOOL: "none"
 TRACKING_WANDB_ENTITY: ""
 TRACKING_WANDB_PROJECT: ""
@@ -274,8 +276,8 @@ TRACKING_CLEARML_PROJECT: ""
 # recipes pass theirs. Only the chosen tool's: WANDB_API_KEY and WANDB_BASE_URL for wandb;
 # CLEARML_API_HOST, CLEARML_WEB_HOST, CLEARML_FILES_HOST, CLEARML_API_ACCESS_KEY and
 # CLEARML_API_SECRET_KEY for clearml. Empty (the default) declares none, and the tool then
-# finds its credentials, if any, in the container's $HOME. A declared secret the space does
-# not hold fails the target. For example:
+# finds its credentials in the container's $HOME, and a chosen tool with none there ends
+# the target. A declared secret the space does not hold fails the target. For example:
 #   --param TRACKING_SECRETS=WANDB_API_KEY
 #   --param TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY
 TRACKING_SECRETS: ""

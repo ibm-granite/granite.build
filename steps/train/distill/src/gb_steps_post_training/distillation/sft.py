@@ -395,8 +395,8 @@ class CustomArguments:
     # none, the default). The rules and the (measured) list of what each tool actually reads
     # live in tracking.py -- read its docstring before changing any of this. In short: the
     # chosen tool needs a COMPLETE config, a PARTIAL one or another tool's keys abort the
-    # launch, each tool talks to its public server unless the user set another, and a complete
-    # config with no credentials logs nothing and says so at full volume.
+    # launch, each tool talks to its public server unless the user set another, and a chosen
+    # tool with no credentials aborts the launch too (like a missing package).
     #
     # These are typed fields rather than a `clearml:` block in the yaml for the same
     # fail_with_unknown_args reason as above.
@@ -1626,10 +1626,15 @@ if __name__ == "__main__":
     # RANK rather than PartialState().is_main_process: PartialState() initialises the distributed
     # state, and this file deliberately does that later (at the `state = PartialState()` below,
     # after the tokenizer). Asking a question about logging must not move that.
-    if int(os.environ.get("RANK", "0")) == 0:
+    # A node's local rank 0 also reports a refusal: the ClearML probe runs there, per node, and
+    # global rank 0 may be on a node where it passed.
+    if int(os.environ.get("RANK", "0")) == 0 or (
+        _track.fatal and os.environ.get("LOCAL_RANK", "0") == "0"
+    ):
         _track.report()
     if _track.fatal:
-        # Every rank resolves the same config against the same env, so every rank aborts.
+        # A refusal of the config is the same on every rank. The credential check is per node,
+        # on local rank 0; the launcher ends the other ranks when that one exits.
         raise SystemExit(1)
     _track.apply(training_args)
 

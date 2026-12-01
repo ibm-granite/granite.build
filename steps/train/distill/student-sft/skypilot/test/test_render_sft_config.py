@@ -432,8 +432,17 @@ def test_extra_yaml_may_turn_on_tensorboard(value):
     assert cfg["report_to"] in ("tensorboard", ["tensorboard"])
 
 
+@pytest.mark.parametrize("value", ["none", "[]", "[ ]"])
+def test_extra_yaml_may_turn_report_to_off(value):
+    """`none` and `[]` only turn integrations off, so they cannot conflict with the tracking
+    block. Configs use them to silence integrations; both come out as the empty list."""
+    cfg = render(parse("--extra-config-yaml", f"report_to: {value}"))
+    assert cfg["report_to"] == []
+
+
 @pytest.mark.parametrize(
-    "value", ["all", "wandb", "[clearml, tensorboard]", "none", "[]", "{a: 1}"]
+    "value",
+    ["all", "wandb", "[clearml, tensorboard]", "[none]", "null", "''", "{a: 1}"],
 )
 def test_extra_yaml_cannot_set_report_to(value):
     """The tracking block chooses the tool; `report_to: all` here would turn on every
