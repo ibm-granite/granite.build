@@ -306,19 +306,26 @@ the same at render time, from `TRACKING_TOOL`):
   inferred from which keys happen to be set;
 - a *partial* config: W&B needs `wandb_entity` and `wandb_project`, ClearML `clearml_project`.
   Neither tool fails on an incomplete config, they log to their own defaults, which is how a
-  multi-day run ends up somewhere nobody looks.
+  multi-day run ends up somewhere nobody looks;
+- a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
+  newline (the values are pasted into a shell command).
 
 Refused when the trainer starts, before it loads a model (only the node can see these):
 - the chosen tool's package missing from the image;
+- no credentials for the chosen tool (`WANDB_API_KEY` and the like, from `TRACKING_SECRETS` in the
+  recipe or the step's secrets; offline and disabled modes need none);
+- the credentials probe errored: ClearML's config could not be read (a broken `clearml.conf` or
+  `CLEARML_CONFIG_FILE`, or the interpreter cannot import it);
 - a W&B server address wandb rejects, checked with wandb's own validator, and a `WANDB_MODE`
   wandb rejects (it is case-sensitive: `online`, `offline`, `shared`, `disabled`, `dryrun`,
   `run`).
 
 The chosen tool is the only tracker the Trainer reports to: any other integration in
-`report_to` is dropped, with a message; local TensorBoard stays. In student-sft,
-`extra_config_yaml` may set `report_to` only to `tensorboard` (or `[tensorboard]`), which is how
-to turn TensorBoard on there, or to `none` or `[]` (both become `[]`: they only turn integrations
-off); anything else is refused. logit-distill has no such passthrough. The run name is optional;
+`report_to` is dropped, with a message; local TensorBoard stays. `extra_config_yaml`
+may set `report_to` to `tensorboard` (or `[tensorboard]`), which is how to turn TensorBoard on
+here, or to `none`, `[none]` or `[]` (all become `[]`: they only turn integrations off).
+Anything else (`all`, `wandb`, `[clearml, tensorboard]`) is refused at render. logit-distill has
+no such passthrough. The run name is optional;
 left empty, it is derived from the student, the corpus and the arm.
 
 **Servers.** Each tool talks to its public server unless the user names another:

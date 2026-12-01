@@ -437,6 +437,36 @@ class TestConfigDefaults:
             assert f'{flag} "{{{{ config.tracking.{key} }}}}"' in run, key
             assert f"{flag})" in sft_sh and f'{flag} "$TRK_' in sft_sh, key
 
+    @pytest.mark.parametrize("bad", ['x"', "x$HOME", "x`id`", "x\\y", "x\nz"])
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "clearml_project",
+            "clearml_run_name",
+            "wandb_entity",
+            "wandb_project",
+            "wandb_run_name",
+        ],
+    )
+    def test_a_tracking_value_with_a_shell_character_is_refused_at_render(
+        self, step, launcher, key, bad
+    ):
+        """The values are pasted into a shell command inside double quotes, so this template
+        refuses a double quote, $, a backtick, a backslash or a newline in every one of the five
+        keys (its own guard; logit-distill's suite tests its copy)."""
+        fill_template = pytest.importorskip("gbserver.utils.template").fill_template
+        config = dict(step["config"])
+        if key.startswith("wandb"):
+            block = {"tool": "wandb", "wandb_entity": "e", "wandb_project": "p"}
+        else:
+            block = {"tool": "clearml", "clearml_project": "d"}
+        config["tracking"] = {**config["tracking"], **block, key: bad}
+        with pytest.raises(RuntimeError) as err:
+            fill_template(
+                launcher["run"], {"config": config, "bindings": {}}, strict=True
+            )
+        assert f"tracking.{key} must not contain" in str(err.value.__cause__)
+
     def test_step_type_is_a_real_enum_member(self, step):
         from gbcommon.types.stepconfig import StepType
 

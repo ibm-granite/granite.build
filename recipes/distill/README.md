@@ -135,8 +135,8 @@ D=recipes/distill/distill/build.yaml
 | Smoke, ramp | same, with `--param RUN_NAME=smoke-ramp-$TS --param LMBDA_MODE=ramp` |
 | Smoke, on-policy | same, with `--param RUN_NAME=smoke-on-$TS --param LMBDA_MODE=on-policy` |
 | With an SFT pass first | add `--param INCLUDE_SFT=true` |
-| With W&B tracking | add `--param TRACKING_TOOL=wandb --param TRACKING_WANDB_ENTITY=<entity> --param TRACKING_WANDB_PROJECT=<project>` |
-| With ClearML tracking | add `--param TRACKING_TOOL=clearml --param TRACKING_CLEARML_PROJECT=<project>` |
+| With W&B tracking | add `--param TRACKING_TOOL=wandb --param TRACKING_WANDB_ENTITY=<entity> --param TRACKING_WANDB_PROJECT=<project>`; credentials are required (`TRACKING_SECRETS=WANDB_API_KEY`, below) or the run is refused when the trainer starts |
+| With ClearML tracking | add `--param TRACKING_TOOL=clearml --param TRACKING_CLEARML_PROJECT=<project>`; credentials are required (`TRACKING_SECRETS=...`, below) or the run is refused when the trainer starts |
 | ... with credentials from space secrets | add, for example, `--param TRACKING_SECRETS=WANDB_API_KEY` or `--param TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY` |
 | Reusing a corpus | add `--param CORPUS_DIR=<WORKDIR_ROOT>/<RUN_NAME>/<build-id>/corpus` |
 | With benchmark evals | add `--param SCREEN_EVALS=salad-bench,attaq,olmes-gsm8k,bfcl --param FULL_EVAL_RUNGS=8000` |

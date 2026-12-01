@@ -378,13 +378,22 @@ def render(args: argparse.Namespace) -> dict[str, Any]:
         # per run, or none. Through here, `report_to: all` would turn on every installed one. The
         # one exception is TensorBoard, which only writes local files: `report_to: tensorboard`
         # (or a list of just that) is passed through, and tracking.py keeps it beside the tool.
-        # `report_to: none` and `report_to: []` only turn integrations off, so they cannot
+        # `report_to: none`, `[none]` and `report_to: []` only turn integrations off, so they cannot
         # conflict with the tracking block; configs use them to silence integrations, and they
         # are accepted, normalized to [] (transformers' own reading of "none").
         if "report_to" in extra:
             value = extra["report_to"]
             names = [value] if isinstance(value, str) else value
-            if value == "none" or value == []:
+            if (
+                value == "none"
+                or value == []
+                or (
+                    isinstance(value, list)
+                    and value
+                    and all(n == "none" for n in value)
+                )
+            ):
+                # transformers reads ["none"] as none too.
                 extra["report_to"] = []
             elif not (
                 isinstance(names, list)

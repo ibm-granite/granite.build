@@ -312,16 +312,8 @@ if __name__ == "__main__":
     # RANK rather than PartialState().is_main_process: PartialState() initialises the distributed
     # state, and gold.py deliberately does that later (line ~368, just before the trainer). Asking
     # a question about logging must not move that.
-    # A node's local rank 0 also reports a refusal: the ClearML probe runs there, per node, and
-    # global rank 0 may be on a node where it passed.
-    if int(os.environ.get("RANK", "0")) == 0 or (
-        _track.fatal and os.environ.get("LOCAL_RANK", "0") == "0"
-    ):
-        _track.report()
-    if _track.fatal:
-        # A refusal of the config is the same on every rank. The credential check is per node,
-        # on local rank 0; the launcher ends the other ranks when that one exits.
-        raise SystemExit(1)
+    # Which ranks print, and the exit on a refusal, are in tracking.py (testable without torch).
+    _track.report_and_refuse()
     _track.apply(training_args)
 
     # ---- Declared batch shape. See CustomArguments.effective_batch_size for why this is a field.

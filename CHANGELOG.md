@@ -172,12 +172,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer now stops before any model loads when it
   finds no credentials, the way it already did for a missing package, and so when the ClearML config cannot be
   read. Before, the run went on untracked with a log line. The message names what to set: `TRACKING_SECRETS` in
-  the recipe, or `config.skypilot.secrets` on a step. Only `tool: none`, an empty tool or no `tracking` block is
-  off. `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML
-  check runs on local rank 0 of each node only. The step templates and the recipe also refuse a project, entity
-  or run name containing a double quote, `$`, a backtick, a backslash or a newline. student-sft's
-  `extra_config_yaml` accepts `report_to: none` and `report_to: []` (both mean `[]`); any other `report_to` is
-  still refused.
+  the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
+  names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
+  `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
+  runs on local rank 0 of each node only.
+- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates and the
+  recipe refuse a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
+  newline, since the values are pasted into a shell command.
+- **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
+  `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
+  at render; choose the tool with `tracking.tool` instead.
 - **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
   `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
   keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without

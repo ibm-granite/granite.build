@@ -77,7 +77,7 @@ and inventing a `clearml_entity` field would mean shipping a field that does not
 
 CREDENTIALS ARE DETECTED, NEVER REPORTED. This module establishes presence and reports which
 source supplied it; a key never ends up in a log line or a return value. ClearML's are checked
-by clearml's own loader in a subprocess that prints only booleans. The W&B netrc entry is
+by clearml's own loader in a subprocess that prints only booleans (or, on failure, an exception type name). The W&B netrc entry is
 parsed with the stdlib `netrc` module, as wandb itself parses it, so the password passes
 through that parser; it is tested for being non-empty and dropped.
 """
@@ -143,6 +143,25 @@ class Plan:
             emit(ln)
         for f in self.fatal:
             emit(f"FATAL: {f}")
+
+    def report_and_refuse(
+        self, environ: Mapping[str, str] | None = None, emit=print
+    ) -> None:
+        """The trainers' one call after resolve(): print the plan on the right ranks, end on a refusal.
+
+        Global rank 0 prints the plan. A node's local rank 0 also prints a refusal: the ClearML
+        probe runs there, per node, and global rank 0 may be on a node where it passed. A refusal
+        of the config is the same on every rank and the credential check is per node, so any
+        rank that is fatal exits 1 (the launcher ends the others). Ranks read the same way
+        _probes_on_this_rank reads LOCAL_RANK (_is_rank_zero), so the two decisions agree.
+        """
+        environ = os.environ if environ is None else environ
+        if _is_rank_zero(environ.get("RANK")) or (
+            self.fatal and _is_rank_zero(environ.get("LOCAL_RANK"))
+        ):
+            self.report(emit)
+        if self.fatal:
+            raise SystemExit(1)
 
     def apply(self, training_args, environ: dict | None = None, task_init=None) -> None:
         """Set the env vars and `report_to` the callbacks will read. Called by gold.py/sft.py.
@@ -269,21 +288,17 @@ class Plan:
         `Task.init(project_name=..., task_name=...)` with that default, so the SECOND leg of a
         preempted run deletes the first leg's curve and console log.
 
-        WHAT THAT LINE DOES AND DOES NOT TELL YOU. An earlier version of this docstring said job
-        1153643's "ClearML Task: overwriting (reusing) task id=..." line was the deletion
-        announcement, and treated its absence as the success criterion. That is wrong, and jobs
-        1159990 -> 1160045 measured it: the healthy continuation prints that line too. ClearML
-        prints it whenever `reuse_last_task_id` resolves to an existing task, which is exactly what
-        the fix below asks it to do; whether the previous outputs survive is decided by
-        `continue_last_task`, which the line says nothing about. So do not read it as data loss --
-        a reader who does will try to remove it and, in removing it, remove the continuation.
+        WHAT THE "overwriting (reusing) task id=..." LINE DOES AND DOES NOT TELL YOU. It is not the
+        deletion announcement, and its absence is not the success criterion: a healthy
+        continuation prints it too. ClearML prints it whenever `reuse_last_task_id` resolves to an
+        existing task, which is exactly what the fix below asks it to do; whether the previous
+        outputs survive is decided by `continue_last_task`, which the line says nothing about. So
+        do not read it as data loss -- a reader who does will try to remove it and, in removing
+        it, remove the continuation.
 
-        The criterion that DOES answer the question is the server's own state, which is why
-        a companion resume-verification tool exists rather than a grep. Measured directly on a
-        real task: after leg 2 resumed from checkpoint-25, `train/loss`
-        still held 50 points spanning iterations 1..50 -- 320 scalar points below iteration 26,
-        which only leg 1 can have written -- and the console log's earliest line was still leg 1's
-        own "created new task" at 14:01:57, thirteen minutes before leg 2 started. Both preserved.
+        The criterion that DOES answer the question is the server's own state: after a resumed
+        second leg, the first leg's scalars (`train/loss` at iterations below the resume point)
+        and the console log's first line must still be there. Both were observed preserved.
 
         WHY IT CANNOT BE DONE WITH ENV VARS. The callback reads only CLEARML_PROJECT, CLEARML_TASK
         and CLEARML_LOG_MODEL; nothing it reads reaches `reuse_last_task_id` or
@@ -455,8 +470,9 @@ def _truthy(value) -> bool:
 # that, clearml_probe() runs clearml's own loader -- clearml.config.config_obj and
 # Session.get_api_server_host / get_app_server_host / get_files_server_host, and the expressions
 # Session.__init__ uses for the keys and CLEARML_AUTH_TOKEN -- in a subprocess with the run's
-# environment and HOME. It needs no network. The subprocess prints booleans only: never a key
-# and never a server URL (a URL can carry userinfo). Where clearml is not importable there is
+# environment and HOME. It needs no network. The subprocess prints booleans only, or, when
+# clearml's loader fails, the exception's type name: never a key, a server URL (a URL can carry
+# userinfo) or an exception message. Where clearml is not importable there is
 # no probe (None), and resolve() then refuses the clearml tool for the missing package anyway.
 #
 # The subprocess runs with -I, so a clearml importable only through PYTHONPATH is found by the
@@ -890,8 +906,18 @@ _CREDENTIAL_HINT = {
     ),
 }
 
+# How a user turns tracking off, by the names they set: the recipe's parameter and the step's
+# config key (the trainer-internal `tracking_tool` is not something they write).
+_SWITCH_OFF = "set TRACKING_TOOL (recipe) or tracking.tool (step) to none"
+
 # What a rank that does not probe uses in place of a probe result (see _probes_on_this_rank).
 _NOT_PROBED = object()
+
+
+def _is_rank_zero(value: str | None) -> bool:
+    """A RANK / LOCAL_RANK value is rank 0 when it is "0"; unset or blank counts as 0 (a
+    single process has no launcher variables)."""
+    return (value or "0").strip() == "0"
 
 
 def _probes_on_this_rank(environ: Mapping[str, str]) -> bool:
@@ -907,7 +933,7 @@ def _probes_on_this_rank(environ: Mapping[str, str]) -> bool:
     diverge on -- and the ClearML callback acts on global rank 0 alone. So the other ranks
     assume credentials, and nothing is shared between ranks: no collective, no file.
     """
-    return (environ.get("LOCAL_RANK", "0") or "0").strip() == "0"
+    return _is_rank_zero(environ.get("LOCAL_RANK"))
 
 
 def resolve(
@@ -973,7 +999,7 @@ def resolve(
             f"{backend} is partially configured: {given} given, but {', '.join(missing)} "
             f"missing. A partial tracking config is an expressed intent to track that cannot "
             f"be honoured -- and {backend} would not fail, it would log to its own default "
-            f"project. Complete it, or set tracking_tool to none."
+            f"project. Complete it, or {_SWITCH_OFF}."
         )
         return plan
 
@@ -988,8 +1014,8 @@ def resolve(
     if not is_installed(backend):
         plan.fatal.append(
             f"tracking_tool is {backend}, but the `{backend}` package is not installed in this "
-            f"interpreter. Training would proceed UNTRACKED, which is the failure this config "
-            f"exists to prevent. Use the distill GPU image, or set tracking_tool to none."
+            f"interpreter, so the run is refused: it would otherwise train UNTRACKED, which is the "
+            f"failure this config exists to prevent. Use the distill GPU image, or {_SWITCH_OFF}."
         )
         return plan
 
@@ -1062,12 +1088,22 @@ def resolve(
         # This includes a ClearML probe that could not read clearml's config (no credentials
         # can be shown to be there). Only no tool, "" or "none" is off.
         plan.env.clear()
-        plan.fatal.append(
-            f"tracking_tool is {backend}, but there are no credentials for it ({where}); "
-            f"{server}. Training would proceed UNTRACKED. {_CREDENTIAL_HINT[backend]} "
-            "Or set tracking_tool to none. Run name would have been: "
-            f"{run_name}."
-        )
+        if isinstance(probe, dict) and "error" in probe:
+            # The probe ran and failed: that is a broken environment, not missing credentials,
+            # so TRACKING_SECRETS would not help.
+            plan.fatal.append(
+                f"{backend} could not load its configuration ({probe['error']}): fix or remove "
+                "clearml.conf / CLEARML_CONFIG_FILE, or check that the interpreter can import "
+                f"{backend}. The run is refused, not trained untracked. Or {_SWITCH_OFF}. "
+                f"Run name would have been: {run_name}."
+            )
+        else:
+            plan.fatal.append(
+                f"{backend} is the chosen tracking tool, but there are no credentials for it "
+                f"({where}); {server}. The run is refused, not trained untracked. "
+                f"{_CREDENTIAL_HINT[backend]} Or {_SWITCH_OFF}. Run name would have been: "
+                f"{run_name}."
+            )
         return plan
 
     if backend == "clearml":
@@ -2034,9 +2070,91 @@ def _self_test() -> int:
         check(
             "clearml: a probe error with the tool chosen -> FATAL, not off",
             not p.enabled
-            and any("could not be read (ModuleNotFoundError)" in f for f in p.fatal),
+            and any(
+                "could not load its configuration (ModuleNotFoundError)" in f
+                for f in p.fatal
+            ),
             f"{p.fatal}",
         )
+        msg = " ".join(p.fatal)
+        check(
+            "clearml: the probe-error message names the config files and the user-facing switches, "
+            "not the credentials hint",
+            "clearml.conf / CLEARML_CONFIG_FILE" in msg
+            and "TRACKING_TOOL (recipe) or tracking.tool (step)" in msg
+            and "TRACKING_SECRETS" not in msg
+            and "tracking_tool" not in msg
+            and "is refused" in msg,
+            msg,
+        )
+        p = resolve(
+            cl,
+            environ={},
+            home=h,
+            is_installed=yes,
+            clearml_probe_fn=lambda e, hh: {
+                "public": True,
+                "token": False,
+                "access": False,
+                "secret": False,
+            },
+        )
+        msg = " ".join(p.fatal)
+        check(
+            "clearml: no credentials -> the credentials message (TRACKING_SECRETS), refused, "
+            "with the user-facing switches",
+            "TRACKING_SECRETS" in msg
+            and "could not load" not in msg
+            and "is refused" in msg
+            and "TRACKING_TOOL (recipe) or tracking.tool (step)" in msg
+            and "tracking_tool" not in msg,
+            msg,
+        )
+        # report_and_refuse: who prints, and who exits. The same rank rule as the probe's.
+        fatal_plan = Plan(fatal=["boom"])
+        ok_plan = Plan(lines=["tracking : off"])
+        for rank_env, plan_, prints, exits in (
+            ({}, ok_plan, True, False),
+            ({"RANK": "0", "LOCAL_RANK": "0"}, ok_plan, True, False),
+            ({"RANK": "", "LOCAL_RANK": ""}, ok_plan, True, False),
+            ({"RANK": " 0 ", "LOCAL_RANK": " 0 "}, ok_plan, True, False),
+            ({"RANK": "5", "LOCAL_RANK": "1"}, ok_plan, False, False),
+            ({}, fatal_plan, True, True),
+            ({"RANK": "", "LOCAL_RANK": ""}, fatal_plan, True, True),
+            ({"RANK": "0", "LOCAL_RANK": "0"}, fatal_plan, True, True),
+            # global rank 0 on a node: prints and exits; any rank 0 of a node prints a refusal
+            ({"RANK": "4", "LOCAL_RANK": "0"}, fatal_plan, True, True),
+            ({"RANK": "4", "LOCAL_RANK": ""}, fatal_plan, True, True),
+            ({"RANK": "4"}, fatal_plan, True, True),
+            ({"RANK": "5", "LOCAL_RANK": "1"}, fatal_plan, False, True),
+            ({"RANK": "5", "LOCAL_RANK": "3"}, fatal_plan, False, True),
+        ):
+            out: list[str] = []
+            try:
+                plan_.report_and_refuse(rank_env, emit=out.append)
+                got_exit = False
+            except SystemExit as e:
+                got_exit = e.code == 1
+            check(
+                f"report_and_refuse {rank_env} fatal={bool(plan_.fatal)} -> "
+                f"prints={prints} exits={exits}",
+                bool(out) is prints and got_exit is exits,
+                f"{out} {got_exit}",
+            )
+        for local in (None, "", " ", "0", " 0 ", "1", "7"):
+            env_ = (
+                {"RANK": "7"} if local is None else {"RANK": "7", "LOCAL_RANK": local}
+            )
+            out = []
+            try:
+                fatal_plan.report_and_refuse(env_, emit=out.append)
+            except SystemExit:
+                pass
+            check(
+                f"a refusal prints on exactly the ranks that probe (LOCAL_RANK={local!r})",
+                bool(out) is _probes_on_this_rank(env_),
+                f"{out}",
+            )
         # The probe runs on local rank 0 of a node only. Another rank neither starts it nor
         # refuses on it, and still plans the same report_to and env.
         calls = []

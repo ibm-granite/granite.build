@@ -40,6 +40,84 @@ def test_the_tracking_self_test_passes(capsys):
     assert tracking.self_test() == 0, capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "rank_env,prints_ok,prints_fatal",
+    [
+        ({}, True, True),
+        ({"RANK": "0", "LOCAL_RANK": "0"}, True, True),
+        ({"RANK": "", "LOCAL_RANK": ""}, True, True),
+        ({"RANK": "0", "LOCAL_RANK": " 0 "}, True, True),
+        ({"RANK": "4", "LOCAL_RANK": "0"}, False, True),
+        ({"RANK": "4", "LOCAL_RANK": ""}, False, True),
+        ({"RANK": "4"}, False, True),
+        ({"RANK": "5", "LOCAL_RANK": "1"}, False, False),
+        ({"RANK": "5", "LOCAL_RANK": "3"}, False, False),
+    ],
+)
+def test_report_and_refuse_across_ranks(rank_env, prints_ok, prints_fatal):
+    """What gold.py and sft.py call after resolve(): global rank 0 prints the plan, a refusal
+    also prints on a node's local rank 0 (blank or unset counts as 0, like the probe's gate),
+    and a refused plan exits 1 on every rank."""
+    ok = tracking.Plan(lines=["tracking : off"])
+    out = []
+    ok.report_and_refuse(rank_env, emit=out.append)
+    assert bool(out) is prints_ok, out
+
+    refused = tracking.Plan(fatal=["no"])
+    out = []
+    with pytest.raises(SystemExit) as exit_:
+        refused.report_and_refuse(rank_env, emit=out.append)
+    assert exit_.value.code == 1
+    assert bool(out) is prints_fatal, out
+    # The report and the probe use one rank rule.
+    local = tracking._probes_on_this_rank(rank_env)
+    global_zero = rank_env.get("RANK", "0").strip() in ("", "0")
+    assert prints_fatal is (local or global_zero)
+
+
+@pytest.mark.parametrize("trainer", ["gold.py", "sft.py"])
+def test_the_trainers_use_the_rank_helper(trainer):
+    """The trainers need torch to import, so check their source: one call, and no rank
+    comparison of their own next to it."""
+    src = (_PKG / trainer).read_text()
+    assert src.count("_track.report_and_refuse()") == 1
+    assert 'os.environ.get("LOCAL_RANK"' not in src
+
+
+def test_a_probe_error_is_not_a_missing_credentials_message():
+    plan = tracking.resolve(
+        {"tracking_tool": "clearml", "clearml_project": "p"},
+        environ={},
+        home=Path("/nonexistent"),
+        is_installed=lambda _n: True,
+        clearml_probe_fn=lambda e, h: {"error": "ConfigFileError"},
+    )
+    (msg,) = plan.fatal
+    assert "could not load its configuration (ConfigFileError)" in msg
+    assert "clearml.conf / CLEARML_CONFIG_FILE" in msg
+    assert "TRACKING_TOOL (recipe) or tracking.tool (step)" in msg
+    assert "TRACKING_SECRETS" not in msg
+    assert "tracking_tool" not in msg
+
+
+def test_no_credentials_says_where_to_set_them_and_that_the_run_is_refused():
+    plan = tracking.resolve(
+        {"tracking_tool": "clearml", "clearml_project": "p"},
+        environ={},
+        home=Path("/nonexistent"),
+        is_installed=lambda _n: True,
+        clearml_probe_fn=lambda e, h: {
+            "public": True,
+            "token": False,
+            "access": False,
+            "secret": False,
+        },
+    )
+    (msg,) = plan.fatal
+    assert "TRACKING_SECRETS" in msg and "could not load" not in msg
+    assert "refused" in msg and "tracking_tool" not in msg
+
+
 def test_the_key_list_is_trackings_own():
     assert tracking.ALL_CONFIG_FIELDS == _TRACKING_KEYS
 
@@ -129,26 +207,28 @@ class TestTemplate:
             ),
             ({"tool": "wandb", "wandb_project": "p"}, "needs tracking.wandb_entity"),
             ({"tool": "clearml"}, "needs tracking.clearml_project"),
+            # Every key that reaches the shell, with every refused character.
             *[
                 (
-                    {"tool": "wandb", "wandb_entity": "e", "wandb_project": bad},
-                    "must not contain",
+                    {
+                        **(
+                            {"tool": "wandb", "wandb_entity": "e", "wandb_project": "p"}
+                            if _k.startswith("wandb")
+                            else {"tool": "clearml", "clearml_project": "d"}
+                        ),
+                        _k: "x" + bad,
+                    },
+                    f"tracking.{_k} must not contain",
                 )
-                for bad in ('p"x', "p$HOME", "p`id`", "p\\x", "p\nx")
+                for _k in (
+                    "clearml_project",
+                    "clearml_run_name",
+                    "wandb_entity",
+                    "wandb_project",
+                    "wandb_run_name",
+                )
+                for bad in ('"', "$HOME", "`id`", "\\", "\n")
             ],
-            (
-                {
-                    "tool": "wandb",
-                    "wandb_entity": "e",
-                    "wandb_project": "p",
-                    "wandb_run_name": 'r"',
-                },
-                "tracking.wandb_run_name must not contain",
-            ),
-            (
-                {"tool": "clearml", "clearml_project": "d", "clearml_run_name": "r$x"},
-                "tracking.clearml_run_name must not contain",
-            ),
         ],
     )
     def test_a_bad_tracking_block_is_refused_when_gbserver_renders_it(
