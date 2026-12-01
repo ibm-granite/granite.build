@@ -498,9 +498,13 @@ CSV_UNSAFE = r'[,"\r\n]'
 
 def check_cells(path: Path, row: dict[str, Any]) -> None:
     """Refuse a csv.DictReader row with more or fewer cells than the header has columns (BFCL
-    writes its CSVs unquoted, so a "," in the model name shifts the columns after it)."""
+    writes its CSVs unquoted, so a "," in the model name shifts the columns after it, and a quote or
+    line break can fold the cells after it into one)."""
     if None in row or None in row.values():  # a surplus cell sits under the key None, a missing one is None
-        raise RuntimeError(f"{path}: more or fewer cells than columns (a ',' in the model name?)")
+        raise RuntimeError(
+            f"{path}: more or fewer cells than columns (a ',' in the model name adds cells; "
+            "a quote or line break in it can swallow them)"
+        )
 
 
 def display_name(cfg: dict[str, Any]) -> str:

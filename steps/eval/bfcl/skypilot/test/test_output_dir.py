@@ -1,87 +1,116 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Where the bfcl step writes: $output_root/$run_name/$benchmark, and for bfcl-v3 with a
-handler other than fc, $benchmark-<handler>. The two v3 handlers write the same
-results.json and generation.json, so with the default run_name they must not share a
-directory (and so an artifact URI, which is the emitted file's path). The script's own
-lines run in bash, as the template."""
+"""bfcl-v3's handler in the bfcl step's run script.
 
-import re
+Where a run writes is the shared output-dir macro's business (steps/eval/shared/
+output_dir.j2, tested through every family by test/unit/asset/
+test_eval_output_dir_block.py): it names the run by its result-changing options, so
+handler=legacy-granite lands in a dir of its own, apart from fc's. This checks that
+for the two v3 handlers (they write the same results.json and generation.json, so
+they must not share a dir or an artifact URI), and the bfcl step's own early refusal
+of a handler the harness does not know, which must come before the job starts, not
+after the GPU is up. The script is rendered as gbserver renders it and its head run
+in bash."""
+
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
-import yaml
+from libgbtest.step_templates import expanded_step_template
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "step-template.yaml"
 
 
-def _run(tmp_path, benchmark, options, run_name="", output_dir="", model="/m/granite"):
-    step = yaml.safe_load(TEMPLATE.read_text())
-    run = step["environment_configs"]["Skypilot"]["launchers"]["granite"]["config"][
-        "run"
-    ]
-    block = re.search(
-        r'^\s*OUTPUT_DIR="\{\{ config\.output_dir \}\}"\n.*?^\s*mkdir -p "\$OUTPUT_DIR"\n',
-        run,
-        re.S | re.M,
-    ).group(0)
-    for key, value in {
-        "{{ config.output_dir }}": output_dir,
-        "{{ config.output_root }}": "root",
-        "{{ config.run_name }}": run_name,
-        "{{ config.model_path }}": model,
-        "{{ config.options }}": options,
-    }.items():
-        block = block.replace(key, value)
-    assert "{{" not in block, block
-    script = f"set -e\nBENCHMARK={benchmark}\nGB_BUILD_WORKDIR={tmp_path}\n{block}echo $OUTPUT_DIR"
-    return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+def _run(tmp_path, benchmark, options, output_dir=""):
+    from gbserver.utils.template import fill_template
+
+    step = expanded_step_template(TEMPLATE)
+    launcher = step["environment_configs"]["Skypilot"]["launchers"]["granite"]
+    ctx = dict(
+        step["config"],
+        benchmark=benchmark,
+        model_path="/m/granite",
+        options=options,
+        output_root="root",
+        output_dir=output_dir,
+    )
+    script = fill_template(launcher["config"]["run"], {"config": ctx}, strict=True)
+    head, made, _ = script.partition("OPTS=()\n")
+    assert made, "the run script no longer builds OPTS"
+    tmp_path = Path(tempfile.mkdtemp(dir=tmp_path))  # one run, one dir
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "granite-evals"
+    stub.write_text("#!/bin/sh\nexit 0\n")
+    stub.chmod(0o755)
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GB_BUILD_WORKDIR": str(work),
+    }
+
+    proc = subprocess.run(
+        ["bash", "-c", head + 'echo "OUT=$OUTPUT_DIR"\n'],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    proc.work = work
+    return proc
 
 
 def _out(tmp_path, *args, **kwargs):
     proc = _run(tmp_path, *args, **kwargs)
     assert proc.returncode == 0, proc.stderr
-    return Path(proc.stdout.strip()).relative_to(tmp_path)
+    line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("OUT="))
+    return Path(line[4:]).relative_to(proc.work)
 
 
-@pytest.mark.parametrize(
-    "options",
-    ["", "handler=fc max_failed_frac=0.05", "temperature=0.5"],
-)
-def test_v3_fc_keeps_the_path(tmp_path, options):
-    assert _out(tmp_path, "bfcl-v3", options) == Path("root/granite/bfcl-v3")
-
-
-def test_v3_legacy_granite_gets_its_own_dir(tmp_path):
+def test_the_two_v3_handlers_get_distinct_dirs(tmp_path):
     fc = _out(tmp_path, "bfcl-v3", "handler=fc max_failed_frac=0.05")
     legacy = _out(tmp_path, "bfcl-v3", "handler=legacy-granite max_failed_frac=0.05")
-    assert legacy == Path("root/granite/bfcl-v3-legacy-granite")
+    assert legacy == Path("root/granite/bfcl-v3@handler-legacy-granite")
+    assert fc == Path("root/granite/bfcl-v3@handler-fc")
     assert fc != legacy
 
 
-def test_the_last_handler_wins_as_option_does(tmp_path):
+def test_the_last_handler_names_the_dir_as_option_reads_it(tmp_path):
     # The recipes put handler= first and the user's OPTIONS after it.
     assert _out(tmp_path, "bfcl-v3", "handler=fc handler=legacy-granite") == Path(
-        "root/granite/bfcl-v3-legacy-granite"
+        "root/granite/bfcl-v3@handler-legacy-granite"
     )
-    assert _out(tmp_path, "bfcl-v3", "handler=legacy-granite handler=fc") == Path(
-        "root/granite/bfcl-v3"
-    )
-
-
-def test_v4_and_an_explicit_dir_are_untouched(tmp_path):
-    assert _out(tmp_path, "bfcl-v4", "handler=legacy-granite") == Path(
-        "root/granite/bfcl-v4"
-    )
-    assert _out(
-        tmp_path, "bfcl-v3", "handler=legacy-granite", output_dir="x/y"
-    ) == Path("x/y")
 
 
 @pytest.mark.parametrize("output_dir", ["", "x/y"])
-def test_v3_refuses_an_unknown_handler_before_creating_a_dir(tmp_path, output_dir):
-    proc = _run(tmp_path, "bfcl-v3", "handler=legacy_granite", output_dir=output_dir)
+@pytest.mark.parametrize(
+    "options, shown",
+    [
+        ("handler=legacy_granite", "legacy_granite"),
+        ("handler=fc handler=nope", "nope"),
+        (
+            "handler=",
+            "",
+        ),  # an empty value is not fc: refuse it here, not in the harness
+        ("handler=legacy-granite handler=", ""),
+    ],
+)
+def test_v3_refuses_an_unknown_or_empty_handler_early(
+    tmp_path, output_dir, options, shown
+):
+    proc = _run(tmp_path, "bfcl-v3", options, output_dir=output_dir)
     assert proc.returncode == 1
-    assert "handler 'legacy_granite' is not one of fc, legacy-granite" in proc.stderr
-    assert not any(tmp_path.iterdir())  # nothing was created
+    assert f"handler '{shown}' is not one of fc, legacy-granite" in proc.stderr
+    assert "OUT=" not in proc.stdout
+
+
+@pytest.mark.parametrize("options", ["", "temperature=0.5", "handler=fc"])
+def test_v3_without_a_handler_or_with_fc_is_accepted(tmp_path, options):
+    assert _run(tmp_path, "bfcl-v3", options).returncode == 0
+
+
+def test_v4_does_not_read_handler(tmp_path):
+    # handler= is a v3 option; v4 leaves whatever it is to the harness.
+    assert _run(tmp_path, "bfcl-v4", "handler=legacy_granite").returncode == 0

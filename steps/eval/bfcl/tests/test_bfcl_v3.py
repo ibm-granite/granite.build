@@ -104,7 +104,7 @@ def test_read_overall_refuses_a_shifted_non_live_row(tmp_path):
 
 
 @pytest.mark.parametrize("handler,suffix", [("fc", "FC fc"), ("legacy-granite", "prompt legacy-granite")])
-def test_display_name_has_no_comma(handler, suffix):
+def test_display_name_has_no_csv_unsafe_character(handler, suffix):
     assert bfcl_v3_child.display_name({"served_model_name": "m", "handler": handler}) == f"m ({suffix})"
     assert bfcl_v3_child.display_name({"served_model_name": "a,b,c", "handler": handler}) == f"a b c ({suffix})"
     assert bfcl_v3_child.display_name({"served_model_name": 'a"b\r\nc', "handler": handler}) == f"a b  c ({suffix})"
@@ -227,6 +227,12 @@ INFRA = "Error during inference: Connection error."
 def test_child_infra_error_is_bfcls():
     """The stdlib-only child's copy of the infrastructure-error pattern."""
     assert bfcl_v3_child.INFRA_ERROR.pattern == bfcl.INFRA_ERROR.pattern
+
+
+def test_child_csv_unsafe_set_is_bfcls():
+    """The stdlib-only child's copy of the characters a model name must not carry into BFCL's
+    unquoted score CSVs."""
+    assert bfcl_v3_child.CSV_UNSAFE == bfcl.CSV_UNSAFE
 
 
 def test_infra_error_ids_counts_selected_infra_errors_only(tmp_path):

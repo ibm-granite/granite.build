@@ -57,8 +57,10 @@ outside the step needs it as a `--vllm-arg`. The step keeps its decision in the 
 `legacy-granite` run leaves it alone). It holds only the last generate's decision: an output
 dir generated over several attempts with different settings (say `base_url`, then served)
 reports that last one, though earlier results came from the other. A `legacy-granite` run of
-`bfcl-v3` has its own output dir (`.../bfcl-v3-legacy-granite`, see `output_root`), so it
-never touches fc's record or files unless `output_dir` is set (then both use that one).
+`bfcl-v3` is named by its options like any run (`.../bfcl-v3@handler-legacy-granite`, see
+`output_root`), so it never touches fc's record or files (`.../bfcl-v3@handler-fc`) unless
+`output_dir` is set (then both use that one). An unknown or empty `handler=` is refused at
+the start of the job, with the choices.
 `bfcl-v3` also has `--option
 handler=legacy-granite`: BFCL prompt mode with the Granite 4.0 chat template's prompt
 format rendered by the handler, sent as text to the completions endpoint, the format
@@ -107,7 +109,7 @@ steps:
 | `model_path` | `""` (required) | Local HF checkpoint dir, usually `{{ bindings.model.binding.path }}`. |
 | `served_model_name` | basename of `model_path` | Name vLLM serves under. |
 | `output_dir` | `""` | Full output dir, relative to `$GB_BUILD_WORKDIR`. Empty: composed from `output_root`. |
-| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`; for `bfcl-v3` with a handler other than `fc`, `$output_root/$run_name/bfcl-v3-<handler>` (the last `handler=` in `options` counts), so both handlers can use the default `run_name` and each gets its own artifact URIs. |
+| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`; a run with options that can change its results (a selection such as `tasks=`, `domains=` or `instances=`, a protocol option such as `thinking=` or `num_fewshot=`, a `dataset` / `dataset_revision`, or a `seed` other than 0) writes `…/<benchmark>@<key>-<value>…` instead, every value escaped into one Hydra-safe path segment, e.g. `…/lm-eval@tasks-hellaswag@thinking-on`; operational options (worker counts, retries and timeouts of a call whose failure is left out of the score, failure thresholds such as `max_failed_frac`, endpoint addresses) do not count (see steps/eval/README.md, Run dirs). |
 | `run_name` | basename of `model_path` | Run directory under `output_root`. |
 | `limit` | `""` (all: 4,951 for `bfcl-v4`'s default 21 categories, 4,441 for `bfcl-v3`) | **Smoke knob:** first N entries of every category. Memory entries bring their prerequisite conversations. |
 | `repeats` | `""` (1) | Both versions are a single run. |

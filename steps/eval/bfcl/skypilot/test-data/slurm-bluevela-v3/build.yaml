@@ -130,8 +130,10 @@ granite.build:
             # Relative: composes and then resolves against the per-run
             # $GB_BUILD_WORKDIR (the output_dir rule) -- no cluster path.
             output_root: "bfcl"
-            # The same run_name as the fc target on purpose: the default-RUN_NAME case, where
-            # the handler alone must give the run its own output dir and artifact URIs.
+            # The same run_name as the fc target on purpose. output_root is relative, so
+            # each target run resolves it under its own workdir and the two never share a
+            # dir here: this exercises the dir name (handler=legacy-granite) and the
+            # generate-to-score hand-off, not a collision.
             run_name: "buildtest"
             # Smoke knob: the first N entries of EVERY v3 category (17), so N=1 is
             # 17 cases, 4 of them multi-turn.

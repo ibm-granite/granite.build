@@ -675,7 +675,7 @@ def test_child_regenerates_a_memory_category_with_infra_errors(tmp_path, harness
     assert proc.returncode == bfcl.INFRA_EXIT  # the endpoint is still down: the regenerated chain failed again
 
 
-def test_display_name_has_no_comma():
+def test_display_name_has_no_csv_unsafe_character():
     assert bfcl.display_name({"served_model_name": "m"}) == "m (FC granite)"
     assert bfcl.display_name({"served_model_name": "a,b"}) == "a b (FC granite)"
     assert bfcl.display_name({"served_model_name": 'a"b\r\nc'}) == "a b  c (FC granite)"

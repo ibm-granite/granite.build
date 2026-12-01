@@ -47,6 +47,8 @@ def _run(tmp_path, phase="generate", vllm_args="", helper_out=BUDGET, helper_rc=
     script = (
         "set -e -o pipefail\n"
         "BENCHMARK=bfcl-v3\n"
+        # the options words, as the shared output-dir macro reads them
+        f"OPT_WORDS=({CONFIG['{{ config.options }}']})\n"
         f"OUTPUT_DIR={_sq(str(tmp_path / 'out'))}\n"
         + script
         + 'printf "OPT %s\\n" "${OPTS[@]}"; printf "VLLM %s\\n" "${VLLM_ARGS[@]}"'
