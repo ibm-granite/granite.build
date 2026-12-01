@@ -25,6 +25,6 @@ space_uri: git+https://github.ibm.com/granite-dot-build/gb-test.git@gbspace-conf
 # and simulate_step_failure injects one failure so AnyFailureRetryStrategy tears
 # the pod down and relaunches it as <cluster>-r1.
 simulate_step_failure: true
-# Pod scheduling on a remote cluster + first image pull + the hfpull step.
-# CALIBRATE after the first green run on the CPU cluster.
-timeout_minutes: 30
+# Green runs took 11-13 minutes (pod scheduling, first image pull, the hfpull
+# step, and the injected-failure retries).
+timeout_minutes: 20
