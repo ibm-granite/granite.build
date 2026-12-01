@@ -910,5 +910,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and nltk from 3.10.3 to 3.10.4 (#786).** 0.31.0's bundled `wandb-core` binary carries
   CVE-2026-78661 (`golang.org/x/net`) and CVE-2026-111943 (Go stdlib), both HIGH, and
   GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
-  The step still pins image `oi-v0.3.0-9`, built with the old versions, until a new image
-  tag is published from this Dockerfile.
+  The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
+  from this Dockerfile.
