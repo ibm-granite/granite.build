@@ -26,7 +26,9 @@ import sys
 import tempfile
 import zipfile
 
-PARA_RE = re.compile(r"<w:p>(?:(?!</w:p>).)*?w:pStyle w:val=\"SourceCode\".*?</w:p>", re.S)
+PARA_RE = re.compile(
+    r"<w:p>(?:(?!</w:p>).)*?w:pStyle w:val=\"SourceCode\".*?</w:p>", re.S
+)
 IMAGE_PARA_RE = re.compile(r"<w:p>(?:(?!</w:p>).)*?<w:drawing>.*?</w:p>", re.S)
 
 
@@ -76,7 +78,8 @@ def rewrite_docx(path: str, size: str) -> int:
                     data = new_xml.encode("utf-8")
                 dst.writestr(item, data)
     shutil.move(tmp, path)
-    os.chmod(path, 0o644)  # mkstemp (and this environment) create 0600; make it readable
+    # mkstemp (and this environment) create 0600; make it readable
+    os.chmod(path, 0o644)
     return count
 
 
