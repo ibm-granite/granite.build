@@ -78,12 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (which answers an anonymous check of a missing repository with 401) works after a plain
   `podman login`.
 
-- **granite-evals** — benchmark evaluation suite: 41 benchmarks across 9 harness families
-  (bfcl, bird, ifbench, judged, lmeval, nemoskills, swebench, tau, tbench), one image and
-  one sourced step per family under `steps/eval/`, with dispatch recipes under
-  `recipes/evals/` that split GPU generate from CPU score. No benchmark data is committed:
-  dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or image-build
-  time (#460).
+- **granite-evals** — benchmark evaluation suite: 57 curated benchmarks across 11 harness
+  families (bfcl, bird, ifbench, judged, lmeval, mcpmark, nemoskills, officeqa, swebench, tau,
+  tbench), plus a generic bridge id in six of them (`lm-eval`, `nemoskills`, `tau3`, `mcpmark`,
+  `swebench`, `terminal-bench`) that runs any benchmark of its kind the family's pinned harness
+  knows, selected by the recipe's options. One image (GPU, plus CPU for the eight families that
+  split generate from score) and one sourced step per family under `steps/eval/`, with 70
+  dispatch recipes under `recipes/evals/` that split GPU generate from CPU score. No benchmark
+  data is committed: dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or
+  image-build time (#460, #586).
 
 - **lm-engine pretraining (#745)** — pretrain a model from scratch, export its checkpoints to
   Hugging Face format while the run continues, and score them, as one recipe. A new step family
@@ -135,6 +138,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **granite-evals run dirs are named after every option that can change the results
+  (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
+  whatever its options. It now writes `$OUTPUT_ROOT/$RUN_NAME/<benchmark>@<key>-<value>...`
+  whenever it has a selection option (`tasks=`, `domains=`, `categories=`, `instances=`, ...),
+  a protocol option (`thinking=`, `num_fewshot=`, `judge_model=`, sampling or step limits, ...),
+  a `dataset` / `dataset_revision`, or a `seed` other than 0, every value escaped into one path segment (see
+  `steps/eval/README.md`, Run dirs). Only operational options (worker counts, the retries and
+  timeouts of a call whose failure is left out of the score, failure thresholds such as
+  `max_failed_frac`, environment and endpoint addresses) leave the name alone; a limit the
+  score sees, such as `task_timeout` or tau's `max_errors`, names it. This applies to
+  the curated recipes too: one that passes options or swaps its data writes to a new dir (the
+  bfcl `categories=` recipes, a recipe run with `--param OPTIONS=...`, and a `DATASET` /
+  `DATASET_REVISION` swap on `bird/birdbench`, `ifbench/ifbench` or `judged/gdpval`), so a
+  rerun does **not** resume into a dir an older run wrote under `<benchmark>`; move that dir to
+  the new name to resume it. A curated recipe run with no options and its own data keeps
+  `<benchmark>`.
+
+- **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
+  site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
+  moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the
+  v0.3.10 path), and now moves to `recipes/granite-switch/skypilot/slurm/answerability-lora`.
+  Its environment is rendered by `scripts/setup-local-space.sh` from the SLURM template the
+  distill recipes use, now shared at `recipes/environments/skypilot-slurm.template.yaml`,
+  where the eval lane's `EVAL_QOS` and `EVAL_PARTITION` become optional. A
+  `site.example.yaml` next to the recipe lists every site key with a fake value. The
+  prepare target's partition is now `$${CPU_PARTITION}`, the template's key, not a fixed
+  `cpu`. **Breaking:** `parameters.yaml` no longer has `ENVIRONMENT_URI`,
+  `SOURCE_DATA_URI`, `DATA_ROOT` or `ADAPTER_ROOT`, and `ACCELERATORS` is split into the
+  site's GPU model, `GPU_ACCELERATOR` (as in distill), and the recipe's count, `NUM_GPUS`
+  (default 4). A run needs `--param-file <site.yaml>` with those site keys (and
+  `CPU_PARTITION`), and fails to render without one; a smoke run's
+  `--param ACCELERATORS=<model>:1` becomes `--param NUM_GPUS=1`. Neither old path is kept.
 - **The fm-tune step moves from the `tune` category to `train` (#677).** Its URI changes from
   `space://steps/tune/fm-tune` to `space://steps/train/fm-tune`. The source is now
   `steps/train/fm-tune/`, and the published copies are
@@ -284,6 +319,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Step drawer timestamps (#470).** `parseTimestamp` reads a zoneless ISO timestamp as
   UTC, so displayed times shift for users outside UTC.
 
+- **The distillation steps moved to `steps/train/distill/` and were renamed so each name
+  says what the step does.** Breaking: every `space://steps/distill/<step>` URI shipped in
+  v0.3.8 and v0.3.9 is gone. Inputs and outputs are unchanged, and config is unchanged
+  except in `logit-distill`, which:
+  - drops the retired `ce_coef`, `log_student_entropy`, `entropy_guard_drop_frac`,
+    `entropy_guard_baseline_steps`, `entropy_guard_patience` and `entropy_guard_action`
+    keys and the `GOLD_MIN_TOKENS` env (all retired with the CE-anchor patch they
+    belonged to);
+  - **refuses `loss_arm: adaptive_kld`** (the vendored implementation does not compute
+    the paper's objective; see `REJECTED_LOSS_ARMS` in `render_gold_config.py`);
+  - **refuses `lmbda > 0` with `vllm_num_servers: 0`**, which used to generate through
+    TRL's in-process path and, with `pad == eos`, masked every generated EOS out of the
+    loss.
+
+  Migrating a recipe means changing its `step_uri` to the new name below, dropping those
+  keys, switching any `adaptive_kld` arm to `jsd` or `kl_interpolation`, and giving any
+  on-policy run a vLLM server. The shipped recipes use the new URIs. Resume markers keep
+  their recorded step names, so outputs written before the move are still skipped, not
+  redone. `student-sft` and `teacher-logits` now download the pinned Mamba2 hub kernels
+  (`mamba-ssm` and `causal-conv1d`, each pinned by commit) in-job on a cold cache by
+  default (`GOLD_PREFETCH_KERNELS=1`); set it to `0` to require a pre-warmed cache
+  instead.
+
+  | Was | Now `space://steps/train/distill/…` |
+  |---|---|
+  | `distill/corpus-sources` | `data-mixture` |
+  | `distill/corpus-prep` | `data-prep` |
+  | `distill/corpus-pin-check` | `data-validate` |
+  | `distill/tokenizer-align` | `tokenizer-align` |
+  | `distill/sft` | `student-sft` |
+  | `distill/gold` | `logit-distill` (GOLD, ULD, AKL, DistiLLM-2-style objectives) |
+  | `distill/logit-precompute` | `teacher-logits` |
+  | `distill/vllm-server` | `student-rollout-generator` |
+  | `distill/eval` | `teacher-divergence` (not to be confused with the `steps/eval/` category) |
+  | `distill/gen-smoke` | `repetition-check` |
+  | `distill/probe` | `preflight-check` |
+
+  The shared Accelerate/DeepSpeed launch config moved inside the GPU image from
+  `steps/distill-gold-train/configs/` to `configs/`; recipes that set `DS_CONFIG` use
+  `configs/deepspeed/accelerate_deepspeed_zero3.yaml`.
+- **`hf-export` moved to `steps/aux/hf-export` with its own image.** Breaking:  `space://steps/distill/hf-export` is now `space://steps/aux/hf-export`. Config, inputs
+  (`train_output`, `expected_tokenizer`) and the `hf_model` output are unchanged, and an
+  export made by the old step is recognised and skipped, not redone. The step no longer runs
+  on the distillation CPU image: it has its own CPU image,
+  `quay.io/granitebuild/steps/aux/hf-export` (no torch), and
+  imports nothing from the distillation collection, so any recipe that trains with HF Trainer
+  or accelerate can use it.
+- **The eval and teardown steps moved from the LSF `ibm-bluevela` subtype override to the
+  generic skypilot tree** (`bfcl-eval`, `bfcl-export`, `sage-eval`, `sage-export`,
+  `combined-export`, `skypilot-teardown`, under
+  `configurations/assets/environments/skypilot/steps/`). They were BlueVela-only overrides
+  before; they now resolve for every skypilot subtype — **including Kubernetes**, whose
+  environments previously did not see them. Their step URIs are unchanged.
+- **The distill GPU steps refuse a GPU undercount instead of rewriting
+  `CUDA_VISIBLE_DEVICES` (#604).** `gold`, `sft`, `logit-precompute`, `eval`, `vllm-server`
+  and `gen-smoke` compare `SKYPILOT_NUM_GPUS_PER_NODE` with `nvidia-smi -L` and fail fast,
+  naming #604, when the container can access fewer GPUs than were allocated, as hf-peft-sft
+  does.
+
 - **Published steps declare named inputs and read them from bindings (#453).** Every
   `step.yaml` under `configurations/assets/` now has an `inputs:` block. A target that
   doesn't bind a required input now fails build validation before anything is queued.
@@ -414,9 +508,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `git checkout ebabfa44 -- recipes/granite-switch/skypilot/lsf-bluevela`.
   The restored recipe runs only with a SkyPilot build that has the LSF cloud, such as the fork
   that tag `pre-slurm-only-2026-11-02` pins.
+- **The LSF and single-pair distillation recipes (#664).** Replaced by
+  [`recipes/distill/`](recipes/distill/README.md): one `distill` pipeline with off-policy,
+  ramp and on-policy λ modes (`LMBDA_MODE`) and a `smoke.yaml` layer, plus `distill-eval`
+  for benchmarking existing exports. LSF is being decommissioned, so the LSF recipes are
+  deleted rather than migrated. Removed, with their unit tests:
+  - `recipes/granite4-gold-distillation/` (all of it: `distill-gold`, `distill-pipeline-smoke`,
+    `distill-sft-gold`, `gold-blend-smoke`, `gold-onpolicy-smoke`, `gold-onpolicy-full-smoke`,
+    `gold-smoke`, `gold-sweep-100`, `gold-sweep-smoke`);
+  - `recipes/granite4-350m/lsf/distill-{probe,smoke,stage1,stage1-v2,onpolicy-v2,checkpoint-eval}`.
 
 ### Fixed
 
+- **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
+  It had never run end to end, and at the step's defaults it could not align a single
+  multi-turn row (or, on a ChatML template, any row).
+  - **New render refusal:** `loss_arm: uld` requires `last_message_only: true`. The ULD
+    teacher is the last assistant turn alone, so with `false` the student's span starts at
+    the first turn, and the loss is exactly zero. The step's renderer refuses `false` or
+    unset, and, for this arm alone, now emits `last_message_only` off-policy (before, it
+    was dropped whenever `vllm_num_servers` was 0). `CustomGOLDConfig` refuses it at
+    startup for a config that bypasses the renderer. The distill recipe refuses
+    `LOSS_ARM=uld` without `--param LAST_MESSAGE_ONLY=true` before submission, and the
+    sampled-OPD loss without it likewise. Every other arm renders byte-identically.
+  - **Changed numerics:** the non-hybrid ULD loss (trl 0.26.2's, vendored) read each
+    completion token's distribution at the token itself, one position late. It now reads
+    the logits one position earlier (start-1), as the hybrid ULD path and the JSD path do,
+    so ULD losses differ from earlier runs. A row whose alignment yields no groups now
+    contributes no loss; before, it raised a shape `RuntimeError` or scored unaligned
+    positions against each other.
+  - **New runtime `RuntimeError` and metrics:** the trainer now sums ULD rows over all ranks
+    at every optimizer step. It raises when every row of a step is unaligned, or when more
+    than half the rows of a logging window are (`uld_max_unaligned_fraction`, default 0.5;
+    the final partial window is judged at train end). The log line carries the new
+    `train/alignment_rows`, `train/alignment_unaligned_rows` and
+    `train/alignment_unaligned_rate`, all summed over ranks.
+  - A completion starting at position 0 now raises `ValueError` on both ULD paths.
+    `masking.py check-config` now requires `last_message_only: true` for `uld` and
+    `sampled_opd` instead of reporting it.
+  - Separately, the checkpoint watcher's `sleep` no longer holds rank 0's output open for
+    up to 60 s after the script exits.
 - **Bash, Docker and SkyPilot: `hf://` inputs that differ only in type, host or bucket path no
   longer share a pull dir (#715).** `<cache>/<owner>/<repo>/<revision>` ignored all three, so a
   model and a same-named dataset overwrote each other's files, two paths of one bucket synced into
@@ -501,3 +632,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Reflected XSS on the legacy SSO `/api/v1/auth/callback` page (#723).** The provider's
   `error_description` was put into the HTML unescaped; it is now escaped.
+- **Eval step images: security baseline and a publish gate (#764).** All 19 images
+  under `quay.io/granitebuild/steps/eval/<family>/images/{gpu,cpu}` were rebuilt, and the
+  recipes now pin `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`). The images:
+  - start from a base pinned by digest and take Debian security updates;
+  - ship no compiler in the CPU images, and no pip or uv cache in any;
+  - raise the shared lock's vulnerable packages to their fixes, and drop wandb, which
+    NeMo-Skills declares only for optional logging.
+
+  `make -C steps/eval scan-deps` and `scan-image-*` now gate every publish target (no
+  fixable HIGH or above), unless `SKIP_SCAN=true` is given, which each push then says.
+  `publish-images` scans every image and checks every tag before the first push. The
+  bare push targets it uses refuse on their own. The scanners are pinned:
+  - trivy, which rates by GHSA, on the lock and the image;
+  - osv-scanner with distill's `osv-gate.py`, which rates by CVSS, on the lock and on
+    the environments an image resolves at build time (its `granite-freeze.txt` files).
+
+  Accepted advisories in `steps/eval/scan-ignore` carry an expiry and a package scope
+  (`pkg:` purls). Both gates enforce the scope, so an accepted id still fails in any
+  other package or version. `osv-gate.py` reads the same optional `exp:` / `pkg:`
+  fields, and bare ids keep their old meaning. It also counts an OSV range that ends
+  in `last_affected` as fixable when a later release exists.

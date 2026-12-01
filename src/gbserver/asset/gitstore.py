@@ -13,6 +13,7 @@ from git import Repo
 from gbcommon.uri.git import GitURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.assetstore import Assetstore
+from gbserver.utils.git_auth import SECRET_TOKEN_PREFIX, host_slug
 from gbserver.utils.git_retry import git_clone_retry
 from gbserver.utils.logger import get_logger
 
@@ -35,14 +36,9 @@ class Gitstore(Assetstore):
         based on the scheme.
         """
         if uri.scheme == "git+https":  # type: ignore[attr-defined]
-            token_key = (
-                self.config.config["token_secretname"]
-                if self.config
-                and isinstance(self.config.config, dict)
-                and "token_secretname" in self.config.config
-                else "GITHUB_PAT_TUNING"
-            )
-            return {"token_secretname": token_key}
+            # The per-host secret GitURI clones with (see git_auth).
+            slug = host_slug(uri.hostname)  # type: ignore[attr-defined]
+            return {"token_secretname": SECRET_TOKEN_PREFIX + slug} if slug else {}
 
         if uri.scheme == "git+ssh":  # type: ignore[attr-defined]
             ssh_key_key = (
@@ -71,6 +67,8 @@ class Gitstore(Assetstore):
             secret_name = metadata.get("ssh_key_secretname")
         else:
             raise ValueError(f"Unsupported URI scheme: {uri.scheme}")
+        if not secret_name:
+            return None  # type: ignore[return-value]
 
         secret = self.secrets.get(secret_name) if self.secrets else None
         if secret is None:
