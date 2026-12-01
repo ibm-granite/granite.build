@@ -37,6 +37,7 @@ main() {
         command -v "$tool" >/dev/null || { echo "$tool not found on PATH" >&2; exit 1; }
     done
     [ -f "$SOURCE" ] || { echo "run from the repository root ($SOURCE not found)" >&2; exit 1; }
+    [ -d "$(dirname "$OUTPUT")" ] || { echo "output directory $(dirname "$OUTPUT") does not exist" >&2; exit 1; }
 
     WORK=$(mktemp -d)
     trap cleanup EXIT

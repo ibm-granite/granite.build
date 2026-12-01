@@ -536,6 +536,7 @@ docs-spec-docx:
 
 # Local S3-compatible store (SeaweedFS) for the SLURM demo's artifact push and the
 # s3:// SLURM integration tests (test_skypilot_s3.py, via the s3-local assetstore).
+# Local-only — keep out of CI setup targets (Docker Hub anonymous rate limit).
 .PHONY: s3-setup
 s3-setup:
 	source .venv/bin/activate;\
