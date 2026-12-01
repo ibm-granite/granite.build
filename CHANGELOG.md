@@ -179,6 +179,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
   `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
   runs on local rank 0 of each node only.
+- **Breaking: a W&B address with an `@` in it is refused (#823).** wandb prints the addresses it is given,
+  password included, so the trainer refuses `https://user:password@host` in `WANDB_BASE_URL`, `WANDB_APP_URL`
+  (or `WANDB_APP_URL_OVERRIDE`, in any case) or a wandb settings file (the global one, and `<cwd>/wandb/settings`,
+  or `<cwd>/.wandb/settings` when that directory exists) before anything prints it, and shows it as `https://***@host`. Any `@` counts
+  (`%40` and a fullwidth `＠` too), in the path or query as well: a password may hold `/`, `?` or `#`, so no
+  position can be trusted. Name the host only, and give the credentials as `WANDB_API_KEY` or in the netrc.
+  Refused too, as wandb would print a secret from them: a settings file with a `%` wandb cannot interpolate, an
+  unparsable one with an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); a proxy with an `@` that wandb
+  rejects (a valid authenticated proxy is kept); and `WANDB_BASE_URL` in another case, which wandb reads as
+  its server but the check does not.
 - **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
   recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
   backtick, a backslash or a newline, since the values are pasted into a shell command.

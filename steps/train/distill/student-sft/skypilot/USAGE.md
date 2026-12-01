@@ -335,6 +335,18 @@ left empty, it is derived from the student, the corpus and the arm.
   default to `https://api.forge.coreweave.com` (CoreWeave Forge; W&B and CoreWeave say
   `api.wandb.ai` keeps working with the same keys). The step sets
   `WANDB_BASE_URL=https://api.wandb.ai` when nothing is set, as wandb before 0.31 defaulted.
+  An address with an `@` in it (a user or password; `%40` and a fullwidth `＠` count) is
+  refused and shown as `https://***@host`, in `WANDB_BASE_URL`, `WANDB_APP_URL` (or
+  `WANDB_APP_URL_OVERRIDE`, in any case) or a settings file (the global one, and
+  `<cwd>/wandb/settings`, or `<cwd>/.wandb/settings` when that directory exists): wandb itself
+  prints the addresses it is given. Name the host only, and give
+  the credentials as `WANDB_API_KEY` or in the netrc. Refused too, as wandb would print a
+  secret from them: a settings file with a `%` wandb cannot interpolate, an unparsable one with
+  an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); and a proxy
+  (`WANDB_HTTP(S)_PROXY`, `http(s)_proxy`) with an `@` that wandb rejects. A valid
+  authenticated proxy is kept. `WANDB_BASE_URL` must be spelled so: wandb also reads other
+  cases of it, which the check does not.
 - ClearML: the step sets nothing. clearml reads its server from its environment
   (`CLEARML_API_HOST`) and its configuration (`api.api_server`), and falls back to
   `https://api.clear.ml` (with `https://app.clear.ml` and `https://files.clear.ml`) on its own.

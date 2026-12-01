@@ -93,6 +93,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
@@ -390,7 +391,7 @@ class Plan:
             except Exception as exc:
                 print(
                     "[tracking] ERROR: clearml import failed at Task.init time "
-                    f"({type(exc).__name__}: {exc})."
+                    f"({type(exc).__name__}: {redact_urls(str(exc))})."
                 )
                 return False
             task_init = Task.init
@@ -416,7 +417,7 @@ class Plan:
             except Exception as exc:
                 print(
                     f"[tracking] WARNING: could not continue clearml task {prior} "
-                    f"({type(exc).__name__}: {exc}). "
+                    f"({type(exc).__name__}: {redact_urls(str(exc))}). "
                     "Creating a NEW task rather than letting the callback reuse-and-delete one."
                 )
                 task = None
@@ -425,7 +426,8 @@ class Plan:
                 task = task_init(reuse_last_task_id=False, **kwargs)
             except Exception as exc:
                 print(
-                    f"[tracking] ERROR: clearml Task.init failed ({type(exc).__name__}: {exc})."
+                    f"[tracking] ERROR: clearml Task.init failed ({type(exc).__name__}: "
+                    f"{redact_urls(str(exc))})."
                 )
                 return False
             if not isinstance(getattr(task, "id", None), str):
@@ -613,13 +615,81 @@ WANDB_FORGE_API_PATH = "/api/wandb"
 USE_WANDB_VALIDATOR = True
 
 
+_URL_USERINFO = re.compile(r"(://)[^\s'\"<>]*@")
+_SCHEME = re.compile(r"https?://", re.IGNORECASE)
+
+
+def redact_urls(text: str) -> str:
+    """`text` with the userinfo of the URLs in it replaced: `https://user:pw@host` becomes
+    `https://***@host`. For text this module does not build (clearml's exceptions); a W&B
+    address with credentials in it is refused before anything prints it (address_has_credentials).
+    """
+    if "@" not in text:
+        return text
+    return _URL_USERINFO.sub(r"\1***@", text)
+
+
+_HOST_PORT = re.compile(r"(?:[A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\])(?::\d*)?")
+
+
+def address_has_credentials(url: str) -> bool:
+    """Whether an address may carry a user or password: any "@" in it, or "%40", after NFKC
+    normalization (a fullwidth "＠" counts). Not only one in the authority: a password may hold
+    "/", "?" or "#", which end the authority early for any parser, so no position can be
+    trusted. An "@" in a W&B server's path or query is refused too; that is the price.
+    """
+    text = unicodedata.normalize("NFKC", url)
+    return "@" in text or "%40" in text.lower()
+
+
+def _shown_url(url: str) -> str:
+    """An address as a message shows it: as given when it cannot hold credentials
+    (address_has_credentials), else only its scheme and the host after its last "@"
+    (`'https://***@host'`), and when that host is not a plain host[:port], only its length:
+    whatever is typed before an "@" may be a password."""
+    if not address_has_credentials(url):
+        return repr(url)
+    text = unicodedata.normalize("NFKC", url).strip()
+    m = _SCHEME.match(text)
+    tail = re.split(r"@|%40", text, flags=re.IGNORECASE)[-1]
+    host = re.split(r"[/?#]", tail, maxsplit=1)[0]
+    if m and _HOST_PORT.fullmatch(host):
+        return repr(f"{m.group(0)}***@{host}")
+    return f"an address of {len(url)} characters"
+
+
+class AddressHasCredentials(ValueError):
+    """A W&B address with an "@" in it. wandb prints the addresses it is given (`Loaded
+    credentials for <url>` at login, `View run at <url>` for a self-hosted server), so no
+    redaction here could keep a password out of the log: the address is refused."""
+
+    def __init__(
+        self,
+        url: str,
+        where: str = "wandb prints the address it is given",
+        advice: str = "Name the host only (https://<host>), and give the credentials as "
+        "WANDB_API_KEY or in the netrc",
+    ) -> None:
+        super().__init__(
+            f"{_shown_url(url)} has an '@' in it, so it may hold a user or password, and "
+            f"{where}. {advice}"
+        )
+
+
+_APP_ADVICE = "Name the app's host only (https://<host>)"
+
+
 def wandb_normalize_base_url(url: str) -> str:
     """The server URL wandb would use for `url`, or ValueError where wandb raises one.
 
     Where wandb is importable (the GPU image), its own Settings validator decides, so the
     verdict is wandb's. Otherwise (the repo venv) this re-implements it: pydantic's strict URL
     check (http/https, a valid host and port, no whitespace) and wandb's Forge and wandb.ai rules.
+    One deliberate difference: an address with a user or password in it, which wandb accepts
+    and prints, is refused first (AddressHasCredentials).
     """
+    if address_has_credentials(url):
+        raise AddressHasCredentials(url)
     if USE_WANDB_VALIDATOR and importlib.util.find_spec("wandb") is not None:
         try:
             from wandb.sdk.wandb_settings import Settings  # noqa: PLC0415
@@ -629,17 +699,26 @@ def wandb_normalize_base_url(url: str) -> str:
             pass
         # pydantic's ValidationError, or wandb's own ValueError
         except Exception as exc:
-            raise ValueError(f"{url!r} is not a valid server address: {exc}") from None
+            raise ValueError(
+                f"{_shown_url(url)} is not a valid server address: {redact_urls(str(exc))}"
+            ) from None
     if url != url.strip() or any(ch.isspace() for ch in url):
-        raise ValueError(f"{url!r} is not a valid server address (whitespace)")
-    parts = urlsplit(url)
+        raise ValueError(
+            f"{_shown_url(url)} is not a valid server address (whitespace)"
+        )
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # its message quotes the netloc
+        raise ValueError(f"{_shown_url(url)} is not a valid server address") from None
     try:
         parts.port
     except ValueError as exc:
-        raise ValueError(f"{url!r} is not a valid server address ({exc})") from None
+        raise ValueError(
+            f"{_shown_url(url)} is not a valid server address ({redact_urls(str(exc))})"
+        ) from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError(
-            f"{url!r} is not a valid server address (need http(s)://<host>)"
+            f"{_shown_url(url)} is not a valid server address (need http(s)://<host>)"
         )
     if parts.hostname in WANDB_FORGE_HOSTS:
         if (
@@ -650,15 +729,15 @@ def wandb_normalize_base_url(url: str) -> str:
             url = f"https://api.{parts.hostname}"
         else:
             raise ValueError(
-                f"{url!r} is not a valid Forge server address; use https://api.{parts.hostname}"
+                f"{_shown_url(url)} is not a valid Forge server address; use https://api.{parts.hostname}"
             )
     if re.match(r".*wandb\.ai[^\.]*$", url):
         if "api." not in url:
             raise ValueError(
-                f"{url!r} is not a valid server address (use an api. address)"
+                f"{_shown_url(url)} is not a valid server address (use an api. address)"
             )
         if not url.startswith("https"):
-            raise ValueError(f"{url!r}: http is not secure, use https")
+            raise ValueError(f"{_shown_url(url)}: http is not secure, use https")
     return url.rstrip("/")
 
 
@@ -669,6 +748,131 @@ def wandb_forge_upstream(url: str) -> str:
         if hostname in (forge, f"api.{forge}", api):
             return f"https://{api}"
     return url
+
+
+def wandb_settings_files(
+    environ: Mapping[str, str], home: Path, cwd: Path | None = None
+) -> tuple[Path, Path]:
+    """wandb's two settings files, the workspace one first (see wandb_settings_base_url)."""
+    cfg_dir = (environ.get("WANDB_CONFIG_DIR") or "").strip()
+    global_file = (
+        Path(cfg_dir).expanduser() / "settings"
+        if cfg_dir
+        else home / ".config" / "wandb" / "settings"
+    )
+    here = Path.cwd() if cwd is None else cwd
+    # Settings.wandb_dir: wandb reads <cwd>/.wandb/settings, and not <cwd>/wandb/settings, when
+    # <cwd>/.wandb exists.
+    try:
+        hidden = (here / ".wandb").exists()
+    except OSError:
+        hidden = False
+    return here / (".wandb" if hidden else "wandb") / "settings", global_file
+
+
+# Settings keys whose values may hold an "@" that wandb does not print: an email, a valid
+# authenticated proxy (wandb prints a proxy only when its validator rejects it, see
+# _wandb_proxy_problem), and the names a run is filed under. Any other key with an "@" in its
+# value is refused: wandb prints an unknown key's value ("Extra inputs are not permitted").
+_WANDB_AT_KEYS = ("email", "entity", "project", "http_proxy", "https_proxy")
+_WANDB_PROXY_KEYS = ("http_proxy", "https_proxy")
+
+
+def _wandb_proxy_problem(value: str) -> bool:
+    """Whether wandb would print this proxy value: it does when its validator rejects one, the
+    value quoted (`input_value=...`). Only a value with an "@" in it can hold a password.
+    """
+    if not address_has_credentials(value):
+        return False
+    if USE_WANDB_VALIDATOR and importlib.util.find_spec("wandb") is not None:
+        try:
+            from wandb.sdk.wandb_settings import Settings  # noqa: PLC0415
+
+            Settings(http_proxy=value)
+            return False
+        except ImportError:
+            pass
+        except (
+            Exception
+        ):  # noqa: BLE001  # pydantic's ValidationError: wandb would print it
+            return True
+    # No validator to ask: a proxy with an "@" may be one wandb rejects and prints.
+    return True
+
+
+def wandb_settings_problem(
+    environ: Mapping[str, str], home: Path, cwd: Path | None = None
+) -> str | None:
+    """A wandb settings file that would put a secret in the log, or None.
+
+    wandb reads both files on every run, whatever WANDB_BASE_URL says, and prints what it
+    cannot use: a line it cannot parse, and a value with a '%' its config parser cannot
+    interpolate (quoted in the traceback). It also prints the addresses in it. So a file is
+    refused when it cannot be parsed and has an "@" in it, when a value cannot be
+    interpolated, and when an address key has a user or password in it. Nothing from the file
+    is quoted here.
+    """
+    for path in wandb_settings_files(environ, home, cwd):
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        parser = configparser.ConfigParser()
+        try:
+            parser.read_string(text)
+        except configparser.Error:
+            if "@" in unicodedata.normalize("NFKC", text):
+                return (
+                    f"{path} cannot be parsed, and wandb prints a line it cannot parse; the file "
+                    "has an '@' in it, so it is refused rather than printed. Fix or remove it"
+                )
+            continue
+        if not parser.has_section("default"):
+            continue
+        for key in parser.options("default"):
+            plain = re.fullmatch(r"[a-z0-9_]{1,40}", key) is not None
+            named = f"its {key}" if plain else "a line that is not `key = value`"
+            try:
+                value = parser.get("default", key).strip()
+            except configparser.InterpolationError:
+                return (
+                    f"{path}: {named} has a '%' in it (write '%%' for a literal '%'). wandb "
+                    "fails on the file and quotes the value"
+                )
+            if not plain and address_has_credentials(value):
+                return (
+                    f"{path}: {named} has an '@' in it, and wandb prints a key it does not know "
+                    "with its value. Fix the line (a missing '='?), and give credentials as "
+                    "WANDB_API_KEY or in the netrc"
+                )
+            if key in ("app_url", "app_url_override") and address_has_credentials(
+                value
+            ):
+                refusal = AddressHasCredentials(
+                    value, "wandb prints it in its run links", _APP_ADVICE
+                )
+            elif key in _WANDB_PROXY_KEYS and _wandb_proxy_problem(value):
+                refusal = AddressHasCredentials(
+                    value,
+                    "wandb rejects it as a proxy and prints it",
+                    "Fix the proxy address; a valid one may carry its user and password",
+                )
+            elif (
+                key == "project"
+                and address_has_credentials(value)
+                and (len(value) > 128 or any(c in value for c in "/\\#?%:"))
+            ):
+                refusal = AddressHasCredentials(
+                    value,
+                    "wandb rejects it as a project name and prints it",
+                    "Name the project only",
+                )
+            elif key not in _WANDB_AT_KEYS and address_has_credentials(value):
+                refusal = AddressHasCredentials(value, "wandb prints it")
+            else:
+                continue
+            return f"{path}: {named}: {refusal}"
+    return None
 
 
 def wandb_settings_base_url(
@@ -682,20 +886,13 @@ def wandb_settings_base_url(
     it is the one under the directory the trainer starts in. Then WANDB_BASE_URL, which
     overrides both.
     """
-    cfg_dir = (environ.get("WANDB_CONFIG_DIR") or "").strip()
-    global_file = (
-        Path(cfg_dir).expanduser() / "settings"
-        if cfg_dir
-        else home / ".config" / "wandb" / "settings"
-    )
-    workspace_file = (Path.cwd() if cwd is None else cwd) / "wandb" / "settings"
-    for path in (workspace_file, global_file):
+    for path in wandb_settings_files(environ, home, cwd):
         parser = configparser.ConfigParser()
         try:
             parser.read_string(path.read_text(errors="replace"))
-        except (OSError, configparser.Error):
+            value = parser.get("default", "base_url", fallback="").strip()
+        except (OSError, configparser.Error):  # wandb_settings_problem() reports these
             continue
-        value = parser.get("default", "base_url", fallback="").strip()
         if value:
             return value, str(path)
     return None
@@ -1089,9 +1286,46 @@ def resolve(
         if conflict:
             plan.fatal.append(f"wandb: {conflict}")
             return plan
+        problem = wandb_settings_problem(environ, home)
+        if problem:
+            plan.fatal.append(f"wandb: {problem}.")
+            return plan
+        for name, value in environ.items():
+            # Settings.update_from_env_vars maps WANDB_APP_URL, and WANDB_ + a setting's name
+            # in any case (the prefix exact), onto wandb's settings.
+            field = name[len("WANDB_") :].lower() if name.startswith("WANDB_") else None
+            value = value or ""
+            if name == "WANDB_APP_URL" or field == "app_url_override":
+                if address_has_credentials(value):
+                    refusal = AddressHasCredentials(
+                        value, "wandb prints it in its run links", _APP_ADVICE
+                    )
+                    plan.fatal.append(f"wandb: {name}: {refusal}.")
+                    return plan
+            elif field == "base_url" and name != "WANDB_BASE_URL":
+                if address_has_credentials(value):
+                    plan.fatal.append(f"wandb: {name}: {AddressHasCredentials(value)}.")
+                else:
+                    plan.fatal.append(
+                        f"wandb: {name} is set, and wandb reads it as its server, but this "
+                        f"check reads only WANDB_BASE_URL. Unset {name}, and set WANDB_BASE_URL "
+                        "if the server is not the default."
+                    )
+                return plan
+            elif field in _WANDB_PROXY_KEYS and _wandb_proxy_problem(value):
+                refusal = AddressHasCredentials(
+                    value,
+                    "wandb rejects it as a proxy and prints it",
+                    "Fix the proxy address; a valid one may carry its user and password",
+                )
+                plan.fatal.append(f"wandb: {name}: {refusal}.")
+                return plan
         raw, source = wandb_base_url(environ, home)
         try:
             url = wandb_normalize_base_url(raw)
+        except AddressHasCredentials as exc:
+            plan.fatal.append(f"wandb: the server address from {source}: {exc}.")
+            return plan
         except ValueError as exc:
             if source == "WANDB_BASE_URL":
                 why = "wandb would refuse it when the run starts."
@@ -1101,7 +1335,7 @@ def resolve(
                     "default server; refused here instead, so the run does not silently go "
                     "somewhere other than the file says."
                 )
-            plan.fatal.append(f"wandb: {exc} (from {source}). {why}")
+            plan.fatal.append(f"wandb: {redact_urls(str(exc))} (from {source}). {why}")
             return plan
         if source == "default":
             plan.env["WANDB_BASE_URL"] = WANDB_DEFAULT_BASE_URL

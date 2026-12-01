@@ -271,6 +271,587 @@ def test_only_what_starts_like_a_path_is_echoed(tmp_path, value, shown):
             assert value not in msg and f"{len(value)} characters" in msg, msg
 
 
+_PW = "Not-In-The-Log-42"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("https://u:" + _PW + "@api.wandb.ai", "https://***@api.wandb.ai"),
+        ("https://u@api.wandb.ai/x", "https://***@api.wandb.ai/x"),
+        (
+            "'https://u:pa/" + _PW + "@host' is not valid",
+            "'https://***@host' is not valid",
+        ),
+        ("https://api.wandb.ai", "https://api.wandb.ai"),
+        ("two: https://a:b@x and http://c:d@y", "two: https://***@x and http://***@y"),
+    ],
+    ids=["user-and-password", "user-only", "slash-in-password", "plain", "two"],
+)
+def test_redact_urls_replaces_the_userinfo(text, expected):
+    """For text this module does not build, such as clearml's exceptions."""
+    assert tracking.redact_urls(text) == expected
+
+
+@pytest.mark.parametrize(
+    "url, shown",
+    [
+        ("https://u:" + _PW + "@h", "'https://***@h'"),
+        ("https://u:p@" + _PW + "@h", "'https://***@h'"),  # an "@" in the password
+        ("https://u:" + _PW + "＠h", "'https://***@h'"),  # fullwidth, NFKC "@"
+        ("https://u:" + _PW + "%40h", "'https://***@h'"),
+        ("u:" + _PW + "@h", f"an address of {len(_PW) + 4} characters"),  # no scheme
+        ("https://h?" + _PW + "@v2", "'https://***@v2'"),  # a "?" in the password
+        ("https://h/team@v2", "'https://***@v2'"),  # an "@" anywhere counts
+        ("https://h", "'https://h'"),
+        (" https://h ", "' https://h '"),
+        ("https://u:p'q\"r<s> t@h", "'https://***@h'"),
+    ],
+    ids=[
+        "scheme",
+        "at-in-password",
+        "fullwidth",
+        "percent-40",
+        "no-scheme",
+        "query-in-password",
+        "path-at",
+        "plain",
+        "spaces",
+        "quotes-and-space",
+    ],
+)
+def test_an_address_is_shown_only_without_what_may_be_a_password(url, shown):
+    assert tracking._shown_url(url) == shown
+
+
+_LEAKY_ADDRESSES = [
+    "https://user:" + _PW + "@api.wandb.ai",  # valid for wandb, which prints it
+    "https://" + _PW + "@wandb.corp.example",  # a user only
+    "https://user:p@" + _PW + "@wandb.corp.example",  # an "@" in the password
+    "http://user:" + _PW + "@api.wandb.ai",
+    "https://user:" + _PW + "@api.wandb.ai:99999",
+    "https://user:" + _PW + "/rest@api.wandb.ai",  # the secret before a raw "/"
+    "https://user:pa'" + _PW + "@api.wandb.ai",  # a quote
+    "https://user:pa " + _PW + "@api.wandb.ai",  # whitespace
+    "user:" + _PW + "@api.wandb.ai",  # no scheme
+    "https://user:"
+    + _PW
+    + "@"
+    + "x" * 60
+    + ".example:99999/path",  # past pydantic's 50
+    "ftp://user:" + _PW + "@wandb.corp.example",
+    "https://user:" + _PW + "@forge.coreweave.com",
+    "https://user:" + _PW + "＠wandb.corp.example",  # fullwidth "＠"
+    "https://user:" + _PW + "%40wandb.corp.example",
+    "https:/4A#" + _PW + "_B'?@h:99999:443/x",  # "#" and "?" in the password
+    "ftp://user:/1: [" + _PW + "A&~)2\uff20h:99999/p",
+]
+
+
+def _plan_text(plan):
+    out = []
+    plan.report(out.append)
+    return "\n".join([*plan.lines, *plan.fatal, *out])
+
+
+@pytest.mark.parametrize(
+    "use_wandb", [True, False], ids=["wandb-validator", "own-rules"]
+)
+@pytest.mark.parametrize("base_url", _LEAKY_ADDRESSES)
+def test_an_address_with_a_user_or_password_is_refused_and_never_printed(
+    tmp_path, monkeypatch, base_url, use_wandb
+):
+    """wandb prints the address it is given, so one with credentials in it is refused before
+    anything prints it: with a key, with only a netrc entry, and with neither."""
+    monkeypatch.setattr(tracking, "USE_WANDB_VALIDATOR", use_wandb)
+    monkeypatch.chdir(tmp_path)
+    for netrc, env in (
+        (False, {"WANDB_BASE_URL": base_url, "WANDB_API_KEY": "k" * 40}),
+        (True, {"WANDB_BASE_URL": base_url}),
+        (False, {"WANDB_BASE_URL": base_url}),
+    ):
+        home = tmp_path / ("netrc" if netrc else "bare")
+        home.mkdir(exist_ok=True)
+        if netrc:
+            (home / ".netrc").write_text("default login u password k\n")
+        plan = tracking.resolve(
+            _WB, environ=env, home=home, is_installed=lambda _n: True
+        )
+        text = _plan_text(plan)
+        assert plan.fatal and "may hold a user or password" in text, text
+        assert "from WANDB_BASE_URL" in text and "would refuse it" not in text, text
+        assert _PW not in text, text
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["https://wandb.corp.example/team@v2", "https://wandb.corp.example/?next=a@b"],
+    ids=["path", "query"],
+)
+def test_an_at_sign_anywhere_is_refused(tmp_path, monkeypatch, base_url):
+    """A password may hold "/", "?" or "#", so no position of an "@" can be trusted; an "@"
+    in a path or query is refused too, by choice."""
+    monkeypatch.chdir(tmp_path)
+    env = {"WANDB_BASE_URL": base_url, "WANDB_API_KEY": "k" * 40}
+    plan = tracking.resolve(
+        _WB, environ=env, home=tmp_path, is_installed=lambda _n: True
+    )
+    assert any("may hold a user or password" in f for f in plan.fatal), plan.fatal
+
+
+@pytest.mark.parametrize(
+    "use_wandb", [True, False], ids=["wandb-validator", "own-rules"]
+)
+def test_no_hostile_address_leaks_its_password(tmp_path, monkeypatch, use_wandb):
+    """Seeded fuzz: passwords made of URL delimiters, quotes, spaces and lookalike "@"s, in
+    WANDB_BASE_URL (with and without a key) and WANDB_APP_URL. None may reach any line.
+    """
+    import random
+
+    monkeypatch.setattr(tracking, "USE_WANDB_VALIDATOR", use_wandb)
+    monkeypatch.chdir(tmp_path)
+    rng = random.Random(7)
+    alphabet = "abc:/@?#%40'\" <>\\.-_~+=;,!$&()*[]\uff20AB12"
+    mark = "ZQXJMARKQZ"
+    for _ in range(400):
+        noise = [
+            "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 6)))
+            for _ in "ab"
+        ]
+        url = "".join(
+            [
+                rng.choice(["https://", "http://", "", "ftp://", "https:/", "//"]),
+                rng.choice(["u:", "", "user:", "a@b:"]),
+                noise[0] + mark + noise[1],
+                rng.choice(["@", "\uff20", "%40", "@@"]),
+                rng.choice(["api.wandb.ai", "wandb.corp.example", "h:99999", "x" * 60]),
+                rng.choice(["", "/p", "/a@b", "?q=1", ":443/x"]),
+            ]
+        )
+        for env in (
+            {"WANDB_BASE_URL": url, "WANDB_API_KEY": "k" * 40},
+            {"WANDB_BASE_URL": url},
+            {"WANDB_APP_URL": url, "WANDB_API_KEY": "k" * 40},
+        ):
+            plan = tracking.resolve(
+                _WB, environ=env, home=tmp_path, is_installed=lambda _n: True
+            )
+            assert mark not in _plan_text(plan), (url, _plan_text(plan))
+
+
+def test_wandb_app_url_with_a_password_is_refused(tmp_path, monkeypatch):
+    """wandb builds its run links from WANDB_APP_URL and prints them."""
+    monkeypatch.chdir(tmp_path)
+    env = {
+        "WANDB_APP_URL": "https://user:" + _PW + "@app.example",
+        "WANDB_API_KEY": "k" * 40,
+    }
+    plan = tracking.resolve(
+        _WB, environ=env, home=tmp_path, is_installed=lambda _n: True
+    )
+    text = _plan_text(plan)
+    assert "WANDB_APP_URL: 'https://***@app.example'" in text and _PW not in text, text
+
+
+def _settings(tmp_path, body):
+    (tmp_path / ".config" / "wandb").mkdir(parents=True, exist_ok=True)
+    (tmp_path / ".config" / "wandb" / "settings").write_text(body)
+
+
+@pytest.mark.parametrize(
+    "body, needle",
+    [
+        (
+            "[default]\nbase_url = https://user:" + _PW + "@wandb.corp.example\n",
+            "its base_url: 'https://***@wandb.corp.example' has an '@' in it",
+        ),
+        (
+            "[default]\napp_url = https://user:" + _PW + "@app.example\n",
+            "its app_url: 'https://***@app.example' has an '@' in it",
+        ),
+        (
+            "[default]\nbase_url = https://user:p%40" + _PW + "@wandb.corp.example\n",
+            "its base_url has a '%' in it",
+        ),
+        (
+            "base_url = https://user:" + _PW + "@wandb.corp.example\n",
+            "cannot be parsed",
+        ),
+    ],
+    ids=["base-url", "app-url", "percent", "unparsable"],
+)
+@pytest.mark.parametrize(
+    "env_url", [None, "https://api.wandb.ai"], ids=["no-env", "env-set"]
+)
+def test_a_settings_file_that_would_print_a_secret_is_refused(
+    tmp_path, monkeypatch, body, needle, env_url
+):
+    """wandb reads both settings files on every run, whatever WANDB_BASE_URL says, and prints
+    a line it cannot parse or a value it cannot interpolate."""
+    monkeypatch.chdir(tmp_path)
+    _settings(tmp_path, body)
+    env = {"WANDB_API_KEY": "k" * 40}
+    if env_url:
+        env["WANDB_BASE_URL"] = env_url
+    plan = tracking.resolve(
+        _WB, environ=env, home=tmp_path, is_installed=lambda _n: True
+    )
+    text = _plan_text(plan)
+    assert needle in text and _PW not in text, text
+
+
+def test_a_workspace_settings_file_is_checked_too(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    (work / "wandb").mkdir(parents=True)
+    (work / "wandb" / "settings").write_text(
+        "[default]\nbase_url = https://user:" + _PW + "@wandb.corp.example\n"
+    )
+    monkeypatch.chdir(work)
+    plan = tracking.resolve(
+        _WB,
+        environ={"WANDB_API_KEY": "k" * 40},
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+    text = _plan_text(plan)
+    assert "may hold a user or password" in text and _PW not in text, text
+
+
+class _Args:
+    report_to: list = []
+
+    def __init__(self, out):
+        self.output_dir = str(out)
+
+
+def _url_error(**_k):
+    raise RuntimeError("login to https://user:" + _PW + "@clearml.corp.example failed")
+
+
+def test_clearml_task_errors_are_shown_without_userinfo(tmp_path, capsys):
+    out = tmp_path / "ckpt"
+    out.mkdir()
+    env = {"CLEARML_PROJECT": "p", "CLEARML_TASK": "t"}
+    assert (
+        tracking.Plan._continue_clearml_task(_Args(out), env, task_init=_url_error)
+        is False
+    )
+    text = capsys.readouterr().out
+    assert _PW not in text and "https://***@clearml.corp.example" in text, text
+
+
+def test_clearml_continue_errors_are_shown_without_userinfo(tmp_path, capsys):
+    out = tmp_path / "ckpt"
+    out.mkdir()
+    (out / tracking.Plan.CLEARML_ID_FILE).write_text("task-prior\n")
+    env = {"CLEARML_PROJECT": "p", "CLEARML_TASK": "t"}
+    tracking.Plan._continue_clearml_task(_Args(out), env, task_init=_url_error)
+    text = capsys.readouterr().out
+    assert "could not continue clearml task task-prior" in text, text
+    assert _PW not in text, text
+
+
+def test_clearml_import_errors_are_shown_without_userinfo(
+    tmp_path, capsys, monkeypatch
+):
+    out = tmp_path / "ckpt"
+    out.mkdir()
+
+    class _Broken:
+        def __getattr__(self, name):
+            raise ImportError(
+                "clearml: cannot reach https://user:" + _PW + "@clearml.corp.example"
+            )
+
+    monkeypatch.setitem(sys.modules, "clearml", _Broken())
+    env = {"CLEARML_PROJECT": "p", "CLEARML_TASK": "t"}
+    assert tracking.Plan._continue_clearml_task(_Args(out), env) is False
+    text = capsys.readouterr().out
+    assert "clearml import failed" in text and _PW not in text, text
+
+
+def _resolve(tmp_path, env=None):
+    return tracking.resolve(
+        _WB,
+        environ={"WANDB_API_KEY": "k" * 40, **(env or {})},
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+
+
+def _write(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body)
+
+
+@pytest.mark.parametrize("where", ["global", "workspace"])
+@pytest.mark.parametrize("key", ["app_url", "app_url_override"])
+def test_every_address_key_of_every_file_is_refused(tmp_path, monkeypatch, where, key):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    target = (
+        work / "wandb" / "settings"
+        if where == "workspace"
+        else tmp_path / ".config" / "wandb" / "settings"
+    )
+    _write(target, f"[default]\n{key} = https://user:{_PW}@app.example\n")
+    text = _plan_text(_resolve(tmp_path))
+    assert f"its {key}: 'https://***@app.example' has an '@' in it" in text, text
+    assert _PW not in text, text
+
+
+@pytest.mark.parametrize("where", ["global", "workspace"])
+def test_every_file_is_checked_for_interpolation_and_parse_errors(
+    tmp_path, monkeypatch, where
+):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    target = (
+        work / "wandb" / "settings"
+        if where == "workspace"
+        else tmp_path / ".config" / "wandb" / "settings"
+    )
+    _write(target, "[default]\nentity = 100%" + _PW + "\n")
+    text = _plan_text(_resolve(tmp_path))
+    assert "has a '%' in it" in text and _PW not in text, text
+
+
+def test_an_unparsable_file_without_an_at_sign_is_not_refused(tmp_path, monkeypatch):
+    """wandb warns and ignores such a file; nothing in it can be a password."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        "base_url = https://wandb.corp.example\n",
+    )
+    plan = _resolve(tmp_path)
+    assert not plan.fatal, plan.fatal
+
+
+def test_an_unparsable_file_with_a_fullwidth_at_sign_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"base_url = https://user:{_PW}\uff20wandb.corp.example\n",
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert "cannot be parsed" in text and _PW not in text, text
+
+
+def test_the_app_url_is_checked_next_to_a_base_url(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    env = {
+        "WANDB_BASE_URL": "https://wandb.corp.example",
+        "WANDB_APP_URL": f"https://user:{_PW}@app.example",
+    }
+    text = _plan_text(_resolve(tmp_path, env))
+    assert "WANDB_APP_URL" in text and _PW not in text, text
+
+
+@pytest.mark.parametrize(
+    "url, shown",
+    [
+        (
+            "https://u:p@sec ret",
+            "an address of 19 characters",
+        ),  # what follows the last "@" is not a host
+        ("https://u:p@h:abc", "an address of 17 characters"),
+        ("u:" + _PW + "/x://h@h", None),  # text before "://" is not a scheme
+    ],
+)
+def test_the_shown_form_falls_back_to_the_length(url, shown):
+    got = tracking._shown_url(url)
+    assert got == (shown or f"an address of {len(url)} characters"), got
+    assert _PW not in got
+
+
+def test_the_hidden_workspace_file_is_the_one_wandb_reads(tmp_path, monkeypatch):
+    """wandb reads <cwd>/.wandb/settings, and not <cwd>/wandb/settings, when <cwd>/.wandb exists."""
+    work = tmp_path / "work"
+    (work / ".wandb").mkdir(parents=True)
+    monkeypatch.chdir(work)
+    _write(
+        work / ".wandb" / "settings",
+        f"[default]\nbase_url = https://user:{_PW}@wandb.corp.example\n",
+    )
+    _write(work / "wandb" / "settings", "[default]\nmode = online\n")
+    text = _plan_text(_resolve(tmp_path))
+    assert "may hold a user or password" in text and _PW not in text, text
+
+
+@pytest.mark.parametrize("name", ["WANDB_APP_URL_OVERRIDE", "WANDB_app_url_override"])
+def test_the_other_names_wandb_reads_for_the_app_url(tmp_path, monkeypatch, name):
+    """Settings.update_from_env_vars maps WANDB_<setting> in any case onto a setting."""
+    monkeypatch.chdir(tmp_path)
+    text = _plan_text(_resolve(tmp_path, {name: f"https://user:{_PW}@app.example"}))
+    assert "may hold a user or password" in text and _PW not in text, text
+
+
+def test_a_mistyped_key_cannot_carry_an_address_with_an_at_sign(tmp_path, monkeypatch):
+    """`base_url https://...` (no "=") is the key `base_url https`; wandb prints its value as an unknown setting."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"[default]\nbase_url https://user:{_PW}@wandb.corp.example\n",
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert "a line that is not `key = value` has an '@' in it" in text, text
+    assert "missing '='" in text and _PW not in text, text
+
+
+@pytest.mark.parametrize("name", ["WANDB_Base_Url", "WANDB_base_url", "WANDB_BASE_url"])
+@pytest.mark.parametrize("delim", ["@", "＠", "%40"])
+def test_the_other_names_wandb_reads_for_the_server(tmp_path, monkeypatch, name, delim):
+    monkeypatch.chdir(tmp_path)
+    plan = _resolve(tmp_path, {name: f"https://user:{_PW}{delim}wandb.corp.example"})
+    text = _plan_text(plan)
+    assert f"{name}: 'https://***@wandb.corp.example' has an '@' in it" in text, text
+    assert _PW not in text, text
+    assert "WANDB_API_KEY or in the netrc" in text and "app's host" not in text, text
+    assert "wandb prints the address it is given" in text, text
+    assert not plan.enabled and not plan.lines, (plan.enabled, plan.lines)
+
+
+@pytest.mark.parametrize("name", ["WANDB_APP_URL", "WANDB_APP_URL_OVERRIDE"])
+@pytest.mark.parametrize("delim", ["@", "＠", "%40"])
+def test_the_app_url_names_get_the_app_advice(tmp_path, monkeypatch, name, delim):
+    monkeypatch.chdir(tmp_path)
+    plan = _resolve(tmp_path, {name: f"https://user:{_PW}{delim}app.example"})
+    text = _plan_text(plan)
+    assert "Name the app's host only" in text and "WANDB_API_KEY" not in text, text
+    assert _PW not in text and not plan.enabled and not plan.lines, text
+
+
+@pytest.mark.parametrize(
+    "key, advice, other",
+    [
+        ("base_url", "WANDB_API_KEY or in the netrc", "app's host"),
+        ("app_url", "Name the app's host only", "WANDB_API_KEY"),
+        ("app_url_override", "Name the app's host only", "WANDB_API_KEY"),
+    ],
+)
+def test_the_advice_in_a_settings_refusal_fits_the_key(
+    tmp_path, monkeypatch, key, advice, other
+):
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"[default]\n{key} = https://u:{_PW}@h.example\n",
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert advice in text and other not in text and _PW not in text, text
+
+
+def test_a_key_that_is_not_an_address_may_hold_an_at_sign(tmp_path, monkeypatch):
+    """wandb does not print a valid proxy or an email; refusing them would break working configs."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        "[default]\nhttps_proxy = http://user:pw@proxy.example:3128\nemail = a@b.example\n",
+    )
+    plan = _resolve(tmp_path)
+    assert not plan.fatal, plan.fatal
+
+
+def test_an_odd_key_is_never_echoed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"[default]\nodd key {_PW}! = 100%\n",
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert "has a '%' in it" in text and _PW.lower() not in text.lower(), text
+
+
+def test_a_file_without_a_default_section_is_ignored(tmp_path, monkeypatch):
+    """wandb reads only [default]; a base_url under another section is not used and not printed."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"[other]\nbase_url = https://u:{_PW}@h.example\n",
+    )
+    plan = _resolve(tmp_path)
+    assert not plan.fatal, plan.fatal
+
+
+def test_wandb_credentials_does_not_echo_an_address_with_credentials(tmp_path):
+    ok, where = tracking.wandb_credentials(
+        {"WANDB_BASE_URL": f"https://u:{_PW}@h.example"}, tmp_path
+    )
+    assert not ok and _PW not in where and "***" in where, where
+
+
+@pytest.mark.parametrize("key", ["baseurl", "server", "api_key_url"])
+def test_an_unknown_key_with_an_at_sign_is_refused(tmp_path, monkeypatch, key):
+    """wandb prints a key it does not know with its value ("Extra inputs are not permitted")."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings",
+        f"[default]\n{key} = https://u:{_PW}@h.example\n",
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert f"its {key}: 'https://***@h.example' has an '@' in it" in text, text
+    assert _PW not in text, text
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["http://user:" + _PW + "@proxy.example:99999", "user:" + _PW + "@proxy"],
+    ids=["bad-port", "no-scheme"],
+)
+@pytest.mark.parametrize("where", ["env", "file"])
+def test_an_invalid_proxy_with_a_password_is_refused(
+    tmp_path, monkeypatch, value, where
+):
+    """wandb prints a proxy only when its validator rejects it, and then quotes the value."""
+    monkeypatch.chdir(tmp_path)
+    env = {}
+    if where == "env":
+        env["WANDB_HTTPS_PROXY"] = value
+    else:
+        _write(
+            tmp_path / ".config" / "wandb" / "settings",
+            f"[default]\nhttps_proxy = {value}\n",
+        )
+    plan = _resolve(tmp_path, env)
+    text = _plan_text(plan)
+    assert "rejects it as a proxy" in text and _PW not in text, text
+
+
+@pytest.mark.parametrize("where", ["env", "file"])
+def test_a_valid_proxy_with_a_password_is_kept(tmp_path, monkeypatch, where):
+    """An authenticated proxy is a working setup, and wandb does not print a valid one."""
+    monkeypatch.chdir(tmp_path)
+    value = "http://user:pw@proxy.example:3128"
+    env = {}
+    if where == "env":
+        env["WANDB_HTTP_PROXY"] = value
+    else:
+        _write(
+            tmp_path / ".config" / "wandb" / "settings",
+            f"[default]\nhttp_proxy = {value}\n",
+        )
+    assert not _resolve(tmp_path, env).fatal
+
+
+def test_a_server_name_wandb_reads_but_this_check_does_not_is_refused(
+    tmp_path, monkeypatch
+):
+    """wandb takes WANDB_Base_Url as its server; the check reads WANDB_BASE_URL, so the two
+    would not agree on which server is checked."""
+    monkeypatch.chdir(tmp_path)
+    plan = _resolve(tmp_path, {"WANDB_Base_Url": "https://wandb.corp.example"})
+    assert plan.fatal and "Unset WANDB_Base_Url" in plan.fatal[0], plan.fatal
+
+
+def test_a_lowercase_prefix_is_not_a_wandb_name(tmp_path, monkeypatch):
+    """wandb maps only names that start with WANDB_ exactly."""
+    monkeypatch.chdir(tmp_path)
+    plan = _resolve(tmp_path, {"wandb_base_url": "https://u:" + _PW + "@h.example"})
+    assert not plan.fatal, plan.fatal
+
+
 def test_report_to_message_names_the_switch(capsys):
     class _A:
         report_to = ["tensorboard", "wandb"]
@@ -918,6 +1499,10 @@ def test_the_server_check_matches_wandbs_own(url):
         want = Settings(base_url=url).base_url
     except Exception:  # noqa: BLE001
         want = None
+    if "@" in url:
+        # The one deliberate difference: wandb accepts a user in the address, and prints the
+        # address it is given, so this module refuses it (#823).
+        want = None
     for use_wandb in (True, False):
         tracking.USE_WANDB_VALIDATOR = use_wandb
         try:
@@ -980,3 +1565,20 @@ def test_the_netrc_lookup_matches_wandbs_own(tmp_path):
             os.environ.pop("NETRC", None)
         else:
             os.environ["NETRC"] = saved
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["https://user:" + _PW + "@h.example", "user:" + _PW + "@h", "x" * 129 + "@" + _PW],
+    ids=["url", "no-scheme", "too-long"],
+)
+def test_a_project_name_wandb_rejects_is_refused_when_it_has_an_at_sign(
+    tmp_path, monkeypatch, value
+):
+    """wandb prints an invalid project name (its UsageError quotes the value); an "@" alone is fine."""
+    monkeypatch.chdir(tmp_path)
+    _write(
+        tmp_path / ".config" / "wandb" / "settings", f"[default]\nproject = {value}\n"
+    )
+    text = _plan_text(_resolve(tmp_path))
+    assert "its project:" in text and "project name" in text and _PW not in text, text
