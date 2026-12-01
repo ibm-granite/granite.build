@@ -83,7 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tbench), plus a generic bridge id in six of them (`lm-eval`, `nemoskills`, `tau3`, `mcpmark`,
   `swebench`, `terminal-bench`) that runs any benchmark of its kind the family's pinned harness
   knows, selected by the recipe's options. One image (GPU, plus CPU for the eight families that
-  split generate from score) and one sourced step per family under `steps/eval/`, with 70
+  split generate from score) and one sourced step per family under `steps/eval/`, with 71
   dispatch recipes under `recipes/evals/` that split GPU generate from CPU score. No benchmark
   data is committed: dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or
   image-build time (#460, #586).
@@ -158,6 +158,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer instead of a timeout. Not applied with `base_url`, `handler=legacy-granite`, an
   explicit `max_tokens`, or a checkpoint whose generation_config sets an output limit;
   `results.json` records the cap and its source under `max_tokens`.
+- **bfcl-v4's `details.groups` read the right columns (#778, #798).** BFCL writes its score
+  CSVs unquoted, and the display name `<model> (FC, granite)` put one cell too many into
+  `data_overall.csv`'s model row, so every value under `details.groups` in a bfcl-v4
+  `results.json` recorded before this fix is the previous column's (the headline `value`,
+  `details.pass_at_k` and `details.per_category` were read right). The name has no comma now;
+  in bfcl-v4 and bfcl-v3 a `served_model_name`'s commas, double quotes and line breaks become
+  spaces, and a row with too many or too few cells is refused.
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the

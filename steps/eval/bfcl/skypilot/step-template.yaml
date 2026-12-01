@@ -48,8 +48,8 @@ config:
   # Name the model is served under; empty = basename of model_path.
   served_model_name: ""
   # Full output dir as given. Empty (the recipes' form): output_root composes
-  # it as $output_root/$run_name/$benchmark (bfcl-v3 with a handler other than fc:
-  # .../bfcl-v3-<handler>), run_name empty = the model_path
+  # it as $output_root/$run_name/$benchmark, plus @key-value for each result-changing
+  # option (bfcl-v3: .../bfcl-v3@handler-fc), run_name empty = the model_path
   # basename (like served_model_name). Relative values -- output_dir itself or
   # an output_root so composed -- resolve against $GB_BUILD_WORKDIR. With
   # neither output_dir nor output_root set the run fails fast.

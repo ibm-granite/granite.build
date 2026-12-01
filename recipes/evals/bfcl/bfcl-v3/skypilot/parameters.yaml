@@ -18,8 +18,10 @@ SERVED_MODEL_NAME: ""
 RUN_NAME: ""
 # A run is named by its result-changing options, handler included (the last handler= in
 # OPTIONS wins over HANDLER): $OUTPUT_ROOT/$RUN_NAME/bfcl-v3@handler-fc and
-# .../bfcl-v3@handler-legacy-granite, so the default RUN_NAME serves both handlers without
-# sharing files or artifact URIs. An unknown or empty handler is refused when the job starts.
+# .../bfcl-v3@handler-legacy-granite (with OPTIONS="temperature=0.001",
+# .../bfcl-v3@handler-legacy-granite@temperature-0.001), so the default RUN_NAME serves both
+# handlers without sharing files or artifact URIs. An unknown or empty handler is refused
+# before vLLM starts.
 # Required, no default: pass --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
 OUTPUT_ROOT: ""
 # HF cache the container reads and writes (model + datasets). Empty = the image's /opt/hf-cache.

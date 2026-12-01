@@ -57,10 +57,11 @@ outside the step needs it as a `--vllm-arg`. The step keeps its decision in the 
 `legacy-granite` run leaves it alone). It holds only the last generate's decision: an output
 dir generated over several attempts with different settings (say `base_url`, then served)
 reports that last one, though earlier results came from the other. A `legacy-granite` run of
-`bfcl-v3` is named by its options like any run (`.../bfcl-v3@handler-legacy-granite`, see
+`bfcl-v3` is named by its options like any run (`.../bfcl-v3@handler-legacy-granite`, or
+`.../bfcl-v3@handler-legacy-granite@temperature-0.001` with the temperature below; see
 `output_root`), so it never touches fc's record or files (`.../bfcl-v3@handler-fc`) unless
-`output_dir` is set (then both use that one). An unknown or empty `handler=` is refused at
-the start of the job, with the choices.
+`output_dir` is set (then both use that one). An unknown or empty `handler=` is refused, with
+the choices, before vLLM starts.
 `bfcl-v3` also has `--option
 handler=legacy-granite`: BFCL prompt mode with the Granite 4.0 chat template's prompt
 format rendered by the handler, sent as text to the completions endpoint, the format

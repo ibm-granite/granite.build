@@ -77,6 +77,18 @@ def test_the_two_v3_handlers_get_distinct_dirs(tmp_path):
     assert fc != legacy
 
 
+def test_the_documented_comparison_run_dir(tmp_path):
+    # USAGE, README and the recipe name this dir for the Granite 4.0 comparison run. Keys are
+    # sorted, so handler comes first; max_failed_frac is operational and stays out of the name.
+    for opts in (
+        "handler=legacy-granite max_failed_frac=0.05 temperature=0.001",
+        "temperature=0.001 handler=legacy-granite",
+    ):
+        assert _out(tmp_path, "bfcl-v3", opts) == Path(
+            "root/granite/bfcl-v3@handler-legacy-granite@temperature-0.001"
+        )
+
+
 def test_the_last_handler_names_the_dir_as_option_reads_it(tmp_path):
     # The recipes put handler= first and the user's OPTIONS after it.
     assert _out(tmp_path, "bfcl-v3", "handler=fc handler=legacy-granite") == Path(
