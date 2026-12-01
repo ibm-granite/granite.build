@@ -16,10 +16,13 @@ shared local space, which is what every published fixture uses today.
 """
 
 import pathlib
+import re
 from typing import Iterator, List, Optional, Tuple
 
 import pytest
 import yaml
+from libgbtest.site_env import SITE_ENV_URI
+from libgbtest.site_template import SLURM_TEMPLATE
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
@@ -137,6 +140,49 @@ def _env_types(env_dir: pathlib.Path) -> Tuple[Optional[str], Optional[str]]:
     return data.get("type"), data.get("subtype")
 
 
+def _template_types(
+    template: pathlib.Path = SLURM_TEMPLATE,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Return the top-level ``type`` and ``subtype`` of an environment template.
+
+    The template's ``<% %>`` lines are not YAML, so it is read line by line.
+
+    Args:
+        template: The environment template ``make test-env`` renders.
+
+    Returns:
+        ``(type, subtype)`` from its top-level ``type:`` and ``subtype:`` lines.
+    """
+    text = template.read_text(encoding="utf-8")
+
+    def _key(name: str) -> Optional[str]:
+        m = re.search(rf"""^{name}:\s*["']?([^\s"'#]+)""", text, re.MULTILINE)
+        return m.group(1) if m else None
+
+    return _key("type"), _key("subtype")
+
+
+def _fixture_env_types(
+    env_uri: str, env_dir: pathlib.Path
+) -> Tuple[Optional[str], Optional[str]]:
+    """Return a target's environment ``type`` and ``subtype``.
+
+    A ``file:site-env`` environment is rendered by ``make test-env`` from a private
+    site file and is git-ignored, so it is absent in CI. Until it is rendered, take
+    the class from the SLURM template it is rendered from by default.
+
+    Args:
+        env_uri: The target's ``environment_uri``.
+        env_dir: The directory the URI resolves to.
+
+    Returns:
+        ``(type, subtype)`` of the environment.
+    """
+    if env_uri == SITE_ENV_URI and not (env_dir / "environment.yaml").is_file():
+        return _template_types()
+    return _env_types(env_dir)
+
+
 CASES = _cases()
 
 
@@ -154,10 +200,11 @@ def test_fixture_step_uris_resolve(build_yaml, target, env_uri, step_uris):
     """Each step of each target resolves for that target's environment."""
     Space(_space_dir(build_yaml).as_uri())
     env_dir = _env_dir(env_uri, build_yaml.parent)
-    assert (
-        env_dir is not None and (env_dir / "environment.yaml").is_file()
+    assert env_dir is not None and (
+        (env_dir / "environment.yaml").is_file() or env_uri == SITE_ENV_URI
     ), f"{target}: environment {env_uri} doesn't resolve to an environment"
-    env_class, env_subtype = _env_types(env_dir)
+    env_class, env_subtype = _fixture_env_types(env_uri, env_dir)
+    assert env_class, f"{target}: environment {env_uri} has no type"
 
     with SpaceURI.with_current_env_class_name(
         env_class, env_dir_uri=env_dir.as_uri(), env_subtype=env_subtype
@@ -165,3 +212,29 @@ def test_fixture_step_uris_resolve(build_yaml, target, env_uri, step_uris):
         for step_uri in step_uris:
             resolved = URI.get_uri(step_uri, default_scheme="file", secrets={})
             assert resolved.exists(), f"{target}: {step_uri} resolved but is missing"
+
+
+def test_the_slurm_template_names_a_skypilot_slurm_environment():
+    """The fallback class for an unrendered site-env is the template's."""
+    assert _template_types() == ("Skypilot", "slurm")
+
+
+def test_an_unrendered_site_env_falls_back_to_the_template(tmp_path):
+    """No rendered environment.yaml (as in CI): the template supplies the class."""
+    assert _fixture_env_types(SITE_ENV_URI, tmp_path / "site-env") == (
+        "Skypilot",
+        "slurm",
+    )
+
+
+def test_a_rendered_site_env_is_read(tmp_path):
+    """A rendered environment.yaml wins over the template."""
+    env_dir = tmp_path / "site-env"
+    env_dir.mkdir()
+    (env_dir / "environment.yaml").write_text("type: Other\nsubtype: x\n")
+    assert _fixture_env_types(SITE_ENV_URI, env_dir) == ("Other", "x")
+
+
+def test_some_published_fixtures_use_the_site_env():
+    """The fallback is exercised: published fixtures on file:site-env exist."""
+    assert any(c[3] == SITE_ENV_URI for c in CASES)

@@ -1,7 +1,7 @@
 # YAML-driven spec for test_skypilot_slurm_nemo_rl_sft.py (located by the test/ <->
 # test-data/ helper, so this pairing holds in both test modes; see steps/README.md).
 #
-# ONE target on a real BlueVela GPU node: NeMo-RL SFT, short run. Reaching SUCCESS
+# ONE target on a real SLURM GPU node: NeMo-RL SFT, short run. Reaching SUCCESS
 # means run_sft.py trained, convert_dcp_to_hf.py produced a non-empty HF dir, and
 # the `model` artifact was registered from the step's marker.
 targets:
@@ -19,11 +19,11 @@ space_uri: ../../../../../../configurations/spaces/local
 tests:
   - runner
 simulate_step_failure: false
-# Two SLURM queue waits (cpu-partition hfpull, then a gpu-mid GPU job), an enroot
+# Two SLURM queue waits (cpu-partition hfpull, then a GPU-partition job), an enroot
 # container start from the cached 20 GB .sqsh, a short SFT run and DCP->HF
 # conversion. Queueing is the dominant unknown; retune after a few green runs.
 #
-# The image comes from bluevela's slurm_image_cache (#560). This budget
+# The image comes from the environment's slurm_image_cache (#560). This budget
 # assumes a cache HIT, which is the normal case: the shared cache keeps one .sqsh
 # per image digest. On a MISS (first run after the step's pinned image changes)
 # gbserver first runs a ~72 min cpu-partition import before it submits the GPU

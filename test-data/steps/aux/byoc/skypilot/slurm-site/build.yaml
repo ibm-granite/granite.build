@@ -1,0 +1,44 @@
+granite.build:
+  name: skypilot-slurm-site-byoc-test
+  targets:
+    byoc-run:
+      # The SLURM site environment: the shared template rendered with your site
+      # file by `make test-env SITE=<site file>` (see steps/README.md).
+      environment_uri: file:site-env
+      inputs:
+        # env:// input: a no-op pull; it just flows to the command as a binding.
+        env_input:
+          uri: "env:///tmp/gb-env-input.txt"
+      outputs:
+        # env:// output: registered inline from the command's GB_ARTIFACT marker.
+        env_output:
+          uri: "env:///tmp/gb-byoc-output.txt"
+          type: fileset
+      steps:
+        # The byoc step from the Space rendered by `make space` (the local source).
+        - step_uri: space://steps/aux/byoc
+          config:
+            poll_interval_seconds: 5
+            # CPU-only: run on the cpu partition the fixture was calibrated with,
+            # and drop the environment's GPU constraint (as the environment does
+            # for its hfpull/hfpush steps). A GPU partition may reject GPU-less jobs.
+            zone: cpu
+            launcher_config:
+              sbatch_options:
+                constraint: null
+            byoc_config:
+              # Bare launcher node (no container).
+              image: ""
+              repo: "https://github.com/octocat/Hello-World.git"
+              ref: ""
+              workdir: "code"
+              # run requires this sentinel, so SUCCESS proves setup_command ran.
+              setup_command: >-
+                echo byoc-setup-ran > code/setup_marker
+              command: >-
+                test -f code/setup_marker;
+                echo "setup marker: $(cat code/setup_marker)";
+                echo "env input path: {{ bindings.env_input.binding.path }}";
+                echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:/tmp/gb-byoc-output.txt"
+            compute_config:
+              num_gpus_per_node: 0

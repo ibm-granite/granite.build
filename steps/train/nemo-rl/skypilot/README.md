@@ -25,7 +25,7 @@ src/                 shipped with the step (file_mounts), run on the node
   clearml_launch.py  run the driver in-process under ClearML Task.init()
 test/                unit tests at the root; one dir per cluster e2e test
   aws-sft/           SFT on a real EC2 GPU instance
-  slurm-sft/         SFT on a real BlueVela SLURM GPU node
+  slurm-sft/         SFT on a real SLURM GPU node (site environment)
 test-data/           build.yaml exemplar + one fixture dir per cluster test
 USAGE.md             user docs; published as the released step's README.md
 ```
@@ -78,7 +78,8 @@ only entrypoint into the image) so they can pin the exact argv the step emits:
 
 The **cluster tests** are marked `extended` and skip unless their backend is
 available. `make test` and a plain `pytest test/` do **not** deselect `extended`, so
-with AWS credentials (or the BlueVela key) present they provision real resources.
+with AWS credentials, or a rendered site environment (`make test-env SITE=<site file>`)
+and its SSH key secret, present they provision real resources.
 To run only the unit tests, use `pytest test/ -m "not extended"`.
 
 ### aws-sft (real EC2)
@@ -99,16 +100,18 @@ can succeed (see the last bullet). To run it:
   403 after the whole training run. The skip cannot check write access itself (no
   network at collection time), so a read-only token still fails at the push.
 
-### slurm-sft (real BlueVela SLURM)
+### slurm-sft (a real SLURM cluster)
 
-Marked `ibm`. Skips unless the BlueVela key for the shared `granitebuild` functional
-ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on SPS CI. It
-runs against `space://environments/skypilot/slurm/bluevela` and needs:
+Runs against the site environment (`file:site-env`): render it first with
+`make -C steps/train/nemo-rl/skypilot test-env SITE=<site file>`. Skips until it is
+rendered and the local space holds the SSH key secret the site file names
+(`SSH_KEY_SECRET`; `gb secret create <name> --from-file <private key>`), and skips
+on SPS CI. It needs:
 
-- The step's image in bluevela's shared image cache
-  (`/proj/granite-build/g4os/enroot/`, see "SLURM launches from a cached image"
-  below). A cold cache adds a ~72 min import that the 90-minute timeout does not
-  cover; warm it with one longer run.
+- The step's image in the environment's shared image cache
+  (`<share_path>/enroot/`, the site file's `IMAGE_CACHE_SHARE_PATH`; see "SLURM
+  launches from a cached image" below). A cold cache adds a ~72 min import that the
+  90-minute timeout does not cover; warm it with one longer run.
 - `GB_ENVIRONMENT=STANDALONE`, for the same lineage reason as aws-sft.
 
 ## Why the step looks the way it does
@@ -160,10 +163,10 @@ change that undoes one fails fast instead of on a GPU node.
   sets from the GPUs it allocated (including an `instance_type`'s), so the count is not
   repeated where it could drift. `nemo_rl_config.gpus_per_node` overrides it, and a
   count that is not a whole number is logged rather than dropped silently.
-- **SLURM launches from a cached image.** Importing the NGC image inside a BlueVela
-  GPU job took 73 minutes, longer than a gpu-mid job's 2-hour preemption protection
-  can safely absorb on top of training. `slurm-sft` therefore sets no `image_id`:
-  bluevela's `slurm_image_cache` (#560) imports the step's pinned registry image
+- **SLURM launches from a cached image.** Importing the NGC image inside a GPU job
+  can take over an hour, more than a GPU job's preemption window can safely absorb
+  on top of training. `slurm-sft` therefore sets no `image_id`: the environment's
+  `slurm_image_cache` (#560) imports the step's pinned registry image
   once into a shared `.sqsh`, in a CPU job before the GPU job is submitted, and
   later launches start from that file. `test_exemplar_build.py` checks the fixture
   keeps it that way. An `image_id` that is already a `.sqsh` path still works and is
@@ -178,8 +181,8 @@ where the cluster forces it:
 
 | | aws-sft | slurm-sft |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `file:site-env` (rendered from a site file) |
 | image | NGC registry ref (pulled at launch) | same ref, launched from the environment's shared `.sqsh` cache |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`) |
+| GPU | `A10G:1` | `H200:1` (the environment's GPU constraint; calibrated on H200) |
 | `step_count` | 1 (aws stages `hf://` inline) | 2 (separate hfpull step) |
 | Hub push | yes (`hf_output_repo`) | no |

@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.site_env import SITE_ENV_URI
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
 _TEMPLATE = yaml.safe_load((_HERE.parent / "step-template.yaml").read_text())
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-_FIXTURES = ["aws/build.yaml", "slurm-bluevela/build.yaml"]
+_FIXTURES = ["aws/build.yaml", "slurm-site/build.yaml"]
 BUILDS = ["build.yaml", *_FIXTURES]
 
 
@@ -110,18 +111,14 @@ def test_single_node(build):
     assert config.get("launcher_config", {}).get("num_nodes", 1) == 1
 
 
-def test_bluevela_fixture_matches_the_environment():
-    repo = _HERE.parents[4]
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        ).read_text()
-    )
-    target = _target(_load("slurm-bluevela/build.yaml"))
-    assert target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
+def test_slurm_fixture_runs_on_the_site_environment():
+    # The environment is the shared SLURM template rendered from a site file
+    # (make test-env). Its GPU constraint pins jobs to one GPU model, so the GPU
+    # request names a model (the fixture's calibrated one), not a bare count.
+    target = _target(_load("slurm-site/build.yaml"))
+    assert target["environment_uri"] == SITE_ENV_URI
     acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-    assert acc.split(":")[0].lower() == env["config"]["sbatch_options"]["constraint"]
+    assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*:[1-9][0-9]*", acc), acc
 
 
 def test_every_referenced_param_is_defined():

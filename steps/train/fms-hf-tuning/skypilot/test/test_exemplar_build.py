@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.site_env import SITE_ENV_URI
 from libgbtest.step_templates import expanded_step_template
 
 from gbserver.utils.template import fill_objtemplate, fill_template
@@ -22,7 +23,7 @@ _TEMPLATE_TEXT = (_HERE.parent / "step-template.yaml").read_text()
 _VALIDATE_TEXT = (_HERE.parent / "macros" / "validate.j2").read_text()
 _DEFAULTS = yaml.safe_load(_TEMPLATE_TEXT)["config"]["fms_hf_tuning_config"]
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-BUILDS = ["build.yaml", "aws/build.yaml", "slurm-bluevela/build.yaml"]
+BUILDS = ["build.yaml", "aws/build.yaml", "slurm-site/build.yaml"]
 _OWNED = frozenset(
     re.findall(
         r'"([a-z_0-9]+)"', re.findall(r"set owned = \[(.*?)\]", _VALIDATE_TEXT)[0]
@@ -155,16 +156,16 @@ def test_fixtures_cover_both_data_paths():
     cfgs = [_cfg(t) for b in BUILDS[1:] for t in _targets(b)]
     assert any(c["data_config"] for c in cfgs)
     assert any(c["dataset_name"] for c in cfgs)
-    assert any("dataset" in t["inputs"] for t in _targets("slurm-bluevela/build.yaml"))
+    assert any("dataset" in t["inputs"] for t in _targets("slurm-site/build.yaml"))
 
 
-def test_bluevela_fixture_stages_a_small_base_model():
+def test_slurm_fixture_stages_a_small_base_model():
     # hfpull pulls the whole repo; SmolLM2-135M-Instruct's 1.7 GB of onnx
-    # exports got it OOM-killed in BlueVela's 1 GiB cpu-partition default before
-    # #659 sent hfpull's 10Gi (#597). The base repo has no chat template, so the
+    # exports got it OOM-killed in the CPU partition's 1 GiB per-job memory default
+    # before #659 sent hfpull's 10Gi (#597). The base repo has no chat template, so the
     # Instruct ChatML template is passed inline, inside {% raw %} so gbserver
     # keeps it.
-    for target in _targets("slurm-bluevela/build.yaml"):
+    for target in _targets("slurm-site/build.yaml"):
         assert (
             target["inputs"]["base_model"]["uri"] == "hf:///HuggingFaceTB/SmolLM2-135M"
         )
@@ -173,22 +174,14 @@ def test_bluevela_fixture_stages_a_small_base_model():
         assert "<|im_start|>" in tmpl
 
 
-def test_bluevela_fixture_matches_the_environment():
-    repo = _HERE.parents[4]
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        ).read_text()
-    )
-    for target in _targets("slurm-bluevela/build.yaml"):
-        assert (
-            target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
-        )
+def test_slurm_fixture_runs_on_the_site_environment():
+    # The environment is the shared SLURM template rendered from a site file
+    # (make test-env). Its GPU constraint pins jobs to one GPU model, so every GPU
+    # request names a model (the fixture's calibrated one), not a bare count.
+    for target in _targets("slurm-site/build.yaml"):
+        assert target["environment_uri"] == SITE_ENV_URI
         acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-        assert (
-            acc.split(":")[0].lower() == env["config"]["sbatch_options"]["constraint"]
-        )
+        assert re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*:[1-9][0-9]*", acc), acc
 
 
 def test_every_referenced_param_is_defined():
@@ -249,12 +242,12 @@ def test_every_target_passes_the_templates_validation(build, i, block):
 
 
 def test_inner_fill_renders_raw_templates_and_bindings():
-    for target in _targets("slurm-bluevela/build.yaml"):
+    for target in _targets("slurm-site/build.yaml"):
         config, _ = _inner_filled(target)
         tmpl = config["fms_hf_tuning_config"]["args"]["chat_template"]
         assert "{% raw %}" not in tmpl
         assert tmpl.startswith("{% for message in messages %}")
-    build = yaml.safe_load((_DATA / "slurm-bluevela/build.yaml").read_text())
+    build = yaml.safe_load((_DATA / "slurm-site/build.yaml").read_text())
     full, _ = _inner_filled(build["granite.build"]["targets"]["full-fsdp"])
     paths = full["fms_hf_tuning_config"]["data_config"]["datasets"][0]["data_paths"]
     assert paths == ["/staged/capybara"]

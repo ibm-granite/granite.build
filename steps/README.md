@@ -728,9 +728,8 @@ subdirs) are copied — `src/` and cluster-agnostic unit tests at `test/`'s root
 [`eval/eval-example/skypilot/test/test_eval.py`](eval/eval-example/skypilot/test/test_eval.py)) stay Mode-1
 only.
 
-**Remote-space (IBM) build tests.** A cluster that only an IBM space defines (e.g.
-BlueVela SLURM, `space://environments/skypilot/slurm/bluevela`) needs a fixture whose
-`space_uri` is that remote git space, e.g.
+**Remote-space (IBM) build tests.** A cluster that only an IBM space defines needs a
+fixture whose `space_uri` is that remote git space, e.g.
 `git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config`. Mark such a
 test `pytestmark = pytest.mark.ibm`. `publish-step` copies a **remote** `space_uri`
 (any `<scheme>://` URI other than `file://`, such as `git://`, `git+ssh://` or
@@ -742,9 +741,46 @@ on it.
 
 ### Custom test environments
 
-To run a build test against an environment that isn't in the space, for example a
-cluster-specific variant, put the `environment.yaml` right next to the fixture's
-`build.yaml` and point the build at it with `environment_uri: file:.`:
+A build test can bring its own environment instead of one from the space. Two
+kinds, both through a relative `file:` `environment_uri`, which resolves against the
+build's own directory (the copy of the folder holding `build.yaml`), so it is found in
+both test modes:
+
+**A site environment (`file:site-env`), for a real cluster.** The SLURM build tests
+(`test-data/slurm-site/`, nemo-rl's `slurm-sft/`) name no cluster. Their targets use
+`environment_uri: file:site-env`. Their environment is the shared SLURM template
+`recipes/environments/skypilot-slurm.template.yaml`, rendered with your site file:
+
+```
+make -C steps/<path>/skypilot test-env SITE=/abs/path/to/site.yaml
+GB_ENVIRONMENT=STANDALONE make -C steps/<path>/skypilot test TESTS=test/slurm-site
+```
+
+A `file:` environment needs a standalone server. `make test` defaults `GB_ENVIRONMENT`
+to `STANDALONE` only when it is unset, so set it explicitly if your shell exports
+another value.
+Or let the test render it: with `GBTEST_SITE_FILE=/abs/path/to/site.yaml` set, a
+site-env test renders its environment when pytest collects the test, every time, so
+the file in use always matches the site file named. A repo-level run such as
+`GBTEST_SITE_FILE=/abs/site.yaml GB_ENVIRONMENT=STANDALONE pytest test/steps/<path>/skypilot/slurm-site`,
+or `make extended-tests`, then needs no `make test-env` first.
+
+The site file lists the template's keys for your cluster, as for the recipes. Start
+from a recipe's `site.example.yaml`, e.g.
+`recipes/granite-switch/skypilot/slurm/answerability-lora/site.example.yaml`, and keep
+it outside this repo. `test-env` writes `test-data/<dir>/site-env/environment.yaml`
+(mode 600) for every fixture of the step whose `build.yaml` uses `file:site-env`
+(`TEST_ENV_DIRS='<dir> ...'` narrows it), and the published copy under
+`test-data/steps/` too. `site-env/` is git-ignored, `publish-step` doesn't copy it and
+`check-published` doesn't compare it. A re-publish removes the published copy's
+`site-env/`, so re-run `test-env`. The tests skip, with a message naming `make
+test-env`, until the file is rendered and the local space holds the SSH key secret
+it names (`SSH_KEY_SECRET` in the site file). Values a fixture still hard-codes (GPU
+model, CPU partition name, step counts) are the ones it was calibrated with. The step
+still comes from the generated space, so the test exercises your local source.
+
+**A committed environment (`file:.`), for a variant.** Put an `environment.yaml` next
+to the fixture's `build.yaml` and set `environment_uri: file:.`:
 
 ```
 test-data/<cluster>/
@@ -753,16 +789,8 @@ test-data/<cluster>/
   environment.yaml
 ```
 
-`file:.` always means the build's own directory (the copy of the folder holding
-`build.yaml`), so the fixture's environment is found wherever the test runs from, in
-both test modes: `make publish-step` copies the whole `test-data/<cluster>/` folder,
-environment included. The step still comes from the generated space, so the test
-exercises your local source.
-
-The example is [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/).
-Its `build.yaml` runs on the shared BlueVela SLURM environment by default; the
-`environment.yaml` beside it is a ready-made copy to edit when testing environment
-changes, by switching to `environment_uri: file:.`. Notes:
+`make publish-step` copies it with the fixture, and `check-published` compares it.
+Notes:
 
 * The fixture folder is what's loaded as the environment, so it must hold exactly one
   `environment.yaml`. To ship several, give each its own folder (`environments/<name>/`)
@@ -771,7 +799,8 @@ changes, by switching to `environment_uri: file:.`. Notes:
 * Start from the shared environment (`configurations/assets/environments/...`) and
   edit the copy; the shared one is unaffected. Say in its header comment where it came
   from.
-* `file:` environment URIs work only on a standalone server, which `make test` uses.
+* `file:` environment URIs work only on a standalone server, which `make test` uses
+  unless `GB_ENVIRONMENT` is already set to something else.
 * The same rule applies to a relative `file:` `step_uri`, so a fixture can also ship a
   small helper step (`file:steps/<name>`). Don't use it for the step under test: that
   should come from the generated space (`space://steps/<path>`), so the test exercises

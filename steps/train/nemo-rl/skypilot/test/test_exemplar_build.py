@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.site_env import SITE_ENV_URI
+from libgbtest.site_template import SLURM_TEMPLATE
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -135,41 +137,27 @@ def test_gpus_are_not_requested_through_compute_config(build):
 
 
 def test_slurm_fixture_uses_the_environment_image_cache():
-    # bluevela's slurm_image_cache imports a registry image once into a
+    # The SLURM template's slurm_image_cache imports a registry image once into a
     # shared .sqsh and launches from it (#560). That only applies to a registry
     # ref: a hardcoded .sqsh path in the fixture is used as is, bypassing the
     # cache. Leave image_id unset so the step's pinned default is cached.
-    repo = _HERE.parents[4]  # steps/train/nemo-rl/skypilot/test -> repo root
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela"
-            / "environment.yaml"
-        ).read_text()
-    )
-    assert env["config"].get("slurm_image_cache"), "bluevela lost its image cache"
+    template = SLURM_TEMPLATE.read_text(encoding="utf-8")
+    assert (
+        "\n  slurm_image_cache:\n" in template
+    ), "the SLURM template lost its image cache"
     nrl = _step(_target(_load("slurm-sft/build.yaml")))["config"]["nemo_rl_config"]
     assert "image_id" not in nrl, "slurm-sft must use the step's registry image"
 
 
-def test_slurm_fixture_matches_the_bluevela_environment_constraints():
-    # bluevela pins every job to H200 (sbatch constraint), so the fixture must
-    # ask for H200, and must target that environment.
-    repo = _HERE.parents[4]  # steps/train/nemo-rl/skypilot/test -> repo root
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela"
-            / "environment.yaml"
-        ).read_text()
-    )
+def test_slurm_fixture_runs_on_the_site_environment():
+    # The site environment's GPU constraint pins jobs to one GPU model, so the
+    # fixture asks for a typed GPU (its calibrated one), parsed as SkyPilot does.
     target = _target(_load("slurm-sft/build.yaml"))
-    assert target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
-    constraint = env["config"]["sbatch_options"]["constraint"]
+    assert target["environment_uri"] == SITE_ENV_URI
     parsed = _sky_accelerators(_accelerators("slurm-sft/build.yaml"))
     assert parsed, "slurm-sft must request GPUs with accelerators"
-    ((gpu_type, _),) = parsed.items()
-    assert gpu_type.lower() == constraint
+    ((gpu_type, count),) = parsed.items()
+    assert gpu_type and count >= 1
 
 
 def test_every_referenced_param_is_defined():

@@ -108,8 +108,9 @@ def test_the_published_asset_matches_its_template(name, env, template, asset):
 # the step's src/ tree, USAGE.md as README.md, and .gbignore. The step.yaml check above
 # never looked at these, and on PR 540 they drifted two review rounds in a row (a
 # published src/ still calling a renamed function, a README missing a section) while CI
-# stayed green. Bytecode is not part of the copy.
-_SKIP_PARTS = {"__pycache__"}
+# stayed green. Bytecode is not part of the copy. A fixture's site-env/ (rendered by
+# `make test-env`, git-ignored) is never published either.
+_SKIP_PARTS = {"__pycache__", "site-env"}
 _SKIP_SUFFIXES = {".pyc"}
 
 
@@ -259,6 +260,8 @@ _MIRRORED_FROM_COMMON_MK = (
     "for d in $(TEST_DIR)/*/; do",
     "for d in test-data/*/; do",
     "-name __pycache__ -type d -prune -exec rm -rf {} +",
+    '@find "$(PUBLISH_TESTDATA_DIR)" -name $(TEST_ENV_SUBDIR) -type d -prune -exec rm -rf {} +',
+    "TEST_ENV_SUBDIR := site-env",
     '@find "$(PUBLISH_TESTDATA_DIR)" -name buildtest.yaml -exec',
     "-e '\\#$(FILE_SPACE_URI_RE)#s#^space_uri:.*#space_uri: $(MODE2_SPACE_URI)#'",
     "-e '\\#$(REMOTE_SPACE_URI_RE)#!s#^space_uri:.*#space_uri: $(MODE2_SPACE_URI)#'",
@@ -276,6 +279,14 @@ def test_publish_step_still_does_what_this_file_mirrors():
         "steps/common.mk's publish-step no longer contains what this file mirrors, so "
         f"the build-test drift check may be comparing the wrong thing: {missing}"
     )
+
+
+def test_the_drift_check_skips_a_rendered_site_environment(tmp_path):
+    """make test-env's site-env/ is never published, so it can't be drift."""
+    (tmp_path / "site-env").mkdir()
+    (tmp_path / "site-env" / "environment.yaml").write_text("name: x\n")
+    (tmp_path / "build.yaml").write_text("b\n")
+    assert set(_tree(tmp_path)) == {"build.yaml"}
 
 
 def test_the_space_uri_rewrite_mirrors_publish_step():
