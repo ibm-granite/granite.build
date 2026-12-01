@@ -140,6 +140,10 @@ def _run_standalone(
     # 1. Force GB_ENVIRONMENT to STANDALONE — this is not optional when
     #    running the standalone command, regardless of prior env settings.
     os.environ["GB_ENVIRONMENT"] = "STANDALONE"
+    # Point build status/lineage links at this server's own dashboard (the
+    # STANDALONE config's fixed localhost:8080 is wrong for any other --port).
+    browse_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    os.environ.setdefault("GB_WEB_UI_URL", f"http://{browse_host}:{port}/dashboard")
 
     logger.info(
         "Starting gbserver standalone on %s:%d with space-dir %s", host, port, space_dir
