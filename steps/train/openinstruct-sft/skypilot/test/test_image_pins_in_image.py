@@ -29,9 +29,10 @@ _VENV = _OI_HOME / ".venv"
 
 # Every "name==version" on the Dockerfile's `uv pip install --python .venv/bin/python`
 # commands (the continuation lines included), and only those: a quoted pin elsewhere in
-# the file is for another interpreter and is not expected in this venv.
+# the file, or chained with && or ; after the command, is for another interpreter and
+# is not expected in this venv.
 _INSTALL_COMMAND = re.compile(
-    r"uv pip install --python \.venv/bin/python((?:[^\n\\]|\\\n)*)"
+    r"uv pip install --python \.venv/bin/python((?:[^\n\\&;]|\\\n|&(?!&))*)"
 )
 _PINS = {
     name: version
@@ -62,8 +63,9 @@ def test_runs_in_the_image_venv():
 
 def test_pins_parsed_from_the_dockerfile():
     # The regex found exactly the security pins plus clearml: no more, none missed.
-    assert set(_PINS) == set(_security_patches()) | {"clearml"}
-    for pkg, version in _security_patches().items():
+    patches = _security_patches()
+    assert set(_PINS) == set(patches) | {"clearml"}
+    for pkg, version in patches.items():
         assert _PINS[pkg] == version, pkg
 
 

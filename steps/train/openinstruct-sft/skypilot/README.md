@@ -162,11 +162,17 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
-Result for `oi-v0.3.0-10`, the shipped image (trivy 0.76.2, scanned when built):
+Result for `oi-v0.3.0-10`, the shipped image (trivy 0.76.2, vulnerability DB updated
+2026-11-27 07:06 UTC, scanned when built):
 
 - trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 26 CRITICAL have no fix, all in Ubuntu's
   `linux-libc-dev` (kernel UAPI headers, needed by DeepSpeed's JIT build). 621 HIGH,
   95 of them fixable, tracked in #567. The bundled `wandb-core` binary has no findings.
+- Same-DB comparison with `-9`: rescanned with that DB, `-9` had 29 CRITICAL (3 fixable)
+  and 708 HIGH (182 fixable); `-10` has 26 CRITICAL (0 fixable) and 621 HIGH (95
+  fixable) (measured in #791, same trivy and same DB for both images). The `-9`
+  numbers below were taken with an older DB, so they do not compare directly with these.
+- The OSV and quay checks were not re-run for `-10`.
 
 Result for `oi-v0.3.0-9`, the previous image:
 
@@ -183,7 +189,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 ### Bumping IMAGE_VERSION
 
 The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-10`), not the
-per-commit git SHA. The image is large, and a SLURM cluster's image cache keeps a `.sqsh` per tag
+per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
 - Bump the suffix (`-1` to `-2`) when the Dockerfile or `src/` changes.
