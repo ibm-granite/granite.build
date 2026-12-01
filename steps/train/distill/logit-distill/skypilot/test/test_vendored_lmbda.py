@@ -381,6 +381,7 @@ def test_the_hybrid_sampled_opd_term_needs_lmbda_1_at_every_step(
 
     kwargs = dict(
         output_dir=str(tmp_path),
+        use_cpu=True,  # CPU-only host: CustomGOLDConfig defaults to bf16
         report_to=[],
         use_uld_loss=True,
         uld_use_hybrid_loss=True,
@@ -413,6 +414,7 @@ def test_the_hybrid_sampled_opd_term_needs_the_hybrid_uld_loss(tmp_path, off):
 
     kwargs = dict(
         output_dir=str(tmp_path),
+        use_cpu=True,  # CPU-only host: CustomGOLDConfig defaults to bf16
         report_to=[],
         use_uld_loss=True,
         uld_use_hybrid_loss=True,
