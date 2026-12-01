@@ -184,11 +184,13 @@ def _isolate_gb_home_dir(_gb_home_base, monkeypatch):
     # the test. Storage built earlier (setup_class, module/session fixtures) still
     # points at the real db.
     monkeypatch.setenv("GB_HOME_DIR", str(home))
-    # A test that lazily builds the admin storage singleton would pin it to its own
-    # temp db for every later test; restore whatever was there before (None, or a
-    # value a module-scoped fixture set on purpose).
+    # Start each test with no admin storage singleton, so it builds one on this temp
+    # db instead of sharing one an earlier integration/e2e test on this worker left
+    # on another db (possibly the real one). Restore whatever was there before (None,
+    # or a value a module-scoped fixture set on purpose) afterwards.
     saved = singleton_storage._singleton_state()
     saved_others = _save_other_singletons()
+    singleton_storage.reset_admin_storage()
     # Mark the process initialized so starting root_api (TestClient lifespan) does
     # not run the process init over the storage factory this test chose. Tests that
     # exercise the init itself monkeypatch it back to False.

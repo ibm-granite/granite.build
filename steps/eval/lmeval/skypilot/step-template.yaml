@@ -1,6 +1,8 @@
 name: lmeval
 version: 0.1.0
-# Granite benchmark: MMLU-ProX lite (IBM), exact match (custom-extract).
+# Granite benchmarks: MMLU-ProX lite (IBM), exact match (custom-extract), and
+# INCLUDE-44, accuracy. The generic `lm-eval` id runs any task in the pinned
+# harness -- the recipe's options pick the tasks (see USAGE.md).
 #
 # ONE STEP PER GRANITE_EVALS IMAGE FAMILY. `benchmark` selects which
 # benchmark in this family to run; every steps/eval/*/ template has the same shape
@@ -15,13 +17,17 @@ version: 0.1.0
 # The image is chosen at run time from config.image. Nothing is cloned or
 # mounted at launch.
 #
-# WHAT RUNS. `granite-evals run mmlu-prox-lite` serves model_path with vLLM inside the
-# job and runs lm-evaluation-harness's own mmlu_prox_lite_<lang>_<subject> tasks
-# (5-shot CoT, custom-extract regex, exact_match) against it in chat mode
-# (local-chat-completions, apply_chat_template, fewshot_as_multiturn), over the 11
-# Granite languages MMLU-ProX has, on li-lab/MMLU-ProX-Lite at a pinned commit.
-# The value is the mean over languages. Writes one results.json
-# (schema: granite_evals/results.py).
+# WHAT RUNS. `granite-evals run <benchmark>` serves model_path with vLLM inside the
+# job and runs lm-evaluation-harness's own tasks against it. mmlu-prox-lite runs the
+# mmlu_prox_lite_<lang>_<subject> tasks (5-shot CoT, custom-extract regex,
+# exact_match) in chat mode (local-chat-completions, apply_chat_template,
+# fewshot_as_multiturn), over the 11 Granite languages MMLU-ProX has, on
+# li-lab/MMLU-ProX-Lite at a pinned commit. include-44 runs the
+# include_base_44_<lang>_<domain> tasks (CohereLabs/include-base-44 at a pinned
+# commit, 44 languages x 11 domains) in the harness's base mode — one
+# loglikelihood request per option letter, acc = the argmax letter. Each writes
+# one results.json (schema: granite_evals/results.py) whose value is the mean
+# over languages.
 #
 # PHASES. This benchmark scores inside generation, so it runs as one GPU job
 # (phase: all); see the sibling granite-* steps for the generate/score split.
@@ -41,11 +47,11 @@ config:
   model_path: ""
   # Name the model is served under; empty = basename of model_path.
   served_model_name: ""
-  # Full output dir as given; relative resolves against $GB_BUILD_WORKDIR. Empty
-  # (the recipes' form): output_root composes it as
-  # $output_root/$run_name/$benchmark, run_name empty = the model_path basename
-  # (like served_model_name). With neither output_dir nor output_root set the
-  # run fails fast.
+  # Full output dir as given. Empty (the recipes' form): output_root composes
+  # it as $output_root/$run_name/$benchmark, run_name empty = the model_path
+  # basename (like served_model_name). Relative values -- output_dir itself or
+  # an output_root so composed -- resolve against $GB_BUILD_WORKDIR. With
+  # neither output_dir nor output_root set the run fails fast.
   output_dir: ""
   output_root: ""
   run_name: ""
@@ -64,12 +70,22 @@ config:
   # Space-separated key=value benchmark options passed as --option, e.g.
   # "languages=all" (or a comma list; default: the 11 Granite languages),
   # "temperature=0.6 top_p=0.95 max_tokens=16384" (default: the Granite 4.2 card's
-  # thinking-mode 1.0 / 0.95 / 8192),
+  # thinking-mode 1.0 / 0.95, with a 32768-token budget; max_tokens=8192 is the card's),
   # "stop=none" or "stop=%3C/s%3E,Q:" (percent-encoded, comma-separated, at most 4;
   # default "task": the task's own stop strings),
   # "thinking=off" (chat_template_kwargs.enable_thinking=false),
   # "answers=gold" (reference answers through the same extraction and scoring;
   # model_path may be "none", no GPU needed).
+  # lm-eval (the generic bridge) instead takes: "tasks=hellaswag,arc_easy"
+  # (required; comma-separated harness task/group ids), "mode=auto|chat|base"
+  # (auto: each task's output_type picks), "num_fewshot=5", "gen_kwargs=k=v,..."
+  # (percent-decoded values), "metric=acc_norm" or "metric=exact_match,strict-match"
+  # (a metric, or one exact <metric>,<filter> results key; default: each task's
+  # primary, read through its filter_list in yaml order when it has one),
+  # "thinking=on" (default off; the switch is sent as the chat template's own key,
+  # enable_thinking, or thinking for Granite 3.x, or nothing when it has none; only
+  # thinking=on adds a 32768-token budget, skipped for a task that sets max_gen_toks
+  # or max_tokens, or when gen_kwargs sets either) and "max_failed_frac=0.05".
   # The run script word-splits this on whitespace (no quoting), so neither key
   # nor value text can contain spaces.
   options: ""
@@ -80,10 +96,36 @@ config:
   tensor_parallel_size: "1"
   gpu_memory_utilization: "0.9"
   max_model_len: ""
+  # vLLM tool-call and reasoning parsers; "auto" detects them from the
+  # checkpoint (its chat template / shipped *_parser.py), "" disables one.
+  tool_call_parser: "auto"
+  reasoning_parser: "auto"
+  # Space-separated extra `vllm serve` arguments, each passed as --vllm-arg
+  # (e.g. "--enable-prefix-caching --max-num-seqs=64"). Values containing
+  # spaces are not supported, as in `options`.
+  vllm_args: ""
+  # An existing OpenAI-compatible endpoint (e.g. http://host:8000/v1): skips
+  # starting vLLM in the job; served_model_name must name the model there.
+  base_url: ""
+  # Seed for the benchmark's own sampling (shuffles, subsets).
+  seed: "0"
   # Shared enroot squashfs cache, only for benchmarks that sandbox. This one doesn't.
+  # A relative path resolves against $GB_BUILD_WORKDIR (per-build).
   sandbox_cache: ""
   # Empty leaves the image's HF cache default alone.
   hf_home: ""
+  # Warm-cache mode: run with HF_HUB_OFFLINE=1 (HF_DATASETS_OFFLINE=1), so every
+  # hub read -- datasets, and the model if model_path is a hub id -- resolves from
+  # hf_home's cache instead of the hub. Warm the cache first (HF_TOKEN=... make -C
+  # steps/eval prefetch HF_HOME=<same cache>; gated datasets need a token with
+  # access granted): it fetches each pinned snapshot and prepares the
+  # datasets.load_dataset configs the benchmarks request, which an offline
+  # load_dataset needs. Data the cache lacks fails fast; steps/eval/README.md
+  # ("The warm HF cache") lists what runs offline (not terminal-bench; lm-eval
+  # bridge tasks only once prepared). Bind the model (hf://) or warm it too;
+  # hf_offline without hf_home is refused. A word: 1/true/yes/on turn it on,
+  # empty/0/false/no/off leave it off, anything else fails the run.
+  hf_offline: ""
 outputs:
   optional:
     # phase all | score: the scored results.json.
@@ -114,6 +156,7 @@ environment_configs:
           run: |
             set -e
             set -o pipefail
+            {#- gb-include ../../shared/output_dir.j2 -#}
             BENCHMARK="{{ config.benchmark }}"
             echo "=== granite $BENCHMARK on $(hostname) ==="
             nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
@@ -132,31 +175,17 @@ environment_configs:
             command -v granite-evals >/dev/null || { echo "granite: granite-evals not on PATH; is config.image set to a granite-evals image?"; exit 1; }
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
 
-            {% if config.hf_home %}export HF_HOME="{{ config.hf_home }}"; mkdir -p "$HF_HOME"{% endif %}
-
-            OUTPUT_DIR="{{ config.output_dir }}"
-            OUTPUT_ROOT="{{ config.output_root }}"
-            RUN_NAME="{{ config.run_name }}"
-            # run_name defaults to the model_path basename (the same defaulting as
-            # served_model_name), so one output_root serves every model.
-            if [ -z "$RUN_NAME" ]; then RUN_NAME="$(basename "{{ config.model_path }}")"; fi
-            # Either a full output_dir, or output_root composed per benchmark; with
-            # neither set, fail here rather than deep inside a harness.
-            if [ -z "$OUTPUT_DIR" ]; then
-                if [ -z "$OUTPUT_ROOT" ]; then
-                    echo "granite: set output_root (the run writes \$OUTPUT_ROOT/\$RUN_NAME/\$BENCHMARK) or output_dir" >&2
-                    exit 1
-                fi
-                OUTPUT_DIR="$OUTPUT_ROOT/$RUN_NAME/$BENCHMARK"
-            fi
-            case "$OUTPUT_DIR" in /*) ;; *) OUTPUT_DIR="${GB_BUILD_WORKDIR:-$PWD}/$OUTPUT_DIR" ;; esac
-            mkdir -p "$OUTPUT_DIR"
+            {{ granite_output_dir(config) }}
 
             {% if config.sandbox_cache %}
             # Sandboxes: enroot inside this job's container. Image squashfs files go to
-            # the shared cache; the per-sandbox rootfs goes to node-local scratch.
+            # the cache; the per-sandbox rootfs goes to node-local scratch. A relative
+            # cache path resolves against $GB_BUILD_WORKDIR (the output_dir rule), so
+            # no step needs a cluster-specific absolute path.
             export GRANITE_EVALS_SANDBOX=enroot
-            export GRANITE_EVALS_ENROOT_CACHE="{{ config.sandbox_cache }}"
+            SANDBOX_CACHE="{{ config.sandbox_cache }}"
+            case "$SANDBOX_CACHE" in /*) ;; *) SANDBOX_CACHE="${GB_BUILD_WORKDIR:-$PWD}/$SANDBOX_CACHE" ;; esac
+            export GRANITE_EVALS_ENROOT_CACHE="$SANDBOX_CACHE"
             SCRATCH="${TMPDIR:-/tmp}/granite-$$"
             export ENROOT_DATA_PATH="$SCRATCH/enroot-data" ENROOT_CACHE_PATH="$SCRATCH/enroot-cache" ENROOT_RUNTIME_PATH="$SCRATCH/enroot-run" ENROOT_TEMP_PATH="$SCRATCH/enroot-tmp"
             mkdir -p "$GRANITE_EVALS_ENROOT_CACHE" "$ENROOT_DATA_PATH" "$ENROOT_CACHE_PATH" "$ENROOT_RUNTIME_PATH" "$ENROOT_TEMP_PATH"
@@ -171,7 +200,9 @@ environment_configs:
             {% endif %}
 
             OPTS=()
-            for kv in {{ config.options }}; do OPTS+=(--option "$kv"); done
+            for kv in "${OPT_WORDS[@]}"; do OPTS+=(--option "$kv"); done
+            VLLM_ARGS=()
+            for a in {{ config.vllm_args }}; do VLLM_ARGS+=(--vllm-arg="$a"); done
 
             granite-evals run "$BENCHMARK" \
               --model "{{ config.model_path }}" \
@@ -186,6 +217,11 @@ environment_configs:
               --gpu-memory-utilization "{{ config.gpu_memory_utilization }}" \
               --phase "{{ config.phase }}" \
               {% if config.max_model_len %}--max-model-len {{ config.max_model_len }}{% endif %} \
+              --tool-call-parser "{{ config.tool_call_parser }}" \
+              --reasoning-parser "{{ config.reasoning_parser }}" \
+              {% if config.base_url %}--base-url "{{ config.base_url }}"{% endif %} \
+              --seed {{ config.seed }} \
+              "${VLLM_ARGS[@]}" \
               "${OPTS[@]}" \
               2>&1 | tee "$OUTPUT_DIR/granite.log"
             if [ "{{ config.phase }}" = generate ]; then

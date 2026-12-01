@@ -57,7 +57,7 @@ class AbstractLineageTablesTest(AbstractSingletonStorageUsingTest):
         # drop costs a lock round-trip in both setup and teardown. A sub-class that
         # writes other admin tables adds them.
         return [
-            self.storage.lineage_row_storage,
+            self.storage.lineage_index_storage,
             self.storage.lineage_job_storage,
         ]
 

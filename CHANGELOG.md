@@ -78,12 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (which answers an anonymous check of a missing repository with 401) works after a plain
   `podman login`.
 
-- **granite-evals** — benchmark evaluation suite: 41 benchmarks across 9 harness families
-  (bfcl, bird, ifbench, judged, lmeval, nemoskills, swebench, tau, tbench), one image and
-  one sourced step per family under `steps/eval/`, with dispatch recipes under
-  `recipes/evals/` that split GPU generate from CPU score. No benchmark data is committed:
-  dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or image-build
-  time (#460).
+- **granite-evals** — benchmark evaluation suite: 57 curated benchmarks across 11 harness
+  families (bfcl, bird, ifbench, judged, lmeval, mcpmark, nemoskills, officeqa, swebench, tau,
+  tbench), plus a generic bridge id in six of them (`lm-eval`, `nemoskills`, `tau3`, `mcpmark`,
+  `swebench`, `terminal-bench`) that runs any benchmark of its kind the family's pinned harness
+  knows, selected by the recipe's options. One image (GPU, plus CPU for the eight families that
+  split generate from score) and one sourced step per family under `steps/eval/`, with 70
+  dispatch recipes under `recipes/evals/` that split GPU generate from CPU score. No benchmark
+  data is committed: dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or
+  image-build time (#460, #586).
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
@@ -98,9 +101,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to count as one node) is now refused, and a malformed count fails at step creation, with an
   error that names the key it came from (`compute_config.num_nodes`,
   `launchers.<name>.config.num_nodes` or `launcher_config.num_nodes`).
+- **Stateless SSO login for the CLI (#723).** `gb auth login --sso` receives the provider's
+  browser redirect on a local listener, `http://127.0.0.1:48731/callback` (`--redirect-port`
+  overrides the port). `gb auth login --sso --remote` is for a CLI that can't receive that
+  redirect, e.g. over SSH: sign in on any device and paste the verification code shown. Both use
+  new gbserver endpoints, `/api/v1/auth/oidc/{authorize,token,remote-callback}`, which keep no
+  login state, so any worker or replica can serve them. **Operators:** register
+  `http://127.0.0.1:48731/callback` and `https://<gbserver-host>/api/v1/auth/oidc/remote-callback`
+  as redirect URIs with the SSO provider, and deploy the server before the CLI: the new CLI
+  can't log in to an older gbserver, and says so before opening the browser. An older CLI
+  still works with a new gbserver, through the legacy endpoints, which still need a single
+  rest-server worker.
 
 ### Changed
 
+- **granite-evals run dirs are named after every option that can change the results
+  (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
+  whatever its options. It now writes `$OUTPUT_ROOT/$RUN_NAME/<benchmark>@<key>-<value>...`
+  whenever it has a selection option (`tasks=`, `domains=`, `categories=`, `instances=`, ...),
+  a protocol option (`thinking=`, `num_fewshot=`, `judge_model=`, sampling or step limits, ...),
+  a `dataset` / `dataset_revision`, or a `seed` other than 0, every value escaped into one path segment (see
+  `steps/eval/README.md`, Run dirs). Only operational options (worker counts, the retries and
+  timeouts of a call whose failure is left out of the score, failure thresholds such as
+  `max_failed_frac`, environment and endpoint addresses) leave the name alone; a limit the
+  score sees, such as `task_timeout` or tau's `max_errors`, names it. This applies to
+  the curated recipes too: one that passes options or swaps its data writes to a new dir (the
+  bfcl `categories=` recipes, a recipe run with `--param OPTIONS=...`, and a `DATASET` /
+  `DATASET_REVISION` swap on `bird/birdbench`, `ifbench/ifbench` or `judged/gdpval`), so a
+  rerun does **not** resume into a dir an older run wrote under `<benchmark>`; move that dir to
+  the new name to resume it. A curated recipe run with no options and its own data keeps
+  `<benchmark>`.
+
+- **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
+  site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
+  moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the
+  v0.3.10 path), and now moves to `recipes/granite-switch/skypilot/slurm/answerability-lora`.
+  Its environment is rendered by `scripts/setup-local-space.sh` from the SLURM template the
+  distill recipes use, now shared at `recipes/environments/skypilot-slurm.template.yaml`,
+  where the eval lane's `EVAL_QOS` and `EVAL_PARTITION` become optional. A
+  `site.example.yaml` next to the recipe lists every site key with a fake value. The
+  prepare target's partition is now `$${CPU_PARTITION}`, the template's key, not a fixed
+  `cpu`. **Breaking:** `parameters.yaml` no longer has `ENVIRONMENT_URI`,
+  `SOURCE_DATA_URI`, `DATA_ROOT` or `ADAPTER_ROOT`, and `ACCELERATORS` is split into the
+  site's GPU model, `GPU_ACCELERATOR` (as in distill), and the recipe's count, `NUM_GPUS`
+  (default 4). A run needs `--param-file <site.yaml>` with those site keys (and
+  `CPU_PARTITION`), and fails to render without one; a smoke run's
+  `--param ACCELERATORS=<model>:1` becomes `--param NUM_GPUS=1`. Neither old path is kept.
+- **The fm-tune step moves from the `tune` category to `train` (#677).** Its URI changes from
+  `space://steps/tune/fm-tune` to `space://steps/train/fm-tune`. The source is now
+  `steps/train/fm-tune/`, and the published copies are
+  `configurations/assets/environments/{bash,skypilot}/steps/train/fm-tune/`. The build tests,
+  docs and unit tests are updated. **Breaking:** a build.yaml outside this repo that uses
+  `space://steps/tune/fm-tune` must switch to the new URI. The old one is not kept as an alias.
 - **The `misc` step category is now `aux` (#671).** The byoc step moves from
   `space://steps/misc/byoc` to `space://steps/aux/byoc`; its source is now `steps/aux/byoc/` and
   its published copy is `configurations/assets/environments/skypilot/steps/aux/byoc/`. The
@@ -108,6 +160,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that uses `space://steps/misc/byoc` must switch to the new URI; the old one is not kept as an
   alias. Environment overrides keyed `steps.byoc:` still apply, because they match only the last
   part of the step URI.
+- **Framework steps: share Jinja between templates with `gb-include` (#651).** A
+  `{#- gb-include <path> -#}` line in a `step-template.yaml` is replaced by the file it
+  names, after a `{#- included from steps/<file> -#}` comment, when `make space` /
+  `make publish-step` render the step (`steps/scripts/render_step_template.py`, which
+  replaces the `sed` render; steps without such lines render byte-identically). The
+  SkyPilot `openinstruct-sft` and `hf-peft-sft` steps now share their `args` checks and
+  `args` argv rendering (`steps/train/shared/trainer_args.j2`) and define their
+  `validate` macro once (`macros/validate.j2`) instead of in both `setup:` and `run:`.
+  `fms-hf-tuning` writes its `validate` once the same way (its `args` go to the job as
+  JSON, so it keeps its own checks). All three share one shell-quoting `q()`
+  (`steps/train/shared/q.j2`). Messages are unchanged; the one behaviour change is that
+  a `null` config value (e.g. `clearml_project: null`, `dataset_config: null`) now
+  reaches openinstruct-sft's and hf-peft-sft's scripts as empty, i.e. unset, instead of
+  as the word `None`. The CI test that checks every published `step.yaml` against its
+  source now renders the source as `make publish-step` does, so it also covers
+  `${IMAGE_REF}` and `gb-include` steps.
+
 - **Step resolution: `base_uris` order decides, and environments own steps by `environment.yaml`
   (#558).** `space://steps/<name>` now resolves to the first base, in `base_uris` order, that
   holds a copy serving the active environment, so an earlier base always outranks a later one.
@@ -227,6 +296,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Step drawer timestamps (#470).** `parseTimestamp` reads a zoneless ISO timestamp as
   UTC, so displayed times shift for users outside UTC.
 
+- **The distillation steps moved to `steps/train/distill/` and were renamed so each name
+  says what the step does.** Breaking: every `space://steps/distill/<step>` URI shipped in
+  v0.3.8 and v0.3.9 is gone. Inputs and outputs are unchanged, and config is unchanged
+  except in `logit-distill`, which:
+  - drops the retired `ce_coef`, `log_student_entropy`, `entropy_guard_drop_frac`,
+    `entropy_guard_baseline_steps`, `entropy_guard_patience` and `entropy_guard_action`
+    keys and the `GOLD_MIN_TOKENS` env (all retired with the CE-anchor patch they
+    belonged to);
+  - **refuses `loss_arm: adaptive_kld`** (the vendored implementation does not compute
+    the paper's objective; see `REJECTED_LOSS_ARMS` in `render_gold_config.py`);
+  - **refuses `lmbda > 0` with `vllm_num_servers: 0`**, which used to generate through
+    TRL's in-process path and, with `pad == eos`, masked every generated EOS out of the
+    loss.
+
+  Migrating a recipe means changing its `step_uri` to the new name below, dropping those
+  keys, switching any `adaptive_kld` arm to `jsd` or `kl_interpolation`, and giving any
+  on-policy run a vLLM server. The shipped recipes use the new URIs. Resume markers keep
+  their recorded step names, so outputs written before the move are still skipped, not
+  redone. `student-sft` and `teacher-logits` now download the pinned Mamba2 hub kernels
+  (`mamba-ssm` and `causal-conv1d`, each pinned by commit) in-job on a cold cache by
+  default (`GOLD_PREFETCH_KERNELS=1`); set it to `0` to require a pre-warmed cache
+  instead.
+
+  | Was | Now `space://steps/train/distill/…` |
+  |---|---|
+  | `distill/corpus-sources` | `data-mixture` |
+  | `distill/corpus-prep` | `data-prep` |
+  | `distill/corpus-pin-check` | `data-validate` |
+  | `distill/tokenizer-align` | `tokenizer-align` |
+  | `distill/sft` | `student-sft` |
+  | `distill/gold` | `logit-distill` (GOLD, ULD, AKL, DistiLLM-2-style objectives) |
+  | `distill/logit-precompute` | `teacher-logits` |
+  | `distill/vllm-server` | `student-rollout-generator` |
+  | `distill/eval` | `teacher-divergence` (not to be confused with the `steps/eval/` category) |
+  | `distill/gen-smoke` | `repetition-check` |
+  | `distill/probe` | `preflight-check` |
+
+  The shared Accelerate/DeepSpeed launch config moved inside the GPU image from
+  `steps/distill-gold-train/configs/` to `configs/`; recipes that set `DS_CONFIG` use
+  `configs/deepspeed/accelerate_deepspeed_zero3.yaml`.
+- **`hf-export` moved to `steps/aux/hf-export` with its own image.** Breaking:  `space://steps/distill/hf-export` is now `space://steps/aux/hf-export`. Config, inputs
+  (`train_output`, `expected_tokenizer`) and the `hf_model` output are unchanged, and an
+  export made by the old step is recognised and skipped, not redone. The step no longer runs
+  on the distillation CPU image: it has its own CPU image,
+  `quay.io/granitebuild/steps/aux/hf-export` (no torch), and
+  imports nothing from the distillation collection, so any recipe that trains with HF Trainer
+  or accelerate can use it.
+- **The eval and teardown steps moved from the LSF `ibm-bluevela` subtype override to the
+  generic skypilot tree** (`bfcl-eval`, `bfcl-export`, `sage-eval`, `sage-export`,
+  `combined-export`, `skypilot-teardown`, under
+  `configurations/assets/environments/skypilot/steps/`). They were BlueVela-only overrides
+  before; they now resolve for every skypilot subtype — **including Kubernetes**, whose
+  environments previously did not see them. Their step URIs are unchanged.
+- **The distill GPU steps refuse a GPU undercount instead of rewriting
+  `CUDA_VISIBLE_DEVICES` (#604).** `gold`, `sft`, `logit-precompute`, `eval`, `vllm-server`
+  and `gen-smoke` compare `SKYPILOT_NUM_GPUS_PER_NODE` with `nvidia-smi -L` and fail fast,
+  naming #604, when the container can access fewer GPUs than were allocated, as hf-peft-sft
+  does.
+
 - **Published steps declare named inputs and read them from bindings (#453).** Every
   `step.yaml` under `configurations/assets/` now has an `inputs:` block. A target that
   doesn't bind a required input now fails build validation before anything is queued.
@@ -308,6 +436,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launch-time error — add the secret to `secret_names_to_use_as_env_variable` to restore
   it. (Builds whose secret bag contained a non-identifier name were already failing to
   launch on SkyPilot before this change; see Fixed.)
+- **SSO settings are now `GBSERVER_OIDC_*` (#723):** `CLIENT_ID`, `CLIENT_SECRET`,
+  `CALLBACK_URL`, `REMOTE_CALLBACK_URL`, `ISSUER`, `JWKS_URI`, `AUTHORIZE_URL`, `TOKEN_URL`,
+  `USERINFO_URL`. The legacy `GBSERVER_IBMID_*` names are still accepted; the new name wins if
+  both are set, and an empty value counts as unset.
+- **Plain `gb auth login --sso` exits right away when a local browser can't take the redirect
+  (#723)**: in an SSH session, or with no display or browser. It points to `--remote`. Set
+  `BROWSER` to skip the check, e.g. for VS Code Remote-SSH or SSH port forwarding.
 
 ### Deprecated
 
@@ -335,7 +470,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sft_config.model_path` is **not** deprecated: it is the Hugging Face id the trainer
   downloads when `model` is not bound, so it stays as a real default with no warning.
 
+### Removed
+
+- **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
+  `recipes/granite-switch/lsf/answerability-sr` and moved to
+  `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
+  LSF, and since #617 the SkyPilot release `pyproject.toml` pins has no LSF cloud (see
+  `docs/environments/skypilot-lsf.md`); #631 tracks retiring LSF from the docs.
+  `skypilot/aws/answerability-sr` builds the same kind of Shadow Residual adapter, with the same
+  training config, from data you bring. The last version of the recipe (`README.md`,
+  `build.yaml`, `parameters.yaml`) is at commit `ebabfa44`. From the repo root, read a file with
+  `git show ebabfa44:recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr/<file>`, or
+  restore the directory with
+  `git checkout ebabfa44 -- recipes/granite-switch/skypilot/lsf-bluevela`.
+  The restored recipe runs only with a SkyPilot build that has the LSF cloud, such as the fork
+  that tag `pre-slurm-only-2026-11-02` pins.
+- **The LSF and single-pair distillation recipes (#664).** Replaced by
+  [`recipes/distill/`](recipes/distill/README.md): one `distill` pipeline with off-policy,
+  ramp and on-policy λ modes (`LMBDA_MODE`) and a `smoke.yaml` layer, plus `distill-eval`
+  for benchmarking existing exports. LSF is being decommissioned, so the LSF recipes are
+  deleted rather than migrated. Removed, with their unit tests:
+  - `recipes/granite4-gold-distillation/` (all of it: `distill-gold`, `distill-pipeline-smoke`,
+    `distill-sft-gold`, `gold-blend-smoke`, `gold-onpolicy-smoke`, `gold-onpolicy-full-smoke`,
+    `gold-smoke`, `gold-sweep-100`, `gold-sweep-smoke`);
+  - `recipes/granite4-350m/lsf/distill-{probe,smoke,stage1,stage1-v2,onpolicy-v2,checkpoint-eval}`.
+
 ### Fixed
+
+- **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
+  It had never run end to end, and at the step's defaults it could not align a single
+  multi-turn row (or, on a ChatML template, any row).
+  - **New render refusal:** `loss_arm: uld` requires `last_message_only: true`. The ULD
+    teacher is the last assistant turn alone, so with `false` the student's span starts at
+    the first turn, and the loss is exactly zero. The step's renderer refuses `false` or
+    unset, and, for this arm alone, now emits `last_message_only` off-policy (before, it
+    was dropped whenever `vllm_num_servers` was 0). `CustomGOLDConfig` refuses it at
+    startup for a config that bypasses the renderer. The distill recipe refuses
+    `LOSS_ARM=uld` without `--param LAST_MESSAGE_ONLY=true` before submission, and the
+    sampled-OPD loss without it likewise. Every other arm renders byte-identically.
+  - **Changed numerics:** the non-hybrid ULD loss (trl 0.26.2's, vendored) read each
+    completion token's distribution at the token itself, one position late. It now reads
+    the logits one position earlier (start-1), as the hybrid ULD path and the JSD path do,
+    so ULD losses differ from earlier runs. A row whose alignment yields no groups now
+    contributes no loss; before, it raised a shape `RuntimeError` or scored unaligned
+    positions against each other.
+  - **New runtime `RuntimeError` and metrics:** the trainer now sums ULD rows over all ranks
+    at every optimizer step. It raises when every row of a step is unaligned, or when more
+    than half the rows of a logging window are (`uld_max_unaligned_fraction`, default 0.5;
+    the final partial window is judged at train end). The log line carries the new
+    `train/alignment_rows`, `train/alignment_unaligned_rows` and
+    `train/alignment_unaligned_rate`, all summed over ranks.
+  - A completion starting at position 0 now raises `ValueError` on both ULD paths.
+    `masking.py check-config` now requires `last_message_only: true` for `uld` and
+    `sampled_opd` instead of reporting it.
+  - Separately, the checkpoint watcher's `sleep` no longer holds rank 0's output open for
+    up to 60 s after the script exits.
+- **Bash, Docker and SkyPilot: `hf://` inputs that differ only in type, host or bucket path no
+  longer share a pull dir (#715).** `<cache>/<owner>/<repo>/<revision>` ignored all three, so a
+  model and a same-named dataset overwrote each other's files, two paths of one bucket synced into
+  one dir, and on Docker both were mounted at one container path. A dataset or space is now pulled
+  under `datasets/` or `spaces/`, each bucket input under `buckets/<owner>/<bucket>/<hash of its
+  path>`, and content on another host under `@<host>/`; models on huggingface.co keep their dirs,
+  so their caches stay valid. Docker refuses an input whose content another `cache_path` already
+  mounted, instead of failing every later container on a duplicate mount point, and passes mounts
+  as structured bind mounts, so a `:` in a path in a repo no longer breaks the volume spec. K8s
+  and LSF are unchanged. **Behavior change:** cached datasets, spaces and buckets are downloaded
+  once more into their new dirs. A dataset or space pulled before this change still sits in the
+  model layout, so if one shared an owner/repo with a model you use, delete
+  `<cache>/<owner>/<repo>/<revision>` once, or the model pull adds to its files. The cache is the
+  store's `cache_path`, else `~/.cache/gbserver/hf` (Bash, Docker) or `<shared_workdir>/hf_cache`
+  (SkyPilot).
+- **openinstruct-sft, hf-peft-sft: an `args` value that starts with `-` is refused at step
+  creation (#613).** Each value is its own argv word after the step's flags, so a value
+  such as `--output_dir=/x`, or a list item `--output_dir`, was read by the trainer's
+  argparse as a flag and could override a step-owned one (`output_dir`, `report_to`,
+  `push_to_hub`). A value or list item that starts with `-` followed by anything but a
+  digit or `.` (`-x`, `--x`, `--`) is now refused; negative numbers (`-1`, `-0.5`, `-.5`)
+  and a lone `-` pass. The check lives in `validate_args` in
+  `steps/train/shared/trainer_args.j2`.
+
+- **Legacy `space://steps/openinstruct-sft` on SkyPilot/AWS refuses multi-node builds
+  (#683).** The hand-authored step trains on one machine (`accelerate launch
+  --num_machines 1`), but nothing checked `num_nodes`, so with `num_nodes: 2` SkyPilot
+  provisioned 2 nodes that each trained on their own (the #609 bug, fixed for the framework
+  step in #625). It now sets `single_node: true`, and gbserver refuses any resolved
+  `num_nodes` other than 1 at step creation. The `skypilot/lsf/ibm-bluevela` copy is
+  unchanged: the pinned SkyPilot 0.14.2 has no LSF cloud, so it can't launch (LSF is being
+  retired, #631).
 
 - **SkyPilot SLURM: a step's `total_memory_per_node` is sent as `--mem` on clusters that track
   memory (#657).** Before, it was always dropped on SLURM, so jobs got SkyPilot's 1 GB per CPU.
@@ -380,3 +601,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   violated SkyPilot's env-key naming rules and failed the launch. Declared secrets are
   mapped to valid env-var names via `secret_names_to_use_as_env_variable`, so hyphenated
   (and otherwise non-identifier) secret names no longer break SkyPilot launches.
+- **SSO login with several rest-server workers (#723).** Pending logins lived in one worker's
+  memory, so the browser could show "Session not found or expired" or the CLI could poll
+  `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
+
+### Security
+
+- **Reflected XSS on the legacy SSO `/api/v1/auth/callback` page (#723).** The provider's
+  `error_description` was put into the HTML unescaped; it is now escaped.
+- **Eval step images: security baseline and a publish gate (#764).** All 19 images
+  under `quay.io/granitebuild/steps/eval/<family>/images/{gpu,cpu}` were rebuilt, and the
+  recipes now pin `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`). The images:
+  - start from a base pinned by digest and take Debian security updates;
+  - ship no compiler in the CPU images, and no pip or uv cache in any;
+  - raise the shared lock's vulnerable packages to their fixes, and drop wandb, which
+    NeMo-Skills declares only for optional logging.
+
+  `make -C steps/eval scan-deps` and `scan-image-*` now gate every publish target (no
+  fixable HIGH or above), unless `SKIP_SCAN=true` is given, which each push then says.
+  `publish-images` scans every image and checks every tag before the first push. The
+  bare push targets it uses refuse on their own. The scanners are pinned:
+  - trivy, which rates by GHSA, on the lock and the image;
+  - osv-scanner with distill's `osv-gate.py`, which rates by CVSS, on the lock and on
+    the environments an image resolves at build time (its `granite-freeze.txt` files).
+
+  Accepted advisories in `steps/eval/scan-ignore` carry an expiry and a package scope
+  (`pkg:` purls). Both gates enforce the scope, so an accepted id still fails in any
+  other package or version. `osv-gate.py` reads the same optional `exp:` / `pkg:`
+  fields, and bare ids keep their old meaning. It also counts an OSV range that ends
+  in `last_affected` as fixable when a later release exists.

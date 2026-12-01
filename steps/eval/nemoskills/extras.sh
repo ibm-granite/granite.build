@@ -46,6 +46,10 @@ exit 0
 EOF
 chmod 755 /opt/ns-sandbox/bin/pip
 uv pip freeze --python /opt/ns-sandbox/bin/python > /opt/ns-sandbox/granite-freeze.txt
+# The uv-managed CPython's own pip vendors a certifi the image scan flags
+# (GHSA-6q48-6c7w-9gw2). Nothing uses that pip -- uv built and populated the
+# venv, and the venv's pip is the no-op stub below -- so it leaves the image.
+rm -rf /opt/uv-python/*/lib/python3.10/site-packages/pip /opt/uv-python/*/lib/python3.10/site-packages/pip-*.dist-info
 chmod -R a+rX /opt/uv-python /opt/ns-sandbox
 
 # SciCode's test targets, where ns's evaluator reads them. The Google Drive file ns's
@@ -95,7 +99,9 @@ for z in punkt:da7ffbd1e6fd6cc5c2f6879c2d4da23c7691944c punkt_tab:5e5ff6137d5ee6
     sha256sum "$D/$name.zip" >> /usr/local/share/nltk_data/GRANITE_EVALS_SHA256
     unzip -q -o "$D/$name.zip" -d "$D"
 done
-chmod -R a+rX /usr/local/share/nltk_data
+# go-w: nltk (3.10.4 on) reads no data from a directory or file that is group- or
+# world-writable, and unzip keeps the zips' own 0775 directory modes.
+chmod -R a+rX,go-w /usr/local/share/nltk_data
 
 # --- WMT24++ (wmt24pp): the COMET scorer's env -------------------------------------
 # ns scores translations with unbabel-comet (XCOMET-XXL), which it pip-installs
