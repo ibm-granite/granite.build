@@ -316,8 +316,8 @@ if __name__ == "__main__":
     _track.apply(training_args)
 
     # ---- Declared batch shape. See CustomArguments.effective_batch_size for why this is a field.
-    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason the
-    # rank guard above reads RANK: touching training_args.world_size constructs the distributed
+    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason
+    # tracking.py's rank checks read RANK: touching training_args.world_size constructs the distributed
     # state, and gold.py deliberately initialises that later. torchrun sets WORLD_SIZE, and on the
     # on-policy arm it counts trainer ranks only -- the vLLM servers are separate processes on
     # hosts carved off the tail of the allocation, not members of this group.

@@ -1630,8 +1630,8 @@ if __name__ == "__main__":
     _track.apply(training_args)
 
     # ---- Declared batch shape. See CustomArguments.effective_batch_size for why this is a field.
-    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason the
-    # rank guard above reads RANK: touching training_args.world_size constructs the distributed
+    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason
+    # tracking.py's rank checks read RANK: touching training_args.world_size constructs the distributed
     # state. torchrun sets WORLD_SIZE, and on this step every rank is a trainer rank -- there are
     # no server processes carved off the allocation, so the count is simply nodes x gpus_per_node.
     if custom_args.effective_batch_size:

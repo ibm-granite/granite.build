@@ -342,7 +342,9 @@ left empty, it is derived from the student, the corpus and the arm.
   says only "public" or "self-hosted", never the URL.
 
 **Credentials** are looked up on the node, the way each tool looks them up, for that server:
-- W&B: `WANDB_API_KEY`, or `WANDB_IDENTITY_TOKEN_FILE` (not both); else the netrc entry for the
+- W&B: `WANDB_API_KEY`, or `WANDB_IDENTITY_TOKEN_FILE` (not both; in every mode but `disabled`,
+  a token path that is not a file is refused, as wandb would fail on it; wandb takes the path as
+  written, with no `~` expansion); else the netrc entry for the
   server's host (`$NETRC`, else `~/.netrc`, else `~/_netrc`), which `wandb login` writes. For a
   Forge server the entry for `api.wandb.ai` also counts, as wandb accepts it.
 - ClearML: clearml's own config loader decides, in a subprocess that reports only yes/no:
@@ -362,7 +364,8 @@ and the other ranks do not repeat it.
 turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
 the environment sets it. If ClearML cannot create its task, the run is refused, on global rank 0,
 before the model loads: at once for credentials it rejects, and for a server that does not answer
-only once clearml's own retries (`api.http.retries` in its config) give up.
+only once clearml's own retries (`api.http.retries` in its config) give up, which with clearml's
+defaults takes hours.
 
 The shared GPU image carries both tools: clearml 2.1.12 and wandb 0.31.2
 (`steps/train/distill/images/gpu/pyproject.toml`). The rules live in

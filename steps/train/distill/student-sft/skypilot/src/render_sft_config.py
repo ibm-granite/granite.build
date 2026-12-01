@@ -1,17 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 #
-# PORTED, not authored here. Upstream source of truth:
-#   path   steps/distill-sft/src/render_sft_config.py
-#
-# Verbatim apart from `black`/`isort` reflow where the file is Python, which CI requires
-# repo-wide. Keep it that way so re-syncing upstream stays a three-way merge; behaviour
-# changes belong upstream.
+# Began as a port of the upstream distill-sft step's steps/distill-sft/src/render_sft_config.py
+# and is now edited here; it is not re-synced from upstream. The local changes are listed in
+# steps/train/distill/src/VENDORED.md ("Local changes: student-sft's renderer and its test").
 #
 # The response template's trailing newline is decoded by the STEP TEMPLATE before this is
 # called, not here: it cannot cross gbserver's config fill as a real newline, so it travels
 # as a two-character escape. That is a property of granite.build's transport, so the
-# compensation lives on granite.build's side rather than in this ported file.
+# compensation lives on granite.build's side rather than in the renderer's own rules.
 #
 """Validate student-sft's step config and render it as an SFT YAML file.
 
@@ -401,9 +398,10 @@ def render(args: argparse.Namespace) -> dict[str, Any]:
                 and all(n == "tensorboard" for n in names)
             ):
                 raise ConfigError(
-                    f"extra_config_yaml sets report_to: {value!r}. Only tensorboard, none or [] "
-                    "may be set here; the tracking tool is the step's tracking block's to "
-                    "choose: set tracking.tool (wandb, clearml or none) instead."
+                    f"extra_config_yaml sets report_to: {value!r}. Only tensorboard (on its own), "
+                    "none, [none] or [] may be set here; the tracking tool is the step's tracking "
+                    "block's to choose: set tracking.tool (wandb, clearml or none) instead, and "
+                    "leave none out of a list."
                 )
         collisions = sorted(set(extra) & set(cfg))
         if collisions:

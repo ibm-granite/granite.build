@@ -27,8 +27,8 @@ THE RULES THIS ENCODES (as specified for this project):
     integration a config put in `report_to` (tensorboard, which writes local files, stays).
   * The run name may be omitted, and is then auto-generated from the build yaml.
 
-WHERE IT RUNS. gold.py and sft.py call resolve() and Plan.apply() after parsing their config
-and before the trainer is built, on every rank; that is the only check, and a refusal there
+WHERE IT RUNS. gold.py and sft.py call resolve(), Plan.report_and_refuse() and Plan.apply()
+after parsing their config and before the trainer is built, on every rank; that is the only check, and a refusal there
 ends the job after the allocation is granted but before any model loads. (The upstream
 launcher ran this file as a preflight before allocating; no distill step does, and the recipe
 refuses the obvious mistakes at render time instead.) `tracking.py --config <yaml>` reports the
@@ -77,8 +77,8 @@ and inventing a `clearml_entity` field would mean shipping a field that does not
 
 CREDENTIALS ARE DETECTED, NEVER REPORTED. This module establishes presence and reports which
 source supplied it; a key never ends up in a log line or a return value. ClearML's are checked
-by clearml's own loader in a subprocess that prints only booleans (or, on failure, an exception type name). The W&B netrc entry is
-parsed with the stdlib `netrc` module, as wandb itself parses it, so the password passes
+by clearml's own loader in a subprocess that prints only booleans (or, on failure, an
+exception type name). The W&B netrc entry is parsed with the stdlib `netrc` module, as wandb itself parses it, so the password passes
 through that parser; it is tested for being non-empty and dropped.
 """
 
@@ -147,7 +147,8 @@ class Plan:
     def report_and_refuse(
         self, environ: Mapping[str, str] | None = None, emit=print
     ) -> None:
-        """The trainers' one call after resolve(): print the plan on the right ranks, end on a refusal.
+        """The trainers' one call after resolve(): print the plan on the right ranks, end on a
+        refusal.
 
         Global rank 0 prints the plan. A node's local rank 0 also prints a refusal: the ClearML
         probe runs there, per node, and global rank 0 may be on a node where it passed. A refusal
@@ -184,8 +185,9 @@ class Plan:
         ]
         if dropped:
             print(
-                f"[tracking] report_to: dropping {', '.join(dropped)}. tracking_tool chooses "
-                f"the tracking tool ({', '.join(self.enabled) or 'none'}); set it there instead."
+                f"[tracking] report_to: dropping {', '.join(dropped)}. The tracking tool is "
+                f"chosen by {_TOOL_KEY}, which is {', '.join(self.enabled) or 'none'} now; set it "
+                "there instead."
             )
         training_args.report_to = kept + [b for b in self.enabled if b not in kept]
         # W&B takes its display name from run_name; ClearML does not look at it. Setting it also
@@ -351,9 +353,8 @@ class Plan:
 
         Rank 0 only. The callback initialises on `state.is_world_process_zero`, so a Task.init on
         every rank of a 16-rank job would create 15 stray tasks. RANK rather than
-        PartialState().is_main_process for the reason gold.py already gives at its own rank guard:
-        constructing a PartialState initialises the distributed state, and asking a question about
-        logging must not move when that happens.
+        PartialState().is_main_process, as in report_and_refuse(): which rank creates the task is
+        read from the launcher's env, so it never depends on when the distributed state is built.
         """
         if not _is_rank_zero(env.get("RANK")):
             return True
@@ -385,7 +386,8 @@ class Plan:
         if task_init is None:
             try:
                 from clearml import Task
-            except Exception as exc:  # pragma: no cover - resolve() already required it
+            # resolve() already required the package; this is tested in self_test().
+            except Exception as exc:
                 print(
                     "[tracking] ERROR: clearml import failed at Task.init time "
                     f"({type(exc).__name__}: {exc})."
@@ -404,13 +406,17 @@ class Plan:
                 task = task_init(
                     reuse_last_task_id=prior, continue_last_task=0, **kwargs
                 )
+                if not isinstance(getattr(task, "id", None), str):
+                    # A stub (see the fresh call below) is not the prior task continued.
+                    raise RuntimeError(f"returned {type(task).__name__}, not a task")
                 print(
                     f"[tracking] clearml continuing task {prior} from {cls.CLEARML_ID_FILE} "
                     "(previous console output and scalars kept, no iteration offset)"
                 )
             except Exception as exc:
                 print(
-                    f"[tracking] WARNING: could not continue clearml task {prior} ({exc}). "
+                    f"[tracking] WARNING: could not continue clearml task {prior} "
+                    f"({type(exc).__name__}: {exc}). "
                     "Creating a NEW task rather than letting the callback reuse-and-delete one."
                 )
                 task = None
@@ -420,6 +426,15 @@ class Plan:
             except Exception as exc:
                 print(
                     f"[tracking] ERROR: clearml Task.init failed ({type(exc).__name__}: {exc})."
+                )
+                return False
+            if not isinstance(getattr(task, "id", None), str):
+                # clearml can hand back a stub task without raising (when it decides it cannot
+                # run); that is not a task this run reports to.
+                print(
+                    f"[tracking] ERROR: clearml Task.init returned no usable task "
+                    f"({type(task).__name__}): clearml declined to run, for example with "
+                    "CLEARML_IGNORE_MISSING_CONFIG set and no config."
                 )
                 return False
             print(
@@ -612,9 +627,8 @@ def wandb_normalize_base_url(url: str) -> str:
             return Settings(base_url=url).base_url
         except ImportError:
             pass
-        except (
-            Exception
-        ) as exc:  # pydantic's ValidationError, or wandb's own ValueError
+        # pydantic's ValidationError, or wandb's own ValueError
+        except Exception as exc:
             raise ValueError(f"{url!r} is not a valid server address: {exc}") from None
     if url != url.strip() or any(ch.isspace() for ch in url):
         raise ValueError(f"{url!r} is not a valid server address (whitespace)")
@@ -724,6 +738,31 @@ def wandb_netrc_machines(url: str) -> tuple[str, ...]:
     return tuple(machines)
 
 
+def _shown_token_path(value: str) -> str:
+    """How a message shows WANDB_IDENTITY_TOKEN_FILE. Only what starts like a path (/, ~, ./,
+    ../) and is at most 300 characters is echoed: a token or URL pasted in place of the file
+    must not reach the job log."""
+    if value.lstrip().startswith(("/", "~", "./", "../")) and len(value) <= 300:
+        return repr(value)
+    n = len(value)
+    return f"a value of {n} character{'' if n == 1 else 's'} that does not look like a path"
+
+
+def wandb_token_file_problem(environ: Mapping[str, str]) -> str | None:
+    """A WANDB_IDENTITY_TOKEN_FILE that names no file. wandb would fail at login, and adding
+    WANDB_API_KEY would not help (the two together are refused), so it gets its own message.
+    The path as written, as wandb opens it: no `~` expansion and no stripping, and a path that
+    cannot be stat'ed is not a file rather than an exception.
+    """
+    token_file = environ.get("WANDB_IDENTITY_TOKEN_FILE") or ""
+    if token_file and not os.path.isfile(token_file):
+        return (
+            f"WANDB_IDENTITY_TOKEN_FILE names {_shown_token_path(token_file)}, which is not a "
+            "file. Point it at the token file or unset it; do not add WANDB_API_KEY next to it."
+        )
+    return None
+
+
 def wandb_auth_conflict(environ: Mapping[str, str]) -> str | None:
     if environ.get("WANDB_API_KEY") and environ.get("WANDB_IDENTITY_TOKEN_FILE"):
         return (
@@ -739,13 +778,14 @@ def wandb_credentials(environ: Mapping[str, str], home: Path) -> tuple[bool, str
         return False, "WANDB_API_KEY and WANDB_IDENTITY_TOKEN_FILE are both set"
     if environ.get("WANDB_API_KEY"):
         return True, "WANDB_API_KEY in the environment"
-    token_file = (environ.get("WANDB_IDENTITY_TOKEN_FILE") or "").strip()
+    token_file = environ.get("WANDB_IDENTITY_TOKEN_FILE") or ""
     if token_file:
-        if Path(token_file).expanduser().is_file():
+        if os.path.isfile(token_file):
             return True, f"WANDB_IDENTITY_TOKEN_FILE ({token_file})"
         return (
             False,
-            f"WANDB_IDENTITY_TOKEN_FILE names {token_file}, which is not a file",
+            f"WANDB_IDENTITY_TOKEN_FILE names {_shown_token_path(token_file)}, which is not a "
+            "file",
         )
     raw, _ = wandb_base_url(environ, home, strip=False)
     try:
@@ -758,7 +798,11 @@ def wandb_credentials(environ: Mapping[str, str], home: Path) -> tuple[bool, str
     except FileNotFoundError:
         parsed = None
     except (_netrc.NetrcParseError, OSError) as exc:
-        return False, f"cannot read {path}: {getattr(exc, 'msg', exc)}"
+        # Never the parser's message: it quotes the offending token, which can be part of a
+        # password.
+        if isinstance(exc, _netrc.NetrcParseError):
+            return False, f"cannot read {path} (parse error near line {exc.lineno})"
+        return False, f"cannot read {path} ({exc.strerror or type(exc).__name__})"
     machines = wandb_netrc_machines(url)
     if parsed is not None:
         for m in machines:
@@ -913,15 +957,18 @@ _CREDENTIAL_HINT = {
 # How a user turns tracking off, by the names they set: the recipe's parameter and the step's
 # config key (the trainer-internal `tracking_tool` is not something they write).
 _SWITCH_OFF = "set TRACKING_TOOL (recipe) or tracking.tool (step) to none"
+# How the messages name the switch: by the names a user sets, not the trainer's config key.
+_TOOL_KEY = "TRACKING_TOOL (recipe) or tracking.tool (step)"
 
 # What a rank that does not probe uses in place of a probe result (see _probes_on_this_rank).
 _NOT_PROBED = object()
 
 
 def _is_rank_zero(value: str | None) -> bool:
-    """A RANK / LOCAL_RANK value is rank 0 when it is "0"; unset or blank counts as 0 (a
-    single process has no launcher variables)."""
-    return (value or "0").strip() == "0"
+    """A RANK / LOCAL_RANK value is rank 0 when it is "0"; unset, empty or whitespace counts as 0
+    (a single process has no launcher variables). Anything else, "abc" included, is not 0.
+    """
+    return ((value or "").strip() or "0") == "0"
 
 
 def _probes_on_this_rank(environ: Mapping[str, str]) -> bool:
@@ -970,7 +1017,7 @@ def resolve(
     # ---- Which tool. One, explicitly, or none.
     if tool not in TOOL_OFF + BACKENDS:
         plan.fatal.append(
-            f"tracking_tool={vals.get(TOOL_FIELD)!r} is not one of wandb, clearml, none "
+            f"{_TOOL_KEY} is {vals.get(TOOL_FIELD)!r}, which is not one of wandb, clearml, none "
             "(empty means none)."
         )
         return plan
@@ -978,19 +1025,18 @@ def resolve(
         stray = [k for b in BACKENDS for k in set_keys[b]]
         if stray:
             plan.fatal.append(
-                f"{', '.join(stray)} set, but tracking_tool is not: choose the tool "
-                "(tracking_tool: wandb or clearml) or remove those keys. Nothing is inferred "
-                "from which keys happen to be set."
+                f"{', '.join(stray)} set, but {_TOOL_KEY} is not: set it to wandb or clearml, "
+                "or remove those keys. Nothing is inferred from which keys happen to be set."
             )
         else:
             plan.lines.append(
-                "tracking : off      (tracking_tool not set; nothing configured)"
+                "tracking : off      (no tracking tool set; nothing configured)"
             )
         return plan
     other = next(b for b in BACKENDS if b != tool)
     if set_keys[other]:
         plan.fatal.append(
-            f"tracking_tool is {tool}, but {', '.join(set_keys[other])} ({other}'s keys) are set "
+            f"{_TOOL_KEY} is {tool}, but {', '.join(set_keys[other])} ({other}'s keys) are set "
             f"too. One tool per run: remove the {other} keys, or choose {other}."
         )
         return plan
@@ -1017,7 +1063,7 @@ def resolve(
 
     if not is_installed(backend):
         plan.fatal.append(
-            f"tracking_tool is {backend}, but the `{backend}` package is not installed in this "
+            f"{_TOOL_KEY} is {backend}, but the `{backend}` package is not installed in this "
             f"interpreter, so the run is refused: it would otherwise train UNTRACKED, which is the "
             f"failure this config exists to prevent. Use the distill GPU image, or {_SWITCH_OFF}."
         )
@@ -1039,7 +1085,7 @@ def resolve(
     # ---- Which server. The public one unless the user set another (see the module docstring).
     probe = None
     if backend == "wandb":
-        conflict = wandb_auth_conflict(environ)
+        conflict = wandb_auth_conflict(environ) or wandb_token_file_problem(environ)
         if conflict:
             plan.fatal.append(f"wandb: {conflict}")
             return plan
@@ -1911,7 +1957,7 @@ def _self_test() -> int:
         )
         check(
             f"tracking_tool={tool!r} with clearml keys set -> FATAL (not inferred)",
-            not p.enabled and any("tracking_tool is not" in f for f in p.fatal),
+            not p.enabled and any(f"{_TOOL_KEY} is not" in f for f in p.fatal),
             f"{p.fatal}",
         )
     p = resolve({"tracking_tool": "none"}, environ=keyed_env, home=Path("/nonexistent"))

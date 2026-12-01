@@ -5,7 +5,10 @@ PORTED from the upstream gb-steps-collection-post-training step collection:
   path   steps/distill-sft/test/test_render_sft_config.py
   commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
 
-Divergences from upstream:
+Now edited here, not re-synced from upstream (steps/train/distill/src/VENDORED.md lists the
+local changes). Divergences from upstream:
+  - the step names, and the tracking tool and `report_to` handling (#752), as VENDORED.md
+    lists them.
   - upstream's sys.path inserts are removed. conftest.py resolves the step's own src/ and
     the shared distillation package (from the in-repo steps/train/distill/src).
   - the PARITY TESTS read the treatment from this repo: logit-distill's renderer
@@ -434,15 +437,27 @@ def test_extra_yaml_may_turn_on_tensorboard(value):
 
 @pytest.mark.parametrize("value", ["none", "[none]", "[]", "[ ]"])
 def test_extra_yaml_may_turn_report_to_off(value):
-    """`none` and `[]` only turn integrations off, so they cannot conflict with the tracking
-    block. Configs use them to silence integrations; both come out as the empty list."""
+    """`none`, `[none]` and `[]` only turn integrations off, so they cannot conflict with the
+    tracking block. Configs use them to silence integrations; all come out as the empty list.
+    """
     cfg = render(parse("--extra-config-yaml", f"report_to: {value}"))
     assert cfg["report_to"] == []
 
 
 @pytest.mark.parametrize(
     "value",
-    ["all", "wandb", "[clearml, tensorboard]", "[none, wandb]", "null", "''", "{a: 1}"],
+    [
+        "all",
+        "wandb",
+        "[clearml, tensorboard]",
+        "[none, wandb]",
+        # transformers crashes on "none" next to another integration ("none is not supported").
+        "[none, tensorboard]",
+        "[tensorboard, none]",
+        "null",
+        "''",
+        "{a: 1}",
+    ],
 )
 def test_extra_yaml_cannot_set_report_to(value):
     """The tracking block chooses the tool; `report_to: all` here would turn on every

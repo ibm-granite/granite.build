@@ -179,9 +179,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
   `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
   runs on local rank 0 of each node only.
-- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates and the
-  recipe refuse a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
-  newline, since the values are pasted into a shell command.
+- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
+  recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
+  backtick, a backslash or a newline, since the values are pasted into a shell command.
 - **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
   `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
   at render; choose the tool with `tracking.tool` instead.

@@ -14,6 +14,7 @@ the renderer emits only the ones that are set.
 """
 
 import ast
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,6 +53,10 @@ def test_the_tracking_self_test_passes(capsys):
         ({"RANK": "4"}, False, True),
         ({"RANK": "5", "LOCAL_RANK": "1"}, False, False),
         ({"RANK": "5", "LOCAL_RANK": "3"}, False, False),
+        # Whitespace counts as unset; garbage is not rank 0 (and no longer crashes).
+        ({"RANK": " ", "LOCAL_RANK": " "}, True, True),
+        ({"RANK": "abc", "LOCAL_RANK": "0"}, False, True),
+        ({"RANK": "abc", "LOCAL_RANK": "abc"}, False, False),
     ],
 )
 def test_report_and_refuse_across_ranks(rank_env, prints_ok, prints_fatal):
@@ -71,7 +76,7 @@ def test_report_and_refuse_across_ranks(rank_env, prints_ok, prints_fatal):
     assert bool(out) is prints_fatal, out
     # The report and the probe use one rank rule.
     local = tracking._probes_on_this_rank(rank_env)
-    global_zero = rank_env.get("RANK", "0").strip() in ("", "0")
+    global_zero = (rank_env.get("RANK") or "").strip() in ("", "0")
     assert prints_fatal is (local or global_zero)
 
 
@@ -80,8 +85,20 @@ def test_the_trainers_use_the_rank_helper(trainer):
     """The trainers need torch to import, so check their source: one call, and no rank
     comparison of their own next to it."""
     src = (_PKG / trainer).read_text()
-    assert src.count("_track.report_and_refuse()") == 1
+    assert src.count("\n    _track.report_and_refuse()\n") == 1
     assert 'os.environ.get("LOCAL_RANK"' not in src
+    # And in the right place: after the plan is resolved, before apply() sets the env and
+    # report_to, and before the distributed state is built. (The leading "\n    " keeps a
+    # comment that mentions these names from matching.)
+    main = src[src.index('if __name__ == "__main__":') :]
+    marks = [
+        "\n    _track = _resolve_tracking(\n",
+        "\n    _track.report_and_refuse()\n",
+        "\n    _track.apply(",
+        "\n    state = PartialState()\n",
+    ]
+    pos = [main.index(m) for m in marks]
+    assert pos == sorted(pos), dict(zip(marks, pos))
 
 
 def test_a_probe_error_is_not_a_missing_credentials_message():
@@ -98,6 +115,245 @@ def test_a_probe_error_is_not_a_missing_credentials_message():
     assert "TRACKING_TOOL (recipe) or tracking.tool (step)" in msg
     assert "TRACKING_SECRETS" not in msg
     assert "tracking_tool" not in msg
+
+
+def test_a_token_file_that_is_not_there_says_to_fix_it_not_to_add_a_key(tmp_path):
+    """With WANDB_IDENTITY_TOKEN_FILE set, adding WANDB_API_KEY is refused as a conflict, so the
+    message must not suggest it."""
+    plan = tracking.resolve(
+        {"tracking_tool": "wandb", "wandb_entity": "e", "wandb_project": "p"},
+        environ={"WANDB_IDENTITY_TOKEN_FILE": str(tmp_path / "absent")},
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+    (msg,) = plan.fatal
+    assert "which is not a file" in msg and "do not add WANDB_API_KEY" in msg, msg
+    assert "Give the run WANDB_API_KEY" not in msg
+
+
+_WB = {"tracking_tool": "wandb", "wandb_entity": "e", "wandb_project": "p"}
+
+
+@pytest.mark.parametrize(
+    "netrc, where",
+    [
+        ("garbage\n", "cannot read {p} (parse error near line"),
+        (
+            "machine api.wandb.ai login\n",
+            "{p}: the entry for api.wandb.ai has no password",
+        ),
+        (
+            "machine api.wandb.ai login user\n",
+            "{p}: the entry for api.wandb.ai has no password",
+        ),
+        (None, "cannot read {p} (Is a directory)"),
+    ],
+    ids=["garbage", "trailing-login", "no-password", "directory"],
+)
+def test_a_broken_netrc_keeps_the_api_key_hint_and_names_the_file(
+    tmp_path, netrc, where
+):
+    """A WANDB_API_KEY does fix these (wandb reads the environment before the netrc), so the
+    usual hint stays, and the message names the netrc and what is wrong with it."""
+    path = tmp_path / ".netrc"
+    if netrc is None:
+        path.mkdir()
+    else:
+        path.write_text(netrc)
+    plan = tracking.resolve(
+        _WB, environ={}, home=tmp_path, is_installed=lambda _n: True
+    )
+    (msg,) = plan.fatal
+    assert where.format(p=path) in msg, msg
+    assert "Give the run WANDB_API_KEY" in msg
+
+
+def test_a_netrc_parse_error_never_quotes_the_file(tmp_path):
+    """The parser's own message quotes the offending token, which can be part of a password."""
+    path = tmp_path / ".netrc"
+    path.write_text("machine api.wandb.ai login u password sec ret\n")
+    ok, where = tracking.wandb_credentials({}, tmp_path)
+    assert not ok
+    assert re.fullmatch(
+        rf"cannot read {re.escape(str(path))} \(parse error near line \d+\)", where
+    ), where
+
+
+def test_the_conflict_message_wins_over_the_token_file_one(tmp_path):
+    plan = tracking.resolve(
+        _WB,
+        environ={
+            "WANDB_API_KEY": "k",
+            "WANDB_IDENTITY_TOKEN_FILE": str(tmp_path / "absent"),
+        },
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+    (msg,) = plan.fatal
+    assert "both WANDB_API_KEY and WANDB_IDENTITY_TOKEN_FILE are set" in msg, msg
+
+
+@pytest.mark.parametrize("mode", ["offline", "dryrun"])
+def test_an_absent_token_file_is_refused_offline_too(tmp_path, mode):
+    """wandb 0.31.2 reads the token file in these modes too, and fails on a missing one."""
+    plan = tracking.resolve(
+        _WB,
+        environ={
+            "WANDB_MODE": mode,
+            "WANDB_IDENTITY_TOKEN_FILE": str(tmp_path / "absent"),
+        },
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+    assert plan.fatal and "which is not a file" in plan.fatal[0], plan.fatal
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["~/tok", "~nosuchuser_zz/tok", "/" + "a" * 5000, "DIR", "TOK ", " "],
+    ids=["tilde", "tilde-nouser", "too-long", "directory", "trailing-space", "blank"],
+)
+def test_both_token_file_helpers_refuse_what_wandb_cannot_open(
+    tmp_path, monkeypatch, path
+):
+    """wandb takes the path as written (no ~, no stripping) and opens a file; wandb_credentials,
+    which resolve() reaches only past the first helper, must agree with it on its own.
+    """
+    (tmp_path / "tok").write_text("x")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    value = {"DIR": str(tmp_path), "TOK ": str(tmp_path / "tok") + " "}.get(path, path)
+    env = {"WANDB_IDENTITY_TOKEN_FILE": value}
+    assert tracking.wandb_token_file_problem(env)
+    ok, where = tracking.wandb_credentials(env, tmp_path)
+    assert not ok and "which is not a file" in where, where
+
+
+_TOKEN_LIKE = ".".join(["h" * 20, "p" * 40, "s" * 30])  # a JWT's shape: no "/"
+
+
+@pytest.mark.parametrize(
+    "value, shown",
+    [
+        (_TOKEN_LIKE, False),
+        ("a" * 20 + "/" + "b" * 20 + "==", False),  # standard base64, an inner "/"
+        ("https://host/path?token=" + "t" * 20, False),
+        ("dir/tok", False),
+        ("/" + "a" * 299, True),  # 300 characters: shown
+        ("/" + "a" * 300, False),  # 301: hidden
+        ("~/tok", True),
+        ("./tok", True),
+        ("../tok", True),
+        (" /tok", True),  # a leading-space typo stays visible
+    ],
+    ids=[
+        "token",
+        "base64",
+        "url",
+        "relative-dir",
+        "300",
+        "301",
+        "tilde",
+        "dot",
+        "dotdot",
+        "leading-space",
+    ],
+)
+def test_only_what_starts_like_a_path_is_echoed(tmp_path, value, shown):
+    """A token, URL or other blob pasted into WANDB_IDENTITY_TOKEN_FILE must not reach the job
+    log; a path is shown, so a typo in it can be seen. Both helpers agree."""
+    env = {"WANDB_IDENTITY_TOKEN_FILE": value}
+    for msg in (
+        tracking.wandb_token_file_problem(env),
+        tracking.wandb_credentials(env, tmp_path)[1],
+    ):
+        assert (repr(value) in msg) is shown, msg
+        if not shown:
+            assert value not in msg and f"{len(value)} characters" in msg, msg
+
+
+def test_report_to_message_names_the_switch(capsys):
+    class _A:
+        report_to = ["tensorboard", "wandb"]
+        output_dir = ""
+
+    tracking.Plan().apply(_A(), environ={})
+    out = capsys.readouterr().out
+    assert (
+        "chosen by TRACKING_TOOL (recipe) or tracking.tool (step), which is none now; "
+        "set it there instead." in out
+    ), out
+
+
+def test_the_switch_is_named_by_what_a_user_sets(tmp_path):
+    def installed(_n):
+        return True
+
+    msgs = [
+        tracking.resolve({"tracking_tool": "mlflow"}, environ={}, home=tmp_path).fatal[
+            0
+        ],
+        tracking.resolve({"wandb_project": "p"}, environ={}, home=tmp_path).fatal[0],
+        tracking.resolve(
+            {**_WB, "clearml_project": "c"},
+            environ={},
+            home=tmp_path,
+            is_installed=installed,
+        ).fatal[0],
+        tracking.resolve(
+            _WB, environ={}, home=tmp_path, is_installed=lambda _n: False
+        ).fatal[0],
+    ]
+    for m in msgs:
+        assert "TRACKING_TOOL (recipe) or tracking.tool (step)" in m, m
+        assert "tracking_tool" not in m, m
+    off = tracking.resolve({}, environ={}, home=tmp_path).lines[0]
+    assert "no tracking tool set" in off and "tracking_tool" not in off
+
+
+class _StubTask:
+    """clearml's StubObject: every attribute is the stub itself, so its id is no str."""
+
+    def __call__(self, *a, **k):
+        return self
+
+    def __getattr__(self, name):
+        return self
+
+
+@pytest.mark.parametrize("prior", [None, "task-prior"])
+def test_a_stub_task_is_a_refusal_and_leaves_the_id_file_alone(tmp_path, prior, capsys):
+    out = tmp_path / "ckpt"
+    out.mkdir()
+    id_file = out / tracking.Plan.CLEARML_ID_FILE
+    if prior:
+        id_file.write_text(prior + "\n")
+
+    class _Args:
+        report_to: list = []
+        output_dir = str(out)
+
+    env = {"CLEARML_PROJECT": "p", "CLEARML_TASK": "t"}
+    ok = tracking.Plan._continue_clearml_task(
+        _Args(), env, task_init=lambda **_k: _StubTask()
+    )
+    assert ok is False
+    assert (id_file.read_text().strip() if id_file.exists() else None) == prior
+    text = capsys.readouterr().out
+    assert "returned no usable task (_StubTask)" in text, text
+    assert "CLEARML_IGNORE_MISSING_CONFIG" in text, text
+    # On the prior path the continue attempt is reported first, then the fresh call's error.
+    assert ("could not continue clearml task task-prior" in text) is bool(prior), text
+
+
+def test_no_wandb_credentials_still_get_the_api_key_hint(tmp_path):
+    plan = tracking.resolve(
+        {"tracking_tool": "wandb", "wandb_entity": "e", "wandb_project": "p"},
+        environ={},
+        home=tmp_path,
+        is_installed=lambda _n: True,
+    )
+    (msg,) = plan.fatal
+    assert "Give the run WANDB_API_KEY" in msg and "could not read" not in msg
 
 
 def test_no_credentials_says_where_to_set_them_and_that_the_run_is_refused():
