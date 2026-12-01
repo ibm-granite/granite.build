@@ -51,10 +51,11 @@ RUN pip install --upgrade "pip>=26.2"
 # 15s socket timeout tripping a ReadTimeoutError mid-download.
 RUN pip install --upgrade --timeout 120 --retries 5 -e ".[all]"
 # Temporary: SkyPilot caps click<8.2, which holds wandb at a release whose bundled
-# wandb-core Go binary carries critical CVEs. This wandb works on click 8.1; --no-deps skips
-# only its click>=8.2 floor. cwevals, which it also requires, is a pre-release that wandb
-# needs only to log CES eval tables, so it is left out. The import and pip check fail the
-# build on anything else. Drop once SkyPilot lifts the cap.
+# wandb-core Go binary carries critical CVEs. This wandb works on click 8.1. --no-deps,
+# because click>=8.2 cannot install under SkyPilot's cap; wandb's other requirements come
+# from .[all], which the pip check below verifies. cwevals is left out: it is a pre-release
+# that wandb needs only to log CES eval tables. The import and pip check fail the build on
+# anything else. Drop once SkyPilot lifts the cap.
 RUN pip install --timeout 120 --retries 5 --no-deps "wandb==0.31.2" && \
     python -c "import wandb, sky; print('wandb', wandb.__version__)" && \
     { pip check > /tmp/pip-check.txt 2>&1; \

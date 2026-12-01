@@ -991,8 +991,8 @@ def test_wandb_api_is_fresh_per_scan(monkeypatch):
 
 
 def test_wandb_login_skips_the_network_check(monkeypatch):
-    """wandb 0.31.2 verifies the key over the network at login by default and
-    raises on an unreachable host; the indexer keeps 0.27.2's no-verify login."""
+    """Newer wandb verifies the key over the network at login by default and
+    raises on an unreachable host; the indexer keeps the earlier no-verify login."""
     import sys
 
     from gbserver.types.constants import (

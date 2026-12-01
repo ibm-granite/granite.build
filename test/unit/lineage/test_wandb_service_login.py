@@ -2,10 +2,10 @@
 
 """WandBLineageService logs in without wandb's network check.
 
-wandb 0.31.2 (the gbserver image's) changed ``wandb.login``'s ``verify`` default
+Newer wandb changed ``wandb.login``'s ``verify`` default
 from False to True: login then authenticates over the network and raises
 AuthenticationError on any failure, an unreachable host included. The service is
-built by the lineage watcher and the API paths, so it keeps 0.27.2's behaviour.
+built by the lineage watcher and the API paths, so it keeps the earlier no-verify behaviour.
 """
 
 from unittest.mock import patch

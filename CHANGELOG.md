@@ -631,7 +631,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields, and bare ids keep their old meaning. It also counts an OSV range that ends
   in `last_affected` as fixable when a later release exists.
 - **The gbserver image's wandb moves to 0.31.2 (#787).** The bundled `wandb-core` binary of
-  the previous release had HIGH trivy findings; this one has none. SkyPilot still caps
-  `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
+  0.27.2, which the image shipped before, had HIGH trivy findings; this one has none.
+  SkyPilot still caps `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
   an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
   indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
