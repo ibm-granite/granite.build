@@ -386,8 +386,9 @@ class TestCredentialStorage:
 
         assert token == "sso_id_token"
 
-    def test_get_user_token_exits_when_sso_token_expired(self, tmp_path):
-        """With the SSO default_provider and an expired token, get_user_token exits."""
+    def test_get_user_token_ignores_stale_expires_at(self, tmp_path):
+        """A past expires_at (the access token's, from an older login) doesn't block:
+        gbserver checks the id_token itself."""
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
             '[user]\ndefault_provider = "ibmid"\n\n'
@@ -402,10 +403,42 @@ class TestCredentialStorage:
             with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
                 from gbcli.utils.gbcredentials import get_user_token
 
-                with pytest.raises(SystemExit) as exc_info:
-                    get_user_token()
+                token = get_user_token()
 
-        assert "expired" in str(exc_info.value).lower()
+        assert token == "sso_id_token"
+
+    def test_sso_login_stores_only_tokens_gbcli_uses(self, tmp_path):
+        """Login stores the id_token, and drops the unused access token, its
+        expires_at and a previous login's refresh_token."""
+        import toml
+
+        from gbcli.services.service_auth import sso_login
+        from gbcli.utils.sso_auth import AuthFlowResult, SSOUserInfo
+
+        creds_path = tmp_path / "credentials"
+        creds_path.write_text(
+            '[user.ibmid]\naccess_token = "old_at"\nid_token = "old_idt"\n'
+            'refresh_token = "old_rt"\nexpires_at = 1000000000\n'
+        )
+        result = AuthFlowResult(
+            access_token="new_at",
+            id_token="new_idt",
+            expires_in=300,
+            user_info=SSOUserInfo(email="user@example.com", preferred_username="u1"),
+        )
+        with (
+            patch(
+                "gbcli.utils.gbcredentials.get_local_gb_config",
+                return_value=str(tmp_path),
+            ),
+            patch("gbcli.utils.sso_auth.SSOLoginClient") as mock_client,
+        ):
+            mock_client.return_value.login_loopback.return_value = result
+            sso_login()
+
+        sso = toml.load(creds_path)["user"]["ibmid"]
+        assert sso["id_token"] == "new_idt"
+        assert not {"access_token", "expires_at", "refresh_token"} & sso.keys()
 
     def test_get_user_token_falls_back_to_github(self, tmp_path):
         """When no default_provider is set, fall back to GitHub token.
@@ -435,7 +468,7 @@ class TestCredentialStorage:
     def test_check_sso_values(self, tmp_path):
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user.ibmid]\naccess_token = "at"\nid_token = "idt"\nlogin = "user"\nemail = "u@example.com"\n'
+            '[user.ibmid]\nid_token = "idt"\nlogin = "user"\nemail = "u@example.com"\n'
         )
 
         with patch(

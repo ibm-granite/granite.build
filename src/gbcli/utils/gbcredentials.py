@@ -127,9 +127,11 @@ class GBCredentials(GBTomlConfig):
         return all(val is not None for val in credentials)
 
     def check_sso_values(self):
-        """Return True if SSO credentials are present."""
+        """Return True if SSO credentials are present.
+
+        Local only: gbserver checks the id_token's expiry.
+        """
         credentials = [
-            self.get("access_token", section=SSO_SECTION),
             self.get("id_token", section=SSO_SECTION),
             self.get("login", section=SSO_SECTION),
             self.get("email", section=SSO_SECTION),
@@ -172,26 +174,6 @@ def get_user_token() -> str:
 
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():
-            # Check token expiry before making any API call
-            expires_at = creds.get("expires_at", section=SSO_SECTION)
-            if expires_at is not None:
-                import time as _time
-
-                remaining = int(expires_at) - int(_time.time())
-                if remaining < 0:
-                    sys.exit(
-                        "❌ Error: SSO token has expired. "
-                        "Please re-authenticate with 'auth login --sso' "
-                        "(add --remote over SSH)."
-                    )
-                elif remaining < 300:
-                    logger.warning(
-                        "SSO access token expires in %d seconds. "
-                        "Consider re-authenticating with 'auth login --sso' "
-                        "(add --remote over SSH).",
-                        remaining,
-                    )
-
             creds.check_permissions()
             token = creds.get("id_token", section=SSO_SECTION)
             return token or ""

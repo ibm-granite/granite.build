@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 import jwt
@@ -54,7 +55,7 @@ class AuthProvider(ABC):
     def validate_token(self, token: str) -> Tuple[Optional[User], str]:
         """Validate *token* and return (User, "") on success.
 
-        On failure return (None, error_message).
+        On failure return (None, error_message), which is only logged.
         """
 
 
@@ -200,6 +201,8 @@ class OIDCAuthProvider(AuthProvider):
             decode_options = {
                 "verify_exp": True,
                 "verify_aud": bool(self._client_id),
+                # id_tokens always carry exp; the auth cache uses it.
+                "require": ["exp"],
             }
             kwargs = {}
             if self._client_id:
@@ -230,6 +233,7 @@ class OIDCAuthProvider(AuthProvider):
                 name=name,
                 email=email,
                 auth_provider="ibmid",
+                token_expires_at=datetime.fromtimestamp(payload["exp"], timezone.utc),
             )
             return (user, "")
         except jwt.ExpiredSignatureError:

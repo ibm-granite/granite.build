@@ -50,7 +50,20 @@ This is reliable because GitHub tokens are always opaque strings, while SSO toke
 - `apikey` → static API key validation (unchanged from original)
 - `github` / `ibmid` / `multi` → provider-based OAuth validation via `_dispatch_oauth()`
 
-Validated users are cached for 10 minutes, keyed by `"{provider_name}:{token}"` to avoid cross-provider collisions.
+Validated users are cached for 10 minutes, or until the token expires if that is sooner (SSO tokens carry their expiry). The cache is keyed by `"{provider_name}:{token}"` to avoid cross-provider collisions.
+
+### Rejected Requests
+
+Every rejected credential gets the same response, whether the token is expired, forged, in a format no configured provider accepts, or a wrong API key:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="invalid_token"
+
+{"detail": "Invalid or expired credentials.", "code": "invalid_credentials"}
+```
+
+The response doesn't say which, so a caller can't probe a token; the reason is in the server log. A request with no `Authorization: Bearer` header gets `"code": "missing_credentials"` and `WWW-Authenticate: Bearer`. In either case the client should ask the user to log in again.
 
 ### Token Exchange Proxy
 
@@ -98,6 +111,7 @@ class User(BaseModel):
     email: str          # Email (used for space-access checks)
     auth_provider: str  # "github", "ibmid", or "apikey"
     gbserver_created_at: datetime
+    token_expires_at: Optional[datetime]  # The token's expiry, when it has one (SSO); bounds caching
 ```
 
 The `auth_provider` field defaults to `"github"` for backward compatibility. Downstream code uses it to determine provider-specific behavior (e.g., Lakehouse token exchange).
@@ -206,7 +220,7 @@ First the CLI checks that gbserver has the `/oidc/*` login: without parameters, 
 5. The user signs in; the provider redirects the browser to the CLI's listener with an authorization code
 6. CLI checks `state`, then POSTs the code, `code_verifier` and `redirect_uri` to `/api/v1/auth/oidc/token`
 7. gbserver redeems the code with `client_secret` (the provider checks the verifier), fetches user info, and returns both
-8. CLI stores the tokens and user info in `~/.gbcli/credentials` and sets `default_provider` to `ibmid`
+8. CLI stores the `id_token`, `refresh_token` and user info in `~/.gbcli/credentials` and sets `default_provider` to `ibmid`. The access token isn't stored: the CLI never sends it.
 
 With `--remote`, the CLI prints the URL instead of listening, and the provider redirects to `/api/v1/auth/oidc/remote-callback`. That page has a **Copy verification code** button (the code itself is under a collapsed **Show code**); the user pastes the code into the CLI, which checks its `state` and continues at step 6.
 
@@ -226,10 +240,8 @@ login = "username"
 email = "user@example.com"
 
 [user.ibmid]
-access_token = "eyJhbG..."
 id_token = "eyJhbG..."
 refresh_token = "..."
-expires_at = 1713200000
 login = "user@example.com"
 email = "user@example.com"
 name = "John Doe"
@@ -245,7 +257,7 @@ The `default_provider` key determines which token `get_user_token()` returns whe
 - `ibmid` → returns `[user.ibmid] id_token` (the JWT identity token, not the access token)
 - `apikey` → returns `[user.gbserver] api_key`
 
-It is set automatically by each `auth login` command and can be changed manually with `auth provider --set`. The CLI warns when an SSO token is close to expiry.
+It is set automatically by each `auth login` command and can be changed manually with `auth provider --set`. The CLI doesn't check token expiry itself: gbserver rejects an expired token with a 401 (see [Rejected Requests](#rejected-requests)), and the CLI then prints the login command for the current provider.
 
 ---
 

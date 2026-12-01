@@ -534,3 +534,115 @@ class TestAuthMiddlewareMultiProvider:
             client = TestClient(app)
             response = client.get("/docs")
         assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# AuthMiddleware rejection responses
+# ---------------------------------------------------------------------------
+
+_ISSUER = "https://idp.example.com/oidc"
+_INVALID_BODY = {
+    "detail": "Invalid or expired credentials.",
+    "code": "invalid_credentials",
+}
+
+
+def _oidc_claims(**overrides) -> dict:
+    now = int(time.time())
+    claims = {
+        "iss": _ISSUER,
+        "sub": "user-12345",
+        "email": "user@example.com",
+        "aud": "test-client-id",
+        "exp": now + 3600,
+        "iat": now,
+    }
+    claims.update(overrides)
+    return claims
+
+
+class TestAuthMiddlewareRejections:
+    """Every rejected credential gets the same 401, so a caller can't tell
+    an expired token from a forged one; only a missing header differs."""
+
+    @pytest.fixture
+    def key(self):
+        return _make_rsa_keypair()
+
+    @pytest.fixture
+    def provider(self, key):
+        provider = OIDCAuthProvider(
+            issuer=_ISSUER,
+            jwks_uri=f"{_ISSUER}/jwks",
+            client_id="test-client-id",
+        )
+        signing_key = MagicMock()
+        signing_key.key = key.public_key()
+        with patch.object(
+            provider._jwk_client, "get_signing_key_from_jwt", return_value=signing_key
+        ):
+            yield provider
+
+    @pytest.fixture
+    def oidc_client(self, provider):
+        with (
+            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "ibmid"}),
+            patch("gbserver.api.auth.build_provider_list", return_value=[provider]),
+        ):
+            yield TestClient(_make_app())
+
+    @staticmethod
+    def _assert_invalid(response):
+        assert response.status_code == 401
+        assert response.json() == _INVALID_BODY
+        assert response.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+
+    def test_expired_token(self, oidc_client, key):
+        token = _make_test_jwt(key, _oidc_claims(exp=int(time.time()) - 60))
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": f"Bearer {token}"})
+        )
+
+    def test_forged_token(self, oidc_client):
+        token = _make_test_jwt(_make_rsa_keypair(), _oidc_claims())
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": f"Bearer {token}"})
+        )
+
+    def test_unrecognized_token(self, oidc_client):
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": "Bearer ghp_opaque"})
+        )
+
+    def test_wrong_api_key(self):
+        with patch.dict(
+            os.environ, {"GBSERVER_AUTH_MODE": "apikey", "GBSERVER_API_KEY": "right"}
+        ):
+            response = TestClient(_make_app()).get(
+                "/test", headers={"Authorization": "Bearer wrong"}
+            )
+        self._assert_invalid(response)
+
+    def test_missing_header(self, oidc_client):
+        response = oidc_client.get("/test")
+        assert response.status_code == 401
+        assert response.json()["code"] == "missing_credentials"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    def test_cache_does_not_outlive_token(self, oidc_client, provider, key):
+        """A cached user is dropped once its token expires, even within the
+        cache lifetime, so the token is validated (and rejected) again."""
+        exp = int(time.time()) + 60
+        token = _make_test_jwt(key, _oidc_claims(exp=exp))
+        headers = {"Authorization": f"Bearer {token}"}
+        assert oidc_client.get("/test", headers=headers).status_code == 200
+
+        after_exp = datetime.fromtimestamp(exp + 1, timezone.utc)
+        with (
+            patch("gbserver.api.auth.get_time", return_value=after_exp),
+            patch.object(
+                provider, "validate_token", return_value=(None, "expired")
+            ) as revalidate,
+        ):
+            self._assert_invalid(oidc_client.get("/test", headers=headers))
+        revalidate.assert_called_once()
