@@ -1177,9 +1177,8 @@ _SSH_HPC_CLOUDS = ("slurm", "lsf")
 # Clouds whose schedulers don't honor SkyPilot autostop/autodown (see the
 # autostop=None handling in the launch path), so a cluster launched with
 # down=True is never removed and keeps its allocation. teardown_skypilot downs
-# its td- cluster explicitly on these, unconditionally. (It also downs it on
-# _CLOUDS_AUTODOWN_ONLY, but only once the reap job has finished; see
-# _launch_cleanup_vm.) Deliberately separate from
+# its td- cluster explicitly on these (Kubernetes too, once the reap finishes;
+# see _launch_cleanup_vm.) Deliberately separate from
 # _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM
 # (BlueVela); LSF included because it also has autostop forced off.
 _CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
@@ -1190,9 +1189,8 @@ _CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
 # since #5010) — every launch fails provisioning. Passing down=True turns the idle
 # window into autodown instead, keeping it as the backstop that reaps a pod
 # orphaned by a crashed gbserver (per-step cleanup still `sky down`s normally).
-# Autodown runs in the pod as its own service account, so the backstop fails
-# where that account may not delete pods; teardown_skypilot therefore also downs
-# its td- cluster explicitly here once the reap job has finished.
+# Autodown runs as the pod's service account and can be refused, so
+# teardown_skypilot also downs its td- cluster here.
 # Both spellings: `k8s` is a documented default_cloud alias and _get_cloud()'s own
 # fallback.
 _CLOUDS_AUTODOWN_ONLY = ("kubernetes", "k8s")
@@ -3385,13 +3383,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         return self.config.config.get("idle_minutes_to_autostop", 10)
 
     def _cleanup_image_id(self: Self) -> Optional[str]:
-        """The ``cleanup_image_id`` the teardown cleanup VM launches with, or ``None``.
-
-        Unset keeps SkyPilot's default image. Set it where cluster admission
-        rejects that image -- e.g. an OpenShift cluster whose RHACS policy blocks
-        images with old critical CVEs -- or the ``td-`` cleanup is refused and the
-        per-run workdir is left on the shared filesystem.
-        """
+        """Image for the td- cleanup VM, or None for SkyPilot's default (set it where admission rejects that image)."""
         if self.config is None:
             return None
         return self.config.config.get("cleanup_image_id") or None
@@ -3898,10 +3890,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             provider is not None,
             zone,
         )
-        # Whether the reap job may still be running when we leave: submitted
-        # (a job id) but no terminal status seen (timeout, status error, or
-        # cancellation during the wait). Downing the cluster then would cut the
-        # rm -rf short, so the Kubernetes branch in `finally` skips it.
+        # A job id with no terminal status means the reap may still be running.
         job_id = None
         final = None
         try:
@@ -3967,17 +3956,9 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # cluster otherwise keeps its allocation indefinitely. Down it
             # explicitly; _teardown tolerates a cluster that never came up.
             #
-            # Kubernetes does support autodown, but the pod performs it itself
-            # with its own service account. Where that account may not delete
-            # pods/services (e.g. an OpenShift namespace whose `remote_identity`
-            # SA only has `view`) the autodown is refused and the td- pod runs
-            # forever; even where it works, the pod idles for the whole autodown
-            # window holding quota. So gbserver downs it with the launching
-            # user's credentials, but only once the reap job is known to have
-            # stopped (terminal status) or never started (no job id, e.g. the
-            # launch was refused): downing it mid-rm would leave the tree only
-            # partly removed. Otherwise it is left to autodown, and named here
-            # in case that autodown cannot delete it.
+            # Kubernetes autodown runs as the pod's own service account, which may
+            # not be allowed to delete it. Down it ourselves, but only once the reap
+            # has stopped or never started, so the rm -rf isn't cut short.
             cloud_group = (str(self._get_cloud()).split("/", 1)[0] or "").lower()
             if cloud_group in _CLOUDS_NEEDING_MANUAL_TEARDOWN:
                 await self._teardown(cluster_name)
@@ -3986,15 +3967,14 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                     logger.warning(
                         "teardown_skypilot: cleanup job %s on %s not confirmed "
                         "finished; leaving the cluster to autodown rather than "
-                        "cutting the reap short. If its service account cannot "
-                        "delete pods, remove it with `sky down %s`",
+                        "cutting the reap short. If it still exists later, "
+                        "remove it with `sky down %s`",
                         job_id,
                         cluster_name,
                         cluster_name,
                     )
                 else:
-                    # Its own autodown may already be deleting it; a failure
-                    # here is then expected and not worth an ERROR.
+                    # It may already be autodowning, so a failure is a WARNING.
                     await self._teardown(cluster_name, failure_level=logging.WARNING)
 
     async def _await_cleanup_job_status(

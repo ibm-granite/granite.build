@@ -122,17 +122,13 @@ otherwise be autodowned before the next one, and the poller then sees a missing 
 `FAILED`. gbserver enforces a floor of 2× the step's poll interval on Kubernetes, raising a shorter window
 and logging a warning; the shipped env uses 15. Set `null` to disable it entirely.
 
-**Autodown runs inside the pod, as the pod's service account.** When the env sets
-`remote_identity` to an account that may not delete pods and services (on OpenShift, often one with
-only the `view` role), every autodown is refused (`... cannot delete resource "services"`), the pod is
-never removed, and its SkyPilot record sticks at `AUTOSTOPPING`. So the safety net above does not work
-there: a pod orphaned by a crashed gbserver has to be removed with `sky down <cluster>` from a machine
-whose login can delete it. gbserver's own teardown does not depend on autodown: per-step cleanup runs
-`sky down` with the launching user's credentials, and the one-shot `td-` workdir cleanup is downed the
-same way once its job has finished (as on SLURM and LSF), so it also stops holding quota for the idle
-window. If gbserver can't confirm the cleanup job finished (it gives up waiting after its cleanup
-timeout), it leaves that `td-` cluster to autodown instead of cutting the `rm -rf` short, and logs a
-WARNING naming it; where autodown is refused, remove it with `sky down <cluster>`.
+**Autodown runs inside the pod, as the pod's service account.** If `remote_identity` names an account
+that may not delete pods and services (on OpenShift, often one with only `view`), autodown is refused,
+the pod keeps running, and its SkyPilot record sticks at `AUTOSTOPPING`. gbserver doesn't rely on it for
+its own clusters: per-step cleanup and the `td-` workdir cleanup are downed with the launching user's
+credentials (the `td-` one once its reap has finished). A pod left behind by a crashed gbserver, or a
+`td-` cluster gbserver couldn't confirm finished (it logs a WARNING naming it), has to be removed with
+`sky down <cluster>`.
 
 > **`sbatch_options` is a no-op on Kubernetes.** The per-step `sbatch_options`
 > field ([skypilot.md](skypilot.md#config-overrides-docker-sbatch_options)) is a
