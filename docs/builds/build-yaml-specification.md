@@ -797,7 +797,7 @@ four places below.
 |-----------------------|----------|---------------------|------------------|
 | `environment_uri`, `step_uri` | when the URI is resolved | `space.*` | error |
 | input `uri` | when the input is resolved | `space.*` | error |
-| output `uri` | when the output is pushed | `space.*`, `run_metadata.*`, `unique_hash`, `binding.*` | error |
+| output `uri` | when the output is pushed | `space.*`, `run_metadata.*`, `unique_hash`, `target_hash`, `binding.*` | error |
 | step `config` values | when the step is prepared, before it launches | `space.*`, `run_metadata.*`, `bindings.*`, `step.name` | left as written |
 
 In step `config`, every string value is rendered, however deeply it is nested in maps or lists.
@@ -814,11 +814,12 @@ substitutes parameters everywhere in the file before gbserver reads it.
 |----------|---------|
 | `space.variables.<key>` | A value from the space's `space.yaml` `variables`. |
 | `space.name` | The name of the space the build runs in. |
-| `run_metadata.<field>` | Identifiers of the current run: `build_id`, `build_config_name`, `username`, `target_name`, `targetrun_id`, `targetsteprun_id`, `target_hash`. |
+| `run_metadata.<field>` | Identifiers of the current run: `build_id`, `build_config_name`, `username`, `target_name`, `targetrun_id`, `targetsteprun_id`, `target_hash`. `run_metadata.target_hash` is the target's 64-character definition hash, which decides reuse (see [II.7](#ii7-retries)); it is not the same value as `{{ target_hash }}` below. |
 | `bindings.<input>.binding.path` | The local path of the target's input named `<input>`. |
 | `bindings.<input>.binding.state` | The value of a `mem://` input named `<input>`. |
 | `binding.path` | In an output `uri` only: the path the step reported for this output. |
 | `unique_hash` | In an output `uri` only: a hash of the artifact event that triggers the push. It changes with each push, including a workload step's retry. A push step's retry keeps it, and a build retry that reuses the target keeps the old URI. It may start with a digit, so keep a prefix, as in `eval_{{ unique_hash }}`. |
+| `target_hash` | In an output `uri` only: an 8-character hash of the target's step URIs and its resolved input URIs. It is the same whenever the same steps run on the same inputs: across step retries, build retries and separate builds. Step settings aren't part of it. It is filled in before the target runs, and only in exactly the form `{{ target_hash }}`; a filter such as `{{ target_hash \| upper }}` is not supported. Like `unique_hash`, it may start with a digit. See [II.7](#ii7-retries) for choosing between the two. |
 | `step.name` | The name of the step being configured. |
 
 **Unknown variables:** URIs are rendered strictly, so a misspelled or unavailable variable fails
@@ -882,6 +883,25 @@ whole is controlled server-side by `GBSERVER_ENABLE_STEP_RETRY` (default `true`)
 - `true` (the default) removes duplicate artifact events, so an artifact re-reported by a retry
   is not registered twice;
 - `false` passes every event from every attempt through.
+
+**How output URIs affect reuse:** a target is skipped on a retry when an earlier successful run
+in the same build had the same definition hash and all its outputs registered successfully. The
+definition hash covers the target's environment URI, step URIs, step settings and **resolved
+input URIs**. A target's own output URIs aren't part of it. For a bound input, though, the
+resolved input URI is the upstream output's URI, so the hash in an output URI decides what
+happens downstream when its producer runs again:
+
+| In the output `uri` | Producer reused on a retry | Producer runs again on a retry |
+|---------------------|----------------------------|--------------------------------|
+| `{{ unique_hash }}` | Its stored URI is passed on, so downstream targets can be skipped too. | It pushes to a new URI, so every downstream target's definition hash changes and they run again. |
+| `{{ target_hash }}` | Same: downstream targets can be skipped. | It pushes to the same URI, so downstream targets can still be skipped. |
+
+`unique_hash` is the safer default: a downstream target never reuses a result built from an
+older version of its input. `target_hash` reuses more, but a re-run overwrites the earlier output
+in place, and builds that run the same steps on the same inputs share one location even when
+their step settings differ. A parameter sweep that pushes `hf:///my-org/sft-{{ target_hash }}`
+would overwrite one repository on every run, so use `unique_hash` there. Outputs whose URI holds
+a per-run path, such as `env://{{ binding.path }}`, behave like `unique_hash`.
 
 For the full mechanism, see
 [Retry overview](retry.md),
