@@ -23,8 +23,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:029b8ada"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:029b8ada"
+IMAGE: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:7b15defc"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:7b15defc"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
