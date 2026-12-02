@@ -165,6 +165,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `details.pass_at_k` and `details.per_category` were read right). The name has no comma now;
   in bfcl-v4 and bfcl-v3 a `served_model_name`'s commas, double quotes and line breaks become
   spaces, and a row with too many or too few cells is refused.
+- **Breaking: student-sft's `tracking` block needs `tool` (#752).** A block that sets `clearml_project` or the
+  `wandb_*` keys without `tracking.tool` turned that tool on before; it is now refused when gbserver renders the step,
+  before anything is launched. Add `tool: clearml` or `tool: wandb`.
+- **Breaking: a chosen tracking tool without credentials, or a ClearML task that cannot be created, ends the
+  run (#752).** With `tracking.tool` (or the recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer
+  now stops before any model loads when it finds no credentials, the way it already did for a missing package,
+  and so when the ClearML config cannot be read or ClearML cannot create its task (credentials it rejects, or a
+  server that stays unreachable through clearml's own retries). Before, missing credentials let the run go on
+  untracked with a log line, and a failed `Task.init` was left to transformers' callback, which retried it with
+  upstream's defaults (reusing, and so deleting, the last task). The message names what to set: `TRACKING_SECRETS` in
+  the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
+  names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
+  `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
+  runs on local rank 0 of each node only. Rollout: the fix reaches a run once the distill images are rebuilt
+  and the steps repinned.
+- **Breaking: a W&B address with an `@` in it is refused (#823).** wandb prints the addresses it is given,
+  password included, so the trainer refuses `https://user:password@host` in `WANDB_BASE_URL`, `WANDB_APP_URL`
+  (or `WANDB_APP_URL_OVERRIDE`, in any case) or a wandb settings file (the global one, and `<cwd>/wandb/settings`,
+  or `<cwd>/.wandb/settings` when that directory exists) before anything prints it, and shows it as `https://***@host`. Any `@` counts
+  (`%40` and a fullwidth `＠` too), in the path or query as well: a password may hold `/`, `?` or `#`, so no
+  position can be trusted. Name the host only, and give the credentials as `WANDB_API_KEY` or in the netrc.
+  Refused too, as wandb would print a secret from them: a settings file with a `%` wandb cannot interpolate, an
+  unparsable one with an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); a proxy with an `@` that wandb
+  rejects (a valid authenticated proxy is kept); and `WANDB_BASE_URL` in another case, which wandb reads as
+  its server but the check does not. Rollout: the fix reaches a run once the distill images are rebuilt and
+  the steps repinned.
+- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
+  recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
+  backtick, a backslash or a newline, since the values are pasted into a shell command.
+- **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
+  `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
+  at render; choose the tool with `tracking.tool` instead.
+- **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
+  `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
+  keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without
+  choosing it, or both tools' keys, is refused; before, each tool was switched on by its own keys. W&B now
+  talks to `https://api.wandb.ai` unless `WANDB_BASE_URL` or wandb's settings file names another server
+  (wandb 0.31's own default is `https://api.forge.coreweave.com`); ClearML is left to resolve its own server,
+  which is `https://api.clear.ml` unless its environment or `clearml.conf` names another. The credential check,
+  when the trainer starts, looks up W&B's netrc entry the way wandb 0.31.2 does (the entry's own password,
+  `default` entries, quoted names, the server's host, `WANDB_IDENTITY_TOKEN_FILE`) and validates the server with
+  wandb's own validator; ClearML's is decided by clearml's own config loader. The chosen tool is the only remote
+  tracker in `report_to`. The recipe can pass the credentials from space secrets (`TRACKING_SECRETS`).
+- **distill images: wandb 0.31.2, filelock 4.2.11 (#752).** The GPU image moves from wandb 0.28.2 and
+  filelock 3.32.7, and its `scan-ignore` lists no advisory any more. filelock stays below 4.2.12 (#788):
+  nothing needs a newer release, and a move to 4.3.x needs a two-account shared-cache test first. The CPU
+  image no longer installs wandb or clearml, which nothing in it imports.
+
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the

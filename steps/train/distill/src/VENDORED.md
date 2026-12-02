@@ -182,6 +182,23 @@ boolean `true` satisfies the rule. Every other arm keeps the old report.
 `steps/train/distill/logit-distill/skypilot/test/test_masking_check_config.py` pins both
 directions against the renderer's table.
 
+## Local changes: student-sft's renderer and its test
+
+`steps/train/distill/student-sft/skypilot/src/render_sft_config.py` and
+`.../test/test_render_sft_config.py` began as ports of the upstream `distill-sft` step and are
+now edited here (change them here; they are not re-synced from upstream). The local changes:
+
+- **Names.** Docstrings and messages use this repository's step names (`student-sft`,
+  `logit-distill`, `tokenizer-align`, `teacher-logits`).
+- **Tracking (#752).** A `--tracking-tool` argument, passed through to the config as
+  `tracking_tool`.
+- **`report_to` in `extra_config_yaml`.** Only `tensorboard` (or `[tensorboard]`) passes
+  through; `none`, `[none]` and `[]` are accepted and normalized to `[]`; anything else (`all`,
+  `wandb`, `[clearml, tensorboard]`) is refused, because the tracking block chooses the tool.
+  Tests for each form are in `test_render_sft_config.py`.
+- **Parity tests** that compare this renderer with `logit-distill`'s `render_gold_config.py`
+  and the vendored `sft.py` instead of with upstream.
+
 ## A second copy elsewhere
 
 `steps/aux/hf-export/skypilot/src/hf_export_state/` carries its own copies of

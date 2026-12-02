@@ -1,17 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 #
-# PORTED, not authored here. Upstream source of truth:
-#   path   steps/distill-sft/src/render_sft_config.py
-#
-# Verbatim apart from `black`/`isort` reflow where the file is Python, which CI requires
-# repo-wide. Keep it that way so re-syncing upstream stays a three-way merge; behaviour
-# changes belong upstream.
+# Began as a port of the upstream distill-sft step's steps/distill-sft/src/render_sft_config.py
+# and is now edited here; it is not re-synced from upstream. The local changes are listed in
+# steps/train/distill/src/VENDORED.md ("Local changes: student-sft's renderer and its test").
 #
 # The response template's trailing newline is decoded by the STEP TEMPLATE before this is
 # called, not here: it cannot cross gbserver's config fill as a real newline, so it travels
 # as a two-character escape. That is a property of granite.build's transport, so the
-# compensation lives on granite.build's side rather than in this ported file.
+# compensation lives on granite.build's side rather than in the renderer's own rules.
 #
 """Validate student-sft's step config and render it as an SFT YAML file.
 
@@ -354,6 +351,7 @@ def render(args: argparse.Namespace) -> dict[str, Any]:
     # hint unless precomputed_logits_dir is set, names the control `<student>_<corpus>_sft`
     # rather than as a distillation arm.
     for _key, _val in (
+        ("tracking_tool", args.tracking_tool),
         ("clearml_project", args.clearml_project),
         ("clearml_run_name", args.clearml_run_name),
         ("wandb_entity", args.wandb_entity),
@@ -373,6 +371,38 @@ def render(args: argparse.Namespace) -> dict[str, Any]:
         # Merged UNDER the contract keys: a collision is an error, not a silent winner. An
         # escape hatch that can override an explicit contract key is not an escape hatch, it is
         # a second config system with undefined precedence.
+        # report_to chooses the tracking integrations, and the tracking block owns that: one tool
+        # per run, or none. Through here, `report_to: all` would turn on every installed one. The
+        # one exception is TensorBoard, which only writes local files: `report_to: tensorboard`
+        # (or a list of just that) is passed through, and tracking.py keeps it beside the tool.
+        # `report_to: none`, `[none]` and `report_to: []` only turn integrations off, so they cannot
+        # conflict with the tracking block; configs use them to silence integrations, and they
+        # are accepted, normalized to [] (transformers' own reading of "none").
+        if "report_to" in extra:
+            value = extra["report_to"]
+            names = [value] if isinstance(value, str) else value
+            if (
+                value == "none"
+                or value == []
+                or (
+                    isinstance(value, list)
+                    and value
+                    and all(n == "none" for n in value)
+                )
+            ):
+                # transformers reads ["none"] as none too.
+                extra["report_to"] = []
+            elif not (
+                isinstance(names, list)
+                and names
+                and all(n == "tensorboard" for n in names)
+            ):
+                raise ConfigError(
+                    f"extra_config_yaml sets report_to: {value!r}. Only tensorboard (on its own), "
+                    "none, [none] or [] may be set here; the tracking tool is the step's tracking "
+                    "block's to choose: set tracking.tool (wandb, clearml or none) instead, and "
+                    "leave none out of a list."
+                )
         collisions = sorted(set(extra) & set(cfg))
         if collisions:
             raise ConfigError(
@@ -424,6 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--nodes", type=int, default=1)
     # Tracking. Default "" rather than None so an unset step config key round-trips as "unset"
     # instead of the literal string "None".
+    p.add_argument("--tracking-tool", default="")
     p.add_argument("--clearml-project", default="")
     p.add_argument("--clearml-run-name", default="")
     p.add_argument("--wandb-entity", default="")
