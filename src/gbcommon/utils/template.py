@@ -60,6 +60,13 @@ strict_env.filters["path_basename"] = lambda x: os.path.basename(os.path.normpat
 strict_env.filters["indent"] = indent
 
 
+def data_keys(data: Any) -> list[str]:
+    """Return the sorted top-level keys of data, for logging without values."""
+    if isinstance(data, dict):
+        return sorted(str(k) for k in data)
+    return []
+
+
 def fill_template(templ: str, data: dict, strict: bool = False) -> str:
     template = None
     curr_env = strict_env if strict else env
@@ -70,7 +77,15 @@ def fill_template(templ: str, data: dict, strict: bool = False) -> str:
     try:
         return template.render(data)
     except Exception as e:
-        logger.error("failed to use the data %s to fill the template:\n%s", data, templ)
+        # Log only the exception and the top-level keys of data. The values can
+        # hold literal credentials (issue #580).
+        logger.error(
+            "failed to use the data (top-level keys: %s) to fill the template "
+            "(error: %s):\n%s",
+            data_keys(data),
+            e,
+            templ,
+        )
         raise RuntimeError(
             f"failed to use the data to fill the template:\n{templ}"
         ) from e

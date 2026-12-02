@@ -17,6 +17,7 @@ from jinja2.ext import debug
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import BaseModel
 
+from gbcommon.utils.template import data_keys
 from gbserver.utils.logger import get_logger
 from gbserver.utils.utils import short_alphanumeric_lower_hash
 
@@ -131,8 +132,12 @@ def fill_template(templ: str, data: dict, strict: bool = False) -> str:
             "try again ==="
         )
         logger.error("template.render error: %s", e)
+        # Log only the top-level keys of data. The values are often the full
+        # build/step config and can hold literal credentials (issue #580).
         logger.error(
-            "failed to use the data '%s' to fill the template:\n%s", data, templ
+            "failed to use the data (top-level keys: %s) to fill the template:\n%s",
+            data_keys(data),
+            templ,
         )
         raise RuntimeError(
             f"failed to use the data to fill the template:\n{templ}"
