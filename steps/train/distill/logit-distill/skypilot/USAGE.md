@@ -1,16 +1,15 @@
-# logit-distill (SkyPilot / LSF or SLURM)
+# logit-distill (SkyPilot / SLURM)
 
 Distils a small **student** from a larger **teacher** with the GOLD trainer (generalized
-JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot LSF or SLURM
-cloud (one step, both subtypes).
+JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot SLURM
+cloud.
 The step renders the trainer's config, assigns each node its role (trainer, or vLLM server
 on the on-policy path) and starts `accelerate` with that node's rank. It registers the
 checkpoint directory as a `model` artifact, and optionally each intermediate checkpoint as
 soon as it is written.
 
 > **Developing or testing this step?** See `steps/train/distill/logit-distill/skypilot/README.md` in the
-> granite.build repository for how the step is generated, tested, and published — including
-> the opt-in that runs the real two-node BlueVela build test.
+> granite.build repository for how the step is generated, tested, and published.
 
 ## Referencing the step
 
@@ -102,7 +101,7 @@ think-filtered** (`*_nothink.jsonl`): an assistant completion containing an inli
 | `nccl_debug_subsys` | string | `NCCL_DEBUG_SUBSYS`. Default: `INIT,NET`. |
 | `nccl_timeout_ms` | integer | Collective timeout (`TORCH_NCCL_TIMEOUT_MS` and `NCCL_TIMEOUT`). 1 h survives a slow 30B teacher forward without spurious aborts; lower it for debugging so a hang reports in minutes. Default: `3600000`. |
 | `nccl_enable_monitoring` | boolean | `TORCH_NCCL_ENABLE_MONITORING`: whether torch's monitor thread may abort a stalled collective. The reference launcher disables this; it defaults on here because with it off a deadlock hangs forever holding the allocation, with no diagnostic. Default: `true`. |
-| `nccl_ib_hca` | string | `NCCL_IB_HCA` for this run, overriding the environment's `nccl_tuning_file`. Empty => not touched. Keep the tuning file's exclusions when setting it, e.g. on BlueVela `^=mlx5_1,mlx5_6,mlx5_8` drops the mlx5_8 rail on top of the storage NICs. Default: `""`. |
+| `nccl_ib_hca` | string | `NCCL_IB_HCA` for this run, overriding the environment's `nccl_tuning_file`. Empty => not touched. Keep the tuning file's exclusions when setting it: extend its `^=` exclusion list with the rail to drop rather than replacing it. Default: `""`. |
 
 #### On-policy
 
@@ -295,7 +294,7 @@ inputs:
   corpus:
     binding: corpus.corpus
   teacher:
-    uri: "env:///proj/.../teacher"
+    uri: "env://<shared-fs>/models/teacher"
     type: model
   vllm:                               # external-server on-policy path only
     binding: rollout-server.vllm_url
@@ -329,10 +328,10 @@ and checks one.
 
 `run` executes on **every** node with that node's own rank, read from SkyPilot's own
 generic topology vars (`SKYPILOT_NODE_RANK`, `SKYPILOT_NUM_NODES`, `SKYPILOT_NODE_IPS`,
-`SKYPILOT_NUM_GPUS_PER_NODE` — present on both the lsf and slurm subtypes, unlike LSF's
-provisioner-specific `RANK`/`TOTAL_NODES`/`MASTER_ADDR`/`MASTER_PORT`). All paths are under
-`$GB_BUILD_WORKDIR` (the per-run workdir, on `/proj` on BlueVela and identity-mounted into
-the container), falling back to the current directory when unset:
+`SKYPILOT_NUM_GPUS_PER_NODE` — present on the slurm subtype) rather than
+provisioner-specific names. All paths are under
+`$GB_BUILD_WORKDIR` (the per-run workdir, on the cluster's shared filesystem and
+identity-mounted into the container), falling back to the current directory when unset:
 
 - `$DISTILL_HOME/steps/logit-distill` — the step's `src/` (config renderer and residency
   check), baked into the image.
@@ -356,16 +355,16 @@ granite.build:
   name: logit-distill-example
   targets:
     train:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
-          uri: "env:///proj/.../student_overlays/granite-4.1-3b-base-hub"
+          uri: "env://<shared-fs>/student_overlays/granite-4.1-3b-base-hub"
           type: model
         teacher:
-          uri: "env:///proj/.../teacher_overlays/granite-4.2-30b"
+          uri: "env://<shared-fs>/teacher_overlays/granite-4.2-30b"
           type: model
         corpus:
-          uri: "env:///proj/.../subsampled_0.4_shuffled_nothink.jsonl"
+          uri: "env://<shared-fs>/subsampled_0.4_shuffled_nothink.jsonl"
           type: dataset
       outputs:
         checkpoint:
@@ -380,9 +379,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H100:8"
-                memory: 256           # host memory per node; the LSF default is 16G
-                cluster: "bluevela"
-                zone: "normal"
+                memory: 256           # host memory per node; state it (see below)
             gold_config:
               gradient_accumulation_steps: 12
 ```
@@ -399,7 +396,7 @@ instead of four. For a full chain (align, data-prep, optional SFT, logit-distill
 |---|---|
 | Pinned deps (torch, transformers, trl, vllm, deepspeed) | baked into the shared GPU image via `uv sync --locked` at build time (see "Image" above) |
 | Trainer (`gold.py`, `custom_gold_trainer.py`, DeepSpeed config) | baked into the shared GPU image, from `steps/train/distill/src/` (see [Source delivery](#source-delivery)) |
-| Job submission, container import, per-node rank/master | the provisioner (LSF's `bsub`/`blaunch`/enroot, or SLURM's `sbatch`/`srun`/pyxis) |
+| Job submission, container import, per-node rank/master | the provisioner (SLURM's `sbatch`/`srun`/pyxis) |
 | Config rendering, node roles, `accelerate` launch | this step |
 
 ### Choosing a student/teacher pair
@@ -459,11 +456,11 @@ data instead.
 - **Keep `save_total_limit` high.** An early, less-forgotten checkpoint is often the best one
   to evaluate; a small limit deletes it irrecoverably.
 - **The image is an SM90 (H100) build** and will not run on A100.
-- **LSF and SLURM only** (`subtypes: [lsf, slurm]`) — not yet validated on aws/kubernetes.
+- **SLURM only** (`subtypes: [slurm]`) — not yet validated on aws/kubernetes.
 - **Multi-node needs a SkyPilot build with multi-node support for the subtype in use.**
   gbserver refuses the launch otherwise rather than silently running on one node.
-- **State host memory on LSF.** The LSF provisioner defaults to 16G per node, and a
-  host-memory kill presents as a cross-node NCCL hang.
+- **State host memory.** A host-memory kill presents as a cross-node NCCL hang — say
+  what the run needs.
 
 ### Weight residency refusal
 
@@ -479,9 +476,9 @@ The check is metadata-only (`mmlsattr`, and `st_blocks` arithmetic where `mmlsat
 answer) and never touches file contents. It refuses on OFFLINE — GPFS's own verdict, or a
 large file with almost nothing allocated — or on a path it cannot stat at all; the
 cannot-stat refusal is not overridden by `allow_offline_weights`. If it cannot measure, it
-warns and proceeds, and a hub id rather than a path is not a finding. On BlueVela the
-environment bind-mounts `/usr/lpp/mmfs` so the container gets `mmlsattr`'s answer rather than
-only the arithmetic's. It is **not** a completeness check: a resident shard can still be
+warns and proceeds, and a hub id rather than a path is not a finding. Where the
+environment bind-mounts the cluster's shared-filesystem client tools, the container gets
+`mmlsattr`'s answer rather than only the arithmetic's. It is **not** a completeness check: a resident shard can still be
 truncated.
 
 ### Loss arms
@@ -617,7 +614,7 @@ The checkpoint directory is under `GB_BUILD_WORKDIR`, which is new for every bui
 target run, so the trainer's own auto-resume (`gold.py` resumes when its `output_dir` already
 holds a `checkpoint-*`) never finds an earlier run's checkpoints. `resume_from_checkpoint_dir`
 names the `<run_name>_node<N>` directory of an earlier run, e.g.
-`/proj/.../builds/<build>/runs/<run>/checkpoints/<run_name>_node2`. Before the trainer
+`<shared-fs>/builds/<build>/runs/<run>/checkpoints/<run_name>_node2`. Before the trainer
 starts, rank 0 hardlinks every **complete** `checkpoint-<N>` from there into this run's
 checkpoint directory (falling back to a copy across filesystems; incomplete ones, and names
 HF never loads such as `checkpoint-final`, are skipped) and the trainer resumes from the
@@ -776,12 +773,12 @@ single node. On-policy continues from a good off-policy checkpoint — bind the 
 input to that checkpoint, not the base overlay. `--use_vllm` is passed to the trainer
 explicitly in both directions from `vllm_num_servers`: emitted only negatively, an
 on-policy run would allocate a vLLM node and then generate locally, leaving the server idle
-(build `d77546a9` did exactly that and died in the local path).
+(an early run did exactly that and died in the local path).
 
 With the optional `vllm` input bound, the server lives in another target's allocation and
 every node here trains. The trainer pushes updated student weights to the server over NCCL,
 so an external server means a NCCL process group spanning two allocations. This path has
-run on LSF (build `9973e766`) and on SLURM (on-policy smoke `9e5794c1` on BlueVela), each
+run on SLURM (an on-policy smoke run),
 against `student-rollout-generator` with all 362 parameter tensors synced across the two
 allocations (`n_sync_params: 362`). The renderer refuses the `vllm` input with `vllm_num_servers: 0` (the run
 would train off-policy while a server sat idle) or with `lmbda: 0` (the student would never

@@ -86,8 +86,8 @@ class TestRankHandling:
     """accelerate owns per-process rank; SkyPilot's vars are node-level.
 
     NODE_RANK is read from SKYPILOT_NODE_RANK (SkyPilot's own generic var,
-    confirmed present on both the lsf and slurm subtypes), not from RANK
-    (LSF-only) -- see the step's header comment.
+    confirmed present on the slurm subtype), not from provisioner-specific
+    RANK -- see the step's header comment.
     """
 
     def test_topology_is_snapshotted_from_skypilot_generic_vars(self, run_script):
@@ -135,8 +135,8 @@ class TestRankZeroGuards:
     def test_commit_metadata_is_guarded(self, run_script):
         # Anchored on the FULL key rather than the bare GB_STEP_METADATA_KEY prefix, in
         # case a future addition reuses it. The trainer's commit is now recorded by the
-        # shared source-delivery region's own distill_code_commit echo (kd_sandbox_commit
-        # no longer exists as a separate concept: there is only one checkout now), and
+        # shared source-delivery region's own distill_code_commit echo (the old
+        # per-checkout commit key no longer exists: there is only one checkout now), and
         # that region's own guard is asserted directly by
         # TestDistillSourceDelivery.test_the_region_runs_above_the_rank_split.
         marker = "GB_STEP_METADATA_KEY:distill_code_commit"
@@ -180,7 +180,7 @@ class TestOnPolicyForwardCompatibility:
 
         gold.py defaults --use_vllm to False and custom_gold_trainer.py branches on
         it, so a template emitting the flag only negatively leaves an on-policy run
-        generating locally while its allocated server sits idle — build d77546a9 did
+        generating locally while its allocated server sits idle — an early run did
         exactly that. Asserted here as the unrendered expression, because this suite
         reads the template rather than a render;
         test/unit/builtins/steps/test_distill_gold.py renders both branches.
@@ -196,17 +196,17 @@ class TestStepDeclaration:
         assert step["type"] == "training"
         assert step["outputs"]["optional"]["checkpoint"]["type"] == "model"
 
-    def test_restricted_to_lsf_and_slurm(self, step):
+    def test_restricted_to_slurm(self, step):
         """The topology this step reads (SKYPILOT_NODE_RANK & co.) is SkyPilot's
-        own generic set, confirmed present on both subtypes -- so one step
-        serves both. Still excludes aws/kubernetes: the image is an SM90 build
+        own generic set, confirmed present on the slurm subtype. Still excludes
+        aws/kubernetes: the image is an SM90 build
         that cannot run on A100, and those subtypes aren't validated for this
         step yet."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_no_setup_phase(self, launcher):
-        """The trainer comes from /proj, so there is nothing to clone or install —
-        and a setup phase would be one more thing to fail per node."""
+        """The trainer is baked into the image, so there is nothing to clone or
+        install — and a setup phase would be one more thing to fail per node."""
         assert "setup" not in launcher
 
     def test_resources_are_left_to_the_build(self, launcher):
@@ -386,8 +386,7 @@ class TestMasterAddressIsAnIp:
 
     SKYPILOT_NODE_IPS is SkyPilot's own node-IP list (confirmed newline-joined,
     rank-ordered, in SkyPilot's own task_codegen.py), so its first entry is
-    already an IP on both the lsf and slurm subtypes -- unlike LSF's own
-    MASTER_ADDR, which is a short hostname. No /etc/hosts/getent resolution is
+    already an IP on the slurm subtype. No /etc/hosts/getent resolution is
     needed as a result.
     """
 
@@ -402,9 +401,8 @@ class TestMasterAddressIsAnIp:
 class TestExternalVllmServer:
     """The on-policy path where the server is a separate target, reached by URL.
 
-    NOT YET RUN ON A CLUSTER. Everything here is a contract test; the open
-    question is whether the trainer's NCCL weight-sync group can span two LSF
-    allocations, which no test can answer.
+    Everything here is a contract test; whether the trainer's NCCL weight-sync
+    group can span two allocations is what a cluster run answers.
     """
 
     def test_the_url_is_an_optional_mem_input(self, step):
@@ -487,8 +485,8 @@ class TestDistillSourceDelivery:
     into the shared GPU image (steps/train/distill/images/gpu/Dockerfile COPYs
     steps/train/distill/src/), not cloned at job-launch time. logit-distill is the one
     ported step that runs multi-node, where a runtime clone needs its own
-    rank-0-clones/others-wait guard against a real race (measured on build
-    7e9995b3) -- baking the source in sidesteps that race entirely instead of
+    rank-0-clones/others-wait guard against a real race (measured on a real
+    run) -- baking the source in sidesteps that race entirely instead of
     guarding it.
     """
 
@@ -920,10 +918,10 @@ class TestResumeFromCheckpointDir:
 
     def test_the_resumed_state_takes_this_runs_save_and_logging_steps(self, tmp_path):
         """HF restores trainer_state.json whole, so without the rewrite the run
-        saves on the source's 1000-step grid, not its own (build 4c758672, A1)."""
+        saves on the source's 1000-step grid, not its own."""
         src = tmp_path / "src"
         for step in (1000, 2000):
-            # c2000's grid, which A1 resumed from.
+            # The source's grid, which the measured run resumed from.
             self._checkpoint(src, step, save_steps=1000, logging_steps=1)
 
         result, dst = self._run(tmp_path, src, save_steps=250, logging_steps=1)
@@ -1162,7 +1160,7 @@ class TestResumeFromCheckpointDir:
         """vllm_num_servers 1 with vllm_server_url set is the on-policy recipes'
         topology: the server is another target's allocation, so all 2 x 8 ranks
         train and a 16-shard checkpoint resumes. Counting the server against this
-        allocation refused exactly that resume, as 8 ranks (build 9c265991's
+        allocation refused exactly that resume, as 8 ranks (a measured
         relaunch)."""
         src = tmp_path / "src"
         self._checkpoint(src, 500)
@@ -1252,8 +1250,8 @@ class TestNcclIbHcaOverride:
         assert "NCCL_IB_HCA" not in launcher["envs"]
 
     def test_set_is_exported_before_the_trainer(self):
-        rendered = self._render("^=mlx5_1,mlx5_6,mlx5_8")
-        export = rendered.index('export NCCL_IB_HCA="^=mlx5_1,mlx5_6,mlx5_8"')
+        rendered = self._render("^=mlx4_0,mlx4_3")
+        export = rendered.index('export NCCL_IB_HCA="^=mlx4_0,mlx4_3"')
         assert export < rendered.index("accelerate launch")
 
 
@@ -1355,8 +1353,10 @@ class TestSlurmExecutorEnv:
 # just before the train_dir change, and pin that nothing train_dir (or rollout_stop_file)
 # adds leaks into a render that does not set it. Regenerated since only for changes that
 # legitimately alter the no-train_dir render, each named in its commit: the shared
-# completeness rule in the watcher, the move-aside's skip for seeded checkpoints, and the
-# watcher's backgrounded, killable sleep (the emit cases only).
+# completeness rule in the watcher, the move-aside's skip for seeded checkpoints, the
+# watcher's backgrounded, killable sleep (the emit cases only), and the subtype
+# retirement (run-block comments reworded; the resume token no longer reads the
+# retired subtype's job id).
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 

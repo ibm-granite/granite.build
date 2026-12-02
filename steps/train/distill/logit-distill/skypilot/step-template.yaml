@@ -1,19 +1,19 @@
 name: logit-distill
 version: 1.0.0
 # GOLD knowledge distillation (generalized JSD) of a small student from a larger
-# teacher, via the SkyPilot LSF or SLURM cloud (one step, both subtypes — see
-# `environment_configs.Skypilot.subtypes` below).
+# teacher, via the SkyPilot SLURM cloud (see `environment_configs.Skypilot.subtypes`
+# below).
 #
 # Division of labour, which is what keeps this step small: the provisioner
-# (LSF's bsub/blaunch/enroot, or SLURM's sbatch/srun/pyxis) already owns job
-# submission, the multi-node fan-out, and container image import/creation. The
-# per-node topology this step reads (SKYPILOT_NODE_RANK / _NUM_NODES /
+# (SLURM's sbatch/srun/pyxis)
+# already owns job submission, the multi-node fan-out, and container image
+# import/creation. The per-node topology this step reads (SKYPILOT_NODE_RANK / _NUM_NODES /
 # _NODE_IPS / _NUM_GPUS_PER_NODE) is SkyPilot's own generic, backend-agnostic
-# set — confirmed present on both subtypes directly from `sky`'s own source
+# set — confirmed present directly from `sky`'s own source
 # (`sky/backends/task_codegen.py`; SLURM's executor re-asserts rank/node-count/
 # node-ips at run time in `sky/skylet/executor/slurm.py`). `MASTER_ADDR`/
-# `MASTER_PORT` have no SkyPilot-generic equivalent (LSF's own provisioner sets
-# them; SLURM's doesn't), so this step derives both itself from the generic
+# `MASTER_PORT` have no SkyPilot-generic equivalent (SLURM's provisioner doesn't
+# set them), so this step derives both itself from the generic
 # vars instead of reading provisioner-specific names — see the topology
 # snapshot below. This keeps the script itself ignorant of which subtype it is
 # running on: no `{% if %}`/subtype branching inside `run`, matching this
@@ -22,7 +22,7 @@ version: 1.0.0
 # anti-pattern — "a default that helps on slurm and harms on kubernetes is
 # worse than none"). Genuinely subtype-specific concerns (NCCL tuning) stay
 # out of this step entirely and come from each environment's own
-# `nccl_tuning_file`, the same way LSF's already does.
+# `nccl_tuning_file`.
 #
 # So the launcher scripts from the ansible path are NOT ported here — this step
 # replaces only their inner logic: render the trainer's config, then start
@@ -31,10 +31,11 @@ version: 1.0.0
 # The trainer itself (gold.py, custom_gold_trainer.py, run_vllm_serve.py, and their
 # shared helpers) is the same in-repo package every other distillation step uses
 # (steps/train/distill/src/), baked into the shared GPU image -- not a separate
-# checkout. This used to be a distinct `kd_code_dir` pointing at a live /proj
-# checkout, which meant a trainer fix landed without touching granite.build at the
-# cost of the checkout being unpinned, and meant the trainer's own source could not
-# be inspected without filesystem access to that path. Keeping it in this repo
+# checkout. This used to be a distinct `kd_code_dir` pointing at a live
+# shared-filesystem checkout, which meant a trainer fix landed without touching
+# granite.build at the cost of the checkout being unpinned, and meant the
+# trainer's own source could not be inspected without filesystem access to
+# that path. Keeping it in this repo
 # makes the trainer itself pinned, versioned, and publicly readable like the rest
 # of this collection.
 type: training
@@ -46,8 +47,8 @@ config:
   # directly into the shared GPU image (steps/train/distill/images/gpu/Dockerfile COPYs
   # steps/train/distill/src/) rather than cloned at job-launch time. gold is the one
   # ported step that runs multi-node, where a runtime clone needs its own
-  # rank-0-clones/others-wait guard against a real race (measured on build
-  # 7e9995b3) -- baking the source into the image sidesteps that race entirely
+  # rank-0-clones/others-wait guard against a real race (measured on a real
+  # run) -- baking the source into the image sidesteps that race entirely
   # instead of guarding it, and gives every recipe the vendored trainer's
   # fields unconditionally with no checkout to point at. See the static
   # CODE_DIR/PYBIN at the top of `run` below instead of a clone.
@@ -77,7 +78,7 @@ config:
   # EMPTY by default, and then nothing below renders. Set, it names the checkpoint
   # directory of an earlier run of this step — the `<run_name>_node<N>` directory
   # holding its checkpoint-<N> subdirectories, e.g.
-  #   /proj/.../builds/<build>/runs/<run>/checkpoints/<run_name>_node2
+  #   <shared-fs>/builds/<build>/runs/<run>/checkpoints/<run_name>_node2
   #
   # Needed because the checkpoint directory is under GB_BUILD_WORKDIR, which is new
   # for every build and target run, so the trainer's own auto-resume (gold.py
@@ -167,8 +168,9 @@ config:
     # contents, and it refuses on OFFLINE -- GPFS's own verdict, or a large file
     # with almost nothing allocated -- or on a path it cannot stat at all. If it
     # cannot measure, it warns and proceeds. A hub id rather than a path is not a
-    # finding either. On BlueVela the environment bind-mounts /usr/lpp/mmfs so
-    # the container gets mmlsattr's answer rather than only the arithmetic's.
+    # finding either. Where the environment bind-mounts the shared-filesystem
+    # client tools, the container gets mmlsattr's answer rather than only the
+    # arithmetic's.
     check_weight_residency: true
     # Proceed anyway. Announces itself in the log; for the case where you know
     # the recall is already running.
@@ -295,8 +297,8 @@ config:
     # only sets it when unset). EMPTY => not touched, and the tuning file's value
     # stands. Exported from the run block, never as a launcher env, because an empty
     # env value would reach NCCL as "use every HCA" -- storage NICs included.
-    # Keep the tuning file's exclusions when adding one, e.g. on BlueVela
-    # "^=mlx5_1,mlx5_6,mlx5_8" drops the mlx5_8 rail on top of the storage NICs.
+    # Keep the tuning file's exclusions when adding one: extend its `^=`
+    # exclusion list with the rail to drop rather than replacing it.
     nccl_ib_hca: ""
 
     # ── On-policy (online), default off ─────────────────────────────────────
@@ -393,10 +395,10 @@ inputs:
     # trainer is given the address on gold.py's command line. Unbound keeps the
     # in-allocation split that gold_config.vllm_num_servers alone selects.
     #
-    # RUN ON LSF, NOT YET ON SLURM. The trainer pushes updated student weights to the
-    # server over NCCL (the reference launcher's VLLM_NCCL_COORDINATOR_PORT), so an
-    # external server means a NCCL process group spanning two allocations. LSF build
-    # 9973e766 showed that works there; SLURM has not been tried.
+    # RUN ON SLURM (an on-policy smoke run). The trainer pushes updated student
+    # weights to the server over NCCL (the reference launcher's
+    # VLLM_NCCL_COORDINATOR_PORT), so an external server means a NCCL process
+    # group spanning two allocations, which that run showed works.
     vllm:
       type: fileset
       accept: [binding]
@@ -408,13 +410,12 @@ outputs:
 
 environment_configs:
   Skypilot:
-    # Shared across LSF and SLURM: the topology this step reads is SkyPilot's
-    # own generic SKYPILOT_* set (see the header comment above), not a
-    # provisioner-specific contract, so one step serves both. Still excludes
-    # aws/kubernetes: the image is an SM90 (H100) build that cannot run on
-    # A100, and those subtypes aren't validated for this step yet.
+    # The topology this step reads is SkyPilot's own generic SKYPILOT_* set
+    # (see the header comment above), not a provisioner-specific contract.
+    # Still excludes aws/kubernetes: the image is an SM90 (H100) build that
+    # cannot run on A100, and those subtypes aren't validated for this step
+    # yet.
     subtypes:
-      - lsf
       - slurm
     default_launcher: gold
     launchers:
@@ -491,8 +492,7 @@ environment_configs:
             {% endfor %}
 
             # This node's rank. SKYPILOT_NODE_RANK is SkyPilot's own generic var,
-            # confirmed present on both the lsf and slurm subtypes (see the header
-            # comment) — unlike RANK, which only LSF's provisioner sets.
+            # confirmed present on the slurm subtype (see the header comment).
             NODE_RANK="${SKYPILOT_NODE_RANK:-0}"
             {%- if rollout_stop %}
 
@@ -544,15 +544,10 @@ environment_configs:
             # generic vars (NODE_RANK was already read above, before source
             # delivery). SKYPILOT_NODE_IPS is newline-joined and rank-ordered
             # (confirmed in SkyPilot's own task_codegen.py), so its first line
-            # is always rank 0's address — already an IP, unlike LSF's
-            # MASTER_ADDR, which is a short hostname needing /etc/hosts
-            # resolution. MASTER_PORT has no SkyPilot-generic equivalent on
-            # either subtype, so it's derived the same way LSF's own
-            # provisioner derives its port from LSB_JOBID
-            # (sky/provision/lsf/instance.py): offset a base port by the job
-            # id mod 1000, using SKYPILOT_INTERNAL_JOB_ID instead since that
-            # one is generic (confirmed set on both subtypes in
-            # sky/backends/task_codegen.py).
+            # is always rank 0's address — already an IP. MASTER_PORT has no
+            # SkyPilot-generic equivalent, so it's derived by offsetting a base
+            # port by the job id mod 1000, using SKYPILOT_INTERNAL_JOB_ID
+            # (confirmed set in sky/backends/task_codegen.py).
             NODES="${SKYPILOT_NUM_NODES:-1}"
             # Refuse rather than guess: the rank count must match the allocation, and a
             # default of 8 here would start 8 ranks on whatever was actually allocated --
@@ -594,9 +589,9 @@ environment_configs:
               "teacher={{ bindings.teacher.binding.path }}"
             {% endif %}
 
-            # MADDR is already an IP (see above), unlike LSF's short-hostname
-            # MASTER_ADDR, so no /etc/hosts/getent resolution is needed here —
-            # accelerate gets the address directly.
+            # MADDR is already an IP (see above), so no /etc/hosts/getent
+            # resolution is needed here — accelerate gets the address
+            # directly.
             MIP="$MADDR"
             echo "logit-distill: master $MADDR -> $MIP:$MPORT"
 
@@ -648,7 +643,7 @@ environment_configs:
             # GB_BUILD_WORKDIR, so a marker already here is the previous attempt's and
             # must not release anyone; the token is built as the clone handshake's is.
             RESUME_SEEDED="$CKPT_DIR/.resume-seeded"
-            RESUME_TOKEN="${GB_SKYPILOT_LAUNCH_ID:-}:${SKYPILOT_INTERNAL_JOB_ID:-}:${LSB_JOBID:-${SLURM_JOB_ID:-}}"
+            RESUME_TOKEN="${GB_SKYPILOT_LAUNCH_ID:-}:${SKYPILOT_INTERNAL_JOB_ID:-}:${SLURM_JOB_ID:-}"
             {%- if done_check %}
             # Set when the checkpoint the trainer would resume from is already at the
             # end of training; rank 0 then hands the other ranks "done:<token>".
@@ -824,10 +819,10 @@ environment_configs:
               # HF Trainer restores trainer_state.json whole on resume, and with it the
               # SOURCE run's save_steps and logging_steps: this run's --save-steps is
               # replaced with a warning nobody sees, and every rung of this run's
-              # ladder that is not also on the source's grid is never written (build
-              # 4c758672, A1: a 250-step ladder on c2000's 1000). Rewrite both in the
-              # checkpoint the trainer resumes from. Single-quoted so an unsubstituted
-              # value reaches its FATAL message instead of tripping `set -u`.
+              # ladder that is not also on the source's grid is never written
+              # (measured: a 250-step ladder over a source saved every 1000). Rewrite
+              # both in the checkpoint the trainer resumes from. Single-quoted so an
+              # unsubstituted value reaches its FATAL message instead of tripping `set -u`.
               "$PYBIN" "$DISTILL_HOME/steps/logit-distill/align_resume_state.py" --checkpoint "$RESUME_CKPT" \
                 --save-steps '{{ config.gold_config.save_steps }}' \
                 --logging-steps '{{ config.gold_config.logging_steps }}'
@@ -1147,8 +1142,8 @@ environment_configs:
                 # own /etc/ld.so.cache misses libcuda.so and Triton's driver
                 # discovery (which checks `ldconfig -p` before falling back to
                 # LD_LIBRARY_PATH) fails with "libcuda.so cannot found!".
-                # Unconditional and harmless where the gap doesn't exist (LSF,
-                # or a cache that's already current) — see
+                # Unconditional and harmless where the gap doesn't exist (a
+                # cache that's already current) — see
                 # steps/train/distill/images/gpu/README.md.
                 ldconfig 2>/dev/null || true
                 exec "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \
@@ -1169,7 +1164,7 @@ environment_configs:
             # (generate_on_policy_outputs) rather than to the server. Emitted only
             # negatively — as it was until now — an on-policy run allocates a vLLM
             # node, health-checks it, plumbs its address in, then generates locally
-            # and leaves the server idle. Build d77546a9 did exactly that, logged
+            # and leaves the server idle. An early run did exactly that, logged
             # not one request against the server, and died in the local path.
             {%- if done_check %}
             # Training already done: see the resume block. Every rank skips the
