@@ -40,7 +40,7 @@ set -uo pipefail
 # ---------------------------------------------------------------- locating our own parts
 # Identical to run-gold.sh, for the reason given there: STEP_HOME is derived from where THIS
 # FILE lives so that the RENDERED step command is runnable against the checkout, which is the
-# only way this step gets tested before there is an image (job 1138798).
+# only way this step gets tested before there is an image (found on a cluster run).
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 STEP_HOME="${STEP_HOME:-$HERE}"
 CHECKOUT_ROOT="$(cd -- "$STEP_HOME/../../.." 2>/dev/null && pwd || echo "")"
@@ -66,9 +66,9 @@ fi
 # arms cannot validate by different rules), and sft.py's own import graph reaches
 # gb_steps_post_training.distillation at MODULE scope. sft.py is launched FLAT (`cd $SFT_SRC`;
 # `accelerate launch sft.py`), which puts the flat directory on sys.path and the package root
-# nowhere -- so without this every rank dies during import, before argv is parsed. That is jobs
-# two real jobs: 49 s of allocation each, zero optimizer steps.
-# checks/import-layout.sh asserts this line against the real import graph.
+# nowhere -- so without this every rank dies during import, before argv is parsed. That
+# cost two real cluster runs: 49 s of allocation each, zero optimizer steps.
+# An upstream import-layout check asserts this line against the real import graph.
 SFT_PKG_ROOT="$(cd -- "$SFT_SRC/../.." 2>/dev/null && pwd || echo "")"
 [[ -n "$SFT_PKG_ROOT" ]] && export PYTHONPATH="$SFT_PKG_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -115,7 +115,7 @@ while (( $# )); do
     --deepspeed-config)     DS_CONFIG="$2"; shift 2 ;;
     # Flag PAIRS, no value. step-template.yaml renders `{% if %}--flag{% else %}--no-flag{% endif %}`
     # because jinja writes a YAML boolean with PYTHON casing, so `--flag {{ x }}` arrives as the
-    # literal string "False" and silently does nothing (job 1138651).
+    # literal string "False" and silently does nothing (found on a cluster run).
     --use-liger-memory-opt)    LIGER_MEM="1"; shift ;;
     --no-use-liger-memory-opt) LIGER_MEM="0"; shift ;;
     --use-liger-swiglu-mlp)    LIGER_SWIGLU="1"; shift ;;
@@ -166,9 +166,10 @@ export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 
 # SFT_DRY_RUN=1 STOPS HERE: every argument parsed, nothing done.
 #
-# WHO ASKS FOR THIS. checks/sft-drift.sh exists to catch a flag the step template passes that this
-# launcher no longer accepts -- the class of defect that shipped --hidden-loss-gamma to a config
-# nothing read. To catch it, the check has to run the rendered command far enough to prove the arg
+# WHO ASKS FOR THIS. The upstream drift check exists to catch a flag the step template
+# passes that this launcher no longer accepts -- the class of defect that shipped
+# --hidden-loss-gamma to a config nothing read. To catch it, the check has to run the
+# rendered command far enough to prove the arg
 # loop consumed everything, and then NOT train. Until now it got its stop by accident: the kernels
 # preflight below happened to fail under the check's `uv run` interpreter, so the check never
 # reached `mkdir -p "$OUTPUT_DIR"`. One warm cache away from launching a trainer inside a CPU-only
@@ -193,8 +194,8 @@ fi
 
 # Same precondition as run-gold.sh and the same reason: the student is a granitemoehybrid model
 # and its Mamba2 hub kernels are resolved at IMPORT time, so with HF_HUB_OFFLINE=1 a cold cache
-# is fatal after the GPUs are allocated (job 1136209). It applies identically here -- the
-# control loads the same student architecture as the treatment.
+# is fatal after the GPUs are allocated (measured on a cluster run). It applies identically
+# here -- the control loads the same student architecture as the treatment.
 #
 # ONE REPO MORE THAN run-gold.sh, and the difference is real rather than an oversight there:
 # this step ASKS for FA2 and the logit-distill step does not. render_sft_config.py always emits
@@ -206,7 +207,7 @@ fi
 # not from the `flash_attn` package (absent from the venv, unbuildable here: system CUDA 13.1 vs
 # torch's cu128). transformers resolves flash_attention_2 to kernels-community/flash-attn2 at
 # MODEL-LOAD time, which is offline and after the allocation, so a cold cache is fatal ~30 s in.
-# the upstream checks asserts that repo id by reading it out of transformers
+# the upstream check asserts that repo id by reading it out of transformers
 # instead of duplicating it here, and asserts it is cached.
 if [[ -f "$LIB_DIR/gold-kernels.sh" ]]; then
   source "$LIB_DIR/gold-kernels.sh"

@@ -750,7 +750,7 @@ def _decode_escapes(value: str) -> str:
     boundary, and gbserver fills every config string through Jinja
     (fill_objtemplate -> SandboxedEnvironment without keep_trailing_newline), which
     strips exactly one trailing newline from each VALUE. A real newline therefore
-    cannot survive the trip: build d8470f14 sent one and the step received
+    cannot survive the trip: an earlier build sent one and the step received
     ``<|im_start|>assistant``, masking loss from the wrong token with nothing to
     read. A two-character escape has no trailing whitespace to strip, so it arrives
     intact and is decoded here, once, at the far end.
