@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-PORTED from the upstream gb-steps-collection-post-training step collection:
-  path   steps/distill-corpus-prep/test/test_prep_corpus.py
-  commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
+Ported from an earlier step collection.
 
 Divergences, both about path resolution rather than behaviour:
   - upstream's sys.path.insert for the shared package is removed; conftest.py resolves it
@@ -12,7 +10,8 @@ Divergences, both about path resolution rather than behaviour:
   - the step's own src/ is already on PYTHONPATH via `make test`, so prep_corpus imports
     directly.
 
-Keep this a near-verbatim copy so re-syncing upstream stays a three-way merge.
+Keep this a near-verbatim copy; a re-sync needs the original revision, which this repo
+does not record.
 """
 
 """Unit tests for data-prep.
@@ -26,9 +25,9 @@ cannot lie about.
 What a stub CANNOT test is the property the step exists to guarantee: that a real Granite
 chat template produces a non-empty assistant mask, and that lengths measured here match the
 lengths the trainer will measure. Asserting that against a fake would be self-congratulation.
-It is tested by executing the RENDERED step-template command on BlueVela against real
-tokenizers -- see README.md -- which is also the only thing that exercises the seam between
-the template and the script.
+Testing it means executing the RENDERED step-template command against real tokenizers on a
+real cluster, which is also the only thing that exercises the seam between the template and
+the script.
 """
 import hashlib
 import json
@@ -432,7 +431,8 @@ def test_enable_thinking_comes_from_the_ROW_not_from_a_constant(field, expected)
 
 
 def test_a_tools_json_string_is_parsed_before_it_reaches_the_prompt_render():
-    """The character-by-character iteration bug (LSF 1137876), on the second render.
+    """The character-by-character iteration bug (measured on a cluster run), on the
+    second render.
 
     measure() is called on normalise()'s output, where `tools` is a list -- but
     prompt_token_count is also called directly by the parity check, on corpus rows where `tools`
@@ -1400,10 +1400,10 @@ def test_an_unexploded_build_records_zeroes_rather_than_omitting_the_keys(
 
 # --------------------------------------------------------------- real-data shapes
 #
-# Every test below was written against a shape found in data/distillation/en_sft_4.1 by
-# executing the step on it (LSF job 1137876), where 0 of 405,672 records survived. They are
-# regression tests for a corpus the unit suite had no reason to imagine: the 39 tests above
-# all passed while the step rejected an entire real dataset.
+# Every test below was written against a shape found in data/distillation/example_sft by
+# executing the step on it (measured on a cluster run), where 0 of 405,672 records
+# survived. They are regression tests for a corpus the unit suite had no reason to imagine:
+# the 39 tests above all passed while the step rejected an entire real dataset.
 
 
 def test_tools_stored_as_a_json_string_is_parsed_not_forwarded():
@@ -1454,7 +1454,7 @@ def test_tools_that_is_not_a_list_of_dicts_is_a_drop_not_a_render(bad):
 
 
 def test_tool_response_is_aliased_to_tool_and_counted():
-    # granite-4.2's template accepts `tool`; en_sft_4.1 spells it `tool_response`. The
+    # granite-4.2's template accepts `tool`; the source dataset spells it `tool_response`. The
     # template's `tool` branch emits literal <tool_response> tags, so they are one concept.
     stats: dict = {}
     msgs = [
@@ -1534,8 +1534,8 @@ def test_the_boundary_scopes_what_is_counted_not_just_what_is_dropped():
     # The template marks EVERY assistant turn as generation, but GOLD under
     # last_message_only supervises the final one. A multi-turn record must therefore report
     # fewer target tokens under last_message than under all_assistant. Single-turn data
-    # (the whole of bespoke_stratos) cannot show this difference, which is why job 1137876
-    # reported identical stats for both boundaries and looked fine.
+    # (the whole of bespoke_stratos) cannot show this difference, which is why an early
+    # cluster run reported identical stats for both boundaries and looked fine.
     class _TwoTurns:
         def apply_chat_template(self, convs, **k):
             return {
