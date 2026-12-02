@@ -18,7 +18,7 @@ gbserver's REST API at `/api/v1`.
 
 Server target and credentials are picked up from environment variables
 configured during `gb auth login`. See
-[Authentication](#auth) and the
+[Authentication](#auth--authentication) and the
 [REST API docs](../rest-api/README.md#authentication)
 for the full credential model.
 
@@ -51,7 +51,7 @@ Most-used group. Submit, monitor, and inspect builds.
 
 Common flags: `--param key=value` (repeatable), `--param-file <file>`
 (repeatable; layered over the recipe's `parameters.yaml`, later files win; see
-[Layering parameter files](../builds/build-yaml-reference.md#layering-parameter-files)),
+[Layering parameter files](../builds/build-yaml-specification.md#ii6-parameters-and-jinja-templating)),
 `--tag <name>`, `--skip-validation`, `--format json`.
 
 ### `artifact` — work with artifacts
