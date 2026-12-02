@@ -1,11 +1,11 @@
-# terminal-bench (the generic bridge) on the official Terminal-Bench 2.0 mirror -- BlueVela (SkyPilot / SLURM), tbench family image.
+# terminal-bench (the generic bridge) on the official Terminal-Bench 2.0 mirror on SkyPilot/SLURM, tbench family image.
 # Data: https://huggingface.co/datasets/harborframework/terminal-bench-2.0 @ f2e8c75e23add71613117eecc9498f53bcd7e04e
 # (the recipe's pin, DATASET/DATASET_REVISION below; the job downloads it at run start.
 # The prefetch has no entry for it, and terminal-bench does not run under hf_offline).
 #
 # LIMIT is empty: the full benchmark. For a quick functional check, score only the first N
 # examples (3-10 is enough to prove the plumbing):
-#   gb build start -f recipes/evals/tbench/terminal-bench-2.0/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
+#   gb build start -f recipes/evals/tbench/terminal-bench-2.0/skypilot/build.yaml --param-file <site.yaml> --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Override any value with --param KEY=VALUE.
 
 # ─── Model ────────────────────────────────────────────────────────────
@@ -46,11 +46,11 @@ TENSOR_PARALLEL_SIZE: 1
 SANDBOX_CACHE: ""
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
