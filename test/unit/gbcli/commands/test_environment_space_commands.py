@@ -171,3 +171,20 @@ def test_generate_create_needs_output_and_path(server, tmp_path):
     assert result.exit_code == 1
     assert "--output" in result.stderr
     server["put"].assert_not_called()
+
+
+def test_generate_create_only_options_need_create(server, tmp_path):
+    out = tmp_path / "environment.yaml"
+    result = _run("generate", "-f", _env_file(tmp_path), "-o", str(out), "--path", "a")
+    assert result.exit_code == 1
+    assert "--path: only used with --create" in result.stderr
+    assert not out.exists()
+
+
+def test_create_non_utf8_file_is_a_clean_error(server, tmp_path):
+    path = tmp_path / "latin1.yaml"
+    path.write_bytes("name: caf\xe9\n".encode("latin-1"))
+    result = _run("create", "-f", str(path), "--path", "a")
+    assert result.exit_code == 1
+    assert "not UTF-8" in result.stderr
+    server["put"].assert_not_called()

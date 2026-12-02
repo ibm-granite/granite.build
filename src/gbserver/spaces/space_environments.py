@@ -22,7 +22,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import yaml
 from pydantic import ValidationError
@@ -31,6 +31,7 @@ from gbserver.build.space import SPACE_YAML, _resolve_one_base_uri
 from gbserver.spaces.db_space import is_db_uri, new_unpack_dir
 from gbserver.spaces.environment_store import (
     SpaceEditConflict,
+    SpaceTreeError,
     edit_space_tree,
     read_space_tree,
 )
@@ -46,7 +47,9 @@ URI_PREFIX = f"space://{ENVIRONMENTS_DIR}/"
 SOURCE_SPACE = "space"
 # Cap on an uploaded environment.yaml.
 MAX_ENVIRONMENT_BYTES = 256 * 1024
-_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
+# A path segment: no leading '.', so no '.', '..' or hidden directories (which
+# scan_environments' glob would not see).
+_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
 
 class EnvironmentPathError(ValueError):
@@ -108,26 +111,32 @@ def normalize_env_path(env_path: str) -> str:
         The path without surrounding slashes.
 
     Raises:
-        EnvironmentPathError: Empty, absolute, ``.``/``..`` segments, or
-            characters outside ``[A-Za-z0-9._-]`` in a segment.
+        EnvironmentPathError: Empty, a segment starting with ``.`` (so
+            ``.``, ``..`` and hidden directories), or characters outside
+            ``[A-Za-z0-9._-]`` in a segment.
     """
     path = env_path.strip()
     if path.startswith(URI_PREFIX):
         path = path[len(URI_PREFIX) :]
     path = path.strip("/")
     segments = path.split("/") if path else []
-    if not segments or any(
-        s in (".", "..") or not _SEGMENT.fullmatch(s) for s in segments
-    ):
+    if not segments or not all(_SEGMENT.fullmatch(s) for s in segments):
         raise EnvironmentPathError(
             f"invalid environment path {env_path!r}: use '/'-separated segments of"
-            " letters, digits, '.', '_' and '-'"
+            " letters, digits, '.', '_' and '-', not starting with '.'"
         )
     return path
 
 
 def parse_environment(content: str, source: str) -> EnvironmentConfig:
     """Parse and validate ``environment.yaml`` content.
+
+    Args:
+        content: The yaml text.
+        source: What it is, for messages (e.g. "environment 'a/b'").
+
+    Returns:
+        The validated config.
 
     Raises:
         EnvironmentContentError: Too large, not yaml, not a mapping, or not a
@@ -158,7 +167,15 @@ def parse_environment(content: str, source: str) -> EnvironmentConfig:
 
 
 def scan_environments(root: Path) -> List[str]:
-    """Paths of the environments under ``root/environments``, sorted."""
+    """Paths of the environments under ``root/environments``, sorted.
+
+    Args:
+        root: A space (or base) directory.
+
+    Returns:
+        Each ``<path>`` with an ``environments/<path>/environment.yaml``; none
+        when there is no ``environments/`` directory.
+    """
     env_root = root / ENVIRONMENTS_DIR
     if not env_root.is_dir():
         return []
@@ -185,7 +202,17 @@ def _is_nested(a: str, b: str) -> bool:
 
 
 def _read_info(root: Path, env_path: str, source: str) -> EnvironmentInfo:
-    """Describe one environment; tolerant of an unreadable file (fields None)."""
+    """Describe one environment from its yaml.
+
+    Args:
+        root: The space (or base) directory holding it.
+        env_path: Its path.
+        source: Its source label (SOURCE_SPACE or ``base:<i>``).
+
+    Returns:
+        Its info; ``name``/``type``/``subtype`` are None when the file is
+        unreadable or not a mapping (listing never fails on one bad file).
+    """
     try:
         data = yaml.safe_load(_env_file(root, env_path).read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError, EnvironmentPathError):
@@ -213,8 +240,11 @@ def _base_roots(
     Returns:
         The scannable bases, and the base_uris entries not scanned (remote
         schemes such as git, or entries that fail to resolve).
+
+    Raises:
+        SpaceTreeError: The space's space.yaml is not valid.
     """
-    config = _space_config(space_dir)
+    config = _space_config(space_dir, row.name)
     sources: List[_Source] = []
     skipped: List[str] = []
     space_uri = row.get_space_uri()
@@ -232,21 +262,37 @@ def _base_roots(
         if parsed.scheme != "file":
             skipped.append(entry)
             continue
-        sources.append(
-            _Source(label=f"base:{i}", root=Path(parsed.netloc + parsed.path))
-        )
+        # as_uri() percent-encodes (e.g. a db space's quoted dir name).
+        root = Path(unquote(parsed.netloc + parsed.path))
+        sources.append(_Source(label=f"base:{i}", root=root))
     return sources, skipped
 
 
-def _space_config(space_dir: Path) -> Optional[SpaceConfig]:
-    """The space's space.yaml (top level, else the first found), or None."""
+def _space_config(space_dir: Path, space_name: str) -> Optional[SpaceConfig]:
+    """The space's space.yaml (top level, else the first found), or None.
+
+    Args:
+        space_dir: The space directory.
+        space_name: The space, for messages.
+
+    Raises:
+        SpaceTreeError: The space.yaml cannot be read or is not valid.
+    """
     top = space_dir / SPACE_YAML
     found = (
         [str(top)]
         if top.is_file()
         else glob.glob(str(space_dir / "**" / SPACE_YAML), recursive=True)
     )
-    return SpaceConfig.from_yaml(Path(found[0])) if found else None
+    if not found:
+        return None
+    try:
+        return SpaceConfig.from_yaml(Path(found[0]))
+    except (OSError, yaml.YAMLError, ValidationError) as e:
+        logger.warning("space.yaml of space %s not readable: %s", space_name, e)
+        raise SpaceTreeError(
+            f"space {space_name!r}: its space.yaml is not valid"
+        ) from e
 
 
 def _check_collisions(
@@ -330,7 +376,7 @@ def create_environment(
     Raises:
         EnvironmentPathError, EnvironmentContentError, EnvironmentConflict:
             See normalize_env_path, parse_environment, _check_collisions.
-        UnsupportedSpaceBackend: The space is git-backed.
+        UnsupportedSpaceBackend: The space is neither file:// nor db:// (e.g. git).
     """
     path = normalize_env_path(env_path)
     config = parse_environment(content, f"environment {path!r}")
@@ -382,8 +428,10 @@ def remove_environment(
     Raises:
         EnvironmentPathError: Malformed path.
         EnvironmentNotFound: The space itself has no such environment.
-        EnvironmentConflict: The directory has other files and not ``recursive``.
-        UnsupportedSpaceBackend: The space is git-backed.
+        EnvironmentConflict: The directory has other files and not
+            ``recursive``, or holds another environment (even with
+            ``recursive``: it is never removed along with this one).
+        UnsupportedSpaceBackend: The space is neither file:// nor db:// (e.g. git).
     """
     path = normalize_env_path(env_path)
     return _retry_on_edit_conflict(
@@ -398,9 +446,16 @@ def _remove_in_tree(
     with ExitStack() as stack:
         root = stack.enter_context(edit_space_tree(row, dry_run=dry_run))
         env_file = _env_file(root, path)
-        if path not in scan_environments(root):
+        own = scan_environments(root)
+        if path not in own:
             raise EnvironmentNotFound(
                 f"environment {path!r} is not in the space itself"
+            )
+        inner = [p for p in own if p.startswith(path + "/")]
+        if inner:
+            raise EnvironmentConflict(
+                f"environment {path!r} contains environment {inner[0]!r}; remove"
+                " that first"
             )
         others = [
             p for p in env_file.parent.rglob("*") if p != env_file and p.is_file()
@@ -436,7 +491,7 @@ def list_environments(
         the base_uris entries that were not scanned (remote schemes).
 
     Raises:
-        UnsupportedSpaceBackend: The space is git-backed.
+        UnsupportedSpaceBackend: The space is neither file:// nor db:// (e.g. git).
     """
     with ExitStack() as stack:
         root = stack.enter_context(read_space_tree(row))
@@ -450,7 +505,15 @@ def list_environments(
 
 
 def _collect(sources: List[_Source]) -> List[EnvironmentInfo]:
-    """EnvironmentInfo for every environment of each source, marking shadowed ones."""
+    """EnvironmentInfo for every environment of each source.
+
+    Args:
+        sources: The space and its bases, in priority order.
+
+    Returns:
+        One entry per environment per source, ``shadowed`` when an earlier
+        source has the same path.
+    """
     seen: set = set()
     infos: List[EnvironmentInfo] = []
     for source in sources:
@@ -475,7 +538,7 @@ def describe_environment(row: StoredSpace, env_path: str) -> Tuple[str, str]:
     Raises:
         EnvironmentPathError: Malformed path.
         EnvironmentNotFound: Neither the space nor a local base has it.
-        UnsupportedSpaceBackend: The space is git-backed.
+        UnsupportedSpaceBackend: The space is neither file:// nor db:// (e.g. git).
     """
     path = normalize_env_path(env_path)
     with ExitStack() as stack:

@@ -128,6 +128,26 @@ def _call(request: Callable[[], Any]) -> Any:
         ) from e
 
 
+def _read_text(filename: str) -> str:
+    """Read a UTF-8 text file.
+
+    Args:
+        filename: The file.
+
+    Returns:
+        Its content.
+
+    Raises:
+        GenerateError: It cannot be read or is not UTF-8 text.
+    """
+    try:
+        return Path(filename).read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise GenerateError(f"{filename}: not UTF-8 text") from e
+    except OSError as e:
+        raise GenerateError(f"{filename}: cannot read: {e.strerror or e}") from e
+
+
 def environment_create(
     token: str,
     filename: str,
@@ -151,10 +171,11 @@ def environment_create(
         ``warnings``.
 
     Raises:
-        GenerateError: The file is not a valid environment.
+        GenerateError: The file cannot be read, is not UTF-8, or is not a
+            valid environment.
         EnvironmentServiceError: The space is unknown or gbserver refused.
     """
-    content = Path(filename).read_text(encoding="utf-8")
+    content = _read_text(filename)
     validate_environment_yaml(content, filename)
     space_name = _space_name(token, space)
     return _call(

@@ -33,7 +33,14 @@ _PATH_HELP = (
 
 
 def _space_option(f):
-    """``--space``: the space (default space when omitted)."""
+    """``--space``: the space (default space when omitted).
+
+    Args:
+        f: The command function.
+
+    Returns:
+        It, with the option added.
+    """
     return click.option(
         "--space",
         default=None,
@@ -42,7 +49,14 @@ def _space_option(f):
 
 
 def _action_format_option(f):
-    """``--format simple|json`` for commands that change something."""
+    """``--format simple|json`` for commands that change something.
+
+    Args:
+        f: The command function.
+
+    Returns:
+        It, with the option added.
+    """
     return click.option(
         "--format",
         "out_format",
@@ -130,8 +144,7 @@ def generate(
     environment. Without --output it is written verbatim to stdout; messages
     go to stderr. With --create, the written file is then created in a space.
     """
-    if create_in_space and not (output and env_path):
-        _fail(ctx, "--create needs --output (the file to upload) and --path")
+    _check_create_options(ctx, create_in_space, output, env_path, space, force)
     try:
         text = GBClient.Environment("").generate(filename, param_files, params)
         if output:
@@ -344,7 +357,19 @@ def _create(
     quiet,
     skip_version_check,
 ) -> None:
-    """Run ``gb environment create`` (shared with ``generate --create``)."""
+    """Run ``gb environment create`` (shared with ``generate --create``).
+
+    Args:
+        ctx: The click context (exited with 1 on failure).
+        filename: The environment.yaml to upload.
+        env_path: Where in the space.
+        space: The space, or None for the default.
+        force: Replace an environment already at ``env_path``.
+        dry_run: Check only.
+        out_format: ``simple`` or ``json``.
+        quiet: Print only the URI.
+        skip_version_check: Skip the client version gate.
+    """
     _version_check(ctx, skip_version_check)
     try:
         result = GBClient.Environment(get_user_token()).create(
@@ -357,14 +382,53 @@ def _create(
     )
 
 
+def _check_create_options(ctx, create_in_space, output, env_path, space, force) -> None:
+    """Exit 1 on ``generate`` options that do not fit together.
+
+    ``--create`` needs ``--output`` (the file it uploads) and ``--path``;
+    ``--path``, ``--space`` and ``--force`` only mean something with ``--create``.
+
+    Args:
+        ctx: The click context.
+        create_in_space: ``--create``.
+        output: ``--output``.
+        env_path: ``--path``.
+        space: ``--space``.
+        force: ``--force``.
+    """
+    if create_in_space and not (output and env_path):
+        _fail(ctx, "--create needs --output (the file to upload) and --path")
+    given = [
+        name
+        for name, value in (
+            ("--path", env_path),
+            ("--space", space),
+            ("--force", force),
+        )
+        if value
+    ]
+    if given and not create_in_space:
+        _fail(ctx, f"{', '.join(given)}: only used with --create")
+
+
 def _version_check(ctx, skip_version_check: bool) -> None:
-    """The version gate of gbserver-backed commands (skipped in standalone)."""
+    """The version gate of gbserver-backed commands (skipped in standalone).
+
+    Args:
+        ctx: The click context (exited on a mandatory upgrade).
+        skip_version_check: Skip the gate.
+    """
     if not is_standalone():
         enforce_version_check(ctx, skip_version_check)
 
 
 def _fail(ctx, message: str) -> None:
-    """Report an error on stderr and exit 1."""
+    """Report an error on stderr and exit 1.
+
+    Args:
+        ctx: The click context.
+        message: The error, shown after "❌".
+    """
     click.echo(f"❌ {message}", err=True)
     ctx.exit(1)
 
@@ -397,7 +461,13 @@ def _echo_change(
 def _echo_environment_table(
     result: Dict[str, Any], include_inherited: bool, out_format: str
 ) -> None:
-    """Print ``gb environment list`` as a plain or pretty table."""
+    """Print ``gb environment list`` as a plain or pretty table.
+
+    Args:
+        result: The server's answer (``environments``, ``unscanned_base_uris``).
+        include_inherited: Add the SOURCE and SHADOWED columns.
+        out_format: ``plain`` or ``pretty``.
+    """
     headers = ["PATH", "NAME", "TYPE", "SUBTYPE"]
     if include_inherited:
         headers += ["SOURCE", "SHADOWED"]

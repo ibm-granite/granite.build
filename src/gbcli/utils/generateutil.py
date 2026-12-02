@@ -115,8 +115,13 @@ def write_generated(
 def _atomic_write(path: str, text: str) -> None:
     """Write ``text`` to ``path`` via a 0600 temp file in the same directory.
 
+    Args:
+        path: Destination path.
+        text: The content.
+
     Raises:
-        GenerateError: The directory is missing or not writable.
+        GenerateError: The directory is missing or not writable, or the write
+            failed (e.g. disk full); no temp file is left behind.
     """
     directory = os.path.dirname(path) or "."
     try:
@@ -128,13 +133,20 @@ def _atomic_write(path: str, text: str) -> None:
             f.write(text)
         os.chmod(tmp, GENERATED_FILE_MODE)
         os.replace(tmp, path)
+    except OSError as e:
+        _remove_quietly(tmp)
+        raise GenerateError(f"{path}: cannot write: {e.strerror or e}") from e
     except BaseException:
         _remove_quietly(tmp)
         raise
 
 
 def _remove_quietly(path: str) -> None:
-    """Remove a file, ignoring a missing one."""
+    """Remove a file, ignoring a missing one.
+
+    Args:
+        path: The file.
+    """
     try:
         os.remove(path)
     except FileNotFoundError:

@@ -5,6 +5,8 @@
 import io
 import os
 import stat
+import threading
+import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,9 +14,10 @@ from typing import Dict, Optional
 
 import pytest
 
+import gbserver.spaces.environment_store as environment_store
 import gbserver.storage.singleton_storage as singleton_storage
 from gbserver.spaces.db_space import make_db_uri
-from gbserver.spaces.environment_store import UnsupportedSpaceBackend
+from gbserver.spaces.environment_store import SpaceTreeError, UnsupportedSpaceBackend
 from gbserver.spaces.space_environments import (
     EnvironmentConflict,
     EnvironmentContentError,
@@ -77,7 +80,10 @@ def _env_file(space: Path, path: str) -> Path:
 
 def test_normalize_env_path_accepts_uri_and_rejects_bad_segments():
     assert normalize_env_path("space://environments/a/b/") == "a/b"
-    for bad in ["", "/", "../x", "a/../b", "a//b", "a/b c", "a/./b", "ä"]:
+    bad_paths = ["", "/", "../x", "a/../b", "a//b", "a/b c", "a/./b", "ä"]
+    # Hidden segments: scan_environments' glob would never see them.
+    bad_paths += [".x/env", "a/.b", "...", ".env"]
+    for bad in bad_paths:
         with pytest.raises(EnvironmentPathError):
             normalize_env_path(bad)
 
@@ -322,3 +328,86 @@ def test_db_repeated_concurrent_change_conflicts(db_storage):
     with pytest.raises(EnvironmentConflict, match="concurrently"):
         create_environment(db_storage.row.model_copy(deep=True), "new/env", _env("new"))
     assert db_storage.updates == 0
+
+
+def test_non_local_space_message_names_its_scheme():
+    row = StoredSpace(name="h", git_repo_uri="hf://datasets/org/space")
+    with pytest.raises(UnsupportedSpaceBackend, match="hf://") as e:
+        create_environment(row, "x", _env("x"))
+    assert "git" not in str(e.value)
+
+
+def test_remove_recursive_never_removes_a_nested_environment(file_row, space_dir):
+    # create refuses nesting, but a space from its repo can hold it.
+    _write(space_dir, "environments/local/one/inner/environment.yaml", _env("inner"))
+    with pytest.raises(
+        EnvironmentConflict, match="contains environment 'local/one/inner'"
+    ):
+        remove_environment(file_row, "local/one", recursive=True)
+    assert _env_file(space_dir, "local/one/inner").is_file()
+
+
+def test_invalid_space_yaml_is_a_space_error(file_row, space_dir):
+    (space_dir / "space.yaml").write_text("base_uris: [unclosed\n")
+    with pytest.raises(SpaceTreeError, match="space.yaml is not valid"):
+        list_environments(file_row, include_inherited=True)
+
+
+def test_db_base_of_a_space_whose_name_needs_quoting(db_storage):
+    # The unpacked dir name is percent-quoted; its file:// URI must be decoded.
+    row = db_storage.row.model_copy(deep=True)
+    row.name = "my space"
+    row.space_uri = make_db_uri("my space")
+    space_yaml = SPACE_YAML.replace("name: s", "name: my space")
+    files = {
+        "space.yaml": space_yaml + "base_uris:\n  - db://spaces/my%20space/base_uri_0\n"
+    }
+    row.space = _snapshot(files)
+    db_storage.row = row
+    infos, _ = list_environments(row, include_inherited=True)
+    assert [(i.path, i.source) for i in infos] == [("skypilot/aws", "base:0")]
+
+
+def test_db_edit_over_the_snapshot_limits_is_refused(db_storage, monkeypatch):
+    monkeypatch.setattr(environment_store, "SNAPSHOT_MAX_ENTRIES", 2)
+    with pytest.raises(SpaceTreeError, match="over the"):
+        create_environment(db_storage.row.model_copy(deep=True), "new/env", _env("new"))
+    assert db_storage.updates == 0
+
+
+def test_db_snapshot_over_the_limits_is_a_space_error(db_storage, monkeypatch):
+    monkeypatch.setattr(environment_store, "SNAPSHOT_MAX_ENTRIES", 1)
+    with pytest.raises(SpaceTreeError, match="cannot be unpacked"):
+        list_environments(db_storage.row)
+
+
+def test_db_concurrent_creates_in_one_server_both_land(db_storage):
+    # Two edits racing in one process: the lock makes the later compare see the
+    # earlier write, so it retries instead of overwriting it.
+    real_update = db_storage.update
+
+    def slow_update(item):
+        time.sleep(0.05)
+        real_update(item)
+
+    db_storage.update = slow_update
+    start = db_storage.row.model_copy(deep=True)
+    errors = []
+
+    def create(path):
+        try:
+            create_environment(
+                start.model_copy(deep=True), path, _env(path.replace("/", "-"))
+            )
+        except Exception as e:  # pragma: no cover - reported below
+            errors.append(e)
+
+    threads = [threading.Thread(target=create, args=(p,)) for p in ("a/one", "b/two")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    files = _unzip(db_storage.row.space.load_archive())
+    assert "environments/a/one/environment.yaml" in files
+    assert "environments/b/two/environment.yaml" in files

@@ -139,3 +139,13 @@ def test_write_generated_leaves_no_temp_file_on_failure(tmp_path):
     with pytest.raises(GenerateError):
         write_generated("x", str(tmp_path / "missing" / "env.yaml"), [])
     assert list(tmp_path.iterdir()) == []
+
+
+def test_write_failure_is_a_clean_error_and_leaves_no_temp(tmp_path, monkeypatch):
+    def full_disk(src, dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", full_disk)
+    with pytest.raises(GenerateError, match="No space left"):
+        write_generated("x", str(tmp_path / "env.yaml"), [])
+    assert list(tmp_path.iterdir()) == []
