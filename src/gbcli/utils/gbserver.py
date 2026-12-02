@@ -2,6 +2,7 @@
 
 import logging
 from typing import Any, List, Optional
+from urllib.parse import quote
 
 import requests
 from requests.exceptions import ConnectionError
@@ -18,6 +19,10 @@ from gbcli.utils.gbserver_errors import (
 from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
+
+# Seconds to wait for a /spaces/{space}/environments call (a db-backed space
+# is unpacked and re-zipped server-side).
+SPACE_ENVIRONMENTS_TIMEOUT = 120
 
 
 def _response_detail(response) -> Any:
@@ -473,6 +478,83 @@ def delete_space_member(token: str, space_name: str, username: str) -> Any:
         http_method="delete",
         body=None,
         params=None,
+    )
+
+
+def _space_environments_url(space_name: str, env_path: str = "") -> str:
+    """URL of a space's environments (or one of them), with each part quoted."""
+    url = f"{GBSERVER_SPACES_API}{quote(space_name, safe='')}/environments"
+    return f"{url}/{quote(env_path, safe='/')}" if env_path else url
+
+
+def list_space_environments(
+    token: str, space_name: str, include_inherited: bool
+) -> Any:
+    """GET /spaces/{space}/environments: the space's (and with
+    ``include_inherited`` its local bases') environments.
+
+    Raises:
+        GBServerHTTPError: gbserver answered 4xx/5xx.
+    """
+    return gb_server_request(
+        user_token=token,
+        url=_space_environments_url(space_name),
+        http_method="get",
+        body=None,
+        params={"all": "true"} if include_inherited else None,
+        timeout=SPACE_ENVIRONMENTS_TIMEOUT,
+    )
+
+
+def get_space_environment(token: str, space_name: str, env_path: str) -> Any:
+    """GET /spaces/{space}/environments/{path}: the environment.yaml it resolves to.
+
+    Raises:
+        GBServerHTTPError: gbserver answered 4xx/5xx.
+    """
+    return gb_server_request(
+        user_token=token,
+        url=_space_environments_url(space_name, env_path),
+        http_method="get",
+        body=None,
+        params=None,
+        timeout=SPACE_ENVIRONMENTS_TIMEOUT,
+    )
+
+
+def put_space_environment(
+    token: str, space_name: str, env_path: str, content: str, force: bool, dry_run: bool
+) -> Any:
+    """PUT /spaces/{space}/environments/{path}: create or replace an environment.
+
+    Raises:
+        GBServerHTTPError: gbserver answered 4xx/5xx.
+    """
+    return gb_server_request(
+        user_token=token,
+        url=_space_environments_url(space_name, env_path),
+        http_method="put",
+        body={"content": content, "force": force, "dry_run": dry_run},
+        params=None,
+        timeout=SPACE_ENVIRONMENTS_TIMEOUT,
+    )
+
+
+def delete_space_environment(
+    token: str, space_name: str, env_path: str, recursive: bool, dry_run: bool
+) -> Any:
+    """DELETE /spaces/{space}/environments/{path}: remove an environment.
+
+    Raises:
+        GBServerHTTPError: gbserver answered 4xx/5xx.
+    """
+    return gb_server_request(
+        user_token=token,
+        url=_space_environments_url(space_name, env_path),
+        http_method="delete",
+        body=None,
+        params={"recursive": str(recursive).lower(), "dry_run": str(dry_run).lower()},
+        timeout=SPACE_ENVIRONMENTS_TIMEOUT,
     )
 
 

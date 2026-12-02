@@ -59,7 +59,7 @@ authoritative definition.
 | Auth (OIDC login proxy) | `/api/v1/auth` | `/api/v1/auth/docs` | [`auth_routes.py`](../../src/gbserver/api/auth_routes.py) |
 | Builds | `/api/v1/builds` | `/api/v1/builds/docs` | [`builds.py`](../../src/gbserver/api/builds.py) |
 | Artifacts | `/api/v1/artifacts` | `/api/v1/artifacts/docs` | [`artifacts.py`](../../src/gbserver/api/artifacts.py) |
-| Spaces | `/api/v1/spaces` | `/api/v1/spaces/docs` | [`spaces.py`](../../src/gbserver/api/spaces.py) |
+| Spaces | `/api/v1/spaces` | `/api/v1/spaces/docs` | [`spaces.py`](../../src/gbserver/api/spaces.py); environments of a space (`/{space}/environments[/{path}]`: list, describe, `PUT` create/replace, `DELETE`) in [`space_environments.py`](../../src/gbserver/api/space_environments.py) |
 | Logs | `/api/v1/logs` | `/api/v1/logs/docs` | [`logs.py`](../../src/gbserver/api/logs.py) |
 | Lineage | `/api/v1/lineage` | `/api/v1/lineage/docs` | [`lineage.py`](../../src/gbserver/api/lineage.py) |
 | Secrets | `/api/v1/secrets` | `/api/v1/secrets/docs` | [`secrets.py`](../../src/gbserver/api/secrets.py) |

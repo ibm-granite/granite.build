@@ -109,6 +109,27 @@ artifacts.
 | `gb space list [--all] [--refresh]` | List spaces visible to the user. |
 | `gb space set <space-name>` | Set the active space for subsequent commands. |
 
+### `environment` — compute environments
+
+Generate an `environment.yaml` from a template, and add, replace, remove and
+inspect the environments of a space. `gb env` is an alias. `generate` runs
+locally; the other subcommands go through gbserver and work on spaces stored in
+a directory (`file://`, e.g. `gbserver standalone --space-dir`) or in the
+gb_spaces table (`db://spaces/<name>`). A git-backed space's environments are
+committed to its repository instead. See
+[Creating environments](../environments/README.md#creating-environments-gb-environment).
+
+| Subcommand | Purpose |
+|------------|---------|
+| `gb environment generate -f <template> [--param-file <file>]... [--param key=value]... [-o <file>] [--overwrite]` | Fill a template's `$${NAME}` parameters (base layer: `environment-parameters.yaml` next to the template) and validate the result. Prints it, or writes `-o` (mode 600). `--create --path <path>` then adds the written file to the space. |
+| `gb environment create -f <file> --path <path> [--force] [--dry-run]` | Add an environment file (any name) to the space as `environments/<path>/environment.yaml`, i.e. `space://environments/<path>`. Refuses a path already in use (unless `--force`), a yaml `name:` another environment of the space has, and a path nested in or around another environment. Overriding an inherited environment at the same path is allowed, with a warning. |
+| `gb environment remove --path <path> [--recursive] [--yes] [--dry-run]` | Remove one of the space's own environments. `--recursive` also removes the directory's other files (e.g. environment-scoped `steps/`). |
+| `gb environment list [--all]` | List the space's environments; `--all` adds those inherited from `base_uris` (with their source, and which are shadowed). |
+| `gb environment describe --path <path>` | Print the `environment.yaml` the space resolves `<path>` to, and where it comes from. |
+
+All take `--space <name>` (default: the active space) and `--format`.
+Creating and removing need space admin.
+
 ### `secret` — manage secrets
 
 Per-space or per-user secrets pulled by builds at runtime. See also
@@ -196,6 +217,7 @@ src/gbcli/
 │   ├── command_build.py
 │   ├── command_cleanup.py
 │   ├── command_dataset.py
+│   ├── command_environment.py
 │   ├── command_model.py
 │   ├── command_secret.py
 │   ├── command_space.py

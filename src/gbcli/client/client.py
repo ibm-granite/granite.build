@@ -62,6 +62,13 @@ from gbcli.services.service_cleanup import (
     remove_local_cache,
     remove_user_fork_from_default,
 )
+from gbcli.services.service_environment import (
+    environment_create,
+    environment_describe,
+    environment_generate,
+    environment_list,
+    environment_remove,
+)
 from gbcli.services.service_model import (
     get_rits_models,
     lookup_model_url,
@@ -1001,6 +1008,32 @@ class GBClient:
 
         def list_spaces(self, all: bool, refresh: bool, callback=None) -> List[Any]:
             return list_spaces(self.github_token, all, refresh, callback)
+
+    class Environment:
+        """Compute environments: generate environment.yaml files and manage
+        them in a space (see gbcli.services.service_environment)."""
+
+        def __init__(self, github_token: str):
+            self.github_token = github_token
+
+        def generate(self, filename, param_files=None, params=None) -> str:
+            return environment_generate(filename, param_files, params)
+
+        def create(self, filename, env_path, space=None, force=False, dry_run=False):
+            return environment_create(
+                self.github_token, filename, env_path, space, force, dry_run
+            )
+
+        def remove(self, env_path, space=None, recursive=False, dry_run=False):
+            return environment_remove(
+                self.github_token, env_path, space, recursive, dry_run
+            )
+
+        def list(self, space=None, include_inherited=False):
+            return environment_list(self.github_token, space, include_inherited)
+
+        def describe(self, env_path, space=None):
+            return environment_describe(self.github_token, env_path, space)
 
     class Secret:
         def __init__(self, github_token: str):

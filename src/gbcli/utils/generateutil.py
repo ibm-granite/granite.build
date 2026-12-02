@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Shared helpers for the ``generate`` commands (``gb environment generate``).
+
+Rendering a yaml template from layered parameters and writing the result are
+the same for every generated file kind; only the implicit base-parameters file
+name and the post-render validation differ, and those stay with the caller.
+"""
+
+import os
+import tempfile
+from pathlib import Path
+from typing import Optional, Sequence
+
+from gbcli.utils.buildutil import missing_parameters, parse_params, render_parameters
+
+# Generated files can carry account and file-system identifiers: owner-only.
+GENERATED_FILE_MODE = 0o600
+
+
+class GenerateError(Exception):
+    """A template could not be rendered or its output not written.
+
+    The message is safe to show to the user.
+    """
+
+
+def render_template_file(
+    template_path: str,
+    base_params_filename: str,
+    param_files: Optional[Sequence[str]] = None,
+    params: Optional[Sequence[str]] = None,
+) -> str:
+    """Render a ``$${NAME}`` yaml template from layered parameters.
+
+    Layers, later winning: ``base_params_filename`` next to the template (when
+    present), each of ``param_files`` in order, then each ``key=value`` of
+    ``params`` (dot notation nests).
+
+    Args:
+        template_path: The template file.
+        base_params_filename: Implicit base parameters file name next to it.
+        param_files: Explicit parameters files.
+        params: ``key=value`` overrides.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        GenerateError: The template or a parameters file is missing or
+            malformed, or the template uses parameters that have no value
+            (all of them are named).
+    """
+    # Imported here: service_build is heavy and only this function needs it.
+    from gbcli.services.service_build import load_layered_params
+
+    try:
+        contents = Path(template_path).read_text(encoding="utf-8")
+        layered = load_layered_params(template_path, param_files, base_params_filename)
+        params_dict = parse_params(list(params or []), layered)
+        missing = missing_parameters(contents, params_dict)
+        if missing:
+            raise GenerateError(
+                f"{template_path}: no value for parameter(s): {', '.join(missing)}"
+            )
+        text = render_parameters(contents, params_dict)
+        # Jinja drops the template's final newline; a generated file keeps it.
+        if contents.endswith("\n") and not text.endswith("\n"):
+            text += "\n"
+        return text
+    except GenerateError:
+        raise
+    except Exception as e:
+        raise GenerateError(f"{template_path}: {e}") from e
+
+
+def write_generated(
+    text: str, output: str, inputs: Sequence[str], overwrite: bool = False
+) -> None:
+    """Write generated text to ``output`` atomically, owner-only (0600).
+
+    Args:
+        text: The content.
+        output: Destination path.
+        inputs: Paths the content was generated from; never overwritten.
+        overwrite: Replace an existing ``output``.
+
+    Raises:
+        GenerateError: ``output`` is one of ``inputs``, exists without
+            ``overwrite``, or is a directory, or the write failed.
+    """
+    target = os.path.realpath(output)
+    if any(os.path.realpath(path) == target for path in inputs):
+        raise GenerateError(f"{output}: refusing to overwrite an input file")
+    if os.path.isdir(target):
+        raise GenerateError(f"{output}: is a directory")
+    if os.path.exists(target) and not overwrite:
+        raise GenerateError(f"{output}: already exists (use --overwrite to replace)")
+    _atomic_write(target, text)
+
+
+def _atomic_write(path: str, text: str) -> None:
+    """Write ``text`` to ``path`` via a 0600 temp file in the same directory.
+
+    Raises:
+        GenerateError: The directory is missing or not writable.
+    """
+    directory = os.path.dirname(path) or "."
+    try:
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".gb-generate-")
+    except OSError as e:
+        raise GenerateError(f"{path}: cannot write: {e.strerror}") from e
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, GENERATED_FILE_MODE)
+        os.replace(tmp, path)
+    except BaseException:
+        _remove_quietly(tmp)
+        raise
+
+
+def _remove_quietly(path: str) -> None:
+    """Remove a file, ignoring a missing one."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
