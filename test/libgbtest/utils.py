@@ -6,10 +6,14 @@ import datetime
 import hashlib
 import os
 import random
+import shutil
+import tempfile
 from abc import abstractmethod
 from typing import Optional
 
 from gbserver.storage import singleton_storage
+from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
+from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
 from gbserver.storage.storage import BaseItemStorage, BaseStoredItem, IItemStorage
 from gbserver.storage.storage_factory import StorageFactory
 from gbserver.storage.stored_space import StoredSpace
@@ -246,6 +250,55 @@ class AbstractSingletonStorageUsingTest(AbstractReadonlySingletonStorageUsingTes
             logger.warning(
                 f"Ignoring failed table deletion on table {storage.get_table_name()}: {e}"
             )
+
+
+class AbstractIsolatedSqliteStorageTest(AbstractSingletonStorageUsingTest):
+    """Per-test prefixed SQLite admin tables in a private, throwaway GB_HOME_DIR.
+
+    For tests that run a server thread or subprocess that writes to the SQLite db
+    (the standalone tests). The storage factory is forced to SQLite, and GB_HOME_DIR
+    points at a fresh temp dir *before* the base class builds the prefixed storage,
+    so the test never touches the shared ``~/.granite.build`` db (which a running
+    ``gbserver standalone`` could hold locked).
+
+    Teardown deliberately does NOT call the base class ``teardown_method``: its
+    per-table DROP loop can wedge on a SQLite file another thread or process wrote
+    to concurrently (a FileLock/lock interaction that loop cannot clear). Instead it
+    disposes every cached SQL engine in the process (so no pooled connection keeps
+    an fd open on the temp db), resets the admin-storage singleton, restores
+    GB_HOME_DIR, and deletes the whole temp home (removing all prefixed tables at
+    once). ``self.storage`` is reset so the next ``setup_method`` (which asserts it
+    is None) is satisfied.
+
+    The temp home is available as ``self._gb_home``. Subclasses may set
+    ``_gb_home_prefix`` to name their temp dirs.
+    """
+
+    _gb_home_prefix: str = "gb_isolated_sqlite_"
+
+    @classmethod
+    def _get_storage_factory(cls) -> StorageFactory:
+        """Force SQLite, whatever the session's default factory is."""
+        return SqliteStorageFactory()
+
+    def setup_method(self, method):
+        """Isolate GB_HOME_DIR before the base class builds the prefixed storage."""
+        self._prev_gb_home = os.environ.get("GB_HOME_DIR")
+        self._gb_home = tempfile.mkdtemp(prefix=self._gb_home_prefix)
+        os.environ["GB_HOME_DIR"] = self._gb_home
+        super().setup_method(method)
+
+    def teardown_method(self, method):
+        """Discard the whole isolated db and restore GB_HOME_DIR."""
+        get_singleton_engine_cache().dispose_all()
+        self.storage = None
+        # Don't leave a singleton pointing at the temp db we're about to delete.
+        singleton_storage.reset_admin_storage()
+        if self._prev_gb_home is None:
+            os.environ.pop("GB_HOME_DIR", None)
+        else:
+            os.environ["GB_HOME_DIR"] = self._prev_gb_home
+        shutil.rmtree(self._gb_home, ignore_errors=True)
 
 
 public_space = StoredSpace(
