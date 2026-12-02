@@ -41,6 +41,7 @@ from gbserver.types.constants import (
     SPACE_REPO_CONFIG_BRANCH_NAME,
 )
 from gbserver.types.context import CliEnvironment, pass_environment
+from gbserver.utils.git_auth import git_auth_env
 from gbserver.utils.git_retry import GIT_STALL_ENV, redact_credentials, run_git
 from gbserver.utils.logger import get_logger
 from gbserver.utils.utils import get_utc_time
@@ -84,13 +85,8 @@ def _git(args: List[str], cwd: Optional[Path] = None) -> bytes:
     --git-timeout, which also covers SSH; git never prompts for credentials.
     """
     env = dict(os.environ, **GIT_STALL_ENV)
-    if GBSERVER_GITHUB_TOKEN:
-        # Scoped to the GHE host: never sent to a host a space.yaml names.
-        env.update(
-            GIT_CONFIG_COUNT="1",
-            GIT_CONFIG_KEY_0=f"http.https://{DEFAULT_GH_DOMAIN}/.extraHeader",
-            GIT_CONFIG_VALUE_0=f"Authorization: token {GBSERVER_GITHUB_TOKEN}",
-        )
+    # Scoped to the GHE host: never sent to a host a space.yaml names.
+    env.update(git_auth_env(DEFAULT_GH_DOMAIN, GBSERVER_GITHUB_TOKEN, env))
     timeout = _git_timeout.get()
     shown = redact_credentials(" ".join(args))
     try:
@@ -272,8 +268,11 @@ def _snapshot(
 
         try:
             clone(source.ref)
-        except click.ClickException:
-            if not (source.ref and source.ref_is_default):
+        except click.ClickException as e:
+            # Fall back only when the branch is missing; auth and network
+            # errors must surface as themselves.
+            missing = "Remote branch" in e.message and "not found" in e.message
+            if not (source.ref and source.ref_is_default and missing):
                 raise
             click.echo(
                 f"warning: no {source.ref} branch in {source.location}; using its"

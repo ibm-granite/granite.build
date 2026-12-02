@@ -5,6 +5,7 @@
 """`gbserver space-snapshot` stores only the branch head (no history), rewrites
 space.yaml's base_uris to db://, and records the normalized source."""
 
+import base64
 import io
 import subprocess
 import zipfile
@@ -341,12 +342,63 @@ def test_token_header_scoped_to_ghe_host(monkeypatch):
         seen.update(env)
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     monkeypatch.setattr(cmd, "GBSERVER_GITHUB_TOKEN", "tok")
     monkeypatch.setattr(cmd, "run_git", fake_run)
     cmd._git(["status"])
     assert seen["GIT_CONFIG_KEY_0"] == (
         f"http.https://{cmd.DEFAULT_GH_DOMAIN}/.extraHeader"
     )
+    # GHE's git endpoint accepts only Basic; the REST `token` scheme is refused.
+    basic = base64.b64encode(b"x-access-token:tok").decode()
+    assert seen["GIT_CONFIG_VALUE_0"] == f"Authorization: Basic {basic}"
+
+
+def _failing_clone(monkeypatch, stderr):
+    """Make every clone fail with ``stderr``; return the refs tried."""
+    tried = []
+
+    def fake_git(args, cwd=None):
+        if args[0] == "clone":
+            tried.append(next((a for a in args if a.startswith("--branch=")), None))
+            raise click.ClickException(f"git clone failed: {stderr}")
+        return b""
+
+    monkeypatch.setattr(cmd, "_git", fake_git)
+    return tried
+
+
+def test_clone_falls_back_only_for_missing_branch(monkeypatch):
+    tried = _failing_clone(
+        monkeypatch, "fatal: Remote branch gbspace-config not found in upstream origin"
+    )
+    source = cmd._Source(
+        location="https://github.example.com/org/space",
+        ref="gbspace-config",
+        source_uri="https://github.example.com/org/space",
+        ref_is_default=True,
+    )
+    with pytest.raises(click.ClickException):
+        cmd._snapshot(source)
+    # Tried the config branch, then the default branch.
+    assert tried == ["--branch=gbspace-config", None]
+
+
+def test_clone_auth_error_is_not_a_missing_branch(monkeypatch):
+    tried = _failing_clone(
+        monkeypatch,
+        "fatal: could not read Username for 'https://github.example.com':"
+        " terminal prompts disabled",
+    )
+    source = cmd._Source(
+        location="https://github.example.com/org/space",
+        ref="gbspace-config",
+        source_uri="https://github.example.com/org/space",
+        ref_is_default=True,
+    )
+    with pytest.raises(click.ClickException, match="could not read Username"):
+        cmd._snapshot(source)
+    assert tried == ["--branch=gbspace-config"]
 
 
 def test_snapshot_from_another_repo_is_refused(env):
