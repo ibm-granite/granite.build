@@ -42,12 +42,7 @@ schema shared with `steps/train/distill/src/.../step_state.py`.
 
 ```bash
 make test                          # contract + unit tests, no cluster needed
-GB_STEP_BLUEVELA_BUILD=1 make test # + the end-to-end run on BlueVela
 ```
-
-The end-to-end test is `test/lsf/test_skypilot_lsf_hf_export.py`, with fixtures in
-`test-data/lsf/`. Without `GB_STEP_BLUEVELA_BUILD=1`, or when the BlueVela login node is
-unreachable, it skips.
 
 ## Image and publishing
 
