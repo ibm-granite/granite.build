@@ -1,14 +1,13 @@
-# teacher-divergence (SkyPilot / LSF or SLURM)
+# teacher-divergence (SkyPilot / SLURM)
 
 Measures **how far the student's next-token distribution is from the teacher's** on a
 held-out corpus, and writes the result as an artifact. This is the read on whether
 distillation transferred anything, and unlike a capability benchmark it needs no labels.
-It runs two models' forward passes on a GPU, in a prebuilt image, on SkyPilot's LSF
-and SLURM backends.
+It runs two models' forward passes on a GPU, in a prebuilt image, on SkyPilot's SLURM
+backend.
 
 > **Developing or testing this step?** See `steps/train/distill/teacher-divergence/skypilot/README.md` in the
-> granite.build repository for how the step is generated, tested, and published —
-> including the end-to-end test that needs a BlueVela allocation.
+> granite.build repository for how the step is generated, tested, and published.
 
 ## Referencing the step
 
@@ -136,14 +135,14 @@ granite.build:
     # align, corpus, train, export: elided.
 
     eval-transfer-baseline:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
           binding: align.retagged_student
         corpus:
           binding: corpus.corpus        # ordering edge; the path is composed below
         teacher:
-          uri: "env:///proj/models/teacher"
+          uri: "env://<shared-fs>/models/teacher"
           type: model
       outputs:
         eval_metrics:
@@ -158,23 +157,21 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H100:1"
-                cluster: "bluevela"
-                zone: "normal"
                 memory: 64
             eval_config:
-              corpus: "/proj/run/corpus/eval.jsonl"
-              output_dir: "/proj/run/eval-transfer-baseline"
+              corpus: "<shared-fs>/run/corpus/eval.jsonl"
+              output_dir: "<shared-fs>/run/eval-transfer-baseline"
               max_length: 4096          # same budget as corpus prep and training
 
     eval-transfer:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
           binding: export.hf_model
         corpus:
           binding: corpus.corpus
         teacher:
-          uri: "env:///proj/models/teacher"
+          uri: "env://<shared-fs>/models/teacher"
           type: model
       outputs:
         eval_metrics:
@@ -189,12 +186,10 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H100:1"
-                cluster: "bluevela"
-                zone: "normal"
                 memory: 64
             eval_config:
-              corpus: "/proj/run/corpus/eval.jsonl"
-              output_dir: "/proj/run/eval-transfer"
+              corpus: "<shared-fs>/run/corpus/eval.jsonl"
+              output_dir: "<shared-fs>/run/eval-transfer"
               max_length: 4096
 ```
 
@@ -317,7 +312,7 @@ Worth applying to any result before believing it:
 
 ### Runtime
 
-- **Type** `custom`; **environment** SkyPilot, LSF and SLURM (`subtypes: [lsf, slurm]`).
+- **Type** `custom`; **environment** SkyPilot, SLURM (`subtypes: [slurm]`).
 - **Image** `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a`, prebuilt; this
   step builds none.
 - **GPU required** — two models' forward passes. Accelerators come from the build.yaml, so one
@@ -325,7 +320,7 @@ Worth applying to any result before believing it:
 - **No `HF_HUB_OFFLINE`**, unlike the tokenizer-only ported steps. This step loads models, and
   granite 4.x is hybrid Mamba: at load time the `kernels` package resolves
   `kernels-community/causal-conv1d` through the Hub API, so offline mode fails with
-  `OfflineModeIsEnabled` after the load has started (build 15267e81). This matches the
+  `OfflineModeIsEnabled` after the load has started (measured on a test run). This matches the
   `space://steps/train/distill/logit-distill` step, which loads a granite 4.x student and a 30B teacher on the
   same image with `HF_HOME` set and the Hub reachable.
 - **Periodic log retrieval.** A teacher forward pass over 256 samples is not a seconds-long job,

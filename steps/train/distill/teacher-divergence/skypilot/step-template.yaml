@@ -116,7 +116,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: eval
     launchers:
@@ -139,11 +138,11 @@ environment_configs:
             # and that is measured, not stylistic. This step loads MODELS, and granite
             # 4.x is hybrid Mamba: at load time the `kernels` package resolves
             # kernels-community/causal-conv1d through the Hub API, so offline mode
-            # fails with OfflineModeIsEnabled *after* the load has started (build
-            # 15267e81). logit-distill — the step that demonstrably loads a granite 4.x
-            # student and a 30B teacher on this same image — sets HF_HOME and leaves
-            # the Hub reachable, so that is the proven configuration and this matches
-            # it. teacher-logits will need the same, for the same reason.
+            # fails with OfflineModeIsEnabled *after* the load has started (measured
+            # on a test run). logit-distill — the step that demonstrably loads a granite
+            # 4.x student and a 30B teacher on this same image — sets HF_HOME and
+            # leaves the Hub reachable, so that is the proven configuration and this
+            # matches it. teacher-logits will need the same, for the same reason.
             #
             # align, data-prep and hf-export keep HF_HUB_OFFLINE=1 because they touch
             # only tokenizers and configs, where "a missing local file fails here
