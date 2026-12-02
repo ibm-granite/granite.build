@@ -13,6 +13,7 @@ import contextvars
 import io
 import os
 import posixpath
+import re
 import subprocess
 import tempfile
 import urllib.parse
@@ -24,7 +25,6 @@ from typing import Dict, List, Optional, Tuple, cast
 import click
 import yaml
 
-from gbcommon.types.gbenvconfig import DEFAULT_GH_DOMAIN
 from gbserver.spaces.db_space import (
     SNAPSHOT_MAX_ENTRIES,
     SNAPSHOT_MAX_UNCOMPRESSED_BYTES,
@@ -36,12 +36,9 @@ from gbserver.spaces.local_secrets_isolation import check_local_secrets_collisio
 from gbserver.spaces.repo_identity import is_scp_uri, normalize_repo_uri, same_repo
 from gbserver.storage import singleton_storage
 from gbserver.storage.stored_space import RepoSnapshot, StoredSpace
-from gbserver.types.constants import (
-    GBSERVER_GITHUB_TOKEN,
-    SPACE_REPO_CONFIG_BRANCH_NAME,
-)
+from gbserver.types.constants import SPACE_REPO_CONFIG_BRANCH_NAME
 from gbserver.types.context import CliEnvironment, pass_environment
-from gbserver.utils.git_auth import git_auth_env
+from gbserver.utils.git_auth import git_auth_env, service_token
 from gbserver.utils.git_retry import GIT_STALL_ENV, redact_credentials, run_git
 from gbserver.utils.logger import get_logger
 from gbserver.utils.utils import get_utc_time
@@ -57,6 +54,9 @@ DEFAULT_BASE_URI_PATHS = ("steps", "templates")
 
 # base_uris entry schemes that name a git repo (plus the scp form).
 _GIT_SCHEMES = frozenset({"https", "http", "ssh", "git", "git+ssh", "git+https"})
+
+# git clone's stderr when --branch names no such branch.
+_MISSING_BRANCH = re.compile(r"Remote branch \S+ not found in upstream")
 
 
 @dataclass
@@ -77,27 +77,41 @@ _git_timeout: contextvars.ContextVar[float] = contextvars.ContextVar(
 )
 
 
-def _git(args: List[str], cwd: Optional[Path] = None) -> bytes:
-    """Run git and return its stdout; raise ClickException on failure or timeout.
+class _GitError(click.ClickException):
+    """A failed git command; ``stderr`` is git's own message."""
 
-    The GitHub token (if any) goes in an auth header, never in argv. A stalled
-    transfer is abandoned (GIT_STALL_ENV) and the whole command is killed after
-    --git-timeout, which also covers SSH; git never prompts for credentials.
+    def __init__(self, message: str, stderr: str = "") -> None:
+        super().__init__(message)
+        self.stderr = stderr
+
+
+def _git(
+    args: List[str], cwd: Optional[Path] = None, url: Optional[str] = None
+) -> bytes:
+    """Run git and return its stdout; raise _GitError on failure or timeout.
+
+    For an https ``url``, its host's token goes in an auth header, never in
+    argv. A stalled transfer is abandoned (GIT_STALL_ENV) and the whole command
+    is killed after --git-timeout, which also covers SSH; git never prompts.
     """
-    env = dict(os.environ, **GIT_STALL_ENV)
-    # Scoped to the GHE host: never sent to a host a space.yaml names.
-    env.update(git_auth_env(DEFAULT_GH_DOMAIN, GBSERVER_GITHUB_TOKEN, env))
+    # LC_ALL=C keeps git's messages English for the missing-branch check.
+    env = dict(os.environ, **GIT_STALL_ENV, LC_ALL="C")
+    parsed = urllib.parse.urlparse(url or "")
+    if parsed.scheme == "https" and parsed.hostname:
+        # Each host gets only its own service token.
+        token = service_token(parsed.hostname)
+        env.update(git_auth_env(parsed.hostname, token.token if token else None, env))
     timeout = _git_timeout.get()
     shown = redact_credentials(" ".join(args))
     try:
         result = run_git(["git", *args], timeout=timeout, cwd=cwd, env=env)
     except subprocess.TimeoutExpired as e:
-        raise click.ClickException(
+        raise _GitError(
             f"git {shown} took longer than {timeout:g}s (--git-timeout)"
         ) from e
     if result.returncode != 0:
         stderr = redact_credentials(result.stderr.decode(errors="replace").strip())
-        raise click.ClickException(f"git {shown} failed: {stderr}")
+        raise _GitError(f"git {shown} failed: {stderr}", stderr)
     return result.stdout
 
 
@@ -161,7 +175,7 @@ def _clone_url(url: str, https: bool = False) -> str:
     """The URL to clone ``url`` from.
 
     With ``https``, always ``https://host/owner/repo.git`` (authenticated with
-    GBSERVER_GITHUB_TOKEN on the GHE host), whatever form ``url`` is written in.
+    that host's service token), whatever form ``url`` is written in.
     Otherwise as written, with git+ssh:// mapped onto ssh://git@ for git.
     """
     if https:
@@ -254,6 +268,7 @@ def _snapshot(
 
         def clone(ref: Optional[str]) -> None:
             branch = [f"--branch={ref}"] if ref else []
+            url = _clone_url(source.location, https)
             _git(
                 [
                     "clone",
@@ -261,17 +276,18 @@ def _snapshot(
                     "--depth=1",
                     "--single-branch",
                     *branch,
-                    _clone_url(source.location, https),
+                    url,
                     str(clone_dir),
-                ]
+                ],
+                url=url,
             )
 
         try:
             clone(source.ref)
-        except click.ClickException as e:
+        except _GitError as e:
             # Fall back only when the branch is missing; auth and network
             # errors must surface as themselves.
-            missing = "Remote branch" in e.message and "not found" in e.message
+            missing = _MISSING_BRANCH.search(e.stderr)
             if not (source.ref and source.ref_is_default and missing):
                 raise
             click.echo(
@@ -612,8 +628,8 @@ def _snapshot_base_uris(
     "--https",
     "use_https",
     is_flag=True,
-    help="Clone remote repos over https://<host>/<owner>/<repo>.git with"
-    " GBSERVER_GITHUB_TOKEN, even where they are written as git+ssh://.",
+    help="Clone remote repos over https://<host>/<owner>/<repo>.git with each"
+    " host's service token, even where they are written as git+ssh://.",
 )
 @click.option(
     "--base-uri-path",
