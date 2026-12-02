@@ -36,8 +36,7 @@
 # that reason, and the overlays exist for the DOWNSTREAM consumers that do load a
 # tokenizer through transformers.
 #
-# Two things NOT to infer from that (both measured -- jobs 1136957/1137115/1137253, and
-# see docs/tokenizer_mismatch.md):
+# Two things NOT to infer from that (both measured on cluster runs):
 #   - It is not the legacy vocab.json/merges.txt sidecars. Under transformers 5.8.0 those
 #     are inert; the overlay excludes them for hygiene, not for protection.
 #   - Deleting the key is not sufficient either. With a config.json present, the
@@ -53,12 +52,12 @@
 # WHAT THE PIN DOES NOT DO, because this is the trap one family up. Pinning the class stops
 # the lookup from replacing the rule stored in tokenizer.json; it does NOT decide whether
 # that stored rule is the one the model was TRAINED with. For the 4.1/4.2 family it is,
-# which is why the pin is the whole fix for this pairing. For granite-5.0-20b-sft it is
-# NOT: its stored Sequence[Split(regex), ByteLevel(use_regex=False)] is vestigial, and the
-# model's own likelihood prefers the imposed plain ByteLevel by 17.0-19.8% of TOTAL NLL
-# over 512 documents (jobs 1857118, 1857242), so the pin ALONE turned a working directory
-# into one that cost an 8-GPU arm at 0/24 steps. Such a teacher needs the pin PLUS a
-# pre_tokenizer transplant (the upstream tooling),
+# which is why the pin is the whole fix for this pairing. For one later-family teacher
+# it is NOT: its stored Sequence[Split(regex), ByteLevel(use_regex=False)] is vestigial,
+# and the model's own likelihood prefers the imposed plain ByteLevel by 17.0-19.8% of
+# TOTAL NLL over 512 documents (measured on cluster runs), so the pin ALONE turned a
+# working directory into one that cost an 8-GPU arm at 0/24 steps. Such a teacher needs
+# the pin PLUS a pre_tokenizer transplant (the upstream tooling),
 # and which rule it was trained with is a MEASUREMENT, not a reading of its files:
 # the upstream tooling, ranked on TOTAL NLL and never PPL/token --
 # two pre-split rules emit different token counts, so a per-token mean is not comparable
@@ -113,7 +112,7 @@ done
 
 PYBIN="${PYBIN:-python}"
 # Both entrypoints live in the shared distillation package, which the Dockerfile puts on
-# PYTHONPATH -- the same arrangement steps/granite42-sft-train uses for
+# PYTHONPATH -- the same arrangement an earlier step collection used for
 # megatron_bridge_granite. Invoked with -m so the package's own imports resolve.
 PKG="gb_steps_post_training.distillation"
 
@@ -354,7 +353,7 @@ fi
 # verify() is reused rather than reimplemented, and it is pointed at the retag OUTPUT, not
 # at an overlay -- retag_student.py writes no sidecars and already sets
 # tokenizer_class=PreTrainedTokenizerFast, so the output satisfies verify()'s preconditions
-# directly (confirmed: job 1137161 section 5 had nothing left to force). This is also the
+# directly (confirmed on a cluster run: nothing left to force). This is also the
 # only place in the step where the retag's output is loaded through transformers at all,
 # which is precisely why it is worth doing here rather than trusting the pin.
 if [[ "$VERIFY" == "true" && "$DRY_RUN" != "true" ]]; then

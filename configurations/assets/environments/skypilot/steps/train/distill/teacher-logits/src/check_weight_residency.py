@@ -4,8 +4,7 @@
 
 BYTE-IDENTICAL across every step that reads model weights (logit-distill,
 student-sft, teacher-logits) and asserted so by logit-distill's
-test_weight_residency_contract.py, for the same reason the source-delivery region is
-asserted by test_source_contract.py: three copies that drift are worse than one copy that
+test_weight_residency_contract.py: three copies that drift are worse than one copy that
 is checked. logit-distill is the reference, and its test_check_weight_residency.py is where
 this module's behaviour is pinned -- including the fixtures from the incident below.
 
@@ -14,10 +13,10 @@ readable -- `open()` succeeds, the bytes are correct -- and reading it blocks on
 that can run to tens of GB. So every cheap gate passes and the expensive one pays: on
 2026-09-21 a teacher checkpoint cleared a tokenizer-load gate, a config-key gate and a
 dry-run gate, because all three ask questions a migrated file answers correctly. Its nine
-shards were symlinks into another account's archive on fileset `data-eng-cos`, eight of
-them with ONE 512-byte block allocated against ~5 GB logical each: ~44 GB of tape recall
-away. The first read would have been the trainer's, with the GPUs already held, in the
-PREEMPTABLE queue, killable before step 1 and paying the recall again on requeue.
+shards were symlinks into another account's archive on an object-storage-backed fileset,
+eight of them with ONE 512-byte block allocated against ~5 GB logical each: ~44 GB of tape
+recall away. The first read would have been the trainer's, with the GPUs already held, in
+the PREEMPTABLE queue, killable before step 1 and paying the recall again on requeue.
 
 THE INSTRUMENT, AND WHY THE OBVIOUS ONE IS NOT ENOUGH. `mmlsattr -L` reports GPFS's own
 answer in `Misc attributes:`, and OFFLINE there is authoritative. The tempting substitute
@@ -79,8 +78,8 @@ OFFLINE_TOKENS = {"OFFLINE", "MIGRATED"}
 def find_mmlsattr() -> str | None:
     """mmlsattr's absolute path, or None.
 
-    Not just shutil.which: the GPFS admin tools live in /usr/lpp/mmfs/bin, which an
-    interactive login shell has on PATH and a batch job does not necessarily get. A check
+    Not just shutil.which: the GPFS admin tools are commonly installed off the default
+    PATH, where an interactive login shell has them and a batch job does not. A check
     that silently degraded to the weaker instrument depending on how the step was launched
     would be the worst of both.
     """
@@ -95,12 +94,13 @@ def mmlsattr_env(mm: str) -> dict[str, str]:
     """The environment to run `mm` in: this one, with GPFS's own lib/ on LD_LIBRARY_PATH.
 
     mmlsattr links libgpfs.so, which a GPFS host resolves through /lib64/libgpfs.so -- a
-    symlink into /usr/lpp/mmfs/lib that exists on the HOST only. Inside the step's container,
-    with /usr/lpp/mmfs bind-mounted, the tool is found and then fails to load (rc 127), and
-    every file silently falls back to the weaker instrument. Measured on a production cluster,
-    2026-09-25: the same bind mount answers `Misc attributes: ARCHIVE` once the lib/ beside
-    the tool's bin/ is on the path. Derived from where the tool actually resolves, not
-    hardcoded, and added only if it exists -- elsewhere this is a no-op.
+    symlink into the filesystem client's install tree that exists on the HOST only. Inside
+    the step's container, with the cluster's shared-filesystem client mount bind-mounted
+    in, the tool is found and then fails to load (rc 127), and every file silently falls
+    back to the weaker instrument. Measured on a production cluster, 2026-09-25: the same
+    mount answers `Misc attributes: ARCHIVE` once the lib/ beside the tool's bin/ is on
+    the path. Derived from where the tool actually resolves, not hardcoded, and added only
+    if it exists -- elsewhere this is a no-op.
     """
     env = dict(os.environ)
     lib = Path(os.path.realpath(mm)).parent.parent / "lib"
@@ -155,9 +155,9 @@ def weight_files(d: Path) -> list[Path]:
 
     rglob rather than glob because a sharded checkpoint is sometimes one level down. Dot
     directories are skipped, and `.git` is the case that matters rather than tidiness: the
-    granite checkpoints under /proj are git-lfs clones, so each carries a `.git` holding a
-    SECOND copy of every shard. Walking it would double every count and report residency
-    for files no trainer will ever open.
+    granite checkpoints staged on the shared filesystem are git-lfs clones, so each
+    carries a `.git` holding a SECOND copy of every shard. Walking it would double every
+    count and report residency for files no trainer will ever open.
     """
     out: list[Path] = []
     for p in sorted(d.rglob("*")):
@@ -225,7 +225,7 @@ def probe(f: Path, mm: str | None, seen: dict[str, tuple[str, str]]) -> tuple[st
 def looks_like_a_local_path(value: str) -> bool:
     """Whether to treat a role's value as a filesystem path at all.
 
-    A hub identifier (`ibm-granite/granite-4.0-tiny`) is a perfectly valid value for every
+    A hub identifier (`ibm-granite/granite-4.0-350m`) is a perfectly valid value for every
     flag this guards, and it is not a path: `stat` fails on it, which `probe` reports as
     offline because for a real path that is the right reading. Without this, the preflight
     would abort every recipe that names a model by repo id -- a check whose failure mode is
