@@ -177,13 +177,48 @@ class TestFillTemplateRenderFailureLogging:
     def test_fill_template_in_file_secret_not_logged(self, caplog, tmp_path):
         caplog.set_level(logging.DEBUG)
         filepath = tmp_path / "step.yaml"
-        filepath.write_text("key: {{ missing_var }}\n", encoding="utf-8")
+        # The file itself holds a literal secret, as well as the data.
+        filepath.write_text(
+            f"token: {SECRET}\nkey: {{{{ missing_var }}}}\n", encoding="utf-8"
+        )
         with pytest.raises(ValueError) as exc_info:
             fill_template_in_file(filepath, _secret_data(), strict=True)
         assert str(exc_info.value) == f"failed to fill the template at path {filepath}"
-        assert isinstance(exc_info.value.__cause__, RuntimeError)
+        cause = exc_info.value.__cause__
+        assert isinstance(cause, RuntimeError)
+        assert str(cause) == (
+            f"failed to use the data to fill the template:\n<contents of {filepath}>"
+        )
+        assert SECRET not in str(cause)
         _assert_secret_not_logged(caplog)
         assert "'missing_var' is undefined" in caplog.text
+        assert str(filepath) in caplog.text
+
+    def test_invalid_file_template_text_not_shown(self, caplog, tmp_path):
+        caplog.set_level(logging.DEBUG)
+        filepath = tmp_path / "step.yaml"
+        filepath.write_text(f"token: {SECRET}\nkey: {{{{ unclosed\n", encoding="utf-8")
+        with pytest.raises(ValueError) as exc_info:
+            fill_template_in_file(filepath, {}, strict=True)
+        cause = exc_info.value.__cause__
+        assert str(cause) == f"the template is invalid:\n<contents of {filepath}>"
+        _assert_secret_not_logged(caplog)
+
+    @pytest.mark.parametrize(
+        "module",
+        [fill_template, gbcommon_template.fill_template],
+        ids=["gbserver", "gbcommon"],
+    )
+    def test_multiline_template_text_not_shown(self, caplog, module):
+        caplog.set_level(logging.DEBUG)
+        templ = f"token: {SECRET}\nkey: {{{{ api_key.no_such_method() }}}}\n"
+        with pytest.raises(RuntimeError) as exc_info:
+            module(templ, _secret_data(), strict=True)
+        assert str(exc_info.value) == (
+            "failed to use the data to fill the template:\n"
+            f"<2-line template, {len(templ)} chars, not shown>"
+        )
+        _assert_secret_not_logged(caplog)
 
     def test_gbcommon_fill_template_secret_not_logged(self, caplog):
         caplog.set_level(logging.DEBUG)

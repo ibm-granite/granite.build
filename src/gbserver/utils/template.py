@@ -17,7 +17,7 @@ from jinja2.ext import debug
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import BaseModel
 
-from gbcommon.utils.template import data_keys
+from gbcommon.utils.utils import data_keys, template_label
 from gbserver.utils.logger import get_logger
 from gbserver.utils.utils import short_alphanumeric_lower_hash
 
@@ -77,7 +77,12 @@ def my_b64encode(xs: Union[str, bytes]) -> str:
 
 
 def raise_error(error: str):
-    """Raise a ValueError with the give message (for use in Jinja2 templates)"""
+    """Raise a ValueError with the given message (for use in Jinja2 templates)
+
+    fill_template logs the message and passes it on in the raised exception.
+    Templates must name config paths in it, never config values, which can be
+    credentials.
+    """
     raise ValueError(error)
 
 
@@ -109,18 +114,23 @@ env.filters["get_file_extension"] = get_file_extension
 env.filters["b64encode"] = my_b64encode
 
 
-def fill_template(templ: str, data: dict, strict: bool = False) -> str:
+def fill_template(
+    templ: str, data: dict, strict: bool = False, source: Optional[str] = None
+) -> str:
     """
     Fill the given template string with the given data.
     If strict is True, undefined/unfillable parts of the template will throw errors.
+    source names where the template was read from (a file path). When given, logs
+    and error messages name the source and leave out the template text.
     """
     template = None
     curr_env = strict_env if strict else env
+    label = template_label(templ, source)
     try:
         template = curr_env.from_string(templ)
     except Exception as e:
         logger.error("curr_env.from_string error: %s", e)
-        raise ValueError(f"the template is invalid:\n{templ}") from e
+        raise ValueError(f"the template is invalid:\n{label}") from e
     try:
         return template.render(data)
     except Exception as e:
@@ -133,14 +143,15 @@ def fill_template(templ: str, data: dict, strict: bool = False) -> str:
         )
         logger.error("template.render error: %s", e)
         # Log only the top-level keys of data. The values are often the full
-        # build/step config and can hold literal credentials (issue #580).
+        # build/step config and can hold literal credentials. Multi-line templates
+        # (whole files) are described, not shown, for the same reason.
         logger.error(
             "failed to use the data (top-level keys: %s) to fill the template:\n%s",
             data_keys(data),
-            templ,
+            label,
         )
         raise RuntimeError(
-            f"failed to use the data to fill the template:\n{templ}"
+            f"failed to use the data to fill the template:\n{label}"
         ) from e
 
 
@@ -210,7 +221,7 @@ def fill_template_in_file(filepath: Path, data: dict, strict: bool = False):
     with open(filepath, "r", encoding="utf-8") as file:
         string = file.read()
     try:
-        filled = fill_template(string, data, strict)
+        filled = fill_template(string, data, strict, source=str(filepath))
         with open(filepath, "w", encoding="utf-8") as file:
             logger.info("filepath: %s", filepath)
             file.write(filled)
