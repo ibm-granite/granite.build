@@ -1,4 +1,4 @@
-# repetition-check (SkyPilot / LSF or SLURM)
+# repetition-check (SkyPilot / SLURM)
 
 Asks whether a trained model still writes usable text. It greedy-decodes eight raw
 prompts (code in five languages and three short prose prompts) from each checkpoint in a
@@ -99,7 +99,7 @@ granite.build:
     # train, export-500, export-1000: elided.
 
     repetition-check:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         export_500:  {binding: export-500.hf_model}
         export_1000: {binding: export-1000.hf_model}
@@ -112,19 +112,19 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", cluster: "bluevela", zone: "normal", memory: 256}
+              resources: {accelerators: "H100:1", memory: 256}
             gen_smoke_config:
               rungs:
-                - "500:/proj/run/export-500"
-                - "1000:/proj/run/export-1000"
-              output_dir: /proj/run/repetition-check
+                - "500:<shared-fs>/run/export-500"
+                - "1000:<shared-fs>/run/export-1000"
+              output_dir: <shared-fs>/run/repetition-check
 ```
 
 ## Notes and limitations
 
 ### Why this step exists
 
-Runs of identical lines are the failure a distilled model showed in build df8512e0: one
+Runs of identical lines are the failure a distilled model showed in a test run: one
 line repeated about fifty times running. No training-time metric caught it. A few minutes on one GPU here is
 much cheaper than finding it in a full eval.
 
@@ -154,14 +154,14 @@ all of them.
   export.
 - Needs one GPU, which the build supplies, and no trainer source. It runs in
   `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (whose venv carries
-  torch and transformers), on SkyPilot's LSF and SLURM backends (`subtypes: [lsf, slurm]`).
+  torch and transformers), on SkyPilot's SLURM backend (`subtypes: [slurm]`).
 - One run covers the whole ladder rather than one per rung: for a 350m model, loading
   several checkpoints serially on one GPU is still minutes.
 
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+preserves the validated behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the
