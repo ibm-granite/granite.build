@@ -65,9 +65,6 @@ Both accept `--cancel_on_error` and `--user-name`.
 | `gbserver space-snapshot --space-name <n> [--space-repo <url\|dir>] [--checkout [<repo>=]<dir>]... [--https] [--base-uri-path <p>]... [--create] [--no-switch] [--dry-run]` | Store the latest snapshots of a space repo and of each git repo its `base_uris` names (`steps/` and `templates/` only, no git history) in the space's `gb_spaces` row, and serve the space from them (`space_uri: db://spaces/<n>`; `git_repo_uri` is unchanged). `--https` clones over https with `GBSERVER_GITHUB_TOKEN` whatever form the URIs are written in. See [Storing a space in the database](../spaces/README.md#storing-a-space-in-the-database-no-git-access). |
 | `gbserver admin-tables --operation <op> [--dry-run]` | Repair admin metadata: `fail-zombie-builds`, `fix-zombie-targets`, `fix-zombie-steps`, `fail-pending-without-pr`. Prompts for confirmation. |
 
-`rest-server-worker` is an internal pseudo-command used when running the REST server with multiple
-workers; it is not invoked directly.
-
 ## Key environment variables
 
 `gbserver`'s behaviour is driven mostly by `GBSERVER_*` / `GB_*` env vars. The full grouped reference,

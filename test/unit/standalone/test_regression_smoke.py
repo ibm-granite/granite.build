@@ -116,7 +116,6 @@ class TestCLIDiscovery:
         "build-watch",
         "create-spaces",
         "rest-server",
-        "rest-server-worker",
     ]
 
     def test_list_commands(self):
