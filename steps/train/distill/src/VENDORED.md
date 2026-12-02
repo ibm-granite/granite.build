@@ -234,13 +234,19 @@ check-config --form trainer|step`, default `trainer`):
   renderer's refusal: `" uld"`, `"Uld"` and `"ULD"` included. It is not normalised (the
   distill recipe trims and lowercases `LOSS_ARM`, but a step block goes to the renderer as
   it is). The list is a table in masking.py (`_STEP_LOSS_ARMS`), kept equal to `LOSS_ARMS`
-  by a test that CI runs (`test/unit/recipes/test_distill_recipe.py`).
+  by a test that CI runs (`test/unit/recipes/test_distill_recipe.py`). An arm the renderer
+  refuses outright (`adaptive_kld`; its `REJECTED_LOSS_ARMS`, kept equal by the same test)
+  is reported with the reason the renderer states, not as one more unknown value.
 - A step block's `vllm_num_servers` is read as the template renders it, unquoted, and as
   argparse's `int` parses it: null, `""`, `true`, `1.5` and `"1.0"` are reported as the
-  renderer's refusal. When the renderer would refuse the block (this, or an unknown
-  `loss_arm`), no scan-bypass or no-effect report is made for `last_message_only`: it is
-  neither emitted nor dropped. A requiring arm's `last_message_only` problem is still
-  reported.
+  renderer's refusal. So is a negative value: the renderer refuses it in `build_config`,
+  before anything that reads it as off-policy, because the step's template still
+  subtracts it from the node count (`accelerate` would wait at rendezvous for a machine
+  that never joins, and the inflated resume world size would move complete checkpoints
+  aside as incomplete), so it is never described as off-policy (vllm_num_servers 0). When
+  the renderer would refuse the block (this, or an unknown `loss_arm`), no scan-bypass or
+  no-effect report is made for `last_message_only`: it is neither emitted nor dropped. A
+  requiring arm's `last_message_only` problem is still reported.
 - A step block's `last_message_only` is dropped off-policy except for `loss_arm: uld`
   (the renderer's `_ONLINE_ONLY`), so `true` there is not the scan bypass: the run scans as
   masking.json describes. It is reported as a setting with no effect instead, like a

@@ -596,6 +596,17 @@ def test_check_configs_step_arms_are_the_renderers():
     assert set(masking._STEP_LOSS_ARMS) == {"", *_RGC.LOSS_ARMS}
 
 
+def test_check_configs_rejected_arms_are_the_renderers():
+    """masking.py check-config's table of arms the renderer refuses outright, with the
+    reasons it reports for them (#795), is the step renderer's REJECTED_LOSS_ARMS. Here
+    as well as in the step's own suite, because CI runs test/unit and not the steps'
+    suites. masking imports without trl."""
+    sys.path.insert(0, str(_STEPS / "train/distill/src"))
+    from gb_steps_post_training.distillation import masking
+
+    assert masking._STEP_REJECTED_ARMS == _RGC.REJECTED_LOSS_ARMS
+
+
 def test_the_dropped_key_defaults_cover_the_in_repo_uld_fields():
     """masking.py's _DROPPED_KEY_DEFAULTS has, for every use_uld_loss / uld_* field that
     CustomGOLDConfig itself defines, an entry of equal value and type. Read with ``ast``

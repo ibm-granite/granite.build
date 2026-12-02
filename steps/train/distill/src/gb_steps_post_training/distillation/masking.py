@@ -481,6 +481,20 @@ _STEP_LOSS_ARMS = (
     "uld",
 )
 
+# The arms render_gold_config.py refuses outright, with the reason it gives (its
+# REJECTED_LOSS_ARMS; adaptive_kld's trainer implementation does not compute the
+# paper's objective). check_config reports one of these with its reason rather than as
+# not one of the step's arms, exactly as the renderer's own refusal does. Kept equal to
+# the renderer's table by test_masking_check_config.py.
+_STEP_REJECTED_ARMS: dict[str, str] = {
+    "adaptive_kld": (
+        "the trainer's adaptive_kld switches forward/reverse KL per vocabulary entry, not "
+        "the paper's whole-distribution weighting (arXiv 2404.02657); the teacher is not "
+        "a stationary point of it, and with top-1 > 0.5 the head mask is empty and it "
+        "silently becomes plain reverse KL."
+    ),
+}
+
 # CustomGOLDConfig's defaults for the keys a step block drops (use_uld_loss and every uld_*
 # field, trl's GOLDConfig's included). A dropped key whose value is its default leaves the
 # run as configured, so check_config does not report it. Kept equal to the dataclass by
@@ -590,18 +604,44 @@ def check_config(doc: dict, cfg: dict, form: str = TRAINER_CONFIG) -> list[str]:
         # is up. An unset key is the template's default, "" (no arm).
         if "loss_arm" in cfg and str(cfg["loss_arm"]) not in _STEP_LOSS_ARMS:
             renders = False
-            problems.append(
-                f"loss_arm is {cfg['loss_arm']!r}, which is not one of the logit-distill "
-                f"step's arms ({', '.join(a for a in _STEP_LOSS_ARMS if a)}, or \"\" for "
-                "none): the step passes it as written, and render_gold_config.py refuses it "
-                "at render."
-            )
+            if str(cfg["loss_arm"]) in _STEP_REJECTED_ARMS:
+                # The renderer refuses this arm for a reason of its own, which it states
+                # in its error: reported with that reason, as it is at render, rather
+                # than as one more unknown value.
+                problems.append(
+                    f"loss_arm is {cfg['loss_arm']!r}, which render_gold_config.py "
+                    f"refuses at render: {_STEP_REJECTED_ARMS[str(cfg['loss_arm'])]} "
+                    "Use loss_arm='jsd' (beta 0.0/1.0 for pure KL), 'kl_interpolation' "
+                    "or 'distillm2' instead."
+                )
+            else:
+                problems.append(
+                    f"loss_arm is {cfg['loss_arm']!r}, which is not one of the "
+                    "logit-distill step's arms "
+                    f"({', '.join(a for a in _STEP_LOSS_ARMS if a)}, or \"\" for "
+                    "none): the step passes it as written, and render_gold_config.py "
+                    "refuses it at render."
+                )
         if servers is None:
             renders = False
             problems.append(
                 f"vllm_num_servers is {cfg['vllm_num_servers']!r}: the step renders it "
                 "unquoted onto render_gold_config.py's command line, which does not read "
                 "it as an integer and refuses it at render."
+            )
+        elif servers < 0:
+            # A negative count parses, so argparse takes it; build_config refuses it,
+            # before anything that reads it as off-policy. renders stays False, so the
+            # value is never described off-policy (vllm_num_servers 0) below.
+            renders = False
+            problems.append(
+                f"vllm_num_servers is {cfg['vllm_num_servers']!r}: render_gold_config.py "
+                "refuses a negative count at render, because it compares as off-policy "
+                "there while the step's template still subtracts it from the node count, "
+                "so accelerate would wait at rendezvous for a machine that never joins "
+                "and the inflated resume world size would move complete checkpoints "
+                "aside as incomplete. Set it to 0 (off-policy) or the number of vLLM "
+                "servers (on-policy)."
             )
     if not step and "loss_arm" in cfg:
         problems.append(
@@ -727,11 +767,14 @@ def _dropped_by_the_step(key: str, arm: str = "") -> str:
 
 
 def _step_vllm_num_servers(cfg: dict) -> int | None:
-    """A step block's vllm_num_servers as render_gold_config.py reads it, or None if it
-    refuses it. Unset is the template's default, 0. A present value is rendered unquoted
-    (`--vllm-num-servers {{ value }}`) and parsed by argparse's int: null renders as
-    "None", true as "True", and an empty value as nothing, so the flag has no argument;
-    all are refused, as are 1.5 and "1.0"."""
+    """A step block's vllm_num_servers as render_gold_config.py's argparse reads it, or
+    None if that parse refuses it. Unset is the template's default, 0. A present value is
+    rendered unquoted (`--vllm-num-servers {{ value }}`) and parsed by argparse's int:
+    null renders as "None", true as "True", and an empty value as nothing, so the flag
+    has no argument; all are refused, as are 1.5 and "1.0". A negative value parses, so
+    it is returned rather than None: build_config refuses it, for what it does to the
+    template's node arithmetic, and check_config reports that refusal with its reason.
+    """
     if "vllm_num_servers" not in cfg:
         return 0
     text = str(cfg["vllm_num_servers"]).strip()

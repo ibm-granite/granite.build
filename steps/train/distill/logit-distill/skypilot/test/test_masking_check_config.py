@@ -12,8 +12,9 @@ false or unset is the problem, which is the config the renderer refuses.
 The step form (#781, #795) is also checked against what the step does with a block: the
 keys its template drops (last_message_only off-policy for every arm but uld, use_uld_loss
 and every uld_* key, reported unless null or CustomGOLDConfig's default), and the values
-its renderer refuses (a loss_arm that is not exactly one of its arms, a vllm_num_servers
-argparse does not read as an integer).
+its renderer refuses (a loss_arm that is not exactly one of its arms, an arm it rejects
+outright with its reason, and a vllm_num_servers argparse does not read as an integer or
+that is negative).
 """
 
 import dataclasses
@@ -782,7 +783,7 @@ def test_the_dropped_key_defaults_are_custom_gold_configs():
 
 @pytest.mark.parametrize(
     "value",
-    [" uld", "Uld", "ULD", "uld ", "adaptive_kld", "nope", None, True, 1],
+    [" uld", "Uld", "ULD", "uld ", "nope", None, True, 1],
     ids=repr,
 )
 def test_a_loss_arm_the_step_refuses_is_reported(tmp_path, value):
@@ -790,7 +791,9 @@ def test_a_loss_arm_the_step_refuses_is_reported(tmp_path, value):
     loss_arm quoted, as written, and render_gold_config.py refuses any value that is not
     exactly one of its arms. check_config reports that refusal, and only that: it does
     not normalise the value, and says nothing about last_message_only for a block the
-    renderer refuses before it emits anything."""
+    renderer refuses before it emits anything. An arm the renderer refuses for a reason
+    of its own is reported with that reason instead
+    (test_a_rejected_arm_is_reported_with_its_reason)."""
     gold = {"loss_arm": value, "last_message_only": True}
     rc, _, err = _step_run(tmp_path, gold)
     assert rc != 0
@@ -801,6 +804,31 @@ def test_a_loss_arm_the_step_refuses_is_reported(tmp_path, value):
     off = {k: v for k, v in cfg.items() if k != "vllm_num_servers"}
     (problem,) = masking.check_config(_DOC, off, form=_STEP)
     assert problem.startswith(f"loss_arm is {value!r}, which is not one of")
+
+
+@pytest.mark.parametrize("arm", sorted(rgc.REJECTED_LOSS_ARMS), ids=repr)
+def test_a_rejected_arm_is_reported_with_its_reason(tmp_path, arm):
+    """The renderer refuses some arms outright, stating why (adaptive_kld's trainer
+    implementation does not compute the paper's objective); check_config reports that
+    reason, as the renderer's own error does, instead of the generic not-one-of-the-
+    step's-arms message."""
+    gold = {"loss_arm": arm, "last_message_only": True}
+    rc, _, err = _step_run(tmp_path, gold)
+    assert rc != 0
+    assert "is refused" in err and rgc.REJECTED_LOSS_ARMS[arm] in err
+    cfg = {"response_template": _TEMPLATE, **gold, "vllm_num_servers": 1}
+    (problem,) = masking.check_config(_DOC, cfg, form=_STEP)
+    assert problem.startswith(f"loss_arm is {arm!r}, which render_gold_config.py ")
+    assert rgc.REJECTED_LOSS_ARMS[arm] in problem
+    off = {k: v for k, v in cfg.items() if k != "vllm_num_servers"}
+    (problem,) = masking.check_config(_DOC, off, form=_STEP)
+    assert problem.startswith(f"loss_arm is {arm!r}, which render_gold_config.py ")
+
+
+def test_the_rejected_arms_are_the_renderers():
+    """check_config's table of refused arms, with the reasons it reports, is
+    render_gold_config.py's REJECTED_LOSS_ARMS."""
+    assert masking._STEP_REJECTED_ARMS == rgc.REJECTED_LOSS_ARMS
 
 
 @pytest.mark.parametrize("arm", ["", "jsd", "uld"], ids=lambda a: a or "<none>")
@@ -823,7 +851,9 @@ def test_vllm_num_servers_is_read_as_the_step_renders_it(tmp_path, value):
     """The step renders vllm_num_servers unquoted onto the renderer's command line, which
     parses it with argparse's int. check_config reads it the same way: a value the
     renderer refuses is reported as that refusal, and no last_message_only report is
-    made for it."""
+    made for it. A negative value parses, so the renderer's refusal of it is
+    build_config's, not argparse's; check_config reports it with that reason, rather
+    than describing the value as off-policy (vllm_num_servers 0)."""
     gold = {"vllm_num_servers": value, "loss_arm": "jsd", "last_message_only": True}
     servers = masking._step_vllm_num_servers(gold)
     if servers == 0:
@@ -831,7 +861,8 @@ def test_vllm_num_servers_is_read_as_the_step_renders_it(tmp_path, value):
         gold["lmbda"] = 0.0
     rc, _, err = _step_run(tmp_path, gold)
     # Only the parse is compared: at 0 the renderer also refuses the step's external
-    # vLLM binding, for a reason of its own.
+    # vLLM binding, for a reason of its own, and a negative value is refused by
+    # build_config, also for a reason of its own.
     parse_refused = "invalid int value" in err or "expected one argument" in err
     assert parse_refused is (servers is None), err
     if servers is not None and servers > 0:
@@ -839,7 +870,7 @@ def test_vllm_num_servers_is_read_as_the_step_renders_it(tmp_path, value):
     problems = masking.check_config(
         _DOC, {"response_template": _TEMPLATE, **gold}, form=_STEP
     )
-    if servers is None:
+    if servers is None or servers < 0:
         (problem,) = problems
         assert problem.startswith(f"vllm_num_servers is {value!r}: ")
     elif servers > 0:
