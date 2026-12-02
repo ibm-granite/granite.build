@@ -67,5 +67,8 @@ the markers' form and separation, the monitor overlay's shape, and the vLLM work
 carried from the reference launcher.
 
 What it cannot check is the one thing that matters: whether a NCCL weight-sync group
-spans two LSF allocations. That needs the cluster; LSF build `9973e766` (the since-retired
-`gold-onpolicy-smoke` recipe) showed that it does. It has not yet run on SLURM.
+spans two allocations. That needs the cluster; a smoke run of the since-retired
+`gold-onpolicy-smoke` recipe showed that it does — on a non-SLURM (LSF) cluster. The
+step's SLURM build test (passed 2026-12-08) runs a single-node, single-GPU server with
+no trainer, so the cross-allocation NCCL check has so far run only on that non-SLURM
+cluster.
