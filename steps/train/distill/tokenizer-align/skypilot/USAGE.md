@@ -1,16 +1,15 @@
-# tokenizer-align (SkyPilot / LSF or SLURM)
+# tokenizer-align (SkyPilot / SLURM)
 
 Makes a raw Granite base student able to speak the teacher's chat format, and emits the
 three tokenizer artifacts every later distillation step reads: the student re-embedded
 onto the teacher's tokenizer with a chat template installed, and pinned tokenizer
 overlays of the teacher and of the pre-retag student. It is a `data_processing` step,
-gated to SkyPilot on LSF or SLURM (`subtypes: [lsf, slurm]`), and needs no GPU: it loads two tokenizers
+gated to SkyPilot on SLURM (`subtypes: [slurm]`), and needs no GPU: it loads two tokenizers
 and one embedding matrix on CPU. It runs in the prebuilt image
 `docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and builds none.
 
 > **Developing or testing this step?** See `steps/train/distill/tokenizer-align/skypilot/README.md`
-> in the granite.build repository for how the step is generated, tested, and published —
-> including which tests need BlueVela.
+> in the granite.build repository for how the step is generated, tested, and published.
 
 ## Referencing the step
 
@@ -105,8 +104,9 @@ hands its consumers the paths. Under `dry_run: true` none are printed.
 
 ## Working directory and paths
 
-- `$WORK` is `$GB_BUILD_WORKDIR` (falling back to the current directory). On BlueVela it is
-  on `/proj`, identity-mounted into the container at the same path.
+- `$WORK` is `$GB_BUILD_WORKDIR` (falling back to the current directory). On a SLURM
+  cluster it is on the environment's shared filesystem, identity-mounted into the
+  container at the same path.
 - `src/` is baked into the image at `$DISTILL_HOME/steps/tokenizer-align` (`/opt/distill`),
   and the workload runs `run-align.sh` from there. The shared package is at
   `$DISTILL_HOME/src`, already on `PYTHONPATH`. Nothing is cloned or mounted.
@@ -121,7 +121,7 @@ hands its consumers the paths. Under `dry_run: true` none are printed.
 
 ## Example build.yaml
 
-An `align` target on BlueVela, and a consumer that binds its `retagged_student`:
+An `align` target on a SLURM cluster, and a consumer that binds its `retagged_student`:
 
 ```yaml
 granite.build:
@@ -129,13 +129,13 @@ granite.build:
   version: 0.0.1
   targets:
     align:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         teacher:
-          uri: "env:///proj/models/granite-4.2-30b"
+          uri: "env://<shared-fs>/models/granite-4.2-30b"
           type: model
         student:
-          uri: "env:///proj/models/granite-4.1-3b-base"
+          uri: "env://<shared-fs>/models/granite-4.1-3b-base"
           type: model
       outputs:
         retagged_student:
@@ -155,17 +155,15 @@ granite.build:
               num_cpus_per_node: 4
             launcher_config:
               resources:
-                cluster: "bluevela"
-                zone: "normal"
                 memory: 64
             align_config:
               out_dir: "my-run/align"
-              chat_template: "/proj/granite-build/g4os/chat_templates/granite_4_role_generation.jinja"
+              chat_template: "<shared-fs>/chat_templates/granite_4_role_generation.jinja"
               require_chatml: false
               verify: true
               dry_run: false
     corpus:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         tokenizer:
           binding: align.retagged_student
@@ -212,7 +210,7 @@ through transformers.
 It stops the class lookup from replacing the rule stored in `tokenizer.json`. It does **not**
 decide whether that stored rule is the one the model was **trained** with. For the 4.1/4.2
 family it is, which is why the pin is the whole fix for this pairing. For
-`granite-5.0-20b-sft` it is not: that directory's stored
+one SFT-tuned teacher it is not: that directory's stored
 `Sequence[Split(regex), ByteLevel(use_regex=False)]` is vestigial, and the model's own
 likelihood prefers the imposed plain `ByteLevel` by **17.0–19.8% of total NLL** over 512
 documents — so pinning alone would hand a trainer a segmentation the model never saw. A
@@ -232,7 +230,7 @@ retagged student (when `verify` is true and not a dry run), `[4/4]` masking cont
 
 - **Use an absolute path.** The default is empty: the images carry no model-specific
   template. The shipped recipes pass an absolute path, e.g.
-  `/proj/granite-build/g4os/chat_templates/granite_4_role_generation.jinja` (granite-4.0's
+  `<shared-fs>/chat_templates/granite_4_role_generation.jinja` (granite-4.0's
   own template with `{% generation %}` markers added around the assistant span and nothing
   else changed).
 - **Empty** => `--no-chat-template` plus a loud warning: the student then has no template,

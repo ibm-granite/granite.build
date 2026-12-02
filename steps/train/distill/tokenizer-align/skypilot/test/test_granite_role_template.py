@@ -31,10 +31,8 @@ _TESTDATA = Path(__file__).resolve().parent.parent / "test-data"
 _BASE = _TESTDATA / "granite_4_role_base.jinja"
 _MARKED = _TESTDATA / "granite_4_role_generation.jinja"
 
-# The SFT mixture's own chat template, verified on the cluster 2026-09-22:
-#
-#     sha256sum /proj/granite-build/g4os/chat_template.jinja
-#     9524df67b77a7b25a2dfee898f75b316a157eb9d855b51e32aeac79d7c8a83ce
+# The SFT mixture's own chat template, verified on the cluster 2026-09-22 to hash to
+# 9524df67b77a7b25a2dfee898f75b316a157eb9d855b51e32aeac79d7c8a83ce.
 #
 # That is byte-identical to the vendored base below, which is the Hub's copy of
 # granite-4.0-350m's chat_template.jinja. It is the fact the whole comparison rests on:
@@ -269,7 +267,7 @@ class TestTheBaseIsTheSftTemplate:
     def test_the_vendored_base_matches_the_clusters_sft_template(self):
         digest = hashlib.sha256(_BASE.read_bytes()).hexdigest()
         assert digest == _SFT_TEMPLATE_SHA256, (
-            "the vendored base no longer matches /proj/granite-build/g4os/chat_template.jinja "
+            "the vendored base no longer matches the SFT mixture's chat template "
             "as verified 2026-09-22. Re-derive granite_4_role_generation.jinja from the "
             "current file and update this hash, or the distilled student will render "
             "prompts differently from the model behind the recorded eval row."

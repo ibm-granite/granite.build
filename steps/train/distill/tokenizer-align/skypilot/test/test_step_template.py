@@ -131,10 +131,10 @@ class TestSourceIsBakedIntoTheImage:
 
 
 class TestLauncher:
-    def test_lsf_only(self, step):
-        """SM90 image, and the contract assumes the LSF provisioner's
-        identity-mounted /proj workdir."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_slurm_only(self, step):
+        """The contract assumes the SLURM provisioner's identity-mounted
+        shared-filesystem workdir."""
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         """A non-image step: no Dockerfile, so no ${IMAGE_REF} to substitute."""
@@ -204,7 +204,7 @@ class TestFlagSurface:
     def test_booleans_are_flag_pairs_not_values(self, step, run_script):
         """Jinja renders a YAML boolean with PYTHON casing, so ``--flag {{ x }}``
         arrives as the literal string ``False``: nothing errors and the setting is
-        silently inverted. Measured upstream on LSF job 1138651."""
+        silently inverted. Measured upstream on a cluster run."""
         for key in ("verify", "dry_run"):
             assert key in step["config"]["align_config"]
             flag = "--" + key.replace("_", "-")
