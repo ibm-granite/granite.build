@@ -1,11 +1,11 @@
-# hf-export (SkyPilot / SLURM and LSF)
+# hf-export (SkyPilot / SLURM)
 
 Packages one `checkpoint-N` of an HF Trainer or accelerate training run (SFT,
 distillation, or anything else that writes `checkpoint-N/` directories) into a
 self-contained, downloadable HuggingFace model directory. It selects the checkpoint, prunes
 resume state, normalises the tokenizer and model config for publishing, and asserts the
 result loads. It is not a weight converter, needs no GPU, and runs in its own small CPU
-image on SkyPilot's SLURM and LSF backends.
+image on SkyPilot's SLURM backend.
 
 > **Moved from `space://steps/distill/hf-export`.** The step is the same, with the same
 > config and the same inputs and outputs; only the URI and the image changed. A recipe
@@ -13,8 +13,7 @@ image on SkyPilot's SLURM and LSF backends.
 > recognised by the new one and skipped, not redone.
 
 > **Developing or testing this step?** See `steps/aux/hf-export/skypilot/README.md` in
-> the granite.build repository for how the step is generated, tested, and published —
-> including the end-to-end test that needs a BlueVela allocation.
+> the granite.build repository for how the step is generated, tested, and published.
 
 ## Referencing the step
 
@@ -120,7 +119,7 @@ those include the `space://steps/train/distill/teacher-divergence` step (`studen
 
 ## Example build.yaml
 
-The `export` target after a trainer, here from a distillation recipe on BlueVela SLURM.
+The `export` target after a trainer, here from a distillation recipe on a SLURM cluster.
 `align` and `train` are targets running the `space://steps/train/distill/tokenizer-align` and
 `space://steps/train/distill/logit-distill` steps; they are elided here.
 
@@ -151,11 +150,10 @@ granite.build:
               num_cpus_per_node: 4
             launcher_config:
               resources:
-                cluster: "bluevela"
-                zone: "cpu"
+                # A 3B checkpoint plus its verify load. Host memory, per node.
                 memory: 64
             export_config:
-              dest: "/proj/run/hf_model"
+              dest: "/shared/run/hf_model"
               # Needed for a multi-GPU training run; see Notes and limitations.
               allow_unknown: true
 ```
@@ -179,7 +177,7 @@ It has five jobs, each of which exists because the trainer cannot do it:
 | **SELECT** which `checkpoint-N` is the release | The trainer saves every `save_steps` and has no notion of "the one we ship". Eval may well prefer an earlier checkpoint over the last. |
 | **PRUNE** resume state | `global_step*/`, optimizer, scheduler and RNG state are needed *during* a run and are noise in a release — and publishing them invites someone to resume from a release. ~4.7 G → ~679 M measured. |
 | **NORMALISE** `padding_side`, strip `local_files_only`/`is_local` | A trainer that **generates** (e.g. on-policy distillation) sets `left`. Correct for a trainer, wrong for a published model, where left padding silently corrupts batched non-generative use. |
-| **REWRITE** a `tokenizer_class` of `TokenizersBackend` to `PreTrainedTokenizerFast` | transformers 5 records its fast-tokenizer backend under a name transformers 4 cannot resolve, so a v4 consumer raises `ValueError: Tokenizer class TokenizersBackend does not exist` before reading a token. These steps run transformers 5.8.0, so every published model carried the pin — `bfcl-eval`, a v4 image, died on it (build 30a99c4b). `PreTrainedTokenizerFast` exists in both generations and loads `tokenizer.json` directly, so the spelling changes and the tokenizer does not. Only that one name is rewritten; any other class is left alone. |
+| **REWRITE** a `tokenizer_class` of `TokenizersBackend` to `PreTrainedTokenizerFast` | transformers 5 records its fast-tokenizer backend under a name transformers 4 cannot resolve, so a v4 consumer raises `ValueError: Tokenizer class TokenizersBackend does not exist` before reading a token. These steps run transformers 5.8.0, so every published model carried the pin — `bfcl-eval`, a v4 image, died on it in a test run. `PreTrainedTokenizerFast` exists in both generations and loads `tokenizer.json` directly, so the spelling changes and the tokenizer does not. Only that one name is rewritten; any other class is left alone. |
 | **ASSERT** the result loads | A directory missing one file it needs looks fine until a user downloads it. |
 
 Grafting a tokenizer from somewhere else is **not** one of its jobs. If the trainer's tokenizer
@@ -255,7 +253,7 @@ capability evaluation — it is what makes the checkpoint loadable by anything b
 
 ### Runtime
 
-- **Type** `data_processing`; **environment** SkyPilot, SLURM and LSF (`subtypes: [lsf, slurm]`).
+- **Type** `data_processing`; **environment** SkyPilot / SLURM (`subtypes: [slurm]`).
 - **Image** `quay.io/granitebuild/steps/aux/hf-export`, this step's own CPU image
   (the version is pinned in `step.yaml`), built from the Dockerfile next to the step: Python 3.12 with `transformers`, `tokenizers`,
   `safetensors` and `huggingface-hub`, hash-locked in `requirements.lock`. No torch.
