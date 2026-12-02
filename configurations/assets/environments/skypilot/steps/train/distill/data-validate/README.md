@@ -1,4 +1,4 @@
-# data-validate (SkyPilot / LSF or SLURM)
+# data-validate (SkyPilot / SLURM)
 
 Checks that a pinned corpus, one built by an earlier run and reused by this one, was
 built the way this build would have built it. It reads the corpus's
@@ -103,10 +103,10 @@ granite.build:
   version: 0.0.1
   targets:
     data-validate:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         pinned_corpus:
-          uri: "env:///proj/run/corpus/train.jsonl"
+          uri: "env://<shared-fs>/run/corpus/train.jsonl"
           type: dataset
         tokenizer:
           binding: align.retagged_student
@@ -119,15 +119,15 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 4}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 32}
+              resources: {memory: 32}
             pin_check_config:
-              corpus_dir: /proj/run/corpus
-              teacher_model: /proj/models/granite-4.1-3b-pinned
+              corpus_dir: <shared-fs>/run/corpus
+              teacher_model: <shared-fs>/models/<model>
               max_length: 4096
               think_policy: keep
               documents_policy: keep
               eval_fraction: 0.005
-              output_dir: /proj/run/corpus-pin
+              output_dir: <shared-fs>/run/corpus-pin
     train:
       inputs:
         pin_check: {binding: data-validate.pin_check}
