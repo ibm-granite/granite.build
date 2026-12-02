@@ -11,7 +11,7 @@ Two lessons from the transformers 5.8.0 era still hold and stay pinned here:
 
 - LOAD ORDER. The model-type mamba-ssm builds imported ``causal_conv1d`` at module load;
   loading one before the legacy names existed bound ``causal_conv1d_cuda = None`` for good
-  and every hybrid load died (student-sft build test, BlueVela, image 173af080,
+  and every hybrid load died (student-sft build test on a cluster run, image 173af080,
   2026-11-20). causal-conv1d must be registered before mamba-ssm is loaded.
 - REVISION AGREEMENT. Under ``HF_HUB_OFFLINE=1`` the trainer can only read the cache entry
   the preflight wrote (student-sft failed with ``OfflineModeIsEnabled`` on
