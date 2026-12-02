@@ -208,9 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wandb's own validator; ClearML's is decided by clearml's own config loader. The chosen tool is the only remote
   tracker in `report_to`. The recipe can pass the credentials from space secrets (`TRACKING_SECRETS`).
 - **distill images: wandb 0.31.2, filelock 4.2.11 (#752).** The GPU image moves from wandb 0.28.2 and
-  filelock 3.32.7, and its `scan-ignore` lists no advisory any more. filelock is held below 4.2.12 until a
-  two-account shared-cache test (#788). The CPU image no longer installs wandb or clearml, which nothing in
-  it imports.
+  filelock 3.32.7, and its `scan-ignore` lists no advisory any more. filelock stays below 4.2.12 (#788):
+  nothing needs a newer release, and a move to 4.3.x needs a two-account shared-cache test first. The CPU
+  image no longer installs wandb or clearml, which nothing in it imports.
 
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
