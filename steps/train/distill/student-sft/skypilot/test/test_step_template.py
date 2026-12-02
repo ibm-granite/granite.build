@@ -88,7 +88,7 @@ class TestResponseTemplateNewline:
     built without keep_trailing_newline, so Jinja strips exactly one trailing newline from
     each VALUE. A real newline in the config would therefore never reach the container, and
     the run would mask a span one token off, train, and report success — measured on
-    logit-distill (build d8470f14). So it travels as a two-character escape and is decoded
+    logit-distill. So it travels as a two-character escape and is decoded
     inside the container.
     """
 
@@ -137,8 +137,8 @@ class TestResponseTemplateNewline:
 
 
 class TestLauncher:
-    def test_lsf_only(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_slurm_only(self, step):
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         assert launcher["image_id"].startswith("docker:")
@@ -162,13 +162,13 @@ class TestLauncher:
         """run-sft.sh launches the trainer through a BARE `accelerate`, and this image's
         venv is not on PATH — so without this the run dies with `accelerate: command not
         found` (rc=127) after the model is resolved and the kernels are fetched, which is
-        the most expensive place to discover it (build 75fa47d2).
+        the most expensive place to discover it.
         """
         assert "/stage/" not in run_script
         assert 'PYBIN="$(command -v python)"' in run_script
         assert "export ACCELERATE=" in run_script
         # dirname of a bare "python" is ".", which made the launch die rc=127 on
-        # "./accelerate: No such file or directory" (smoke build 74ceb755) once
+        # "./accelerate: No such file or directory" (a smoke run) once
         # PYBIN stopped being an absolute venv path. The absolutified PYBIN must
         # precede the export that derives from it.
         assert run_script.index('PYBIN="$(command -v python)"') < run_script.index(
@@ -237,7 +237,7 @@ class TestDeepspeedConfig:
     def test_the_default_is_relative_to_the_checkout(self, step):
         """gb-steps-distillation ships exactly one deepspeed config, under
         distill-gold-train's own directory — confirmed missing on a real run
-        (build 30e46247) when this pointed at the pre-port configs/distillation/
+        when this pointed at the pre-port configs/distillation/
         deepspeed/ path, an in-image /opt copy that does not exist in this image."""
         ds = step["config"]["sft_config"]["deepspeed_config"]
         assert not ds.startswith("/")
@@ -249,7 +249,7 @@ class TestDeepspeedConfig:
     def test_the_package_and_lib_are_pointed_at_the_checkout(self, run_script):
         """A non-image step has no vendor/ tree, so without this the run dies on
         `cd: .../vendor/gb_steps_post_training/distillation` after the allocation is already
-        held — measured on build 739898ab, with `pkg root : <unresolved>`.
+        held — measured on a real run, with `pkg root : <unresolved>`.
         """
         assert (
             'export SFT_SRC="$CODE_DIR/src/gb_steps_post_training/distillation"'
@@ -260,7 +260,7 @@ class TestDeepspeedConfig:
     def test_checkout_root_is_not_used_because_the_script_overwrites_it(
         self, run_script, sft_sh
     ):
-        """Exporting CHECKOUT_ROOT was tried and does not work (build 07b9e09a).
+        """Exporting CHECKOUT_ROOT was tried and does not work.
 
         The script guards STEP_HOME, SFT_SRC and LIB_DIR against the environment, but
         computes CHECKOUT_ROOT unconditionally as three levels above STEP_HOME — which
@@ -389,7 +389,7 @@ class TestConfigDefaults:
         ManifestDrift on any shortfall, because the only shortfall it can attribute is a row
         whose tokenization produced no prompt — i.e. prep and the trainer rendering the
         corpus differently. So a smaller max_dataset_size reads as a tokenizer mismatch:
-        "off-policy, but the trainer kept 16 of prep's 64 training rows" (build 9d95bf7e).
+        "off-policy, but the trainer kept 16 of prep's 64 training rows".
         Shrink corpus_config.max_examples instead, so the two counts agree by construction.
         """
         assert step["config"]["sft_config"]["max_dataset_size"] == -1
