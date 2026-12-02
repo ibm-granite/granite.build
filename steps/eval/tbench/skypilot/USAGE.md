@@ -55,7 +55,7 @@ Tasks that can't run on the enroot sandbox are excluded from the score.
 Approved (2026-09-29): `configure-git-webserver` and `git-multibranch` are excluded,
 so the score is out of 87 of the 89 tasks. Both run sshd and clone over ssh to
 localhost:22, which on the shared host network reaches the node's own sshd (their
-oracle fails on BlueVela). The score is therefore not directly comparable with an
+oracle fails on such a cluster). The score is therefore not directly comparable with an
 89-task leaderboard number.
 
 Known upstream failures (not pinned or patched; the oracle fails on these too):
@@ -65,7 +65,7 @@ Known upstream failures (not pinned or patched; the oracle fails on these too):
 - `build-cython-ext`: the oracle installs `planarity` unpinned and gets 1.0.0, whose
   `networkx_graph()` no longer sets node `pos`. That makes
   `test_reconstructed_space_curve` fail with `KeyError: 'pos'`. With
-  `planarity<1.0` (0.6) the same test passes (checked on BlueVela, job 1960123).
+  `planarity<1.0` (0.6) the same test passes (checked in a live run).
 
 ## Output
 
