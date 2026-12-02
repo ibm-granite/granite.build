@@ -282,14 +282,27 @@ class AbstractIsolatedSqliteStorageTest(AbstractSingletonStorageUsingTest):
         return SqliteStorageFactory()
 
     def setup_method(self, method):
-        """Isolate GB_HOME_DIR before the base class builds the prefixed storage."""
+        """Isolate GB_HOME_DIR before the base class builds the prefixed storage.
+
+        If the base setup raises, pytest skips ``teardown_method``, so run the same
+        cleanup here before re-raising; otherwise GB_HOME_DIR would stay pointed at
+        the orphaned temp home for every later test in this worker.
+        """
         self._prev_gb_home = os.environ.get("GB_HOME_DIR")
         self._gb_home = tempfile.mkdtemp(prefix=self._gb_home_prefix)
         os.environ["GB_HOME_DIR"] = self._gb_home
-        super().setup_method(method)
+        try:
+            super().setup_method(method)
+        except BaseException:
+            self._discard_isolated_home()
+            raise
 
     def teardown_method(self, method):
         """Discard the whole isolated db and restore GB_HOME_DIR."""
+        self._discard_isolated_home()
+
+    def _discard_isolated_home(self):
+        """Close engines, reset the singleton, restore GB_HOME_DIR, delete the temp home."""
         get_singleton_engine_cache().dispose_all()
         self.storage = None
         # Don't leave a singleton pointing at the temp db we're about to delete.
