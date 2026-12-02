@@ -4,9 +4,11 @@
 granite_evals.benchmarks.bfcl_serving (tested with the runtime) to record its decision in
 the output dir's fc_budget.json and for the vllm serve arguments, puts them ahead of the
 step's own vllm_args, passes no --option (the score phase's options would differ from the
-generation's), skips it all in the score phase, and stops on a failure. The script's own
-lines run in bash (set -e, pipefail, as the template), with a stub in place of the helper
-that records the arguments it was given."""
+generation's), hands it the options as the shared output-dir macro read them (the words,
+joined on spaces, so shell-active characters in a value stay literal), skips it all in the
+score phase, and stops on a failure. The script's own lines run in bash (set -e, pipefail,
+as the template), with a stub in place of the helper that records the arguments it was
+given."""
 
 import re
 import subprocess
@@ -18,14 +20,21 @@ import yaml
 TEMPLATE = Path(__file__).resolve().parent.parent / "step-template.yaml"
 HELPER = "python -m granite_evals.benchmarks.bfcl_serving"
 BUDGET = '--override-generation-config={"max_new_tokens":16384}'
+OPTIONS = "handler=fc temperature=0.5"
 CONFIG = {
-    "{{ config.options }}": "handler=fc temperature=0.5",
     "{{ config.model_path }}": "/models/m",
     "{{ config.base_url }}": "",
 }
 
 
-def _run(tmp_path, phase="generate", vllm_args="", helper_out=BUDGET, helper_rc=0):
+def _run(
+    tmp_path,
+    phase="generate",
+    options=OPTIONS,
+    vllm_args="",
+    helper_out=BUDGET,
+    helper_rc=0,
+):
     step = yaml.safe_load(TEMPLATE.read_text())
     run = step["environment_configs"]["Skypilot"]["launchers"]["granite"]["config"][
         "run"
@@ -47,8 +56,9 @@ def _run(tmp_path, phase="generate", vllm_args="", helper_out=BUDGET, helper_rc=
     script = (
         "set -e -o pipefail\n"
         "BENCHMARK=bfcl-v3\n"
-        # the options words, as the shared output-dir macro reads them
-        f"OPT_WORDS=({CONFIG['{{ config.options }}']})\n"
+        # the options words, as the shared output-dir macro reads them, each
+        # single-quoted so every character of a value stays literal
+        f"OPT_WORDS=({' '.join(_sq(w) for w in options.split())})\n"
         f"OUTPUT_DIR={_sq(str(tmp_path / 'out'))}\n"
         + script
         + 'printf "OPT %s\\n" "${OPTS[@]}"; printf "VLLM %s\\n" "${VLLM_ARGS[@]}"'
@@ -146,3 +156,14 @@ def test_the_score_phase_asks_for_nothing(tmp_path):
 def test_a_helper_failure_stops_the_job(tmp_path):
     proc = _run(tmp_path, helper_rc=1)
     assert proc.returncode == 1 and "bfcl_serving failed" in proc.stderr
+
+
+def test_the_helper_gets_the_option_words_literally(tmp_path):
+    # The macro reads options single-quoted and escaped; the helper gets those
+    # words back, joined on spaces (the default IFS is in effect at the call),
+    # never the raw config string inside double quotes, where a $, a backtick
+    # or a " in a value would expand or break quoting.
+    value = 'a$b`c"d'
+    proc = _run(tmp_path, options=f"handler=fc tasks={value}", helper_out="")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.helper_argv[4] == f"handler=fc tasks={value}"

@@ -49,7 +49,8 @@ config:
   served_model_name: ""
   # Full output dir as given. Empty (the recipes' form): output_root composes
   # it as $output_root/$run_name/$benchmark, plus @key-value for each result-changing
-  # option (bfcl-v3: .../bfcl-v3@handler-fc), run_name empty = the model_path
+  # option (bfcl-v3 always names its handler, the default included:
+  # .../bfcl-v3@handler-fc), run_name empty = the model_path
   # basename (like served_model_name). Relative values -- output_dir itself or
   # an output_root so composed -- resolve against $GB_BUILD_WORKDIR. With
   # neither output_dir nor output_root set the run fails fast.
@@ -164,21 +165,29 @@ environment_configs:
             command -v granite-evals >/dev/null || { echo "granite: granite-evals not on PATH; is config.image set to a granite-evals image?"; exit 1; }
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
 
-            {{ granite_output_dir(config) }}
-            # bfcl-v3's handler: the last handler= in options wins, as --option does. Refuse an
-            # unknown or empty one here, with the choices, rather than after the GPU job has
-            # started (the harness would refuse it too, late). OPT_WORDS is the macro's
-            # reading of options. The output dir needs no handler code: the macro names every
-            # run by its result-changing options, so handler=legacy-granite lands in its own dir.
+            {% call granite_output_dir(config) -%}
+            # bfcl-v3's handler: the last handler= in options wins, as --option does. Refuse
+            # an unknown or empty one here, with the choices, before the run dir is composed
+            # and created (the harness would refuse it too, late; a typo'd handler must leave
+            # no empty run dir behind). This call block is the macro's hook between its reading
+            # of the options (OPT_WORDS, above) and the name it composes. A v3 run is named
+            # by its handler, the default included: no handler= and handler=fc are the same
+            # run (.../bfcl-v3@handler-fc, the dir the recipes and docs name), and
+            # legacy-granite keeps its own dir. The word this adds to OPT_WORDS reaches the
+            # harness call below as the default it is; every phase adds it, so generate and
+            # score resolve the same dir.
             if [ "$BENCHMARK" = bfcl-v3 ]; then
                 HANDLER=fc
+                HANDLER_SET=
                 for kv in "${OPT_WORDS[@]}"; do
-                    case "$kv" in handler=*) HANDLER="${kv#handler=}" ;; esac
+                    case "$kv" in handler=*) HANDLER="${kv#handler=}"; HANDLER_SET=1 ;; esac
                 done
                 case "$HANDLER" in fc|legacy-granite) ;;
                     *) echo "granite: bfcl-v3 handler '$HANDLER' is not one of fc, legacy-granite" >&2; exit 1 ;;
                 esac
+                [ -n "$HANDLER_SET" ] || OPT_WORDS+=("handler=$HANDLER")
             fi
+            {%- endcall %}
 
             {% if config.sandbox_cache %}
             # Sandboxes: enroot inside this job's container. Image squashfs files go to
@@ -213,10 +222,13 @@ environment_configs:
             # gets) or the checkpoint's own generation_config sets the output length. The
             # helper records its decision in the output dir's fc_budget.json (results.json
             # reports it, in either phase) and prints the vllm serve arguments, ahead of
-            # vllm_args. The score phase serves nothing.
+            # vllm_args. The score phase serves nothing. The options reach it as the
+            # macro's words ("${OPT_WORDS[*]}": the default IFS, in effect here, joins
+            # them on spaces), so a $, backtick or " in a value stays literal -- a
+            # double-quoted Jinja insertion would expand it.
             if [ "{{ config.phase }}" != "score" ]; then
               BUDGET_OUT=$(python -m granite_evals.benchmarks.bfcl_serving "$OUTPUT_DIR/fc_budget.json" "$BENCHMARK" \
-                "{{ config.model_path }}" "{{ config.base_url }}" "{{ config.options }}" "${USER_VLLM_ARGS[@]}") \
+                "{{ config.model_path }}" "{{ config.base_url }}" "${OPT_WORDS[*]}" "${USER_VLLM_ARGS[@]}") \
                 || { echo "granite: bfcl_serving failed" >&2; exit 1; }
               while IFS= read -r a; do
                 if [ -n "$a" ]; then VLLM_ARGS+=(--vllm-arg="$a"); fi
