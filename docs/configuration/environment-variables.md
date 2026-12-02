@@ -36,14 +36,13 @@ Needed when `GBSERVER_AUTH_MODE` is `oidc` or `multi` (see [authentication](../r
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
+| `GBSERVER_OIDC_ISSUER` | `` | The provider's issuer URL. Its signing keys and authorization and token endpoints are read from `{issuer}/.well-known/openid-configuration`. |
 | `GBSERVER_OIDC_CLIENT_ID` / `GBSERVER_OIDC_CLIENT_SECRET` | `` | OIDC client credentials (server is the confidential client). |
 | `GBSERVER_OIDC_CALLBACK_URL` | `` | Legacy-flow redirect URI registered with the SSO provider. |
 | `GBSERVER_OIDC_REMOTE_CALLBACK_URL` | derived from `_CALLBACK_URL` | Redirect URI for `gb auth login --sso --remote` (`…/auth/oidc/remote-callback`). |
-| `GBSERVER_OIDC_ISSUER` / `GBSERVER_OIDC_JWKS_URI` | built-in default | Issuer + JWKS for token validation. |
-| `GBSERVER_OIDC_AUTHORIZE_URL` / `_TOKEN_URL` / `_USERINFO_URL` | built-in default | OIDC endpoints. |
 | `GBSERVER_OIDC_USERNAME_ATTRIBUTE` | `email` | The id_token claim used as the username (e.g. `email`, `preferred_username`). Changing it on a running deployment changes who owns existing builds and secrets. |
 
-An empty value counts as unset.
+The REST server won't start without the issuer, client ID, client secret and callback URL. An empty value counts as unset.
 
 ## SQL storage
 

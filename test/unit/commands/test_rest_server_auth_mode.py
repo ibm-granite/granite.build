@@ -28,13 +28,19 @@ def test_unknown_auth_mode_refuses_to_start(mode):
     start.assert_not_called()
 
 
-def test_oidc_mode_requires_client_settings(monkeypatch):
-    for var in (
-        "GBSERVER_OIDC_CLIENT_ID",
-        "GBSERVER_OIDC_CLIENT_SECRET",
-        "GBSERVER_OIDC_CALLBACK_URL",
-    ):
-        monkeypatch.delenv(var, raising=False)
+_OIDC_REQUIRED = {
+    "GBSERVER_OIDC_ISSUER": "https://idp.example.com",
+    "GBSERVER_OIDC_CLIENT_ID": "id",
+    "GBSERVER_OIDC_CLIENT_SECRET": "secret",
+    "GBSERVER_OIDC_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
+}
+
+
+@pytest.mark.parametrize("missing", sorted(_OIDC_REQUIRED))
+def test_oidc_mode_requires_settings(monkeypatch, missing):
+    for var, value in _OIDC_REQUIRED.items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.delenv(missing)
     monkeypatch.setenv("GBSERVER_AUTH_MODE", "oidc")
     with patch(
         "gbserver.commands.command_rest_server._configure_analytics_env"

@@ -17,14 +17,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import gbserver.api.auth_routes as auth_routes
+from gbserver.api import oidc_discovery
 from gbserver.api.auth_routes import auth_api, encode_remote_code
 
+ISSUER = "https://idp.example.com"
+ENDPOINTS = oidc_discovery.OIDCEndpoints(
+    ISSUER, f"{ISSUER}/jwks", f"{ISSUER}/authorize", f"{ISSUER}/token"
+)
 ENV = {
+    "GBSERVER_OIDC_ISSUER": ISSUER,
     "GBSERVER_OIDC_CLIENT_ID": "test-client-id",
     "GBSERVER_OIDC_CLIENT_SECRET": "test-client-secret",
-    "GBSERVER_OIDC_AUTHORIZE_URL": "https://idp.example.com/authorize",
-    "GBSERVER_OIDC_TOKEN_URL": "https://idp.example.com/token",
-    "GBSERVER_OIDC_USERINFO_URL": "https://idp.example.com/userinfo",
     "GBSERVER_OIDC_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
 }
 REMOTE_CALLBACK = "https://gbserver.example.com/api/v1/auth/oidc/remote-callback"
@@ -34,13 +37,11 @@ CHALLENGE = "c" * 43  # an S256 challenge is 43 base64url characters
 
 
 @pytest.fixture(autouse=True)
-def _env():
+def _env(monkeypatch):
+    # The issuer's endpoints, as if already fetched from its discovery document.
+    monkeypatch.setitem(oidc_discovery._endpoints, ISSUER, ENDPOINTS)
     with patch.dict(os.environ, ENV, clear=False):
-        for var in (
-            "GBSERVER_OIDC_REMOTE_CALLBACK_URL",
-            "GBSERVER_OIDC_REMOTE_CALLBACK_URL",
-        ):
-            os.environ.pop(var, None)
+        os.environ.pop("GBSERVER_OIDC_REMOTE_CALLBACK_URL", None)
         yield
 
 
@@ -92,12 +93,6 @@ def _provider_token_ok(id_token=None):
         "refresh_token": "rt_test",
         "expires_in": 3600,
     }
-    return resp
-
-
-def _provider_userinfo_ok():
-    resp = MagicMock()
-    resp.json.return_value = {"sub": "user-1", "email": "user@example.com"}
     return resp
 
 
@@ -276,10 +271,6 @@ class TestOIDCToken:
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(),
             ) as post,
-            patch(
-                "gbserver.api.auth_routes.requests.get",
-                return_value=_provider_userinfo_ok(),
-            ) as get,
         ):
             resp = self._post(redirect_uri=LOOPBACK)
 
@@ -289,10 +280,15 @@ class TestOIDCToken:
             "id_token": _id_token(),
             "refresh_token": "rt_test",
             "expires_in": 3600,
-            "user_info": {"sub": "user-1", "email": "user@example.com"},
+            # The profile claims, read from the id_token.
+            "user_info": {
+                "sub": "user-1",
+                "email": "user@example.com",
+                "preferred_username": "u1",
+            },
             "username": "user@example.com",
         }
-        assert post.call_args.args[0] == ENV["GBSERVER_OIDC_TOKEN_URL"]
+        assert post.call_args.args[0] == ENDPOINTS.token_endpoint
         sent = post.call_args.kwargs["data"]
         assert sent == {
             "grant_type": "authorization_code",
@@ -302,17 +298,12 @@ class TestOIDCToken:
             "client_id": "test-client-id",
             "client_secret": "test-client-secret",
         }
-        assert get.call_args.kwargs["headers"] == {"Authorization": "Bearer at_test"}
 
     def _redeem_with(self, id_token):
         with (
             patch(
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(id_token),
-            ),
-            patch(
-                "gbserver.api.auth_routes.requests.get",
-                return_value=_provider_userinfo_ok(),
             ),
         ):
             return self._post(redirect_uri=LOOPBACK)
@@ -344,10 +335,6 @@ class TestOIDCToken:
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(),
             ) as post,
-            patch(
-                "gbserver.api.auth_routes.requests.get",
-                return_value=_provider_userinfo_ok(),
-            ),
         ):
             resp = self._post()
 
@@ -417,19 +404,26 @@ class TestOIDCToken:
             resp = self._post(redirect_uri=LOOPBACK)
         assert resp.status_code == 502
 
-    def test_non_object_userinfo_is_dropped(self):
-        ui = MagicMock()
-        ui.json.return_value = ["not", "an", "object"]
+    def test_user_info_has_only_profile_claims(self):
+        """Other id_token claims (e.g. groups) aren't passed to the CLI, and no
+        userinfo request is made."""
+        token = _id_token(name="User", groups=["g"], email_verified=True)
         with (
             patch(
                 "gbserver.api.auth_routes.requests.post",
-                return_value=_provider_token_ok(),
+                return_value=_provider_token_ok(token),
             ),
-            patch("gbserver.api.auth_routes.requests.get", return_value=ui),
+            patch("gbserver.api.auth_routes.requests.get") as get,
         ):
             resp = self._post(redirect_uri=LOOPBACK)
         assert resp.status_code == 200
-        assert resp.json()["user_info"] == {}
+        assert resp.json()["user_info"] == {
+            "sub": "user-1",
+            "email": "user@example.com",
+            "name": "User",
+            "preferred_username": "u1",
+        }
+        get.assert_not_called()
 
     def test_token_response_is_not_cacheable(self):
         with (
@@ -437,28 +431,24 @@ class TestOIDCToken:
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(),
             ),
-            patch(
-                "gbserver.api.auth_routes.requests.get",
-                return_value=_provider_userinfo_ok(),
-            ),
         ):
             resp = self._post(redirect_uri=LOOPBACK)
         assert resp.headers["cache-control"] == "no-store"
 
-    def test_userinfo_failure_still_returns_tokens(self):
-        ui = MagicMock()
-        ui.raise_for_status.side_effect = RuntimeError("boom")
+    def test_discovery_failure_is_a_server_error(self, monkeypatch):
+        """A provider whose configuration can't be loaded fails the login
+        without contacting its token endpoint."""
+        monkeypatch.delitem(oidc_discovery._endpoints, ISSUER)
         with (
             patch(
-                "gbserver.api.auth_routes.requests.post",
-                return_value=_provider_token_ok(),
+                "gbserver.api.oidc_discovery.requests.get",
+                side_effect=oidc_discovery.requests.ConnectionError("down"),
             ),
-            patch("gbserver.api.auth_routes.requests.get", return_value=ui),
+            patch("gbserver.api.auth_routes.requests.post") as post,
         ):
             resp = self._post(redirect_uri=LOOPBACK)
-
-        assert resp.status_code == 200
-        assert resp.json()["user_info"] == {}
+        assert resp.status_code == 502
+        post.assert_not_called()
 
     @pytest.mark.parametrize(
         "unset", ["GBSERVER_OIDC_CLIENT_ID", "GBSERVER_OIDC_CLIENT_SECRET"]
@@ -567,10 +557,7 @@ def test_steps_on_separate_app_instances():
     worker_b = FastAPI()
     worker_b.mount("/auth", worker_b_routes.auth_api)
     # Patching requests reaches both copies.
-    with (
-        patch("requests.post", return_value=_provider_token_ok()),
-        patch("requests.get", return_value=_provider_userinfo_ok()),
-    ):
+    with (patch("requests.post", return_value=_provider_token_ok()),):
         resp = TestClient(worker_b).post(
             "/auth/oidc/token",
             json={"code": "x", "code_verifier": VERIFIER, "redirect_uri": LOOPBACK},
@@ -604,10 +591,6 @@ class TestMiddlewareExemption:
             patch(
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(),
-            ),
-            patch(
-                "gbserver.api.auth_routes.requests.get",
-                return_value=_provider_userinfo_ok(),
             ),
         ):
             resp = client.post(
@@ -663,7 +646,6 @@ class TestOIDCSetting:
     def _clean(self, monkeypatch):
         for var in (
             "GBSERVER_OIDC_CLIENT_ID",
-            "GBSERVER_OIDC_TOKEN_URL",
             "GBSERVER_OIDC_USERNAME_ATTRIBUTE",
         ):
             monkeypatch.delenv(var, raising=False)
@@ -676,19 +658,20 @@ class TestOIDCSetting:
 
     @pytest.mark.parametrize("blank", ["", "   "])
     def test_blank_counts_as_unset(self, monkeypatch, blank):
-        from gbserver.types.constants_base import ENV_VAR_OIDC_TOKEN_URL, oidc_setting
+        from gbserver.types.constants_base import (
+            ENV_VAR_OIDC_USERNAME_ATTRIBUTE,
+            oidc_setting,
+        )
 
-        monkeypatch.setenv("GBSERVER_OIDC_TOKEN_URL", blank)
-        assert oidc_setting(ENV_VAR_OIDC_TOKEN_URL).startswith("https://")
+        monkeypatch.setenv("GBSERVER_OIDC_USERNAME_ATTRIBUTE", blank)
+        assert oidc_setting(ENV_VAR_OIDC_USERNAME_ATTRIBUTE) == "email"
 
     def test_default_when_unset(self):
         from gbserver.types.constants_base import (
             ENV_VAR_OIDC_CLIENT_ID,
-            ENV_VAR_OIDC_TOKEN_URL,
             ENV_VAR_OIDC_USERNAME_ATTRIBUTE,
             oidc_setting,
         )
 
         assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == ""
-        assert oidc_setting(ENV_VAR_OIDC_TOKEN_URL).startswith("https://")
         assert oidc_setting(ENV_VAR_OIDC_USERNAME_ATTRIBUTE) == "email"

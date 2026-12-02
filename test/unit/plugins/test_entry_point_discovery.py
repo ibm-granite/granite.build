@@ -750,7 +750,7 @@ def test_auth_provider_build_list_multi_order(
     monkeypatch, auth_provider_registry_snapshot
 ):
     """build_provider_list preserves the JWT-before-opaque order for 'multi'."""
-    monkeypatch.setenv("GBSERVER_OIDC_CLIENT_ID", "test-id")
+    monkeypatch.setenv("GBSERVER_OIDC_ISSUER", "https://idp.example.com")
     _patch_entry_points(monkeypatch, {})
 
     providers = auth_provider_registry_snapshot.build_provider_list("multi")
@@ -1006,15 +1006,14 @@ def test_cli_hidden_name_blocked_case_insensitively(
 def test_auth_build_list_skips_unregistered_name(
     monkeypatch, auth_provider_registry_snapshot
 ):
-    """A mode naming an unregistered provider degrades gracefully, not KeyError."""
+    """A mode naming an unregistered provider builds no providers (so its
+    requests are rejected) rather than raising KeyError mid-request."""
     _patch_entry_points(monkeypatch, {})
     ap = auth_provider_registry_snapshot
     # Force a mode that references a name absent from the registry.
     monkeypatch.setitem(ap._AUTH_MODES, "broken", ["nonexistent"])
 
-    # Falls back to github rather than raising KeyError mid-request.
-    providers = ap.build_provider_list("broken")
-    assert [p.provider_name for p in providers] == ["github"]
+    assert ap.build_provider_list("broken") == []
 
 
 def test_cli_non_command_plugin_rejected(

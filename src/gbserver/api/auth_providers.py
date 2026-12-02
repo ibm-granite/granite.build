@@ -26,7 +26,12 @@ from gbcommon.types.constants import (
     is_public_github,
 )
 from gbserver.types.auth import User
-from gbserver.types.constants_base import ENV_VAR_OIDC_USERNAME_ATTRIBUTE, oidc_setting
+from gbserver.types.constants_base import (
+    ENV_VAR_OIDC_CLIENT_ID,
+    ENV_VAR_OIDC_ISSUER,
+    ENV_VAR_OIDC_USERNAME_ATTRIBUTE,
+    oidc_setting,
+)
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -197,12 +202,25 @@ class OIDCAuthProvider(AuthProvider):
     def __init__(
         self,
         issuer: str,
-        jwks_uri: str,
+        jwks_uri: Optional[str] = None,
         client_id: str = "",
     ):
+        if not issuer:
+            raise ValueError("OIDC provider needs an issuer")
         self._issuer = issuer
         self._client_id = client_id
-        self._jwk_client = PyJWKClient(jwks_uri, cache_keys=True)
+        # Without jwks_uri, discovery finds it on the first token validated, so
+        # identifying (e.g. a GitHub token in multi mode) needs no network.
+        self._jwk_client: Optional[PyJWKClient] = (
+            PyJWKClient(jwks_uri, cache_keys=True) if jwks_uri else None
+        )
+
+    def _signing_key(self, token: str):
+        if self._jwk_client is None:
+            from gbserver.api.oidc_discovery import oidc_endpoints
+
+            self._jwk_client = PyJWKClient(oidc_endpoints().jwks_uri, cache_keys=True)
+        return self._jwk_client.get_signing_key_from_jwt(token)
 
     @property
     def provider_name(self) -> str:
@@ -216,7 +234,7 @@ class OIDCAuthProvider(AuthProvider):
 
     def validate_token(self, token: str) -> Tuple[Optional[User], str]:
         try:
-            signing_key = self._jwk_client.get_signing_key_from_jwt(token)
+            signing_key = self._signing_key(token)
 
             decode_options = {
                 "verify_exp": True,
@@ -363,21 +381,14 @@ def _make_provider(name: str) -> Optional[AuthProvider]:
     if cls is None:
         logger.warning("Auth provider '%s' is not registered; skipping", name)
         return None
-    # Construction can fail (e.g. OIDC's PyJWKClient with a misconfigured JWKS
-    # URI); degrade gracefully rather than raise on the request path, matching
-    # the None-on-missing contract above.
+    # Construction can fail (e.g. OIDC without an issuer); degrade gracefully
+    # rather than raise on the request path, matching the None-on-missing
+    # contract above.
     try:
         if name == "oidc":
-            from gbserver.types.constants import (
-                GBSERVER_OIDC_CLIENT_ID,
-                GBSERVER_OIDC_ISSUER,
-                GBSERVER_OIDC_JWKS_URI,
-            )
-
             return cls(
-                issuer=GBSERVER_OIDC_ISSUER,
-                jwks_uri=GBSERVER_OIDC_JWKS_URI,
-                client_id=GBSERVER_OIDC_CLIENT_ID,
+                issuer=oidc_setting(ENV_VAR_OIDC_ISSUER),
+                client_id=oidc_setting(ENV_VAR_OIDC_CLIENT_ID),
             )
         # Other providers construct with no args. A provider needing constructor
         # args has no arg source here yet (only the built-in modes are selectable).
@@ -409,10 +420,6 @@ def build_provider_list(auth_mode: str) -> List[AuthProvider]:
 
     providers = [p for p in (_make_provider(name) for name in names) if p is not None]
     if not providers:
-        # Every configured name was unregistered; fall back so auth still works.
-        logger.warning(
-            "No auth providers could be built for mode '%s'; falling back to github",
-            auth_mode,
-        )
-        providers = [GitHubAuthProvider()]
+        # E.g. oidc without its settings: reject rather than switch to github.
+        logger.error("No auth providers could be built for mode '%s'", auth_mode)
     return providers

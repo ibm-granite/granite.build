@@ -127,18 +127,20 @@ The `auth_provider` field defaults to `"github"` for backward compatibility. Dow
 | `GBSERVER_AUTH_MODE` | `github` | Auth mode: `github`, `oidc`, `multi`, or `apikey`. Unset or empty means `github`; any other value is rejected: the REST server won't start, and the middleware rejects every token. |
 | `GBSERVER_API_KEY` | (empty) | Static API key for `apikey` mode |
 | `GBSERVER_API_USER` | `standalone` | Username for synthetic user in `apikey` mode |
-| `GBSERVER_OIDC_ISSUER` | built-in default | Expected JWT issuer for SSO tokens |
-| `GBSERVER_OIDC_JWKS_URI` | built-in default | JWKS endpoint for SSO token signature verification |
+| `GBSERVER_OIDC_ISSUER` | (empty) | The SSO provider's issuer: the expected `iss` of its tokens, and where its endpoints are discovered (see [Provider Discovery](#provider-discovery)) |
 | `GBSERVER_OIDC_CLIENT_ID` | (empty) | OIDC client ID for audience validation and authorization requests |
 | `GBSERVER_OIDC_CLIENT_SECRET` | (empty) | OIDC client secret for server-side token exchange (required for `--sso`) |
-| `GBSERVER_OIDC_AUTHORIZE_URL` | built-in default | Provider authorization endpoint |
-| `GBSERVER_OIDC_TOKEN_URL` | built-in default | Provider token endpoint |
-| `GBSERVER_OIDC_USERINFO_URL` | built-in default | Provider UserInfo endpoint |
 | `GBSERVER_OIDC_CALLBACK_URL` | (empty) | Legacy-flow callback URL registered with the SSO provider (e.g., `https://<gbserver-host>/api/v1/auth/callback`) |
 | `GBSERVER_OIDC_REMOTE_CALLBACK_URL` | derived | `--remote` callback URL registered with the SSO provider. Defaults to `GBSERVER_OIDC_CALLBACK_URL` with `/callback` replaced by `/oidc/remote-callback`. |
 | `GBSERVER_OIDC_USERNAME_ATTRIBUTE` | `email` | The id_token claim used as the gbserver username (see [SSO Username](#sso-username)) |
 
-The `GBSERVER_OIDC_*` variables are read by `oidc_setting()` in `src/gbserver/types/constants_base.py`. An empty value counts as unset.
+The `GBSERVER_OIDC_*` variables are read by `oidc_setting()` in `src/gbserver/types/constants_base.py`. An empty value counts as unset. In the `oidc` and `multi` modes the REST server won't start without the issuer, client ID, client secret and callback URL.
+
+### Provider Discovery
+
+Only the issuer is configured. gbserver reads the provider's `jwks_uri`, `authorization_endpoint` and `token_endpoint` from `{issuer}/.well-known/openid-configuration` (OIDC Discovery 1.0) the first time it needs one, and keeps them for the life of the process (`src/gbserver/api/oidc_discovery.py`). The document must name the configured issuer. If it can't be fetched or used, SSO tokens are rejected and SSO logins fail with a 502, and the next request tries again; GitHub and API-key requests are unaffected. Identifying a token's provider reads only its `iss`, so a GitHub token in `multi` mode never triggers discovery.
+
+gbserver doesn't call the provider's userinfo endpoint: the profile claims it returns at login (`sub`, `email`, `name`, `preferred_username`) come from the id_token.
 
 ### SSO Username
 
@@ -150,7 +152,7 @@ Changing the setting on a running deployment changes every SSO user's username, 
 
 **`github` (default)** — Only GitHub Enterprise tokens accepted. This is the original behavior. No configuration changes needed for existing deployments.
 
-**`oidc`** — Only SSO (OIDC) JWT tokens accepted. Requires `GBSERVER_OIDC_CLIENT_ID` to be set for audience validation.
+**`oidc`** — Only SSO (OIDC) JWT tokens accepted. Requires `GBSERVER_OIDC_ISSUER`; `GBSERVER_OIDC_CLIENT_ID` is also the expected audience.
 
 **`multi`** — Both GitHub and SSO tokens accepted simultaneously. The server auto-detects the token type. The SSO provider is checked first (JWT detection), then GitHub (opaque fallback).
 
@@ -166,7 +168,7 @@ SSO authentication requires:
 
 1. An OIDC client registration with the SSO provider (confidential client type) with the `authorization_code` grant type enabled
 2. Register the redirect URIs: `http://127.0.0.1:48731/callback` and `https://<gbserver-host>/api/v1/auth/oidc/remote-callback` (plus `https://<gbserver-host>/api/v1/auth/callback` for older CLIs)
-3. Configure the gbserver with `GBSERVER_OIDC_CLIENT_ID`, `GBSERVER_OIDC_CLIENT_SECRET`, and `GBSERVER_OIDC_CALLBACK_URL`
+3. Configure the gbserver with `GBSERVER_OIDC_ISSUER`, `GBSERVER_OIDC_CLIENT_ID`, `GBSERVER_OIDC_CLIENT_SECRET`, and `GBSERVER_OIDC_CALLBACK_URL`
 
 The CLI itself requires no OIDC configuration — it only needs the gbserver URL (`GBSERVER_HOST`), which is already configured per environment. The client secret is held exclusively on the server.
 
@@ -225,7 +227,7 @@ First the CLI checks that gbserver has the `/oidc/*` login: without parameters, 
 4. gbserver redirects to the SSO provider, adding its `client_id` and passing `code_challenge` through
 5. The user signs in; the provider redirects the browser to the CLI's listener with an authorization code
 6. CLI checks `state`, then POSTs the code, `code_verifier` and `redirect_uri` to `/api/v1/auth/oidc/token`
-7. gbserver redeems the code with `client_secret` (the provider checks the verifier), fetches user info, and returns both, plus the `username` it will see for this id_token (see [SSO Username](#sso-username))
+7. gbserver redeems the code with `client_secret` (the provider checks the verifier), and returns the tokens, the profile claims from the id_token, and the `username` it will see for this id_token (see [SSO Username](#sso-username))
 8. CLI stores the `id_token`, `refresh_token`, `username` (as `login`) and user info in `~/.gbcli/credentials` and sets `default_provider` to `sso`. The access token isn't stored: the CLI never sends it. From a server that sends no `username`, the CLI takes `preferred_username`, else `email`, else `sub`.
 
 With `--remote`, the CLI prints the URL instead of listening, and the provider redirects to `/api/v1/auth/oidc/remote-callback`. That page has a **Copy verification code** button (the code itself is under a collapsed **Show code**); the user pastes the code into the CLI, which checks its `state` and continues at step 6.

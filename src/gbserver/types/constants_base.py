@@ -33,24 +33,16 @@ BACKEND_SERVER_NAMESPACE_DEV = os.getenv(
 
 # SSO (OIDC) authentication. Read these only through oidc_setting().
 _OIDC_PREFIX = ENV_VAR_PREFIX + "_OIDC_"
+# The provider's other endpoints come from its discovery document.
 ENV_VAR_OIDC_ISSUER = _OIDC_PREFIX + "ISSUER"
-ENV_VAR_OIDC_JWKS_URI = _OIDC_PREFIX + "JWKS_URI"
 ENV_VAR_OIDC_CLIENT_ID = _OIDC_PREFIX + "CLIENT_ID"
 ENV_VAR_OIDC_CLIENT_SECRET = _OIDC_PREFIX + "CLIENT_SECRET"
-ENV_VAR_OIDC_AUTHORIZE_URL = _OIDC_PREFIX + "AUTHORIZE_URL"
-ENV_VAR_OIDC_TOKEN_URL = _OIDC_PREFIX + "TOKEN_URL"
-ENV_VAR_OIDC_USERINFO_URL = _OIDC_PREFIX + "USERINFO_URL"
 ENV_VAR_OIDC_CALLBACK_URL = _OIDC_PREFIX + "CALLBACK_URL"
 ENV_VAR_OIDC_REMOTE_CALLBACK_URL = _OIDC_PREFIX + "REMOTE_CALLBACK_URL"
 # The id_token claim used as the gbserver username.
 ENV_VAR_OIDC_USERNAME_ATTRIBUTE = _OIDC_PREFIX + "USERNAME_ATTRIBUTE"
 
 _OIDC_DEFAULTS = {
-    ENV_VAR_OIDC_ISSUER: "https://login.ibm.com/oidc/endpoint/default",
-    ENV_VAR_OIDC_JWKS_URI: "https://login.ibm.com/oidc/endpoint/default/jwks",
-    ENV_VAR_OIDC_AUTHORIZE_URL: "https://login.ibm.com/v1.0/endpoint/default/authorize",
-    ENV_VAR_OIDC_TOKEN_URL: "https://login.ibm.com/v1.0/endpoint/default/token",
-    ENV_VAR_OIDC_USERINFO_URL: "https://login.ibm.com/v1.0/endpoint/default/userinfo",
     ENV_VAR_OIDC_USERNAME_ATTRIBUTE: "email",
 }
 

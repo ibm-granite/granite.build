@@ -419,19 +419,21 @@ class TestResolveOIDCUsername:
 
 
 class TestBuildProviderList:
+    @pytest.fixture
+    def oidc_configured(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_OIDC_ISSUER", "https://idp.example.com")
+
     def test_github_mode(self):
         providers = build_provider_list("github")
         assert len(providers) == 1
         assert providers[0].provider_name == "github"
 
-    @patch.dict(os.environ, {"GBSERVER_OIDC_CLIENT_ID": "test-id"})
-    def test_oidc_mode(self):
+    def test_oidc_mode(self, oidc_configured):
         providers = build_provider_list("oidc")
         assert len(providers) == 1
         assert providers[0].provider_name == "oidc"
 
-    @patch.dict(os.environ, {"GBSERVER_OIDC_CLIENT_ID": "test-id"})
-    def test_multi_mode(self):
+    def test_multi_mode(self, oidc_configured):
         providers = build_provider_list("multi")
         assert len(providers) == 2
         # The OIDC provider comes first (JWT providers checked first)
@@ -440,6 +442,11 @@ class TestBuildProviderList:
 
     def test_unknown_mode_has_no_providers(self):
         assert build_provider_list("unknown_mode") == []
+
+    def test_unconfigured_oidc_has_no_providers(self, monkeypatch):
+        """oidc without an issuer rejects tokens; it doesn't switch to github."""
+        monkeypatch.delenv("GBSERVER_OIDC_ISSUER", raising=False)
+        assert build_provider_list("oidc") == []
 
 
 class TestGetAuthMode:

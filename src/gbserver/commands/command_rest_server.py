@@ -24,6 +24,7 @@ from gbserver.types.constants_base import (
     ENV_VAR_OIDC_CALLBACK_URL,
     ENV_VAR_OIDC_CLIENT_ID,
     ENV_VAR_OIDC_CLIENT_SECRET,
+    ENV_VAR_OIDC_ISSUER,
     oidc_setting,
 )
 from gbserver.types.context import CliEnvironment, pass_environment
@@ -104,6 +105,7 @@ def _configure_analytics_env(host: str = "127.0.0.1", port: int = 8080) -> None:
 
 
 _SSO_REQUIRED_VARS = [
+    ENV_VAR_OIDC_ISSUER,
     ENV_VAR_OIDC_CLIENT_ID,
     ENV_VAR_OIDC_CLIENT_SECRET,
     ENV_VAR_OIDC_CALLBACK_URL,

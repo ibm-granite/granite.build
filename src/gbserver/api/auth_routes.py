@@ -47,14 +47,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from gbserver.api.auth_providers import resolve_oidc_username
+from gbserver.api.oidc_discovery import OIDCDiscoveryError, oidc_endpoints
 from gbserver.types.constants_base import (
-    ENV_VAR_OIDC_AUTHORIZE_URL,
     ENV_VAR_OIDC_CALLBACK_URL,
     ENV_VAR_OIDC_CLIENT_ID,
     ENV_VAR_OIDC_CLIENT_SECRET,
     ENV_VAR_OIDC_REMOTE_CALLBACK_URL,
-    ENV_VAR_OIDC_TOKEN_URL,
-    ENV_VAR_OIDC_USERINFO_URL,
     oidc_setting,
 )
 from gbserver.utils.logger import get_logger
@@ -163,7 +161,6 @@ def authorize(
 
     # Read config at request time (not import time).
     client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
-    authorize_url = oidc_setting(ENV_VAR_OIDC_AUTHORIZE_URL)
     callback_url = oidc_setting(ENV_VAR_OIDC_CALLBACK_URL)
 
     if not client_id:
@@ -176,6 +173,10 @@ def authorize(
             status_code=500,
             content={"detail": "GBSERVER_OIDC_CALLBACK_URL is not configured."},
         )
+    try:
+        authorize_url = oidc_endpoints().authorization_endpoint
+    except OIDCDiscoveryError as e:
+        return _discovery_failed(e)
 
     _sessions[state] = _AuthSession(code_challenge=code_challenge)
 
@@ -238,12 +239,11 @@ def callback(
     # Exchange the code for tokens (server-side, with client_secret).
     client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
     client_secret = oidc_setting(ENV_VAR_OIDC_CLIENT_SECRET)
-    token_url = oidc_setting(ENV_VAR_OIDC_TOKEN_URL)
     callback_url = oidc_setting(ENV_VAR_OIDC_CALLBACK_URL)
-    userinfo_url = oidc_setting(ENV_VAR_OIDC_USERINFO_URL)
 
     # Token exchange
     try:
+        token_url = oidc_endpoints().token_endpoint
         token_data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -287,19 +287,10 @@ def callback(
             status_code=200,
         )
 
-    # Fetch userinfo
-    try:
-        ui_resp = requests.get(
-            userinfo_url,
-            headers={"Authorization": f"Bearer {session.access_token}"},
-            timeout=10,
-        )
-        ui_resp.raise_for_status()
-        session.user_info = ui_resp.json()
-    except Exception as e:
-        logger.warning("Failed to fetch SSO userinfo: %s", e)
-        session.user_info = {}
-
+    claims, error = _id_token_claims(session.id_token)
+    if claims is None:
+        logger.warning("SSO login has no usable id_token: %s", error)
+    session.user_info = _user_info(claims or {})
     session.status = "complete"
     return HTMLResponse(content=_AUTH_COMPLETE_HTML, status_code=200)
 
@@ -477,7 +468,10 @@ def oidc_authorize(
             status_code=500,
             content={"detail": "GBSERVER_OIDC_CLIENT_ID is not configured."},
         )
-    authorize_url = oidc_setting(ENV_VAR_OIDC_AUTHORIZE_URL)
+    try:
+        authorize_url = oidc_endpoints().authorization_endpoint
+    except OIDCDiscoveryError as e:
+        return _discovery_failed(e)
     params = {
         "response_type": "code",
         "client_id": client_id,
@@ -565,8 +559,10 @@ def oidc_token(body: OIDCTokenRequest):
                 "detail": "GBSERVER_OIDC_CLIENT_ID / _CLIENT_SECRET is not configured."
             },
         )
-    token_url = oidc_setting(ENV_VAR_OIDC_TOKEN_URL)
-    userinfo_url = oidc_setting(ENV_VAR_OIDC_USERINFO_URL)
+    try:
+        token_url = oidc_endpoints().token_endpoint
+    except OIDCDiscoveryError as e:
+        return _discovery_failed(e)
     try:
         token_resp = requests.post(
             token_url,
@@ -612,7 +608,10 @@ def oidc_token(body: OIDCTokenRequest):
             content={"detail": "The SSO provider returned no access token."},
         )
     id_token = tokens.get("id_token", "")
-    username, error = _username_from_id_token(id_token)
+    claims, error = _id_token_claims(id_token)
+    username = None
+    if claims is not None:
+        username, error = resolve_oidc_username(claims)
     if username is None:
         # The middleware would reject every request with it; fail now.
         logger.error("SSO login has no usable username: %s", error)
@@ -620,17 +619,6 @@ def oidc_token(body: OIDCTokenRequest):
             status_code=502,
             content={"detail": f"SSO login failed: {error}."},
         )
-    user_info: dict = {}
-    try:
-        ui_resp = requests.get(
-            userinfo_url,
-            headers={"Authorization": f"Bearer {access_token}"},
-            timeout=10,
-        )
-        ui_resp.raise_for_status()
-        user_info = _json_object(ui_resp)
-    except Exception as e:
-        logger.warning("Failed to fetch SSO userinfo: %s", e)
     # RFC 6749 section 5.1: token responses must not be cached.
     return JSONResponse(
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
@@ -639,21 +627,38 @@ def oidc_token(body: OIDCTokenRequest):
             "id_token": id_token,
             "refresh_token": tokens.get("refresh_token", ""),
             "expires_in": tokens.get("expires_in", 0),
-            "user_info": user_info,
+            "user_info": _user_info(claims or {}),
             # What gbserver will see as this user's username.
             "username": username,
         },
     )
 
 
-def _username_from_id_token(id_token: str) -> tuple[Optional[str], str]:
-    """The username for an id_token fresh from the provider's token endpoint.
-    Received over TLS, so its signature isn't checked here (OIDC Core 3.1.3.7);
-    the middleware verifies it on every request."""
+def _discovery_failed(error: OIDCDiscoveryError) -> JSONResponse:
+    logger.error("SSO provider discovery failed: %s", error)
+    return JSONResponse(
+        status_code=502,
+        content={"detail": "The SSO provider's configuration can't be loaded."},
+    )
+
+
+def _id_token_claims(id_token: str) -> tuple[Optional[dict], str]:
+    """Claims of an id_token fresh from the provider's token endpoint. Received
+    over TLS, so its signature isn't checked here (OIDC Core 3.1.3.7); the
+    middleware verifies it on every request."""
     if not id_token:
         return (None, "the SSO provider returned no id_token")
     try:
-        claims = jwt.decode(id_token, options={"verify_signature": False})
+        return (jwt.decode(id_token, options={"verify_signature": False}), "")
     except jwt.InvalidTokenError as e:
         return (None, f"the SSO provider's id_token can't be decoded ({e})")
-    return resolve_oidc_username(claims)
+
+
+def _user_info(claims: dict) -> dict:
+    """The profile claims the CLI shows and stores; read from the id_token, so
+    no userinfo request is needed."""
+    return {
+        k: claims[k]
+        for k in ("sub", "email", "name", "preferred_username")
+        if isinstance(claims.get(k), str)
+    }
