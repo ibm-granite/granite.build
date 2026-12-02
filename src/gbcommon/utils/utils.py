@@ -10,7 +10,7 @@ import string
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Any, List, Optional
 from uuid import uuid4
 
 # from gbcommon.types.constants import (
@@ -63,6 +63,28 @@ from uuid import uuid4
 #         )
 #     value = re.sub(r"[^\w\s-]", "", value.lower())
 #     return re.sub(r"[-\s]+", "-", value).strip("-_")
+
+
+def data_keys(data: Any) -> list[str]:
+    """Return the sorted top-level keys of data, for logging without values."""
+    if isinstance(data, dict):
+        return sorted(str(k) for k in data)
+    return []
+
+
+def template_label(templ: str, source: Optional[str] = None) -> str:
+    """Return a description of a template for logs and error messages.
+
+    A single-line template, such as a URI from a config field, is returned as
+    is. A template read from a file is named by its source, and any other
+    multi-line template by its size. Whole documents, such as step files and
+    scripts, can hold literal credentials, so their text is not shown.
+    """
+    if source is not None:
+        return f"<contents of {source}>"
+    if "\n" not in templ:
+        return templ
+    return f"<{len(templ.splitlines())}-line template, {len(templ)} chars, not shown>"
 
 
 def short_alphanumeric_lower_hash(input_string):
