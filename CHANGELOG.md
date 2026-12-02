@@ -178,7 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
   names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
   `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
-  runs on local rank 0 of each node only.
+  runs on local rank 0 of each node only. Rollout: the fix reaches a run once the distill images are rebuilt
+  and the steps repinned.
 - **Breaking: a W&B address with an `@` in it is refused (#823).** wandb prints the addresses it is given,
   password included, so the trainer refuses `https://user:password@host` in `WANDB_BASE_URL`, `WANDB_APP_URL`
   (or `WANDB_APP_URL_OVERRIDE`, in any case) or a wandb settings file (the global one, and `<cwd>/wandb/settings`,
@@ -189,7 +190,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unparsable one with an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
   `@` (and a `project` wandb would reject); a proxy with an `@` that wandb
   rejects (a valid authenticated proxy is kept); and `WANDB_BASE_URL` in another case, which wandb reads as
-  its server but the check does not.
+  its server but the check does not. Rollout: the fix reaches a run once the distill images are rebuilt and
+  the steps repinned.
 - **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
   recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
   backtick, a backslash or a newline, since the values are pasted into a shell command.
