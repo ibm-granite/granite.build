@@ -1,4 +1,4 @@
-# data-mixture (SkyPilot / LSF or SLURM)
+# data-mixture (SkyPilot / SLURM)
 
 Combines several raw SFT splits into one `train.jsonl` that corpus prep can read. The
 `space://steps/train/distill/data-prep` step takes a single file, reads the `messages` key,
@@ -92,7 +92,7 @@ granite.build:
   name: data-mixture-example
   targets:
     sources:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         corpus_source:
           uri: "env://{{ binding.path }}"
@@ -102,14 +102,14 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 4}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 64}
+              resources: {memory: 64}
             sources_config:
               sources: [/data/general.jsonl, /data/tools.jsonl, /data/rag.jsonl]
               target_rows: 100000
               shuffle_seed: 42
-              output_dir: /proj/run/sources
+              output_dir: <shared-fs>/run/sources
     prep:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         source_dataset: {binding: sources.corpus_source}
       steps:
