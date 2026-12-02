@@ -1,4 +1,4 @@
-# GPQA Diamond on BlueVela (SkyPilot / SLURM), lmeval family image -- the generic
+# GPQA Diamond on SkyPilot/SLURM, lmeval family image -- the generic
 # lm-eval bridge: lm-eval's own `gpqa_diamond_zeroshot` task (198 questions,
 # 4-choice), base-mode multiple choice over the served model's loglikelihoods,
 # acc_norm. The curated nemoskills-family `gpqa` benchmark (NeMo-Skills'
@@ -27,7 +27,7 @@
 #
 # LIMIT is empty: the full benchmark (198 questions). For a quick functional
 # check, score only the first N questions:
-#   gb build start -f recipes/evals/lmeval/gpqa-diamond/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
+#   gb build start -f recipes/evals/lmeval/gpqa-diamond/skypilot/build.yaml --param-file <site.yaml> --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Override any value with --param KEY=VALUE. More bridge options in
 # steps/eval/lmeval/skypilot/USAGE.md.
 
@@ -65,11 +65,11 @@ TENSOR_PARALLEL_SIZE: 1
 HF_OFFLINE: "1"
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
