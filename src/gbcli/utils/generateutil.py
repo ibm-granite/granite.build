@@ -12,7 +12,13 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Sequence
 
-from gbcli.utils.buildutil import missing_parameters, parse_params, render_parameters
+from jinja2.exceptions import UndefinedError
+
+from gbcli.utils.buildutil import (
+    parse_params,
+    render_parameters,
+    undefined_parameters,
+)
 
 # Generated files can carry account and file-system identifiers: owner-only.
 GENERATED_FILE_MODE = 0o600
@@ -35,7 +41,11 @@ def render_template_file(
 
     Layers, later winning: ``base_params_filename`` next to the template (when
     present), each of ``param_files`` in order, then each ``key=value`` of
-    ``params`` (dot notation nests).
+    ``params`` (dot notation nests). A layer replaces a top-level key whole
+    (lists and maps are not merged). Keys the template does not use are
+    ignored, so one parameters file can also feed ``gb build start``. List and
+    map values, ``<% for %>`` / ``<% if %>`` blocks and ``| default(...)``
+    work as in a build.yaml.
 
     Args:
         template_path: The template file.
@@ -58,12 +68,15 @@ def render_template_file(
         contents = Path(template_path).read_text(encoding="utf-8")
         layered = load_layered_params(template_path, param_files, base_params_filename)
         params_dict = parse_params(list(params or []), layered)
-        missing = missing_parameters(contents, params_dict)
-        if missing:
+        try:
+            text = render_parameters(contents, params_dict)
+        except UndefinedError as e:
+            # Only what the render actually needs is missing: a parameter used
+            # under `| default(...)` or a false `<% if %>` is optional.
+            missing = undefined_parameters(contents, params_dict) or [str(e)]
             raise GenerateError(
                 f"{template_path}: no value for parameter(s): {', '.join(missing)}"
-            )
-        text = render_parameters(contents, params_dict)
+            ) from e
         # Jinja drops the template's final newline; a generated file keeps it.
         if contents.endswith("\n") and not text.endswith("\n"):
             text += "\n"

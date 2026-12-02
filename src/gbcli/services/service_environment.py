@@ -61,6 +61,10 @@ def environment_generate(
     The implicit base parameters layer is ``environment-parameters.yaml`` next
     to the template; then ``param_files`` in order, then ``params``.
 
+    The library form of ``gb environment generate``: callers such as test
+    helpers can render in-process, with no CLI, server or version check.
+    Writing the result is up to them (see ``generateutil.write_generated``).
+
     Args:
         filename: The environment template (any file name).
         param_files: Explicit parameters files.

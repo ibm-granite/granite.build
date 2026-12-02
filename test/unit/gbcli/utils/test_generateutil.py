@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from gbcli.utils.buildutil import missing_parameters, render_parameters
+from gbcli.utils.buildutil import render_parameters, undefined_parameters
 from gbcli.utils.generateutil import (
     GenerateError,
     render_template_file,
@@ -28,9 +28,56 @@ def test_render_parameters_leaves_runtime_templating():
     assert out == "a: 1\nb: '{{ config.y }}'"
 
 
-def test_missing_parameters_lists_all_absent_names():
+def test_undefined_parameters_lists_all_absent_names():
     text = "a: $${A}\nb: $${B.c}\nc: $${C}\n"
-    assert missing_parameters(text, {"B": {"c": 1}}) == ["A", "C"]
+    assert undefined_parameters(text, {"B": {"c": 1}}) == ["A", "C"]
+
+
+def test_undefined_parameters_skips_optional_ones():
+    # `| default(...)`, a false `<% if %>` and a short-circuited `and` make a
+    # parameter optional: only what the render reaches counts.
+    text = (
+        "a: $${A | default('x')}\n"
+        "<%- if FLAG %>\nb: $${B}\n<%- endif %>\n"
+        "<%- if Q | default('') and P != 'p' %>\nc: 1\n<%- endif %>\n"
+    )
+    assert undefined_parameters(text, {"FLAG": False}) == []
+    assert undefined_parameters(text, {"FLAG": True}) == ["B"]
+
+
+def test_render_accepts_optional_parameters(tmp_path):
+    tmpl = _write(tmp_path / "t.yaml", "a: $${A | default('dflt')}\n")
+    assert render_template_file(tmpl, _BASE) == "a: dflt\n"
+
+
+def test_render_loops_over_list_and_map_parameters(tmp_path):
+    tmpl = _write(
+        tmp_path / "t.yaml",
+        "hosts:\n<%- for h in HOSTS %>\n  - $${h}\n<%- endfor %>\n"
+        "mounts:\n<%- for m in MOUNTS %>\n  $${m.src}: $${m.dst}\n<%- endfor %>\n",
+    )
+    params = _write(
+        tmp_path / "site.yaml",
+        "HOSTS: [h1, h2]\nMOUNTS:\n  - {src: /a, dst: /b}\n",
+    )
+    out = render_template_file(tmpl, _BASE, [params])
+    assert out == "hosts:\n  - h1\n  - h2\nmounts:\n  /a: /b\n"
+
+
+def test_render_ignores_keys_the_template_does_not_use(tmp_path):
+    # One site file can feed both generate and `gb build start`.
+    tmpl = _write(tmp_path / "t.yaml", "a: $${A}\n")
+    site = _write(tmp_path / "site.yaml", "A: 1\nENVIRONMENT_URI: x\nRUN_ID: r\n")
+    assert render_template_file(tmpl, _BASE, [site]) == "a: 1\n"
+
+
+def test_render_layer_replaces_a_list_whole(tmp_path):
+    tmpl = _write(
+        tmp_path / "t.yaml", "h:\n<%- for h in HOSTS %>\n  - $${h}\n<%- endfor %>\n"
+    )
+    _write(tmp_path / _BASE, "HOSTS: [base1, base2]\n")
+    layer = _write(tmp_path / "layer.yaml", "HOSTS: [mine]\n")
+    assert render_template_file(tmpl, _BASE, [layer]) == "h:\n  - mine\n"
 
 
 def test_render_layers_base_then_files_then_params(tmp_path):

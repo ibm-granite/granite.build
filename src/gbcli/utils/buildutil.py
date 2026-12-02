@@ -3,10 +3,12 @@
 import json
 import logging
 import os
+import re
 from typing import List
 
 import yaml
-from jinja2 import Environment, StrictUndefined, meta
+from jinja2 import Environment, StrictUndefined
+from jinja2.exceptions import UndefinedError
 from jsonpatch import apply_patch
 
 from gbcli.utils.gbconstants import BUILD_PARAMETERS_APPLIED_FILE
@@ -36,23 +38,46 @@ def render_parameters(contents: str, params_dict: dict) -> str:
     return _parameters_env().from_string(contents).render(params_dict)
 
 
-def missing_parameters(contents: str, params_dict: dict) -> List[str]:
-    """Name the top-level ``$${NAME}`` parameters a template uses but lacks.
+# "'NAME' is undefined": the message StrictUndefined raises for a missing
+# top-level parameter.
+_UNDEFINED_NAME = re.compile(r"^'([^']+)' is undefined$")
+
+
+def undefined_parameters(
+    contents: str, params_dict: dict, limit: int = 100
+) -> List[str]:
+    """Name the top-level parameters a template's render needs but lacks.
+
+    Renders repeatedly, giving each missing name found a placeholder, so only
+    parameters the render reaches count: one used under ``| default(...)``, in
+    a false ``<% if %>`` or after a short-circuiting ``and`` is optional.
 
     Args:
         contents: The template text.
         params_dict: Parameter values available to it.
+        limit: Stop after naming this many.
 
     Returns:
-        Sorted parameter names referenced by the template and absent from
-        ``params_dict`` (empty when all are present).
+        The missing names, in the order the render met them (empty when it
+        renders). A missing nested key (``$${a.b}`` with ``a`` set) is not
+        named; the render's own error describes it.
 
     Raises:
         jinja2.exceptions.TemplateSyntaxError: The template is malformed.
     """
-    env = _parameters_env()
-    used = meta.find_undeclared_variables(env.parse(contents))
-    return sorted(name for name in used if name not in params_dict)
+    trial = dict(params_dict)
+    missing: List[str] = []
+    while len(missing) < limit:
+        try:
+            render_parameters(contents, trial)
+            break
+        except UndefinedError as e:
+            match = _UNDEFINED_NAME.match(str(e))
+            if match is None or match.group(1) in trial:
+                break
+            missing.append(match.group(1))
+            trial[match.group(1)] = ""
+    return missing
 
 
 def _parameters_env() -> Environment:

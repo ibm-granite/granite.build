@@ -104,6 +104,14 @@ gb environment describe --path skypilot-local/my-env
 gb environment remove --path skypilot-local/my-env
 ```
 
+Templating works as in a build.yaml: list and map values, `<% for %>` and
+`<% if %>` blocks, and `| default(...)`. A parameter is missing only if the
+render needs it, so one under `| default(...)` or in a false `<% if %>` is
+optional. Keys a parameters file holds that the template does not use are
+ignored, so one site file can feed both `gb environment generate` and
+`gb build start --param-file`. A later layer replaces a top-level key whole:
+lists and maps are not merged.
+
 Parameters are filled in comments too, so a template's comments must not use
 the `$${...}` syntax, and values in `{ ... }` flow mappings must not hold a
 parameter (its `}` would end the mapping).

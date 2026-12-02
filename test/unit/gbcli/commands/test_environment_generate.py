@@ -7,11 +7,14 @@ import os
 import stat
 from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
 from gbcli.cli import gbcli
 from gbcli.commands.command_environment import cli as environment_cli
+from gbcli.services.service_environment import environment_generate
+from gbserver.types.environmentconfig import EnvironmentConfig
 
 _TEMPLATE = "name: $${ENV_NAME}\ntype: bash\nconfig:\n  region: $${REGION}\n"
 
@@ -88,3 +91,22 @@ def test_env_alias_resolves_to_environment_group(tmp_path):
     result = CliRunner().invoke(gbcli, ["env", "generate", "-f", tmpl])
     assert result.exit_code == 0, result.output
     assert "name: e" in result.stdout
+
+
+_REPO = Path(__file__).resolve().parents[4]
+_SLURM_TEMPLATE = _REPO / "recipes" / "environments" / "skypilot-slurm.template.yaml"
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "recipes/distill/site.example.yaml",
+        "recipes/granite-switch/skypilot/slurm/answerability-lora/site.example.yaml",
+    ],
+)
+def test_generate_renders_the_shared_slurm_template(site):
+    # The SLURM recipes' template (loops over lists, optional EVAL_* settings
+    # under `| default`) with each shipped site file, which also holds keys the
+    # template does not use: the same input scripts/render_env_template.py takes.
+    text = environment_generate(str(_SLURM_TEMPLATE), [str(_REPO / site)])
+    EnvironmentConfig.model_validate(yaml.safe_load(text))
