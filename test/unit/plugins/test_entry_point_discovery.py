@@ -754,7 +754,7 @@ def test_auth_provider_build_list_multi_order(
     _patch_entry_points(monkeypatch, {})
 
     providers = auth_provider_registry_snapshot.build_provider_list("multi")
-    assert [p.provider_name for p in providers] == ["ibmid", "github"]
+    assert [p.provider_name for p in providers] == ["oidc", "github"]
 
 
 # ---------------------------------------------------------------------------

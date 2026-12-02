@@ -40,11 +40,13 @@ import time
 import urllib.parse
 from typing import Optional
 
+import jwt
 import requests
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from gbserver.api.auth_providers import resolve_oidc_username
 from gbserver.types.constants_base import (
     ENV_VAR_OIDC_AUTHORIZE_URL,
     ENV_VAR_OIDC_CALLBACK_URL,
@@ -609,6 +611,15 @@ def oidc_token(body: OIDCTokenRequest):
             status_code=502,
             content={"detail": "The SSO provider returned no access token."},
         )
+    id_token = tokens.get("id_token", "")
+    username, error = _username_from_id_token(id_token)
+    if username is None:
+        # The middleware would reject every request with it; fail now.
+        logger.error("SSO login has no usable username: %s", error)
+        return JSONResponse(
+            status_code=502,
+            content={"detail": f"SSO login failed: {error}."},
+        )
     user_info: dict = {}
     try:
         ui_resp = requests.get(
@@ -625,9 +636,24 @@ def oidc_token(body: OIDCTokenRequest):
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         content={
             "access_token": access_token,
-            "id_token": tokens.get("id_token", ""),
+            "id_token": id_token,
             "refresh_token": tokens.get("refresh_token", ""),
             "expires_in": tokens.get("expires_in", 0),
             "user_info": user_info,
+            # What gbserver will see as this user's username.
+            "username": username,
         },
     )
+
+
+def _username_from_id_token(id_token: str) -> tuple[Optional[str], str]:
+    """The username for an id_token fresh from the provider's token endpoint.
+    Received over TLS, so its signature isn't checked here (OIDC Core 3.1.3.7);
+    the middleware verifies it on every request."""
+    if not id_token:
+        return (None, "the SSO provider returned no id_token")
+    try:
+        claims = jwt.decode(id_token, options={"verify_signature": False})
+    except jwt.InvalidTokenError as e:
+        return (None, f"the SSO provider's id_token can't be decoded ({e})")
+    return resolve_oidc_username(claims)

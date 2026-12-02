@@ -337,7 +337,7 @@ class K8s(Environment):
         )
         # If re-enabled, run the value through
         # gbserver.utils.utils.sanitize_k8s_label_value() first: usernames may
-        # be email addresses (ibmid auth) that are invalid as k8s label values.
+        # be email addresses (SSO) that are invalid as k8s label values.
         # labels["granite-dot-build/username"] = ""
         kwargs["labels"] = labels
         if runmetadata.targetstep_uri:
@@ -712,7 +712,7 @@ class K8s(Environment):
     def _label_helm_values(run_metadata: Dict) -> List[Tuple[str, str]]:
         """Sanitized ``run_metadata.username`` override for the chart.
 
-        ibmid usernames are emails, invalid as label values. Applies chart-wide,
+        SSO usernames are usually emails, invalid as label values. Applies chart-wide,
         not only to the label.
         """
         username = sanitize_k8s_label_value(

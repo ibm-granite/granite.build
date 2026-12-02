@@ -14,10 +14,12 @@ from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
-# SSO login's default_provider value and credentials section; their names
-# match existing credentials files.
-SSO_PROVIDER = "ibmid"
-SSO_SECTION = "user.ibmid"
+# SSO login's default_provider value and credentials section.
+SSO_PROVIDER = "sso"
+SSO_SECTION = "user.sso"
+
+# Every default_provider value this gbcli writes.
+_KNOWN_PROVIDERS = ("github", SSO_PROVIDER, "apikey")
 
 
 class ConfigLockException(Exception):
@@ -171,6 +173,14 @@ def get_user_token() -> str:
 
     creds = GBCredentials()
     default_provider = creds.get("default_provider", section="user")
+
+    if default_provider is not None and default_provider not in _KNOWN_PROVIDERS:
+        # E.g. from an older gbcli. Don't fall back to another provider's token.
+        sys.exit(
+            f"❌ Error: unknown login provider '{default_provider}' in "
+            f"{os.path.join(get_local_gb_config(), 'credentials')}. Log in again "
+            "with 'gb auth login --sso' (or 'gb auth login' for GitHub)."
+        )
 
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():

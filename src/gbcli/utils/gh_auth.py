@@ -125,7 +125,7 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     """Identity for ``token``. ``verify=True`` always asks GitHub (used at login)."""
     import os
 
-    from gbcli.utils.gbcredentials import GBCredentials
+    from gbcli.utils.gbcredentials import SSO_PROVIDER, SSO_SECTION, GBCredentials
     from gbcommon.types.gbenvconfig import is_standalone
 
     if is_standalone():
@@ -140,10 +140,10 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     creds = GBCredentials()
     default_provider = creds.get("default_provider", section="user")
 
-    if default_provider == "ibmid":
-        login = creds.get("login", section="user.ibmid") or ""
-        name = creds.get("name", section="user.ibmid") or login
-        email = creds.get("email", section="user.ibmid") or ""
+    if default_provider == SSO_PROVIDER:
+        login = creds.get("login", section=SSO_SECTION) or ""
+        name = creds.get("name", section=SSO_SECTION) or login
+        email = creds.get("email", section=SSO_SECTION) or ""
         return UserInfoResponse(
             login=login, id=0, url="", html_url="", name=name, email=email
         )

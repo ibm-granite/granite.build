@@ -43,8 +43,8 @@ Requests to the API itself (not the docs pages) are authenticated per `GBSERVER_
 |------|----------------------|
 | `apikey` | Send the shared `GBSERVER_API_KEY` as a bearer token. Localhost/standalone allows unauthenticated calls from `127.0.0.1`. |
 | `github` | GitHub Enterprise token (bearer). |
-| `ibmid` | IBMid OIDC token (bearer), obtained via the `gb` login flow. |
-| `multi` | Either a GitHub or an IBMid token (auto-detected). |
+| `oidc` | SSO (OIDC) id_token (bearer), obtained via `gb auth login --sso`. |
+| `multi` | Either a GitHub or an SSO token (auto-detected). |
 
 See [multi-provider-authentication.md](multi-provider-authentication.md) for the full auth configuration
 and the `gb auth login` token-exchange flow.

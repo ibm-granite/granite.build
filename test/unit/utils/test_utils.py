@@ -466,7 +466,7 @@ class TestSanitizeK8sLabelValue:
         assert sanitize_k8s_label_value("a" * 63) == "a" * 63
 
     def test_email_username_is_sanitized_in_place(self):
-        # ibmid auth mode: username is an email address containing '@'. The
+        # SSO: username is an email address containing '@'. The
         # result stays as close to the original as possible -- illegal chars
         # are replaced in place, with no encoding or hash suffix.
         assert sanitize_k8s_label_value("ABC@foo.com") == "ABC_foo.com"

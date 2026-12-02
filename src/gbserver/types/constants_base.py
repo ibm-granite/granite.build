@@ -42,9 +42,8 @@ ENV_VAR_OIDC_TOKEN_URL = _OIDC_PREFIX + "TOKEN_URL"
 ENV_VAR_OIDC_USERINFO_URL = _OIDC_PREFIX + "USERINFO_URL"
 ENV_VAR_OIDC_CALLBACK_URL = _OIDC_PREFIX + "CALLBACK_URL"
 ENV_VAR_OIDC_REMOTE_CALLBACK_URL = _OIDC_PREFIX + "REMOTE_CALLBACK_URL"
-
-# Deployments still set the legacy GBSERVER_IBMID_* names; accepted here only.
-_LEGACY_OIDC_PREFIX = ENV_VAR_PREFIX + "_IBMID_"
+# The id_token claim used as the gbserver username.
+ENV_VAR_OIDC_USERNAME_ATTRIBUTE = _OIDC_PREFIX + "USERNAME_ATTRIBUTE"
 
 _OIDC_DEFAULTS = {
     ENV_VAR_OIDC_ISSUER: "https://login.ibm.com/oidc/endpoint/default",
@@ -52,16 +51,11 @@ _OIDC_DEFAULTS = {
     ENV_VAR_OIDC_AUTHORIZE_URL: "https://login.ibm.com/v1.0/endpoint/default/authorize",
     ENV_VAR_OIDC_TOKEN_URL: "https://login.ibm.com/v1.0/endpoint/default/token",
     ENV_VAR_OIDC_USERINFO_URL: "https://login.ibm.com/v1.0/endpoint/default/userinfo",
+    ENV_VAR_OIDC_USERNAME_ATTRIBUTE: "email",
 }
 
 
 def oidc_setting(env_var: str) -> str:
-    """An ``ENV_VAR_OIDC_*`` setting: the variable, else its legacy
-    ``GBSERVER_IBMID_*`` name, else the default. Blank counts as unset, so an
-    empty templated value can't hide a real one."""
-    legacy = _LEGACY_OIDC_PREFIX + env_var[len(_OIDC_PREFIX) :]
-    for name in (env_var, legacy):
-        value = (os.environ.get(name) or "").strip()
-        if value:
-            return value
-    return _OIDC_DEFAULTS.get(env_var, "")
+    """An ``ENV_VAR_OIDC_*`` setting, else its default; blank counts as unset."""
+    value = (os.environ.get(env_var) or "").strip()
+    return value or _OIDC_DEFAULTS.get(env_var, "")

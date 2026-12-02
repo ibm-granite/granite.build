@@ -25,12 +25,12 @@ from gbserver.api.auth_routes import (
 # ---------------------------------------------------------------------------
 
 ENV_DEFAULTS = {
-    "GBSERVER_IBMID_CLIENT_ID": "test-client-id",
-    "GBSERVER_IBMID_CLIENT_SECRET": "test-client-secret",
-    "GBSERVER_IBMID_AUTHORIZE_URL": "https://idp.example.com/authorize",
-    "GBSERVER_IBMID_TOKEN_URL": "https://idp.example.com/token",
-    "GBSERVER_IBMID_USERINFO_URL": "https://idp.example.com/userinfo",
-    "GBSERVER_IBMID_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
+    "GBSERVER_OIDC_CLIENT_ID": "test-client-id",
+    "GBSERVER_OIDC_CLIENT_SECRET": "test-client-secret",
+    "GBSERVER_OIDC_AUTHORIZE_URL": "https://idp.example.com/authorize",
+    "GBSERVER_OIDC_TOKEN_URL": "https://idp.example.com/token",
+    "GBSERVER_OIDC_USERINFO_URL": "https://idp.example.com/userinfo",
+    "GBSERVER_OIDC_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
 }
 
 
@@ -163,7 +163,7 @@ class TestAuthorizeEndpoint:
     def test_authorize_fails_without_client_id(self):
         client = TestClient(auth_api)
         _, challenge = _make_verifier_and_challenge()
-        env = {**ENV_DEFAULTS, "GBSERVER_IBMID_CLIENT_ID": ""}
+        env = {**ENV_DEFAULTS, "GBSERVER_OIDC_CLIENT_ID": ""}
 
         with patch.dict(os.environ, env, clear=False):
             resp = client.get(
@@ -181,7 +181,7 @@ class TestAuthorizeEndpoint:
     def test_authorize_fails_without_callback_url(self):
         client = TestClient(auth_api)
         _, challenge = _make_verifier_and_challenge()
-        env = {**ENV_DEFAULTS, "GBSERVER_IBMID_CALLBACK_URL": ""}
+        env = {**ENV_DEFAULTS, "GBSERVER_OIDC_CALLBACK_URL": ""}
 
         with patch.dict(os.environ, env, clear=False):
             resp = client.get(
@@ -461,7 +461,7 @@ class TestAuthMiddlewareExclusion:
         _, challenge = _make_verifier_and_challenge()
 
         with patch.dict(
-            os.environ, {**ENV_DEFAULTS, "GBSERVER_AUTH_MODE": "ibmid"}, clear=False
+            os.environ, {**ENV_DEFAULTS, "GBSERVER_AUTH_MODE": "oidc"}, clear=False
         ):
             resp = client.get(
                 "/api/v1/auth/authorize",
@@ -479,7 +479,7 @@ class TestAuthMiddlewareExclusion:
         app = self._make_app()
         client = TestClient(app)
 
-        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "ibmid"}, clear=False):
+        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}, clear=False):
             resp = client.get("/api/v1/protected")
 
         assert resp.status_code == 401

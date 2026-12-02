@@ -27,7 +27,7 @@ The variables an operator most often sets. (Full grouped list in [environment-va
 | `GBSERVER_METADATA_STORAGE` | `sql` (PostgreSQL, default) or `sqlite` (standalone/local). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | How builds run: `job` (Kubernetes), `process`, or `thread` (use `thread` for local). |
 | `GBSERVER_DEFAULT_LOG_LEVEL` | `debug` / `info` (default) / `warning` / `error` / `critical`. |
-| `GBSERVER_AUTH_MODE` | `github` (default), `apikey`, `ibmid`, or `multi`. See [authentication](../rest-api/multi-provider-authentication.md). |
+| `GBSERVER_AUTH_MODE` | `github` (default), `apikey`, `oidc`, or `multi`. See [authentication](../rest-api/multi-provider-authentication.md). |
 | `GBSERVER_API_KEY` | Shared secret for `apikey` mode (standalone/remote). |
 | `GBSERVER_GITHUB_TOKEN` | GitHub Enterprise token used by the watchers and runner. |
 | `GBSERVER_SQL_HOST` / `_PORT` / `_DBNAME` / `_SCHEMA` / `_USER` / `_PASSWD` | PostgreSQL connection (when `GBSERVER_METADATA_STORAGE=sql`). |

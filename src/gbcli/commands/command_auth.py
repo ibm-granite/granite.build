@@ -22,7 +22,6 @@ from gbcommon.types.gbenvconfig import is_standalone
 _PROVIDER_TO_INTERNAL = {
     "github": "github",
     "sso": SSO_PROVIDER,
-    "ibmid": SSO_PROVIDER,
     "gbserver": "apikey",
     "apikey": "apikey",
 }
@@ -95,11 +94,9 @@ def cli(ctx):
 )
 @click.option(
     "--sso",
-    is_flag=False,
-    flag_value="ibm",
-    type=click.Choice(["ibm"], case_sensitive=False),
-    default=None,
-    help="Login via an SSO provider (default: ibm).",
+    is_flag=True,
+    default=False,
+    help="Login via the gbserver's SSO (OIDC) provider.",
 )
 @click.option(
     "--remote",
@@ -119,7 +116,7 @@ def cli(ctx):
 def login(ctx, token, gbserver, sso, remote, redirect_port):
     """Login"""
     # Validate mutually exclusive options
-    selected = sum([bool(token), gbserver, bool(sso)])
+    selected = sum([bool(token), gbserver, sso])
     if selected > 1:
         click.echo(
             "Error: --token, --gbserver, and --sso are mutually exclusive.",
@@ -139,7 +136,7 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
     auth_client = GBClient.Auth()
 
     # ---- SSO flow ----
-    if sso == "ibm":
+    if sso:
         click.echo(f"🔒 {PROJECT_NAME} SSO login")
         if not remote:
             reason = local_browser_unavailable_reason()
@@ -277,11 +274,9 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
 @click.option(
     "--set",
     "set_provider",
-    type=click.Choice(
-        ["github", "sso", "ibmid", "gbserver", "apikey"], case_sensitive=False
-    ),
+    type=click.Choice(["github", "sso", "gbserver", "apikey"], case_sensitive=False),
     default=None,
-    help="Set the default authentication provider (sso/ibmid for SSO, gbserver/apikey for API key).",
+    help="Set the default authentication provider (gbserver/apikey for API key).",
 )
 @click.pass_context
 def provider(ctx, set_provider):

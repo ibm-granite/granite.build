@@ -63,8 +63,8 @@ class TestAuth:
     ):
         """A prior SSO login must not leak its identity into the GitHub section."""
         (isolated_gb_config / "credentials").write_text(
-            '[user]\ndefault_provider = "ibmid"\n'
-            '[user.ibmid]\naccess_token = "a"\nid_token = "i"\n'
+            '[user]\ndefault_provider = "sso"\n'
+            '[user.sso]\nid_token = "i"\n'
             'login = "sso@example.com"\nemail = "sso@example.com"\n'
         )
         mock_get.return_value.json.return_value = {
@@ -83,7 +83,7 @@ class TestAuth:
         assert credentials.get("login", section=gh_section) == "ghuser"
         assert credentials.get("email", section=gh_section) == "gh@example.com"
         assert credentials.get("default_provider", section="user") == "github"
-        assert credentials.get("login", section="user.ibmid") == "sso@example.com"
+        assert credentials.get("login", section="user.sso") == "sso@example.com"
 
     @patch("gbcommon.types.gbenvconfig.is_standalone", return_value=True)
     @patch(

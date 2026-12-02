@@ -11,6 +11,7 @@ Each provider knows how to *identify* a Bearer token as its own and
 import base64
 import hashlib
 import json
+import os
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
@@ -25,6 +26,7 @@ from gbcommon.types.constants import (
     is_public_github,
 )
 from gbserver.types.auth import User
+from gbserver.types.constants_base import ENV_VAR_OIDC_USERNAME_ATTRIBUTE, oidc_setting
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -41,7 +43,7 @@ class AuthProvider(ABC):
     @property
     @abstractmethod
     def provider_name(self) -> str:
-        """Short identifier for this provider (e.g. ``"github"``, ``"ibmid"``)."""
+        """Short identifier for this provider (e.g. ``"github"``, ``"oidc"``)."""
 
     @abstractmethod
     def identify_token(self, token: str) -> bool:
@@ -171,6 +173,24 @@ class GitHubAuthProvider(AuthProvider):
 # ---------------------------------------------------------------------------
 
 
+def resolve_oidc_username(claims: dict) -> Tuple[Optional[str], str]:
+    """The gbserver username from id_token *claims*: the claim named by
+    ``GBSERVER_OIDC_USERNAME_ATTRIBUTE``, as received. No fallback to other
+    claims, so one person has one username; an unverified email is refused.
+    Returns ``(username, "")`` or ``(None, reason)``."""
+    attribute = oidc_setting(ENV_VAR_OIDC_USERNAME_ATTRIBUTE)
+    value = claims.get(attribute)
+    if not isinstance(value, str) or not value.strip():
+        return (
+            None,
+            f"id_token has no '{attribute}' claim "
+            f"(set by {ENV_VAR_OIDC_USERNAME_ATTRIBUTE})",
+        )
+    if attribute == "email" and claims.get("email_verified") is False:
+        return (None, "id_token email is not verified")
+    return (value, "")
+
+
 class OIDCAuthProvider(AuthProvider):
     """Validates OIDC JWTs against the issuer's JWKS."""
 
@@ -186,7 +206,7 @@ class OIDCAuthProvider(AuthProvider):
 
     @property
     def provider_name(self) -> str:
-        return "ibmid"
+        return "oidc"
 
     def identify_token(self, token: str) -> bool:
         if not _is_jwt_shaped(token):
@@ -217,10 +237,13 @@ class OIDCAuthProvider(AuthProvider):
                 **kwargs,  # type: ignore[arg-type]
             )
 
+            login, error = resolve_oidc_username(payload)
+            if login is None:
+                return (None, error)
+
             sub = payload.get("sub", "")
             email = payload.get("email", "")
             name = payload.get("name", sub)
-            login = payload.get("preferred_username", email or sub)
 
             # Produce a stable integer id from the ``sub`` claim.
             id_int = int(hashlib.sha256(sub.encode()).hexdigest()[:15], 16)
@@ -232,7 +255,7 @@ class OIDCAuthProvider(AuthProvider):
                 html_url="",
                 name=name,
                 email=email,
-                auth_provider="ibmid",
+                auth_provider="oidc",
                 token_expires_at=datetime.fromtimestamp(payload["exp"], timezone.utc),
             )
             return (user, "")
@@ -264,7 +287,7 @@ provider_types: dict = {}
 # list rather than a directory scan: both live in this module.
 _BUILTIN_PROVIDERS = [
     ("github", GitHubAuthProvider),
-    ("ibmid", OIDCAuthProvider),
+    ("oidc", OIDCAuthProvider),
 ]
 
 # auth_mode -> ordered provider names. Order matters: JWT-based providers are
@@ -281,9 +304,19 @@ _BUILTIN_PROVIDERS = [
 # driven, so that extension needs no change here.
 _AUTH_MODES = {
     "github": ["github"],
-    "ibmid": ["ibmid"],
-    "multi": ["ibmid", "github"],
+    "oidc": ["oidc"],
+    "multi": ["oidc", "github"],
 }
+
+# Every valid GBSERVER_AUTH_MODE; apikey is handled by the middleware itself.
+AUTH_MODES = ("apikey", *_AUTH_MODES)
+DEFAULT_AUTH_MODE = "github"
+
+
+def get_auth_mode() -> str:
+    """``GBSERVER_AUTH_MODE``, read per call; unset or blank means the
+    default. Callers reject unknown values."""
+    return (os.environ.get("GBSERVER_AUTH_MODE") or "").strip() or DEFAULT_AUTH_MODE
 
 
 def _load_auth_providers(force: bool = False) -> None:
@@ -334,7 +367,7 @@ def _make_provider(name: str) -> Optional[AuthProvider]:
     # URI); degrade gracefully rather than raise on the request path, matching
     # the None-on-missing contract above.
     try:
-        if name == "ibmid":
+        if name == "oidc":
             from gbserver.types.constants import (
                 GBSERVER_OIDC_CLIENT_ID,
                 GBSERVER_OIDC_ISSUER,
@@ -366,11 +399,13 @@ def build_provider_list(auth_mode: str) -> List[AuthProvider]:
 
     names = _AUTH_MODES.get(auth_mode)
     if names is None:
-        # Unknown mode – default to GitHub for backward compatibility.
-        logger.warning(
-            "Unknown GBSERVER_AUTH_MODE '%s', falling back to github", auth_mode
+        # No providers, so every token is rejected rather than switching logins.
+        logger.error(
+            "Unknown GBSERVER_AUTH_MODE '%s'; expected one of: %s",
+            auth_mode,
+            ", ".join(AUTH_MODES),
         )
-        names = ["github"]
+        return []
 
     providers = [p for p in (_make_provider(name) for name in names) if p is not None]
     if not providers:

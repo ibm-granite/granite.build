@@ -64,8 +64,8 @@ def generate_lakehouse_key_from_user_token(user_token):
     return response.json()
 
 
-def generate_lakehouse_key_from_ibmid_token(user_token):
-    """Generate a Lakehouse key from an IBMid id_token."""
+def generate_lakehouse_key_from_oidc_token(user_token):
+    """Generate a Lakehouse key from an SSO (OIDC) id_token."""
     from lakehouse import Environment
 
     # Token from PROD Lakehouse is valid across all Lakehouse environments.

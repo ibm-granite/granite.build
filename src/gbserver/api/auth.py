@@ -20,6 +20,7 @@ from gbcommon.types.constants import (
 from gbserver.api.auth_providers import (
     AuthProvider,
     build_provider_list,
+    get_auth_mode,
     resolve_github_email,
 )
 from gbserver.types.auth import User
@@ -189,7 +190,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     * ``"apikey"``  – static API key or localhost access
     * ``"github"``  – GitHub Enterprise token (default)
-    * ``"ibmid"``   – SSO (OIDC) JWT
+    * ``"oidc"``    – SSO (OIDC) JWT
     * ``"multi"``   – both GitHub and SSO simultaneously
     """
 
@@ -229,7 +230,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Read auth mode at request time (not import time) so that env vars
         # set after import (e.g. by the standalone command) are picked up.
-        auth_mode = os.getenv("GBSERVER_AUTH_MODE", "github")
+        auth_mode = get_auth_mode()
 
         if auth_mode == "apikey":
             return await self._dispatch_apikey(request, call_next)

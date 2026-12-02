@@ -11,6 +11,7 @@ import os
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -67,12 +68,27 @@ def _authorize(**overrides):
     return _client().get("/oidc/authorize", params=params)
 
 
-def _provider_token_ok():
+ID_CLAIMS = {
+    "sub": "user-1",
+    "email": "user@example.com",
+    "email_verified": True,
+    "preferred_username": "u1",
+}
+
+
+def _id_token(**overrides):
+    """An id_token as the provider returns it; /oidc/token doesn't check its
+    signature, so any key does."""
+    claims = {k: v for k, v in {**ID_CLAIMS, **overrides}.items() if v is not None}
+    return jwt.encode(claims, "test-key", algorithm="HS256")
+
+
+def _provider_token_ok(id_token=None):
     resp = MagicMock()
     resp.status_code = 200
     resp.json.return_value = {
         "access_token": "at_test",
-        "id_token": "idt_test",
+        "id_token": id_token or _id_token(),
         "refresh_token": "rt_test",
         "expires_in": 3600,
     }
@@ -270,10 +286,11 @@ class TestOIDCToken:
         assert resp.status_code == 200
         assert resp.json() == {
             "access_token": "at_test",
-            "id_token": "idt_test",
+            "id_token": _id_token(),
             "refresh_token": "rt_test",
             "expires_in": 3600,
             "user_info": {"sub": "user-1", "email": "user@example.com"},
+            "username": "user@example.com",
         }
         assert post.call_args.args[0] == ENV["GBSERVER_OIDC_TOKEN_URL"]
         sent = post.call_args.kwargs["data"]
@@ -286,6 +303,40 @@ class TestOIDCToken:
             "client_secret": "test-client-secret",
         }
         assert get.call_args.kwargs["headers"] == {"Authorization": "Bearer at_test"}
+
+    def _redeem_with(self, id_token):
+        with (
+            patch(
+                "gbserver.api.auth_routes.requests.post",
+                return_value=_provider_token_ok(id_token),
+            ),
+            patch(
+                "gbserver.api.auth_routes.requests.get",
+                return_value=_provider_userinfo_ok(),
+            ),
+        ):
+            return self._post(redirect_uri=LOOPBACK)
+
+    def test_username_from_configured_attribute(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_OIDC_USERNAME_ATTRIBUTE", "preferred_username")
+        resp = self._redeem_with(_id_token())
+        assert resp.status_code == 200
+        assert resp.json()["username"] == "u1"
+
+    @pytest.mark.parametrize(
+        "id_token, reason",
+        [
+            (_id_token(email=None), "no 'email' claim"),
+            (_id_token(email_verified=False), "not verified"),
+            ("not-a-jwt", "can't be decoded"),
+        ],
+    )
+    def test_no_usable_username_fails_login(self, id_token, reason):
+        """Login fails up front rather than leaving the CLI with a token every
+        request would reject."""
+        resp = self._redeem_with(id_token)
+        assert resp.status_code == 502
+        assert reason in resp.json()["detail"]
 
     def test_omitted_redirect_uri_uses_remote_callback(self):
         with (
@@ -549,7 +600,7 @@ class TestMiddlewareExemption:
     def test_token_post_needs_no_bearer(self):
         client = TestClient(self._app())
         with (
-            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "ibmid"}),
+            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}),
             patch(
                 "gbserver.api.auth_routes.requests.post",
                 return_value=_provider_token_ok(),
@@ -576,7 +627,7 @@ class TestMiddlewareExemption:
     )
     def test_other_posts_still_need_auth(self, path):
         client = TestClient(self._app())
-        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "ibmid"}):
+        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}):
             resp = client.post(path, json={})
         assert resp.status_code == 401
 
@@ -603,67 +654,41 @@ def test_legacy_callback_escapes_error_description():
 
 
 # ---------------------------------------------------------------------------
-# Settings: generic names, legacy GBSERVER_IBMID_* fallback
+# Settings
 # ---------------------------------------------------------------------------
 
 
 class TestOIDCSetting:
     @pytest.fixture(autouse=True)
     def _clean(self, monkeypatch):
-        for var in ("GBSERVER_OIDC_CLIENT_ID", "GBSERVER_IBMID_CLIENT_ID"):
-            monkeypatch.delenv(var, raising=False)
-        for var in ("GBSERVER_OIDC_TOKEN_URL", "GBSERVER_IBMID_TOKEN_URL"):
+        for var in (
+            "GBSERVER_OIDC_CLIENT_ID",
+            "GBSERVER_OIDC_TOKEN_URL",
+            "GBSERVER_OIDC_USERNAME_ATTRIBUTE",
+        ):
             monkeypatch.delenv(var, raising=False)
 
-    def test_generic_name_wins(self, monkeypatch):
+    def test_reads_the_variable(self, monkeypatch):
         from gbserver.types.constants_base import ENV_VAR_OIDC_CLIENT_ID, oidc_setting
 
-        monkeypatch.setenv("GBSERVER_OIDC_CLIENT_ID", "new")
-        monkeypatch.setenv("GBSERVER_IBMID_CLIENT_ID", "old")
-        assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == "new"
-
-    def test_legacy_name_accepted(self, monkeypatch):
-        from gbserver.types.constants_base import ENV_VAR_OIDC_CLIENT_ID, oidc_setting
-
-        monkeypatch.setenv("GBSERVER_IBMID_CLIENT_ID", "old")
-        assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == "old"
+        monkeypatch.setenv("GBSERVER_OIDC_CLIENT_ID", "id")
+        assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == "id"
 
     @pytest.mark.parametrize("blank", ["", "   "])
     def test_blank_counts_as_unset(self, monkeypatch, blank):
-        from gbserver.types.constants_base import (
-            ENV_VAR_OIDC_CLIENT_ID,
-            ENV_VAR_OIDC_TOKEN_URL,
-            oidc_setting,
-        )
+        from gbserver.types.constants_base import ENV_VAR_OIDC_TOKEN_URL, oidc_setting
 
-        monkeypatch.setenv("GBSERVER_OIDC_CLIENT_ID", blank)
-        monkeypatch.setenv("GBSERVER_IBMID_CLIENT_ID", "old")
-        assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == "old"
-        # Blank at every level: the default.
         monkeypatch.setenv("GBSERVER_OIDC_TOKEN_URL", blank)
-        monkeypatch.setenv("GBSERVER_IBMID_TOKEN_URL", blank)
         assert oidc_setting(ENV_VAR_OIDC_TOKEN_URL).startswith("https://")
 
     def test_default_when_unset(self):
         from gbserver.types.constants_base import (
             ENV_VAR_OIDC_CLIENT_ID,
             ENV_VAR_OIDC_TOKEN_URL,
+            ENV_VAR_OIDC_USERNAME_ATTRIBUTE,
             oidc_setting,
         )
 
         assert oidc_setting(ENV_VAR_OIDC_CLIENT_ID) == ""
         assert oidc_setting(ENV_VAR_OIDC_TOKEN_URL).startswith("https://")
-
-    def test_legacy_names_drive_the_endpoints(self, monkeypatch):
-        """A deployment that still sets only GBSERVER_IBMID_* keeps working."""
-        for k in list(ENV):
-            monkeypatch.delenv(k, raising=False)
-            monkeypatch.setenv(k.replace("GBSERVER_OIDC_", "GBSERVER_IBMID_"), ENV[k])
-        resp = _authorize()
-        qs = parse_qs(urlparse(resp.headers["location"]).query)
-        assert resp.status_code == 302
-        assert qs["client_id"] == ["test-client-id"]
-        resp = _authorize(redirect_uri=None)
-        assert parse_qs(urlparse(resp.headers["location"]).query)["redirect_uri"] == [
-            REMOTE_CALLBACK
-        ]
+        assert oidc_setting(ENV_VAR_OIDC_USERNAME_ATTRIBUTE) == "email"

@@ -46,7 +46,7 @@ You're deploying gbserver, configuring environments, and keeping it healthy in p
 - [Step resolution](environments/step-resolution.md) — how `space://steps/<name>` URIs route to the right impl per env
 - [Asset stores](asset-stores/README.md) — how artifacts are located and reached by URI scheme (file, git, COS/S3, HF, Lakehouse, env-local)
 - [Secrets](secrets/README.md) — secret-manager backends (local, env, hybrid, IBM Cloud) and how secrets are resolved
-- [REST API](rest-api/README.md) — the `/api/v1` HTTP API, its interactive OpenAPI docs, and authentication (GitHub, IBMid, API key)
+- [REST API](rest-api/README.md) — the `/api/v1` HTTP API, its interactive OpenAPI docs, and authentication (GitHub, SSO via OIDC, API key)
 - [Troubleshooting](help/troubleshooting.md) — common failures and where to look
 
 ### I'm changing gbserver

@@ -130,17 +130,17 @@ def sso_login(
         result = client.login_loopback(open_browser=open_browser, port=redirect_port)
 
     credentials = GBCredentials()
-    # Only the id_token is sent; drop the unused access token an older login left.
+    # Only the id_token is sent; the access token isn't stored.
     credentials.set("id_token", result.id_token, section=SSO_SECTION)
-    sso_section = credentials.get_section(SSO_SECTION) or {}
-    for unused in ("access_token", "expires_at"):
-        sso_section.pop(unused, None)
     if result.refresh_token:
         credentials.set("refresh_token", result.refresh_token, section=SSO_SECTION)
     else:
+        sso_section = credentials.get_section(SSO_SECTION) or {}
         sso_section.pop("refresh_token", None)  # don't keep a previous login's
+    # The server's username; older servers don't send it, so guess.
     login_name = (
-        result.user_info.preferred_username
+        result.username
+        or result.user_info.preferred_username
         or result.user_info.email
         or result.user_info.sub
     )
