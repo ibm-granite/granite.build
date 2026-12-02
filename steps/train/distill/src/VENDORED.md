@@ -8,8 +8,9 @@ from that commit in these ways, and in no other:
 - **Formatting.** Every file is reformatted with `black` and `isort`, which CI enforces
   repo-wide. To compare against upstream, format both sides the same way first.
 - **Local patches** in `custom_gold_config.py`, `custom_gold_trainer.py` and `masking.py`,
-  described below: the two on-policy study patches, the ULD base-path fix, the ULD
-  alignment guard, and check-config's `last_message_only` rule.
+  described below: the two on-policy study patches, the ULD base-path fix, the crop for a
+  teacher that reuses the student's input, the ULD alignment guard, and check-config's
+  `last_message_only` rule.
 
 ## Licence
 
@@ -123,22 +124,38 @@ when `use_hybrid_loss` and a vocabulary mapping were set. `_compute_distillation
 dispatches exactly that case to the hybrid path, so the branch was unreachable here.
 
 Because it reads start-1, a completion that starts at position 0 would have no predictor
-and would slice from the end of the row. Both ULD paths now raise `ValueError` on one
-(`CustomULDLoss._require_predictable_start`; on the hybrid path before every start-1 read).
+and would slice from the end of the row. Both ULD paths now skip such a row and count it
+(`CustomULDLoss._unpredictable_start`; on the hybrid path before every start-1 read), and
+`ULDAlignmentGuard` refuses it at the optimizer step on every rank (below). A raise in the
+loss would be one rank's alone, and the other ranks would wait in backward's collective
+until the NCCL timeout.
 The layouts the logit-distill step builds never put a completion there: the collator's spans
 start after the response template or the prompt, and the single-region teacher crop keeps
-`teacher_prompt_length - 1`. One mode the step cannot reach can: `uld_reuse_student_input`
-with a batch larger than 1. The collator left-pads, and the crop then uses the batch's
-longest prompt, so a row whose completion starts earlier is cut into, and its labels can
-start at position 0. That mis-crop is older than this guard; the guard turns it from a wrong
-slice into a ValueError. `_require_predictable_start`'s docstring still says no layout can
-do this. It is an image input, so it is left as it is, and the follow-up issue records it.
+`teacher_prompt_length - 1`.
 
-The `ValueError` is raised on any rank (or subset of ranks) whose batch holds such a row. The
-other ranks do not know and wait at the next collective until the step's `nccl_timeout_ms`
-(1 h by default in the step template; a recipe may set less), so a run that hits it hangs
-instead of stopping. If every rank holds such a row, all of them raise. #796 replaces the
-raise with a refusal coordinated across ranks through the alignment guard.
+## Local fix: the crop for a teacher that reuses the student's input
+
+With `uld_reuse_student_input` (a debugging mode the step cannot reach), the teacher's
+`input_ids` and labels are the student's, and `teacher_prompt_length` was
+`inputs["prompts"].shape[1]`, the batch's longest prompt. The collator left-pads, so the rows
+end together and, at a batch larger than 1, a row with a shorter prompt and a longer
+completion starts its completion before that column: the crop cut into it, the teacher lost
+its first tokens, and its labels started at position 0. With `last_message_only=false`, which
+the mode is exempt from, the collator labels every assistant turn while `prompts` is everything
+before the last one, so even a batch of 1 lost the earlier turns from the teacher. The mis-crop
+came with the import.
+`teacher_prompt_length` is now the first column any row labels, and at least 1
+(`earliest_completion_column`), so every row's completion is kept whole with the logit
+before it. The crop is exactly as wide as a contiguous per-row crop padded to one width: for
+rows that end together, both are the longest completion plus one.
+
+The mode's tokenizer check read `CustomULDLoss.jaccard`. That attribute is set only when the
+hybrid loss builds trl's vocabulary mapping, so without `uld_use_hybrid_loss` the trainer
+raised `AttributeError` at init (#785). The check now compares the two vocabularies itself.
+It requires them to be equal, the same id for every token, because the teacher reads the
+student's token ids as its own. A Jaccard index of 1.0 over the token strings, the old
+check, also passed a teacher whose ids differ. `vocab_jaccard` computes the index, for the
+message and for the hybrid loss's report, from the two vocabularies.
 
 ## Local addition: refusing a ULD run that trains on nothing
 
@@ -151,6 +168,10 @@ increments it too), and `ULDAlignmentGuard` in `custom_gold_trainer.py`, run by
 `_ULDAlignmentGuardCallback` at `on_pre_optimizer_step` on every rank, drains them at each
 optimizer step and sums them over ranks. It raises `RuntimeError`:
 
+- when any row of a step, on any rank, was skipped for a completion at position 0
+  (`_alignment_unpredictable`, reduced in the same all-reduce as the other two counts);
+  always on, whatever the threshold. An evaluated row counts towards the next step, and
+  one evaluated after the last step is reduced and refused at train end (`on_train_end`);
 - when every row of a step, across all ranks, was unaligned; always on;
 - when more than `uld_max_unaligned_fraction` (default 0.5; 1.0 turns it off) of the rows
   in a window of `uld_unaligned_window_steps` optimizer steps (default 0 = `logging_steps`)
@@ -162,8 +183,10 @@ under the single-region ULD teacher, is refused before training: the logit-disti
 renderer requires `last_message_only: true` for `loss_arm: uld` and, for that arm alone,
 emits it off-policy (`render_gold_config.py`, outside this package). `CustomGOLDConfig.__post_init__`
 refuses `use_uld_loss` without `last_message_only=true` too, for a config that bypasses the
-renderer, as it already did for `use_sampled_opd_loss`. It exempts the two modes that render the
-teacher another way: `uld_per_turn_regions` (which requires false) and `uld_reuse_student_input`.
+renderer, as it already did for `use_sampled_opd_loss`. It exempts the three modes that do not
+pair the collator's labels with the last-turn teacher: `uld_per_turn_regions` (which requires
+false), `uld_reuse_student_input`, and `uld_rebuild_student_input_with_teacher_template`, which
+rebuilds the student's input and labels from the teacher's (prompt, last-turn completion) texts.
 
 Every log line carries three new keys, the counts since the previous line summed over
 ranks: `train/alignment_rows`, `train/alignment_unaligned_rows` and
@@ -177,10 +200,38 @@ masking.json describes. For the two arms whose `render_gold_config.py` LOSS_ARMS
 requires it, `uld` and `sampled_opd`, that inverted the renderer's rule. It now follows that
 rule: for those arms, true is the contract and false or unset is the problem. The arms are
 recognised from `loss_arm` or from the switch they render (`use_uld_loss`,
-`use_sampled_opd_loss`), with the same two ULD exemptions as `CustomGOLDConfig`. Only the
-boolean `true` satisfies the rule. Every other arm keeps the old report.
+`use_sampled_opd_loss`). The `use_uld_loss` switch, which is what reaches `CustomGOLDConfig`,
+takes the same three ULD exemptions: in an exempt mode either value is sound, and `true` is
+not reported as the scan bypass, since `CustomGOLDConfig` accepts it; `uld_per_turn_regions`
+with `true` is a problem, since `CustomGOLDConfig` refuses it. A named `loss_arm: uld` takes
+none: the logit-distill step passes no `uld_*` key to its renderer, which has no `uld_*`
+option, so such a mode is dropped and reported as a problem, and the renderer refuses the arm
+without `true` in every case.
+
+check-config takes the config's form explicitly (`check_config(..., form=)`, `masking.py
+check-config --form trainer|step`, default `trainer`):
+- A gold config gold.py reads (the renderer's output, or one written by hand) is read as
+  gold.py's `TrlParser` reads a YAML config: a string through transformers'
+  `string_to_bool`, any other value by its truth. A `loss_arm` key in one is a problem,
+  since `TrlParser` refuses a key that is not a `CustomGOLDConfig` field.
+- A step's gold_config block is read as `render_gold_config.py`'s `_bool` reads its
+  rendered command line (`loss_arm` defaults to the template's `""`).
+- Each of `last_message_only`, the two switches and the three ULD modes is read with that
+  rule, so `"true"` and `1` satisfy a rule, and a value the parser refuses is a problem.
+- In a step block, `use_uld_loss` and every `uld_*` key are dropped by the template. A
+  mode or `use_uld_loss` is reported unless its value is null or false by either parser's
+  reading; any other `uld_*` key with a value is reported as having no effect.
+- A step block's present value is read as the template renders it, unquoted: null becomes
+  "None" and an empty value becomes nothing, and the renderer refuses both.
+- A step block's `last_message_only` is dropped off-policy except for `loss_arm: uld`
+  (the renderer's `_ONLINE_ONLY`), so `true` there is not reported as the scan bypass.
+
+Every other arm keeps the old report.
 `steps/train/distill/logit-distill/skypilot/test/test_masking_check_config.py` pins both
-directions against the renderer's table.
+directions against the renderer's table, both readers against the real parsers, every ULD
+form, mode and `last_message_only` value (booleans, `"true"`, `"false"`, 1, 0) against what
+the step, the renderer, `TrlParser` and `CustomGOLDConfig` do with it, and every switch
+value in both forms against its parser.
 
 ## Local changes: student-sft's renderer and its test
 

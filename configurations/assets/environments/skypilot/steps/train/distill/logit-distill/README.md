@@ -123,7 +123,7 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `vllm_mode` | string | `server` = talk to a vLLM HTTP server (the reference launcher's value). Passed to the trainer on the external-server path; every on-policy config also states `vllm_mode: server`, because trl 1.x's own default is `colocate`. Default: `server`. |
 | `vllm_sync_frequency` | integer | How often, in optimizer steps, the trainer pushes updated weights to the server; a larger value samples from a staler policy. Passed to the trainer only on the external-server path. Default: `1`. |
 | `top_p` | number | Rollout sampling `top_p`; emitted only on-policy. Default: `0.95`. |
-| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy. Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
+| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy, and `true` is refused off-policy or with `lmbda` other than 1.0. Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
 | `last_message_only` | boolean | Trainer `last_message_only`: supervise only the final assistant turn. Emitted on-policy, and off-policy only for `loss_arm: uld` (every other off-policy render leaves the trainer at its default, `false`). Required `true` by the `sampled_opd` and `uld` arms. Default: `false`. |
 | `clip_alpha` | number | Trainer `clip_alpha`; emitted only on-policy. Default: `0.1`. |
 | `opd_importance_sampling` | boolean | Truncated importance sampling for the sampled OPD loss; emitted only on-policy. Default: `false`. |
@@ -525,7 +525,7 @@ A row whose alignment yields no groups contributes no loss and is skipped. That 
 the rare row, but when the two renders disagree for every row, the run trains at exactly zero
 gradient and still checkpoints and reports success. So the trainer sums, over every rank, the
 rows that reached alignment and the ones that did not, at every optimizer step, and fails the
-run with a `RuntimeError` in two cases.
+run with a `RuntimeError` in three cases.
 
 When every row of an optimizer step is unaligned. The check runs at the optimizer step
 (`on_pre_optimizer_step`). Under this step's DeepSpeed ZeRO-3, accelerate's backward has
@@ -541,6 +541,15 @@ unaligned. The final, partial window is judged when training ends:
 
 ```
 RuntimeError: ULD steps <a>-<b>: <u> of <r> rows (<pct>) yielded no alignment groups and contributed no loss, more than uld_max_unaligned_fraction=0.5. ...
+```
+
+When any row of an optimizer step has a completion at position 0, where no logit predicts
+its first token. The loss skips such a row, and the check at the optimizer step fails the run
+on every rank together, as in the first case; a row evaluated after the last step fails it
+when training ends (`ULD, at train end: ...`). No layout this step builds produces one:
+
+```
+RuntimeError: ULD step <n>: <k> rows (regions, on the hybrid path) across all ranks have a completion at position 0, so no logit predicts their first token; they were skipped. ...
 ```
 
 A log line carries the counts since the previous line, summed over ranks:

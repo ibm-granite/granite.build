@@ -607,6 +607,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `sampled_opd` instead of reporting it.
   - Separately, the checkpoint watcher's `sleep` no longer holds rank 0's output open for
     up to 60 s after the script exits.
+- **distill: ULD edge cases off the logit-distill step's path (#781).** The trainer's new
+  refusals cannot be reached through that step, whose renderer exposes no `uld_*` option
+  and builds no layout with a completion at position 0. They matter for `gold.py` run with
+  a hand-written config. The guard's bookkeeping does run on every `loss_arm: uld` run
+  through the step: its per-step all-reduce carries one more count, and train end adds one
+  more all-reduce. The two sampled-OPD refusals at the end are on the step's and the
+  recipe's path.
+  - A ULD completion at position 0 no longer raises `ValueError` in the loss, on the one
+    rank whose row it is, which left the other ranks waiting in backward's collective until
+    the NCCL timeout. The loss skips the row and counts it, and the alignment guard raises
+    `RuntimeError` on every rank together, whatever `uld_max_unaligned_fraction` is: at the
+    optimizer step, or at train end for a row evaluated after the last step.
+  - `uld_reuse_student_input` cropped the teacher at the batch's longest prompt, which cut
+    into any row whose completion starts earlier (at a batch above 1), and cut the earlier
+    turns of a multi-turn row under `last_message_only: false` (at any batch). It now crops
+    at the earliest completion, so every row's completion is kept whole.
+  - `CustomGOLDConfig` and `masking.py check-config` no longer refuse
+    `uld_rebuild_student_input_with_teacher_template` without `last_message_only: true`:
+    that mode rebuilds the student's labels from the teacher's last-turn texts.
+  - `masking.py check-config` takes the config's form: `--form trainer` (the default, a
+    gold config gold.py reads) or `--form step` (a logit-distill step's gold_config block).
+    For `last_message_only`, the two switches and the three ULD modes it passes exactly the
+    ULD configs that start as configured. A table covers {`use_uld_loss`, `loss_arm: uld`}
+    × {no mode, rebuild, reuse, per-turn regions} × `last_message_only` {unset, false,
+    true, `"true"`, `"false"`, 1, 0}, checked against the step, the renderer, gold.py's
+    `TrlParser` and `CustomGOLDConfig`. A second table covers every switch value in both
+    forms. It does not check lmbda or any other key.
+    - The ULD exemptions apply to `use_uld_loss` only. In a step block, `use_uld_loss`
+      and the ULD modes are reported, because the step's template passes none of them to
+      its renderer, so they are dropped.
+    - In an exempt mode, `last_message_only: true` is no longer reported as the
+      response_template scan bypass. `uld_per_turn_regions` with true is reported as
+      `CustomGOLDConfig`'s refusal, where before it was reported as the bypass.
+    - Each of those booleans is read with its form's parser (`TrlParser`, or the
+      renderer's `_bool`), so `"true"` and 1 now satisfy the uld and sampled_opd rule
+      (they were reported), `"true"` is reported as the scan bypass for every other arm
+      (it was not), and a value its parser refuses is reported for each key that parser
+      reads. A step block's value is read as the step's template renders it, so null and
+      an empty value, which the renderer refuses, are reported.
+    - A `loss_arm` key in a trainer config is reported: `TrlParser` refuses it.
+    - In a step block, `last_message_only: true` off-policy is no longer reported as the
+      scan bypass for an arm other than uld: the renderer drops it there. Every other
+      `uld_*` key in a step block is reported as having no effect.
+  - The distill recipe refuses, before submission, every arm configuration the step's
+    renderer refuses: an unknown or rejected arm, a switch set against the arm
+    (`USE_LIGER_FUSED_JSD`, `USE_SAMPLED_OPD_LOSS`), ce off its lmbda 0, the distillm2
+    arms without both policy classes, and the kl_interpolation arms with `BETA` at 0 or 1.
+    It passes the arm trimmed and lowercased, and `use_liger_fused_jsd: true` with a
+    liger arm (the two liger arms failed at launch at their defaults).
+  - `uld_reuse_student_input` without `uld_use_hybrid_loss` no longer fails at trainer
+    init with `AttributeError: ... 'jaccard'` (#785). Its tokenizer check now compares the
+    two vocabularies and requires them to be equal, since the teacher reads the student's
+    token ids. The old check, a Jaccard index of 1.0, also passed a teacher with other ids.
+  - The distill recipe refuses `USE_SAMPLED_OPD_LOSS=true` and `LOSS_ARM=sampled_opd` with
+    `LMBDA_MODE=off-policy` before submission, and the logit-distill step's renderer
+    refuses `use_sampled_opd_loss: true` off-policy. Off-policy the switch was dropped, and
+    the run trained plain JSD.
+  - The sampled-OPD loss with an `LMBDA` other than 1 under `LMBDA_MODE` on-policy or
+    ramp is refused by the recipe before submission, for both forms, and the step's
+    renderer refuses `use_sampled_opd_loss: true` with `lmbda` other than 1.0. Before, the
+    switch form failed at trainer start in `CustomGOLDConfig` and the arm form at the
+    step's launch, both once the allocation was up. Likewise the renderer now refuses the
+    switch without `last_message_only` or with `use_liger_fused_jsd`, and the recipe
+    refuses either form with `USE_LIGER_FUSED_JSD=true`, as `CustomGOLDConfig` does.
+  - `LOSS_ARM=sampled_opd` in the distill recipe failed at the step's launch whatever
+    `LMBDA` was: the recipe passed `use_sampled_opd_loss: false` beside the arm, which the
+    step's renderer refuses. It now passes true with either form. A new test renders the
+    recipe through the step's template and runs its renderer.
 - **Bash, Docker and SkyPilot: `hf://` inputs that differ only in type, host or bucket path no
   longer share a pull dir (#715).** `<cache>/<owner>/<repo>/<revision>` ignored all three, so a
   model and a same-named dataset overwrote each other's files, two paths of one bucket synced into

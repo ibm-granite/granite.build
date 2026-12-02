@@ -288,6 +288,43 @@ def build_teacher_inputs_from_texts_with_eos_control(
     )
 
 
+def vocab_jaccard(student_vocab: dict, teacher_vocab: dict) -> float:
+    """The Jaccard index of two vocabularies' token strings, |S & T| / |S | T|.
+
+    CustomULDLoss._initialize_vocabulary_mapping used to report it from trl's mapping, which
+    pairs the teacher and student ids of every token string the two share, keyed by teacher
+    id (trl's ULDLoss._initialize_vocabulary_mapping). That has |S & T| entries unless the
+    teacher's vocabulary gives two shared strings one id, which the mapping counts once and
+    this counts twice; the report now uses this.
+    """
+    matched = len(student_vocab.keys() & teacher_vocab.keys())
+    union = len(student_vocab) + len(teacher_vocab) - matched
+    return matched / union if union > 0 else 0.0
+
+
+def earliest_completion_column(labels: torch.Tensor, ignore_index: int = -100) -> int:
+    """`teacher_prompt_length` for a teacher that reuses the student's input
+    (uld_reuse_student_input): the first column any row labels, and at least 1.
+
+    The crop keeps `teacher_prompt_length - 1` onward, the logit before each row's first
+    completion token included, so no row's completion is cut into and none starts at
+    position 0 unless its own input has no prompt. The batch's longest prompt is the
+    wrong column here: the collator left-pads input_ids, so the rows END together and
+    each completion starts at the width less its own length, before that column for any
+    row whose completion is longer than the width less the longest prompt. And with
+    last_message_only false the collator labels every assistant turn while `prompts` is
+    everything before the last one, so even a single row lost its earlier turns.
+    Cropping every row at the earliest completion is also no wider than a per-row crop padded to one
+    width: for rows that end together, both are the longest completion plus one; for the
+    on-policy batch, whose completions start at one column, the two are the same crop. A
+    batch with no labelled position gets its last column, a crop of one unlabelled column.
+    """
+    labelled = (labels != ignore_index).any(dim=0).nonzero()
+    if labelled.numel() == 0:
+        return labels.shape[1]
+    return max(int(labelled[0]), 1)
+
+
 def contiguous_label_spans(
     labels_row, ignore_index: int = -100
 ) -> list[tuple[int, int]]:
@@ -677,7 +714,8 @@ class CustomULDLoss(ULDLoss):
       trainer's ULDAlignmentGuard drains both at each optimizer step, reduces them across
       ranks, and raises when a whole step, or too much of a window, trained on nothing.
     - A completion that starts at position 0 has no logit predicting its first token; both
-      paths raise on it (`_require_predictable_start`).
+      paths skip it and count it in `_alignment_unpredictable` (`_unpredictable_start`),
+      and ULDAlignmentGuard refuses the step on every rank.
     """
 
     def __init__(
@@ -793,6 +831,10 @@ class CustomULDLoss(ULDLoss):
         # ranks before it checks or logs them (`train/alignment_unaligned_rate`).
         self._alignment_rows = 0
         self._alignment_unaligned = 0
+        # Rows (regions) skipped because a completion starts at position 0. Not a data
+        # condition like the two above: the guard refuses any, on every rank alike, which
+        # a raise here, on the one rank whose row it is, could not do.
+        self._alignment_unpredictable = 0
 
         self._opd_batch_norm_stats_accum = {"mean": 0.0, "std": 0.0}
         self._opd_batch_norm_stats_count = 0
@@ -805,11 +847,7 @@ class CustomULDLoss(ULDLoss):
         student_vocab = self.student_tokenizer.get_vocab()
         teacher_vocab = self.teacher_tokenizer.get_vocab()
         matched = len(self._vocab_mapping)
-        self.jaccard = (
-            matched / (len(student_vocab) + len(teacher_vocab) - matched)
-            if (len(student_vocab) + len(teacher_vocab) - matched) > 0
-            else 0.0
-        )
+        self.jaccard = vocab_jaccard(student_vocab, teacher_vocab)
         print(f"Student Vocab: {len(student_vocab)}")
         print(f"Teacher Vocab: {len(teacher_vocab)}")
         print(f"Matched Vocab: {matched}")
@@ -1867,10 +1905,13 @@ class CustomULDLoss(ULDLoss):
             teacher_start = teacher_answer_index[i]
             teacher_size = teacher_answer_size[i]
 
-            if student_size <= 0 or teacher_size <= 0:
+            if (
+                student_size <= 0
+                or teacher_size <= 0
+                or self._unpredictable_start(student_start, teacher_start)
+            ):
                 distillation_losses.append(student_logits[i].sum() * 0.0)
                 continue
-            self._require_predictable_start(i, student_start, teacher_start)
 
             # Fix 1: logits at start-1 .. start+size-2, so probs[k] predicts token_ids[k].
             student_probs = F.softmax(
@@ -1921,24 +1962,28 @@ class CustomULDLoss(ULDLoss):
 
         return self.distillation_weight * torch.stack(distillation_losses).mean()
 
-    @staticmethod
-    def _require_predictable_start(i, student_start, teacher_start, region=False):
-        """Raise unless both completions start at position 1 or later.
+    def _unpredictable_start(self, student_start, teacher_start) -> bool:
+        """Whether either completion starts at position 0; if so, count it, and the caller
+        skips the row (region) with a zero loss.
 
         Both ULD paths read the logits at start-1 .. start+size-2, because logits[t] predict
         token t + 1. A completion at position 0 has no predictor, and start-1 = -1 would
         silently slice from the END of the row instead. Every layout this trainer builds has
         a prompt: the collator's spans start after the response template or the rendered
-        prompt, the single-region teacher crop keeps `teacher_prompt_length - 1`, and the
-        per-turn teacher pack puts each region at block offset + 1. So this is a
-        construction error, not a data condition to degrade over.
+        prompt, the single-region teacher crop keeps `teacher_prompt_length - 1` (the
+        builder's common prompt length, or, for a teacher reusing the student's input, the
+        batch's earliest completion: `earliest_completion_column`), and the per-turn
+        teacher pack puts each region at block offset + 1. So a completion reaches
+        position 0 only when its row's own input has no prompt: a construction error, not
+        a data condition to degrade over, and ULDAlignmentGuard refuses any such row at
+        the optimizer step, on every rank alike. It is not raised here: this runs on one
+        rank's rows, and the other ranks would wait in backward's collective until the
+        NCCL timeout.
         """
         if student_start < 1 or teacher_start < 1:
-            kind = "region" if region else "row"
-            raise ValueError(
-                f"ULD {kind} {i}: completion starts at position 0 (student {student_start}, "
-                f"teacher {teacher_start}), so no logit predicts its first token"
-            )
+            self._alignment_unpredictable += 1
+            return True
+        return False
 
     def _merge_probabilities_with_alignment_groups(
         self, probs, alignment_groups, token_ids=None
@@ -2213,17 +2258,19 @@ class CustomULDLoss(ULDLoss):
                         getattr(self, "_uld_scaffold_regions_trimmed", 0) + 1
                     )
 
-            if student_size <= 0 or teacher_size <= 0:
+            # The start check before every start-1 read below (the full-vocab softmax, the
+            # chunked region terms, the OPD slices). The scaffold trim above only moves a
+            # start forward.
+            if (
+                student_size <= 0
+                or teacher_size <= 0
+                or self._unpredictable_start(student_start, teacher_start)
+            ):
                 uld_losses.append(student_logits[row].sum() * 0.0)
                 uld_token_counts.append(0)
                 opd_losses.append(student_logits[row].sum() * 0.0)
                 opd_token_counts.append(0)
                 continue
-            # Before every start-1 read below (the full-vocab softmax, the chunked region
-            # terms, the OPD slices). The scaffold trim above only moves a start forward.
-            self._require_predictable_start(
-                i, student_start, teacher_start, region=True
-            )
 
             # Logits at positions start-1 .. start+size-2: probs[k] predicts token_ids[k]
             # (includes first answer token, excludes prediction after EOS)
@@ -2781,6 +2828,17 @@ def _all_reduce_sum(values, device, distributed: bool) -> list[float]:
     return vec.tolist()
 
 
+def _guard_reduce(accelerator):
+    """ULDAlignmentGuard's `reduce` for this accelerator: _all_reduce_sum over its ranks,
+    or the values as they are when it is not distributed."""
+    distributed = (
+        getattr(accelerator, "distributed_type", DistributedType.NO)
+        != DistributedType.NO
+    )
+    device = getattr(accelerator, "device", torch.device("cpu"))
+    return lambda values: _all_reduce_sum(values, device, distributed)
+
+
 class ULDAlignmentGuard:
     """Refuse to let skipped ULD rows become a run that trains on nothing.
 
@@ -2795,6 +2853,11 @@ class ULDAlignmentGuard:
     So the counts are checked, after being summed over every rank (a rank-local count is
     wrong on N GPUs, and a rank-local raise would hang the other ranks):
 
+    - at every optimizer step: if any row (region), on any rank, was skipped because a
+      completion starts at position 0 (`_alignment_unpredictable`), raise. That is a
+      construction error, not a rate to tolerate; it is counted rather than raised in the
+      loss so that every rank raises here together. Rows counted after the last step (an
+      evaluation) are reduced and refused at train end (`end_train`).
     - at every optimizer step: if every row that reached alignment, on every rank, was
       unaligned, raise. No loss term was computed for the step at all.
     - over each window of `window_steps` optimizer steps (default: the logging window's
@@ -2836,10 +2899,16 @@ class ULDAlignmentGuard:
         `window_steps` is the window to use when the guard was built with 0 (the trainer
         passes its logging window). Raises RuntimeError, on every rank alike, as above.
         """
-        local = [loss_fn._alignment_unaligned, loss_fn._alignment_rows]
+        local = [
+            loss_fn._alignment_unaligned,
+            loss_fn._alignment_rows,
+            loss_fn._alignment_unpredictable,
+        ]
         loss_fn._alignment_unaligned = 0
         loss_fn._alignment_rows = 0
-        unaligned, rows = (int(round(v)) for v in reduce(local))
+        loss_fn._alignment_unpredictable = 0
+        unaligned, rows, unpredictable = (int(round(v)) for v in reduce(local))
+        self._refuse_unpredictable(unpredictable, f"ULD step {step}")
         self._log_unaligned += unaligned
         self._log_rows += rows
         if rows > 0 and unaligned == rows:
@@ -2861,12 +2930,33 @@ class ULDAlignmentGuard:
         if self._win_steps >= window:
             self._judge_window()
 
-    def end_train(self) -> None:
-        """Judge the final, partial window, if training ended inside one. The counts are
-        already summed over ranks, so this needs no collective and raises on every rank
-        alike."""
+    def end_train(self, loss_fn=None, reduce=None) -> None:
+        """Judge what no optimizer step has: the position-0 completions counted since the
+        last one (an evaluation after it), and the final, partial window, if training
+        ended inside one.
+
+        With `loss_fn`, its `_alignment_unpredictable` is drained and summed over ranks with
+        `reduce`, as in end_step. The trainer calls this on every rank, once, at train end,
+        so that reduction is rank-uniform; it runs before either check can raise. The
+        window's counts are already summed over ranks. Raises on every rank alike."""
+        if loss_fn is not None:
+            local = [loss_fn._alignment_unpredictable]
+            loss_fn._alignment_unpredictable = 0
+            (unpredictable,) = (int(round(v)) for v in reduce(local))
+            self._refuse_unpredictable(unpredictable, "ULD, at train end")
         if self._win_steps:
             self._judge_window()
+
+    @staticmethod
+    def _refuse_unpredictable(unpredictable: int, where: str) -> None:
+        if unpredictable > 0:
+            raise RuntimeError(
+                f"{where}: {unpredictable} rows (regions, on the hybrid path) across all "
+                "ranks have a completion at position 0, so no logit predicts their first "
+                "token; they were skipped. Every layout the trainer builds puts a prompt "
+                "before the completion, so these inputs were built wrongly (a row with no "
+                "prompt, for one). Rows evaluated since the previous step count too."
+            )
 
     def _judge_window(self) -> None:
         win_unaligned, win_rows = self._win_unaligned, self._win_rows
@@ -2915,13 +3005,17 @@ class _ULDAlignmentGuardCallback(TrainerCallback):
         return control
 
     def on_train_end(self, args, state, control, **kwargs):
-        # The steps after the last full window, or a run shorter than one.
-        self._trainer._uld_alignment_guard.end_train()
+        # The steps after the last full window, or a run shorter than one, and an
+        # evaluation's position-0 rows after the last optimizer step.
+        self._trainer._uld_alignment_train_end()
         return control
 
     def on_evaluate(self, args, state, control, **kwargs):
         # Rows the loss counted during evaluation are not a training step's; the training
-        # counters were drained at the step that preceded the evaluation.
+        # counters were drained at the step that preceded the evaluation. Not
+        # `_alignment_unpredictable`: a completion at position 0 is refused wherever it
+        # came from, so an evaluated one is left for the guard to refuse at the next step,
+        # or at train end after the last one.
         loss_fn = self._trainer.uld_loss_fn
         loss_fn._alignment_unaligned = 0
         loss_fn._alignment_rows = 0
@@ -3256,11 +3350,26 @@ class CustomGOLDTrainer(GOLDTrainer):
                 teacher_tokenizer=self.teacher_tokenizer,
                 trainer=self,
             )
-            if self.args.uld_reuse_student_input and self.uld_loss_fn.jaccard != 1.0:
-                raise ValueError(
-                    f"uld_reuse_student_input requires identical tokenizers (jaccard=1.0), "
-                    f"but got jaccard={self.uld_loss_fn.jaccard}"
-                )
+            # Computed here, not read from the loss: CustomULDLoss sets `jaccard` only when it
+            # builds the hybrid loss's vocabulary mapping, so without uld_use_hybrid_loss the
+            # check raised AttributeError (#785). And the teacher reads the student's token
+            # ids as its own, so it needs the same id for every token, which a Jaccard index
+            # of 1.0 over the token strings does not imply.
+            if self.args.uld_reuse_student_input:
+                student_vocab = self.processing_class.get_vocab()
+                teacher_vocab = self.teacher_tokenizer.get_vocab()
+                if student_vocab != teacher_vocab:
+                    moved = sum(
+                        1
+                        for tok, i in student_vocab.items()
+                        if tok in teacher_vocab and teacher_vocab[tok] != i
+                    )
+                    raise ValueError(
+                        "uld_reuse_student_input requires identical tokenizers: the teacher "
+                        "reads the student's token ids as its own. Got jaccard="
+                        f"{vocab_jaccard(student_vocab, teacher_vocab):.4f} over the token "
+                        f"strings, and {moved} shared tokens with a different id."
+                    )
 
         # Gated on configuration alone (the loss class), so every rank registers it and the
         # guard's per-step all-reduce runs on every rank alike.
@@ -5288,19 +5397,21 @@ class CustomGOLDTrainer(GOLDTrainer):
         """One optimizer step of ULDAlignmentGuard, from _ULDAlignmentGuardCallback. The
         window defaults to the logging window's length (see ULDAlignmentGuard for when the
         two cover different steps)."""
-        distributed = (
-            getattr(self.accelerator, "distributed_type", DistributedType.NO)
-            != DistributedType.NO
-        )
-        device = getattr(self.accelerator, "device", torch.device("cpu"))
         self._uld_alignment_guard.end_step(
             self.uld_loss_fn,
             state.global_step
             + 1,  # the step being taken; global_step counts completed ones
-            lambda values: _all_reduce_sum(values, device, distributed),
+            _guard_reduce(self.accelerator),
             window_steps=int(
                 getattr(state, "logging_steps", 0) or self.args.logging_steps or 1
             ),
+        )
+
+    def _uld_alignment_train_end(self) -> None:
+        """ULDAlignmentGuard's train-end judgement, from _ULDAlignmentGuardCallback's
+        on_train_end, which every rank reaches once."""
+        self._uld_alignment_guard.end_train(
+            self.uld_loss_fn, _guard_reduce(self.accelerator)
         )
 
     def _student_rows_end_with_eos(self, inputs) -> list[bool]:
@@ -5397,7 +5508,10 @@ class CustomGOLDTrainer(GOLDTrainer):
                 teacher_input_ids = inputs["input_ids"]
                 teacher_labels = inputs["labels"]
                 teacher_attention_mask = inputs["attention_mask"]
-                teacher_prompt_length = inputs["prompts"].shape[1]
+                # Not inputs["prompts"].shape[1], the batch's longest prompt: these rows are
+                # left-padded, so a row's completion can start before that column, and the
+                # crop below would cut into it.
+                teacher_prompt_length = earliest_completion_column(inputs["labels"])
             elif (
                 "messages" in inputs
                 and inputs["messages"] is not None
