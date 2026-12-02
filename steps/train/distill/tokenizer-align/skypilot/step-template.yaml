@@ -17,7 +17,7 @@ version: 1.0.0
 # WHAT THE PIN DOES NOT DO. It stops the class lookup from replacing the rule stored
 # in tokenizer.json. It does NOT decide whether that stored rule is the one the model
 # was TRAINED with. For the 4.1/4.2 family it is, which is why the pin is the whole
-# fix for this pairing. For granite-5.0-20b-sft it is not: that directory's stored
+# fix for this pairing. For one SFT-tuned teacher it is not: that directory's stored
 # Sequence[Split(regex), ByteLevel(use_regex=False)] is vestigial, and the model's own
 # likelihood prefers the imposed plain ByteLevel by 17.0–19.8% of TOTAL NLL over 512
 # documents, so pinning alone would hand a trainer a segmentation the model never saw.
@@ -140,7 +140,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: align
     launchers:
