@@ -84,8 +84,9 @@ G.B BuildRunner - orchestrates a single build execution
   specifics](#iii-skypilot-environment-specifics).
 - **Artifact stores:** HuggingFace, S3/COS, Git, local files, worker-local paths and in-memory
   values are all addressed by URI. See [Supported URIs](#supported-uris).
-- **Retry and reuse:** Builds retry automatically. Retries can reuse the outputs of targets that
-  already succeeded, and individual steps can retry as well. See [II.7 Retries](#ii7-retries).
+- **Retry and reuse:** A build retries when its `retries.max_retries` is set above the default
+  of 0. Retries reuse the outputs of targets that already succeeded, and individual steps can
+  retry as well. See [II.7 Retries](#ii7-retries).
 - **Events and lineage:** Build events feed notifications and the web UI. Lineage records which
   artifacts produced which. See
   [Lineage](lineage.md) and
@@ -483,10 +484,12 @@ reads it, and you rarely need it: an `hf://` URI alone pushes to the right repos
 - `store_push.config.hf` sets HuggingFace push options: `resource_group_id` or
   `resource_group_name` (for Enterprise organizations), `use_resource_group: false` to push
   without a resource group, and `public`. The same `hf` keys can be set for every push in the
-  environment's `environment.yaml`, under `assetstores[].push[].config`. A value set on the output
-  wins.
-- `store_push.mode` is rarely needed, because the store is inferred from the URI's scheme. Only
-  K8s honors it; elsewhere it is ignored with a deprecation warning.
+  environment's `environment.yaml`, under `assetstores[].push[].config.hf`. A value set on the
+  output wins.
+- `store_push.mode` is accepted but not read: on an output it is ignored, on every environment,
+  without a warning. A push mode is set in the environment's `environment.yaml`
+  (`assetstores[].push[].mode`) instead. Only K8s acts on it there; the other environments log a
+  deprecation warning for any value other than `default`.
 
 See [HuggingFace push](hf-push.md)
 for resource-group resolution and Enterprise organizations.
@@ -654,15 +657,23 @@ steps:
           secret_names_to_use_as_env_variable:
             - env_name: HF_TOKEN         # environment variable the workload sees
               secret_name: hf_token      # space secret that supplies the value
-            - env_name: WANDB_API_KEY    # secret_name omitted: looks up a secret named WANDB_API_KEY
+            - env_name: WANDB_API_KEY    # secret_name omitted: see below
       command_config:
         command: python train.py --report-to wandb
 ```
 
-- **Only the declared secrets are injected.** A declared secret that the space doesn't have
-  fails the launch, and the error message never includes a secret's value.
+- **Only the declared secrets are injected.** On Docker, LSF and SkyPilot, a declared secret
+  that the space doesn't have fails the launch, and the error message never includes a secret's
+  value.
 - **The block has the same shape on every environment.** For another environment, change only
   the outer key, for example `k8s:` or `lsf:`.
+- **K8s resolves secrets differently.** gbserver never reads the value. Each entry becomes a
+  reference to a key in the space's Kubernetes Secret, and the kubelet fills it in when the pod
+  starts. Two things follow:
+  - An omitted `secret_name` defaults to the **lowercased** `env_name`, for example
+    `wandb_api_key`. Elsewhere it defaults to `env_name` unchanged (`WANDB_API_KEY`).
+  - A key missing from the Secret is not caught at launch. The pod fails to start instead,
+    with `CreateContainerConfigError`.
 - **A step implementation can declare its secrets in its own `step.yaml` instead.** In that case
   the build doesn't need this block at all, although the secrets must still be available in the
   secret manager.
@@ -758,10 +769,12 @@ different parts of the system:
 | `$${NAME}` | the `gb` CLI | before the build is submitted | parameter values |
 | `{{ … }}` | gbserver | while the build runs, field by field | the variables listed below |
 
-The CLI fills `$${…}` first, by plain text substitution across the whole file, so a parameter
-can appear anywhere: in a key, a URI, a number or inside a `{{ … }}` expression. gbserver never
-sees `$${…}`. It receives the file with every parameter already replaced and then evaluates
-`{{ … }}` as each field is used.
+The CLI fills `$${…}` first, by rendering the whole file as a Jinja template whose expressions
+are written `$${…}` and whose blocks are written `<% … %>`. Because it covers the whole file, a
+parameter can appear anywhere: in a key, a URI, a number or inside a `{{ … }}` expression.
+Because it is Jinja, filters work (`$${EPOCHS | default(3)}`), and a parameter with no value is
+an error rather than empty text. gbserver never sees `$${…}`. It receives the file with every
+parameter already replaced and then evaluates `{{ … }}` as each field is used.
 
 #### Build parameters (`$${NAME}`)
 
@@ -865,14 +878,22 @@ shell variables such as `$HOME` or `${MAX_TOKENS}` pass through untouched. Two c
 are special to Jinja, though:
 
 - `{{` starts an expression. A literal `{{` that the command needs, for example in a Go
-  template, must be written `{{ '{{' }}`.
-- `{#` starts a Jinja comment, so shell syntax such as `${#array[@]}` breaks.
+  template, must be written `{{ '{{' }}`, or the text wrapped in `{% raw %}…{% endraw %}`.
+- `{#` starts a Jinja comment in **both** passes: the CLI's `$${…}` pass and gbserver's
+  `{{ … }}` pass. Shell syntax such as `${#array[@]}` fails in the CLI with "Missing end of
+  comment tag", and any `{# … #}` pair is silently removed. `{% raw %}` alone doesn't help,
+  because the CLI pass writes its blocks as `<% … %>`. Wrap the text in the raw blocks of both
+  passes:
 
-Wrap any such text in `{% raw %}…{% endraw %}` to pass it through unchanged.
+  ```yaml
+  command: |
+    <% raw %>{% raw %}echo "${#files[@]} files"{% endraw %}<% endraw %>
+  ```
 
 ### II.7 Retries
 
-**Build retry:** `retries.max_retries` restarts a failed build automatically. With
+**Build retry:** `retries.max_retries` restarts a failed build automatically, up to that many
+times. It defaults to 0, so build retry is off until you set it. With
 `target_reuse_enabled: true` (the default), targets that already succeeded are skipped and their
 outputs reused. `gb build restart <id>` does the same on demand.
 
@@ -1447,11 +1468,11 @@ Warning: GB_ENVIRONMENT is set to STANDALONE
  • Status page: http://localhost:8080/dashboard/builds/3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90
  • Build PR: -
  • Targets
-   Target #1 hello: ✅ SUCCESS
+   Target #1 hello (5e2b8c4d-1a7f-4d3e-8b9c-0f6a2d4e7b15): ✅ SUCCESS
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-                                          Target #1 hello
+                       Target #1 hello (5e2b8c4d-1a7f-4d3e-8b9c-0f6a2d4e7b15)
 
 ✅ Status: SUCCESS
 
