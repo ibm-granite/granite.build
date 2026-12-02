@@ -1,4 +1,4 @@
-# teacher-logits (SkyPilot / LSF or SLURM)
+# teacher-logits (SkyPilot / SLURM)
 
 Runs the teacher **once** over the corpus and keeps the top-K logits per assistant token, so a
 later training run can do forward KL against a file instead of holding the teacher in memory.
@@ -121,12 +121,12 @@ granite.build:
   name: teacher-logits-example
   targets:
     precompute:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         corpus:
           binding: corpus.corpus            # a space://steps/train/distill/data-prep target
         teacher:
-          uri: "env:///proj/run/teacher"
+          uri: "env://<shared-fs>/models/teacher"
           type: model
         teacher_tokenizer:
           binding: align.teacher_overlay    # a space://steps/train/distill/tokenizer-align target
@@ -139,7 +139,7 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 8}
             launcher_config:
-              resources: {accelerators: "H100:8", cluster: "bluevela", zone: "normal"}
+              resources: {accelerators: "H100:8"}
             workload:
               gpus_per_node: 8
               nodes: 1
@@ -155,7 +155,7 @@ granite.build:
 | | |
 |---|---|
 | **Type** | `data_generation` — it samples from a model (the distinction the `space://steps/train/distill/data-prep` step draws from the other side) |
-| **Environment** | SkyPilot, LSF and SLURM (`subtypes: [lsf, slurm]`) |
+| **Environment** | SkyPilot / SLURM (`subtypes: [slurm]`) |
 | **Image** | `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (prebuilt; builds none) |
 | **GPU** | yes — this is the only step that holds the teacher without a student |
 | **Nodes** | 1 only; more is refused, and the reason is unusual (below) |
@@ -228,9 +228,9 @@ the index to a span one token off. It is therefore carried as single-quoted YAML
 literal backslash-n, decoded once by the launcher inside the container. The same transport is
 used by the `space://steps/train/distill/student-sft` step, whose README has the full account.
 
-### Verified on BlueVela
+### Verified on a cluster run
 
-Build `ed6894ee` — one H100, the 64-row smoke corpus, a dense 3B teacher, the
+A one-off run — one H100, the 64-row smoke corpus, a dense 3B teacher, the
 `teacher_overlay` output of `space://steps/train/distill/tokenizer-align` as the separate tokenizer:
 
 ```
