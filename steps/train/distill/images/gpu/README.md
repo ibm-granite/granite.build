@@ -59,9 +59,9 @@ which nvcc                                                        # /usr/local/c
 /stage/.venv/bin/python -c "import torch; print(torch.version.cuda)"  # the expected version
 ```
 
-### 2. The pyxis/enroot `ldconfig` gap on BlueVela SLURM is NOT fixed here
+### 2. The pyxis/enroot `ldconfig` gap on SLURM is NOT fixed here
 
-On BlueVela's pyxis/enroot SLURM container runtime, the NVIDIA driver
+On a pyxis/enroot SLURM container runtime, the NVIDIA driver
 libraries (`libcuda.so.1`) are injected into the container **at launch
 time**, after the image is already built — no image can bake in a cache
 entry for a library that doesn't exist yet at build time. Triton's own
@@ -77,15 +77,15 @@ This has two parts, split across two different places on purpose:
   the `sbatch_options.export` directive
   (`NVIDIA_VISIBLE_DEVICES=all,NVIDIA_DRIVER_CAPABILITIES=all,...`)
   for any SLURM step that requests both an accelerator and a container image,
-  when the environment opts in with `slurm_gpu_sbatch_directives: true`, as the
-  bluevela one does (`Skypilot._pyxis_gpu_sbatch_directives` in
+  when the environment opts in with `slurm_gpu_sbatch_directives: true`
+  (`Skypilot._pyxis_gpu_sbatch_directives` in
   `src/gbserver/environment/skypilot.py`; see issue #510) — without this,
   pyxis's own NVIDIA hook sees it unset, defaults to `"void"`, and skips
   driver injection entirely (`libcuda.so.1` is then simply absent from the
   container, no amount of `ldconfig` fixes that). Generation is off by default,
-  so a cluster whose Pyxis/driver setup differs from BlueVela's leaves it off. Not
-  confirmed whether LSF's enroot/pyxis setup needs the same fix at all (LSF
-  has its own, separate container bootstrap).
+  so a cluster with a different Pyxis/driver setup leaves it off. Not confirmed
+  whether other schedulers' container setups need the same fix at all (they
+  have their own, separate container bootstraps).
 - **The `ldconfig` cache refresh**, once the driver *is* injected, stays a
   **runtime, per-consumer concern** a step's own launch script must do —
   and this is a hard platform constraint, not something this image (or any
@@ -102,10 +102,10 @@ This has two parts, split across two different places on purpose:
 
   (as root; see `logit-distill`'s own `step-template.yaml` for the in-repo
   convention of where this lives in the vLLM-serving branch specifically).
-  Not confirmed whether LSF's enroot/pyxis setup has the same gap — treat
-  as unverified, not assumed-same.
+  Not confirmed whether other schedulers' container setups have the same
+  gap — treat as unverified, not assumed-same.
 
-Both are specific to **this cluster's pyxis/enroot setup**, not something
+Both are specific to **this pyxis/enroot setup**, not something
 this image (or any image) can fix once for every deployment target — a
 different SLURM cluster or container runtime may not need either.
 
