@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for libgbtest.kube.kind_cluster_reachable, the skypilot/kubernetes skip gate.
+"""Unit tests for the skypilot/kubernetes skip gates in libgbtest.kube.
 
 Runs the gate against a stub ``kubectl`` on PATH, so no cluster is needed. The gate
 admits a run only when the pinned kind context exists, answers, and has the
 shared-volume claim; it no longer cares which context is CURRENT, because
-skypilot/kubernetes/local pins SkyPilot to the kind context itself.
+skypilot/kubernetes/local pins SkyPilot to the kind context itself. The CPU-cluster
+gate checks a fixed context, ``/readyz`` and ``kubectl auth can-i create pods``.
 """
 
 import pathlib
@@ -23,9 +24,11 @@ def _stub_kubectl(
     contexts: tuple[str, ...] = ("prod-cluster", "kind-skypilot"),
     ready_rc: int = 0,
     pvc_rc: int = 0,
+    cani_rc: int = 0,
     calls: pathlib.Path | None = None,
 ) -> None:
-    """A kubectl that lists ``contexts``, answers /readyz and `get pvc` with the rcs."""
+    """A kubectl that lists ``contexts`` and answers /readyz, `get pvc` and
+    `auth can-i create pods` with the rcs."""
     script = tmp_path / "kubectl"
     log = f'echo "$*" >> {calls}\n' if calls else ""
     listing = "\\n".join(contexts)
@@ -37,6 +40,7 @@ def _stub_kubectl(
         f'  "config get-contexts -o name") printf "{listing}\\n" ;;\n'
         f"  *readyz*) exit {ready_rc} ;;\n"
         f'  *" get pvc "*) exit {pvc_rc} ;;\n'
+        f'  *"auth can-i create pods"*) exit {cani_rc} ;;\n'
         "  *) exit 2 ;;\n"
         "esac\n"
     )
@@ -104,3 +108,42 @@ class TestProbeIsCached:
         """Same group as every skypilot_integration test, so kube never overlaps slurm."""
         assert kube.KUBE_XDIST_GROUP.name == "xdist_group"
         assert kube.KUBE_XDIST_GROUP.kwargs == {"name": "skypilot"}
+
+
+class TestCpuClusterGate:
+    """libgbtest.kube.cpu_cluster_reachable: the fixed gb-cpu-east alias."""
+
+    def test_ready_context_that_may_create_pods_passes(self, stub_path):
+        _stub_kubectl(stub_path, contexts=("other-cluster", "gb-cpu-east"))
+        assert kube.cpu_cluster_reachable()
+
+    def test_checks_pods_in_the_contexts_own_namespace(self, stub_path):
+        # The alias carries the namespace, so the gate passes no -n.
+        calls = stub_path / "calls"
+        _stub_kubectl(stub_path, contexts=("gb-cpu-east",), calls=calls)
+        assert kube.cpu_cluster_reachable()
+        log = calls.read_text()
+        assert "--context gb-cpu-east auth can-i create pods" in log
+        assert " -n " not in log
+
+    def test_missing_alias_is_refused(self, stub_path):
+        _stub_kubectl(stub_path, contexts=("other-cluster",))
+        assert not kube.cpu_cluster_reachable()
+        assert "gb-cpu-east" in kube.cpu_skip_reason()
+
+    def test_unready_api_server_is_refused(self, stub_path):
+        _stub_kubectl(stub_path, contexts=("gb-cpu-east",), ready_rc=1)
+        assert not kube.cpu_cluster_reachable()
+
+    def test_context_that_may_not_create_pods_is_refused(self, stub_path):
+        _stub_kubectl(stub_path, contexts=("gb-cpu-east",), cani_rc=1)
+        assert not kube.cpu_cluster_reachable()
+
+    def test_missing_kubectl_is_refused(self, stub_path):
+        assert not kube.cpu_cluster_reachable()
+
+    def test_override_env_var_is_ignored(self, stub_path, monkeypatch):
+        # The env pins gb-cpu-east, so the gate must not check another context.
+        monkeypatch.setenv("GBTEST_SKY_CPU_CONTEXT", "cpu-mine")
+        _stub_kubectl(stub_path, contexts=("cpu-mine",))
+        assert not kube.cpu_cluster_reachable()
