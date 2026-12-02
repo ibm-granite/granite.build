@@ -112,7 +112,7 @@ class TestReloginHint:
         [
             (None, "'gb auth login'"),
             ("github", "'gb auth login'"),
-            ("ibmid", "'gb auth login --sso ibm'"),
+            ("sso", "'gb auth login --sso'"),
             ("apikey", "'gb auth login --gbserver'"),
         ],
     )

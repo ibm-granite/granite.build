@@ -537,12 +537,12 @@ def get_user_key(request: Request):
         user = request.state.data.get("user")
         auth_provider = getattr(user, "auth_provider", "github") if user else "github"
 
-        if auth_provider == "ibmid":
+        if auth_provider == "oidc":
             from gbserver.utils.lakehouse_token_generator import (
-                generate_lakehouse_key_from_ibmid_token,
+                generate_lakehouse_key_from_oidc_token,
             )
 
-            lakehouse_token = generate_lakehouse_key_from_ibmid_token(user_token)
+            lakehouse_token = generate_lakehouse_key_from_oidc_token(user_token)
         else:
             from gbserver.utils.lakehouse_token_generator import (
                 generate_lakehouse_key_from_user_token,

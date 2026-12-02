@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import threading
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1105,29 +1106,35 @@ class TestLaunchSkypilot:
     ):
         """A hung SelectTypeParameters probe is bounded and fails safe."""
         _, limit = self._slurm_fit()
-        with (
-            patch(
-                "gbserver.environment.skypilot._SLURM_MEMORY_PROBE_TIMEOUT_SECONDS",
-                0.01,
-            ),
-            patch(
-                "gbserver.environment.skypilot._slurm_tracks_memory",
-                side_effect=lambda *_: time.sleep(0.5) or True,
-            ),
-            limit as limit_probe,
-        ):
-            kwargs = await self._launch_and_capture_resources(
-                skypilot_env,
-                launcher_config={
-                    "run": "echo hi",
-                    "resources": {
-                        "infra": "slurm/mycluster/batch",
-                        "cpus": 4,
-                        "memory": 64,
+        # The probe hangs until the test ends, so it can't finish before the
+        # timeout however slowly the loop runs (a fixed sleep could).
+        release = threading.Event()
+        try:
+            with (
+                patch(
+                    "gbserver.environment.skypilot._SLURM_MEMORY_PROBE_TIMEOUT_SECONDS",
+                    0.01,
+                ),
+                patch(
+                    "gbserver.environment.skypilot._slurm_tracks_memory",
+                    side_effect=lambda *_: release.wait(10) or True,
+                ),
+                limit as limit_probe,
+            ):
+                kwargs = await self._launch_and_capture_resources(
+                    skypilot_env,
+                    launcher_config={
+                        "run": "echo hi",
+                        "resources": {
+                            "infra": "slurm/mycluster/batch",
+                            "cpus": 4,
+                            "memory": 64,
+                        },
                     },
-                },
-                config={},
-            )
+                    config={},
+                )
+        finally:
+            release.set()
         limit_probe.assert_not_called()
         assert kwargs.get("cpus") == 4
 

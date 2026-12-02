@@ -278,7 +278,7 @@ class BuildRunnerJob(AbstractBuildRunner):
         source_uri = stored_build.source_uri or ""
         # username/spacename are used only for human tracking (no functional
         # lookup matches on them), so sanitize to satisfy the k8s label-value
-        # constraints. In ibmid auth mode the username is an email address
+        # constraints. With SSO the username is usually an email address
         # (e.g. contains '@'), which the API server would otherwise reject.
         labels = {
             "granite-dot-build/build-id": build_id,

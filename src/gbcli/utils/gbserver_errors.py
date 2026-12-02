@@ -9,9 +9,10 @@ not import the web framework at startup.
 import os
 from typing import Any
 
+# Keyed by default_provider; not imported from gbcredentials to stay light.
 _RELOGIN_COMMANDS = {
     "github": "gb auth login",
-    "ibmid": "gb auth login --sso ibm",
+    "sso": "gb auth login --sso",
     "apikey": "gb auth login --gbserver",
 }
 

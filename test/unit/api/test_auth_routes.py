@@ -9,10 +9,12 @@ import time
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from gbserver.api import oidc_discovery
 from gbserver.api.auth_routes import (
     _AuthSession,
     _sessions,
@@ -24,14 +26,25 @@ from gbserver.api.auth_routes import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+ISSUER = "https://idp.example.com"
 ENV_DEFAULTS = {
-    "GBSERVER_IBMID_CLIENT_ID": "test-client-id",
-    "GBSERVER_IBMID_CLIENT_SECRET": "test-client-secret",
-    "GBSERVER_IBMID_AUTHORIZE_URL": "https://idp.example.com/authorize",
-    "GBSERVER_IBMID_TOKEN_URL": "https://idp.example.com/token",
-    "GBSERVER_IBMID_USERINFO_URL": "https://idp.example.com/userinfo",
-    "GBSERVER_IBMID_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
+    "GBSERVER_OIDC_ISSUER": ISSUER,
+    "GBSERVER_OIDC_CLIENT_ID": "test-client-id",
+    "GBSERVER_OIDC_CLIENT_SECRET": "test-client-secret",
+    "GBSERVER_OIDC_CALLBACK_URL": "https://gbserver.example.com/api/v1/auth/callback",
 }
+
+
+@pytest.fixture(autouse=True)
+def _discovered(monkeypatch):
+    """The issuer's endpoints, as if already fetched from its discovery document."""
+    monkeypatch.setitem(
+        oidc_discovery._endpoints,
+        ISSUER,
+        oidc_discovery.OIDCEndpoints(
+            ISSUER, f"{ISSUER}/jwks", f"{ISSUER}/authorize", f"{ISSUER}/token"
+        ),
+    )
 
 
 def _make_verifier_and_challenge():
@@ -163,7 +176,7 @@ class TestAuthorizeEndpoint:
     def test_authorize_fails_without_client_id(self):
         client = TestClient(auth_api)
         _, challenge = _make_verifier_and_challenge()
-        env = {**ENV_DEFAULTS, "GBSERVER_IBMID_CLIENT_ID": ""}
+        env = {**ENV_DEFAULTS, "GBSERVER_OIDC_CLIENT_ID": ""}
 
         with patch.dict(os.environ, env, clear=False):
             resp = client.get(
@@ -181,7 +194,7 @@ class TestAuthorizeEndpoint:
     def test_authorize_fails_without_callback_url(self):
         client = TestClient(auth_api)
         _, challenge = _make_verifier_and_challenge()
-        env = {**ENV_DEFAULTS, "GBSERVER_IBMID_CALLBACK_URL": ""}
+        env = {**ENV_DEFAULTS, "GBSERVER_OIDC_CALLBACK_URL": ""}
 
         with patch.dict(os.environ, env, clear=False):
             resp = client.get(
@@ -212,32 +225,27 @@ class TestCallbackEndpoint:
         self._setup_pending_session("cb-state-1")
         client = TestClient(auth_api)
 
-        token_resp = MagicMock()
-        token_resp.status_code = 200
-        token_resp.json.return_value = {
-            "access_token": "at_test",
-            "id_token": "idt_test",
-            "refresh_token": "rt_test",
-            "expires_in": 3600,
-        }
-
-        userinfo_resp = MagicMock()
-        userinfo_resp.status_code = 200
-        userinfo_resp.json.return_value = {
+        claims = {
             "sub": "user-12345",
             "name": "Test User",
             "email": "user@example.com",
             "preferred_username": "testuser",
+            "groups": ["not-returned"],
         }
-        userinfo_resp.raise_for_status = MagicMock()
+        token_resp = MagicMock()
+        token_resp.status_code = 200
+        token_resp.json.return_value = {
+            "access_token": "at_test",
+            "id_token": jwt.encode(claims, "test-key", algorithm="HS256"),
+            "refresh_token": "rt_test",
+            "expires_in": 3600,
+        }
 
         with patch.dict(os.environ, ENV_DEFAULTS, clear=False):
             with patch(
                 "gbserver.api.auth_routes.requests.post", return_value=token_resp
-            ):
-                with patch(
-                    "gbserver.api.auth_routes.requests.get", return_value=userinfo_resp
-                ):
+            ) as post:
+                with patch("gbserver.api.auth_routes.requests.get") as get:
                     resp = client.get(
                         "/callback",
                         params={"state": "cb-state-1", "code": "auth-code-123"},
@@ -245,11 +253,16 @@ class TestCallbackEndpoint:
 
         assert resp.status_code == 200
         assert "SSO login successful." in resp.text
+        assert post.call_args.args[0] == f"{ISSUER}/token"
+        get.assert_not_called()  # no userinfo request
 
         session = _sessions["cb-state-1"]
         assert session.status == "complete"
         assert session.access_token == "at_test"
-        assert session.user_info["email"] == "user@example.com"
+        # The profile claims from the id_token, nothing else.
+        assert session.user_info == {
+            k: claims[k] for k in ("sub", "name", "email", "preferred_username")
+        }
 
     def test_callback_unknown_state(self):
         client = TestClient(auth_api)
@@ -461,7 +474,7 @@ class TestAuthMiddlewareExclusion:
         _, challenge = _make_verifier_and_challenge()
 
         with patch.dict(
-            os.environ, {**ENV_DEFAULTS, "GBSERVER_AUTH_MODE": "ibmid"}, clear=False
+            os.environ, {**ENV_DEFAULTS, "GBSERVER_AUTH_MODE": "oidc"}, clear=False
         ):
             resp = client.get(
                 "/api/v1/auth/authorize",
@@ -479,7 +492,7 @@ class TestAuthMiddlewareExclusion:
         app = self._make_app()
         client = TestClient(app)
 
-        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "ibmid"}, clear=False):
+        with patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}, clear=False):
             resp = client.get("/api/v1/protected")
 
         assert resp.status_code == 401

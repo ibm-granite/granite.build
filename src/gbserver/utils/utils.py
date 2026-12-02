@@ -92,7 +92,7 @@ def sanitize_k8s_label_value(value: str, fallback: str = "unknown") -> str:
       - consist of alphanumerics, '-', '_' or '.',
       - begin and end with an alphanumeric character (or be empty).
 
-    Values that violate these rules (e.g. an ibmid email username containing
+    Values that violate these rules (e.g. an SSO email username containing
     '@') would otherwise be rejected by the API server when creating the
     job/pod. These labels are used only for human tracking/grouping, not for
     any functional lookup or matching, so a lossy transformation is fine. The

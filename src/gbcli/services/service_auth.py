@@ -13,6 +13,7 @@ from gbcli.utils.gbconstants import (
 from gbcli.utils.gbcredentials import SSO_PROVIDER, SSO_SECTION, GBCredentials
 from gbcli.utils.gbserver import gbserver_get, make_gbserver_call
 from gbcli.utils.gh_auth import *
+from gbcli.utils.gh_auth import _request_github_user
 from gbcli.utils.spaceutil import resolve_space
 from gbcommon.types.constants import get_gh_credentials_section
 
@@ -38,7 +39,14 @@ def gh_token_verify(device_code: str) -> TokenURLResponse:
 
 
 def gh_login(gh_access_token: str):
-    user_obj = get_user(token=gh_access_token, verify=True)
+    from gbcommon.types.gbenvconfig import is_standalone
+
+    # Record the token's own GitHub identity, whatever default_provider this
+    # login replaces. Standalone has no GitHub: keep its synthetic user.
+    if is_standalone():
+        user_obj = get_user(token=gh_access_token)
+    else:
+        user_obj = _request_github_user(gh_access_token)
     gh_section = get_gh_credentials_section()
     credentials = GBCredentials()
     credentials.set("token", gh_access_token, section=gh_section)
@@ -122,18 +130,17 @@ def sso_login(
         result = client.login_loopback(open_browser=open_browser, port=redirect_port)
 
     credentials = GBCredentials()
-    credentials.set("access_token", result.access_token, section=SSO_SECTION)
+    # Only the id_token is sent; the access token isn't stored.
     credentials.set("id_token", result.id_token, section=SSO_SECTION)
     if result.refresh_token:
         credentials.set("refresh_token", result.refresh_token, section=SSO_SECTION)
-    if result.expires_in:
-        import time as _time
-
-        credentials.set(
-            "expires_at", int(_time.time()) + result.expires_in, section=SSO_SECTION
-        )
+    else:
+        sso_section = credentials.get_section(SSO_SECTION) or {}
+        sso_section.pop("refresh_token", None)  # don't keep a previous login's
+    # The server's username; older servers don't send it, so guess.
     login_name = (
-        result.user_info.preferred_username
+        result.username
+        or result.user_info.preferred_username
         or result.user_info.email
         or result.user_info.sub
     )
