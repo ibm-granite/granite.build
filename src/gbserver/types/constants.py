@@ -16,14 +16,7 @@ from dotenv import load_dotenv
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, get_gb_home_dir, get_gh_api_base
 from gbcommon.types.gbenvconfig import is_standalone
-from gbserver.types.constants_base import (
-    ENV_VAR_OIDC_CLIENT_ID,
-    ENV_VAR_OIDC_ISSUER,
-    ENV_VAR_OIDC_JWKS_URI,
-    ENV_VAR_PREFIX,
-    getenv_boolean,
-    oidc_setting,
-)
+from gbserver.types.constants_base import ENV_VAR_PREFIX, getenv_boolean
 from gbserver.types.gbserverenvconfig import gb_environment_config
 
 load_dotenv(override=False)
@@ -1041,12 +1034,6 @@ GB_METADATA_STORAGE = os.getenv(ENV_VAR_METADATA_STORAGE, "sql").lower()
 GBSERVER_AUTH_MODE = os.getenv(ENV_VAR_AUTH_MODE, "github")
 GBSERVER_API_KEY = os.getenv(ENV_VAR_API_KEY, "")
 GBSERVER_API_USER = os.getenv(ENV_VAR_API_USER, "standalone")
-
-# SSO (OIDC) token validation. The login endpoints (api/auth_routes.py) read
-# their settings per request through oidc_setting().
-GBSERVER_OIDC_ISSUER = oidc_setting(ENV_VAR_OIDC_ISSUER)
-GBSERVER_OIDC_JWKS_URI = oidc_setting(ENV_VAR_OIDC_JWKS_URI)
-GBSERVER_OIDC_CLIENT_ID = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
 
 # OpenLineage / WandB lineage provider.
 #

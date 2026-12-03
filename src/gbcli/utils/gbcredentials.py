@@ -14,10 +14,12 @@ from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
-# SSO login's default_provider value and credentials section; their names
-# match existing credentials files.
-SSO_PROVIDER = "ibmid"
-SSO_SECTION = "user.ibmid"
+# SSO login's default_provider value and credentials section.
+SSO_PROVIDER = "sso"
+SSO_SECTION = "user.sso"
+
+# Every default_provider value this gbcli writes.
+_KNOWN_PROVIDERS = ("github", SSO_PROVIDER, "apikey")
 
 
 class ConfigLockException(Exception):
@@ -127,9 +129,11 @@ class GBCredentials(GBTomlConfig):
         return all(val is not None for val in credentials)
 
     def check_sso_values(self):
-        """Return True if SSO credentials are present."""
+        """Return True if SSO credentials are present.
+
+        Local only: gbserver checks the id_token's expiry.
+        """
         credentials = [
-            self.get("access_token", section=SSO_SECTION),
             self.get("id_token", section=SSO_SECTION),
             self.get("login", section=SSO_SECTION),
             self.get("email", section=SSO_SECTION),
@@ -170,28 +174,16 @@ def get_user_token() -> str:
     creds = GBCredentials()
     default_provider = creds.get("default_provider", section="user")
 
+    if default_provider is not None and default_provider not in _KNOWN_PROVIDERS:
+        # E.g. from an older gbcli. Don't fall back to another provider's token.
+        sys.exit(
+            f"❌ Error: unknown login provider '{default_provider}' in "
+            f"{os.path.join(get_local_gb_config(), 'credentials')}. Log in again "
+            "with 'gb auth login --sso' (or 'gb auth login' for GitHub)."
+        )
+
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():
-            # Check token expiry before making any API call
-            expires_at = creds.get("expires_at", section=SSO_SECTION)
-            if expires_at is not None:
-                import time as _time
-
-                remaining = int(expires_at) - int(_time.time())
-                if remaining < 0:
-                    sys.exit(
-                        "❌ Error: SSO token has expired. "
-                        "Please re-authenticate with 'auth login --sso' "
-                        "(add --remote over SSH)."
-                    )
-                elif remaining < 300:
-                    logger.warning(
-                        "SSO access token expires in %d seconds. "
-                        "Consider re-authenticating with 'auth login --sso' "
-                        "(add --remote over SSH).",
-                        remaining,
-                    )
-
             creds.check_permissions()
             token = creds.get("id_token", section=SSO_SECTION)
             return token or ""

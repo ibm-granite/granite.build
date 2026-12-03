@@ -20,6 +20,7 @@ from gbcommon.types.constants import (
 from gbserver.api.auth_providers import (
     AuthProvider,
     build_provider_list,
+    get_auth_mode,
     resolve_github_email,
 )
 from gbserver.types.auth import User
@@ -103,6 +104,27 @@ def _is_public_path(path: str) -> bool:
     return _PUBLIC_DOCS_RE.match(path) is not None
 
 
+# 401 codes. Every rejected credential gets the same one, so callers can't
+# probe why; the reason is only logged.
+INVALID_CREDENTIALS = "invalid_credentials"
+MISSING_CREDENTIALS = "missing_credentials"
+
+
+def _unauthorized(code: str) -> JSONResponse:
+    """A 401 with a machine-readable ``code`` and an RFC 6750 challenge."""
+    if code == MISSING_CREDENTIALS:
+        detail = "Authorization header is missing or invalid."
+        challenge = "Bearer"
+    else:
+        detail = "Invalid or expired credentials."
+        challenge = 'Bearer error="invalid_token"'
+    return JSONResponse(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        content={"detail": detail, "code": code},
+        headers={"WWW-Authenticate": challenge},
+    )
+
+
 def _make_synthetic_user(login: str) -> User:
     """Create a synthetic User object for API key / localhost auth."""
     return User(
@@ -168,7 +190,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     * ``"apikey"``  – static API key or localhost access
     * ``"github"``  – GitHub Enterprise token (default)
-    * ``"ibmid"``   – SSO (OIDC) JWT
+    * ``"oidc"``    – SSO (OIDC) JWT
     * ``"multi"``   – both GitHub and SSO simultaneously
     """
 
@@ -208,7 +230,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Read auth mode at request time (not import time) so that env vars
         # set after import (e.g. by the standalone command) are picked up.
-        auth_mode = os.getenv("GBSERVER_AUTH_MODE", "github")
+        auth_mode = get_auth_mode()
 
         if auth_mode == "apikey":
             return await self._dispatch_apikey(request, call_next)
@@ -226,32 +248,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if api_key:
             # API key is configured -- require a matching Bearer token
             if auth_header == "" or not auth_header.startswith("Bearer "):
-                return JSONResponse(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    content={
-                        "detail": "Authorization header is missing/invalid!",
-                    },
-                )
+                return _unauthorized(MISSING_CREDENTIALS)
             token = auth_header.removeprefix("Bearer ")
             if not hmac.compare_digest(token, api_key):
-                return JSONResponse(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    content={
-                        "detail": "Invalid API key.",
-                    },
-                )
+                logger.error("auth middleware error (apikey): API key mismatch")
+                return _unauthorized(INVALID_CREDENTIALS)
             user = _make_synthetic_user(api_user)
         else:
             # No API key configured -- allow localhost only
             if _is_localhost(request):
                 user = _make_synthetic_user(api_user)
             else:
-                return JSONResponse(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    content={
-                        "detail": "No API key configured and request is not from localhost.",
-                    },
+                logger.error(
+                    "auth middleware error (apikey): no API key configured and "
+                    "request is not from localhost"
                 )
+                return _unauthorized(INVALID_CREDENTIALS)
 
         request.state.data = {"user": user}
         logger.info("auth middleware user (apikey mode): %s", user)
@@ -267,12 +279,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         """Authenticate using one of the registered OAuth / token providers."""
         auth_header = request.headers.get("authorization", "")
         if auth_header == "" or not auth_header.startswith("Bearer "):
-            return JSONResponse(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                content={
-                    "detail": "Authorization header is missing/invalid!",
-                },
-            )
+            return _unauthorized(MISSING_CREDENTIALS)
         token = auth_header.removeprefix("Bearer ")
 
         providers: List[AuthProvider] = build_provider_list(auth_mode)
@@ -286,8 +293,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if key in self.user_cache:
                 user = self.user_cache[key]
                 curr_time = get_time()
+                # Or once the token itself expires.
                 if curr_time - user.gbserver_created_at > timedelta(
                     seconds=self.user_cache_lifetime
+                ) or (
+                    user.token_expires_at is not None
+                    and curr_time >= user.token_expires_at
                 ):
                     logger.info(
                         "cached user expired, evicting (%s)", provider.provider_name
@@ -316,12 +327,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 logger.error(
                     "auth middleware error (%s): %s", provider.provider_name, error
                 )
-                return JSONResponse(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    content={
-                        "detail": f"The token is invalid: {error}",
-                    },
-                )
+                return _unauthorized(INVALID_CREDENTIALS)
 
             key = f"{provider.provider_name}:{token}"
             logger.info("saving user info to cache (%s)", provider.provider_name)
@@ -331,10 +337,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             return response
 
-        # No provider claimed the token
-        return JSONResponse(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            content={
-                "detail": "The token format is not recognized by any configured auth provider.",
-            },
+        logger.error(
+            "auth middleware error: no provider recognizes the token (auth mode %s)",
+            auth_mode,
         )
+        return _unauthorized(INVALID_CREDENTIALS)

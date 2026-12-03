@@ -58,6 +58,8 @@ class AuthFlowResult(BaseModel):
     refresh_token: str = ""
     expires_in: int = 0
     user_info: SSOUserInfo
+    # gbserver's username for this login; empty from older servers.
+    username: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -307,4 +309,5 @@ class SSOLoginClient:
             refresh_token=data.get("refresh_token", ""),
             expires_in=data.get("expires_in", 0),
             user_info=SSOUserInfo.model_validate(data.get("user_info") or {}),
+            username=data.get("username") or "",
         )

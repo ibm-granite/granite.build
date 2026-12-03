@@ -304,14 +304,20 @@ class _PieceTokenizer:
     alignment walks to recover every id's text piece. Concatenating pieces is exactly a
     decode for these vocabularies, and it needs no download."""
 
-    def __init__(self, pieces, eos_token_id):
+    def __init__(self, pieces, eos_token_id, special=()):
         self._pieces = pieces
         self.eos_token_id = eos_token_id
+        self._special = set(special)
 
     def decode(
         self, ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
     ):
-        return "".join(self._pieces[i] for i in ids)
+        """`special` pieces are dropped when skip_special_tokens, as a real tokenizer does."""
+        return "".join(
+            self._pieces[i]
+            for i in ids
+            if not (skip_special_tokens and self._pieces[i] in self._special)
+        )
 
     def get_vocab(self):
         return {p: i for i, p in enumerate(self._pieces)}
@@ -722,31 +728,445 @@ class TestULDUnalignedRow:
 class TestULDCompletionAtPositionZero:
     """Both paths read the logits at start-1. A completion at position 0 has no logit
     predicting its first token, and start-1 = -1 would slice from the end of the row, so
-    each path refuses it rather than scoring the wrong positions."""
+    each path skips it rather than scoring the wrong positions, and counts it for the
+    guard, which refuses it on every rank (TestULDAlignmentGuard). A raise in the loss
+    would be one rank's alone: the others would wait in backward's collective."""
 
-    @pytest.mark.parametrize("path", ["base", "hybrid"])
-    @pytest.mark.parametrize("side", ["student", "teacher"])
-    def test_raises(self, path, side):
+    @staticmethod
+    def _at_zero(side, seed=14):
         s_c, t_c = S_ROWS[0][1], T_ROWS[0][1]
-        batch = _single_row(
+        return _single_row(
             s_c,
             t_c,
-            seed=14,
+            seed=seed,
             s_prompt=() if side == "student" else (5,),
             t_prompt=() if side == "teacher" else (7,),
         )
-        first = "student 0" if side == "student" else "teacher 0"
+
+    @pytest.mark.parametrize("path", ["base", "hybrid"])
+    @pytest.mark.parametrize("side", ["student", "teacher"])
+    def test_is_skipped_and_counted(self, path, side):
+        batch = self._at_zero(side)
+        batch["student_logits"].requires_grad_(True)
         loss_fn = _custom_uld(uld_use_hybrid_loss=(path == "hybrid"))
         assert loss_fn.use_hybrid_loss is (path == "hybrid")
-        kind = "region" if path == "hybrid" else "row"
-        with pytest.raises(ValueError, match=f"ULD {kind} 0: .*{first}"):
-            loss_fn(**batch)
+        loss = loss_fn(**batch)
+        assert loss.item() == 0.0
+        assert loss_fn._alignment_unpredictable == 1
+        # Not a row that reached alignment: it is refused outright, not judged as a rate.
+        assert (loss_fn._alignment_unaligned, loss_fn._alignment_rows) == (0, 0)
+        loss.backward()
+        assert batch["student_logits"].grad.abs().max().item() == 0.0
+
+    def test_the_guard_refuses_it_whatever_the_threshold(self):
+        loss_fn = _custom_uld()
+        loss_fn(**self._at_zero("teacher"))
+        guard = cgt.ULDAlignmentGuard(max_unaligned_fraction=1.0)
+        with pytest.raises(RuntimeError, match="ULD step 3: 1 rows .* position 0"):
+            guard.end_step(loss_fn, step=3, reduce=_one_rank, window_steps=10)
+        assert loss_fn._alignment_unpredictable == 0
+
+    def test_train_end_refuses_what_no_step_judged(self):
+        """A row counted after the last optimizer step (an evaluation) is refused when
+        training ends, and the counter is drained."""
+        guard = cgt.ULDAlignmentGuard(max_unaligned_fraction=1.0)
+        guard.end_train(_counts(0, 0), _one_rank)
+        counts = _counts(0, 0, unpredictable=2)
+        with pytest.raises(
+            RuntimeError, match="ULD, at train end: 2 rows .* position 0"
+        ):
+            guard.end_train(counts, _one_rank)
+        assert counts._alignment_unpredictable == 0
+
+    def test_two_ranks_refuse_it_together_at_train_end(self, tmp_path):
+        """The same through _uld_alignment_train_end, on two real gloo ranks: only rank 0
+        counted a row after the last step, and both raise."""
+        _spawn_two_ranks(_train_end_rank, tmp_path)
+        for rank in (0, 1):
+            assert (tmp_path / f"rank{rank}.txt").read_text() == "raised"
+
+    def test_two_ranks_refuse_it_together(self, tmp_path):
+        """Two real gloo ranks, through the real loss and _uld_alignment_step_end. Rank 0's
+        row starts at position 0, rank 1's rows align. Both raise, at the same step, so
+        neither is left waiting in a collective. A raise inside the loss (rank 0 alone)
+        leaves rank 1 in the guard's all-reduce until the process group's timeout."""
+        _spawn_two_ranks(_position_zero_rank, tmp_path)
+        for rank in (0, 1):
+            assert (tmp_path / f"rank{rank}.txt").read_text() == "raised"
 
 
-def _counts(unaligned, rows):
-    """A stand-in for the loss object's two rank-local counters, which is all the guard
+class TestHybridEosMapping:
+    """#794: the hybrid ULD loss's vocabulary mapping and the teacher's EOS. trl maps every
+    token both vocabularies share onto the student's id for it; CustomULDLoss adds the
+    teacher's EOS -> the student's EOS only when the teacher's EOS has no entry."""
+
+    @staticmethod
+    def _loss(s_pieces, s_eos, t_pieces, t_eos):
+        return CustomULDLoss(
+            _uld_config(uld_use_hybrid_loss=True),
+            student_tokenizer=_PieceTokenizer(s_pieces, s_eos),
+            teacher_tokenizer=_PieceTokenizer(t_pieces, t_eos),
+        )
+
+    def test_equal_vocabularies_keep_the_identity(self):
+        """A base student and an instruct teacher of one family: one vocabulary, EOS ids
+        <|endoftext|> (student) and <|im_end|> (teacher). The teacher's <|im_end|> keeps
+        its identity entry, every student column is matched once, and the mapping tensor
+        agrees with the dict."""
+        pieces = ["a", "b", "<|endoftext|>", "<|im_end|>"]
+        loss = self._loss(pieces, 2, pieces, 3)
+        assert loss._vocab_mapping == {0: 0, 1: 1, 2: 2, 3: 3}
+        # what the loss builds for the matched block: each student column once
+        assert sorted(loss._student_matched_ids) == [0, 1, 2, 3]
+        assert sorted(loss._teacher_matched_ids) == [0, 1, 2, 3]
+        assert loss.mapping_tensor.tolist() == [0, 1, 2, 3]
+
+    def test_a_teacher_eos_the_student_lacks_is_mapped_onto_the_student_eos(self):
+        """Different vocabularies, the teacher's EOS absent from the student's: mapped
+        onto the student's EOS, as before, in the dict, the id sets and the tensor."""
+        s_pieces = ["a", "b", "</s>"]
+        t_pieces = ["a", "b", "x", "<|end_of_text|>"]
+        loss = self._loss(s_pieces, 2, t_pieces, 3)
+        assert loss._vocab_mapping[3] == 2
+        assert 3 in loss._teacher_matched_ids and 2 in loss._student_matched_ids
+        assert loss.mapping_tensor[3].item() == 2
+        assert loss._vocab_mapping[0] == 0 and loss._vocab_mapping[1] == 1
+
+    def test_equal_eos_ids_are_unchanged(self):
+        """The same EOS id on both sides: trl's identity entry is already there, so the
+        mapping is what trl built, with or without the fix."""
+        pieces = ["a", "b", "<eos>"]
+        loss = self._loss(pieces, 2, pieces, 2)
+        assert loss._vocab_mapping == {0: 0, 1: 1, 2: 2}
+
+    def test_a_teacher_eos_token_both_vocabularies_have_keeps_its_own_entry(self):
+        """Different vocabularies that both contain the teacher's EOS token: it maps onto
+        the student's id for that token (2), not onto the student's EOS (0). The old rule
+        gave 2 -> 0."""
+        s_pieces = ["</s>", "a", "<|im_end|>", "b"]
+        t_pieces = ["a", "b", "<|im_end|>"]
+        loss = self._loss(s_pieces, 0, t_pieces, 2)
+        assert loss._vocab_mapping[2] == 2
+        assert loss._vocab_mapping[0] == 1 and loss._vocab_mapping[1] == 3
+        assert loss.mapping_tensor[2].item() == 2
+
+    @pytest.mark.parametrize("which", ["student", "teacher", "both"])
+    def test_a_missing_eos_leaves_trls_mapping_untouched(self, which):
+        """No EOS id on a side: nothing is added, and the mapping is trl's own. Not
+        affected by the fix (the old code skipped this case too)."""
+        s_pieces = ["a", "b", "<s>"]
+        t_pieces = ["a", "b", "x", "<eos>"]
+        s_eos = None if which in ("student", "both") else 2
+        t_eos = None if which in ("teacher", "both") else 3
+        loss = self._loss(s_pieces, s_eos, t_pieces, t_eos)
+        assert loss._vocab_mapping == {0: 0, 1: 1}
+        assert loss._teacher_matched_ids == {0, 1}
+        assert loss._student_matched_ids == {0, 1}
+
+    def test_the_hybrid_loss_of_identical_models_is_zero_across_eos_ids(self):
+        """One vocabulary, EOS ids that differ (student <|endoftext|>, teacher <|im_end|>),
+        student logits equal to the teacher's: the matched block compares each column with
+        itself, so the loss is ~0. With the teacher's <|im_end|> forced onto the student's
+        <|endoftext|> it was not."""
+        pieces = ["a", "b", "c", "<|endoftext|>", "<|im_end|>", "<pad>"]
+        s_eos, t_eos, pad = 3, 4, 5
+        loss_fn = self._loss(pieces, s_eos, pieces, t_eos)
+        s_ids, s_labels = _rows([([5], [0, 1, 2, s_eos]), ([5, 5], [2, 0, s_eos])], pad)
+        t_ids, t_labels = _rows([([5], [0, 1, 2, t_eos]), ([5, 5], [2, 0, t_eos])], pad)
+        g = torch.Generator().manual_seed(21)
+        logits = torch.randn(*s_ids.shape, len(pieces), generator=g, dtype=DTYPE)
+        loss = loss_fn(
+            student_logits=logits,
+            teacher_logits=logits.clone(),
+            student_labels=s_labels,
+            teacher_labels=t_labels,
+            student_input_ids=s_ids,
+            teacher_input_ids=t_ids,
+        )
+        assert loss_fn._alignment_unaligned == 0
+        assert loss.item() == pytest.approx(0.0, abs=ULD_TOL)
+
+
+class TestTeacherTurnSuffixTail:
+    """#804: the student's completion region ends `<|im_end|>`, newline when its EOS is not the
+    turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an instruct teacher): the
+    tokenizer cuts a row after its last EOS and there is none, so the collator labels the whole
+    tail. The teacher's render had the same suffix stripped and no EOS appended, so the
+    alignment left the student's last two tokens unconsumed and the row counted as truncated.
+    The suffix is now kept on the teacher side for such a row.
+
+    These call the helper with a stub tokenizer; the call site and the real tokenizer are
+    covered by test_uld_guard_wiring.py, which runs the real compute_loss.
+    """
+
+    PIECES = ["<pad>", "<eos>", "a", "b", "<|im_end|>", "\n"]
+    SPECIAL = ("<pad>", "<eos>", "<|im_end|>")
+    SUFFIX = "<|im_end|>\n"
+    IM_END, NL = 4, 5
+
+    def _tok(self):
+        return _PieceTokenizer(self.PIECES, 1, special=self.SPECIAL)
+
+    def _strip(
+        self,
+        completion_ids,
+        append_eos,
+        suffix=SUFFIX,
+        text="ab" + SUFFIX,
+        rows=None,
+        row=None,
+        with_labels=True,
+    ):
+        """The helper on a batch whose row `row` has `completion_ids` labelled; other rows
+        come from `rows` (a dict row -> completion ids), else a copy of the same ids."""
+        batch = [completion_ids] if rows is None else rows
+        ids, labels = _rows([([2], c) for c in batch], 0)
+        stub = types.SimpleNamespace(
+            _teacher_turn_suffix=suffix, processing_class=self._tok()
+        )
+        return CustomGOLDTrainer._strip_teacher_turn_suffix(
+            stub,
+            text,
+            {"input_ids": ids, "labels": labels} if with_labels else {"input_ids": ids},
+            (0 if rows is None else len(batch) - 1) if row is None else row,
+            append_eos if isinstance(append_eos, list) else [append_eos],
+        )
+
+    def test_a_region_ending_with_the_suffix_keeps_it_on_the_teacher(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False) == "ab<|im_end|>\n"
+
+    def test_a_row_ending_in_the_student_eos_is_stripped(self):
+        assert self._strip([2, 3, 1], True) == "ab"
+
+    def test_a_row_flagged_for_the_teacher_eos_is_stripped_even_if_its_tail_matches(
+        self,
+    ):
+        assert self._strip([2, 3, self.IM_END, self.NL], True) == "ab"
+
+    def test_a_row_cut_short_is_stripped(self):
+        assert self._strip([2, 3], False) == "ab"
+        assert self._strip([2, 3, self.IM_END], False) == "ab"
+
+    def test_a_suffix_inside_the_region_but_not_at_its_end_is_stripped(self):
+        assert self._strip([2, self.IM_END, self.NL, 3], False) == "ab"
+
+    def test_a_region_ending_in_a_plain_newline_is_stripped(self):
+        assert self._strip([2, 3, self.NL], False) == "ab"
+
+    def test_a_suffix_that_is_the_eos_token_follows_the_append_eos_flag(self):
+        """The turn suffix is just the teacher's EOS piece."""
+        text = "ab<|im_end|>"
+        assert self._strip([2, 3, self.IM_END], False, "<|im_end|>", text) == text
+        assert self._strip([2, 3, self.IM_END], True, "<|im_end|>", text) == "ab"
+
+    def test_special_tokens_are_decoded_not_skipped(self):
+        """With skip_special_tokens the region would read `a`, `b`, newline and the suffix
+        would never match."""
+        assert self._tok().decode([2, 3, self.IM_END, self.NL], True) == "ab\n"
+        assert self._strip([2, 3, self.IM_END, self.NL], False) == "ab<|im_end|>\n"
+
+    def test_a_cut_right_after_a_generated_suffix_keeps_one_copy(self):
+        """On-policy: max_new_tokens ended the completion right after the student generated
+        `<|im_end|>`, newline. The render then ends with that copy and the template's. The
+        region ends with the suffix too, but the teacher must keep only the generated copy.
+        """
+        doubled = "ab" + self.SUFFIX + self.SUFFIX
+        assert (
+            self._strip([2, 3, self.IM_END, self.NL], False, text=doubled)
+            == "ab" + self.SUFFIX
+        )
+
+    def test_no_suffix_leaves_the_text_alone(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False, suffix="") == (
+            "ab<|im_end|>\n"
+        )
+
+    def test_the_row_index_picks_the_row_and_its_flag(self):
+        """Row 0 ends in the suffix, row 1 is cut short; asking for row 1 strips, and the
+        flag of row 1, not row 0, decides."""
+        rows = [[2, 3, self.IM_END, self.NL], [2, 3]]
+        assert self._strip(None, [False, False], rows=rows) == "ab"
+        rows = [[2, 3], [2, 3, self.IM_END, self.NL]]
+        assert self._strip(None, [True, False], rows=rows) == "ab<|im_end|>\n"
+        assert self._strip(None, [False, True], rows=rows) == "ab"
+
+    def test_padding_after_the_region_is_not_part_of_it(self):
+        """A shorter row in a batch is right-padded; only the labelled ids are decoded."""
+        rows = [[2, 3, self.IM_END, self.NL], [2, 3, 3, 3, 3, 3]]
+        assert self._strip(None, [False, False], rows=rows, row=0) == "ab<|im_end|>\n"
+
+    def test_without_labels_the_text_is_stripped(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False, with_labels=False) == (
+            "ab"
+        )
+
+    def _encode(self, text):
+        """The pieces of `text`, longest first: what the stub tokenizer decodes back."""
+        ids, rest = [], text
+        order = sorted(range(2, len(self.PIECES)), key=lambda i: -len(self.PIECES[i]))
+        while rest:
+            i = next(i for i in order if rest.startswith(self.PIECES[i]))
+            ids.append(i)
+            rest = rest[len(self.PIECES[i]) :]
+        return ids
+
+    def _groups(self, student_region, teacher_region):
+        loss = CustomULDLoss(
+            _uld_config(uld_use_hybrid_loss=True, last_message_only=True),
+            student_tokenizer=self._tok(),
+            teacher_tokenizer=_PieceTokenizer(self.PIECES, self.IM_END),
+        )
+        groups = loss._build_alignment_groups_from_ids(student_region, teacher_region)
+        return groups, loss._alignment_truncated
+
+    def test_the_kept_teacher_text_aligns_with_the_student_region(self):
+        student = [2, 3, self.IM_END, self.NL]
+        teacher = self._encode(self._strip(student, False))
+        (s_groups, t_groups), truncated = self._groups(student, teacher)
+        assert (s_groups, t_groups) == ([[0], [1], [2], [3]],) * 2
+        assert truncated == 0
+
+    def test_characterization_of_the_pre_fix_shape_the_stripped_teacher_left_the_tail(
+        self,
+    ):
+        """Characterizes the defect on the alignment, not the fix: with the tail stripped
+        from the teacher side the student's `<|im_end|>` and newline get no group and the
+        row counts as truncated."""
+        (s_groups, t_groups), truncated = self._groups(
+            [2, 3, self.IM_END, self.NL], [2, 3]
+        )
+        assert (s_groups, t_groups) == ([[0], [1]], [[0], [1]])
+        assert truncated == 1
+
+
+def test_vocab_jaccard_is_the_hybrid_losss_number():
+    """vocab_jaccard is what CustomULDLoss reports from trl's vocabulary mapping, which
+    only the hybrid loss builds: here 4 shared tokens (a, b, c, <pad>) of 12 distinct.
+    """
+    loss_fn = _custom_uld(uld_use_hybrid_loss=True)
+    s_vocab = _PieceTokenizer(S_PIECES, S_EOS).get_vocab()
+    t_vocab = _PieceTokenizer(T_PIECES, T_EOS).get_vocab()
+    assert cgt.vocab_jaccard(s_vocab, t_vocab) == loss_fn.jaccard == 4 / 12
+    assert cgt.vocab_jaccard(s_vocab, dict(s_vocab)) == 1.0
+
+
+class TestEarliestCompletionColumn:
+    """The crop column for a teacher that reuses the student's input. The rows are
+    left-padded, so they end together and their completions start at different columns;
+    the crop must keep the logit before the EARLIEST one."""
+
+    def test_is_the_first_column_any_row_labels(self):
+        labels = torch.tensor(
+            [
+                [IGNORE, IGNORE, IGNORE, IGNORE, IGNORE, 4, 0],  # longest prompt
+                [IGNORE, IGNORE, IGNORE, 3, 4, 4, 0],  # starts 2 columns earlier
+            ]
+        )
+        assert cgt.earliest_completion_column(labels) == 3
+
+    def test_is_at_least_1(self):
+        """A row labelled at column 0 keeps column 0 in the crop, where the loss finds it
+        at position 0 and skips it for the guard to refuse; -1 would crop the last
+        column only."""
+        labels = torch.tensor([[2, 0, IGNORE], [IGNORE, 3, 0]])
+        assert cgt.earliest_completion_column(labels) == 1
+
+    def test_no_labels_crops_to_the_last_column(self):
+        labels = torch.full((2, 5), IGNORE)
+        assert cgt.earliest_completion_column(labels) == 5
+
+
+def _spawn_two_ranks(fn, tmp_path):
+    mp = pytest.importorskip("torch.multiprocessing")
+    if not torch.distributed.is_available():
+        pytest.skip("torch.distributed is not available")
+    mp.spawn(fn, args=(2, str(tmp_path / "rdzv"), str(tmp_path)), nprocs=2, join=True)
+
+
+def _position_zero_rank(rank, world, rendezvous, out_dir):
+    """One rank of test_two_ranks_refuse_it_together (module level: spawn pickles it)."""
+    import datetime
+    import os
+    from pathlib import Path
+
+    torch.distributed.init_process_group(
+        "gloo",
+        init_method=f"file://{rendezvous}",
+        rank=rank,
+        world_size=world,
+        timeout=datetime.timedelta(seconds=20),
+    )
+    try:
+        loss_fn = _custom_uld()
+        trainer = types.SimpleNamespace(
+            accelerator=types.SimpleNamespace(
+                distributed_type=cgt.DistributedType.MULTI_CPU,
+                device=torch.device("cpu"),
+            ),
+            args=types.SimpleNamespace(logging_steps=1),
+            uld_loss_fn=loss_fn,
+            _uld_alignment_guard=cgt.ULDAlignmentGuard(max_unaligned_fraction=1.0),
+        )
+        try:
+            if rank == 0:
+                loss_fn(**TestULDCompletionAtPositionZero._at_zero("student"))
+            else:
+                loss_fn(**_uld_batch())
+            CustomGOLDTrainer._uld_alignment_step_end(
+                trainer, types.SimpleNamespace(global_step=0, logging_steps=1)
+            )
+            outcome = "did not raise"
+        except RuntimeError as e:
+            ok = "ULD step 1: 1 rows" in str(e) and "position 0" in str(e)
+            outcome = "raised" if ok else f"wrong: {e}"
+        except Exception as e:  # the loss's own raise, on one rank
+            outcome = f"wrong: {type(e).__name__}: {e}"
+        Path(os.path.join(out_dir, f"rank{rank}.txt")).write_text(outcome)
+    finally:
+        torch.distributed.destroy_process_group()
+
+
+def _train_end_rank(rank, world, rendezvous, out_dir):
+    """One rank of test_two_ranks_refuse_it_together_at_train_end."""
+    import datetime
+    import os
+    from pathlib import Path
+
+    torch.distributed.init_process_group(
+        "gloo",
+        init_method=f"file://{rendezvous}",
+        rank=rank,
+        world_size=world,
+        timeout=datetime.timedelta(seconds=20),
+    )
+    try:
+        trainer = types.SimpleNamespace(
+            accelerator=types.SimpleNamespace(
+                distributed_type=cgt.DistributedType.MULTI_CPU,
+                device=torch.device("cpu"),
+            ),
+            uld_loss_fn=_counts(0, 0, unpredictable=1 if rank == 0 else 0),
+            _uld_alignment_guard=cgt.ULDAlignmentGuard(max_unaligned_fraction=1.0),
+        )
+        try:
+            CustomGOLDTrainer._uld_alignment_train_end(trainer)
+            outcome = "did not raise"
+        except RuntimeError as e:
+            ok = "ULD, at train end: 1 rows" in str(e)
+            outcome = "raised" if ok else f"wrong: {e}"
+        Path(os.path.join(out_dir, f"rank{rank}.txt")).write_text(outcome)
+    finally:
+        torch.distributed.destroy_process_group()
+
+
+def _counts(unaligned, rows, unpredictable=0):
+    """A stand-in for the loss object's three rank-local counters, which is all the guard
     reads."""
-    return types.SimpleNamespace(_alignment_unaligned=unaligned, _alignment_rows=rows)
+    return types.SimpleNamespace(
+        _alignment_unaligned=unaligned,
+        _alignment_rows=rows,
+        _alignment_unpredictable=unpredictable,
+    )
 
 
 def _one_rank(values):
@@ -932,3 +1352,37 @@ def _guard_rank(rank, world, rendezvous, out_dir):
         Path(os.path.join(out_dir, f"rank{rank}.txt")).write_text(f"{result}|{outcome}")
     finally:
         torch.distributed.destroy_process_group()
+
+
+class TestHybridSampledOpdHasNoOnPolicyGate:
+    """Tripwire. The hybrid ULD loss's sampled-OPD term (uld_hybrid_sampled_opd_weight) is a
+    policy gradient on the sampled token, and CustomULDLoss deliberately has no on-policy
+    gate: its __call__ takes no flag saying whether the student sampled the batch.
+    CustomGOLDConfig makes that safe by refusing the weight unless lmbda is 1.0 at every
+    step (test_vendored_lmbda.py), so every training batch is student-sampled.
+
+    If this test fails, someone gave the loss a gate. Replace this test with one of that
+    gate and relax the config rule in the same change. Do NOT gate on `vllm_logprobs is
+    None`: on-policy batches also pass None when importance sampling is off
+    (opd_importance_sampling false), so that gate would silently zero the term on exactly
+    the batches it is meant for.
+
+    A signature check rather than a numeric one: the earlier numeric test asserted the
+    ungated behaviour (a non-zero loss on a corpus-style batch) as if it were wanted, and
+    would still pass after a gate that defaulted to on-policy. The signature changes
+    exactly when a gate is added."""
+
+    def test_the_loss_takes_no_on_policy_argument(self):
+        import inspect
+
+        params = set(inspect.signature(CustomULDLoss.__call__).parameters)
+        assert params == {
+            "self",
+            "student_logits",
+            "teacher_logits",
+            "student_labels",
+            "teacher_labels",
+            "student_input_ids",
+            "teacher_input_ids",
+            "vllm_logprobs",
+        }, params

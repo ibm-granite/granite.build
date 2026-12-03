@@ -78,15 +78,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (which answers an anonymous check of a missing repository with 401) works after a plain
   `podman login`.
 
-- **granite-evals** — benchmark evaluation suite: 57 curated benchmarks across 11 harness
+- **granite-evals** — benchmark evaluation suite: 58 curated benchmarks across 11 harness
   families (bfcl, bird, ifbench, judged, lmeval, mcpmark, nemoskills, officeqa, swebench, tau,
   tbench), plus a generic bridge id in six of them (`lm-eval`, `nemoskills`, `tau3`, `mcpmark`,
   `swebench`, `terminal-bench`) that runs any benchmark of its kind the family's pinned harness
   knows, selected by the recipe's options. One image (GPU, plus CPU for the eight families that
-  split generate from score) and one sourced step per family under `steps/eval/`, with 70
+  split generate from score) and one sourced step per family under `steps/eval/`, with 71
   dispatch recipes under `recipes/evals/` that split GPU generate from CPU score. No benchmark
   data is committed: dataset pins live in `steps/eval/VENDORED.md` and are fetched at run or
   image-build time (#460, #586).
+- **`bfcl-v3` benchmark (#237)** in the bfcl eval family (`space://steps/eval/bfcl`,
+  `benchmark: bfcl-v3`): the BFCL v3 leaderboard's own harness, data and Overall formula,
+  `bfcl-eval==2025.8.6.2` (the last v3 release: 17 categories, 4,441 entries). It runs from a
+  hash-locked side venv, `/opt/bfcl-v3`, in both bfcl images, because v3 and v4 are one
+  distribution at conflicting pins, with the same GPU generate / CPU score split as `bfcl-v4`.
+  `--option handler=` picks the request format: `fc` (the default: the checkpoint's chat
+  template and vLLM's tool parser, as `bfcl-v4`) or `legacy-granite` (BFCL prompt mode with
+  the Granite 4.0 prompt format; with `temperature=0.001` it reproduces the granite-4.0-micro
+  and granite-4.0-h-small model cards' BFCL v3 numbers within 0.4 points). Recipe
+  `recipes/evals/bfcl/bfcl-v3`; the SLURM build test covers both handlers.
 
 - **lm-engine pretraining (#745)** — pretrain a model from scratch, export its checkpoints to
   Hugging Face format while the run continues, and score them, as one recipe. A new step family
@@ -154,6 +164,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rerun does **not** resume into a dir an older run wrote under `<benchmark>`; move that dir to
   the new name to resume it. A curated recipe run with no options and its own data keeps
   `<benchmark>`.
+
+- **bfcl-v4 no longer scores infrastructure errors (#237).** An entry whose inference failed
+  for an infrastructure reason (a vLLM 5xx, a refused connection, a timeout) used to be graded
+  as an answer: wrong in AST categories, correct in irrelevance. It now follows
+  `granite_evals.registry.failure_policy`, as the other infra-dependent families do: resume
+  retries it (a memory category is regenerated whole), and one that still fails is left out of
+  the score, with `entries_failed`, `entries_total`, `entries_failed_by_category` and
+  `incomplete` in `results.json`. Above `--option max_failed_frac` (default 0.05; recipes:
+  `MAX_FAILED_FRAC`), overall or in any one category, generate fails and score refuses. A
+  smaller `--limit` on an output dir generated at a larger scope now scores only its
+  selection. bfcl-v3 does the same.
+- **bfcl FC requests get an output budget (#237).** When the bfcl step serves the model, an FC
+  request that sends no `max_tokens` is capped at 16,384 tokens or the context left, as vLLM's
+  served default (`--override-generation-config`), so a checkpoint that loops ends in a scored
+  answer instead of a timeout. Not applied with `base_url`, `handler=legacy-granite`, an
+  explicit `max_tokens`, or a checkpoint whose generation_config sets an output limit;
+  `results.json` records the cap and its source under `max_tokens`.
+- **bfcl-v4's `details.groups` read the right columns (#778, #798).** BFCL writes its score
+  CSVs unquoted, and the display name `<model> (FC, granite)` put one cell too many into
+  `data_overall.csv`'s model row, so every value under `details.groups` in a bfcl-v4
+  `results.json` recorded before this fix is the previous column's (the headline `value`,
+  `details.pass_at_k` and `details.per_category` were read right). The name has no comma now;
+  in bfcl-v4 and bfcl-v3 a `served_model_name`'s commas, double quotes and line breaks become
+  spaces, and a row with too many or too few cells is refused.
+- **Breaking: student-sft's `tracking` block needs `tool` (#752).** A block that sets `clearml_project` or the
+  `wandb_*` keys without `tracking.tool` turned that tool on before; it is now refused when gbserver renders the step,
+  before anything is launched. Add `tool: clearml` or `tool: wandb`.
+- **Breaking: a chosen tracking tool without credentials, or a ClearML task that cannot be created, ends the
+  run (#752).** With `tracking.tool` (or the recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer
+  now stops before any model loads when it finds no credentials, the way it already did for a missing package,
+  and so when the ClearML config cannot be read or ClearML cannot create its task (credentials it rejects, or a
+  server that stays unreachable through clearml's own retries). Before, missing credentials let the run go on
+  untracked with a log line, and a failed `Task.init` was left to transformers' callback, which retried it with
+  upstream's defaults (reusing, and so deleting, the last task). The message names what to set: `TRACKING_SECRETS` in
+  the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
+  names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
+  `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
+  runs on local rank 0 of each node only. Rollout: the fix reaches a run once the distill images are rebuilt
+  and the steps repinned.
+- **Breaking: a W&B address with an `@` in it is refused (#823).** wandb prints the addresses it is given,
+  password included, so the trainer refuses `https://user:password@host` in `WANDB_BASE_URL`, `WANDB_APP_URL`
+  (or `WANDB_APP_URL_OVERRIDE`, in any case) or a wandb settings file (the global one, and `<cwd>/wandb/settings`,
+  or `<cwd>/.wandb/settings` when that directory exists) before anything prints it, and shows it as `https://***@host`. Any `@` counts
+  (`%40` and a fullwidth `＠` too), in the path or query as well: a password may hold `/`, `?` or `#`, so no
+  position can be trusted. Name the host only, and give the credentials as `WANDB_API_KEY` or in the netrc.
+  Refused too, as wandb would print a secret from them: a settings file with a `%` wandb cannot interpolate, an
+  unparsable one with an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); a proxy with an `@` that wandb
+  rejects (a valid authenticated proxy is kept); and `WANDB_BASE_URL` in another case, which wandb reads as
+  its server but the check does not. Rollout: the fix reaches a run once the distill images are rebuilt and
+  the steps repinned.
+- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
+  recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
+  backtick, a backslash or a newline, since the values are pasted into a shell command.
+- **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
+  `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
+  at render; choose the tool with `tracking.tool` instead.
+- **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
+  `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
+  keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without
+  choosing it, or both tools' keys, is refused; before, each tool was switched on by its own keys. W&B now
+  talks to `https://api.wandb.ai` unless `WANDB_BASE_URL` or wandb's settings file names another server
+  (wandb 0.31's own default is `https://api.forge.coreweave.com`); ClearML is left to resolve its own server,
+  which is `https://api.clear.ml` unless its environment or `clearml.conf` names another. The credential check,
+  when the trainer starts, looks up W&B's netrc entry the way wandb 0.31.2 does (the entry's own password,
+  `default` entries, quoted names, the server's host, `WANDB_IDENTITY_TOKEN_FILE`) and validates the server with
+  wandb's own validator; ClearML's is decided by clearml's own config loader. The chosen tool is the only remote
+  tracker in `report_to`. The recipe can pass the credentials from space secrets (`TRACKING_SECRETS`).
+- **distill images: wandb 0.31.2, filelock 4.2.11 (#752).** The GPU image moves from wandb 0.28.2 and
+  filelock 3.32.7, and its `scan-ignore` lists no advisory any more. filelock stays below 4.2.12 (#788):
+  nothing needs a newer release, and a move to 4.3.x needs a two-account shared-cache test first. The CPU
+  image no longer installs wandb or clearml, which nothing in it imports.
 
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
@@ -520,6 +602,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: an evaluation pass no longer leaks into the next training log line (#810).**
+  `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
+  guard, and trl's evaluation runs `compute_loss`, so after an evaluation the next training
+  line averaged the evaluation batches in: `sampled_opd_loss`, `matched_loss`,
+  `unmatched_loss`, `hidden_loss`, the `train/hybrid_opd_reward_*` and `train/hybrid_opd_group_*`
+  statistics, `train/alignment_total`, `_truncated` and `_truncation_rate`, and the `uld/*`
+  per-turn counters. Evaluation batches now go to trl's per-mode `_metrics["eval"]` (logged as
+  `eval_sampled_opd_loss`, `eval_matched_loss`, `eval_unmatched_loss`) or to nothing, and the
+  loss object's counters are put back after an evaluation call (also when the loss raises).
+  The `eval_*` values are rank-local, so `log()` averages them over ranks with one fixed-length
+  sum/count all-reduce, gated on the config only. Training lines are unchanged on a run with no
+  evaluation. `test_eval_log_isolation.py` runs the real trainer on CPU and
+  `test_log_accumulator_sites.py` checks, from the source, that plain assignments,
+  augmented assignments and the named mutating calls in `compute_loss` and the `CustomULDLoss`
+  methods are guarded, restored or listed as exempt.
+  The tests need trl, so they run in the GPU image (`make test-in-image`). Rollout: the fix
+  reaches a run once the distill images are rebuilt and the steps repinned.
+
+- **distill: the hybrid ULD loss's sampled-OPD term needs lmbda 1.0 at every step (#803).**
+  `uld_hybrid_sampled_opd_weight` > 0 adds a policy gradient on the sampled token to the
+  hybrid ULD loss. The loss does not read whether the batch was sampled by the student, and a
+  corpus step has no vLLM logprobs, so under lmbda below 1 or a moving linear ramp the term
+  scored corpus tokens, the same defect as #793. `CustomGOLDConfig` now refuses it unless
+  lmbda is 1.0 at every step (a constant schedule, or a linear one with `lmbda_init` equal to
+  `lmbda`), the rule `use_sampled_opd_loss` has. Not reachable from `logit-distill` or the
+  distill recipe, which have no key for it; only a hand-written gold config could set it.
+  A positive weight without `use_uld_loss` and `uld_use_hybrid_loss` is refused too.
+  Rollout: the fix reaches a run once the distill images are rebuilt and the steps repinned.
+  The tests need trl, so they run in the GPU image (`make test-in-image`), except a guard in
+  `test/unit/recipes` that runs the config's real `__post_init__` without trl.
+
+- **distill: the ULD loss scores a base student's stop position (#804).** When the
+  student's EOS token is not the turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an
+  instruct teacher), the student's completion region ends `<|im_end|>`, newline, while the
+  teacher's render had that suffix stripped and no EOS appended. The alignment left those two
+  student tokens unconsumed, counted the row as truncated, and gave them no ULD term. The
+  guard did not see it: the row still had groups, so it is not "unaligned", and only
+  `train/alignment_truncation_rate` rose. The teacher now keeps the turn suffix for a row whose
+  labelled student region ends with it; rows ending in the student's EOS, and rows cut short
+  by `max_length` (including an on-policy completion cut right after a generated suffix, which
+  keeps one copy), are unchanged. Scope: a base student and a teacher with the same
+  newline-terminated turn-suffix text (ChatML-style). Pairs whose suffixes differ (the suffix
+  is only the teacher's EOS, or one suffix is a prefix of the other) are not fixed and still
+  show in `train/alignment_truncation_rate`. The single-region render only;
+  `uld_per_turn_regions` does not reach the helper. The hybrid path's stop-position term
+  relies on #794's mapping of the teacher's EOS. ULD values for affected pairs differ from
+  earlier runs. The tests need trl, so they run in the GPU image (`make test-in-image`), and
+  the fix reaches a run once the distill images are rebuilt and the steps repinned.
+
+- **distill: the sampled-OPD loss needs lmbda 1.0 at every step (#793).** Under
+  `lmbda_schedule: linear`, `lmbda` is the ramp's end value, so a 0 → 1 ramp passed the
+  `lmbda == 1.0` rule and drew corpus batches until its end, which the loss (a policy
+  gradient on the sampled token) scored as if the student had sampled them.
+  `CustomGOLDConfig`, `render_gold_config.py` (the switch and `loss_arm: sampled_opd`) and
+  the distill recipe now refuse it. The step-side rule is lmbda 1.0 at every step, judged by
+  value as the `0 < lmbda < 1` rule is: a constant schedule, or a linear one whose
+  `lmbda_init` equals `lmbda` (a ramp that never moves). The recipe's ramp always moves
+  (`lmbda_init` is fixed at 0.0 and `LMBDA` is above 0), so it takes the loss with
+  `LMBDA_MODE=on-policy` only
+  (`LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss`, which replaces
+  `LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss`).
+  - The renderer's `lmbda_eq` arm requirement means "lmbda is this value at every step", so
+    `loss_arm: ce` (lmbda 0.0) also refuses a linear ramp that moves, such as 0.5 → 0. With
+    `lmbda_init` above 0 that ramp generates on-policy before its end, and the trainer reads
+    only the end value to decide the run is off-policy (`custom_gold_trainer.py` dataset
+    filter on `args.lmbda == 0.0`, `gold.py` run label). A ramp with `lmbda_init` 0 and
+    `lmbda` 0 never generates and is accepted.
+  - A new test in `test/unit/recipes` calls the renderer in-process for the arm, the switch
+    and `ce`, so CI (which runs only the root `test/`) covers the gates.
+  - Rollout: the recipe refusal is live at once. The step-side gates
+    (`CustomGOLDConfig`, `render_gold_config.py`) take effect when the distill images are
+    rebuilt and the steps repinned.
+
+- **distill: the hybrid ULD loss keeps the vocabularies' mapping of the teacher's EOS
+  (#794).** `CustomULDLoss` overwrote trl's entry for the teacher's EOS with the student's
+  EOS id unless that entry already pointed there. For two tokenizers of one family with
+  equal vocabularies and different EOS (a base student, an instruct teacher), the matched
+  block then counted the student's `<|endoftext|>` column twice and left its `<|im_end|>`
+  column out. The EOS entry is now added only when the teacher's EOS token is absent from
+  the student's vocabulary. That is unchanged where the token is absent, but not for
+  different vocabularies that both contain the teacher's EOS token, which now map it to
+  the student's id for that token instead of the student's EOS. Hybrid-loss values for
+  affected pairs differ from earlier runs. Only `uld_use_hybrid_loss`, set in a gold
+  config gold.py reads, uses the mapping; the logit-distill step does not render it. The
+  tests need trl, so they run in the GPU image (`make test-in-image`), and the fix reaches
+  a run once the distill images are rebuilt and the steps repinned.
+
+- **bfcl-v3's run dir and handler check (#798 follow-up).** A typo'd `handler=` is refused before
+  the run dir is created; it used to leave an empty `bfcl-v3@handler-<typo>` dir. A run with no
+  `handler=` now writes `.../bfcl-v3@handler-fc`, the same dir as `handler=fc`, and records
+  `handler=fc` in its options; it wrote `.../bfcl-v3`, so such a run made since #798 resumes only
+  with `output_dir` set to that dir. bfcl's `include_input_log`, which only adds the prompt to the
+  result logs, no longer names the run dir. The FC budget helper gets the options as the step read
+  them, so a `$`, backtick or `"` in a value stays literal. The eval families' shared output-dir
+  macro takes a call block for such checks, run after the options are read and before the run dir
+  is named.
 - **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
   It had never run end to end, and at the step's defaults it could not align a single
   multi-turn row (or, on a ChatML template, any row).
@@ -548,6 +726,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `sampled_opd` instead of reporting it.
   - Separately, the checkpoint watcher's `sleep` no longer holds rank 0's output open for
     up to 60 s after the script exits.
+- **distill: ULD edge cases off the logit-distill step's path (#781).** The trainer's new
+  refusals cannot be reached through that step, whose renderer exposes no `uld_*` option
+  and builds no layout with a completion at position 0. They matter for `gold.py` run with
+  a hand-written config. The guard's bookkeeping does run on every `loss_arm: uld` run
+  through the step: its per-step all-reduce carries one more count, and train end adds one
+  more all-reduce. The two sampled-OPD refusals at the end are on the step's and the
+  recipe's path.
+  - A ULD completion at position 0 no longer raises `ValueError` in the loss, on the one
+    rank whose row it is, which left the other ranks waiting in backward's collective until
+    the NCCL timeout. The loss skips the row and counts it, and the alignment guard raises
+    `RuntimeError` on every rank together, whatever `uld_max_unaligned_fraction` is: at the
+    optimizer step, or at train end for a row evaluated after the last step.
+  - `uld_reuse_student_input` cropped the teacher at the batch's longest prompt, which cut
+    into any row whose completion starts earlier (at a batch above 1), and cut the earlier
+    turns of a multi-turn row under `last_message_only: false` (at any batch). It now crops
+    at the earliest completion, so every row's completion is kept whole.
+  - `CustomGOLDConfig` and `masking.py check-config` no longer refuse
+    `uld_rebuild_student_input_with_teacher_template` without `last_message_only: true`:
+    that mode rebuilds the student's labels from the teacher's last-turn texts.
+  - `masking.py check-config` takes the config's form: `--form trainer` (the default, a
+    gold config gold.py reads) or `--form step` (a logit-distill step's gold_config block).
+    For `last_message_only`, the two switches and the three ULD modes it passes exactly the
+    ULD configs that start as configured. A table covers {`use_uld_loss`, `loss_arm: uld`}
+    × {no mode, rebuild, reuse, per-turn regions} × `last_message_only` {unset, false,
+    true, `"true"`, `"false"`, 1, 0}, checked against the step, the renderer, gold.py's
+    `TrlParser` and `CustomGOLDConfig`. A second table covers every switch value in both
+    forms. It does not check lmbda or any other key.
+    - The ULD exemptions apply to `use_uld_loss` only. In a step block, `use_uld_loss`
+      and the ULD modes are reported, because the step's template passes none of them to
+      its renderer, so they are dropped.
+    - In an exempt mode, `last_message_only: true` is no longer reported as the
+      response_template scan bypass. `uld_per_turn_regions` with true is reported as
+      `CustomGOLDConfig`'s refusal, where before it was reported as the bypass.
+    - Each of those booleans is read with its form's parser (`TrlParser`, or the
+      renderer's `_bool`), so `"true"` and 1 now satisfy the uld and sampled_opd rule
+      (they were reported), `"true"` is reported as the scan bypass for every other arm
+      (it was not), and a value its parser refuses is reported for each key that parser
+      reads. A step block's value is read as the step's template renders it, so null and
+      an empty value, which the renderer refuses, are reported.
+    - A `loss_arm` key in a trainer config is reported: `TrlParser` refuses it.
+    - In a step block, `last_message_only: true` off-policy is no longer reported as the
+      scan bypass for an arm other than uld: the renderer drops it there, so it is
+      reported as a setting with no effect (#795). Every other `uld_*` key in a step
+      block is reported as having no effect unless it is null or `CustomGOLDConfig`'s
+      default for the field (#795).
+    - In a step block, check-config reports three of the step's renderer refusals, and
+      then makes no scan-bypass or no-effect report for
+      `last_message_only` (#795; a requiring arm's own problem is still reported): a
+      `loss_arm` that is not exactly one of its arms (`" uld"`, `"Uld"`, `"ULD"`; the
+      template passes the value as written; a rejected arm such as `adaptive_kld` with
+      the renderer's reason for refusing it), a `vllm_num_servers` that argparse does
+      not read as an integer (null, `""`, `1.5`, `"1.0"`, `true`), and a negative
+      `vllm_num_servers`, which the renderer also refuses at render: it compared as
+      off-policy while the step's template still subtracted it from the node count, so
+      `accelerate` waited at rendezvous for a machine that never joined and the
+      inflated resume world size moved complete checkpoints aside as incomplete. The
+      defaults table is compared with `CustomGOLDConfig` where trl is installed (the
+      GPU image's `make test-in-image`); the arm list with the renderer's `LOSS_ARMS`
+      in CI. It still reads no lmbda key. `masking.py` is baked into both distill
+      images, so the change reaches a step run once the images are rebuilt and the
+      steps repinned.
+  - The distill recipe refuses, before submission, every arm configuration the step's
+    renderer refuses: an unknown or rejected arm, a switch set against the arm
+    (`USE_LIGER_FUSED_JSD`, `USE_SAMPLED_OPD_LOSS`), ce off its lmbda 0, the distillm2
+    arms without both policy classes, and the kl_interpolation arms with `BETA` at 0 or 1.
+    It passes the arm trimmed and lowercased, and `use_liger_fused_jsd: true` with a
+    liger arm (the two liger arms failed at launch at their defaults).
+  - `uld_reuse_student_input` without `uld_use_hybrid_loss` no longer fails at trainer
+    init with `AttributeError: ... 'jaccard'` (#785). Its tokenizer check now compares the
+    two vocabularies and requires them to be equal, since the teacher reads the student's
+    token ids. The old check, a Jaccard index of 1.0, also passed a teacher with other ids.
+  - The distill recipe refuses `USE_SAMPLED_OPD_LOSS=true` and `LOSS_ARM=sampled_opd` with
+    `LMBDA_MODE=off-policy` before submission, and the logit-distill step's renderer
+    refuses `use_sampled_opd_loss: true` off-policy. Off-policy the switch was dropped, and
+    the run trained plain JSD.
+  - The sampled-OPD loss with an `LMBDA` other than 1 under `LMBDA_MODE` on-policy is
+    refused by the recipe before submission, for both forms (a ramp is refused whatever
+    `LMBDA` is, #793), and the step's
+    renderer refuses `use_sampled_opd_loss: true` with `lmbda` other than 1.0. Before, the
+    switch form failed at trainer start in `CustomGOLDConfig` and the arm form at the
+    step's launch, both once the allocation was up. Likewise the renderer now refuses the
+    switch without `last_message_only` or with `use_liger_fused_jsd`, and the recipe
+    refuses either form with `USE_LIGER_FUSED_JSD=true`, as `CustomGOLDConfig` does.
+  - `LOSS_ARM=sampled_opd` in the distill recipe failed at the step's launch whatever
+    `LMBDA` was: the recipe passed `use_sampled_opd_loss: false` beside the arm, which the
+    step's renderer refuses. It now passes true with either form. A new test renders the
+    recipe through the step's template and runs its renderer.
 - **Bash, Docker and SkyPilot: `hf://` inputs that differ only in type, host or bucket path no
   longer share a pull dir (#715).** `<cache>/<owner>/<repo>/<revision>` ignored all three, so a
   model and a same-named dataset overwrote each other's files, two paths of one bucket synced into
@@ -630,6 +895,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **datamodel-code-generator 0.25.7 → 0.84.0 in both bfcl venvs (#237).** bfcl-eval pins 0.25.7,
+  under 8 fixable HIGH advisories (fixed by 0.81.0); the job venv overrides it
+  (`steps/eval/src/core/pyproject.toml`) and the bfcl-v3 side venv compiles it in
+  (`bfcl-v3-overrides.txt`). The handlers the step uses never call it; only BFCL's MiniCPM
+  handler does, which the step never selects. The 24 accepted ids leave `steps/eval/scan-ignore`;
+  the other 17 eval images' install sets are unchanged.
 - **Reflected XSS on the legacy SSO `/api/v1/auth/callback` page (#723).** The provider's
   `error_description` was put into the HTML unescaped; it is now escaped.
 - **Eval step images: security baseline and a publish gate (#764).** All 19 images

@@ -24,6 +24,8 @@ from gbserver.api.auth_providers import (
     _is_jwt_shaped,
     _peek_jwt_issuer,
     build_provider_list,
+    get_auth_mode,
+    resolve_oidc_username,
 )
 from gbserver.types.auth import User
 
@@ -239,7 +241,7 @@ class TestOIDCAuthProvider:
 
     def test_provider_name(self, rsa_keypair, issuer_url):
         provider = self._make_provider(rsa_keypair, issuer_url)
-        assert provider.provider_name == "ibmid"
+        assert provider.provider_name == "oidc"
 
     def test_identify_valid_oidc_jwt(self, rsa_keypair, issuer_url):
         provider = self._make_provider(rsa_keypair, issuer_url)
@@ -276,7 +278,7 @@ class TestOIDCAuthProvider:
                 "sub": "user-12345",
                 "email": "user@example.com",
                 "name": "Test User",
-                "preferred_username": "testuser@example.com",
+                "preferred_username": "testuser",
                 "aud": "test-client-id",
                 "exp": now + 3600,
                 "iat": now,
@@ -296,10 +298,11 @@ class TestOIDCAuthProvider:
             user, error = provider.validate_token(token)
 
         assert user is not None
-        assert user.login == "testuser@example.com"
+        # The default username attribute is email, even with preferred_username set.
+        assert user.login == "user@example.com"
         assert user.email == "user@example.com"
         assert user.name == "Test User"
-        assert user.auth_provider == "ibmid"
+        assert user.auth_provider == "oidc"
         assert error == ""
 
     def test_validate_expired_jwt(self, rsa_keypair, issuer_url):
@@ -366,34 +369,97 @@ class TestOIDCAuthProvider:
 
 
 # ---------------------------------------------------------------------------
+# Username from GBSERVER_OIDC_USERNAME_ATTRIBUTE
+# ---------------------------------------------------------------------------
+
+
+class TestResolveOIDCUsername:
+    CLAIMS = {
+        "sub": "user-1",
+        "email": "User@Example.com",
+        "email_verified": True,
+        "preferred_username": "u1",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _default_attribute(self, monkeypatch):
+        monkeypatch.delenv("GBSERVER_OIDC_USERNAME_ATTRIBUTE", raising=False)
+
+    def test_default_is_email_as_received(self):
+        assert resolve_oidc_username(self.CLAIMS) == ("User@Example.com", "")
+
+    def test_configured_attribute(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_OIDC_USERNAME_ATTRIBUTE", "preferred_username")
+        assert resolve_oidc_username(self.CLAIMS) == ("u1", "")
+
+    @pytest.mark.parametrize("value", [None, "", "  ", 123])
+    def test_missing_claim_has_no_fallback(self, value):
+        claims = {**self.CLAIMS, "email": value}
+        if value is None:
+            del claims["email"]
+        username, error = resolve_oidc_username(claims)
+        assert username is None
+        assert "GBSERVER_OIDC_USERNAME_ATTRIBUTE" in error
+
+    def test_unverified_email_refused(self):
+        username, error = resolve_oidc_username(
+            {**self.CLAIMS, "email_verified": False}
+        )
+        assert username is None
+        assert "not verified" in error
+
+    def test_email_verified_absent_is_accepted(self):
+        claims = {k: v for k, v in self.CLAIMS.items() if k != "email_verified"}
+        assert resolve_oidc_username(claims) == ("User@Example.com", "")
+
+
+# ---------------------------------------------------------------------------
 # build_provider_list tests
 # ---------------------------------------------------------------------------
 
 
 class TestBuildProviderList:
+    @pytest.fixture
+    def oidc_configured(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_OIDC_ISSUER", "https://idp.example.com")
+
     def test_github_mode(self):
         providers = build_provider_list("github")
         assert len(providers) == 1
         assert providers[0].provider_name == "github"
 
-    @patch.dict(os.environ, {"GBSERVER_OIDC_CLIENT_ID": "test-id"})
-    def test_ibmid_mode(self):
-        providers = build_provider_list("ibmid")
+    def test_oidc_mode(self, oidc_configured):
+        providers = build_provider_list("oidc")
         assert len(providers) == 1
-        assert providers[0].provider_name == "ibmid"
+        assert providers[0].provider_name == "oidc"
 
-    @patch.dict(os.environ, {"GBSERVER_OIDC_CLIENT_ID": "test-id"})
-    def test_multi_mode(self):
+    def test_multi_mode(self, oidc_configured):
         providers = build_provider_list("multi")
         assert len(providers) == 2
         # The OIDC provider comes first (JWT providers checked first)
-        assert providers[0].provider_name == "ibmid"
+        assert providers[0].provider_name == "oidc"
         assert providers[1].provider_name == "github"
 
-    def test_unknown_mode_falls_back_to_github(self):
-        providers = build_provider_list("unknown_mode")
-        assert len(providers) == 1
-        assert providers[0].provider_name == "github"
+    def test_unknown_mode_has_no_providers(self):
+        assert build_provider_list("unknown_mode") == []
+
+    def test_unconfigured_oidc_has_no_providers(self, monkeypatch):
+        """oidc without an issuer rejects tokens; it doesn't switch to github."""
+        monkeypatch.delenv("GBSERVER_OIDC_ISSUER", raising=False)
+        assert build_provider_list("oidc") == []
+
+
+class TestGetAuthMode:
+    @pytest.mark.parametrize("value", [None, "", "  "])
+    def test_unset_or_blank_is_github(self, monkeypatch, value):
+        monkeypatch.delenv("GBSERVER_AUTH_MODE", raising=False)
+        if value is not None:
+            monkeypatch.setenv("GBSERVER_AUTH_MODE", value)
+        assert get_auth_mode() == "github"
+
+    def test_other_values_are_returned_as_is(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_AUTH_MODE", "not-a-mode")
+        assert get_auth_mode() == "not-a-mode"
 
 
 # ---------------------------------------------------------------------------
@@ -416,9 +482,9 @@ class TestUserAuthProvider:
             html_url="",
             name="Test",
             email="t@t.com",
-            auth_provider="ibmid",
+            auth_provider="oidc",
         )
-        assert user.auth_provider == "ibmid"
+        assert user.auth_provider == "oidc"
 
     def test_github_api_response_without_auth_provider_defaults(self):
         """Simulate a GitHub API response that doesn't include auth_provider."""
@@ -534,3 +600,127 @@ class TestAuthMiddlewareMultiProvider:
             client = TestClient(app)
             response = client.get("/docs")
         assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# AuthMiddleware rejection responses
+# ---------------------------------------------------------------------------
+
+_ISSUER = "https://idp.example.com/oidc"
+_INVALID_BODY = {
+    "detail": "Invalid or expired credentials.",
+    "code": "invalid_credentials",
+}
+
+
+def _oidc_claims(**overrides) -> dict:
+    now = int(time.time())
+    claims = {
+        "iss": _ISSUER,
+        "sub": "user-12345",
+        "email": "user@example.com",
+        "aud": "test-client-id",
+        "exp": now + 3600,
+        "iat": now,
+    }
+    claims.update(overrides)
+    return claims
+
+
+class TestAuthMiddlewareRejections:
+    """Every rejected credential gets the same 401, so a caller can't tell
+    an expired token from a forged one; only a missing header differs."""
+
+    @pytest.fixture
+    def key(self):
+        return _make_rsa_keypair()
+
+    @pytest.fixture
+    def provider(self, key):
+        provider = OIDCAuthProvider(
+            issuer=_ISSUER,
+            jwks_uri=f"{_ISSUER}/jwks",
+            client_id="test-client-id",
+        )
+        signing_key = MagicMock()
+        signing_key.key = key.public_key()
+        with patch.object(
+            provider._jwk_client, "get_signing_key_from_jwt", return_value=signing_key
+        ):
+            yield provider
+
+    @pytest.fixture
+    def oidc_client(self, provider):
+        with (
+            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}),
+            patch("gbserver.api.auth.build_provider_list", return_value=[provider]),
+        ):
+            yield TestClient(_make_app())
+
+    @staticmethod
+    def _assert_invalid(response):
+        assert response.status_code == 401
+        assert response.json() == _INVALID_BODY
+        assert response.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+
+    def test_expired_token(self, oidc_client, key):
+        token = _make_test_jwt(key, _oidc_claims(exp=int(time.time()) - 60))
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": f"Bearer {token}"})
+        )
+
+    def test_forged_token(self, oidc_client):
+        token = _make_test_jwt(_make_rsa_keypair(), _oidc_claims())
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": f"Bearer {token}"})
+        )
+
+    def test_unrecognized_token(self, oidc_client):
+        self._assert_invalid(
+            oidc_client.get("/test", headers={"Authorization": "Bearer ghp_opaque"})
+        )
+
+    def test_wrong_api_key(self):
+        with patch.dict(
+            os.environ, {"GBSERVER_AUTH_MODE": "apikey", "GBSERVER_API_KEY": "right"}
+        ):
+            response = TestClient(_make_app()).get(
+                "/test", headers={"Authorization": "Bearer wrong"}
+            )
+        self._assert_invalid(response)
+
+    def test_unknown_auth_mode(self):
+        """An unknown mode rejects every token; nothing falls back to GitHub."""
+        with (
+            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "not-a-mode"}),
+            patch("gbserver.api.auth_providers.requests") as mock_requests,
+        ):
+            response = TestClient(_make_app()).get(
+                "/test", headers={"Authorization": "Bearer ghp_opaque"}
+            )
+        self._assert_invalid(response)
+        mock_requests.get.assert_not_called()
+
+    def test_missing_header(self, oidc_client):
+        response = oidc_client.get("/test")
+        assert response.status_code == 401
+        assert response.json()["code"] == "missing_credentials"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    def test_cache_does_not_outlive_token(self, oidc_client, provider, key):
+        """A cached user is dropped once its token expires, even within the
+        cache lifetime, so the token is validated (and rejected) again."""
+        exp = int(time.time()) + 60
+        token = _make_test_jwt(key, _oidc_claims(exp=exp))
+        headers = {"Authorization": f"Bearer {token}"}
+        assert oidc_client.get("/test", headers=headers).status_code == 200
+
+        after_exp = datetime.fromtimestamp(exp + 1, timezone.utc)
+        with (
+            patch("gbserver.api.auth.get_time", return_value=after_exp),
+            patch.object(
+                provider, "validate_token", return_value=(None, "expired")
+            ) as revalidate,
+        ):
+            self._assert_invalid(oidc_client.get("/test", headers=headers))
+        revalidate.assert_called_once()
