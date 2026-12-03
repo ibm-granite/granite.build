@@ -12,17 +12,20 @@
 # and re-review it when the date passes -- an entry with no removal issue and no
 # expiry is a finding nobody is tracking.
 
-# ---- accepted exposure, no advisory id (#676; follow-up #775) ----
+# ---- accepted exposure, no advisory id (#676; binding narrowed by #775) ----
 # The on-policy rollout server is vLLM's own OpenAI-compatible server: trl 1.x's
 # `trl vllm-serve` (run_vllm_serve.py) execs `vllm serve` with VLLM_SERVER_DEV_MODE=1 and
 # no --api-key. Two steps start one, and for the job's lifetime its routes are reachable,
-# unauthenticated, from the cluster network, including by other users' jobs:
+# unauthenticated, from the cluster network, including by other users' jobs. Since #775
+# neither binds 0.0.0.0; what is accepted is the routes themselves, on the one address
+# each server binds:
 # - student-rollout-generator binds the node's advertised address (`--host "$ADDR"`,
 #   student-rollout-generator/skypilot/step-template.yaml): the trainer that calls it runs
 #   in a different allocation, so that address has to be reachable from the cluster.
 # - logit-distill's in-allocation server (vllm_num_servers > 0, no `vllm` input; the
-#   run_vllm_serve call in logit-distill/skypilot/step-template.yaml) passes no --host, so
-#   it binds trl's default, 0.0.0.0: every interface of the serving node.
+#   run_vllm_serve call in logit-distill/skypilot/step-template.yaml) binds its own
+#   node's address (`--host "$SERVE_HOST"`), the same address the trainer is told and the
+#   health gate probes.
 # A caller can generate with the student (/v1/completions, /v1/chat/completions,
 # /tokenize), push weights into it (/init_weight_transfer_engine, /update_weights: the
 # served model is then the caller's), call into the workers (/collective_rpc), pause, sleep
@@ -31,9 +34,7 @@
 # --api-key would not close this: vLLM guards only /v1, /v2, /inference and /cohere paths,
 # and trl's client sends no key. Accepted for now: the server holds only the student this
 # build trained, and the exposure ends with the job. No vLLM 0.33.0 advisory remains
-# below; re-judge any future one against this server. #775 is the
-# follow-up: bind each server to the node's address, or to loopback where the trainer
-# shares its node. Until 2027-05-31.
+# below; re-judge any future one against this server. Until 2027-05-31.
 
 # ---- accepted HIGH advisories ----
 # None. The vllm 0.33.0 lock (#676) moved vllm, torch, transformers, accelerate, fsspec

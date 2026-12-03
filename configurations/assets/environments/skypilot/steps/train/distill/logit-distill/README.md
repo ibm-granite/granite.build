@@ -117,6 +117,11 @@ the NVIDIA driver, so the image's own `/etc/ld.so.cache` misses `libcuda.so` and
 driver discovery fails with "libcuda.so cannot found!" otherwise. Unconditional and
 harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/README.md`.
 
+The in-allocation servers stop when training ends: rank 0 writes a per-launch stop marker
+as soon as the trainer exits 0, and each serving node stops its server and exits 0, so a
+successful run releases its serving nodes instead of holding them to the job's time limit.
+A server that dies on its own fails the job, rather than leaving the trainer waiting on it.
+
 | Field | Type | Purpose |
 |---|---|---|
 | `vllm_num_servers` | integer | `> 0` selects on-policy, and is required by `lmbda > 0` (the renderer refuses `lmbda > 0` with `0`). Without the optional `vllm` input bound, dedicates the **last** N nodes of the allocation to serving the student under vLLM and trains on the rest. Default: `0`. |
@@ -787,12 +792,21 @@ allocations (`n_sync_params: 362`). The renderer refuses the `vllm` input with `
 would train off-policy while a server sat idle) or with `lmbda: 0` (the student would never
 generate).
 
-The in-allocation server (no `vllm` input) passes no `--host`, so trl's `vllm-serve` binds
-its default, `0.0.0.0`: every interface of the serving node, with no API key. For the
-job's lifetime anyone who can reach that node can generate with the student, push weights
-into it or call into its workers. The image's `images/gpu/scan-ignore` records this as an
-accepted exposure, until 2027-05-31; #775 tracks binding it to the
-node's address or to loopback.
+The in-allocation server (no `vllm` input) serves on the serving node's own address: the
+server binds it (`--host`, #775), and the trainer is told it on gold.py's command line —
+`--vllm_mode server`, `--vllm_server_port` and the first serving node as
+`--vllm_server_host` (#776). trl's default host is `0.0.0.0`, which as a client address
+means the trainer's own node, where no server runs. With `vllm_num_servers > 1` the
+multi-server env vars (`VLLM_SERVER_HOSTS`, `VLLM_SERVER_PORTS`,
+`VLLM_NCCL_COORDINATOR_PORTS`) are exported for `custom_gold_trainer.py`. Before the
+trainer launches, every trainer node waits (up to 1800 s, then fails loudly) for each
+serving node to answer vLLM's `/health` — trl's own client waits only 240 s
+(`vllm_server_timeout`), less than a cold model load can take.
+
+The routes are still unauthenticated, with no API key, on the one address the server
+binds: for the job's lifetime anyone who can reach the serving node can generate with
+the student, push weights into it or call into its workers. The image's
+`images/gpu/scan-ignore` records this as an accepted exposure, until 2027-05-31.
 
 ## Running as root
 

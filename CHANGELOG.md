@@ -579,6 +579,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: logit-distill's in-allocation vLLM split tells the trainer where the server
+  is, and no distill rollout server binds every interface (#776, #775).** In
+  logit-distill's in-allocation on-policy mode (`vllm_num_servers > 0` with the `vllm`
+  input unbound), the trainer was never given the serving nodes' address: it fell back to
+  trl's default `vllm_server_host`, `0.0.0.0`, which as a client address means the
+  trainer's own node, where no server runs. Nothing had exercised the path — every
+  logit-distill build test sets `vllm_num_servers: 0`, and the distill recipe's on-policy
+  targets use the external server. The step now computes the serving nodes' addresses from
+  `SKYPILOT_NODE_IPS` (the last `vllm_num_servers` entries of the same rank-ordered list
+  the master address comes from), passes `--vllm_mode server --vllm_server_host <first
+  serving node> --vllm_server_port ${KD_VLLM_API_PORT:-8001}` to the trainer through
+  `VLLM_ARGS` the way the external-server branch does, and with more than one server
+  exports the `VLLM_SERVER_HOSTS`, `VLLM_SERVER_PORTS` and `VLLM_NCCL_COORDINATOR_PORTS`
+  env vars `custom_gold_trainer.py`'s multi-server block reads (coordinator ports from
+  trl's `vllm_group_port` default, 51216, one distinct port per client on the trainer's
+  node). Before the trainer launches, each trainer node waits for every serving node to
+  answer vLLM's `/health` (at most 1800 s of wall clock, then a FATAL exit naming the
+  nodes and each one's last probe error); trl's own client (240 s `vllm_server_timeout`)
+  can give up during a cold model load. The server itself now binds its own node's address
+  (`--host`) instead of trl's default `0.0.0.0`, every interface of the serving node
+  (#775); student-rollout-generator already bound its advertised address and is unchanged.
+  The in-allocation servers now stop when training ends: rank 0 writes a per-launch stop
+  marker as soon as the trainer exits 0, and each serving rank stops its server and exits
+  0, instead of serving on to the job's time limit. A `gold_config.vllm_mode` other than
+  `server` is now refused when the run uses a vLLM server (`vllm_num_servers > 0` or the
+  `vllm` input bound), at the same render as the tracking rules: the rendered config
+  states `server` and trl lets the command-line flag override it, so any other mode would
+  run a colocated vLLM engine in every trainer process and leave the serving nodes idle.
+  With the `vllm` input bound, `vllm_num_servers > 1` is refused too: that input names one
+  server. The routes remain unauthenticated on the one address each server binds, still
+  accepted in `steps/train/distill/images/gpu/scan-ignore` until 2027-05-31; the USAGE
+  notes of both steps and that entry now describe what is left. `golden_run_scripts.json`
+  is regenerated — the role split is a run-time branch, so all five cases gain the same
+  in-allocation hunks. The step tests cover a 4-node, 2-server split and a
+  `KD_VLLM_API_PORT` override. On a 2-node SLURM run the trainer found the server, the
+  health gate passed and both on-policy steps trained, with weight syncing off (the sync
+  itself is #869).
+
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
   guard, and trl's evaluation runs `compute_loss`, so after an evaluation the next training

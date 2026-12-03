@@ -12,6 +12,7 @@ whether or not ``make space`` has been run.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -480,6 +481,949 @@ class TestExternalVllmServer:
     def test_an_unparseable_url_fails_loudly(self, run_script):
         """Rather than launching a trainer that cannot reach anything."""
         assert "could not parse a host out of vllm_server_url" in run_script
+
+
+def _start_health_server():
+    """A real HTTP server on 127.0.0.1 answering every GET with 200, for the
+    health-gate tests. It binds port 0 and reports the port it got, so no other
+    process can take the port between choosing and binding it."""
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import http.server, sys\n"
+            "class H(http.server.BaseHTTPRequestHandler):\n"
+            "    def do_GET(self):\n"
+            "        self.send_response(200)\n"
+            "        self.end_headers()\n"
+            "    def log_message(self, *a):\n"
+            "        pass\n"
+            "s = http.server.HTTPServer(('127.0.0.1', 0), H)\n"
+            "print(s.server_address[1], flush=True)\n"
+            "s.serve_forever()",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    return server, int(server.stdout.readline())
+
+
+class TestInAllocationVllmServer:
+    """The on-policy path where the LAST vllm_num_servers nodes serve (#776, #775).
+
+    Until #776 the trainer was never told the serving nodes' address: it fell back
+    to trl's default vllm_server_host, 0.0.0.0, which as a CLIENT address means the
+    trainer's own node — where no server runs. And until #775 the server itself
+    bound trl's default 0.0.0.0: every interface of the serving node. The
+    role-split block is EXECUTED here the way TestExternalVllmServer executes the
+    URL parsing, because a wrong host is a connection error minutes into an
+    allocated run.
+    """
+
+    # 3 nodes: the master is line 1, so 1 server serves on 10.0.0.3 and 2 servers
+    # on 10.0.0.2,10.0.0.3.
+    _IPS = "10.0.0.1\n10.0.0.2\n10.0.0.3"
+
+    @staticmethod
+    def _render(vllm_servers=1, vllm_url=""):
+        from jinja2 import Template
+
+        step = yaml.safe_load(_STEP.read_text())
+        script = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"][
+            "run"
+        ]
+        config = dict(step["config"])
+        config["gold_config"] = dict(
+            config["gold_config"], vllm_num_servers=vllm_servers
+        )
+        return Template(script).render(config=config, bindings=_bindings(vllm_url))
+
+    @classmethod
+    def _split_block(cls, vllm_servers=1, vllm_url=""):
+        """The role-split block (VLLM_URL= through its closing fi), which picks the
+        external or the in-allocation server at run time."""
+        rendered = cls._render(vllm_servers, vllm_url)
+        start = rendered.index('VLLM_URL="')
+        trunk = rendered.index("TRAINER_NODES=$(( NODES - VLLM_SERVERS ))")
+        end = rendered.index("\nfi\n", trunk) + len("\nfi\n")
+        return rendered[start:end]
+
+    @classmethod
+    def _health_block(cls):
+        """The health gate (its if through its closing fi)."""
+        rendered = cls._render()
+        start = rendered.index(
+            'if [ -z "${VLLM_URL:-}" ] && [ "$VLLM_SERVERS" -gt 0 ]; then'
+        )
+        end = rendered.index("\nfi\n", start) + len("\nfi\n")
+        return rendered[start:end]
+
+    @staticmethod
+    def _serve_stub(tmp_path):
+        """A stub PYBIN for the serving branch: it must behave like the vLLM the
+        hold loop holds — record the command line and its pid (in files, before
+        anything else: with the stop arriving fast, a stub's stdout is racy),
+        then run until something stops it. `exec sleep` so the pid the script
+        holds IS the sleep: the TERM the stop path sends lands on it, not on a
+        shell around it. With SERVE_AUTOSTOP set the stub also writes the stop
+        marker once it has recorded itself — training ending — which is what
+        lets _exec_split's one-shot runs observe a clean stop however the race
+        with the stub's startup falls; the ordering (record, then marker) is
+        what makes the files deterministic to read afterwards."""
+        pybin = tmp_path / "pybin"
+        if not pybin.exists():
+            pybin.write_text(
+                "#!/bin/sh\n"
+                'printf "SERVE: %s\\n" "$*" > "$SERVE_LOG"\n'
+                '[ -z "${SERVE_PIDFILE:-}" ] || echo $$ > "$SERVE_PIDFILE"\n'
+                '[ -z "${SERVE_AUTOSTOP:-}" ] || : > "$VLLM_STOP_FILE"\n'
+                "exec sleep 300\n"
+            )
+            pybin.chmod(0o755)
+        return pybin
+
+    @staticmethod
+    def _serve_log(tmp_path):
+        """Where the stub server records its command line."""
+        return tmp_path / "serve.log"
+
+    @classmethod
+    def _hold_block(cls, servers="1", url=""):
+        """The role-split block with the hold loop's patience shortened: the
+        10s marker poll and the 1s stop grace become fractions of a second, so
+        the tests exercise the stopping, the failure and the signal, not the
+        waiting."""
+        block = cls._split_block(servers, url)
+        block = block.replace("sleep 10 </dev/null", "sleep 0.2 </dev/null")
+        block = block.replace("sleep 1\n", "sleep 0.1\n")
+        assert "sleep 0.2 </dev/null" in block, "the hold loop's poll moved"
+        return block
+
+    def _exec_split(
+        self,
+        tmp_path,
+        servers="1",
+        rank="0",
+        url="",
+        nodes="3",
+        ips=None,
+        kd_port=None,
+    ):
+        """Run the role-split block as rank `rank` of the allocation (3 nodes by
+        default). PYBIN is a stub, so a serving rank starts the stub server in
+        the background — the hold loop then holds it — instead of starting vLLM;
+        the stub records its command line (SERVE_AUTOSTOP: it ends the training
+        itself once it has, so the run finishes with a clean stop however the
+        race with its startup falls). A trainer rank falls through to the probe
+        lines, which print what the trainer would have been told. `nodes`/`ips`
+        swap the allocation's topology (the 4-node cases); `kd_port` sets
+        KD_VLLM_API_PORT, the reference launcher's port override."""
+        pybin = self._serve_stub(tmp_path)
+        stop_file = tmp_path / "vllm-stop" / "sky-test" / "stop"
+        stop_file.parent.mkdir(parents=True, exist_ok=True)
+        # A fresh attempt: a marker an earlier run in this tmp_path left must
+        # not stop this one's server at its first poll, before the stub has
+        # even recorded itself.
+        stop_file.unlink(missing_ok=True)
+        script = (
+            "set -eu\n"
+            + self._hold_block(servers, url)
+            + 'echo "HOSTS=${VLLM_HOSTS-<unset>}"\n'
+            + 'echo "HOST=${VLLM_HOST-<unset>}"\n'
+            + 'echo "PORT=${VLLM_PORT-<unset>}"\n'
+            + 'echo "ARGS=${VLLM_ARGS-<unset>}"\n'
+            + 'echo "MULTI=${VLLM_SERVER_HOSTS-}|${VLLM_SERVER_PORTS-}'
+            '|${VLLM_NCCL_COORDINATOR_PORTS-}"\n'
+        )
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "NODE_RANK": rank,
+            "NODES": nodes,
+            "GPUS": "8",
+            "VLLM_SERVERS": servers,
+            "SKYPILOT_NODE_IPS": ips if ips is not None else self._IPS,
+            "PYBIN": str(pybin),
+            "VLLM_STOP_FILE": str(stop_file),
+            "SERVE_PIDFILE": str(tmp_path / "serve.pid"),
+            "SERVE_LOG": str(self._serve_log(tmp_path)),
+            "SERVE_AUTOSTOP": "1",
+        }
+        if kd_port is not None:
+            env["KD_VLLM_API_PORT"] = kd_port
+        return subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    def test_the_trainer_is_told_the_serving_nodes_address(self, tmp_path):
+        """#776: the trainer gets --vllm_mode server plus the first serving node's
+        host and port on gold.py's command line, through VLLM_ARGS the way the
+        external-server branch passes them. The port is KD_VLLM_API_PORT, the same
+        env var the server's own --port reads."""
+        result = self._exec_split(tmp_path, servers="1")
+        assert result.returncode == 0, result.stderr
+        assert (
+            "in-allocation vLLM server at 10.0.0.3:8001; 2 of 3 node(s) train"
+            in result.stdout
+        )
+        assert "HOSTS=10.0.0.3" in result.stdout
+        assert "PORT=8001" in result.stdout
+        assert (
+            "ARGS=--vllm_mode server --vllm_sync_frequency 1 "
+            "--vllm_server_host 10.0.0.3 --vllm_server_port 8001" in result.stdout
+        )
+
+    def test_the_addresses_are_the_last_vllm_servers_entries(self, tmp_path):
+        """The serving nodes are the LAST VLLM_SERVERS lines of the rank-ordered
+        SKYPILOT_NODE_IPS (the master address takes the first), so with 2 servers
+        on 3 nodes the trainer is pointed at line 2, not at the master."""
+        result = self._exec_split(tmp_path, servers="2")
+        assert result.returncode == 0, result.stderr
+        assert (
+            "in-allocation vLLM server at 10.0.0.2,10.0.0.3:8001; 1 of 3 node(s) train"
+            in result.stdout
+        )
+        assert "HOSTS=10.0.0.2,10.0.0.3" in result.stdout
+        assert "HOST=10.0.0.2" in result.stdout
+
+    def test_the_in_allocation_args_mirror_the_external_branch(self):
+        """--vllm_mode and --vllm_sync_frequency reach gold.py on this path too,
+        from the same config keys the external branch reads (the render, not an
+        execution: the values themselves are the executed tests above)."""
+        rendered = self._render(1)
+        branch = rendered[
+            rendered.index(
+                "TRAINER_NODES=$(( NODES - VLLM_SERVERS ))"
+            ) : rendered.index("# --use_vllm")
+        ]
+        assert 'VLLM_ARGS="--vllm_mode server"' in branch
+        assert 'VLLM_ARGS="$VLLM_ARGS --vllm_sync_frequency 1"' in branch
+        assert (
+            'VLLM_ARGS="$VLLM_ARGS --vllm_server_host $VLLM_HOST '
+            '--vllm_server_port $VLLM_PORT"' in branch
+        )
+
+    def test_two_servers_export_the_multi_server_env_vars(self, tmp_path):
+        """custom_gold_trainer.py's multi-server block (vllm_num_servers > 1) reads
+        three comma-joined env vars: one host, API port and NCCL coordinator port
+        per server, the first coordinator port equal to trl's vllm_group_port
+        default (51216 — the template passes no --vllm_group_port) and the rest
+        distinct, because each client opens its own rendezvous on the trainer's
+        node."""
+        result = self._exec_split(tmp_path, servers="2")
+        assert result.returncode == 0, result.stderr
+        assert "MULTI=10.0.0.2,10.0.0.3|8001,8001|51216,51217" in result.stdout
+
+    def test_one_server_exports_no_multi_server_env_vars(self, tmp_path):
+        """The trainer reads them only when vllm_num_servers > 1; exporting them
+        anyway would be configuration nothing reads."""
+        result = self._exec_split(tmp_path, servers="1")
+        assert result.returncode == 0, result.stderr
+        assert "MULTI=||" in result.stdout
+
+    # 4 nodes: the multi-server topology that still leaves more than one
+    # trainer, which the 3-node cases above cannot show (2 servers there leave
+    # a single trainer node).
+    _IPS4 = "10.0.0.1\n10.0.0.2\n10.0.0.3\n10.0.0.4"
+
+    def test_four_nodes_two_servers_train_two_and_serve_two(self, tmp_path):
+        """NODES=4 with vllm_num_servers 2: ranks 0-1 train and ranks 2-3 serve,
+        each server binding its own node's address; the trainer is told the
+        FIRST serving node, and the three multi-server env vars carry one entry
+        per server."""
+        common = {"servers": "2", "nodes": "4", "ips": self._IPS4}
+        result = self._exec_split(tmp_path, **common)
+        assert result.returncode == 0, result.stderr
+        assert (
+            "in-allocation vLLM server at 10.0.0.3,10.0.0.4:8001; 2 of 4 node(s) train"
+            in result.stdout
+        )
+        assert "HOSTS=10.0.0.3,10.0.0.4" in result.stdout
+        assert "HOST=10.0.0.3" in result.stdout
+        assert (
+            "ARGS=--vllm_mode server --vllm_sync_frequency 1 "
+            "--vllm_server_host 10.0.0.3 --vllm_server_port 8001" in result.stdout
+        )
+        assert "MULTI=10.0.0.3,10.0.0.4|8001,8001|51216,51217" in result.stdout
+        # Rank 1 falls through to the trainer path too (rank 0's run above
+        # already did); ranks 2 and 3 start and hold the stub server, each on
+        # its own address.
+        result = self._exec_split(tmp_path, rank="1", **common)
+        assert result.returncode == 0, result.stderr
+        assert "SERVE:" not in result.stdout
+        for rank, host in (("2", "10.0.0.3"), ("3", "10.0.0.4")):
+            result = self._exec_split(tmp_path, rank=rank, **common)
+            assert result.returncode == 0, result.stderr
+            assert f"rank {rank} serving the student under vLLM" in result.stdout
+            serve = self._serve_log(tmp_path).read_text()
+            assert f"--host {host}" in serve
+            assert "--port 8001" in serve
+
+    @pytest.mark.parametrize(
+        "servers,rank,host",
+        [
+            ("1", "2", "10.0.0.3"),
+            ("2", "1", "10.0.0.2"),
+            ("2", "2", "10.0.0.3"),
+        ],
+    )
+    def test_the_server_binds_its_own_nodes_address(
+        self, tmp_path, servers, rank, host
+    ):
+        """#775: each serving node binds ITS entry of the serving-host list — not
+        trl's default 0.0.0.0, every interface of the node — and listens on the
+        port the trainer is told."""
+        result = self._exec_split(tmp_path, servers=servers, rank=rank)
+        assert result.returncode == 0, result.stderr
+        assert f"rank {rank} serving the student under vLLM" in result.stdout
+        serve = self._serve_log(tmp_path).read_text()
+        assert f"--host {host}" in serve
+        assert "--port 8001" in serve
+        assert "0.0.0.0" not in serve
+
+    def test_the_trainer_waits_for_the_servers_health(self):
+        """#776: the trainer is gated on every serving node answering /health —
+        vLLM's readiness route, the one trl's VLLMClient.check_server probes (trl
+        is not installed here, so the block is exercised against a real HTTP
+        server instead)."""
+        server, port = _start_health_server()
+        try:
+            result = subprocess.run(
+                ["bash", "-c", "set -eu\n" + self._health_block()],
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "NODE_RANK": "0",
+                    "VLLM_URL": "",
+                    "VLLM_SERVERS": "1",
+                    "VLLM_HOSTS": "127.0.0.1",
+                    "VLLM_PORT": str(port),
+                    "PYBIN": sys.executable,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+        assert result.returncode == 0, result.stderr
+        # The bound is wall clock now, so an epoch-second boundary crossed
+        # mid-probe can read the elapsed as 1s; what matters is that the gate
+        # passed — and that the wait printed nothing while it was still normal.
+        assert re.search(r"vLLM server\(s\) healthy after \d+s", result.stdout)
+        assert result.stderr == ""
+
+    def test_an_unhealthy_server_fails_the_trainer_loudly(self):
+        """Bounded, with a FATAL line naming the nodes and a non-zero exit, rather
+        than a trainer that dies in trl's 240s client timeout while holding the
+        allocation. The deadline is set to now here (the bound is wall clock, so
+        one assignment shortens it), which fails the first cycle at once."""
+        block = self._health_block().replace("_hstart + 1800 ))", "_hstart + 0 ))")
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + block],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "VLLM_URL": "",
+                "VLLM_SERVERS": "1",
+                "VLLM_HOSTS": "127.0.0.1",
+                # Nothing listens here, and the probe's connection is refused at
+                # once, so only the shortened wait bounds the runtime.
+                "VLLM_PORT": "1",
+                "PYBIN": sys.executable,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 1
+        assert "not healthy on port 1" in result.stderr
+        assert "127.0.0.1" in result.stderr
+        # The probe prints why it failed, and the FATAL carries it.
+        assert "last probe error for 127.0.0.1:" in result.stderr
+        assert "URLError" in result.stderr
+
+    def test_the_timeouts_fatal_carries_the_last_probe_error(self, tmp_path):
+        """The probe's stderr is captured per host and printed by the FATAL: a
+        probe failing for its own reason is otherwise indistinguishable from an
+        unhealthy server and burns the full bound on every node. PYBIN is a stub
+        that fails WITH stderr — what a probe-level failure (the column-0 trick
+        breaking) looks like from the gate's side. A refused connection is the
+        test above."""
+        pybin = tmp_path / "pybin-fail"
+        pybin.write_text('#!/bin/sh\necho "probe exploded" >&2\nexit 1\n')
+        pybin.chmod(0o755)
+        block = self._health_block().replace("_hstart + 1800 ))", "_hstart + 0 ))")
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + block],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "VLLM_URL": "",
+                "VLLM_SERVERS": "1",
+                "VLLM_HOSTS": "127.0.0.1",
+                "VLLM_PORT": "1",
+                "PYBIN": str(pybin),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 1
+        assert "not healthy on port 1" in result.stderr
+        assert "last probe error for 127.0.0.1:" in result.stderr
+        assert "probe exploded" in result.stderr
+
+    def test_a_probe_error_is_not_printed_while_the_wait_is_still_normal(
+        self, tmp_path
+    ):
+        """The capture is silent: a probe that fails once (with stderr) and then
+        answers leaves nothing in the gate's output — the error reaches the
+        output only through the FATAL above."""
+        pybin = tmp_path / "pybin-flaky"
+        pybin.write_text(
+            "#!/bin/sh\n"
+            'if [ ! -e "$FLAKED" ]; then\n'
+            '  : > "$FLAKED"\n'
+            '  echo "probe exploded" >&2\n'
+            "  exit 1\n"
+            "fi\n"
+        )
+        pybin.chmod(0o755)
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._health_block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "VLLM_URL": "",
+                "VLLM_SERVERS": "1",
+                "VLLM_HOSTS": "127.0.0.1",
+                "VLLM_PORT": "1",
+                "PYBIN": str(pybin),
+                "FLAKED": str(tmp_path / "flaked"),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert re.search(r"vLLM server\(s\) healthy after \d+s", result.stdout)
+        assert "probe exploded" not in result.stdout
+        assert result.stderr == ""
+
+    def test_off_policy_does_not_wait(self):
+        """VLLM_SERVERS=0 short-circuits the gate: an off-policy run renders the
+        same script and must not gain a wait (or a VLLM_HOSTS reference)."""
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._health_block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "VLLM_URL": "",
+                "VLLM_SERVERS": "0",
+                "PYBIN": sys.executable,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "healthy" not in result.stdout
+
+    def test_an_external_server_does_not_wait_here(self):
+        """With the `vllm` input bound, readiness is student-rollout-generator's
+        health gate: it publishes the URL only once /health passes, so waiting here
+        would duplicate it — and VLLM_HOSTS is not even set on that path."""
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._health_block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "VLLM_URL": "http://10.0.0.9:8001",
+                "VLLM_SERVERS": "1",
+                "PYBIN": sys.executable,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "healthy" not in result.stdout
+
+    def test_an_external_server_still_takes_its_address_from_the_url(self, tmp_path):
+        """The in-allocation work leaves the external branch alone: with the `vllm`
+        input bound every node trains, and the trainer's address comes from the
+        URL, not from SKYPILOT_NODE_IPS."""
+        result = self._exec_split(tmp_path, servers="1", url="http://10.0.0.9:9001")
+        assert result.returncode == 0, result.stderr
+        assert (
+            "external vLLM server at 10.0.0.9:9001; all 3 node(s) train"
+            in result.stdout
+        )
+        assert (
+            "ARGS=--vllm_mode server --vllm_sync_frequency 1 "
+            "--vllm_server_host 10.0.0.9 --vllm_server_port 9001" in result.stdout
+        )
+        assert "HOSTS=<unset>" in result.stdout
+
+    def test_kd_vllm_api_port_reaches_the_trainer_the_server_and_the_gate(
+        self, tmp_path
+    ):
+        """KD_VLLM_API_PORT is read once into VLLM_PORT, and the trainer's
+        --vllm_server_port, the server's --port and the health gate's probe all
+        follow it — three ports that must not disagree. The gate is executed
+        against a real HTTP server bound to the overridden port (the serving
+        host is the allocation's last node, here 127.0.0.1), so the probe that
+        answers is provably on that port; the serving rank's stub server
+        carries the same port."""
+        server, port = _start_health_server()
+        ips = "10.0.0.1\n10.0.0.2\n127.0.0.1"
+        try:
+            # The trainer rank runs the role split and then the gate, the way
+            # the full script does: the split sets VLLM_PORT from the override
+            # and the gate probes the real server on it. The ARGS echo is the
+            # one _exec_split adds, so the trainer's command line is asserted
+            # the same way the split tests assert it.
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    "set -eu\n"
+                    + self._split_block("1")
+                    + 'echo "ARGS=${VLLM_ARGS-<unset>}"\n'
+                    + self._health_block(),
+                ],
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "NODE_RANK": "0",
+                    "NODES": "3",
+                    "GPUS": "8",
+                    "VLLM_SERVERS": "1",
+                    "SKYPILOT_NODE_IPS": ips,
+                    "KD_VLLM_API_PORT": str(port),
+                    "PYBIN": sys.executable,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            serve = self._exec_split(
+                tmp_path, servers="1", rank="2", ips=ips, kd_port=str(port)
+            )
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+        assert result.returncode == 0, result.stderr
+        assert f"in-allocation vLLM server at 127.0.0.1:{port}" in result.stdout
+        assert f"--vllm_server_port {port}" in result.stdout
+        assert re.search(r"vLLM server\(s\) healthy after \d+s", result.stdout)
+        assert serve.returncode == 0, serve.stderr
+        serve_line = self._serve_log(tmp_path).read_text()
+        assert "--host 127.0.0.1" in serve_line
+        assert f"--port {port}" in serve_line
+
+    # ── the server stops when training ends (#776) ───────────────────────────
+    #
+    # The serving branch used to `exec` the server, so nothing ever stopped it:
+    # a successful trainer left the serving node — and the job, and the build's
+    # train target — running until the job's time limit (a 2026-12-03 cluster
+    # run trained, pushed its checkpoint, then sat idle on 4 GPUs for an hour
+    # until it was cancelled). The hold loop is executed here against a stub
+    # server that runs until something stops it, with the poll and grace
+    # shortened (_hold_block): what is exercised is the stop, the failure and
+    # the signal, not the patience.
+
+    # Well under the hold loop's real 10s poll even doubled, but generous for a
+    # loaded machine: the tests below only need the loop to still be WAITING
+    # after this long, which one shortened poll cycle already proves.
+    _STILL_WAITING = 1.0
+    _HOLD_TIMEOUT = 30
+
+    @staticmethod
+    def _stop_file(tmp_path, launch="sky-this-launch"):
+        """The stop marker of `launch`'s attempt, under the shared root the
+        template derives (a vllm-stop/ sibling of checkpoints/, one directory
+        per launch id)."""
+        return tmp_path / "vllm-stop" / launch / "stop"
+
+    def _run_serving(self, tmp_path, stop, rank="2", servers="1", stub=None):
+        """Start the serving branch (shortened polls) as a background process
+        with the stub server recording its pid. Returns the Popen and the
+        pidfile; the caller decides when the marker appears."""
+        pidfile = tmp_path / "serve.pid"
+        pybin = stub or self._serve_stub(tmp_path)
+        proc = subprocess.Popen(
+            ["bash", "-c", "set -eu\n" + self._hold_block(servers)],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": rank,
+                "NODES": "3",
+                "GPUS": "8",
+                "VLLM_SERVERS": servers,
+                "SKYPILOT_NODE_IPS": self._IPS,
+                "PYBIN": str(pybin),
+                "VLLM_STOP_FILE": str(stop),
+                "SERVE_PIDFILE": str(pidfile),
+                "SERVE_LOG": str(self._serve_log(tmp_path)),
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return proc, pidfile
+
+    def test_the_marker_stops_the_server_and_exits_zero(self, tmp_path):
+        """The hold loop keeps waiting while the server lives; rank 0's marker
+        then stops the stub (the process itself is gone, not just the script)
+        and the rank exits 0, in one log line — the serving rank's half of what
+        the 2026-12-03 run showed missing."""
+        stop = self._stop_file(tmp_path)
+        proc, pidfile = self._run_serving(tmp_path, stop)
+        try:
+            # No marker yet: several shortened poll cycles in, the rank is still
+            # holding and the stub is still alive.
+            deadline = time.monotonic() + 10
+            while not pidfile.exists():
+                assert time.monotonic() < deadline, "the stub server never started"
+                time.sleep(0.05)
+            stub = int(pidfile.read_text())
+            time.sleep(self._STILL_WAITING)
+            assert proc.poll() is None, proc.stdout
+            os.kill(stub, 0)
+            stop.parent.mkdir(parents=True, exist_ok=True)
+            stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
+            out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+        assert proc.returncode == 0, proc.stderr
+        assert "training ended; stopped the vLLM server" in out
+        assert out.count("training ended; stopped") == 1
+        # The stub itself is gone, not merely orphaned.
+        with pytest.raises(ProcessLookupError):
+            os.kill(stub, 0)
+
+    def test_a_server_that_dies_on_its_own_fails_the_rank(self, tmp_path):
+        """No marker exists and the server exits: the rank exits non-zero with
+        a FATAL, so the job fails and takes the trainer down rather than
+        leaving it waiting on a dead server."""
+        stub = tmp_path / "pybin-dies"
+        stub.write_text('#!/bin/sh\necho "SERVE: $*"\nexit 7\n')
+        stub.chmod(0o755)
+        stop = self._stop_file(tmp_path)
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._hold_block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "2",
+                "NODES": "3",
+                "GPUS": "8",
+                "VLLM_SERVERS": "1",
+                "SKYPILOT_NODE_IPS": self._IPS,
+                "PYBIN": str(stub),
+                "VLLM_STOP_FILE": str(stop),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 7
+        assert "FATAL: the vLLM server exited (rc=7) before training ended" in (
+            result.stderr
+        )
+        assert not stop.exists()
+
+    def test_a_server_that_exits_as_training_ends_is_a_clean_stop(self, tmp_path):
+        """The marker lands as the server exits: training ended, so the rank
+        exits 0 without a FATAL, whichever of the loop's checks sees it."""
+        stop = self._stop_file(tmp_path)
+        stub = tmp_path / "pybin-ends"
+        stub.write_text(
+            '#!/bin/sh\nmkdir -p "$(dirname "$VLLM_STOP_FILE")"\n'
+            ': > "$VLLM_STOP_FILE"\nexit 0\n'
+        )
+        stub.chmod(0o755)
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._hold_block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": "2",
+                "NODES": "3",
+                "GPUS": "8",
+                "VLLM_SERVERS": "1",
+                "SKYPILOT_NODE_IPS": self._IPS,
+                "PYBIN": str(stub),
+                "VLLM_STOP_FILE": str(stop),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "FATAL" not in result.stderr
+        assert "training ended" in result.stdout
+
+    def test_a_term_takes_the_server_down_and_exits_143(self, tmp_path):
+        """A TERM to the serving rank stops the stub server and exits 143
+        (128 + signo), the status a signal-killed shell reports — the hold
+        loop's on_signal, the same shape and wording as student-rollout-
+        generator's."""
+        stop = self._stop_file(tmp_path)
+        proc, pidfile = self._run_serving(tmp_path, stop)
+        try:
+            deadline = time.monotonic() + 10
+            while not pidfile.exists():
+                assert time.monotonic() < deadline, "the stub server never started"
+                time.sleep(0.05)
+            stub = int(pidfile.read_text())
+            proc.terminate()
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+        assert proc.returncode == 143
+        assert "FATAL: received SIGTERM while serving; stopping the vLLM server" in err
+        with pytest.raises(ProcessLookupError):
+            os.kill(stub, 0)
+
+    def test_a_stale_marker_from_another_launch_does_not_stop_the_server(
+        self, tmp_path
+    ):
+        """TRAIN_DIR is stable across build retries and GB_BUILD_WORKDIR
+        survives a retry_workload relaunch, so the marker's directory is keyed
+        on the launch id: a marker an earlier attempt wrote (here, one
+        launch-id directory over) must not stop this attempt's server."""
+        stale = self._stop_file(tmp_path, "sky-earlier-launch")
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_text("tr-8\nlogit-distill rank 0: training exited 0\n")
+        stop = self._stop_file(tmp_path)
+        proc, pidfile = self._run_serving(tmp_path, stop)
+        try:
+            deadline = time.monotonic() + 10
+            while not pidfile.exists():
+                assert time.monotonic() < deadline, "the stub server never started"
+                time.sleep(0.05)
+            stub = int(pidfile.read_text())
+            time.sleep(self._STILL_WAITING)
+            assert proc.poll() is None, "a stale marker stopped this attempt's server"
+            os.kill(stub, 0)
+            # This attempt's own marker, once written, still stops it cleanly.
+            stop.parent.mkdir(parents=True, exist_ok=True)
+            stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
+            out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+        assert proc.returncode == 0, proc.stderr
+        assert "training ended; stopped the vLLM server" in out
+
+    def test_the_marker_lives_beside_checkpoints_and_is_per_launch(self):
+        """The stop marker must be visible to every node (a sibling of
+        checkpoints/ under the shared root, never inside CKPT_DIR — it would
+        ride along with the emitted artifact) and unique to this launch
+        (keyed on SKYPILOT_TASK_ID, new for every launch, where TRAIN_DIR and
+        GB_BUILD_WORKDIR are not)."""
+        rendered = TestTrainDir._render(train_dir="/w/run/b1/train")
+        assert 'VLLM_STOP_DIR="$TRAIN_DIR/vllm-stop/${SKYPILOT_TASK_ID:' in rendered
+        rendered = TestTrainDir._render()
+        assert (
+            'VLLM_STOP_DIR="${GB_BUILD_WORKDIR:-$PWD}/vllm-stop/${SKYPILOT_TASK_ID:'
+            in rendered
+        )
+        assert 'VLLM_STOP_FILE="$VLLM_STOP_DIR/stop"' in rendered
+        # A sibling of checkpoints/, never inside it: the marker must not ride
+        # along with the emitted checkpoint artifact.
+        line = next(
+            l for l in rendered.splitlines() if l.strip().startswith("VLLM_STOP_DIR=")
+        )
+        assert "checkpoints" not in line
+
+    @classmethod
+    def _trainer_block(cls):
+        """The trainer tail — the training echo through the marker write, the
+        emit block off, so the next thing after the marker is the final
+        rank-0 artifact echo."""
+        rendered = cls._render(1)
+        start = rendered.index('echo "logit-distill: rank $NODE_RANK/$NODES training')
+        end = rendered.index("# Rank 0 only: the executor streams")
+        return rendered[start:end]
+
+    def _run_trainer(self, tmp_path, trainer_rc, url="", servers="1"):
+        """Run the trainer tail as rank 0, with a stub `accelerate` exiting
+        `trainer_rc`. `url`/`servers` pick the mode: the in-allocation split
+        (""/1, the default), off-policy (""/0) or an external server."""
+        bindir = tmp_path / "bin"
+        bindir.mkdir(exist_ok=True)
+        accelerate = bindir / "accelerate"
+        accelerate.write_text(f"#!/bin/sh\nexit {trainer_rc}\n")
+        accelerate.chmod(0o755)
+        stop = self._stop_file(tmp_path)
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._trainer_block()],
+            env={
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "NODE_RANK": "0",
+                "NODES": "3",
+                "GPUS": "8",
+                "TRAINER_NODES": "2" if not url and servers != "0" else "3",
+                "MIP": "10.0.0.1",
+                "MPORT": "29500",
+                "MADDR": "10.0.0.1",
+                "CODE_DIR": "/opt/distill",
+                "CFG": str(tmp_path / "gold_config.yaml"),
+                "CKPT_DIR": str(tmp_path / "checkpoints"),
+                "VLLM_ARGS": "--vllm_mode server",
+                "VLLM_URL": url,
+                "VLLM_SERVERS": servers,
+                "VLLM_STOP_FILE": str(stop),
+                "GB_TARGETRUN_ID": "tr-9",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        return result, stop
+
+    def test_rank_zero_writes_the_marker_when_the_trainer_succeeds(self, tmp_path):
+        """Rank 0 writes the marker as soon as `accelerate launch` has returned
+        0 — before the checkpoint sweep/emit that follows — atomically (tmp +
+        mv, nothing left beside it), with the target run recorded in it."""
+        result, stop = self._run_trainer(tmp_path, trainer_rc=0)
+        assert result.returncode == 0, result.stderr
+        assert "training ended; wrote" in result.stdout
+        assert stop.read_text() == "tr-9\nlogit-distill rank 0: training exited 0\n"
+        # Atomic: only the marker is in its directory.
+        assert sorted(p.name for p in stop.parent.iterdir()) == ["stop"]
+
+    def test_a_failed_trainer_writes_no_marker(self, tmp_path):
+        """`set -e` ends the script at a failing accelerate, before the marker
+        write: the job fails as a whole and the scheduler takes the serving
+        ranks down, so no marker is needed — and none must be left behind for a
+        retried attempt to trip over."""
+        result, stop = self._run_trainer(tmp_path, trainer_rc=7)
+        assert result.returncode == 7
+        assert not stop.exists()
+        assert not stop.parent.exists()
+
+    def test_no_marker_without_in_allocation_servers(self, tmp_path):
+        """Off-policy and external-server runs write no marker: nothing in
+        their allocation is polling for one, and a marker nobody reads is
+        litter in the shared workdir."""
+        for url, servers in (("", "0"), ("http://10.0.0.9:9001", "1")):
+            result, stop = self._run_trainer(
+                tmp_path, trainer_rc=0, url=url, servers=servers
+            )
+            assert result.returncode == 0, result.stderr
+            assert not stop.exists(), (url, servers)
+            assert not stop.parent.exists(), (url, servers)
+
+
+class TestVllmModeRefusal:
+    """gold_config.vllm_mode other than server, on a run that uses a vLLM server.
+
+    render_gold_config.py hard-codes vllm_mode server into every on-policy
+    config, and the key's whole purpose is gold.py's command line, where trl
+    lets the flag override the config. Any other value would run a colocated
+    vLLM engine in every trainer process while the serving nodes idle —
+    silently, which is exactly the class of config the render-time refusals at
+    the top of the run block exist to prevent. The render here registers a
+    raise_error the way gbserver's strict render does, so a refusal fails the
+    render instead of producing a script.
+    """
+
+    @staticmethod
+    def _render(vllm_mode, vllm_servers=0, vllm_url=""):
+        from jinja2 import Environment
+
+        step = yaml.safe_load(_STEP.read_text())
+        script = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"][
+            "run"
+        ]
+        config = dict(step["config"])
+        config["gold_config"] = dict(
+            config["gold_config"],
+            vllm_num_servers=vllm_servers,
+            vllm_mode=vllm_mode,
+        )
+
+        def refuse(msg):
+            raise AssertionError(msg)
+
+        env = Environment()
+        env.globals["raise_error"] = refuse
+        return env.from_string(script).render(
+            config=config, bindings=_bindings(vllm_url)
+        )
+
+    @pytest.mark.parametrize(
+        "servers,url",
+        [(1, ""), (0, "http://10.0.0.9:8001")],
+        ids=["in-allocation", "external"],
+    )
+    def test_a_non_server_mode_is_refused_when_a_server_is_used(self, servers, url):
+        """Both on-policy paths pass --vllm_mode from this key, so both are
+        refused; the message names the value and what to set."""
+        with pytest.raises(AssertionError) as err:
+            self._render("colocate", vllm_servers=servers, vllm_url=url)
+        assert "gold_config.vllm_mode must be server" in str(err.value)
+        assert "'colocate'" in str(err.value)
+
+    def test_an_external_server_with_more_than_one_server_is_refused(self):
+        """The vllm input names one server, and only the in-allocation branch
+        exports the multi-server addresses the trainer needs: refused at render
+        time instead of failing at trainer start on a whole allocation."""
+        with pytest.raises(AssertionError) as err:
+            self._render("server", vllm_servers=2, vllm_url="http://10.0.0.9:8001")
+        assert "vllm_num_servers is 2 with the vllm input bound" in str(err.value)
+        rendered = self._render(
+            "server", vllm_servers=1, vllm_url="http://10.0.0.9:8001"
+        )
+        assert "--vllm_server_host" in rendered
+
+    def test_the_stop_marker_is_rendered_only_for_in_allocation_servers(self):
+        """An external server is neither started nor stopped by this step, so
+        its run defines no stop marker (and needs no SKYPILOT_TASK_ID)."""
+        assert "VLLM_STOP_DIR=" in self._render("server", vllm_servers=1)
+        external = self._render(
+            "server", vllm_servers=1, vllm_url="http://10.0.0.9:8001"
+        )
+        assert "VLLM_STOP_DIR=" not in external
+
+    def test_off_policy_is_not_refused(self):
+        """vllm_num_servers 0 with the vllm input unbound never reaches a server:
+        the trainer is told --use_vllm=False and VLLM_ARGS stays empty, so the
+        mode key is inert rather than refused."""
+        rendered = self._render("colocate")
+        assert "--use_vllm=False" in rendered
+
+    @pytest.mark.parametrize(
+        "servers,url",
+        [(1, ""), (0, "http://10.0.0.9:8001"), (0, "")],
+        ids=["in-allocation", "external", "off-policy"],
+    )
+    def test_server_still_renders(self, servers, url):
+        """The step's own default, and the only value the on-policy paths may
+        pass: every topology that uses a server still renders its script."""
+        rendered = self._render("server", vllm_servers=servers, vllm_url=url)
+        assert 'VLLM_ARGS="--vllm_mode server"' in rendered
 
 
 class TestDistillSourceDelivery:
@@ -1355,8 +2299,13 @@ class TestSlurmExecutorEnv:
 # just before the train_dir change, and pin that nothing train_dir (or rollout_stop_file)
 # adds leaks into a render that does not set it. Regenerated since only for changes that
 # legitimately alter the no-train_dir render, each named in its commit: the shared
-# completeness rule in the watcher, the move-aside's skip for seeded checkpoints, and the
-# watcher's backgrounded, killable sleep (the emit cases only).
+# completeness rule in the watcher, the move-aside's skip for seeded checkpoints, the
+# watcher's backgrounded, killable sleep (the emit cases only), the in-allocation
+# vLLM hunks of #776/#775 (serving-node addresses, the server's own-address bind, the
+# health gate), which render in every case because the role split is a run-time branch,
+# and the health gate's wall-clock bound and per-host probe-error capture, which render
+# with it, and the #776 stop hunks (the serving ranks' hold loop, rank 0's stop marker
+# and its write), which render in every case for the same reason.
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 
@@ -1628,6 +2577,7 @@ class TestTrainDir:
                 "PATH": "/usr/bin:/bin",
                 "NODE_RANK": "1",
                 "NODES": "2",
+                "VLLM_SERVERS": "0",
                 "CONFIG_NAME": "gold_node2",
                 "GB_SKYPILOT_LAUNCH_ID": "launch-tr-3",
             },
