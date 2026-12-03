@@ -1,86 +1,119 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# The site file: every value the pretraining recipe and its environment template
-# need that is a property of a CLUSTER rather than of an experiment.
-#
-# Copy it, fill in your own values, and keep the copy OUT of this repository --
-# ~/.granite.build/local-env/pretrain-k8s.yaml, or a private repo your gbserver's
-# space reads. Then:
-#
-#   scripts/setup-local-space.sh \
-#     --template recipes/pretrain/environments/skypilot-k8s.template.yaml \
-#     --site ~/.granite.build/local-env/pretrain-k8s.yaml \
-#     --name pretrain-k8s
-#
-# which renders the environment, registers it in a standalone space, and sets
-# ENVIRONMENT_URI below to the URI it registered. After that the same file is the
-# recipe's first --param-file:
-#
-#   gb build start -f recipes/pretrain/pretrain/build.yaml \
-#     --param-file ~/.granite.build/local-env/pretrain-k8s.yaml \
-#     --param RUN_NAME=run-$(date +%Y%m%d-%H%M)
+# EXAMPLE site file for the recipes under recipes/pretrain/ on SkyPilot/SLURM:
+# every value the pretraining recipes and their environment need that is a
+# property of a CLUSTER rather than of an experiment.
 #
 # EVERY VALUE HERE IS FAKE. The names are the shape of a real one, nothing more:
-# no cluster, context, registry, PVC, node or HCA named below exists.
+# no cluster, host, account, registry, path or HCA named below exists.
+#
+# Real values live outside this repository, in two layers:
+#   * a cluster layer: the keys of the shared SLURM template (the "Cluster"
+#     sections below) plus GPU_ACCELERATOR and ENVIRONMENT_URI. One file per
+#     cluster, shared by every recipe that runs there.
+#   * a recipe layer: the rest (the "Recipe" sections), this recipe's own keys.
+# This example lists both layers in one file. Keep your copies private: they
+# name your hosts, users, accounts, paths and data. Secrets are named here,
+# never given.
+#
+# Render the environment from the cluster layer:
+#
+#   scripts/setup-local-space.sh \
+#     --template recipes/environments/skypilot-slurm.template.yaml \
+#     --site <cluster-layer.yaml> --name <env-name>
+#
+# which writes the environment into a standalone space and sets ENVIRONMENT_URI
+# in that file to it. Then run with both layers, layered over the recipe's
+# parameters.yaml (a --param KEY=VALUE still overrides any of them):
+#
+#   gb build start -f recipes/pretrain/pretrain/build.yaml \
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param RUN_NAME=run-$(date +%Y%m%d-%H%M)
 #
 # Two rules this file exists to keep:
-#   * No path, image or cluster name in the recipe's parameters.yaml. A parameter
+#   * No path, image or cluster name in the recipes' parameters.yaml. A parameter
 #     is an experiment knob; a path is a site fact. A unit test holds the two sets
 #     disjoint, so a key here is never also a parameter.
-#   * List and mapping values (EXCLUDE_NODES, NCCL_ENV) can only arrive in a FILE.
-#     `--param KEY=VALUE` hands every value through as a string, so a list passed
-#     that way renders as the text of a list.
+#   * List and mapping values (CONTAINER_MOUNTS, LOGIN_HOSTS, NCCL_ENV) can only
+#     arrive in a FILE. `--param KEY=VALUE` hands every value through as a
+#     string, so a list passed that way renders as the text of a list.
 
-# ─── The environment ──────────────────────────────────────────────────
-# Set by scripts/setup-local-space.sh; the only key the recipe reads to find the
-# environment at all.
-ENVIRONMENT_URI: "space://environments/skypilot-local/example"
+# ─── Cluster: identity and scheduler ─────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "slurm-example"
+# SkyPilot cluster name (infra=slurm/<CLUSTER>); also the SSH Host alias and the cluster_configs key.
+CLUSTER: "example-cluster"
+# The GPU partition: the environment's default zone, where train runs.
+GPU_PARTITION: "gpu"
+# The CPU-only partition: HF I/O steps, the image-cache import job and this
+# recipe's CPU-only targets (data check, export, roll-up).
+CPU_PARTITION: "cpu"
+# #SBATCH --constraint pinning jobs to one GPU node type; "" leaves the directive out.
+GPU_CONSTRAINT: "a100"
+# SLURM account (association) the jobs are billed to.
+SLURM_ACCOUNT: "my-account"
+# Env-wide SLURM QOS, accepted on GPU_PARTITION.
+SLURM_QOS: "normal"
+# QOS for jobs on CPU_PARTITION.
+CPU_QOS: "cpu"
+# QOS for jobs on EVAL_PARTITION, when that partition refuses SLURM_QOS (a
+# preemptible partition often admits only its own). "" uses SLURM_QOS there.
+EVAL_QOS: "preemptible"
+# Partition for the per-rung eval targets (short, idempotent, retryable: a
+# preemptible one suits, the build retries a preempted eval). In this example
+# it is distinct from GPU_PARTITION and CPU_PARTITION, so the eval lane renders.
+EVAL_PARTITION: "gpu-preemptible"
 
-# ─── The cluster ──────────────────────────────────────────────────────
-# The kube context SkyPilot is pinned to, and the RWX claim every pod mounts.
-KUBE_CONTEXT: "example-context"
-RW_PVC: "example-rw-claim"
-# Where that claim is mounted in every pod. It is also the environment's
-# shared_workdir, and the root the two paths below sit under.
-RW_MOUNT: "/shared"
-# The queue's priority class; without one the pods run at the cluster default.
-PRIORITY_CLASS: "example-priority"
-# Nodes to keep off, by kubernetes.io/hostname. An EMPTY list renders no affinity
-# at all (an empty nodeSelectorTerms would match no node and make every pod
-# unschedulable), which is the right default: exclude a node only once it has
-# actually failed a run.
-EXCLUDE_NODES: []
-# RoCE: the NetworkAttachmentDefinition Multus attaches, and how many virtual
-# functions to request. The count must equal the number of attachments the
-# annotation ends up with -- one entry here, one VF -- and is a property of the
-# node's NIC layout (typically one per GPU rail).
-ROCE_NETWORK: "example-ns/example-roce-net"
-ROCE_GDR: 1
-# Shared memory for the dataloader's workers. The pod default (64 MiB) fails as a
-# bus error in torch rather than as an out-of-memory.
-SHM_SIZE: "16Gi"
-# A ConfigMap holding the cluster's NCCL topology file, if it publishes one, and
-# where to mount it. EMPTY disables both the volume and the mount; the env var that
-# points NCCL at the file belongs in NCCL_ENV below.
-TOPOLOGY_CONFIGMAP: ""
-TOPOLOGY_MOUNT: "/etc/example-topology"
+# ─── Cluster: filesystems ────────────────────────────────────────────
+# Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
+SHARED_WORKDIR: "/shared/gb/builds/"
+# SkyPilot's cluster workdir; an ancestor of SHARED_WORKDIR, bind-mounted into containers.
+CLUSTER_WORKDIR: "/shared/gb"
+# SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
+CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
+# Extra identity bind mounts into step containers: container_path, host_path,
+# mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH, DATASET_PATH and TOKENIZER_NAME
+# below must be under one of them (or under CLUSTER_WORKDIR): train, export and
+# the evals run in containers.
+CONTAINER_MOUNTS:
+  - container_path: "/shared"
+    host_path: "/shared"
+    mode: "rw"
+# Shared directory holding the imported .sqsh container images.
+IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
+# Hugging Face cache for hf:// pulls, on shared storage; the eval jobs read it too.
+HF_CACHE_PATH: "/shared/gb/hfcache/"
 
-# ─── NCCL ─────────────────────────────────────────────────────────────
-# The cluster's own fabric facts, passed into the training job's environment. A
-# MAPPING, so it can only come from this file. Keep it to what the cluster
-# requires: an interface name, the HCA list, and the topology file if there is one.
-# NCCL_DEBUG is a recipe parameter, not a site fact.
+# ─── Cluster: SSH to the login nodes ─────────────────────────────────
+# Interchangeable login nodes; gbserver picks one per launch and fails over.
+LOGIN_HOSTS:
+  - "login1.example.org"
+  - "login2.example.org"
+# The user the jobs are submitted as.
+SSH_USER: "my-user"
+# NAME of the space secret holding that user's SSH private key (not the key).
+SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+
+# ─── Cluster: where it runs, and its GPUs ────────────────────────────
+# The environment every target runs in; setup-local-space.sh rewrites this line.
+ENVIRONMENT_URI: "space://environments/skypilot-local/slurm-example"
+# The training nodes' GPU model as SkyPilot names it (with a GPU_CONSTRAINT, the
+# one it pins). The recipe appends ":<count>" (its GPUS_PER_NODE).
+GPU_ACCELERATOR: "A100"
+
+# ─── Recipe: fabric ──────────────────────────────────────────────────
+# The cluster's fabric facts only (HCAs, interfaces), exported into the
+# multi-node training jobs' environment. A MAPPING, so it can only come from a
+# file. The run knobs (NCCL_DEBUG, NCCL_DEBUG_SUBSYS, NCCL_TIMEOUT) are recipe
+# parameters, not site facts.
 NCCL_ENV:
-  NCCL_SOCKET_IFNAME: "example0"
   NCCL_IB_HCA: "example_hca0,example_hca1"
 
-# ─── Accelerators ─────────────────────────────────────────────────────
-# The accelerator model as this cluster's SkyPilot catalog names it: the training
-# pods' GPUs, and the single GPU one eval pod asks for.
-GPU_ACCELERATOR: "ExampleGPU"
-EVAL_ACCELERATORS: "ExampleGPU"
+# ─── Recipe: accelerators ────────────────────────────────────────────
+# The GPU model one eval job asks for, as SkyPilot names it (the recipe appends ":1").
+EVAL_ACCELERATORS: "A100"
 
-# ─── Images ───────────────────────────────────────────────────────────
+# ─── Recipe: images ──────────────────────────────────────────────────
 # The lm-engine pretraining image (steps/train/lm-engine/Dockerfile.gpu, built and
 # pushed to a registry this cluster can pull from) and the granite-evals lmeval
 # image the eval fan-out runs. Pin both by tag or digest, never `latest`: a build
@@ -88,21 +121,19 @@ EVAL_ACCELERATORS: "ExampleGPU"
 LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
 LMEVAL_IMAGE: "registry.example.org/example/granite-evals-lmeval:0.1.0"
 
-# ─── Paths on the shared volume ───────────────────────────────────────
-# Where runs are written, where evals are written, and the HF cache both the
-# assetstore and the eval jobs read.
+# ─── Recipe: paths on the shared filesystem ──────────────────────────
+# Where runs are written, and where evals are written.
 WORKDIR_ROOT: "/shared/pretrain"
 EVAL_ROOT: "/shared/pretrain-evals"
-HF_CACHE: "/shared/hf-cache"
 
-# ─── The corpus ───────────────────────────────────────────────────────
+# ─── Recipe: the corpus ──────────────────────────────────────────────
 # The tokenized corpus and the tokenizer that produced it. Both are site facts:
 # the same experiment runs against whatever copy of the data a cluster holds.
 DATASET_PATH: "/shared/data/example-corpus"
 TOKENIZER_NAME: "/shared/tokenizers/example-tokenizer"
-# Streaming the corpus from object storage instead of the volume: the bucket, the
-# prefix under it, and a node-local cache directory. Empty COS_BUCKET keeps the
-# dataloader on DATASET_PATH.
+# Streaming the corpus from object storage instead of the shared filesystem: the
+# bucket, the prefix under it, and a node-local cache directory. Empty COS_BUCKET
+# keeps the dataloader on DATASET_PATH.
 COS_BUCKET: ""
 COS_ROOT: ""
 COS_CACHE_DIR: "/tmp/example-cos-cache"

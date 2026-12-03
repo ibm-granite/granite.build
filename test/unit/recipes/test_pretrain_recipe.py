@@ -8,7 +8,7 @@ The recipe is rendered the way ``gb build start`` renders it, through
 gbcli.utils.buildutil.apply_parameters, with its parameters layered: the recipe's
 parameters.yaml, then a site file, then --param overrides (ibm-granite/granite.build#665).
 
-The site file is NOT in this repository -- it carries the cluster context, the PVC,
+The site file is NOT in this repository -- it carries the cluster, its partitions,
 the image refs and the dataset and tokenizer paths. parameters.yaml holds the
 experiment and nothing else, so the tests supply a placeholder site layer built from
 ``_SITE_KEYS`` and assert that the two key sets stay disjoint. Task 19 of the plan
@@ -70,9 +70,9 @@ _GENERIC_CONFIG = {
 _FREE_FORM_CONFIG = {"lme", "nccl_env", "expected"}
 
 # Everything the site file supplies, with placeholder values. Deliberately NOT in
-# parameters.yaml: a cluster identifier, a PVC path, a registry ref or a dataset path
-# in this repository is a leak, and a key defined in both layers hides the site's
-# value behind the recipe's default.
+# parameters.yaml: a cluster identifier, a shared-filesystem path, a registry ref or
+# a dataset path in this repository is a leak, and a key defined in both layers hides
+# the site's value behind the recipe's default.
 _SITE_KEYS = {
     "ENVIRONMENT_URI": "space://environments/skypilot-local/example",
     "WORKDIR_ROOT": "/shared/pretrain",
@@ -210,7 +210,7 @@ def test_data_check_runs_the_pretrain_step_on_cpu(tmp_path):
     assert step["step_uri"] == "space://steps/train/lm-engine/pretrain"
     config = step["config"]
     assert config["phase"] == "data-check"
-    # A CPU pod: no accelerators anywhere in the launcher or the compute floor.
+    # A CPU job: no accelerators anywhere in the launcher or the compute floor.
     assert "num_gpus_per_node" not in config["compute_config"]
     assert "accelerators" not in config["launcher_config"]["resources"]
 
@@ -256,9 +256,7 @@ def test_an_empty_nccl_debug_subsys_adds_nothing(tmp_path):
 
 
 def test_a_set_nccl_debug_subsys_reaches_the_job(tmp_path):
-    env = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")[
-        "nccl_env"
-    ]
+    env = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")["nccl_env"]
     assert env["NCCL_DEBUG_SUBSYS"] == "INIT,ENV"
     assert env["NCCL_IB_HCA"] == _SITE_KEYS["NCCL_ENV"]["NCCL_IB_HCA"]
 
@@ -1256,7 +1254,9 @@ def test_train_takes_the_environments_partition(tmp_path):
 
 def test_evals_run_on_the_eval_partition(tmp_path):
     rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    evals = [n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"]
+    evals = [
+        n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"
+    ]
     assert evals
     for name in evals:
         config = _config(rendered, name)
