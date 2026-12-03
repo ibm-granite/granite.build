@@ -12,7 +12,8 @@ from that commit in these ways, and in no other:
   teacher that reuses the student's input, the ULD alignment guard, check-config's
   `last_message_only` rule, the hybrid loss's EOS mapping, the sampled-OPD loss's
   lmbda at every step (#793), the same rule for the hybrid loss's sampled-OPD term
-  (#803), and the teacher's turn-suffix tail.
+  (#803), the teacher's turn-suffix tail, and the evaluation pass's isolation from the
+  training log line (#810).
 
 ## Licence
 
@@ -101,6 +102,43 @@ recipe key reaches the term (`render_gold_config.py` has no flag for it), so onl
 hand-written gold config could set it. `TestHybridSampledOpdHasNoOnPolicyGate` in
 `test_loss_numerics.py` is a tripwire that the loss itself has no gate;
 `test_distill_recipe.py` runs the config's real `__post_init__` without trl for both rules.
+
+## Local fix: an evaluation pass does not leak into the next training log line (#810)
+
+trl's evaluation (`prediction_step`) calls `compute_loss`, and `CustomGOLDTrainer.compute_loss`
+added to the accumulators `log()` reads and resets on a training line with no
+`model.training` guard. `log()` skips them when evaluating, so the next training line averaged
+the evaluation batches in (CPU repro: `sampled_opd_loss` -12.8612 against a training batch's
+-11.4462). trl's `GOLDTrainer` keeps the modes apart with `self._metrics[mode]`, averaged and
+cleared in `log()`. Here, in `compute_loss`: `_hidden_loss_*`, `_is_stats_*`,
+`_uld_relaxed_boundaries` and the `_matched_*` / `_unmatched_*` / `_sampled_opd_*` sums
+accumulate only when training, and an evaluation batch's matched, unmatched and sampled-OPD
+values go to `self._metrics["eval"]` (logged as `eval_matched_loss`, `eval_unmatched_loss`,
+`eval_sampled_opd_loss`, new keys). The counters inside `CustomULDLoss` (reward, group-type,
+batch-norm and IS statistics, `_alignment_total`/`_truncated`, the `_uld_*` work counters, the
+reward HTML buffer) are written where the mode is not known, so `compute_loss` snapshots
+them before an evaluation call and restores them after (`CustomULDLoss._TRAIN_LOG_STATS`).
+`ULDAlignmentGuard`'s counters are not in that list: its `on_evaluate` resets only
+`_alignment_rows` and `_alignment_unaligned`, and `_alignment_unpredictable` deliberately
+survives, so the guard refuses an evaluated position-0 completion at the next step. The
+`eval_*` values are rank-local; `log()`'s eval branch averages them over ranks with one
+fixed-length sum/count all-reduce (gated on the config only, so every rank makes the call).
+A new accumulator that `log()` resets must join the list. What the tests check, and no more:
+`test_eval_log_isolation.py` fails if an evaluation moves any numeric attribute (or number in
+a flat dict attribute) of the trainer or the loss in the three configurations it runs;
+`test_log_accumulator_sites.py` fails if `CustomULDLoss` writes an attribute after `__init__`
+that is neither in the list nor named there as exempt, or if `compute_loss` writes `self.*`
+outside `if self.model.training`. Neither catches an accumulator that is not numeric or not
+reached by those configurations, and the cross-rank average is tested with a simulated second
+rank in `test_eval_log_isolation.py` and, separately, with two real gloo ranks. Training lines
+on a run with no evaluation are unchanged.
+
+Two limits of trl's `log()` remain. With a dict `eval_dataset`, every dataset's line carries
+the unprefixed `eval_matched_loss` etc. (trl hard-codes the `eval_` prefix, not the dataset
+name), so the dict `evaluate()` returns keeps only the last dataset's value; the values on
+each log line are right. And `predict()` does not call `log()`, so values from a `predict()`
+call stay in `_metrics["eval"]` and are averaged into the next `evaluate()`. Nothing in the
+repo calls `predict()`.
 
 ## Local port: trl 0.26.2 -> 1.18.2 (#676)
 

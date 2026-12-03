@@ -481,6 +481,9 @@ def _loss_inputs(trainer, inputs, monkeypatch):
 
     monkeypatch.setattr(cgt.CustomULDLoss, "__call__", spy)
     before = trainer.uld_loss_fn._alignment_truncated
+    # A training call: an evaluation call leaves the loss object's counters as they were
+    # (test_eval_log_isolation.py), and a freshly loaded model is in eval mode.
+    trainer.model.train()
     trainer.compute_loss(trainer.model, inputs)
     seen["truncated"] = trainer.uld_loss_fn._alignment_truncated - before
     return seen
