@@ -127,6 +127,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Granite 4.0 prompt format; with `temperature=0.001` it reproduces the granite-4.0-micro
   and granite-4.0-h-small model cards' BFCL v3 numbers within 0.4 points). Recipe
   `recipes/evals/bfcl/bfcl-v3`; the SLURM build test covers both handlers.
+- **Shared base images for the eval families** — `steps/eval/images/base/{gpu,cpu}`
+  (`make -C steps/eval images-base REGISTRY=...`): what every family image installs
+  anyway, carried once so a family rebuild stops reinstalling it (~9 GB on GPU). Both
+  bases carry the core's dependencies in the harness venv. The GPU base also carries
+  vLLM 0.33.0 in a virtualenv of its own, `/opt/vllm/.venv`, resolved from
+  `images/base/vllm/{pyproject.toml,uv.lock}` at the distill GPU image's torch,
+  transformers and tokenizers versions: vLLM >= 0.32 cannot share an environment with
+  the harnesses (its `mcp` and `filelock` floors clash with nemo-skills' and
+  bfcl-eval's pins). Its binary is exposed as `GRANITE_EVALS_VLLM` rather than on
+  `PATH`. Both venvs are built in one `RUN` from one shared uv cache with
+  `UV_LINK_MODE=hardlink`, so a package both install is stored once. The bases are
+  gated like the family images (`scan-deps` covers both locks) and labelled with a
+  lock hash (`org.granitebuild.eval-lock-sha256`) and `org.granitebuild.vllm-version`;
+  a build with an empty lock hash is refused. `test/unit/asset/test_eval_base_shared_set.py`
+  compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
+  and checks the vLLM lock against the version label and the distill stack; CI installs
+  a pinned uv to run it. Not yet used by the families: they move onto the bases with
+  the vLLM raise (#768).
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
