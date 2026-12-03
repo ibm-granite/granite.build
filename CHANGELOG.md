@@ -214,6 +214,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing needs a newer release, and a move to 4.3.x needs a two-account shared-cache test first. The CPU
   image no longer installs wandb or clearml, which nothing in it imports.
 
+- **The eval recipes move to a site file, family by family
+  (#772).** The recipes under `recipes/evals/` defaulted to one cluster in their
+  `parameters.yaml`; family by family, each moves to taking every site key from one
+  private site file (`recipes/evals/site.example.yaml` lists the keys with fake values)
+  and to rendering its environment from
+  `recipes/environments/skypilot-slurm.template.yaml` with
+  `scripts/setup-local-space.sh`. The keys share distill's names, so distill's site file
+  serves both groups; `recipes/evals/README.md` describes the setup and tells a recipe
+  that takes the site file from one not yet moved. **Breaking, per family as it moves:**
+  a run needs `--param-file <site.yaml>` and fails to render without one;
+  `parameters.yaml` no longer has `ENVIRONMENT_URI`, `CLUSTER`, `QUEUE`, `CPU_QUEUE` or
+  `SCORE_REMOTE_HOST` — the GPU targets' `QUEUE` becomes the site's `GPU_PARTITION` (or
+  the optional `EVAL_PARTITION`), `CPU_QUEUE` the `CPU_PARTITION`, and the fixed `H200`
+  the `GPU_ACCELERATOR` (or the optional `EVAL_ACCELERATOR`).
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the
