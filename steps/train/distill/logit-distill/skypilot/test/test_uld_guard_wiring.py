@@ -82,13 +82,19 @@ _MULTI_TURN_ROWS = [
 ]
 
 
-def _model_dir(path, assistant_prefix, chars=_CHARS):
+def _model_dir(
+    path, assistant_prefix, chars=_CHARS, student_eos=None, teacher_side=False
+):
     """A tokenizer + tiny Llama saved at `path`. `assistant_prefix` is rendered before every
     assistant turn's content, which is how the teacher is made to disagree. `chars` in
-    another order gives the same tokens other ids."""
+    another order gives the same tokens other ids. `student_eos` names an EOS token other
+    than `<|im_end|>`, as a base model has (`<|endoftext|>`); the token is then in the
+    vocabulary, and `<|im_end|>` is an ordinary special token, except with `teacher_side`: the
+    teacher keeps `<|im_end|>` as its EOS while sharing that vocabulary."""
     from tokenizers import Regex, Tokenizer, decoders, models, pre_tokenizers
 
-    vocab = {t: i for i, t in enumerate(_SPECIALS + list(chars))}
+    specials = _SPECIALS + ([student_eos] if student_eos else [])
+    vocab = {t: i for i, t in enumerate(specials + list(chars))}
     raw = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
     raw.pre_tokenizer = pre_tokenizers.Split(Regex("[\\s\\S]"), behavior="isolated")
     raw.decoder = decoders.Fuse()
@@ -96,8 +102,10 @@ def _model_dir(path, assistant_prefix, chars=_CHARS):
         tokenizer_object=raw,
         pad_token="<pad>",
         unk_token="<unk>",
-        eos_token="<|im_end|>",
-        additional_special_tokens=["<|im_start|>"],
+        eos_token="<|im_end|>" if teacher_side else student_eos or "<|im_end|>",
+        additional_special_tokens=["<|im_start|>"]
+        + ([student_eos] if teacher_side and student_eos else [])
+        + (["<|im_end|>"] if student_eos and not teacher_side else []),
     )
     tok.chat_template = _TEMPLATE.replace(
         "{{ PREFIX }}", json.dumps(assistant_prefix).join(["{{ ", " }}"])
@@ -128,13 +136,20 @@ def _trainer(
     rows=_ROWS,
     collator_lmo=None,
     teacher_chars=_CHARS,
+    student_eos=None,
     **config,
 ):
     """`config` overrides the CustomGOLDConfig fields below. `collator_lmo` gives the
     collator a last_message_only other than the config's, i.e. a config that bypassed
     CustomGOLDConfig's check."""
-    student, tok = _model_dir(tmp_path / "student", "")
-    teacher, _ = _model_dir(tmp_path / "teacher", teacher_prefix, chars=teacher_chars)
+    student, tok = _model_dir(tmp_path / "student", "", student_eos=student_eos)
+    teacher, _ = _model_dir(
+        tmp_path / "teacher",
+        teacher_prefix,
+        chars=teacher_chars,
+        student_eos=student_eos,
+        teacher_side=True,
+    )
     kw = dict(
         output_dir=str(tmp_path / "out"),
         use_uld_loss=True,
@@ -449,3 +464,100 @@ def _assert_the_teacher_scores_the_students_completion(trainer, inputs, monkeypa
 
 def test_the_config_leaves_other_arms_alone(tmp_path):
     assert _config(tmp_path, use_uld_loss=False).last_message_only is False
+
+
+# --- #804: a base student (EOS <|endoftext|>, not the template's turn-end token) ---------------
+
+
+def _loss_inputs(trainer, inputs, monkeypatch):
+    """compute_loss on `inputs`; returns what reached the loss and the truncation count it
+    added."""
+    seen = {}
+    real_call = cgt.CustomULDLoss.__call__
+
+    def spy(self, **kw):
+        seen.update(kw)
+        return real_call(self, **kw)
+
+    monkeypatch.setattr(cgt.CustomULDLoss, "__call__", spy)
+    before = trainer.uld_loss_fn._alignment_truncated
+    trainer.compute_loss(trainer.model, inputs)
+    seen["truncated"] = trainer.uld_loss_fn._alignment_truncated - before
+    return seen
+
+
+def _region(seen, side, row):
+    mask = seen[f"{side}_labels"][row] != -100
+    return seen[f"{side}_input_ids"][row][mask].tolist()
+
+
+_LONG_ROW = [
+    {"role": "user", "content": "count to 9."},
+    {
+        "role": "assistant",
+        "content": "1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9.",
+    },
+]
+
+
+def test_a_base_students_tail_reaches_the_teacher_on_a_complete_row_only(
+    tmp_path, monkeypatch
+):
+    """Through the real compute_loss, collator and dataset preparation, on a batch of two.
+    Row 0 is cut by max_length, so its region has no tail and the teacher's is stripped,
+    which the alignment counts as the one truncated row. Row 1 is complete: nothing is cut
+    and its region ends `<|im_end|>`, newline, which the teacher must keep. The complete row
+    comes second so that a helper reading row 0 is caught. Before the fix both were
+    stripped and both counted as truncated."""
+    trainer = _trainer(
+        tmp_path,
+        rows=[_LONG_ROW, _ROWS[0]],
+        student_eos="<|endoftext|>",
+        max_length=60,
+        max_completion_length=16,
+    )
+    rows = [trainer.train_dataset[i] for i in (0, 1)]
+    assert len(rows[0]["input_ids"]) == 60  # cut by max_length
+    inputs = trainer.data_collator(rows)
+    assert trainer._student_rows_end_with_eos(inputs) == [False, False]
+
+    seen = _loss_inputs(trainer, dict(inputs), monkeypatch)
+
+    tok = trainer.processing_class
+    assert tok.decode(_region(seen, "student", 1)).endswith("four.<|im_end|>\n")
+    assert _region(seen, "teacher", 1) == _region(seen, "student", 1)
+    assert _region(seen, "teacher", 0) != _region(seen, "student", 0)
+    assert seen["truncated"] == 1
+    assert trainer.uld_loss_fn._alignment_unaligned == 0
+
+
+def test_a_base_student_cut_right_after_a_generated_turn_end_keeps_one_copy(
+    tmp_path, monkeypatch
+):
+    """On-policy: the completion was cut by max_new_tokens right after the student itself
+    generated `<|im_end|>`, newline. Its message content keeps them, so the teacher's render
+    ends with two copies; only the template's is dropped and the teacher's region equals
+    the student's."""
+    trainer = _trainer(tmp_path, student_eos="<|endoftext|>")
+    tok = trainer.processing_class
+    prompt_msgs = _ROWS[0][:-1]
+    prompt = tok.apply_chat_template(
+        prompt_msgs, tokenize=True, add_generation_prompt=True, return_dict=False
+    )
+    completion = tok("four.<|im_end|>\n", add_special_tokens=False)["input_ids"]
+    inputs = {
+        "input_ids": torch.tensor([prompt + completion]),
+        "attention_mask": torch.ones(
+            1, len(prompt) + len(completion), dtype=torch.long
+        ),
+        "labels": torch.tensor([[-100] * len(prompt) + completion]),
+        "prompts": torch.tensor([prompt]),
+        "on_policy": [True],
+        "messages": [
+            prompt_msgs + [{"role": "assistant", "content": "four.<|im_end|>\n"}]
+        ],
+        "tools": [None],
+    }
+    seen = _loss_inputs(trainer, inputs, monkeypatch)
+    assert _region(seen, "teacher", 0) == _region(seen, "student", 0) == completion
+    assert seen["truncated"] == 0

@@ -5450,6 +5450,49 @@ class CustomGOLDTrainer(GOLDTrainer):
                 out.append(False)
         return out
 
+    def _strip_teacher_turn_suffix(self, completion, inputs, row, append_eos) -> str:
+        """Drop the turn suffix (`<|im_end|>\\n`) from the teacher's completion text.
+
+        It is dropped because the student's region ends at its EOS token, and the teacher gets
+        its own EOS appended in its place (`append_eos`). The one case it is kept: the
+        student's labelled region itself ends with the suffix, which happens when the student's
+        EOS is some other token (Qwen2.5 base's `<|endoftext|>` against `<|im_end|>\\n`): the
+        tokenizer cuts a row after its last EOS, so with no EOS in the row nothing is cut, and
+        the collator labels `<|im_end|>` and the newline. Stripping then left both tokens with
+        no teacher counterpart, the alignment left them unconsumed, and the row counted as
+        truncated, so the student's stop position got no ULD term. Keeping the suffix makes
+        both regions end alike. A row ending in the student's EOS is stripped and gets the
+        teacher's EOS.
+
+        A row cut short by max_length is stripped as before, even though the cut can land right
+        after a suffix the student itself generated (on-policy, base student, cut after a
+        generated `<|im_end|>\\n`): then the render ends with two copies, the generated one and
+        the template's, and only the template's is dropped, so the teacher keeps exactly the
+        student's one copy.
+
+        Scope: the fix covers a base student and a teacher whose turn suffix is the same
+        newline-terminated text (ChatML-style). Pairs whose suffixes differ (the suffix is only
+        the teacher's EOS, or one suffix is a prefix of the other) are not fixed and still show
+        in `train/alignment_truncation_rate`. `uld_per_turn_regions` does not reach this helper.
+        """
+        suffix = self._teacher_turn_suffix
+        if not suffix or not completion.endswith(suffix):
+            return completion
+        stripped = completion[: -len(suffix)]
+        labels = inputs.get("labels")
+        if (
+            labels is not None
+            and not (append_eos is not None and append_eos[row])
+            and not stripped.endswith(suffix)
+        ):
+            ids = inputs["input_ids"][row][labels[row] != -100].tolist()
+            text = self.processing_class.decode(
+                ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
+            )
+            if text.endswith(suffix):
+                return completion
+        return stripped
+
     def _pack_teacher_regions(
         self, hidden, teacher_input_ids, teacher_labels, teacher_spans
     ):
@@ -5619,7 +5662,9 @@ class CustomGOLDTrainer(GOLDTrainer):
                         # <think>...</think> -> full.startswith(prompt) is False -> the slice below is
                         # corrupted -> teacher labels misalign -> ULD loss 0. Gated by config; default
                         # False preserves prior (non-thinking) behavior. The turn-suffix (computed with
-                        # enable_thinking=False) still matches the completion tail and strips <|im_end|>\n.
+                        # enable_thinking=False) still matches the completion tail and strips <|im_end|>\n
+                        # (kept when a base student's labelled region ends with it, see
+                        # _strip_teacher_turn_suffix).
                         # Per ROW, not per run: the corpus is bimodal and one global value renders the
                         # other half wrong. The config flag stays the gate, so an arm that leaves it
                         # false renders exactly as it did before this line existed.
@@ -5687,12 +5732,9 @@ class CustomGOLDTrainer(GOLDTrainer):
                         # confirmed directly, and 94.0% of student answer tokens covered by the trainer's own matcher
                         # against 0.0% before, confirmed by a separate direct measurement. Re-adding the move would offset the teacher by
                         # two tokens and overflow every alignment group again.
-                        if self._teacher_turn_suffix and teacher_completion.endswith(
-                            self._teacher_turn_suffix
-                        ):
-                            teacher_completion = teacher_completion[
-                                : -len(self._teacher_turn_suffix)
-                            ]
+                        teacher_completion = self._strip_teacher_turn_suffix(
+                            teacher_completion, inputs, i, append_eos
+                        )
 
                     prompt_texts.append(teacher_prompt)
                     completion_texts.append(teacher_completion)

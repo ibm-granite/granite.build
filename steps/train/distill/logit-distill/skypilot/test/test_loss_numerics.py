@@ -304,14 +304,20 @@ class _PieceTokenizer:
     alignment walks to recover every id's text piece. Concatenating pieces is exactly a
     decode for these vocabularies, and it needs no download."""
 
-    def __init__(self, pieces, eos_token_id):
+    def __init__(self, pieces, eos_token_id, special=()):
         self._pieces = pieces
         self.eos_token_id = eos_token_id
+        self._special = set(special)
 
     def decode(
         self, ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
     ):
-        return "".join(self._pieces[i] for i in ids)
+        """`special` pieces are dropped when skip_special_tokens, as a real tokenizer does."""
+        return "".join(
+            self._pieces[i]
+            for i in ids
+            if not (skip_special_tokens and self._pieces[i] in self._special)
+        )
 
     def get_vocab(self):
         return {p: i for i, p in enumerate(self._pieces)}
@@ -879,6 +885,158 @@ class TestHybridEosMapping:
         )
         assert loss_fn._alignment_unaligned == 0
         assert loss.item() == pytest.approx(0.0, abs=ULD_TOL)
+
+
+class TestTeacherTurnSuffixTail:
+    """#804: the student's completion region ends `<|im_end|>`, newline when its EOS is not the
+    turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an instruct teacher): the
+    tokenizer cuts a row after its last EOS and there is none, so the collator labels the whole
+    tail. The teacher's render had the same suffix stripped and no EOS appended, so the
+    alignment left the student's last two tokens unconsumed and the row counted as truncated.
+    The suffix is now kept on the teacher side for such a row.
+
+    These call the helper with a stub tokenizer; the call site and the real tokenizer are
+    covered by test_uld_guard_wiring.py, which runs the real compute_loss.
+    """
+
+    PIECES = ["<pad>", "<eos>", "a", "b", "<|im_end|>", "\n"]
+    SPECIAL = ("<pad>", "<eos>", "<|im_end|>")
+    SUFFIX = "<|im_end|>\n"
+    IM_END, NL = 4, 5
+
+    def _tok(self):
+        return _PieceTokenizer(self.PIECES, 1, special=self.SPECIAL)
+
+    def _strip(
+        self,
+        completion_ids,
+        append_eos,
+        suffix=SUFFIX,
+        text="ab" + SUFFIX,
+        rows=None,
+        row=None,
+        with_labels=True,
+    ):
+        """The helper on a batch whose row `row` has `completion_ids` labelled; other rows
+        come from `rows` (a dict row -> completion ids), else a copy of the same ids."""
+        batch = [completion_ids] if rows is None else rows
+        ids, labels = _rows([([2], c) for c in batch], 0)
+        stub = types.SimpleNamespace(
+            _teacher_turn_suffix=suffix, processing_class=self._tok()
+        )
+        return CustomGOLDTrainer._strip_teacher_turn_suffix(
+            stub,
+            text,
+            {"input_ids": ids, "labels": labels} if with_labels else {"input_ids": ids},
+            (0 if rows is None else len(batch) - 1) if row is None else row,
+            append_eos if isinstance(append_eos, list) else [append_eos],
+        )
+
+    def test_a_region_ending_with_the_suffix_keeps_it_on_the_teacher(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False) == "ab<|im_end|>\n"
+
+    def test_a_row_ending_in_the_student_eos_is_stripped(self):
+        assert self._strip([2, 3, 1], True) == "ab"
+
+    def test_a_row_flagged_for_the_teacher_eos_is_stripped_even_if_its_tail_matches(
+        self,
+    ):
+        assert self._strip([2, 3, self.IM_END, self.NL], True) == "ab"
+
+    def test_a_row_cut_short_is_stripped(self):
+        assert self._strip([2, 3], False) == "ab"
+        assert self._strip([2, 3, self.IM_END], False) == "ab"
+
+    def test_a_suffix_inside_the_region_but_not_at_its_end_is_stripped(self):
+        assert self._strip([2, self.IM_END, self.NL, 3], False) == "ab"
+
+    def test_a_region_ending_in_a_plain_newline_is_stripped(self):
+        assert self._strip([2, 3, self.NL], False) == "ab"
+
+    def test_a_suffix_that_is_the_eos_token_follows_the_append_eos_flag(self):
+        """The turn suffix is just the teacher's EOS piece."""
+        text = "ab<|im_end|>"
+        assert self._strip([2, 3, self.IM_END], False, "<|im_end|>", text) == text
+        assert self._strip([2, 3, self.IM_END], True, "<|im_end|>", text) == "ab"
+
+    def test_special_tokens_are_decoded_not_skipped(self):
+        """With skip_special_tokens the region would read `a`, `b`, newline and the suffix
+        would never match."""
+        assert self._tok().decode([2, 3, self.IM_END, self.NL], True) == "ab\n"
+        assert self._strip([2, 3, self.IM_END, self.NL], False) == "ab<|im_end|>\n"
+
+    def test_a_cut_right_after_a_generated_suffix_keeps_one_copy(self):
+        """On-policy: max_new_tokens ended the completion right after the student generated
+        `<|im_end|>`, newline. The render then ends with that copy and the template's. The
+        region ends with the suffix too, but the teacher must keep only the generated copy.
+        """
+        doubled = "ab" + self.SUFFIX + self.SUFFIX
+        assert (
+            self._strip([2, 3, self.IM_END, self.NL], False, text=doubled)
+            == "ab" + self.SUFFIX
+        )
+
+    def test_no_suffix_leaves_the_text_alone(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False, suffix="") == (
+            "ab<|im_end|>\n"
+        )
+
+    def test_the_row_index_picks_the_row_and_its_flag(self):
+        """Row 0 ends in the suffix, row 1 is cut short; asking for row 1 strips, and the
+        flag of row 1, not row 0, decides."""
+        rows = [[2, 3, self.IM_END, self.NL], [2, 3]]
+        assert self._strip(None, [False, False], rows=rows) == "ab"
+        rows = [[2, 3], [2, 3, self.IM_END, self.NL]]
+        assert self._strip(None, [True, False], rows=rows) == "ab<|im_end|>\n"
+        assert self._strip(None, [False, True], rows=rows) == "ab"
+
+    def test_padding_after_the_region_is_not_part_of_it(self):
+        """A shorter row in a batch is right-padded; only the labelled ids are decoded."""
+        rows = [[2, 3, self.IM_END, self.NL], [2, 3, 3, 3, 3, 3]]
+        assert self._strip(None, [False, False], rows=rows, row=0) == "ab<|im_end|>\n"
+
+    def test_without_labels_the_text_is_stripped(self):
+        assert self._strip([2, 3, self.IM_END, self.NL], False, with_labels=False) == (
+            "ab"
+        )
+
+    def _encode(self, text):
+        """The pieces of `text`, longest first: what the stub tokenizer decodes back."""
+        ids, rest = [], text
+        order = sorted(range(2, len(self.PIECES)), key=lambda i: -len(self.PIECES[i]))
+        while rest:
+            i = next(i for i in order if rest.startswith(self.PIECES[i]))
+            ids.append(i)
+            rest = rest[len(self.PIECES[i]) :]
+        return ids
+
+    def _groups(self, student_region, teacher_region):
+        loss = CustomULDLoss(
+            _uld_config(uld_use_hybrid_loss=True, last_message_only=True),
+            student_tokenizer=self._tok(),
+            teacher_tokenizer=_PieceTokenizer(self.PIECES, self.IM_END),
+        )
+        groups = loss._build_alignment_groups_from_ids(student_region, teacher_region)
+        return groups, loss._alignment_truncated
+
+    def test_the_kept_teacher_text_aligns_with_the_student_region(self):
+        student = [2, 3, self.IM_END, self.NL]
+        teacher = self._encode(self._strip(student, False))
+        (s_groups, t_groups), truncated = self._groups(student, teacher)
+        assert (s_groups, t_groups) == ([[0], [1], [2], [3]],) * 2
+        assert truncated == 0
+
+    def test_characterization_of_the_pre_fix_shape_the_stripped_teacher_left_the_tail(
+        self,
+    ):
+        """Characterizes the defect on the alignment, not the fix: with the tail stripped
+        from the teacher side the student's `<|im_end|>` and newline get no group and the
+        row counts as truncated."""
+        (s_groups, t_groups), truncated = self._groups(
+            [2, 3, self.IM_END, self.NL], [2, 3]
+        )
+        assert (s_groups, t_groups) == ([[0], [1]], [[0], [1]])
+        assert truncated == 1
 
 
 def test_vocab_jaccard_is_the_hybrid_losss_number():

@@ -579,6 +579,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: the ULD loss scores a base student's stop position (#804).** When the
+  student's EOS token is not the turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an
+  instruct teacher), the student's completion region ends `<|im_end|>`, newline, while the
+  teacher's render had that suffix stripped and no EOS appended. The alignment left those two
+  student tokens unconsumed, counted the row as truncated, and gave them no ULD term. The
+  guard did not see it: the row still had groups, so it is not "unaligned", and only
+  `train/alignment_truncation_rate` rose. The teacher now keeps the turn suffix for a row whose
+  labelled student region ends with it; rows ending in the student's EOS, and rows cut short
+  by `max_length` (including an on-policy completion cut right after a generated suffix, which
+  keeps one copy), are unchanged. Scope: a base student and a teacher with the same
+  newline-terminated turn-suffix text (ChatML-style). Pairs whose suffixes differ (the suffix
+  is only the teacher's EOS, or one suffix is a prefix of the other) are not fixed and still
+  show in `train/alignment_truncation_rate`. The single-region render only;
+  `uld_per_turn_regions` does not reach the helper. The hybrid path's stop-position term
+  relies on #794's mapping of the teacher's EOS. ULD values for affected pairs differ from
+  earlier runs. The tests need trl, so they run in the GPU image (`make test-in-image`), and
+  the fix reaches a run once the distill images are rebuilt and the steps repinned.
+
 - **distill: the sampled-OPD loss needs lmbda 1.0 at every step (#793).** Under
   `lmbda_schedule: linear`, `lmbda` is the ramp's end value, so a 0 → 1 ramp passed the
   `lmbda == 1.0` rule and drew corpus batches until its end, which the loss (a policy
