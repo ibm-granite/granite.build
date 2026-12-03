@@ -9,8 +9,8 @@ from that commit in these ways, and in no other:
   repo-wide. To compare against upstream, format both sides the same way first.
 - **Local patches** in `custom_gold_config.py`, `custom_gold_trainer.py` and `masking.py`,
   described below: the two on-policy study patches, the ULD base-path fix, the crop for a
-  teacher that reuses the student's input, the ULD alignment guard, and check-config's
-  `last_message_only` rule.
+  teacher that reuses the student's input, the ULD alignment guard, check-config's
+  `last_message_only` rule, and the hybrid loss's EOS mapping.
 
 ## Licence
 
@@ -279,6 +279,25 @@ now edited here (change them here; they are not re-synced from upstream). The lo
   Tests for each form are in `test_render_sft_config.py`.
 - **Parity tests** that compare this renderer with `logit-distill`'s `render_gold_config.py`
   and the vendored `sft.py` instead of with upstream.
+
+## Local fix: the hybrid loss's EOS mapping keeps the vocabularies' entry
+
+`CustomULDLoss._initialize_vocabulary_mapping` adds the teacher's EOS -> the student's EOS
+to trl's hybrid-loss mapping (every token the two vocabularies share, onto the student's
+id for it), so the matched block compares the two EOS columns. It used to overwrite trl's
+entry for the teacher's EOS unless that entry already pointed at the student's EOS id.
+With equal vocabularies and different EOS ids (a base student and an instruct teacher of
+one family, `<|endoftext|>` and `<|im_end|>`), that paired the teacher's `<|im_end|>`
+column with the student's `<|endoftext|>`: the student's `<|endoftext|>` column was matched
+twice and its `<|im_end|>` column not at all. The entry is now added only when the
+teacher's EOS has none, that is, when its token is absent from the student's vocabulary.
+Pairs whose teacher EOS token is absent from the student's vocabulary are unchanged. Pairs
+whose vocabularies differ but both contain it changed too: student `["</s>", "a",
+"<|im_end|>", "b"]` (EOS 0) with teacher `["a", "b", "<|im_end|>"]` (EOS 2) mapped 2 -> 0
+and now maps 2 -> 2. Hybrid-loss values for affected pairs differ from earlier runs.
+`TestHybridEosMapping` in `test_loss_numerics.py` pins these cases; it needs trl, so it runs
+in the GPU image (`make test-in-image`). Only the hybrid loss
+(`uld_use_hybrid_loss`) reads the mapping, and the logit-distill step does not render it.
 
 ## A second copy elsewhere
 

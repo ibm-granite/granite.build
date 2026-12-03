@@ -579,6 +579,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: the hybrid ULD loss keeps the vocabularies' mapping of the teacher's EOS
+  (#794).** `CustomULDLoss` overwrote trl's entry for the teacher's EOS with the student's
+  EOS id unless that entry already pointed there. For two tokenizers of one family with
+  equal vocabularies and different EOS (a base student, an instruct teacher), the matched
+  block then counted the student's `<|endoftext|>` column twice and left its `<|im_end|>`
+  column out. The EOS entry is now added only when the teacher's EOS token is absent from
+  the student's vocabulary. That is unchanged where the token is absent, but not for
+  different vocabularies that both contain the teacher's EOS token, which now map it to
+  the student's id for that token instead of the student's EOS. Hybrid-loss values for
+  affected pairs differ from earlier runs. Only `uld_use_hybrid_loss`, set in a gold
+  config gold.py reads, uses the mapping; the logit-distill step does not render it. The
+  tests need trl, so they run in the GPU image (`make test-in-image`), and the fix reaches
+  a run once the distill images are rebuilt and the steps repinned.
+
 - **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
   It had never run end to end, and at the step's defaults it could not align a single
   multi-turn row (or, on a ChatML template, any row).
