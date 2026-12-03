@@ -1,4 +1,4 @@
-# officeqa-pro from a warm HF cache (no token in the job) -- BlueVela (SkyPilot / SLURM), officeqa family image.
+# officeqa-pro from a warm HF cache (no token in the job) on SkyPilot/SLURM, officeqa family image.
 #
 # Data: huggingface.co/datasets/databricks/OfficeQA @ 763a8366abf2a3605c381d53586d844dc60fa756
 # — the 133 officeqa_pro.csv questions plus the parsed U.S. Treasury Bulletin corpus
@@ -25,7 +25,7 @@
 #
 # LIMIT is empty: the full benchmark (133 questions). For a quick functional
 # check, score only the first N questions (3-10 is enough to prove the plumbing):
-#   gb build start -f recipes/evals/officeqa/officeqa-pro-warmcache/skypilot/build.yaml --space <space> \
+#   gb build start -f recipes/evals/officeqa/officeqa-pro-warmcache/skypilot/build.yaml --param-file <site.yaml> --space <space> \
 #     --param OUTPUT_ROOT=<root> --param LIMIT=3
 # (the model-free gold check, OPTIONS=answers=gold with no model, is the online
 # officeqa-pro recipe's). Override any value with --param KEY=VALUE.
@@ -53,8 +53,8 @@ HF_HOME: ""
 # (the tag defaults to the building checkout's git short SHA), then repoint here. The family image adds
 # only pandas and lxml (both BSD-3) on top of granite-evals, so any officeqa image
 # tag is license-clean to redistribute; the gated dataset is never baked in.
-IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:89bc7311"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:89bc7311"
+IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:c998f2ed"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:c998f2ed"
 
 # ─── Warm cache ────────────────────────────────────────────────────────
 # On: the job runs offline against HF_HOME's cache, no token, no Hub.
@@ -70,11 +70,11 @@ OPTIONS: ""
 TENSOR_PARALLEL_SIZE: 1
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
