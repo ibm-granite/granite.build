@@ -27,6 +27,7 @@ import jinja2
 import pytest
 import yaml
 from jinja2 import meta
+from libgbtest.site_template import LEAK
 
 from gbcli.services.service_build import get_params_from_file
 from gbcli.utils.buildutil import apply_parameters
@@ -613,15 +614,12 @@ def test_parameters_yaml_leaks_no_site_value():
     """Absolute paths, URIs, registries, hostnames and accelerator models all name a
     site. parameters.yaml is the experiment; the site file is the site."""
     bad = re.compile(
-        r"(^|[\s\"'])/[a-z]"
-        r"|://"
-        r"|\bvela\b|\bdipc\b|dmf-|multi-nic-network|roce|cil15|us\.icr\.io"
-        r"|gb-read-write|mlx5_"
-        r"|\b[AH]100\b|\bH200\b|\.org\b|\.com\b",
+        r"(^|[\s\"'])/[a-z]" r"|://" r"|\b[AH]100\b|\bH200\b|\.org\b|\.com\b",
         re.I,
     )
     for key, value in _yaml(_PARAMS).items():
         assert not bad.search(str(value)), (key, value)
+        assert not LEAK.search(str(value)), (key, value)
 
 
 # ─── The export fan-out ───────────────────────────────────────────────────────

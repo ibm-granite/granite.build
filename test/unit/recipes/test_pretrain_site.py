@@ -54,12 +54,6 @@ _RUN_PARAMS = {
     ],
 }
 
-# Names of the Kubernetes clusters this recipe and the lm-engine steps used to
-# run on, which the shared guard does not know. Case-insensitive.
-_EXTRA = re.compile(
-    r"\bvela\b|\bdipc\b|dmf-|multi-nic-network|roce_gdr_|gb-read-write", re.I
-)
-
 # NCCL settings that are run knobs, hence recipe parameters, not site facts.
 _NCCL_RUN_KNOBS = {"NCCL_TIMEOUT", "NCCL_DEBUG", "NCCL_DEBUG_SUBSYS"}
 
@@ -261,7 +255,7 @@ def test_no_site_specific_tokens_in_the_recipes_or_the_lm_engine_steps():
         for n, line in enumerate(text.splitlines(), 1):
             if _allowed(p, line):
                 continue
-            m = LEAK.search(line) or _EXTRA.search(line)
+            m = LEAK.search(line)
             if m:
                 hits.append(f"{p.relative_to(REPO_ROOT)}:{n}: {m.group(0)}")
     assert not hits, "\n".join(hits)
@@ -272,18 +266,16 @@ def test_no_site_specific_tokens_in_the_recipes_or_the_lm_engine_steps():
     [
         'LME_IMAGE: "us.icr.io/x/y:1"',
         "NCCL_IB_HCA=mlx5_0",
-        "ran on Vela",
-        'RW_PVC: "gb-read-write"',
         "us.icr.io/x/lm-engine:1",
-        "ran NCCL over IB on Vela",
     ],
 )
 def test_leak_guard_catches_site_tokens(line):
-    """The guard is not vacuous: it catches the kinds of value the recipe used
-    to name (an internal registry, an HCA, a cluster, a volume claim)."""
-    assert LEAK.search(line) or _EXTRA.search(line), line
+    """The guard is not vacuous: it catches the kinds of value the steps used to
+    name (an internal registry, an HCA). Tokens that would themselves name a
+    private cluster are checked by the private site repo, not listed here."""
+    assert LEAK.search(line), line
 
 
 def test_leak_guard_allows_fake_values():
-    for line in ("example_hca0,example_hca1", "registry.example.org/x:1", "velocity"):
-        assert not LEAK.search(line) and not _EXTRA.search(line), line
+    for line in ("example_hca0,example_hca1", "registry.example.org/x:1"):
+        assert not LEAK.search(line), line
