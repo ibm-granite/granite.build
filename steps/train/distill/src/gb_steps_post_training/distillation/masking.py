@@ -464,6 +464,73 @@ FORMS = (TRAINER_CONFIG, STEP_BLOCK)
 _SWITCHES = ("use_uld_loss", "use_sampled_opd_loss")
 _STEP_PASSES = ("last_message_only", "use_sampled_opd_loss")
 
+# The loss arms render_gold_config.py accepts as a step block's `loss_arm`, exactly as the
+# step's template passes the value on (quoted, so as written). "" is the template's default,
+# no arm. Kept equal to the renderer's LOSS_ARMS keys by test_masking_check_config.py.
+_STEP_LOSS_ARMS = (
+    "",
+    "ce",
+    "distillm2",
+    "distillm2_like",
+    "jsd",
+    "kl_interpolation",
+    "liger_fused_jsd",
+    "liger_fused_kl_interpolation",
+    "reversed_distillm2_like",
+    "sampled_opd",
+    "uld",
+)
+
+# The arms render_gold_config.py refuses outright, with the reason it gives (its
+# REJECTED_LOSS_ARMS; adaptive_kld's trainer implementation does not compute the
+# paper's objective). check_config reports one of these with its reason rather than as
+# not one of the step's arms, exactly as the renderer's own refusal does. Kept equal to
+# the renderer's table by test_masking_check_config.py.
+_STEP_REJECTED_ARMS: dict[str, str] = {
+    "adaptive_kld": (
+        "the trainer's adaptive_kld switches forward/reverse KL per vocabulary entry, not "
+        "the paper's whole-distribution weighting (arXiv 2404.02657); the teacher is not "
+        "a stationary point of it, and with top-1 > 0.5 the head mask is empty and it "
+        "silently becomes plain reverse KL."
+    ),
+}
+
+# CustomGOLDConfig's defaults for the keys a step block drops (use_uld_loss and every uld_*
+# field, trl's GOLDConfig's included). A dropped key whose value is its default leaves the
+# run as configured, so check_config does not report it. Kept equal to the dataclass by
+# test_masking_check_config.py, which reads it where trl is installed (the GPU image's
+# `make test-in-image`), and, for the fields CustomGOLDConfig itself defines, by
+# test/unit/recipes/test_distill_recipe.py, which CI runs. Read from this table, not the
+# dataclass, so that check-config needs no trl.
+_DROPPED_KEY_DEFAULTS = {
+    "use_uld_loss": False,
+    "uld_align_at_bytes": False,
+    "uld_crossentropy_weight": 0.0,
+    "uld_distillation_weight": 1.0,
+    "uld_hybrid_matched_weight": None,
+    "uld_hybrid_sampled_opd_weight": 0.0,
+    "uld_hybrid_unmatched_weight": None,
+    "uld_ignore_multi_loss": False,
+    "uld_matched_top_k": 0,
+    "uld_max_unaligned_fraction": 0.5,
+    "uld_opd_normalize_reward_with_baseline": False,
+    "uld_per_turn_regions": False,
+    "uld_rebuild_student_input": False,
+    "uld_rebuild_student_input_with_teacher_template": False,
+    "uld_region_chunk_groups": 0,
+    "uld_renormalize_probs": False,
+    "uld_reuse_student_input": False,
+    "uld_skip_student_eos": True,
+    "uld_skip_teacher_eos": True,
+    "uld_student_temperature": 1.0,
+    "uld_teacher_enable_thinking": False,
+    "uld_teacher_template_kwargs": [],
+    "uld_teacher_temperature": 1.0,
+    "uld_token_merge_strategy": "observed",
+    "uld_unaligned_window_steps": 0,
+    "uld_use_hybrid_loss": False,
+}
+
 
 def check_config(doc: dict, cfg: dict, form: str = TRAINER_CONFIG) -> list[str]:
     """Problems with a gold config measured against a derived contract. Empty means sound.
@@ -494,6 +561,13 @@ def check_config(doc: dict, cfg: dict, form: str = TRAINER_CONFIG) -> list[str]:
             "will train against."
         )
     step = form == STEP_BLOCK
+    # Whether the step's renderer would get past the two keys check_config models
+    # (loss_arm, vllm_num_servers). When it would not, the step's last_message_only is
+    # neither emitted nor dropped, so no scan-bypass or no-effect report is made for it:
+    # the refusal is the problem. check_config reads no lmbda key; the lmbda rules are
+    # CustomGOLDConfig's, render_gold_config.py's and the distill recipe's.
+    renders = True
+    servers = _step_vllm_num_servers(cfg) if step else 0
     # Both parsers read "true", "True" and 1 as true, so the boolean true is not the only
     # value that satisfies a rule. They differ at the edges ("t" and "on").
     read = _renderer_reads if step else _trainer_reads
@@ -509,21 +583,66 @@ def check_config(doc: dict, cfg: dict, form: str = TRAINER_CONFIG) -> list[str]:
         elif step and key not in _STEP_PASSES:
             # The template passes no such key to render_gold_config.py, which has no
             # option for it, so the run starts without it. Nothing reads the value, so
-            # only one that asks for the setting is reported: not null, and not false
-            # by either parser's reading ("f", "off").
+            # only one that asks for the setting is reported: not null, and not the
+            # trainer's default, false, by either parser's reading ("f", "off").
             values[key] = False
-            if not _reads_as_unset(cfg[key]):
+            if not _asks_for_its_default(key, cfg[key]):
                 problems.append(_dropped_by_the_step(key))
         else:
             values[key] = read(cfg[key])
             if values[key] is None:
                 problems.append(f"{key} is {cfg[key]!r}: {refuser}.")
     if step:
-        # Every other uld_* key is dropped too; its trainer default applies.
+        # Every other uld_* key is dropped too, and the trainer's default applies; so,
+        # by the same rule, it is reported unless it is null or that default.
         for key in sorted(cfg):
             if key.startswith("uld_") and key not in _ULD_MODES:
-                if cfg[key] is not None:
+                if not _asks_for_its_default(key, cfg[key]):
                     problems.append(_dropped_by_the_step(key))
+        # The template passes loss_arm quoted, so as written, and render_gold_config.py
+        # compares it exactly: " uld" or "ULD" is refused at render, after the allocation
+        # is up. An unset key is the template's default, "" (no arm).
+        if "loss_arm" in cfg and str(cfg["loss_arm"]) not in _STEP_LOSS_ARMS:
+            renders = False
+            if str(cfg["loss_arm"]) in _STEP_REJECTED_ARMS:
+                # The renderer refuses this arm for a reason of its own, which it states
+                # in its error: reported with that reason, as it is at render, rather
+                # than as one more unknown value.
+                problems.append(
+                    f"loss_arm is {cfg['loss_arm']!r}, which render_gold_config.py "
+                    f"refuses at render: {_STEP_REJECTED_ARMS[str(cfg['loss_arm'])]} "
+                    "Use loss_arm='jsd' (beta 0.0/1.0 for pure KL), 'kl_interpolation' "
+                    "or 'distillm2' instead."
+                )
+            else:
+                problems.append(
+                    f"loss_arm is {cfg['loss_arm']!r}, which is not one of the "
+                    "logit-distill step's arms "
+                    f"({', '.join(a for a in _STEP_LOSS_ARMS if a)}, or \"\" for "
+                    "none): the step passes it as written, and render_gold_config.py "
+                    "refuses it at render."
+                )
+        if servers is None:
+            renders = False
+            problems.append(
+                f"vllm_num_servers is {cfg['vllm_num_servers']!r}: the step renders it "
+                "unquoted onto render_gold_config.py's command line, which does not read "
+                "it as an integer and refuses it at render."
+            )
+        elif servers < 0:
+            # A negative count parses, so argparse takes it; build_config refuses it,
+            # before anything that reads it as off-policy. renders stays False, so the
+            # value is never described off-policy (vllm_num_servers 0) below.
+            renders = False
+            problems.append(
+                f"vllm_num_servers is {cfg['vllm_num_servers']!r}: render_gold_config.py "
+                "refuses a negative count at render, because it compares as off-policy "
+                "there while the step's template still subtracts it from the node count, "
+                "so accelerate would wait at rendezvous for a machine that never joins "
+                "and the inflated resume world size would move complete checkpoints "
+                "aside as incomplete. Set it to 0 (off-policy) or the number of vLLM "
+                "servers (on-policy)."
+            )
     if not step and "loss_arm" in cfg:
         problems.append(
             "loss_arm is a key of a logit-distill step's gold_config block, not of a gold "
@@ -565,10 +684,18 @@ def check_config(doc: dict, cfg: dict, form: str = TRAINER_CONFIG) -> list[str]:
                 "per-turn teacher has one region per assistant turn, and the collator would "
                 "label the last one only; CustomGOLDConfig refuses it at startup."
             )
-    elif lmo is True and not (step and _step_drops_last_message_only(cfg)):
+    elif step and not renders:
+        pass  # the renderer refuses the block before it emits anything; reported above
+    elif lmo is True and step and _step_drops_last_message_only(cfg, servers):
+        # Not the scan bypass: the renderer drops the key, so the run scans as masking.json
+        # describes, and the setting has no effect.
+        problems.append(
+            _dropped_by_the_step("last_message_only", cfg.get("loss_arm", ""))
+        )
+    elif lmo is True:
         problems.append(
             "last_message_only: true bypasses the response_template scan entirely "
-            "(utils.py:470) for a positional split. A different masking policy; masking.json "
+            "(utils.py:497) for a positional split. A different masking policy; masking.json "
             "describes the scanning one."
         )
     return problems
@@ -608,7 +735,17 @@ def _arm_requiring_last_message_only(
     return None, False, False
 
 
-def _dropped_by_the_step(key: str) -> str:
+def _dropped_by_the_step(key: str, arm: str = "") -> str:
+    if key == "last_message_only":
+        named = f"loss_arm {arm!r}" if arm else "no loss_arm"
+        return (
+            "last_message_only in a step's gold_config: off-policy (vllm_num_servers 0) "
+            "the logit-distill step's render_gold_config.py emits last_message_only for "
+            f"loss_arm uld alone, so with {named} the setting has no effect and the "
+            "trainer's default (false) applies: the collator scans for the "
+            "response_template. Leave it false, or run on-policy (vllm_num_servers > 0, "
+            "a vLLM server), where it is emitted."
+        )
     if key == "use_uld_loss":
         return (
             "use_uld_loss in a step's gold_config: the logit-distill step passes no "
@@ -629,26 +766,57 @@ def _dropped_by_the_step(key: str) -> str:
     )
 
 
-def _step_drops_last_message_only(cfg: dict) -> bool:
+def _step_vllm_num_servers(cfg: dict) -> int | None:
+    """A step block's vllm_num_servers as render_gold_config.py's argparse reads it, or
+    None if that parse refuses it. Unset is the template's default, 0. A present value is
+    rendered unquoted (`--vllm-num-servers {{ value }}`) and parsed by argparse's int:
+    null renders as "None", true as "True", and an empty value as nothing, so the flag
+    has no argument; all are refused, as are 1.5 and "1.0". A negative value parses, so
+    it is returned rather than None: build_config refuses it, for what it does to the
+    template's node arithmetic, and check_config reports that refusal with its reason.
+    """
+    if "vllm_num_servers" not in cfg:
+        return 0
+    text = str(cfg["vllm_num_servers"]).strip()
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _step_drops_last_message_only(cfg: dict, servers: int) -> bool:
     """Whether the step's renderer drops a step block's last_message_only: it emits the
     key on the on-policy path (vllm_num_servers > 0) and, off it, for loss_arm uld alone
-    (render_gold_config.py's _ONLINE_ONLY and _OFF_POLICY_ARM_KEYS). Unset keys take the
-    template's defaults (vllm_num_servers 0, loss_arm "")."""
-    try:
-        online = int(cfg.get("vllm_num_servers", 0) or 0) > 0
-    except (TypeError, ValueError):
-        return False  # the renderer refuses it; nothing to say about the scan
-    return not online and cfg.get("loss_arm", "") != "uld"
+    (render_gold_config.py's _ONLINE_ONLY and _OFF_POLICY_ARM_KEYS). `servers` is
+    _step_vllm_num_servers's reading; an unset loss_arm is the template's default, "".
+    """
+    # check_config reaches here only for an arm that does not require last_message_only, so
+    # the != "uld" clause is never false from it; kept because it states the renderer's rule.
+    return servers <= 0 and cfg.get("loss_arm", "") != "uld"
 
 
-def _reads_as_unset(value) -> bool:
-    """For a key the step drops, which nothing reads: whether the value asks for nothing
-    (null, or false by either parser's reading)."""
-    return (
-        value is None
-        or _trainer_reads(value) is False
-        or (_renderer_reads(value) is False)
-    )
+def _asks_for_its_default(key: str, value) -> bool:
+    """For a key the step drops, which nothing reads: whether the value asks for nothing,
+    being null or CustomGOLDConfig's default for the field (`_DROPPED_KEY_DEFAULTS`). A
+    boolean default is matched by either parser's reading ("f" and "off" are false); a
+    number by its value, a string as gold.py's TrlParser would cast it ("0.0" is 0.0). A key
+    that is not a CustomGOLDConfig field has no default, so any value asks for something.
+    """
+    if value is None:
+        return True
+    if key not in _DROPPED_KEY_DEFAULTS:
+        return False
+    default = _DROPPED_KEY_DEFAULTS[key]
+    if isinstance(default, bool):
+        return default in (_trainer_reads(value), _renderer_reads(value))
+    if isinstance(value, bool):
+        return False  # a boolean for a numeric or text field is not its default
+    if isinstance(value, str) and isinstance(default, (int, float)):
+        try:
+            value = type(default)(value)
+        except ValueError:
+            return False
+    return value == default
 
 
 # The ULD modes that do not pair the collator's labels with the last-turn teacher: per-turn

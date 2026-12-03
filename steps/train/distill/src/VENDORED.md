@@ -218,15 +218,45 @@ check-config --form trainer|step`, default `trainer`):
   rendered command line (`loss_arm` defaults to the template's `""`).
 - Each of `last_message_only`, the two switches and the three ULD modes is read with that
   rule, so `"true"` and `1` satisfy a rule, and a value the parser refuses is a problem.
-- In a step block, `use_uld_loss` and every `uld_*` key are dropped by the template. A
-  mode or `use_uld_loss` is reported unless its value is null or false by either parser's
-  reading; any other `uld_*` key with a value is reported as having no effect.
+- In a step block, `use_uld_loss` and every `uld_*` key are dropped by the template, so
+  the trainer's default applies. Each is reported as having no effect unless its value is
+  null or `CustomGOLDConfig`'s default for the field: a boolean default by either parser's
+  reading (`"f"` and `"off"` are false), a number by its value (`0`, `0.0` and `"0.0"` are
+  0.0). The defaults are a table in masking.py (`_DROPPED_KEY_DEFAULTS`), so check-config
+  needs no trl; a test compares it with the dataclass, trl's `GOLDConfig` fields included,
+  where trl is installed (the GPU image's `make test-in-image`). A `uld_*` key that is not a
+  field has no default and is reported for any value but null. (`use_uld_loss` and the
+  modes are reported as the run starting without them, the others as no effect.)
 - A step block's present value is read as the template renders it, unquoted: null becomes
   "None" and an empty value becomes nothing, and the renderer refuses both.
+- A step block's `loss_arm` is passed quoted, as written, and the renderer compares it
+  exactly, so a value that is not one of its `LOSS_ARMS` keys (or `""`) is reported as the
+  renderer's refusal: `" uld"`, `"Uld"` and `"ULD"` included. It is not normalised (the
+  distill recipe trims and lowercases `LOSS_ARM`, but a step block goes to the renderer as
+  it is). The list is a table in masking.py (`_STEP_LOSS_ARMS`), kept equal to `LOSS_ARMS`
+  by a test that CI runs (`test/unit/recipes/test_distill_recipe.py`). An arm the renderer
+  refuses outright (`adaptive_kld`; its `REJECTED_LOSS_ARMS`, kept equal by the same test)
+  is reported with the reason the renderer states, not as one more unknown value.
+- A step block's `vllm_num_servers` is read as the template renders it, unquoted, and as
+  argparse's `int` parses it: null, `""`, `true`, `1.5` and `"1.0"` are reported as the
+  renderer's refusal. So is a negative value: the renderer refuses it in `build_config`,
+  before anything that reads it as off-policy, because the step's template still
+  subtracts it from the node count (`accelerate` would wait at rendezvous for a machine
+  that never joins, and the inflated resume world size would move complete checkpoints
+  aside as incomplete), so it is never described as off-policy (vllm_num_servers 0). When
+  the renderer would refuse the block (this, or an unknown `loss_arm`), no scan-bypass or
+  no-effect report is made for `last_message_only`: it is neither emitted nor dropped. A
+  requiring arm's `last_message_only` problem is still reported.
 - A step block's `last_message_only` is dropped off-policy except for `loss_arm: uld`
-  (the renderer's `_ONLINE_ONLY`), so `true` there is not reported as the scan bypass.
+  (the renderer's `_ONLINE_ONLY`), so `true` there is not the scan bypass: the run scans as
+  masking.json describes. It is reported as a setting with no effect instead, like a
+  dropped `uld_*` key.
 
-Every other arm keeps the old report.
+Every scanning arm (one whose `LOSS_ARMS` entry does not require `last_message_only`)
+keeps the old report (the scan bypass) when the step block is on-policy (`vllm_num_servers`
+above 0); off-policy it gets the no-effect report above. check-config reads no lmbda key:
+the lmbda rules are `CustomGOLDConfig`'s, `render_gold_config.py`'s and the distill
+recipe's.
 `steps/train/distill/logit-distill/skypilot/test/test_masking_check_config.py` pins both
 directions against the renderer's table, both readers against the real parsers, every ULD
 form, mode and `last_message_only` value (booleans, `"true"`, `"false"`, 1, 0) against what

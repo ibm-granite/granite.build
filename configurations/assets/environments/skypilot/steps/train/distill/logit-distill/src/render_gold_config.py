@@ -386,6 +386,21 @@ def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
 
 def build_config(args: argparse.Namespace) -> Dict[str, Any]:
     """Assemble the gold config mapping from parsed arguments."""
+    # Before `online` below and everything keyed on it: a negative count compares as
+    # off-policy there, so the external-server refusal would call it "vllm_num_servers
+    # is 0" and the node-split checks would be skipped -- while the step's template
+    # still subtracts the count from the allocation, which is what actually breaks.
+    if args.vllm_num_servers < 0:
+        raise ValueError(
+            f"vllm_num_servers must be >= 0; got {args.vllm_num_servers}. A negative "
+            "count compares as off-policy here, but the step's template still "
+            "subtracts it from the node count, so it would launch accelerate with "
+            f"--num_machines {args.total_nodes - args.vllm_num_servers} on the "
+            f"{args.total_nodes}-node allocation and wait at rendezvous for a machine "
+            "that never joins, and the inflated resume world size would move complete "
+            "checkpoints aside as incomplete. Set 0 for off-policy or the number of "
+            "vLLM servers for on-policy"
+        )
     online = args.vllm_num_servers > 0
     # An EXTERNAL server (its URL arrives from another target's mem:// binding)
     # is not part of this allocation, so none of this allocation's nodes is taken

@@ -257,6 +257,17 @@ class TestNodeSplitValidation:
     def test_rejects_servers_exceeding_node_count(self, tmp_path):
         _render(tmp_path, total_nodes=2, extra=["--vllm-num-servers", "3"], expect_rc=2)
 
+    @pytest.mark.parametrize("servers", ["-1", "-2"])
+    def test_rejects_a_negative_server_count(self, tmp_path, servers):
+        """A negative count compares as off-policy, so the renderer's split checks
+        never fire and the template's node arithmetic subtracts it instead:
+        accelerate would launch with --num_machines nodes+1 on a nodes allocation
+        and wait at rendezvous for a machine that never joins."""
+        result = _render(
+            tmp_path, total_nodes=2, extra=["--vllm-num-servers", servers], expect_rc=2
+        )
+        assert "vllm_num_servers must be >= 0" in result.stderr
+
     def test_rejects_on_policy_on_a_single_node(self, tmp_path):
         """The floor is 2: one server plus one trainer."""
         result = _render(
