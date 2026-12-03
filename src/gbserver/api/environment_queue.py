@@ -12,10 +12,16 @@ asset must be a Slurm environment; anything else is a 404 that does not say whic
 The remote commands are fixed and every filter runs in Python.
 
 Trust assumption: only gbserver and its operators submit jobs as the asset's
-``User``. Jobs (``squeue``, ``sacct``) are listed for that user only, so the free
-text in the output (job name and comment) was written by gbserver, which slugifies
-the cluster name and sanitizes every comment value. Other users' jobs contribute
-only fixed fields: the queue-wide ``counts`` and ``…/capacity``'s node totals.
+``User``, and a build can't replace gbserver's tag: the launcher applies it after a
+step's own ``sbatch_options`` (``merge_slurm_sbatch_options``). Jobs (``squeue``,
+``sacct``) are listed for that user only, so the free text in the output (job name
+and comment) was written by gbserver, which slugifies the cluster name and
+sanitizes every comment value. Other users' jobs contribute only fixed fields: the
+queue-wide ``counts`` and ``…/capacity``'s node totals.
+
+Redaction protects callers of this API, not the cluster: build workloads run as
+that same account, so they can run ``squeue`` or ``scontrol update … Comment=``
+directly.
 
 Each job's granite.build tag (``_skypilot_metadata``) is parsed into ``gb``. A job
 is shown in full only when its tag's space is one of the caller's spaces (super
