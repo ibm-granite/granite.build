@@ -17,6 +17,7 @@ import ast
 import pathlib
 import re
 import sys
+import types
 
 import jinja2
 import pytest
@@ -746,6 +747,125 @@ def test_the_dropped_key_defaults_cover_the_in_repo_uld_fields():
         assert name in masking._DROPPED_KEY_DEFAULTS, name
         table = masking._DROPPED_KEY_DEFAULTS[name]
         assert table == default and type(table) is type(default), name
+
+
+_GOLD_CONFIG = (
+    _STEPS
+    / "train/distill/src/gb_steps_post_training/distillation/custom_gold_config.py"
+)
+_FIX_CONSTANT = "Set lmbda=1.0."
+_FIX_LINEAR = "Set lmbda_schedule='constant' with lmbda=1.0, or set lmbda_init and lmbda both to 1.0."
+_FIX_WEIGHT = " Or set uld_hybrid_sampled_opd_weight to 0."
+
+
+def _gold_config_post_init():
+    """CustomGOLDConfig.__post_init__ lifted from the source with ``ast`` (minus its
+    ``super().__post_init__()`` call, which is trl's), and the class's literal field
+    defaults. Nothing is imported, so it needs neither trl nor torch."""
+    tree = ast.parse(_GOLD_CONFIG.read_text(), filename=str(_GOLD_CONFIG))
+    (cls,) = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.ClassDef) and n.name == "CustomGOLDConfig"
+    ]
+    # the trl GOLDConfig attributes __post_init__ reads that the class does not define
+    defaults = {"lmbda": 0.5, "use_uld_loss": False, "uld_use_hybrid_loss": False}
+    for node in cls.body:
+        if not (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)):
+            continue
+        value = node.value
+        if isinstance(value, ast.Call) and ast.unparse(value.func) == "field":
+            kw = {k.arg: k.value for k in value.keywords}
+            if "default" in kw:
+                value = kw["default"]
+            else:
+                factory = ast.unparse(kw["default_factory"])
+                assert factory in ("list", "dict"), f"{node.target.id}: {factory}"
+                defaults[node.target.id] = {"list": [], "dict": {}}[factory]
+                continue
+        defaults[node.target.id] = ast.literal_eval(value)
+    (fn,) = [
+        n
+        for n in cls.body
+        if isinstance(n, ast.FunctionDef) and n.name == "__post_init__"
+    ]
+    assert ast.unparse(fn.body[0]) == "super().__post_init__()"
+    fn.body = fn.body[1:]
+    namespace = {}
+    exec(
+        compile(ast.Module(body=[fn], type_ignores=[]), str(_GOLD_CONFIG), "exec"),
+        namespace,
+    )
+    return namespace["__post_init__"], defaults
+
+
+def _gold_config_check(**overrides):
+    post_init, defaults = _gold_config_post_init()
+    post_init(types.SimpleNamespace(**{**defaults, **overrides}))
+
+
+@pytest.mark.parametrize(
+    "rule, on, tail",
+    [
+        (
+            "use_sampled_opd_loss",
+            dict(use_sampled_opd_loss=True, last_message_only=True),
+            "",
+        ),
+        (
+            "uld_hybrid_sampled_opd_weight>0",
+            dict(
+                uld_hybrid_sampled_opd_weight=0.5,
+                use_uld_loss=True,
+                uld_use_hybrid_loss=True,
+                last_message_only=True,
+            ),
+            _FIX_WEIGHT,
+        ),
+    ],
+    ids=["sampled-opd-793", "hybrid-sampled-opd-803"],
+)
+@pytest.mark.parametrize(
+    "lmbda, schedule, init, accepted",
+    [
+        (1.0, "constant", None, True),
+        (1.0, "linear", 1.0, True),
+        (1.0, "linear", 0.0, False),
+        (0.5, "constant", None, False),
+    ],
+    ids=["constant-1", "linear-1-to-1", "linear-0-to-1", "constant-0.5"],
+)
+def test_the_sampled_opd_rules_need_lmbda_1_at_every_step(
+    rule, on, tail, lmbda, schedule, init, accepted
+):
+    """#793 and #803: the two sampled-OPD terms are a policy gradient on the sampled token
+    and need lmbda 1.0 at every step. CustomGOLDConfig.__post_init__ runs here from its
+    source (see _gold_config_post_init), because CI runs only this directory, without trl;
+    the step's test_vendored_lmbda.py checks the same against the real dataclass."""
+    kwargs = dict(on, lmbda=lmbda, lmbda_schedule=schedule, lmbda_init=init)
+    if accepted:
+        _gold_config_check(**kwargs)
+        return
+    with pytest.raises(ValueError) as err:
+        _gold_config_check(**kwargs)
+    message = str(err.value)
+    assert message.startswith(f"{rule} requires lmbda=1.0 at every step"), message
+    fix = _FIX_LINEAR if schedule == "linear" else _FIX_CONSTANT
+    assert message.endswith(fix + tail), message
+
+
+def test_the_hybrid_sampled_opd_weight_needs_the_hybrid_uld_loss_and_zero_is_free():
+    on = dict(uld_hybrid_sampled_opd_weight=0.5, last_message_only=True, lmbda=1.0)
+    for missing in (
+        dict(use_uld_loss=True),
+        dict(uld_use_hybrid_loss=True),
+        {},
+    ):
+        with pytest.raises(ValueError, match="requires use_uld_loss=true and"):
+            _gold_config_check(**on, **missing)
+    _gold_config_check(**on, use_uld_loss=True, uld_use_hybrid_loss=True)
+    # weight 0 is the default and stays free of the rule, even at lmbda 0.5
+    _gold_config_check(uld_hybrid_sampled_opd_weight=0.0, lmbda=0.5)
 
 
 @pytest.mark.parametrize("arm", sorted(_RGC.LOSS_ARMS))

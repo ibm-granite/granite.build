@@ -579,6 +579,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: the hybrid ULD loss's sampled-OPD term needs lmbda 1.0 at every step (#803).**
+  `uld_hybrid_sampled_opd_weight` > 0 adds a policy gradient on the sampled token to the
+  hybrid ULD loss. The loss does not read whether the batch was sampled by the student, and a
+  corpus step has no vLLM logprobs, so under lmbda below 1 or a moving linear ramp the term
+  scored corpus tokens, the same defect as #793. `CustomGOLDConfig` now refuses it unless
+  lmbda is 1.0 at every step (a constant schedule, or a linear one with `lmbda_init` equal to
+  `lmbda`), the rule `use_sampled_opd_loss` has. Not reachable from `logit-distill` or the
+  distill recipe, which have no key for it; only a hand-written gold config could set it.
+  A positive weight without `use_uld_loss` and `uld_use_hybrid_loss` is refused too.
+  Rollout: the fix reaches a run once the distill images are rebuilt and the steps repinned.
+  The tests need trl, so they run in the GPU image (`make test-in-image`), except a guard in
+  `test/unit/recipes` that runs the config's real `__post_init__` without trl.
+
 - **distill: the ULD loss scores a base student's stop position (#804).** When the
   student's EOS token is not the turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an
   instruct teacher), the student's completion region ends `<|im_end|>`, newline, while the
