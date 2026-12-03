@@ -3,11 +3,11 @@
 # The smoke layer: the whole graph in GPU-minutes, on one node.
 #
 #   gb build start -f recipes/pretrain/pretrain/build.yaml \
-#     --param-file ~/.granite.build/local-env/pretrain-k8s.yaml \
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
 #     --param-file recipes/pretrain/pretrain/smoke.yaml \
 #     --param RUN_NAME=smoke-$(date +%Y%m%d-%H%M)
 #
-# It proves plumbing, not a model: 4 optimizer steps on a 2-GPU pod. What it does
+# It proves plumbing, not a model: 4 optimizer steps on one 2-GPU node. What it does
 # prove is every piece that a long run cannot afford to discover late -- that the
 # corpus and tokenizer agree, that the trainer reaches step 4, that the checkpoint
 # watcher sees rungs 2 and 4 WHILE training continues, that the exports unshard and
@@ -19,7 +19,7 @@
 # a chat-mode CoT benchmark -- would exercise the plumbing with a number that means
 # nothing. Add `--param EVAL_RUNGS=2,4 --param EVAL_LIMIT=8` once the image exists.
 #
-# LAYER OVER parameters.yaml AND THE SITE FILE, in that order: this file overrides
+# LAYER OVER parameters.yaml AND THE TWO SITE LAYERS, in that order: this file overrides
 # only what makes a run short. Everything else -- the architecture, the corpus, the
 # muP knobs -- stays as the recipe's own defaults, so what the smoke exercises is
 # the configuration a real run uses.
@@ -36,7 +36,7 @@ EXP: "smoke-165m"
 NUM_TRAINING_STEPS: 4
 SAVE_INTERVAL: 2
 WARMUP_STEPS: 1
-# One GPU-pod on one node: this has to fit a development queue, not a reservation.
+# One 2-GPU job on one node: this has to fit a development queue, not a reservation.
 NUM_NODES: 1
 GPUS_PER_NODE: 2
 # 1 x 2 x 4 = 8, and 8 is a multiple of it (the dataloader deals its logical shards

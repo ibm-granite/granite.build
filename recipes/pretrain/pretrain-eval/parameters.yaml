@@ -65,7 +65,7 @@ EVAL_CATALOG:
 SCREEN_EVALS: "base-core"
 # Smoke knob: score only the first N examples. Empty is the full benchmark.
 EVAL_LIMIT: ""
-# One eval GPU, so host memory per pod is the only scale knob here; the accelerator
+# One eval GPU, so host memory per job is the only scale knob here; the accelerator
 # model itself is the site's (EVAL_ACCELERATORS).
 EVAL_MEMORY: 256
 
@@ -79,7 +79,7 @@ REPORT_CPUS: 1
 REPORT_MEMORY: 8
 
 # ─── Retries and the monitor ──────────────────────────────────────────
-# An eval pod on a preemptable queue is the expected failure here, so retries are
+# An eval job on a preemptable queue is the expected failure here, so retries are
 # worth more than in a training run: a retry re-runs only the failed targets.
 MAX_RETRIES: 2
 # How often gbserver polls a job's status. Shorter than the training recipe's: an

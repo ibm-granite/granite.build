@@ -3,10 +3,11 @@
 # check ahead of the multi-node allocation.
 #
 #   gb build start -f recipes/pretrain/pretrain/build.yaml \
-#     --param-file <site.yaml> --param RUN_NAME=<name>
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param RUN_NAME=<name>
 #
-# Layers: this directory's parameters.yaml (the experiment), then the site file (the
-# cluster, the PVC, the image, the dataset and the tokenizer), then each --param.
+# Layers: this directory's parameters.yaml (the experiment), then the two site layers
+# (the cluster, the paths, the images, the dataset and the tokenizer), then each --param.
 # Later layers win. NOTHING about a site is spelled in this directory.
 #
 # The graph:
@@ -15,7 +16,7 @@
 #      (CPU)    (multi-node GPU)
 #
 # data-check runs the SAME step with phase: data-check on one cheap CPU job. It
-# reads schemas only, never a table, and fails in seconds on a mis-mounted PVC, a
+# reads schemas only, never a table, and fails in seconds on a mis-mounted volume, a
 # typo'd sub-dataset name or a tokenizer whose special-token ids disagree with the
 # model knobs -- before `train` asks for NUM_NODES x GPUS_PER_NODE accelerators and
 # dies building its dataloader. `train` binds it for ORDERING ONLY: no artifact

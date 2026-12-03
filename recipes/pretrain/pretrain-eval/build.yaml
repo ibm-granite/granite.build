@@ -2,7 +2,7 @@
 # pretrain-eval -- score Hugging Face exports a previous run already wrote.
 #
 #   gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
-#     --param-file <site.yaml> \
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
 #     --param EXPORT_DIR=<run>/export --param RUNGS=10000,20000 \
 #     --param RUN_NAME=<name>
 #
@@ -38,7 +38,7 @@
 # submission, gbserver the double-brace templates per step.
 granite.build:
   name: pretrain-eval
-  # A retry re-runs only the FAILED targets: a preempted eval pod re-runs its own
+  # A retry re-runs only the FAILED targets: a preempted eval job re-runs its own
   # benchmark, and the rungs that already scored keep their results.
   retries:
     max_retries: $${MAX_RETRIES}
@@ -143,7 +143,7 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
     # One export-<N> per rung: a cheap CPU job that checks rung <N>'s export is
     # really there and publishes a symlink to it under this run's own directory.
     # The check is the point -- a missing or half-written export would otherwise
-    # surface as a vLLM load failure inside an eval pod, with the rung's name
+    # surface as a vLLM load failure inside an eval job, with the rung's name
     # nowhere in the error.
 <%- for N in EVALS %>
 

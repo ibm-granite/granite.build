@@ -1,7 +1,7 @@
 # pretrain — the experiment's knobs, and nothing about the site.
 #
-# Every host, path, PVC, image ref, accelerator model, dataset and tokenizer comes
-# from the site file (passed as --param-file); a key here may not also be defined
+# Every host, path, mount, image ref, accelerator model, dataset and tokenizer comes
+# from the site layers (passed as --param-file); a key here may not also be defined
 # there, or the site's value would sit behind this file's default. That is why there
 # is not a single absolute path, registry ref or cluster name below.
 #
@@ -172,8 +172,8 @@ GPUS_PER_NODE: 8
 # cross-node NCCL hang an hour in.
 TRAIN_CPUS: 32
 TRAIN_MEMORY: 512
-# data-check reads schemas only, never a table, so it is a one-pod CPU job: the
-# whole point is that a mis-mounted PVC or a typo'd sub-dataset costs seconds here
+# data-check reads schemas only, never a table, so it is a one-node CPU job: the
+# whole point is that a mis-mounted volume or a typo'd sub-dataset costs seconds here
 # instead of a multi-node GPU allocation that builds its dataloader and dies.
 DATA_CHECK_CPUS: 4
 DATA_CHECK_MEMORY: 32
@@ -231,7 +231,7 @@ EXPORT_MODEL_TYPE: "auto"
 # model -- a wrong model is off by orders of magnitude. The config scalars are
 # compared EXACTLY and this does not loosen them.
 EXPORT_PARITY_TOLERANCE: 0.05
-# One CPU pod per rung. Memory, not accelerators, is what an export needs: upstream's
+# One CPU job per rung. Memory, not accelerators, is what an export needs: upstream's
 # unshard is single-process, and it holds the unsharded checkpoint and the Hugging
 # Face copy in host memory. Raise EXPORT_MEMORY for a model much larger than 350M.
 EXPORT_CPUS: 8
@@ -273,7 +273,7 @@ SCREEN_EVALS: "base-core"
 # Smoke knob: score only the first N examples. Empty is the full benchmark. A handful
 # proves the plumbing of a new ladder for a few GPU-minutes.
 EVAL_LIMIT: ""
-# One eval GPU, so host memory per pod is the only scale knob here; the accelerator
+# One eval GPU, so host memory per job is the only scale knob here; the accelerator
 # model itself is the site's (EVAL_ACCELERATORS). vLLM's weight load plus the
 # harness's request fan-out, not the model, is what this has to hold.
 EVAL_MEMORY: 256

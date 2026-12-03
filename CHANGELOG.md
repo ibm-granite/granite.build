@@ -105,12 +105,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `recipes/pretrain/`. The pretraining step's rank-0 watcher announces each saved checkpoint as
   an artifact, so gbserver dispatches that rung's export and evals while training continues;
   the export ends in a logit-parity check against the trainer's own forward pass. `phase:
-  data-check` reads the corpus and tokenizer schemas on one CPU pod first, so a mis-mounted
+  data-check` reads the corpus and tokenizer schemas in one CPU job first, so a mis-mounted
   volume or a tokenizer that disagrees with the model knobs fails in seconds rather than after
   the accelerators are held. Defaults are the granite-4 350M muP model; `pretrain/smoke.yaml`
-  runs the whole graph in GPU-minutes on one 2-GPU pod, and `pretrain-eval/` scores exports a
-  previous run wrote. The cluster side is a template (`environments/skypilot-k8s.template.yaml`
-  + `site.example.yaml`), with a test holding the site keys and the recipe parameters disjoint.
+  runs the whole graph in GPU-minutes on one 2-GPU node, and `pretrain-eval/` scores exports a
+  previous run wrote. The cluster side is the shared SkyPilot/SLURM template, rendered from a
+  site file kept as two private layers, cluster and recipe (`site.example.yaml` lists both, with
+  fake values), and a test holds the site keys and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`
   (trivy) gate `publish-image`.
 
