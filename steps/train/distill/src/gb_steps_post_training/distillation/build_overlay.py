@@ -66,24 +66,24 @@ assumes tokenizer.json is authoritative and the imposed ByteLevel is the intrude
 2026-09-22 a teacher was measured where the opposite holds, and the pin turned a working
 directory into a broken one:
 
-  granite-5.0-20b-sft   tokenizer.json pre_tokenizer =
-                        Sequence[Split(cl100k-ish regex), ByteLevel(use_regex=False)]
-                        -> and that Sequence is VESTIGIAL. The model's own likelihood puts
-                           the imposed plain ByteLevel ahead by 17.0% of total NLL on a raw
-                           render and 19.8% on a chat render, over 512 corpus documents
-                           (measured directly). Only 3.33% of token boundaries differ at
-                           all, so ~272,666 extra nats land on ~22,400 tokens
-                           -- order 12 nats each against a ~2.5 nat corpus average. That
-                           concentration is what makes it a segmentation finding and not
-                           noise.
+  a later-family      tokenizer.json pre_tokenizer =
+  teacher             Sequence[Split(cl100k-ish regex), ByteLevel(use_regex=False)]
+                      -> and that Sequence is VESTIGIAL. The model's own likelihood puts
+                         the imposed plain ByteLevel ahead by 17.0% of total NLL on a raw
+                         render and 19.8% on a chat render, over 512 corpus documents
+                         (measured directly). Only 3.33% of token boundaries differ at
+                         all, so ~272,666 extra nats land on ~22,400 tokens
+                         -- order 12 nats each against a ~2.5 nat corpus average. That
+                         concentration is what makes it a segmentation finding and not
+                         noise.
 
-So for the 4.1/4.2 family the pin is right, and for that 5.0 checkpoint the pin alone
+So for the 4.1/4.2 family the pin is right, and for that teacher the pin alone
 INTRODUCED a segmentation the model had never seen -- which cost a full 8-GPU arm, killed on
 every rank in `utils.py:verify_tokenizer_consistency` at 0/24 steps. Three rules follow:
 
   a. Class identity is the mechanism, not fast-vs-slow. The GPT-2 class rebuilds its backend
      from vocab+merges and installs plain ByteLevel(use_regex=True) while still reporting
-     is_fast=True (a direct measurement loaded the published 5.0 directory untouched and
+     is_fast=True (a direct measurement loaded the published directory untouched and
      saw exactly that). "Pin it fast" reads like a general remedy and is not one.
   b. Rank candidates on TOTAL NLL, never PPL/token -- two pre-split rules emit different
      token counts, so a per-token mean is not comparable across them. The 26.1-vs-3.29 band
@@ -189,7 +189,7 @@ SIDECARS = ("vocab.json", "merges.txt", "vocab.txt", "tokenizer.model", "spiece.
 # OVERLAY_KEEP), but it is invisible at the point of use and one KEEP-list edit away from
 # being false. Pinning the value is correct in all four permutations and needs no
 # invariant, so it is what we do. It also matches retag_student.py and the canonical
-# fixture convention in docs/tokenizer_mismatch.md.
+# fixture convention in this collection's tokenizer-mismatch tests.
 CONFIG_KEYS_FORCED = {"tokenizer_class": "PreTrainedTokenizerFast"}
 
 # Probe strings for the round-trip. Chosen to hit the cases where a wrong pre_tokenizer

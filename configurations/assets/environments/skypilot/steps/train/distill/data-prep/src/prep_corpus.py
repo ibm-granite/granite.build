@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 #
-# PORTED, not authored here. Upstream source of truth:
-#   repo   github.com/laminair/gb-steps-distillation
-#   path   steps/distill-corpus-prep/src/prep_corpus.py
-#   commit see steps/train/distill/src/VENDORED.md (not repeated here, because
-#          two places to write a ref is one place for it to be stale)
+# PORTED, not authored here. Ported from an earlier step collection; the upstream path
+# was steps/distill-corpus-prep/src/prep_corpus.py, and the import is recorded in
+# steps/train/distill/src/VENDORED.md (not repeated here, because two places to write a
+# ref is one place for it to be stale).
 #
 # Verbatim apart from `black`/`isort` reflow, which CI requires repo-wide. Keep it that
 # way so re-syncing upstream stays a three-way merge; behaviour changes belong upstream.
@@ -13,11 +12,8 @@
 # four helpers they need -- _length_summary, prompt_budget_of, explode_assistant_turns,
 # prompt_token_count -- and the per-record emit refactored out of build()'s loop, since one
 # input record can now become several rows) were already present when this file was first
-# vendored into gb-steps-distillation; there is no later re-sync to track for them, and no
-# earlier upstream commit in THIS repo's history to name. (They trace back further, to the
-# private source checkout's own commit 8a9ae32 -- "Build the unified 100-step round, and give
-# ULD a teacher that renders every turn" -- but that checkout is not what the image bakes
-# from, so its history is not this file's provenance chain.) Every one of the three flags is
+# vendored from the earlier collection; there is no later re-sync to track for them, and no
+# earlier upstream commit in THIS repo's history to name. Every one of the three flags is
 # default-OFF: `train.jsonl` and the row sidecar come out byte-identical to a run with none of
 # them set, and the manifest gains five keys that read `false`/`null`/`0`.
 #
@@ -59,7 +55,7 @@ it: a Granite directory's tokenizer_config.json declares `tokenizer_class: "GPT2
 so AutoTokenizer builds THAT class, which rebuilds its backend from vocab+merges and installs
 a plain ByteLevel(use_regex=True) -- discarding whatever pre_tokenizer tokenizer.json stored.
 It does not error, and it still reports is_fast=True: CLASS IDENTITY is the mechanism, not
-fast-versus-slow (docs/tokenizer_mismatch.md). Since this step's whole purpose is to measure
+fast-versus-slow. Since this step's whole purpose is to measure
 lengths with the tokenizer that will actually train, being wrong here would be self-defeating
 in a way no test downstream would catch. So the tokenizer is built directly as
 PreTrainedTokenizerFast(tokenizer_file=...) -- which takes the rule stored in tokenizer.json
@@ -107,7 +103,7 @@ VALID_ROLES = ("system", "user", "assistant", "tool")
 # dropped -- but COUNTED in the manifest, because renaming roles is a transformation of the
 # data and an operator is entitled to see how much of it happened.
 #
-# FOUND ON REAL DATA: `data/distillation/en_sft_4.1` spells tool results
+# FOUND ON REAL DATA: `data/distillation/example_sft` spells tool results
 # `tool_response`, and 10,665 of its messages use it. granite-4.2's chat template accepts
 # only system/user/assistant/tool -- and its `tool` branch renders the content wrapped in
 # literal `<tool_response>` tags (chat_template.jinja:176-178). So the two spellings are the
@@ -509,7 +505,7 @@ def normalise(
     # them would silently change what the rendered prompt looks like relative to the source
     # dataset, which is the kind of difference that shows up only as a worse eval.
     #
-    # COERCED, NOT FORWARDED VERBATIM, and that distinction cost a job . That
+    # COERCED, NOT FORWARDED VERBATIM, and that distinction cost a job. That
     # dataset stores `tools` as the JSON *string* `"[]"`, not as a list.
     # `apply_chat_template` iterates `tools` and demands each element be a dict or a
     # callable, so a string is iterated CHARACTER BY CHARACTER -- `'['` is neither, and it
@@ -575,8 +571,8 @@ def explode_assistant_turns(
     per-turn, means editing the code that slices at a single SCALAR `teacher_prompt_length`
     shared across the batch (:3360-3460): per-row multi-segment breaks that contract, and
     that same core has already produced a loss of `student_logits.sum() * 0.0` -- an exact
-    zero with a live graph, so job 1492353 advanced every step, wrote checkpoints, reported
-    success, and trained nothing. This path cannot fail that way.
+    zero with a live graph, so one cluster run advanced every step, wrote checkpoints,
+    reported success, and trained nothing. This path cannot fail that way.
 
     THE LAST ASSISTANT TURN IS ALWAYS KEPT, which is what makes the change auditable: the
     full conversation is one of the emitted rows, so the exploded corpus is a SUPERSET of
@@ -657,14 +653,13 @@ def prompt_token_count(record: dict, tok) -> int:
     filtering on a different rule is worse than one that makes no claim. Three things pay for
     it:
 
-      1. A parity check (checks/prompt-budget-parity.py) imports BOTH this function and
-         the trainer's real prepare/filter path and asserts they agree row by row on real
-         corpus rows. Not a copy of the logic on either side -- the actual two call sites,
-         so drift fails a check instead of shipping. KNOWN GAP: that check lives only in the
-         private checkout these files were first ported from. It is NOT in
-         gb-steps-distillation (see VENDORED.md), and nothing in this repository
-         runs it, so from here the parity rests on this file and the delivered trainer
-         being the same pinned revision -- which they are -- not on a check that fails.
+      1. A parity check imports BOTH this function and the trainer's real prepare/filter
+         path and asserts they agree row by row on real corpus rows. Not a copy of the
+         logic on either side -- the actual two call sites, so drift fails a check instead
+         of shipping. KNOWN GAP: that check is not vendored into this repository, and
+         nothing here runs it, so from here the parity rests on this file and the
+         delivered trainer being the same pinned revision -- which they are -- not on a
+         check that fails.
       2. Every kwarg here is the trainer's, including per-row `render_thinking` (the trainer's
          `row_thinking`, :1924) and the `documents` non-list coercion (:1902-1904, pandas NaN).
          The one difference is deliberate and inert: the trainer reads `tools` back out of an
@@ -984,13 +979,14 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             prompt_lengths.append(totals["prompt_tokens"])
         # `tools` GOES BACK TO A STRING BEFORE IT IS EMITTED, and `documents` does not.
         # normalise() parses both so measure() can render them (a string tools field is
-        # iterated character by character by the template -- LSF 1137876), but the TRAINER
-        # reads the two fields differently: it json.loads `tools`
+        # iterated character by character by the template -- measured on a cluster run),
+        # but the TRAINER reads the two fields differently: it json.loads `tools`
         # (custom_gold_trainer.py:1745, again at :3075) and forwards `documents` to the
         # template as-is (:1750). Emitting the parsed list therefore made the deliverable
         # corpus crash the trainer's own preprocessing on the first tools-bearing row --
-        # 17.5% of en-sft-4.1-0.2-16K, none of them in the 2,000-row probe head, so every
-        # run so far was green. Found by upstream's checks/collator-masking.py on job 1162592.
+        # 17.5% of the deliverable corpus's rows, none of them in the 2,000-row probe
+        # head, so every run so far was green. Found by an upstream collator-masking
+        # check on a cluster run.
         # Serialised HERE, before row_id(), so the id still hashes exactly the bytes that
         # reach train.jsonl and a holder of that file can still recompute it.
         # Only when present: an absent column reads as null and the trainer defaults it.
@@ -1167,7 +1163,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             f"{template_src} has no {{% generation %}} markers, so nothing marks the "
             "completion span. GOLD would fail on this at sft.py:909 after loading the model "
             "and starting vLLM. Use a template with generation markers (see "
-            "templates/chatml_granite_42_generation.jinja)."
+            "steps/aux/hf-export/skypilot/test-data/chatml_granite_42_generation.jinja)."
         )
     if not kept:
         # THE ADVICE NAMES THE FLAG THAT DID IT. Listing three innocent flags is worse than
