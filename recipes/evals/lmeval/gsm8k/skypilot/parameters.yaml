@@ -1,4 +1,4 @@
-# gsm8k on BlueVela (SkyPilot / SLURM), lmeval family image -- the generic
+# gsm8k on SkyPilot/SLURM, lmeval family image -- the generic
 # lm-eval bridge: lm-eval's own `gsm8k` task, 5-shot generation in chat mode
 # (mode=auto picks chat for it), graded exact_match on the strict-match
 # extraction (the `#### <answer>` regex), the harness's own protocol. The task
@@ -16,7 +16,7 @@
 # LIMIT is empty: the full benchmark (1,319 test questions). For a quick
 # functional check, score only the first N questions (lm-eval's own per-task
 # first N):
-#   gb build start -f recipes/evals/lmeval/gsm8k/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
+#   gb build start -f recipes/evals/lmeval/gsm8k/skypilot/build.yaml --param-file <site.yaml> --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Override any value with --param KEY=VALUE. More bridge options (mode=,
 # num_fewshot=, gen_kwargs=) in steps/eval/lmeval/skypilot/USAGE.md.
 
@@ -36,7 +36,7 @@ HF_HOME: ""
 
 # ─── Images (GPU only) ────────────────────────────────────
 # The lmeval image built from the commit this tag names (it carries the generic bridge).
-IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
+IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:c998f2ed"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -46,11 +46,11 @@ OPTIONS: "metric=exact_match,strict-match"
 TENSOR_PARALLEL_SIZE: 1
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
