@@ -10,9 +10,9 @@ which gbserver writes; see ``environment_queue`` for the trust assumption.
 """
 
 import re
-from datetime import datetime
 import shlex
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
@@ -49,7 +49,9 @@ _JOB_FORMAT = "|".join(code for _, code in JOB_FIELDS)
 # tres-alloc counts GPUs however a job asked for them (--gres, --gpus,
 # --gpus-per-task, ...); %b (tres-per-node) is N/A for per-job requests. None of
 # these values contain spaces, and the widths are far beyond real ones.
-SQUEUE_LOAD = "squeue -h -a -t RUNNING,PENDING -O 'State:24,Partition:256,tres-alloc:1024'"
+SQUEUE_LOAD = (
+    "squeue -h -a -t RUNNING,PENDING -O 'State:24,Partition:256,tres-alloc:1024'"
+)
 
 
 def squeue_jobs_command(username: str) -> str:

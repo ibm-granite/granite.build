@@ -105,6 +105,8 @@ JOBS = "\n".join(
         ),  # service-account job without a tag
     ]
 )
+
+
 def load_line(state, partition, tres=""):
     """One SQUEUE_LOAD line: fixed-width columns, as squeue -O pads them."""
     return f"{state:<24}{partition:<256}{tres}".rstrip()
@@ -112,7 +114,11 @@ def load_line(state, partition, tres=""):
 
 LOAD = "\n".join(
     [
-        load_line("RUNNING", "gpu", "cpu=32,mem=480G,node=2,billing=32,gres/gpu:h200=8,gres/gpu=8"),
+        load_line(
+            "RUNNING",
+            "gpu",
+            "cpu=32,mem=480G,node=2,billing=32,gres/gpu:h200=8,gres/gpu=8",
+        ),
         load_line("PENDING", "gpu,gpu-high", "cpu=8,mem=64G,node=1,gres/gpu=8"),
         load_line("RUNNING", "cpu", "cpu=8,mem=16G,node=1,billing=8"),
         load_line("RUNNING", "gpu-high", "cpu=64,mem=960G,node=4,gres/gpu=32"),
@@ -296,7 +302,9 @@ def test_round_trip_through_the_real_writers(raw):
 
 
 def test_load_counts_cover_every_user():
-    extra = "\n".join([load_line("COMPLETED", "gpu"), "RUNNING", "garbage line with five tokens"])
+    extra = "\n".join(
+        [load_line("COMPLETED", "gpu"), "RUNNING", "garbage line with five tokens"]
+    )
     counts, bad = so.parse_load(LOAD + "\n" + extra)
     assert (counts.running, counts.pending, counts.running_gpus, bad) == (3, 2, 40, 3)
     assert counts.running_gpus_by_partition == {"gpu": 8, "cpu": 0, "gpu-high": 32}
@@ -304,7 +312,9 @@ def test_load_counts_cover_every_user():
 
 def test_load_counts_gpus_requested_per_job():
     # srun --gpus=4 shows N/A in %b but its allocation in tres-alloc.
-    counts, _ = so.parse_load(load_line("RUNNING", "gpu", "cpu=4,node=1,gres/gpu:h100=4"))
+    counts, _ = so.parse_load(
+        load_line("RUNNING", "gpu", "cpu=4,node=1,gres/gpu:h100=4")
+    )
     assert (counts.running_gpus, counts.running_gpus_by_partition) == (4, {"gpu": 4})
 
 
@@ -732,7 +742,9 @@ class TestOtherDeployments:
         view = eq.view_for(self._job(), {"public"}, "alice")
         assert not view.redacted and view.mine
 
-    @pytest.mark.parametrize("spaces", [{"public"}, None], ids=["member", "super-admin"])
+    @pytest.mark.parametrize(
+        "spaces", [{"public"}, None], ids=["member", "super-admin"]
+    )
     def test_other_deployment_job_is_hidden(self, spaces):
         view = eq.view_for(self._job(gb_env="STAGING"), spaces, "alice")
         assert view.redacted and not view.mine and view.gb is None and view.name is None
@@ -756,7 +768,9 @@ def test_squeue_failure_is_503_cached_and_generic(queue, client):
 
 def test_failed_tunnel_open_clears_the_connection_cache(queue, client):
     eq._connections[KEY] = "stale"
-    queue.open_error = HTTPException(503, "no reachable login nodes among [login1]: refused")
+    queue.open_error = HTTPException(
+        503, "no reachable login nodes among [login1]: refused"
+    )
     r = client.get(f"/{KEY}/queue")
     assert r.status_code == 503 and KEY not in eq._connections
     assert "login1" not in r.json()["detail"] and "refused" not in r.json()["detail"]
@@ -972,7 +986,9 @@ def test_history_gpu_hours_count_only_time_inside_the_window():
 
 
 def test_history_window_falls_back_to_elapsed_without_times():
-    line = sacct_line("311", "COMPLETED", elapsed="1800", start="Unknown", tres="gres/gpu=2")
+    line = sacct_line(
+        "311", "COMPLETED", elapsed="1800", start="Unknown", tres="gres/gpu=2"
+    )
     job = so.parse_history_line(line)
     assert (job.window_s, job.gpu_hours) == (1800, 1.0)
 

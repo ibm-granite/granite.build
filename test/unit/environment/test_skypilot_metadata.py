@@ -1,4 +1,5 @@
 import logging
+
 #!/usr/bin/env python3
 
 # SPDX-License-Identifier: Apache-2.0
@@ -156,7 +157,10 @@ def test_merge_step_comment_cannot_replace_the_tag(caplog):
             {"comment": "build_id=forged;space=other", "time": 60},
             {"build_id": "b1"},
         )
-    assert overrides["slurm"]["sbatch_options"] == {"comment": "build_id=b1", "time": 60}
+    assert overrides["slurm"]["sbatch_options"] == {
+        "comment": "build_id=b1",
+        "time": 60,
+    }
     assert "sbatch_options.comment is ignored" in caplog.text
 
 

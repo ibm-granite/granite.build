@@ -367,7 +367,9 @@ async def cached_snapshot(
     snap = _snapshots.get(key)
     if not fresh(snap):
         if key not in _locks:
-            _bound(_locks, lambda lock: not lock.locked(), lambda lock: not lock.locked())
+            _bound(
+                _locks, lambda lock: not lock.locked(), lambda lock: not lock.locked()
+            )
         async with _locks.setdefault(key, asyncio.Lock()):
             snap = _snapshots.get(key)
             if not fresh(snap):

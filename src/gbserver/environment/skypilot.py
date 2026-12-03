@@ -4758,8 +4758,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 )
                 log = logger.warning if explicitly_set else logger.debug
                 log(
-                    "sbatch_options is set but cloud %r is not SLURM; "
-                    "ignoring it.",
+                    "sbatch_options is set but cloud %r is not SLURM; ignoring it.",
                     cloud_group,
                 )
 
