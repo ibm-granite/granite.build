@@ -119,7 +119,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: prep
     launchers:
@@ -128,7 +127,7 @@ environment_configs:
         monitors:
           - skypilot_monitor
         config:
-          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a"
+          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/cpu:f392815e"
           # No GPU: this renders and counts tokens on CPU.
           resources: {}
           envs:
