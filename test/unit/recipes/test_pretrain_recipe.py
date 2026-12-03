@@ -94,8 +94,9 @@ _SITE_KEYS = {
     # SLURM placement: the cluster layer's partitions. CPU targets run on
     # CPU_PARTITION, the per-rung evals on EVAL_PARTITION; train takes the
     # environment's default (GPU) partition.
-    "CPU_PARTITION": "cpu",
-    "EVAL_PARTITION": "gpu-preemptible",
+    # Distinctive values, so a partition hardcoded in build.yaml cannot pass.
+    "CPU_PARTITION": "cpu-partition-x",
+    "EVAL_PARTITION": "eval-partition-x",
 }
 
 # The knobs the site file sets, so parameters.yaml carries no path at all.
@@ -1277,3 +1278,48 @@ def test_evals_run_on_the_eval_partition(tmp_path):
         config = _config(rendered, name)
         assert config["zone"] == _SITE_KEYS["EVAL_PARTITION"], name
         assert "sbatch_options" not in config["launcher_config"], name
+
+
+def _placement(config, cpu, eval_):
+    """Which of the three placements one target's config is, or None for none."""
+    zone = config.get("zone")
+    constraint = (
+        config["launcher_config"].get("sbatch_options", {}).get("constraint", "unset")
+    )
+    if zone == cpu and constraint is None:
+        return "cpu"
+    if zone == eval_ and zone != cpu:
+        return "eval"
+    if "zone" not in config:
+        return "train"
+    return None
+
+
+def test_every_target_has_exactly_one_placement(tmp_path):
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="20000", FULL_EVAL_RUNGS="20000"
+    )
+    seen = {}
+    for name in _targets(rendered):
+        kind = _placement(
+            _config(rendered, name),
+            _SITE_KEYS["CPU_PARTITION"],
+            _SITE_KEYS["EVAL_PARTITION"],
+        )
+        assert kind is not None, f"{name} matches no placement"
+        expected = (
+            "cpu" if _is_cpu_target(name) else ("train" if name == "train" else "eval")
+        )
+        assert kind == expected, name
+        seen.setdefault(kind, []).append(name)
+    assert set(seen) == {"cpu", "train", "eval"}, seen
+
+
+def test_no_target_names_a_launcher_zone(tmp_path):
+    """launcher_config.resources.zone would override config.zone."""
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="20000", FULL_EVAL_RUNGS="20000"
+    )
+    for name in _targets(rendered):
+        resources = _config(rendered, name)["launcher_config"].get("resources") or {}
+        assert "zone" not in resources, name
