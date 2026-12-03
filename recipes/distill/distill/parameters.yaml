@@ -180,7 +180,8 @@ VLLM_HEALTH_TIMEOUT_SECONDS: 1800
 VLLM_MAX_LIFETIME_SECONDS: 43200
 TOP_P: 0.95
 # The sampled-OPD (REINFORCE-style) loss is a different objective; off. It needs
-# LMBDA_MODE ramp or on-policy, with LMBDA unset or 1; the render fails otherwise.
+# LMBDA_MODE on-policy, with LMBDA unset or 1 (lmbda 1.0 at every step); the render fails
+# otherwise, ramp included: a ramp draws corpus batches until its end.
 USE_SAMPLED_OPD_LOSS: false
 # Supervise the final assistant turn only. Required true by LOSS_ARM uld (in every
 # mode) and by the sampled-OPD loss (LOSS_ARM sampled_opd or USE_SAMPLED_OPD_LOSS); the

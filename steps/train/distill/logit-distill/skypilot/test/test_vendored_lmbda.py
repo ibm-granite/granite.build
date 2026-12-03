@@ -7,7 +7,9 @@ the restored linear lmbda schedule, and the on-policy study's ramp window, gener
 (min_completion_length) and stop_at_step.
 
 The trainer module imports torch, trl and transformers at module scope, none of which the
-granite.build venv carries, so it cannot be imported here. Instead each method under test is
+granite.build venv carries, so it cannot be imported here. (The one exception is the last
+test, which imports the real CustomGOLDConfig dataclass where trl is installed, and is
+skipped otherwise.) Instead each method under test is
 lifted out of the vendored source with ``ast`` and executed against minimal stubs (``.args``,
 ``.state``). That runs the real code -- the source text the image bakes in -- without the
 heavy stack, and the structural checks below cover the call sites a stub cannot reach.
@@ -302,3 +304,41 @@ class TestConfigFields:
             "stop_at_step",
         ):
             assert name in post
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        {},
+        {"lmbda_schedule": "linear", "lmbda_init": 0.0},
+        {"lmbda_schedule": "linear", "lmbda_init": 1.0},
+    ],
+    ids=["constant", "linear-0-to-1", "linear-1-to-1"],
+)
+def test_the_sampled_opd_loss_needs_lmbda_1_at_every_step(tmp_path, schedule):
+    """#793: under lmbda_schedule linear, lmbda is the ramp's END value, so a 0 -> 1 ramp
+    passed `lmbda == 1.0` and drew corpus batches until its end, which the sampled-OPD
+    loss scored as if the student had sampled them. CustomGOLDConfig needs lmbda 1.0 at
+    every step: a constant schedule, or a linear one that does not move (1 -> 1). Needs
+    trl, so it runs where trl is installed (the GPU image's `make test-in-image`)."""
+    pytest.importorskip("trl")
+    from gb_steps_post_training.distillation.custom_gold_config import (
+        CustomGOLDConfig,
+    )
+
+    kwargs = dict(
+        output_dir=str(tmp_path),
+        report_to=[],
+        # CPU-only: CustomGOLDConfig defaults to bf16, which TrainingArguments refuses
+        # without a bf16 GPU unless use_cpu is set (the GPU image's test-in-image).
+        use_cpu=True,
+        use_sampled_opd_loss=True,
+        last_message_only=True,
+        lmbda=1.0,
+        **schedule,
+    )
+    if schedule.get("lmbda_init", 1.0) == 1.0:
+        assert CustomGOLDConfig(**kwargs).use_sampled_opd_loss is True
+        return
+    with pytest.raises(ValueError, match="requires lmbda=1.0 at every step"):
+        CustomGOLDConfig(**kwargs)

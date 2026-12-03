@@ -579,6 +579,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **distill: the sampled-OPD loss needs lmbda 1.0 at every step (#793).** Under
+  `lmbda_schedule: linear`, `lmbda` is the ramp's end value, so a 0 → 1 ramp passed the
+  `lmbda == 1.0` rule and drew corpus batches until its end, which the loss (a policy
+  gradient on the sampled token) scored as if the student had sampled them.
+  `CustomGOLDConfig`, `render_gold_config.py` (the switch and `loss_arm: sampled_opd`) and
+  the distill recipe now refuse it. The step-side rule is lmbda 1.0 at every step, judged by
+  value as the `0 < lmbda < 1` rule is: a constant schedule, or a linear one whose
+  `lmbda_init` equals `lmbda` (a ramp that never moves). The recipe's ramp always moves
+  (`lmbda_init` is fixed at 0.0 and `LMBDA` is above 0), so it takes the loss with
+  `LMBDA_MODE=on-policy` only
+  (`LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss`, which replaces
+  `LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss`).
+  - The renderer's `lmbda_eq` arm requirement means "lmbda is this value at every step", so
+    `loss_arm: ce` (lmbda 0.0) also refuses a linear ramp that moves, such as 0.5 → 0. With
+    `lmbda_init` above 0 that ramp generates on-policy before its end, and the trainer reads
+    only the end value to decide the run is off-policy (`custom_gold_trainer.py` dataset
+    filter on `args.lmbda == 0.0`, `gold.py` run label). A ramp with `lmbda_init` 0 and
+    `lmbda` 0 never generates and is accepted.
+  - A new test in `test/unit/recipes` calls the renderer in-process for the arm, the switch
+    and `ce`, so CI (which runs only the root `test/`) covers the gates.
+  - Rollout: the recipe refusal is live at once. The step-side gates
+    (`CustomGOLDConfig`, `render_gold_config.py`) take effect when the distill images are
+    rebuilt and the steps repinned.
+
 - **distill: the hybrid ULD loss keeps the vocabularies' mapping of the teacher's EOS
   (#794).** `CustomULDLoss` overwrote trl's entry for the teacher's EOS with the student's
   EOS id unless that entry already pointed there. For two tokenizers of one family with
@@ -696,8 +720,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `LMBDA_MODE=off-policy` before submission, and the logit-distill step's renderer
     refuses `use_sampled_opd_loss: true` off-policy. Off-policy the switch was dropped, and
     the run trained plain JSD.
-  - The sampled-OPD loss with an `LMBDA` other than 1 under `LMBDA_MODE` on-policy or
-    ramp is refused by the recipe before submission, for both forms, and the step's
+  - The sampled-OPD loss with an `LMBDA` other than 1 under `LMBDA_MODE` on-policy is
+    refused by the recipe before submission, for both forms (a ramp is refused whatever
+    `LMBDA` is, #793), and the step's
     renderer refuses `use_sampled_opd_loss: true` with `lmbda` other than 1.0. Before, the
     switch form failed at trainer start in `CustomGOLDConfig` and the arm form at the
     step's launch, both once the allocation was up. Likewise the renderer now refuses the

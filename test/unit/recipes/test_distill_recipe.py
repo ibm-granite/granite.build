@@ -347,9 +347,7 @@ def test_sampled_opd_off_policy_fails_to_render(tmp_path, sopd):
         _render_text(
             tmp_path, LMBDA_MODE="off-policy", LAST_MESSAGE_ONLY="true", **sopd
         )
-    assert "LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss" in str(
-        err.value
-    )
+    assert "LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss" in str(err.value)
 
 
 @pytest.mark.parametrize(
@@ -357,12 +355,11 @@ def test_sampled_opd_off_policy_fails_to_render(tmp_path, sopd):
     [{"LOSS_ARM": "sampled_opd"}, {"USE_SAMPLED_OPD_LOSS": "true"}],
     ids=["arm", "switch"],
 )
-@pytest.mark.parametrize("mode", ["ramp", "on-policy"])
-def test_sampled_opd_with_lmbda_other_than_1_fails_to_render(tmp_path, sopd, mode):
+def test_sampled_opd_with_lmbda_other_than_1_fails_to_render(tmp_path, sopd):
     """CustomGOLDConfig requires lmbda 1.0 for the sampled-OPD loss. The switch form
     passed the recipe and the step's renderer and failed at trainer start, the arm form
     at the step's renderer, both once the allocation was up."""
-    params = dict(LMBDA_MODE=mode, LMBDA="0.5", LAST_MESSAGE_ONLY="true", **sopd)
+    params = dict(LMBDA_MODE="on-policy", LMBDA="0.5", LAST_MESSAGE_ONLY="true", **sopd)
     with pytest.raises(jinja2.exceptions.UndefinedError) as err:
         _render_text(tmp_path, **params)
     assert "LMBDA_must_be_1_for_the_sampled_OPD_loss" in str(err.value)
@@ -371,6 +368,99 @@ def test_sampled_opd_with_lmbda_other_than_1_fails_to_render(tmp_path, sopd, mod
     assert _gold(rendered)["lmbda"] == 1.0
     cfg = _logit_distill_renders(tmp_path, rendered)
     assert cfg["use_sampled_opd_loss"] is True and cfg["lmbda"] == 1.0
+
+
+@pytest.mark.parametrize(
+    "sopd",
+    [{"LOSS_ARM": "sampled_opd"}, {"USE_SAMPLED_OPD_LOSS": "true"}],
+    ids=["arm", "switch"],
+)
+@pytest.mark.parametrize("lmbda", [None, "1", "0.5"], ids=["unset", "1", "0.5"])
+def test_sampled_opd_under_a_ramp_fails_to_render(tmp_path, sopd, lmbda):
+    """#793: LMBDA_MODE ramp renders lmbda_schedule linear from lmbda_init 0.0, so its L
+    of 1.0 passed the lmbda check, and the run drew corpus batches until the ramp's end,
+    which the sampled-OPD loss scores as if the student had sampled them. Refused before
+    submission whatever LMBDA is; the step's renderer and CustomGOLDConfig refuse it too.
+    """
+    params = dict(LMBDA_MODE="ramp", LAST_MESSAGE_ONLY="true", **sopd)
+    if lmbda is not None:
+        params["LMBDA"] = lmbda
+    with pytest.raises(jinja2.exceptions.UndefinedError) as err:
+        _render_text(tmp_path, **params)
+    assert "LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss" in str(err.value)
+
+
+def _gate_args(*extra):
+    """The renderer's own parser over a minimal on-policy command line, as the step's run
+    block would pass it, plus ``extra``."""
+    return _RGC._parse_args(
+        [
+            "--output",
+            "/dev/null",
+            "--total-nodes",
+            "2",
+            "--model-name-or-path",
+            "student",
+            "--teacher-model-name-or-path",
+            "teacher",
+            "--dataset-name",
+            "corpus",
+            "--vllm-num-servers",
+            "1",
+            "--last-message-only",
+            "true",
+            *extra,
+        ]
+    )
+
+
+_RAMP = ["--lmbda-schedule", "linear"]
+
+
+@pytest.mark.parametrize(
+    "gate, extra, lmbda, init, refusal",
+    [
+        (
+            "arm",
+            ["--loss-arm", "sampled_opd", "--use-sampled-opd-loss", "true"],
+            "1.0",
+            "0.0",
+            r"loss_arm='sampled_opd' requires lmbda=1.0 at every step",
+        ),
+        (
+            "switch",
+            ["--use-sampled-opd-loss", "true"],
+            "1.0",
+            "0.0",
+            r"use_sampled_opd_loss requires lmbda 1.0 at every step",
+        ),
+        (
+            "ce",
+            ["--loss-arm", "ce"],
+            "0.0",
+            "0.5",
+            r"loss_arm='ce' requires lmbda=0.0 at every step",
+        ),
+    ],
+    ids=["arm", "switch", "ce"],
+)
+@pytest.mark.parametrize("moves", [True, False], ids=["moving-ramp", "still-ramp"])
+def test_the_renderer_gates_judge_a_linear_schedule_by_value(
+    gate, extra, lmbda, init, refusal, moves
+):
+    """#793, in CI (which runs only this tree, not the step's own tests): the step's
+    renderer needs lmbda at the required value at every step for the sampled-OPD arm, the
+    switch and ce. A ramp that moves is refused, one whose lmbda_init equals lmbda passes
+    the gate (ce 0 -> 0 included: it never generates)."""
+    args = _gate_args(
+        *extra, *_RAMP, "--lmbda", lmbda, "--lmbda-init", init if moves else lmbda
+    )
+    if moves:
+        with pytest.raises(ValueError, match=refusal):
+            _RGC.build_config(args)
+        return
+    cfg = _RGC.build_config(args)
+    assert cfg["lmbda_schedule"] == "linear" and cfg["lmbda"] == float(lmbda)
 
 
 @pytest.mark.parametrize(
@@ -404,7 +494,6 @@ def test_sampled_opd_with_the_fused_liger_jsd_fails_to_render(tmp_path, sopd):
             "LOSS_ARM": "sampled_opd",
             "LAST_MESSAGE_ONLY": "true",
         },
-        {"LMBDA_MODE": "ramp", "LOSS_ARM": "sampled_opd", "LAST_MESSAGE_ONLY": "true"},
         {
             "LMBDA_MODE": "on-policy",
             "USE_SAMPLED_OPD_LOSS": "true",
@@ -548,7 +637,7 @@ _LOSS_REFUSALS = {
     "LAST_MESSAGE_ONLY_must_be_true_for_the_sampled_OPD_loss",
     "LAST_MESSAGE_ONLY_must_be_true_when_LOSS_ARM_is_uld",
     "LMBDA_MODE_must_be_off_policy_for_LOSS_ARM_ce",
-    "LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss",
+    "LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss",
     "LMBDA_MODE_must_be_ramp_or_on_policy_when_LMBDA_is_set",
     "LMBDA_must_be_1_for_the_sampled_OPD_loss",
     "LOSS_ARM_distillm2_needs_LMBDA_MODE_ramp_or_an_LMBDA_strictly_between_0_and_1",
