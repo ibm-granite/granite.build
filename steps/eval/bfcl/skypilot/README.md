@@ -60,8 +60,10 @@ reports that last one, though earlier results came from the other. A `legacy-gra
 `bfcl-v3` is named by its options like any run (`.../bfcl-v3@handler-legacy-granite`, or
 `.../bfcl-v3@handler-legacy-granite@temperature-0.001` with the temperature below; see
 `output_root`), so it never touches fc's record or files (`.../bfcl-v3@handler-fc`) unless
-`output_dir` is set (then both use that one). An unknown or empty `handler=` is refused, with
-the choices, before vLLM starts.
+`output_dir` is set (then both use that one). A v3 run is named by its handler even when
+the default is used: no `handler=` and `handler=fc` are the same run, both writing
+`.../bfcl-v3@handler-fc`. An unknown or empty `handler=` is refused, with the choices,
+before the run dir is created and vLLM starts.
 `bfcl-v3` also has `--option
 handler=legacy-granite`: BFCL prompt mode with the Granite 4.0 chat template's prompt
 format rendered by the handler, sent as text to the completions endpoint, the format
@@ -110,13 +112,13 @@ steps:
 | `model_path` | `""` (required) | Local HF checkpoint dir, usually `{{ bindings.model.binding.path }}`. |
 | `served_model_name` | basename of `model_path` | Name vLLM serves under. |
 | `output_dir` | `""` | Full output dir, relative to `$GB_BUILD_WORKDIR`. Empty: composed from `output_root`. |
-| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`; a run with options that can change its results (a selection such as `tasks=`, `domains=` or `instances=`, a protocol option such as `thinking=` or `num_fewshot=`, a `dataset` / `dataset_revision`, or a `seed` other than 0) writes `…/<benchmark>@<key>-<value>…` instead, every value escaped into one Hydra-safe path segment, e.g. `…/lm-eval@tasks-hellaswag@thinking-on`; operational options (worker counts, retries and timeouts of a call whose failure is left out of the score, failure thresholds such as `max_failed_frac`, endpoint addresses) do not count (see steps/eval/README.md, Run dirs). |
+| `output_root` | `""` | With `output_dir` empty, the run writes `$output_root/$run_name/$benchmark`; a run with options that can change its results (a selection such as `tasks=`, `domains=` or `instances=`, a protocol option such as `thinking=` or `num_fewshot=`, a `dataset` / `dataset_revision`, or a `seed` other than 0) writes `…/<benchmark>@<key>-<value>…` instead, every value escaped into one Hydra-safe path segment, e.g. `…/lm-eval@tasks-hellaswag@thinking-on`; operational options (worker counts, retries and timeouts of a call whose failure is left out of the score, failure thresholds such as `max_failed_frac`, endpoint addresses, logging-only options such as `include_input_log`) do not count (see steps/eval/README.md, Run dirs). |
 | `run_name` | basename of `model_path` | Run directory under `output_root`. |
 | `limit` | `""` (all: 4,951 for `bfcl-v4`'s default 21 categories, 4,441 for `bfcl-v3`) | **Smoke knob:** first N entries of every category. Memory entries bring their prerequisite conversations. |
 | `repeats` | `""` (1) | Both versions are a single run. |
 | `workers` | `8` | Concurrent test entries (BFCL `--num-threads`). |
 | `dataset` / `dataset_revision` | `""` | Unused: the data ships inside the pinned bfcl-eval package. |
-| `options` | `""` | Space-separated `key=value` options: `categories` (comma-separated BFCL categories or groups of that version; default `all_scoring` for v4, `all` for v3), `temperature`, `top_p`, `max_tokens` (default: 16,384 or the context left after the prompt, whichever is smaller, as the served vLLM's default, unless the checkpoint's generation_config sets an output limit or `base_url` is set; with `handler=legacy-granite`, min(4096, context length − prompt tokens − 2); an explicit value is sent with every request and wins), `max_failed_frac` (default `0.05`: infrastructure-failed entries above this fraction, overall or in any one category (each may lose one entry), fail the run; below it they are left out of the score and the run is marked incomplete), `include_input_log`; v4 only: `search_mcp_url`; v3 only: `handler` (`fc`, the default, or `legacy-granite`). |
+| `options` | `""` | Space-separated `key=value` options: `categories` (comma-separated BFCL categories or groups of that version; default `all_scoring` for v4, `all` for v3), `temperature`, `top_p`, `max_tokens` (default: 16,384 or the context left after the prompt, whichever is smaller, as the served vLLM's default, unless the checkpoint's generation_config sets an output limit or `base_url` is set; with `handler=legacy-granite`, min(4096, context length − prompt tokens − 2); an explicit value is sent with every request and wins), `max_failed_frac` (default `0.05`: infrastructure-failed entries above this fraction, overall or in any one category (each may lose one entry), fail the run; below it they are left out of the score and the run is marked incomplete), `include_input_log` (`true` adds the prompt to the result logs, BFCL's own flag; logging only, it changes no score and does not name the dir); v4 only: `search_mcp_url`; v3 only: `handler` (`fc`, the default, or `legacy-granite`; the run dir names it either way, `…/bfcl-v3@handler-fc`). |
 | `phase` | `"all"` | `all` generates and scores in one job. `generate` serves the model and writes `generation.json` (`granite_generation`); `score` grades that output dir without a GPU (same `output_dir`, `limit`, `repeats`) and writes `results.json` |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | `1` / `0.9` / `""` | vLLM. |
 | `tool_call_parser` / `reasoning_parser` | `auto` / `auto` | vLLM parsers; `auto` detects them from the checkpoint, `""` disables one. |

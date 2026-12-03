@@ -127,7 +127,9 @@ each checked against the sources that read it: worker counts and pool sizes
 the score and retried on resume (`max_retries`, `retry_delay`, `request_timeout`,
 `llm_timeout`, `judge_timeout`, `judge_retries`, `env_start_timeout`); the failure
 thresholds, which decide only whether the run reports or fails (`max_failed_frac`,
-`max_judge_invalid_frac`); an environment's address and poll interval (`env_url`,
+`max_judge_invalid_frac`); the logging-only `include_input_log` (bfcl: BFCL's own
+flag, which adds the prompt to the result logs; no checker reads it); an
+environment's address and poll interval (`env_url`,
 `env_port`, `env_poll`); and the endpoint addresses (any `*_base_url`, `*_api_url`,
 `*_mcp_url` or `*_api_key_env`: `judge_base_url`, `user_base_url`, `search_mcp_url`,
 `critpt_api_url`, ...). A limit the score sees does name the dir: mcpatlas's

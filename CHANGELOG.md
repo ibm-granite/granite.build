@@ -666,6 +666,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests need trl, so they run in the GPU image (`make test-in-image`), and the fix reaches
   a run once the distill images are rebuilt and the steps repinned.
 
+- **bfcl-v3's run dir and handler check (#798 follow-up).** A typo'd `handler=` is refused before
+  the run dir is created; it used to leave an empty `bfcl-v3@handler-<typo>` dir. A run with no
+  `handler=` now writes `.../bfcl-v3@handler-fc`, the same dir as `handler=fc`, and records
+  `handler=fc` in its options; it wrote `.../bfcl-v3`, so such a run made since #798 resumes only
+  with `output_dir` set to that dir. bfcl's `include_input_log`, which only adds the prompt to the
+  result logs, no longer names the run dir. The FC budget helper gets the options as the step read
+  them, so a `$`, backtick or `"` in a value stays literal. The eval families' shared output-dir
+  macro takes a call block for such checks, run after the options are read and before the run dir
+  is named.
 - **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
   It had never run end to end, and at the step's defaults it could not align a single
   multi-turn row (or, on a ChatML template, any row).
