@@ -82,7 +82,6 @@ def tag(**over):
 ALICE = tag()
 BOB = tag(
     build_id="b-2",
-    gb_env="STAGING",
     space_name="my space",
     username="bob",
     build_config_name="eval",
@@ -395,6 +394,12 @@ ASSET = textwrap.dedent(f"""\
             User: {SVC}
             IdentityKey: CLUSTER_A_SSH_KEY
     """)
+
+
+@pytest.fixture(autouse=True)
+def _deployment(monkeypatch):
+    """This server is the DEV deployment, which the fixture tags come from."""
+    monkeypatch.setattr(eq, "DEPLOYMENT", "DEV")
 
 
 @pytest.fixture
@@ -712,7 +717,28 @@ def test_filters_run_on_the_callers_view(queue, client):
     assert jobs_of(client, "?username=bob") == {}  # hidden from this caller
     queue.scope = ["ops", "public", "my space"]
     assert list(jobs_of(client, "?space=my space&state=pending")) == ["101"]
-    assert list(jobs_of(client, "?gb_env=STAGING")) == ["101"]
+    assert list(jobs_of(client, "?gb_env=DEV")) == ["100", "101"]
+    assert jobs_of(client, "?gb_env=STAGING") == {}
+
+
+class TestOtherDeployments:
+    """Space membership is per deployment: another deployment's jobs on the same
+    service account stay hidden, even under a space name the caller has here."""
+
+    def _job(self, **over):
+        return so.parse_job_line(job_line("130", "RUNNING", comment=tag(**over)))
+
+    def test_same_deployment_job_in_my_space_is_full(self):
+        view = eq.view_for(self._job(), {"public"}, "alice")
+        assert not view.redacted and view.mine
+
+    @pytest.mark.parametrize("spaces", [{"public"}, None], ids=["member", "super-admin"])
+    def test_other_deployment_job_is_hidden(self, spaces):
+        view = eq.view_for(self._job(gb_env="STAGING"), spaces, "alice")
+        assert view.redacted and not view.mine and view.gb is None and view.name is None
+
+    def test_job_without_a_deployment_is_hidden(self):
+        assert eq.view_for(self._job(gb_env=""), {"public"}, "alice").redacted
 
 
 def test_cache_shares_one_session(queue, client):

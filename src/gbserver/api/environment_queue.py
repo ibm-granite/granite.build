@@ -24,9 +24,12 @@ that same account, so they can run ``squeue`` or ``scontrol update … Comment=`
 directly.
 
 Each job's granite.build tag (``_skypilot_metadata``) is parsed into ``gb``. A job
-is shown in full only when its tag's space is one of the caller's spaces (super
-admins see all). Every other job, including one without a readable tag, keeps
-scheduler fields only.
+is shown in full only when its tag says it came from this deployment (``gb_env``
+is this server's ``GB_ENVIRONMENT``) and its space is one of the caller's (super
+admins have every space). Space membership is per deployment, so another
+deployment's jobs on a shared service account stay hidden even under a space name
+the caller has here. Every other job, including one without a readable tag, keeps
+scheduler fields only, and ``mine`` only matches jobs shown in full.
 """
 
 import asyncio
@@ -65,7 +68,7 @@ from gbserver.environment import _skypilot_metadata as tagmeta
 from gbserver.environment.environment import Environment, UnknownEnvironmentType
 from gbserver.spaces import db_space
 from gbserver.storage.singleton_storage import get_admin_storage
-from gbserver.types.constants import ENV_VAR_PREFIX
+from gbserver.types.constants import ENV_VAR_PREFIX, GB_ENVIRONMENT
 from gbserver.types.environmentconfig import ClusterSshConfigs
 from gbserver.utils.logger import get_logger
 from gbserver.utils.ssh_tunnel import SshTunnelError
@@ -444,10 +447,19 @@ async def authorize(
     return record, spaces
 
 
+# This deployment in the tag's spelling (the writer sanitizes every value).
+DEPLOYMENT = tagmeta.comment_value(GB_ENVIRONMENT)
+
+
 def view_for(job, spaces: Optional[Set[str]], caller: str):
-    """Full view if the job's tag space is one of the caller's; else scheduler fields."""
+    """Full view only for this deployment's jobs in one of the caller's spaces;
+    every other job keeps scheduler fields."""
     tag = job.gb
-    if tag is not None and (spaces is None or (tag.space and tag.space in spaces)):
+    if (
+        tag is not None
+        and tag.gb_env == DEPLOYMENT
+        and (spaces is None or (tag.space and tag.space in spaces))
+    ):
         mine = bool(tag.username) and tag.username == tagmeta.comment_value(caller)
         return job.model_copy(update={"mine": mine})
     return job.model_copy(
@@ -498,8 +510,8 @@ async def get_environment_queue(
     build_id: Optional[str] = Query(None, max_length=_TAG_MAX),
     mine: bool = Query(
         False,
-        description="Only jobs whose tag's username is the caller's login, "
-        "whichever deployment launched them",
+        description="Only this deployment's jobs whose tag's username is the "
+        "caller's login",
     ),
 ) -> QueueResponse:
     """granite.build's running and pending jobs on the Slurm environment asset
@@ -618,7 +630,9 @@ async def get_environment_history(
     username: Optional[str] = Query(None, max_length=_TAG_MAX),
     build_id: Optional[str] = Query(None, max_length=_TAG_MAX),
     mine: bool = Query(
-        False, description="Only jobs whose tag's username is the caller's login"
+        False,
+        description="Only this deployment's jobs whose tag's username is the "
+        "caller's login",
     ),
 ) -> HistoryResponse:
     """granite.build's finished jobs from ``sacct``, with GPU-hours used inside the
