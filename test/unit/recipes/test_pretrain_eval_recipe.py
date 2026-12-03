@@ -261,7 +261,9 @@ def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_pat
 
 def test_evals_run_on_the_eval_partition(tmp_path):
     rendered = _render(tmp_path)
-    evals = [n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"]
+    evals = [
+        n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"
+    ]
     assert evals
     for name in evals:
         config = _config(rendered, name)
