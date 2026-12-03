@@ -1,4 +1,4 @@
-# lm-engine-export step for the SkyPilot environment (kubernetes subtype: Vela).
+# lm-engine-export step for the SkyPilot environment.
 #
 # Nested step: steps/train/lm-engine/export/skypilot ->
 # STEP_PATH=train/lm-engine/export, so common.mk is FOUR levels up.

@@ -13,8 +13,7 @@ the name used before #286 removed the loader.
 The import is local to the branch so the module (and its pyarrow
 dependency) is only loaded when that dataloader is actually selected.
 
-Reproduces the hunk carried by the reference image
-us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc byte for byte.
+Reproduces the hunk carried by the internal reference image byte for byte.
 ---
  lm_engine/training/data/pretraining.py | 5 +++++
  1 file changed, 5 insertions(+)

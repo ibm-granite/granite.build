@@ -22,7 +22,8 @@
 #
 # Read from the environment, with a default:
 #   SKYPILOT_NODE_RANK / _NUM_NODES / _NUM_GPUS_PER_NODE / _NODE_IPS  the topology
-#   NODE_NAME                   the Kubernetes node, for the log file name
+#   NODE_NAME                   the node name, for the log file name (default:
+#                               hostname)
 #   LME_DECISION_WAIT_SECONDS   how long a worker waits for rank 0's resume
 #                               decision (default 600). An operations and test
 #                               knob; the template does not set it.
@@ -42,7 +43,7 @@ GPUS="${SKYPILOT_NUM_GPUS_PER_NODE:-1}"
 MADDR="$(printf '%s\n' "${SKYPILOT_NODE_IPS:-127.0.0.1}" | head -n1)"
 TOKEN="${GB_ATTEMPT_TOKEN:?GB_ATTEMPT_TOKEN is exported by the step template}"
 
-echo "lm-engine: node_rank=$RANK nnodes=$NNODES gpus=$GPUS master=$MADDR k8s_node=${NODE_NAME:-?} host=$(hostname)"
+echo "lm-engine: node_rank=$RANK nnodes=$NNODES gpus=$GPUS master=$MADDR node=${NODE_NAME:-$(hostname)} host=$(hostname)"
 
 mkdir -p "$TRAIN_DIR/logs"
 

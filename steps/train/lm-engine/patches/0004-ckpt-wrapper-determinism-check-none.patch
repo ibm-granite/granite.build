@@ -17,8 +17,7 @@ functools.partial is already imported for the reentrant branch below.
 Applied as a runtime sed by gbansible
 (roles/lm_engine_pretrain_job/templates/appwrapper_pretrain.yml.j2); baked
 here so the image does not depend on the launcher patching its own
-source. Not present in the reference image
-us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc.
+source. Not present in the internal reference image.
 ---
  lm_engine/training/gradient_checkpointing/block.py | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

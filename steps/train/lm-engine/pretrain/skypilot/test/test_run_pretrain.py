@@ -119,7 +119,7 @@ def _world(tmp_path):
             "SKYPILOT_NUM_NODES": nnodes,
             "SKYPILOT_NUM_GPUS_PER_NODE": "2",
             "SKYPILOT_NODE_IPS": "10.0.0.1\n10.0.0.2",
-            "NODE_NAME": "vela-node-7",
+            "NODE_NAME": "example-node-7",
             "LME_DECISION_WAIT_SECONDS": "3",
         }
         env.update(extra)
@@ -182,7 +182,7 @@ def test_rank_0_renders_a_config_and_emits_the_final_artifact(world):
     proc = world.run()
     assert proc.returncode == 0, proc.stderr
     assert "lm-engine: node_rank=0 nnodes=1 gpus=2 master=10.0.0.1" in proc.stdout
-    assert "k8s_node=vela-node-7" in proc.stdout
+    assert "node=example-node-7" in proc.stdout
     assert f"GB_ARTIFACT_ID:checkpoint GB_ARTIFACT_PATH:{world.train_dir}" in (
         proc.stdout
     )
@@ -192,7 +192,7 @@ def test_rank_0_renders_a_config_and_emits_the_final_artifact(world):
     assert "stub: rendered config" in proc.stdout
     # The trainer got the same file, and its output was teed per node.
     assert f"--config {out_path}" in (world.stub_dir / "torchrun.argv").read_text()
-    assert (world.train_dir / "logs" / "node0-vela-node-7.log").is_file()
+    assert (world.train_dir / "logs" / "node0-example-node-7.log").is_file()
 
 
 def test_rank_0_writes_the_decision_from_a_build_stable_state_file(world):

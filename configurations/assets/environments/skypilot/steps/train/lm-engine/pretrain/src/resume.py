@@ -2,7 +2,7 @@
 
 """Decide how this attempt starts: in place, seeded from another run, or fresh.
 
-A pretraining run on Vela outlives its allocation. It gets preempted, retried by
+A pretraining run outlives its allocation. It gets preempted, retried by
 gbserver, and sometimes deliberately continued in a *new* build, so three
 situations have to be told apart before the trainer starts:
 

@@ -14,8 +14,7 @@ untouched.
 Applied as a runtime sed by gbansible
 (roles/lm_engine_pretrain_job/templates/appwrapper_pretrain.yml.j2); baked
 here so the image does not depend on the launcher patching its own
-source. Not present in the reference image
-us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc.
+source. Not present in the internal reference image.
 ---
  lm_engine/training/modeling_utils/mlp_blocks/moe/module.py | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)

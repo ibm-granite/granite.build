@@ -18,7 +18,7 @@ version: 0.1.0
 # (`lm_engine.training.unshard`, then tools.model_conversion.export_to_huggingface),
 # the tokenizer copy, the checks and the logit parity comparison; export_checks.py is
 # the post-export verification. There is no torchrun: upstream's unshard is
-# single-process, so this is one CPU pod running one `python`.
+# single-process, so this is one CPU node running one `python`.
 #
 type: training
 config:

@@ -1,7 +1,7 @@
 # lm-engine-pretrain
 
 Pretrain an [lm-engine](https://github.com/IBM/lm-engine) model from scratch on a
-SkyPilot-on-Kubernetes cluster. One target is one pretraining job: it renders
+SkyPilot environment. One target is one pretraining job: it renders
 lm-engine's `config.yml` from `config.lme`, launches the run, and emits the
 checkpoints as artifacts.
 

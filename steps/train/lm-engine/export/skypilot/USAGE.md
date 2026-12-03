@@ -98,13 +98,13 @@ and **keeps** the unsharded checkpoint so the conversion can be debugged.
 A re-run whose `export.json` records the same iteration, lm-engine sha and `model_type`
 *and* a passing parity check prints the artifact line and exits without doing the work.
 Anything else — a mismatch on any of the three, a recorded parity failure, a manifest that
-will not parse — exports again. Re-exporting costs minutes on a CPU pod; trusting a stale
+will not parse — exports again. Re-exporting costs minutes on a CPU node; trusting a stale
 manifest costs a whole eval sweep.
 
 ## Compute and disk
 
-One target is one CPU pod: `lm_engine.training.unshard` is single-process by design, so
-there is no `torchrun`, no GPU and no multi-node rendezvous. The recipe asks for the pod's
+One target is one CPU node: `lm_engine.training.unshard` is single-process by design, so
+there is no `torchrun`, no GPU and no multi-node rendezvous. The recipe asks for the node's
 shape in the target's `launcher_config.resources`; the step requests nothing itself.
 
 Scratch space is `<output_dir>.export-work/` — a sibling directory holding the generated

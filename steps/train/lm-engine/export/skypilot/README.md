@@ -4,7 +4,7 @@
 > `lm-engine-export` in a `build.yaml`. This file covers how the step is *developed,
 > tested and published*.
 
-The SkyPilot env (kubernetes subtype: Vela) of `space://steps/train/lm-engine/export`:
+The SkyPilot env of `space://steps/train/lm-engine/export`:
 one lm-engine checkpoint rung converted to a Hugging Face model directory. The framework
 is described in [steps/README.md](../../../../README.md).
 

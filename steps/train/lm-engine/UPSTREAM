@@ -4,9 +4,8 @@ sha: a9c6e2b81ec33143419f82309706929195a740c0
 sha notes:
   a9c6e2b8 is "[MoE] cleanup aux loss (#518)", 2026-09-25. It is also the current
   main HEAD as of 2026-11-18 -- the repo has not moved since that commit -- and it
-  is the minimum-diff commit against /app/src of the reference image
-  us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc (all 494 files that
-  the patches below do not touch are byte-identical to it).
+  is the minimum-diff commit against /app/src of the internal reference image
+  (all 494 files that the patches below do not touch are byte-identical to it).
 
 patches (applied in order with `git apply`):
   0001 restore lm_engine/training/data/ibm.py from edd51c41^:lm_engine/data/ibm.py

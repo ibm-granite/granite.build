@@ -228,8 +228,8 @@ can flag a package no gate here does. Record the CRITICAL and HIGH counts in the
 
 ## Divergence from the reference image
 
-This image replaces `us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc`, which trained the
-existing models. It is deliberately **not** bit-equivalent to it:
+This image replaces the internal reference image, which trained the existing models. It is
+deliberately **not** bit-equivalent to it:
 
 * **Patches.** `0001` and `0002` reproduce the reference image's two source changes byte for byte.
   `0003` and `0004` do not exist there — gbansible `sed`-patched those files at job launch instead.
@@ -240,7 +240,7 @@ existing models. It is deliberately **not** bit-equivalent to it:
   identical either way. The notable drift is **pyarrow 24.0.0 (the committed lock) vs 26.0.1 (the
   reference image)**, and pyarrow is on the live data path — the 350M dataset is `hf_parquet`.
 * **System packages.** We add `rdma-core`, `ibverbs-providers` and `ibverbs-utils`; the reference
-  image has no RDMA packages at all, yet ran NCCL over IB on Vela, so the host supplied them.
+  image has no RDMA packages at all, yet ran NCCL over IB on the cluster it trained on, so the host supplied them.
   Carrying them is additive, and untested against that precedent. (On jammy the `ibv_devinfo` /
   `ibv_devices` diagnostics are in `ibverbs-utils`, **not** in `rdma-core` — without it the image
   has the `libibverbs.so.1` NCCL needs but no way to ask what rails the host exposes.) We drop

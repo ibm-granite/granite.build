@@ -10,8 +10,9 @@ values from the same site file. These tests check that the example renders the
 template (eval lane included), that it and each recipe's parameters.yaml
 together give the recipe every key it reads, that no key is in both, that the
 example's paths are visible inside the containers, and that nothing
-site-specific is committed under recipes/pretrain/. test_distill_site.py covers
-the template itself.
+site-specific is committed under recipes/pretrain/, steps/train/lm-engine/ or
+the lm-engine steps' published copies. test_distill_site.py covers the template
+itself.
 """
 
 import os
@@ -27,7 +28,6 @@ from libgbtest.site_template import (
     OPTIONAL_KEYS,
     REPO_ROOT,
     SLURM_TEMPLATE,
-    leak_hits,
     render,
     undeclared_keys,
     value_keys,
@@ -54,8 +54,8 @@ _RUN_PARAMS = {
     ],
 }
 
-# Names of the Kubernetes clusters this recipe used to run on, which the shared
-# guard does not know. Case-insensitive.
+# Names of the Kubernetes clusters this recipe and the lm-engine steps used to
+# run on, which the shared guard does not know. Case-insensitive.
 _EXTRA = re.compile(
     r"\bvela\b|\bdipc\b|dmf-|multi-nic-network|roce_gdr_|gb-read-write", re.I
 )
@@ -211,21 +211,57 @@ def test_setup_script_points_both_recipes_at_the_rendered_environment(tmp_path):
         }, build
 
 
+_LM_ENGINE = REPO_ROOT / "steps" / "train" / "lm-engine"
+_LM_ENGINE_ASSETS = (
+    REPO_ROOT
+    / "configurations"
+    / "assets"
+    / "environments"
+    / "skypilot"
+    / "steps"
+    / "train"
+    / "lm-engine"
+)
+_PATCHES = _LM_ENGINE / "patches"
+
+
 def _recipe_files():
     return [p for p in _PRETRAIN.rglob("*") if p.is_file()]
 
 
-def test_no_site_specific_tokens_under_the_pretrain_recipes():
+def _scanned_files():
+    """The pretrain recipes, the lm-engine steps and image sources (the
+    lock/ files are pinned hashes, not prose) and the steps' published copies."""
     files = _recipe_files()
+    files += [
+        p
+        for p in _LM_ENGINE.rglob("*")
+        if p.is_file() and "lock" not in p.relative_to(_LM_ENGINE).parts[:1]
+    ]
+    files += [p for p in _LM_ENGINE_ASSETS.rglob("*") if p.is_file()]
+    return files
+
+
+def _allowed(path, line):
+    """A patch's `From: ` header is the commit's author, which the DCO
+    sign-off has to match."""
+    return path.is_relative_to(_PATCHES) and line.startswith("From: ")
+
+
+def test_no_site_specific_tokens_in_the_recipes_or_the_lm_engine_steps():
+    files = _scanned_files()
     assert _SITE in files
-    hits = leak_hits(files)
+    assert any(p.is_relative_to(_LM_ENGINE_ASSETS) for p in files)
+    hits = []
     for p in files:
         try:
             text = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            m = _EXTRA.search(line)
+            if _allowed(p, line):
+                continue
+            m = LEAK.search(line) or _EXTRA.search(line)
             if m:
                 hits.append(f"{p.relative_to(REPO_ROOT)}:{n}: {m.group(0)}")
     assert not hits, "\n".join(hits)
@@ -238,6 +274,8 @@ def test_no_site_specific_tokens_under_the_pretrain_recipes():
         "NCCL_IB_HCA=mlx5_0",
         "ran on Vela",
         'RW_PVC: "gb-read-write"',
+        "us.icr.io/x/lm-engine:1",
+        "ran NCCL over IB on Vela",
     ],
 )
 def test_leak_guard_catches_site_tokens(line):

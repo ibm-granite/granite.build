@@ -68,7 +68,7 @@
     "export NCCL_DEBUG='INFO'",
     "# \u2500\u2500 cluster facts: config.nccl_env, verbatim, keys as the site file spells them \u2500\u2500",
     "export NCCL_CROSS_NIC='1'",
-    "export NCCL_IB_HCA='mlx5_0,mlx5_1'",
+    "export NCCL_IB_HCA='example_hca0,example_hca1'",
     "export NCCL_SOCKET_IFNAME='eth0'",
     "# \u2500\u2500 W&B: rendered only when wandb.project is set \u2500\u2500",
     "export WANDB_PROJECT='g4-pretrain'",

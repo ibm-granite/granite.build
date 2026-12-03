@@ -58,7 +58,7 @@ _CASES = {
         "nccl_debug": "INFO",
         "nccl_env": {
             "NCCL_SOCKET_IFNAME": "eth0",
-            "NCCL_IB_HCA": "mlx5_0,mlx5_1",
+            "NCCL_IB_HCA": "example_hca0,example_hca1",
             "NCCL_CROSS_NIC": 1,
         },
         "wandb": {
@@ -133,7 +133,9 @@ def test_an_undefined_value_fails_the_render():
 
 
 def test_a_single_node_run_disables_ib_and_skips_the_cluster_facts():
-    run = _render(dict(_CASES["single_node_train"], nccl_env={"NCCL_IB_HCA": "mlx5_0"}))
+    run = _render(
+        dict(_CASES["single_node_train"], nccl_env={"NCCL_IB_HCA": "example_hca0"})
+    )
     assert "export NCCL_IB_DISABLE=1" in run
     assert "NCCL_IB_HCA" not in run
 

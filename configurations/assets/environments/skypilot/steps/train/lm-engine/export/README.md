@@ -23,7 +23,7 @@ step_uri: space://steps/train/lm-engine/export
 | `model_type` | `granite` | The Hugging Face architecture to export as: `granite`, `llama` or `granitemoehybrid`. See *Choosing `model_type`*. |
 | `tokenizer_path` | `""` | The directory holding the trained tokenizer files. They are copied byte for byte into `output_dir`. Required. |
 | `expected` | `{}` | The training-side values the exported config must still carry. `{}` skips the config check — don't. See *What `expected` holds*. |
-| `parity_tolerance` | `0.05` | Relative tolerance for the logit/loss parity check between the unsharded lm-engine model and the exported one. Config scalars are compared exactly; this is only the numeric parity check. Loose by four orders of magnitude on purpose — see *Compute and disk*. |
+| `parity_tolerance` | `0.05` | ABSOLUTE bound on `max \|Δ logits\|` between the unsharded lm-engine model and the exported one — compared directly, not as a ratio, so a value chosen for one model size does not carry to another. Config scalars are compared exactly; this is only the numeric parity check. Loose by four orders of magnitude on purpose — see *Compute and disk*. |
 
 ### Choosing `model_type`
 
@@ -98,13 +98,13 @@ and **keeps** the unsharded checkpoint so the conversion can be debugged.
 A re-run whose `export.json` records the same iteration, lm-engine sha and `model_type`
 *and* a passing parity check prints the artifact line and exits without doing the work.
 Anything else — a mismatch on any of the three, a recorded parity failure, a manifest that
-will not parse — exports again. Re-exporting costs minutes on a CPU pod; trusting a stale
+will not parse — exports again. Re-exporting costs minutes on a CPU node; trusting a stale
 manifest costs a whole eval sweep.
 
 ## Compute and disk
 
-One target is one CPU pod: `lm_engine.training.unshard` is single-process by design, so
-there is no `torchrun`, no GPU and no multi-node rendezvous. The recipe asks for the pod's
+One target is one CPU node: `lm_engine.training.unshard` is single-process by design, so
+there is no `torchrun`, no GPU and no multi-node rendezvous. The recipe asks for the node's
 shape in the target's `launcher_config.resources`; the step requests nothing itself.
 
 Scratch space is `<output_dir>.export-work/` — a sibling directory holding the generated

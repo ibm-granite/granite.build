@@ -18,8 +18,7 @@
 # against the same torch.
 FROM ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
 
-# uv 0.13.8 == the version in the reference image
-# us.icr.io/cil15-shared-registry/lm-engine:0.1.0-cuda-fa2cc, whose environment this
+# uv 0.13.8 == the version in the internal reference image, whose environment this
 # image reproduces. Pinned by DIGEST as well as tag, like the eval families do: a tag
 # is mutable, so a tag-only pin means a rebuild -- or a pre-build scan of this layer --
 # cannot say what it actually got. The digest is the multi-arch index's, so platform

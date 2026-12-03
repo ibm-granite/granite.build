@@ -1,7 +1,6 @@
 name: lm-engine-pretrain
 version: 0.1.0
-# Pretrain an lm-engine model from scratch on the SkyPilot environment
-# (kubernetes subtype: Vela).
+# Pretrain an lm-engine model from scratch on the SkyPilot environment.
 #
 # Source: steps/train/lm-engine/pretrain/skypilot/ — published by `make publish-step`;
 # do not edit the copy under configurations/assets. See USAGE.md.

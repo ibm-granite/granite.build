@@ -1,4 +1,4 @@
-# lm-engine-pretrain step for the SkyPilot environment (kubernetes subtype: Vela).
+# lm-engine-pretrain step for the SkyPilot environment.
 #
 # Nested step: steps/train/lm-engine/pretrain/skypilot ->
 # STEP_PATH=train/lm-engine/pretrain, so common.mk is FOUR levels up.
