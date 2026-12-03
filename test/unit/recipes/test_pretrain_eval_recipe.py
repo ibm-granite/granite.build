@@ -236,3 +236,34 @@ def test_the_shared_eval_knobs_match_the_training_recipe():
         "FULL_EVAL_RUNGS",
     ):
         assert mine[key] == theirs[key], key
+
+
+# ─── SLURM placement ──────────────────────────────────────────────────────────
+
+
+def _site_key(key):
+    return yaml.safe_load(_SITE.read_text(encoding="utf-8"))[key]
+
+
+def _is_cpu_target(name):
+    return name.startswith("export-") or name == "eval-combined"
+
+
+def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_path):
+    rendered = _render(tmp_path)
+    cpu = [n for n in _targets(rendered) if _is_cpu_target(n)]
+    assert {"export-10000", "export-20000", "eval-combined"} <= set(cpu)
+    for name in cpu:
+        config = _config(rendered, name)
+        assert config["zone"] == _site_key("CPU_PARTITION"), name
+        assert config["launcher_config"]["sbatch_options"] == {"constraint": None}, name
+
+
+def test_evals_run_on_the_eval_partition(tmp_path):
+    rendered = _render(tmp_path)
+    evals = [n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"]
+    assert evals
+    for name in evals:
+        config = _config(rendered, name)
+        assert config["zone"] == _site_key("EVAL_PARTITION"), name
+        assert "sbatch_options" not in config["launcher_config"], name

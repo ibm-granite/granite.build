@@ -140,7 +140,7 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
 
   targets:
     # ─── adopted exports ────────────────────────────────────────────────────
-    # One export-<N> per rung: a cheap CPU pod that checks rung <N>'s export is
+    # One export-<N> per rung: a cheap CPU job that checks rung <N>'s export is
     # really there and publishes a symlink to it under this run's own directory.
     # The check is the point -- a missing or half-written export would otherwise
     # surface as a vLLM load failure inside an eval pod, with the rung's name
@@ -179,6 +179,9 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
                 ln -sfn "$SRC" "$DST"
                 echo "pretrain-eval: ckpt_$${N} -> $SRC"
                 ls -l "$DST"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${REPORT_CPUS}
@@ -186,6 +189,8 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
               resources:
                 cpus: $${REPORT_CPUS}
                 memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
 <%- endfor %>
 
     # ─── evals (shared with pretrain-eval) ───
@@ -248,6 +253,9 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
             # ONE GPU. These are small base checkpoints; a ladder's cost is the
             # number of rungs, not the size of one job.
             tensor_parallel_size: "1"
+            # SLURM: the eval partition (preemptable by policy); the build's
+            # retries and the per-entry output_dir make a preemption a re-run.
+            zone: "$${EVAL_PARTITION}"
             compute_config:
               num_nodes: 1
               num_gpus_per_node: 1
@@ -609,7 +617,10 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
                 GB_REPORT_PY
                 python -I report.py "$ROOT" --out "$OUT"
                 ls -l "$OUT"
-            # One CPU pod: a few hundred small JSON files, read once.
+            # One CPU job: a few hundred small JSON files, read once.
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${REPORT_CPUS}
@@ -617,6 +628,8 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
               resources:
                 cpus: $${REPORT_CPUS}
                 memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
 <%- endif %>
 
     # ─── end evals ───
