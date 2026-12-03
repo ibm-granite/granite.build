@@ -23,15 +23,15 @@ config the trainer can read. `test/test_render_gold_config.py` covers each rule.
 
 ## What is deliberately not ported
 
-`launch_enroot.sh` and `bv_run_kd_distill.sh` from the ansible path. The
-provisioner (LSF's `bsub`/`blaunch`/enroot, or SLURM's `sbatch`/`srun`/pyxis)
-already does job submission and container import/creation on both subtypes.
+The ansible path's launcher scripts. The provisioner (SLURM's
+`sbatch`/`srun`/pyxis) already does job submission and container
+import/creation.
 The step reimplements only the inner logic: pick a role, render the config,
 start `accelerate`. It reads SkyPilot's own generic topology vars
 (`SKYPILOT_NODE_RANK` / `SKYPILOT_NUM_NODES` / `SKYPILOT_NODE_IPS` /
-`SKYPILOT_NUM_GPUS_PER_NODE`) rather than LSF's provisioner-specific
-`RANK`/`TOTAL_NODES`/`MASTER_ADDR`/`MASTER_PORT`, so one step serves both
-subtypes with no `{% if %}` branching on which one it's running on — see the
+`SKYPILOT_NUM_GPUS_PER_NODE`) rather than provisioner-specific
+`RANK`/`TOTAL_NODES`/`MASTER_ADDR`/`MASTER_PORT`, so the run script needs no
+`{% if %}` branching on the provisioner it runs under — see the
 step-template.yaml header comment for why (and why that's the house
 convention here, not a shortcut).
 
@@ -41,11 +41,9 @@ Consequences worth keeping in mind:
   must happen once is guarded by `[ "$NODE_RANK" = "0" ]`. The artifact marker in
   particular: the executor streams all nodes into one driver log, so an unguarded
   marker registers N artifacts.
-- `MASTER_PORT` has no SkyPilot-generic equivalent on either subtype, so it's
-  derived the same way LSF's own provisioner derives its port
-  (`sky/provision/lsf/instance.py`): offset a base port by a job id mod 1000,
-  using `SKYPILOT_INTERNAL_JOB_ID` instead of `LSB_JOBID` since that one is
-  generic.
+- `MASTER_PORT` has no SkyPilot-generic equivalent, so it's derived by
+  offsetting a base port by a job id mod 1000, using
+  `SKYPILOT_INTERNAL_JOB_ID`, which is generic.
 - The node count is read from the allocation, never from a build parameter, so the
   checkpoint path cannot claim a topology the run did not have.
 
@@ -60,12 +58,8 @@ a failure mode worse than "wrong number".
 ## Running the tests
 
 ```shell
-make -C steps/train/distill/logit-distill/skypilot test          # offline contracts only
-GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test   # + real 2-node build
+make -C steps/train/distill/logit-distill/skypilot test
 ```
 
-`make test` invokes pytest with no marker filter, so the cluster run is behind an
-explicit opt-in rather than a marker: otherwise a routine `make test` would submit
-a two-node LSF job to a shared cluster, and an interrupted run would leave it
-pending, holding an allocation nobody is waiting for. The repository suites select
-it by marker (`-m "not ibm"`) as usual, so CI behaviour is unchanged.
+`make test` renders the Space (`make space`) and then runs the offline contract
+tests in `test/` — no cluster is contacted.
