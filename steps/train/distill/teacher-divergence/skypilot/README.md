@@ -37,7 +37,6 @@ The package and this step's `src/` are baked into the shared GPU image under `$D
 
 ```bash
 make test                                                   # contract + 21 ported tests (10 skip without torch)
-GB_STEP_BLUEVELA_BUILD=1 make test                           # + the end-to-end run on BlueVela
 ```
 
 `test/conftest.py` puts the in-repo `steps/train/distill/src` on `sys.path`, so no external
@@ -46,12 +45,6 @@ checkout is needed.
 Ten of the ported tests need torch and skip without it. That is upstream's design, not an
 oversight: the metric arithmetic is worth testing against real tensors, and the image that has
 torch is the cluster's, not CI's.
-
-The end-to-end test (`test/lsf/test_skypilot_lsf_distill_eval.py`, fixtures in
-`test-data/lsf/`) is a three-target chain (align -> corpus -> eval-transfer-baseline),
-because the student has to be a retagged model whose tokenizer agrees with the teacher's and
-the corpus has to be an eval split. It asks for one H100 and eight samples, so it costs minutes. Without
-`GB_STEP_BLUEVELA_BUILD=1`, or when the BlueVela login node is unreachable, it skips.
 
 ## Publishing
 

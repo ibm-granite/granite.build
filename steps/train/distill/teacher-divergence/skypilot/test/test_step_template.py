@@ -77,8 +77,8 @@ class TestRunScriptIsValidShell:
 
 
 class TestLauncher:
-    def test_lsf_only(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_slurm_only(self, step):
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         assert launcher["image_id"].startswith("docker:")
@@ -102,7 +102,7 @@ class TestLauncher:
         granite 4.x is hybrid Mamba, so loading a MODEL makes the `kernels` package
         resolve kernels-community/causal-conv1d through the Hub API. With
         HF_HUB_OFFLINE=1 that raises OfflineModeIsEnabled *after* the load has begun —
-        measured on build 15267e81. logit-distill, which loads a granite 4.x student and
+        measured on a test run. logit-distill, which loads a granite 4.x student and
         a 30B teacher on this same image, sets HF_HOME and leaves the Hub reachable.
         """
         assert "HF_HUB_OFFLINE" not in (launcher.get("envs") or {})
