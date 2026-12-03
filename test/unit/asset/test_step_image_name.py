@@ -33,6 +33,8 @@ def _make_step(root: pathlib.Path, rel: str, extra: str = "") -> pathlib.Path:
     steps = root / "steps"
     steps.mkdir(exist_ok=True)
     shutil.copy(COMMON_MK, steps / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", steps / "downstream.mk")
     step = steps / rel
     step.mkdir(parents=True)
     depth = "../" * len(pathlib.PurePosixPath(rel).parts)

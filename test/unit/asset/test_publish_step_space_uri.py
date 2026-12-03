@@ -48,6 +48,7 @@ LOCAL_URIS = {
         "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config"
     ),
 }
+YAML_ONLY = "yaml-only"
 REMOTE_URIS = {
     "ibm-git-ssh": "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config",
     "quoted-https": '"https://github.ibm.com/granite-dot-build/gb-test.git"',
@@ -72,6 +73,8 @@ def _make_step(root: pathlib.Path) -> pathlib.Path:
     """
     (root / "steps").mkdir()
     shutil.copy(COMMON_MK, root / "steps" / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", root / "steps" / "downstream.mk")
     (root / "steps" / "scripts").mkdir()
     shutil.copy(RENDER_SCRIPT, root / "steps" / "scripts" / RENDER_SCRIPT.name)
     step = root / "steps" / "fake" / "skypilot"
@@ -89,6 +92,11 @@ def _make_step(root: pathlib.Path) -> pathlib.Path:
         (step / "test-data" / cluster / "buildtest.yaml").write_text(
             f"targets: [t]\nspace_uri: {uri}\ntests: [runner]\n"
         )
+    # A YAML-only fixture: no test/<cluster>/ wrapper (the YAML-only runner runs it).
+    (step / "test-data" / YAML_ONLY).mkdir(parents=True)
+    (step / "test-data" / YAML_ONLY / "buildtest.yaml").write_text(
+        "targets: [t]\nspace_uri: ../../space\ntests: [runner]\n"
+    )
     return step
 
 
@@ -138,3 +146,25 @@ def test_local_space_uri_is_repointed_at_the_shared_space(published, cluster):
 def test_remote_space_uri_is_copied_unchanged(published, cluster):
     """A remote space_uri (e.g. github.ibm.com) survives publish-step verbatim."""
     assert _published_space_uri(published, cluster) == REMOTE_URIS[cluster]
+
+
+def test_a_yaml_only_fixture_is_published_without_a_wrapper(published):
+    """A fixture with no wrapper is still published (and repointed); no test dir is."""
+    assert _published_space_uri(published, YAML_ONLY) == MODE2_URI
+    assert not (published / "test" / "steps" / "fake" / "skypilot" / YAML_ONLY).exists()
+
+
+def test_check_published_is_clean_with_a_yaml_only_fixture(published):
+    """The drift check compares fixtures and wrappers independently, so a fixture
+    with no wrapper publishes and re-checks without drift."""
+    step = published / "steps" / "fake" / "skypilot"
+    result = subprocess.run(
+        ["make", "-s", "check-published"],
+        cwd=step,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "OK" in result.stdout

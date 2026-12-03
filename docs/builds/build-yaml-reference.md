@@ -350,6 +350,10 @@ gb build start -f build.yaml --param-file site.yaml --param-file smoke.yaml --dr
 you pass `--param` or `--param-file`. Without them it prints the file
 as it is, placeholders included, even if a `parameters.yaml` is next to it.
 
+The whole file is rendered, comments included, so don't write `$${` in a YAML
+comment: a placeholder there must be defined like any other, and text such as
+`$${...}` is a syntax error.
+
 ## Jinja templating
 
 Template expressions are evaluated in:

@@ -457,6 +457,20 @@ simulate_step_failure: false
 timeout_minutes: 20
 ```
 
+For a **YAML-only** fixture (no `test/<cluster>/` wrapper), add the gating the wrapper
+would have carried. The timeout is derived from `timeout_minutes`, so no override is
+needed:
+
+```yaml
+markers: [skypilot_integration]    # the wrapper's pytestmark (ibm too, for an IBM cluster)
+extended_only: true                # the wrapper's @extended_testing_only
+requires:                          # the wrapper's skipifs
+  secrets: [BV_SSH_PRIVATE_KEY]    # e.g. the key secret the environment names
+  env: [HF_TOKEN]                  # when it pushes hf:// outputs
+  not_in_cicd: true                # no cluster credentials on CI hosts
+hf_push_cleanup: true              # the HfPushCleanupMixin, when it has hf:// outputs
+```
+
 ## USAGE.md outline
 
 1. One paragraph: what the step does and where it runs.
