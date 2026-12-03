@@ -15,14 +15,15 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from libgbtest.singleton_state import (
+    restore_singleton_storage_state,
+    save_singleton_storage_state,
+)
 
 from gbcommon.types.constants import get_gb_home_dir
 from gbserver.storage import singleton_storage
 from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
 from gbserver.storage.sqlite.sqlite_storage import SQLITE_DB_FILE_NAME
-
-# Cached module globals in singleton_storage that a test can populate lazily.
-_SINGLETON_GLOBALS = ("__STORAGE", "__STORAGE_FACTORY")
 
 
 def _real_db_tables(db_path: Path) -> set[str]:
@@ -88,11 +89,10 @@ def _isolate_gb_home_dir(tmp_path_factory, monkeypatch):
     # Start each test with no admin storage singleton, so it builds one on this temp
     # db instead of sharing one an earlier integration/e2e test on this worker left
     # on another db (possibly the real one). Restored afterwards.
-    saved = {name: getattr(singleton_storage, name) for name in _SINGLETON_GLOBALS}
+    saved = save_singleton_storage_state()
     singleton_storage.reset_admin_storage()
     yield
-    for name, value in saved.items():
-        setattr(singleton_storage, name, value)
+    restore_singleton_storage_state(saved)
     # Each test gets its own db path and so its own cached engine; dispose them so
     # pooled connections don't accumulate until atexit. This also disposes Postgres
     # engines under live-storage tests (and logs INFO lines per engine); that is
