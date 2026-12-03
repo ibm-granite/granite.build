@@ -83,8 +83,8 @@ def check_plain_string_is_still_exact(storage) -> None:
 
 
 def check_non_string_column_fails_fast(storage) -> None:
-    # ValueError is the one error the read retry doesn't retry, so this is
-    # immediate rather than ten backed-off attempts.
+    # A ValueError isn't retried, so this is immediate rather than ten
+    # backed-off attempts.
     with pytest.raises(ValueError, match="string column"):
         storage.get_by_where({"created_time": Like("%2026%")})
     with pytest.raises(ValueError, match="string column"):

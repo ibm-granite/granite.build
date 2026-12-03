@@ -928,7 +928,7 @@ class BaseSQLItemStorage(BaseItemStorage, Generic[BASE_ITEM_TYPE]):
 
                 if isinstance(value, Like):
                     if not is_string_column:
-                        # ValueError is the one error the read retry doesn't retry.
+                        # A ValueError isn't retried, so this fails at once.
                         raise ValueError(
                             f"Like() needs a string column; {key} is {column.type}"
                         )
