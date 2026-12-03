@@ -730,9 +730,10 @@ def test_squeue_failure_is_503_cached_and_generic(queue, client):
 
 def test_failed_tunnel_open_clears_the_connection_cache(queue, client):
     eq._connections[KEY] = "stale"
-    queue.open_error = HTTPException(503, "no reachable login nodes")
-    assert client.get(f"/{KEY}/queue").status_code == 503
-    assert KEY not in eq._connections
+    queue.open_error = HTTPException(503, "no reachable login nodes among [login1]: refused")
+    r = client.get(f"/{KEY}/queue")
+    assert r.status_code == 503 and KEY not in eq._connections
+    assert "login1" not in r.json()["detail"] and "refused" not in r.json()["detail"]
 
 
 def test_ssh_error_mid_session_clears_the_connection_cache(queue, client):
@@ -773,6 +774,16 @@ def test_caches_are_bounded(monkeypatch):
     cache["c"] = 1
     eq._bound(cache, lambda v: v == 0)
     assert list(cache) == ["b", "c"]
+
+
+def test_held_locks_are_never_evicted(monkeypatch):
+    monkeypatch.setattr(eq, "_MAX_CACHED_ENVIRONMENTS", 2)
+    held = {"a": "held", "b": "held"}
+    eq._bound(held, lambda v: False, lambda v: v != "held")
+    assert list(held) == ["a", "b"]  # over the cap for a moment, not evicted
+    mixed = {"a": "held", "b": "free"}
+    eq._bound(mixed, lambda v: False, lambda v: v != "held")
+    assert list(mixed) == ["a"]
 
 
 @pytest.mark.parametrize("kind", ["capacity", "history?days=7"])
@@ -971,6 +982,11 @@ def test_history_windows_are_cached_separately(queue, client):
 
 def test_history_rejects_other_windows(queue, client):
     assert client.get(f"/{KEY}/history?days=3").status_code == 422
+
+
+def test_comments_recorded_is_unknown_for_an_empty_window(queue, client):
+    queue.tunnel.outputs[so.sacct_history_command(SVC, 1)] = ""
+    assert client.get(f"/{KEY}/history?days=1").json()["comments_recorded"] is None
 
 
 def test_no_comments_recorded_is_flagged(queue, client):

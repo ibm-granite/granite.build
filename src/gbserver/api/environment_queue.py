@@ -76,6 +76,8 @@ queue_api = FastAPI()
 
 _P = ENV_VAR_PREFIX + "_ENV_QUEUE_"
 GBSERVER_ENV_QUEUE_CACHE_TTL_S = float(os.getenv(_P + "CACHE_TTL_S", "30"))
+# sinfo totals change slowly; a longer TTL saves service-account logins.
+GBSERVER_ENV_QUEUE_CAPACITY_TTL_S = float(os.getenv(_P + "CAPACITY_TTL_S", "120"))
 GBSERVER_ENV_QUEUE_MAX_JOBS = int(os.getenv(_P + "MAX_JOBS", "5000"))
 GBSERVER_ENV_QUEUE_SSH_BUDGET_S = float(os.getenv(_P + "SSH_BUDGET_S", "20"))
 GBSERVER_ENV_QUEUE_COMMAND_TIMEOUT_S = float(os.getenv(_P + "COMMAND_TIMEOUT_S", "20"))
@@ -85,14 +87,20 @@ _CONNECTION_TTL_S = 600.0
 _MAX_CACHED_ENVIRONMENTS = 256
 
 
-def _bound(cache: dict, is_stale) -> None:
-    """Make room for one more entry: drop stale ones, then the oldest inserted."""
+def _bound(cache: dict, is_stale, evictable=lambda v: True) -> None:
+    """Make room for one more entry: drop stale ones, then the oldest evictable.
+
+    An entry that isn't ``evictable`` (a lock still held) is never dropped; if
+    none is, the cache briefly exceeds the cap rather than break single-flight.
+    """
     if len(cache) < _MAX_CACHED_ENVIRONMENTS:
         return
     for k in [k for k, v in cache.items() if is_stale(v)]:
         del cache[k]
-    while len(cache) >= _MAX_CACHED_ENVIRONMENTS:
-        del cache[next(iter(cache))]
+    for k in [k for k, v in cache.items() if evictable(v)]:
+        if len(cache) < _MAX_CACHED_ENVIRONMENTS:
+            break
+        del cache[k]
 
 
 # ------------------------------------------------------------- environments
@@ -332,6 +340,9 @@ async def run_on_login_node(
             _connections.pop(environment, None)
         if isinstance(e, _SshFailure):
             raise _unavailable(environment, f"login node error: {e}") from e
+        if not opened:
+            # The tunnel's own 503 names login nodes and the SSH error.
+            raise _unavailable(environment, f"tunnel: {e.detail}") from e
         raise
 
 
@@ -353,7 +364,7 @@ async def cached_snapshot(
     snap = _snapshots.get(key)
     if not fresh(snap):
         if key not in _locks:
-            _bound(_locks, lambda lock: not lock.locked())
+            _bound(_locks, lambda lock: not lock.locked(), lambda lock: not lock.locked())
         async with _locks.setdefault(key, asyncio.Lock()):
             snap = _snapshots.get(key)
             if not fresh(snap):
@@ -554,7 +565,7 @@ async def get_environment_capacity(
         return summarize_capacity(nodes), bad, node
 
     snap = await cached_snapshot(
-        environment, "capacity", GBSERVER_ENV_QUEUE_CACHE_TTL_S, fetch
+        environment, "capacity", GBSERVER_ENV_QUEUE_CAPACITY_TTL_S, fetch
     )
     models, partitions = snap.data
     return CapacityResponse(
@@ -588,7 +599,8 @@ class HistoryResponse(BaseModel):
     login_node: Optional[str] = None
     # False when no job carries a comment: the cluster may not store job comments
     # in accounting (AccountingStoreFlags=job_comment), so nothing can be shown.
-    comments_recorded: bool
+    # None (unknown) when the window has no jobs at all.
+    comments_recorded: Optional[bool] = None
     totals: HistoryTotals
     jobs: List[HistoryJob]
     truncated: bool = False
@@ -611,7 +623,9 @@ async def get_environment_history(
 ) -> HistoryResponse:
     """granite.build's finished jobs from ``sacct``, with GPU-hours used inside the
     window (each job clipped to it, so a long job counts only its in-window time). Same
-    visibility and 404s as ``…/queue``; ``totals`` cover the returned jobs."""
+    visibility and 404s as ``…/queue``. ``totals`` cover every job that matches,
+    before the ``GBSERVER_ENV_QUEUE_MAX_JOBS`` cap on ``jobs`` (``truncated``).
+    ``comments_recorded`` is null when the window has no jobs."""
     record, spaces = await authorize(request, space_name, env_path)
     environment = record.key
     if days not in HISTORY_DAYS:
@@ -655,7 +669,7 @@ async def get_environment_history(
         as_of=snap.as_of,
         cache_age_s=round(time.monotonic() - snap.fetched_at, 1),
         login_node=snap.login_node,
-        comments_recorded=any(j.comment for j in snap.data),
+        comments_recorded=any(j.comment for j in snap.data) if snap.data else None,
         totals=totals,
         jobs=jobs[:GBSERVER_ENV_QUEUE_MAX_JOBS],
         truncated=len(jobs) > GBSERVER_ENV_QUEUE_MAX_JOBS,

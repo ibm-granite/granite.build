@@ -151,7 +151,8 @@ them its jobs can't be linked to builds and are all shown redacted (`comments_re
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GBSERVER_ENV_QUEUE_CACHE_TTL_S` | `30` | One `squeue`/`sinfo` refresh per environment per TTL; a failed refresh is cached too. `…/history` is cached for 5 minutes. |
+| `GBSERVER_ENV_QUEUE_CACHE_TTL_S` | `30` | One `squeue` refresh per environment per TTL; a failed refresh is cached too. `…/history` is cached for 5 minutes. |
+| `GBSERVER_ENV_QUEUE_CAPACITY_TTL_S` | `120` | One `sinfo` refresh for `…/capacity` per environment per TTL (failures included). |
 | `GBSERVER_ENV_QUEUE_SSH_BUDGET_S` | `20` | Time budget for trying the login nodes in turn. |
 | `GBSERVER_ENV_QUEUE_COMMAND_TIMEOUT_S` | `20` | Timeout per remote command. |
 | `GBSERVER_ENV_QUEUE_MAX_JOBS` | `5000` | Cap on jobs returned; `truncated` is set beyond it. |
