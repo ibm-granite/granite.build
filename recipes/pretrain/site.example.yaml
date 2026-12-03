@@ -62,6 +62,7 @@ EVAL_QOS: "preemptible"
 # Partition for the per-rung eval targets (short, idempotent, retryable: a
 # preemptible one suits, the build retries a preempted eval). In this example
 # it is distinct from GPU_PARTITION and CPU_PARTITION, so the eval lane renders.
+# The evals keep GPU_CONSTRAINT, so this partition must have nodes with that feature.
 EVAL_PARTITION: "gpu-preemptible"
 
 # ─── Cluster: filesystems ────────────────────────────────────────────
@@ -111,6 +112,7 @@ NCCL_ENV:
 
 # ─── Recipe: accelerators ────────────────────────────────────────────
 # The GPU model one eval job asks for, as SkyPilot names it (the recipe appends ":1").
+# The evals keep GPU_CONSTRAINT, so this must be the model that constraint pins.
 EVAL_ACCELERATORS: "A100"
 
 # ─── Recipe: images ──────────────────────────────────────────────────

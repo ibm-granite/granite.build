@@ -9,7 +9,7 @@ other parametrization.
 | Path | What it is |
 |---|---|
 | [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the evals and the roll-up. |
-| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 100 of them, in 13 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
+| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 114 of them, in 19 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
 | [`pretrain/smoke.yaml`](pretrain/smoke.yaml) | A layer that shortens a run to 4 optimizer steps on one 2-GPU node. |
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
 | [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
@@ -140,7 +140,7 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
   --param RUN_NAME=sp165m-$(date +%Y%m%d-%H%M)
 ```
 
-A list or a mapping — `EVAL_CATALOG`, `KERNELS`, `NCCL_ENV`, `EXCLUDE_NODES` —
+A list or a mapping — `EVAL_CATALOG`, `KERNELS`, `NCCL_ENV` —
 can only arrive in a `--param-file`. `--param KEY=VALUE` hands every value
 through as a string, so a list passed that way renders as the text of a list.
 
@@ -206,7 +206,9 @@ Each target lands on its own partition:
 | `eval-<entry>-ckN` | `EVAL_PARTITION` | yes |
 
 `EVAL_PARTITION` may be preemptable: the build retries a preempted eval, and
-each entry writes to its own `output_dir`.
+each entry writes to its own `output_dir`. The evals keep the environment-wide
+GPU constraint (`GPU_CONSTRAINT`), so `EVAL_PARTITION` must have nodes with that
+feature, and `EVAL_ACCELERATORS` must be the GPU model the constraint pins.
 
 Steps run in containers (Pyxis) and see only `CONTAINER_MOUNTS` and
 `CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_ROOT`, `HF_CACHE_PATH`,
