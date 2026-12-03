@@ -571,7 +571,7 @@ $${ wandb_block() }
             # The context length the model was TRAINED at: a shorter one silently
             # truncates prompts the model can read.
             max_model_len: $${SEQ_LEN}
-            hf_home: "$${HF_CACHE}"
+            hf_home: "$${HF_CACHE_PATH}"
             limit: "$${EVAL_LIMIT}"
             # This family grades inside generation, so there is no CPU score phase
             # to split off.

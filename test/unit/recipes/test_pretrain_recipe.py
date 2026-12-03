@@ -81,14 +81,19 @@ _SITE_KEYS = {
     "COS_ROOT": "tables/example",
     "COS_CACHE_DIR": "/cos-cache",
     "GPU_ACCELERATOR": "H100",
-    "NCCL_ENV": {"NCCL_SOCKET_IFNAME": "eth0"},
+    "NCCL_ENV": {"NCCL_IB_HCA": "example_hca0,example_hca1"},
     # The eval fan-out's site facts: a registry ref, two filesystem roots and the
     # accelerator model one eval GPU is asked for. None of them is an experiment
     # knob, so none of them may sit in parameters.yaml.
     "LMEVAL_IMAGE": "registry.example.org/my-team/granite-evals-lmeval:0.1.0",
     "EVAL_ROOT": "/shared/evals",
-    "HF_CACHE": "/shared/hf-cache",
+    "HF_CACHE_PATH": "/shared/hf-cache",
     "EVAL_ACCELERATORS": "H100",
+    # SLURM placement: the cluster layer's partitions. CPU targets run on
+    # CPU_PARTITION, the per-rung evals on EVAL_PARTITION; train takes the
+    # environment's default (GPU) partition.
+    "CPU_PARTITION": "cpu",
+    "EVAL_PARTITION": "gpu-preemptible",
 }
 
 # The knobs the site file sets, so parameters.yaml carries no path at all.
@@ -986,7 +991,7 @@ def test_eval_serves_one_gpu_with_the_runs_own_context_length(tmp_path):
     assert config["served_model_name"] == f"{params['EXP']}-ckpt_10000"
     assert int(config["max_model_len"]) == int(params["SEQ_LEN"])
     assert config["image"] == _SITE_KEYS["LMEVAL_IMAGE"]
-    assert config["hf_home"] == _SITE_KEYS["HF_CACHE"]
+    assert config["hf_home"] == _SITE_KEYS["HF_CACHE_PATH"]
     assert str(config["limit"]) == str(params["EVAL_LIMIT"])
     assert config["phase"] == "all"
     assert int(config["tensor_parallel_size"]) == 1
