@@ -1,4 +1,4 @@
-# mcpmark (the generic bridge) on filesystem, easy suite -- BlueVela (SkyPilot / SLURM), mcpmark family image.
+# mcpmark (the generic bridge) on filesystem, easy suite on SkyPilot/SLURM, mcpmark family image.
 # Harness + task definitions: github.com/eval-sys/mcpmark @ cd45b7f57923b9b3985467f5139927575f83141c
 # (pinned in the image's code; Apache-2.0). Task state (the per-category zips) is NOT
 # baked: the harness downloads it at run time from storage.mcpmark.ai, and results.json
@@ -8,8 +8,8 @@
 # LIMIT is empty: the full 10-task easy suite (build.yaml selects service=filesystem
 # task_suite=easy; the 30-task standard suite is the curated mcpmark-filesystem). For a
 # quick functional check, its first N tasks:
-#   gb build start -f recipes/evals/mcpmark/mcpmark-filesystem-easy/skypilot/build.yaml \
-#     --space <space> --param RUN_NAME=<unique> --param LIMIT=3
+#   gb build start -f recipes/evals/mcpmark/mcpmark-filesystem-easy/skypilot/build.yaml --param-file <site.yaml> \
+#     --space <space> --param OUTPUT_ROOT=<root> --param RUN_NAME=<unique> --param LIMIT=3
 # Override any value with --param KEY=VALUE.
 
 # ─── Model ────────────────────────────────────────────────────────────
@@ -28,7 +28,7 @@ HF_HOME: ""
 # short SHA of the commit the image was built from). To run your own build instead:
 #   make -C steps/eval image-mcpmark REGISTRY=quay.io/granitebuild publish-image-mcpmark REGISTRY=...
 # (the tag defaults to the building checkout's git short SHA), then repoint here.
-IMAGE: "quay.io/granitebuild/steps/eval/mcpmark/images/gpu:89bc7311"
+IMAGE: "quay.io/granitebuild/steps/eval/mcpmark/images/gpu:c998f2ed"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -45,9 +45,10 @@ TENSOR_PARALLEL_SIZE: 1
 MAX_MODEL_LEN: ""
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 64
 # A retried target resumes per task from the harness's own results tree.
 MAX_RETRIES: 3
