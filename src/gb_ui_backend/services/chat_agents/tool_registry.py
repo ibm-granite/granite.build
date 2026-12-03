@@ -395,7 +395,9 @@ def build_dashboard_tools(
         _wrap(
             "search_docs",
             "Look up a granite.build documentation page by topic — build.yaml syntax, CLI usage, "
-            "spaces, secrets, environments, etc. Use this instead of guessing how granite.build works.",
+            "spaces, secrets, environments, etc. Use this instead of guessing how granite.build works. "
+            "A long page comes back as its list of sections plus its opening; call again with "
+            "`section` to read one part of it.",
             {
                 "type": "object",
                 "properties": {
@@ -403,6 +405,14 @@ def build_dashboard_tools(
                         "type": "string",
                         "enum": sorted(dashboard_tools.DOC_TOPICS.keys()),
                         "description": "Which doc topic to read",
+                    },
+                    "section": {
+                        "type": "string",
+                        "description": (
+                            "Optional. A heading of the page to read on its own, up to the "
+                            'next heading at the same level: its title, its number (e.g. "II.4"), '
+                            "or a distinctive part of it. Case and backticks are ignored."
+                        ),
                     },
                 },
                 "required": ["topic"],
