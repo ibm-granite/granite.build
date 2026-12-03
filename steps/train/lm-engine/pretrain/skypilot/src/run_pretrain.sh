@@ -43,7 +43,7 @@ GPUS="${SKYPILOT_NUM_GPUS_PER_NODE:-1}"
 MADDR="$(printf '%s\n' "${SKYPILOT_NODE_IPS:-127.0.0.1}" | head -n1)"
 TOKEN="${GB_ATTEMPT_TOKEN:?GB_ATTEMPT_TOKEN is exported by the step template}"
 
-echo "lm-engine: node_rank=$RANK nnodes=$NNODES gpus=$GPUS master=$MADDR node=${NODE_NAME:-$(hostname)} host=$(hostname)"
+echo "lm-engine: node_rank=$RANK nnodes=$NNODES gpus=$GPUS master=$MADDR node=${NODE_NAME:-$(hostname)}"
 
 mkdir -p "$TRAIN_DIR/logs"
 

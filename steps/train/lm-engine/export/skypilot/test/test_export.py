@@ -538,7 +538,7 @@ def test_run_checks_runs_both_halves_not_just_the_first(tmp_path):
 
 
 def test_the_module_imports_without_torch_or_transformers():
-    """Heavy imports live inside the stages, so the module loads on a CPU pod.
+    """Heavy imports live inside the stages, so the module loads on a CPU job.
 
     ``python -I`` drops ``cwd`` and ``PYTHONPATH``, so ``src/`` is injected here.
     """

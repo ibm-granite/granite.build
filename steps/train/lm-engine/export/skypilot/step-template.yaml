@@ -112,7 +112,7 @@ environment_configs:
             # error instead of a silently empty expectation.
             export LME_EXPECTED_JSON={{ q(config.expected | json_dumps) }}
             # -- code facts: this step's defaults, the same on every cluster --
-            # A CPU pod's HOME may be read-only or root-owned, and transformers wants
+            # A CPU job's HOME may be read-only or root-owned, and transformers wants
             # a cache; the tokenizer is only ever copied, never tokenized with.
             export HOME=/tmp
             export TOKENIZERS_PARALLELISM=false

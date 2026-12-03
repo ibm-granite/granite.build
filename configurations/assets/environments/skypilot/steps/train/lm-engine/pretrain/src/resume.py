@@ -28,10 +28,11 @@ existing rung, so the rung links are safe to follow -- new checkpoints go to
 higher, locally created ``global_step<N>`` directories.
 
 The links are absolute. ``TRAIN_DIR`` and the source live in unrelated build
-trees reached through the same PVC mount path on every node, so an absolute link
-resolves identically from every rank and from any working directory, while a
-relative one would have to encode a ``../..`` relationship that is not stable
-and breaks outright if either tree is reached through a differently rooted mount.
+trees reached through the same shared-filesystem path on every node, so an
+absolute link resolves identically from every rank and from any working
+directory, while a relative one would have to encode a ``../..`` relationship
+that is not stable and breaks outright if either tree is reached through a
+differently rooted mount.
 
 The consequence to know: after seeding, older rungs in ``TRAIN_DIR`` are
 *someone else's files*. If that build's post-run cleanup reaps them the links
