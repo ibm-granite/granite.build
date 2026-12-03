@@ -39,7 +39,7 @@ sources:
           sources: [/data/general.jsonl, /data/tools.jsonl, /data/rag.jsonl]
           target_rows: 100000
           shuffle_seed: 42
-          output_dir: /proj/run/sources
+          output_dir: <shared-fs>/run/sources
 ```
 
 Stdlib-only, CPU-only, and no trainer source; its script is baked into the shared CPU image.
