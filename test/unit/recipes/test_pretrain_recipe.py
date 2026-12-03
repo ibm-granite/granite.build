@@ -53,13 +53,15 @@ _STEP_SCHEMAS = {
 }
 
 # Top-level step config keys every SkyPilot step reads through the shared monitor or
-# the launcher, not through its own schema.
+# the launcher, not through its own schema. `zone` is the SLURM partition the
+# launcher falls back to when launcher_config.resources names none.
 _GENERIC_CONFIG = {
     "poll_interval_seconds",
     "log_retrieval_interval_seconds",
     "log_retrieval_mode",
     "compute_config",
     "launcher_config",
+    "zone",
 }
 
 # Free-form mappings: the schema spells them `{}` on purpose, so the key-by-key
@@ -1196,3 +1198,36 @@ def test_the_default_catalog_is_the_designed_one(tmp_path):
         options = catalog[name]["options"]
         assert "tasks=" in options
         assert "mode=base" in options
+
+
+# ─── SLURM placement ──────────────────────────────────────────────────────────
+
+
+def _is_cpu_target(name):
+    return name == "data-check" or name.startswith("export-") or name == "eval-combined"
+
+
+def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="", EVAL_RUNGS="10000")
+    cpu = [n for n in _targets(rendered) if _is_cpu_target(n)]
+    assert {"data-check", "export-10000", "eval-combined"} <= set(cpu)
+    for name in cpu:
+        config = _config(rendered, name)
+        assert config["zone"] == _SITE_KEYS["CPU_PARTITION"], name
+        assert config["launcher_config"]["sbatch_options"] == {"constraint": None}, name
+
+
+def test_train_takes_the_environments_partition(tmp_path):
+    config = _config(_render(tmp_path), "train")
+    assert "zone" not in config
+    assert "sbatch_options" not in config["launcher_config"]
+
+
+def test_evals_run_on_the_eval_partition(tmp_path):
+    rendered = _render(tmp_path, EVAL_RUNGS="10000")
+    evals = [n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"]
+    assert evals
+    for name in evals:
+        config = _config(rendered, name)
+        assert config["zone"] == _SITE_KEYS["EVAL_PARTITION"], name
+        assert "sbatch_options" not in config["launcher_config"], name

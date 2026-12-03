@@ -14,7 +14,7 @@
 #   data-check --> train --> checkpoint            (train-only: no rungs)
 #      (CPU)    (multi-node GPU)
 #
-# data-check runs the SAME step with phase: data-check on one cheap CPU pod. It
+# data-check runs the SAME step with phase: data-check on one cheap CPU job. It
 # reads schemas only, never a table, and fails in seconds on a mis-mounted PVC, a
 # typo'd sub-dataset name or a tokenizer whose special-token ids disagree with the
 # model knobs -- before `train` asks for NUM_NODES x GPUS_PER_NODE accelerators and
@@ -319,7 +319,7 @@ granite.build:
   targets:
 
     # ─── data-check ─────────────────────────────────────────────────────────
-    # The same step, phase: data-check, on one CPU pod: dataset_path is a non-empty
+    # The same step, phase: data-check, on one CPU job: dataset_path is a non-empty
     # directory of sub-dataset subfolders, every named sub-dataset exists and holds a
     # shard carrying col_name, the weights match the sub-datasets, and the
     # tokenizer's bos/eos/pad ids and size agree with the model knobs. Seconds, no
@@ -347,6 +347,9 @@ granite.build:
             emit_checkpoint_artifacts: false
 $${ lme_knobs() }
 $${ wandb_block() }
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${DATA_CHECK_CPUS}
@@ -354,6 +357,8 @@ $${ wandb_block() }
               resources:
                 cpus: $${DATA_CHECK_CPUS}
                 memory: $${DATA_CHECK_MEMORY}
+              sbatch_options:
+                constraint: null
 
     # ─── train ──────────────────────────────────────────────────────────────
     # Pretraining from scratch: NUM_TRAINING_STEPS optimizer steps over
@@ -433,7 +438,7 @@ $${ wandb_block() }
 
     # ─── exports ────────────────────────────────────────────────────────────
     # One export-<N> per rung in EXPORT_RUNGS union EVAL_RUNGS, binding
-    # train.checkpoint_<N>: one CPU pod per rung, unsharding checkpoint <N> and
+    # train.checkpoint_<N>: one CPU job per rung, unsharding checkpoint <N> and
     # rewriting it as a Hugging Face model directory WHILE TRAINING CONTINUES. The
     # binding is what makes that possible -- checkpoint_<N> is emitted mid-run, so
     # export-<N> dispatches as soon as rung <N> is completely written.
@@ -507,9 +512,12 @@ $${ wandb_block() }
               m_width: $${M_WIDTH}
               attention_multiplier: $${ATTENTION_MULTIPLIER}
 <%- endif %>
-            # One CPU pod: upstream's unshard is single-process and there is no
+            # One CPU job: upstream's unshard is single-process and there is no
             # torchrun. Memory, not accelerators, is the constraint -- the unsharded
             # checkpoint and the Hugging Face copy are both held in host memory.
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${EXPORT_CPUS}
@@ -517,6 +525,8 @@ $${ wandb_block() }
               resources:
                 cpus: $${EXPORT_CPUS}
                 memory: $${EXPORT_MEMORY}
+              sbatch_options:
+                constraint: null
 <%- endfor %>
 
     # ─── evals (shared with pretrain-eval) ───
@@ -579,6 +589,9 @@ $${ wandb_block() }
             # ONE GPU. These are small base checkpoints; a ladder's cost is the
             # number of rungs, not the size of one job.
             tensor_parallel_size: "1"
+            # SLURM: the eval partition (preemptable by policy); the build's
+            # retries and the per-entry output_dir make a preemption a re-run.
+            zone: "$${EVAL_PARTITION}"
             compute_config:
               num_nodes: 1
               num_gpus_per_node: 1
@@ -940,7 +953,10 @@ $${ wandb_block() }
                 GB_REPORT_PY
                 python -I report.py "$ROOT" --out "$OUT"
                 ls -l "$OUT"
-            # One CPU pod: a few hundred small JSON files, read once.
+            # One CPU job: a few hundred small JSON files, read once.
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${REPORT_CPUS}
@@ -948,6 +964,8 @@ $${ wandb_block() }
               resources:
                 cpus: $${REPORT_CPUS}
                 memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
 <%- endif %>
 
     # ─── end evals ───
