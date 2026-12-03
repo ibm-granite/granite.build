@@ -1,4 +1,4 @@
-# nemoskills (the generic bridge) on ns's own math-500 protocol -- BlueVela (SkyPilot / SLURM), nemoskills family image.
+# nemoskills (the generic bridge) on ns's own math-500 protocol on SkyPilot/SLURM, nemoskills family image.
 # Data: what ns's own math-500 prepare.py reads -- it wgets openai/prm800k's
 # math_splits/test.jsonl (the MATH-500 subset, https://github.com/openai/prm800k) at run
 # time. The bridge requires a pin: DATASET/DATASET_REVISION below name that download and
@@ -7,7 +7,7 @@
 #
 # LIMIT is empty: the full benchmark. For a quick functional check, score only the first N
 # examples (3-10 is enough to prove the plumbing):
-#   gb build start -f recipes/evals/nemoskills/ns-math-500/skypilot/build.yaml --space <space> --param LIMIT=5
+#   gb build start -f recipes/evals/nemoskills/ns-math-500/skypilot/build.yaml --param-file <site.yaml> --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Override any value with --param KEY=VALUE.
 
 # ─── Model ────────────────────────────────────────────────────────────
@@ -22,8 +22,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:1a3b8050"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:1a3b8050"
+IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:c998f2ed"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:c998f2ed"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -41,11 +41,11 @@ DATASET: "https://github.com/openai/prm800k/raw/main/prm800k/math_splits/test.js
 DATASET_REVISION: "sha256:35dc41080a3680858b27fa7e0533d2d547825316fc5dafe5d316f4ccc5a06132"
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# Where the targets run (ENVIRONMENT_URI, CLUSTER, the partitions) and on which GPU
+# model come from the site file passed with --param-file; recipes/evals/site.example.yaml
+# lists every key, and none may also be set here. The GPU targets use EVAL_PARTITION and
+# EVAL_ACCELERATOR when the site sets them, and GPU_PARTITION and GPU_ACCELERATOR when not.
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
