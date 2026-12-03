@@ -113,3 +113,41 @@ def test_collection_yields_one_test_per_yaml_only_fixture(tmp_path):
         "test_runner_cancellation[kube]",
         "test_runner_cancellation[slurm-site]",
     ]
+
+
+def test_nested_fixtures_are_found_but_not_the_root_or_hidden_dirs(tmp_path):
+    root = tmp_path / "test-data"
+    for rel in ("slurm/cpu", "slurm/gpu", ".cache/x", ""):
+        (root / rel).mkdir(parents=True, exist_ok=True)
+        (root / rel / "buildtest.yaml").write_text(_SPEC)
+    found = runner.yaml_only_fixtures(root, None)
+    assert [str(d.relative_to(root)) for d in found] == ["slurm/cpu", "slurm/gpu"]
+
+
+def test_excluded_fixtures_are_left_out(tmp_path):
+    step = _step(tmp_path)
+    exclude = runner._exclude_set("slurm-site, other")
+    params = runner.fixture_params(step / "test-data", step / "test", exclude)
+    assert [p.id for p in params] == ["kube"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "space_uri: [unclosed\n",  # not YAML
+        "- a list\n",  # not a mapping
+        "timeout_minutes:\n",  # null
+        "timeout_minutes: soon\n",  # not a number
+    ],
+)
+def test_a_bad_spec_gets_the_default_timeout_instead_of_breaking_collection(
+    tmp_path, text
+):
+    (tmp_path / "buildtest.yaml").write_text(text)
+    (mark,) = runner.fixture_marks(tmp_path)
+    assert mark.name == "timeout" and mark.args == (30 * 60 + 300,)
+
+
+def test_markers_must_be_a_list(tmp_path):
+    (tmp_path / "buildtest.yaml").write_text(_SPEC + "markers: ibm\n")
+    assert [m.name for m in runner.fixture_marks(tmp_path)] == ["timeout"]

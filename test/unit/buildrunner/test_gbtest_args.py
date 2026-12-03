@@ -2,6 +2,7 @@
 
 """gbtest's pytest arguments: the timeout default and the all-skipped guard."""
 
+import pytest
 from libgbtest.buildrunner import gbtest
 from libgbtest.buildrunner.buildtest import BuildTestSpecification
 
@@ -43,3 +44,18 @@ def test_the_build_yaml_override_is_passed_last(tmp_path):
     other.write_text("x: 1\n")
     args = gbtest._pytest_args(_spec(tmp_path), [], str(other))
     assert args[-1] == f"--build-yaml={other.resolve()}"
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("- a list\n", "must be a mapping"),
+        ("timeout_minutes:\n", "timeout_minutes must be a number"),
+        ("timeout_minutes: true\n", "timeout_minutes must be a number"),
+    ],
+)
+def test_a_bad_spec_is_a_one_line_error(tmp_path, monkeypatch, capsys, text, message):
+    monkeypatch.setattr("sys.argv", ["gbtest", str(_spec(tmp_path, text))])
+    assert gbtest.main() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("gbtest: ") and message in err and "Traceback" not in err

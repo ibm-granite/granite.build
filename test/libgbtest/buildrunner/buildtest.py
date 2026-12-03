@@ -1845,7 +1845,11 @@ class AbstractYamlBuildRunnerTest(AbstractBuildRunnerTest):
 
     @pytest.fixture(autouse=True)
     def _capture_keep_build_dir(self: Self, request: pytest.FixtureRequest):
-        """Read ``--keep-build-dir`` so ``_build_workdir`` can keep the prepared build."""
+        """Read ``--keep-build-dir`` so ``_build_workdir`` can keep the prepared build.
+
+        Args:
+            request: The pytest request; gives the option and the test's name.
+        """
         self._keep_build_dir = request.config.getoption("--keep-build-dir", None)
         self._test_node_name = request.node.name
 
@@ -1868,14 +1872,25 @@ class AbstractYamlBuildRunnerTest(AbstractBuildRunnerTest):
             pytest.skip(reason)
         hf_run = self._hf_push_run(spec)
         try:
-            with self._build_workdir() as workdir:
+            # Only a rewritten build is worth keeping; without hooks the fixture
+            # runs as is and the workdir stays empty.
+            with self._build_workdir(keepable=hf_run is not None) as workdir:
                 self._run_prepared_spec(spec, workdir, hf_run, test_cancel)
         finally:
             if hf_run is not None:
                 hf_run.cleanup()
 
     def _hf_push_run(self: Self, spec: BuildTestSpecification):
-        """An ``HfPushRun`` when this test verifies and deletes its hf:// pushes."""
+        """An ``HfPushRun`` when this test verifies and deletes its hf:// pushes.
+
+        Args:
+            spec: The loaded spec.
+
+        Returns:
+            An ``HfPushRun`` for the spec's build.yaml when the class
+            (``HF_PUSH_CLEANUP``) or the spec (``hf_push_cleanup``) asks for it,
+            else None.
+        """
         if not (self.HF_PUSH_CLEANUP or spec.hf_push_cleanup):
             return None
         from libgbtest.hfpush import HfPushRun
@@ -1915,13 +1930,21 @@ class AbstractYamlBuildRunnerTest(AbstractBuildRunnerTest):
             hf_run.verify()
 
     @contextmanager
-    def _build_workdir(self: Self) -> Iterator[Path]:
+    def _build_workdir(self: Self, keepable: bool = True) -> Iterator[Path]:
         """An empty directory for the prepared build.
 
-        A temp dir that is deleted afterwards, or, with ``--keep-build-dir=<dir>``,
-        a new ``<dir>/<test name>-XXXX`` directory that is kept for inspection.
+        A temp dir that is deleted afterwards, or, with ``--keep-build-dir=<dir>``
+        and ``keepable``, a new ``<dir>/<test name>-XXXX`` directory that is kept
+        for inspection.
+
+        Args:
+            keepable: Whether ``--keep-build-dir`` applies; False when nothing is
+                prepared (no hooks), so no empty directory is kept.
+
+        Yields:
+            The directory.
         """
-        keep = getattr(self, "_keep_build_dir", None)
+        keep = getattr(self, "_keep_build_dir", None) if keepable else None
         if not keep:
             with tempfile.TemporaryDirectory(prefix="gbtest-build-") as tmp:
                 yield Path(tmp)

@@ -747,7 +747,10 @@ only.
 ### Wrapped and YAML-only fixtures
 
 A fixture is a `test-data/<name>/` directory holding a `buildtest.yaml` (and usually its
-`build.yaml`). Exactly one runner owns it:
+`build.yaml`). `<name>` may be a nested path (`slurm/cpu`); a `buildtest.yaml` directly in
+`test-data/`, or under a `site-env`, `__pycache__` or dot directory, is not a fixture.
+`BUILDTEST_EXCLUDE` leaves fixtures out of `make buildtests` and `make test` alike.
+Exactly one runner owns it:
 
 * **Wrapped:** `test/<name>/` holds a `test_*.py`, a pytest class
   (`AbstractYamlBuildRunnerTest`) that runs the fixture. The wrapper owns it.

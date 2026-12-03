@@ -69,7 +69,7 @@ tests:                            # which test methods to run (see below)
 | `hf_push_cleanup`      | bool            | `false`                            | Fill the build.yaml's `hf://` push placeholders with a per-run name, check the datasets landed on the Hub, then delete them ([`libgbtest/hfpush.py`](../../test/libgbtest/hfpush.py)); the same as the `HfPushCleanupMixin` wrapper. |
 | `markers`              | list[str]       | `[]`                               | pytest markers (e.g. `skypilot_integration`) the YAML-only runner applies to this fixture. Ignored by gbtest. |
 | `extended_only`        | bool            | `false`                            | Mark this fixture `extended` in the YAML-only runner, so it runs only in the extended suite. Ignored by gbtest. |
-| `requires`             | map             | `{}`                               | Checked when the test runs; an unmet one skips it: `secrets` (names the local space must hold), `env` (variables that must be set), `not_in_cicd` (skip when `RUNNING_IN_CICD=true`). |
+| `requires`             | map             | `{}`                               | Checked when the test runs; an unmet one skips it: `secrets` (names the `space_uri` space's own secret manager must provide, read as the build reads them: a `local` one with or without `secrets_dir`, `ibmcloud`, ...; a space that can't be read fails the test instead of skipping it), `env` (variables that must be set), `not_in_cicd` (skip when `RUNNING_IN_CICD=true`). |
 
 Unknown fields fail at load time, so a misspelled one (`marker:`) is caught. In
 `build_yaml` and `space_uri`, `${VAR}` / `$VAR` and a leading `~` are expanded (`$$` is

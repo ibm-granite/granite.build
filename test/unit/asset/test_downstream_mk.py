@@ -128,3 +128,40 @@ def test_exclude_drops_a_fixture(tmp_path):
     assert result.returncode == 0, result.stderr
     calls = _calls(tmp_path)
     assert len(calls) == 1 and "[good]" in calls[0]
+
+
+def _tree(step: Path) -> None:
+    """Add fixtures each discovery rule must agree on to a step's test-data/."""
+    data = step / "test-data"
+    for rel in ("slurm/cpu", "site-env", "good/site-env", ".cache/x", "__pycache__"):
+        (data / rel).mkdir(parents=True, exist_ok=True)
+        (data / rel / "buildtest.yaml").write_text("space_uri: .\n")
+    (data / "buildtest.yaml").write_text("space_uri: .\n")  # at the root itself
+
+
+def test_make_and_the_runner_find_the_same_fixtures(tmp_path):
+    """downstream.mk's find and yaml_only_runner.yaml_only_fixtures share one rule."""
+    sys.path.insert(0, str(REPO_ROOT / "test"))
+    try:
+        from libgbtest.buildrunner.yaml_only_runner import yaml_only_fixtures
+    finally:
+        sys.path.pop(0)
+    step = _repo(tmp_path)
+    _tree(step)
+    out = _make(step, "buildtests-list").stdout
+    listed = out.split("YAML-only fixtures (make buildtests-<name>): ")[1]
+    from_make = listed.splitlines()[0].split()
+    data = step / "test-data"
+    from_runner = [
+        str(d.relative_to(data)) for d in yaml_only_fixtures(data, step / "test")
+    ]
+    assert sorted(from_make) == sorted(from_runner) == ["bad", "good", "slurm/cpu"]
+
+
+def test_a_nested_fixture_has_its_own_target(tmp_path):
+    step = _repo(tmp_path)
+    _tree(step)
+    result = _make(step, "buildtests-slurm/cpu")
+    assert result.returncode == 0, result.stderr
+    (call,) = _calls(tmp_path)
+    assert "::test_runner[slurm/cpu]" in call

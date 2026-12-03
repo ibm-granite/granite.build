@@ -16,14 +16,13 @@ written to the fixture. A build that needs no change runs from the fixture as is
 import os
 import shutil
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Dict, Optional, Sequence, Tuple
 
 from libgbtest.buildrunner.buildtest import BuildTestSpecification
 
 TextHook = Callable[[str], str]
 """Rewrites the build.yaml text (e.g. fills the hf:// push placeholders)."""
 
-BUILD_FILENAME = "build.yaml"
 _IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc")
 
 
@@ -42,7 +41,8 @@ def prepare_build_dir(
 
     Returns:
         ``spec.build_yaml`` unchanged when there are no hooks; otherwise the
-        prepared ``<workdir>/build/build.yaml``, next to copies of its siblings.
+        prepared ``<workdir>/build/<its file name>``, next to copies of its
+        siblings.
     """
     source = Path(spec.build_yaml)
     if not text_hooks:
@@ -52,30 +52,49 @@ def prepare_build_dir(
     text = source.read_text(encoding="utf-8")
     for hook in text_hooks:
         text = hook(text)
-    target = build_dir / BUILD_FILENAME
+    # Same name as the source: a variant (build_yaml: build-variant.yaml) must not
+    # overwrite its sibling build.yaml in the copy.
+    target = build_dir / source.name
     target.write_text(text, encoding="utf-8")
     return target
 
 
-def _secret_present(name: str, space_name: str) -> bool:
-    """Whether the local build-test space holds secret ``name``.
+def _space_secrets(space_uri: str) -> Tuple[str, Dict[str, str]]:
+    """The secrets the build's space provides, read the way the build reads them.
+
+    Loads the space's ``space.yaml`` and asks its own secret manager (``local``
+    with or without a ``secrets_dir``, ``ibmcloud``, ``hybrid``, ...), so a check
+    agrees with what the build will see.
 
     Args:
-        name: The secret's name.
-        space_name: The space whose local secrets are read (``space.yaml`` ``name``).
+        space_uri: The spec's ``space_uri``.
 
     Returns:
-        True if the secret is set; False if it is missing or the store is unreadable.
+        The space.yaml ``name`` and its secrets by name.
+
+    Raises:
+        RuntimeError: If the space or its secret manager can't be loaded or read;
+            a broken space fails the test instead of skipping it.
     """
-    from gbserver.spacesecretmanager.localspacesecretmanager import (
-        LocalSpaceSecretManager,
-    )
+    # Imported here: gbserver is heavy, and only specs with requires.secrets need it.
+    # pylint: disable=import-outside-toplevel
+    from gbserver.spaces.local_secrets_isolation import load_space_config
+    from gbserver.spacesecretmanager.spacesecretmanager import SpaceSecretManager
 
     try:
-        manager = LocalSpaceSecretManager(uri="local", space_name=space_name)
-        return bool(manager.get_secrets().get(name))
-    except Exception:  # pylint: disable=broad-except  # an unreadable store == absent
-        return False
+        config = load_space_config(space_uri)
+        manager = SpaceSecretManager.get_spacesecretmanager(
+            secret_manager_type=config.secret_manager.type,
+            uri=space_uri,
+            space_name=config.name,
+            **(config.secret_manager.config or {}),
+        )
+        return config.name, manager.get_secrets() or {}
+    except Exception as e:  # pylint: disable=broad-except  # re-raised with context
+        raise RuntimeError(
+            f"requires.secrets: could not read the secrets of the space at "
+            f"{space_uri}: {e}"
+        ) from e
 
 
 def spec_skip_reason(spec: BuildTestSpecification) -> Optional[str]:
@@ -86,6 +105,10 @@ def spec_skip_reason(spec: BuildTestSpecification) -> Optional[str]:
 
     Returns:
         A skip reason naming what is missing, or None.
+
+    Raises:
+        RuntimeError: If ``requires.secrets`` is set and the space's secrets can't
+            be read (see :func:`_space_secrets`).
     """
     req = spec.requires
     if req.not_in_cicd and os.environ.get("RUNNING_IN_CICD", "").lower() == "true":
@@ -93,10 +116,14 @@ def spec_skip_reason(spec: BuildTestSpecification) -> Optional[str]:
     missing_env = [name for name in req.env if not os.environ.get(name)]
     if missing_env:
         return f"requires.env: {', '.join(missing_env)} not set"
-    missing = [s for s in req.secrets if not _secret_present(s, spec.space_name)]
+    if not req.secrets:
+        return None
+    space_name, secrets = _space_secrets(spec.space_uri)
+    missing = [s for s in req.secrets if not secrets.get(s)]
     if missing:
         return (
-            f"requires.secrets: no {', '.join(missing)} secret in the local "
-            f"'{spec.space_name}' space (gb secret create <name> --from-file <file>)"
+            f"requires.secrets: no {', '.join(missing)} secret in the "
+            f"'{space_name}' space's secret manager (for a local one: "
+            "gb secret create <name> --from-file <file>)"
         )
     return None

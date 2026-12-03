@@ -356,6 +356,7 @@ def _addoption_build_test_options(parser):
     --yaml-fixture-root / --yaml-fixture-wrapper-root: where the YAML-only
     runner (libgbtest.buildrunner.yaml_only_runner) finds fixtures, and where it
     looks for the pytest wrappers that own some of them.
+    --yaml-fixture-exclude: fixtures the runner leaves out (BUILDTEST_EXCLUDE).
     """
     parser.addoption(
         "--keep-build-dir",
@@ -384,6 +385,14 @@ def _addoption_build_test_options(parser):
         metavar="DIR",
         help="Directory of <name>/test_*.py wrappers; a fixture with one is skipped "
         "by the YAML-only runner (its wrapper owns it).",
+    )
+    parser.addoption(
+        "--yaml-fixture-exclude",
+        action="store",
+        default=None,
+        metavar="IDS",
+        help="Fixture ids (paths under --yaml-fixture-root) the YAML-only runner "
+        "leaves out, separated by spaces or commas (make's BUILDTEST_EXCLUDE).",
     )
 
 

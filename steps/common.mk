@@ -821,10 +821,11 @@ endef
 #
 # YAML-only fixtures (test-data/<name>/ with no test/<name>/test_*.py; see
 # steps/downstream.mk) run in the same pytest session, through the YAML-only
-# runner, when TESTS is left at its default. Select one with
-# PYTEST_ARGS='-k <name>', or run it alone with `make buildtests-<name>`.
+# runner, when TESTS is left at its default; BUILDTEST_EXCLUDE leaves fixtures out
+# here too. Select one with PYTEST_ARGS='-k <name>', or run it alone with
+# `make buildtests-<name>`.
 _TEST_RUNS_YAML_ONLY = $(if $(BUILDTEST_NAMES),$(if $(filter-out $(TEST_DIR),$(TESTS)),,true))
-_TEST_PATHS = $(if $(_TEST_RUNS_YAML_ONLY),$(wildcard $(TEST_DIR)) $(BUILDTEST_RUNNER) --yaml-fixture-root=$(BUILDTEST_DIR) --yaml-fixture-wrapper-root=$(TEST_DIR),$(TESTS))
+_TEST_PATHS = $(if $(_TEST_RUNS_YAML_ONLY),$(wildcard $(TEST_DIR)) $(BUILDTEST_RUNNER) --yaml-fixture-root=$(BUILDTEST_DIR) --yaml-fixture-wrapper-root=$(TEST_DIR) $(if $(strip $(BUILDTEST_EXCLUDE)),'--yaml-fixture-exclude=$(strip $(BUILDTEST_EXCLUDE))'),$(TESTS))
 test: space image
 	@if [ -z "$(_TEST_RUNS_YAML_ONLY)" ] && { [ ! -d "$(TEST_DIR)" ] || [ -z "$$(ls -A $(TEST_DIR) 2>/dev/null)" ]; }; then \
 		echo "[$(STEP_NAME)] no tests in $(TEST_DIR)/; nothing to run."; \

@@ -187,3 +187,9 @@ def test_a_narrowed_run_leaves_yaml_only_fixtures_out(tmp_path):
     out = _dry_run_test(tmp_path, "TESTS=test/test_probe.py")
     assert "yaml_only_runner.py" not in out
     assert "test/test_probe.py" in out
+
+
+def test_excluded_fixtures_stay_out_of_the_default_run(tmp_path):
+    """BUILDTEST_EXCLUDE reaches the runner, not only the buildtests targets."""
+    out = _dry_run_test(tmp_path, "BUILDTEST_EXCLUDE=other more")
+    assert "'--yaml-fixture-exclude=other more'" in out

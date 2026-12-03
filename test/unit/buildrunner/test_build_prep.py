@@ -8,6 +8,7 @@ prepare_build_dir, which builds the directory the build runner archives when the
 build.yaml's text must change (the hf:// push names).
 """
 
+import base64
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,21 @@ def test_hooks_rewrite_a_copy_that_keeps_the_siblings(tmp_path):
     assert _snapshot(fx) == before
 
 
+def test_a_prepared_variant_keeps_its_name_and_the_sibling_build_yaml(tmp_path):
+    fx = _fixture(tmp_path)
+    _write(fx / "build-variant.yaml", "granite.build: {variant: true}\n")
+    _write(
+        fx / "buildtest.yaml",
+        _EXPECT + "space_uri: .\nbuild_yaml: build-variant.yaml\n",
+    )
+    spec = BuildTestSpecification.from_yaml(fx / "buildtest.yaml")
+    work = tmp_path / "work"
+    work.mkdir()
+    built = prepare_build_dir(spec, work, [lambda text: text + "# hooked\n"])
+    assert built.name == "build-variant.yaml"
+    assert (built.parent / "build.yaml").read_text() == "granite.build: {}\n"
+
+
 # ---- requirements --------------------------------------------------------------
 
 
@@ -140,9 +156,28 @@ def _spec_with(tmp_path, requires: str) -> BuildTestSpecification:
     return BuildTestSpecification.from_yaml(tmp_path / "buildtest.yaml")
 
 
+def _space(tmp_path: Path, secrets: dict) -> None:
+    """A local space at ``tmp_path`` (the specs' ``space_uri: .``) whose own
+    ``secrets_dir`` holds ``secrets``, outside the default local store."""
+    secrets_dir = tmp_path / "my-secrets"
+    secrets_dir.mkdir()
+    # The local store keeps YAML secret values base64-encoded.
+    lines = "".join(
+        f"{k}: {base64.b64encode(v.encode()).decode()}\n" for k, v in secrets.items()
+    )
+    _write(secrets_dir / "secrets.yaml", lines or "{}\n")
+    _write(
+        tmp_path / "space.yaml",
+        "name: downstream\n"
+        "secret_manager:\n"
+        "  type: local\n"
+        f"  config: {{secrets_dir: {secrets_dir}}}\n",
+    )
+
+
 def test_requirements_met_run(tmp_path, monkeypatch):
     monkeypatch.setenv("SOME_TOKEN", "x")
-    monkeypatch.setattr(build_prep, "_secret_present", lambda name, space: True)
+    _space(tmp_path, {"KEY": "v"})
     spec = _spec_with(tmp_path, "{env: [SOME_TOKEN], secrets: [KEY]}")
     assert spec_skip_reason(spec) is None
 
@@ -153,11 +188,32 @@ def test_missing_env_skips(tmp_path, monkeypatch):
     assert "SOME_TOKEN not set" in spec_skip_reason(spec)
 
 
-def test_missing_secret_skips_naming_the_space(tmp_path, monkeypatch):
-    monkeypatch.setattr(build_prep, "_secret_present", lambda name, space: False)
+def test_missing_secret_skips_naming_the_space(tmp_path):
+    _space(tmp_path, {"OTHER": "v"})
     spec = _spec_with(tmp_path, "{secrets: [SSH_KEY]}")
     reason = spec_skip_reason(spec)
-    assert "SSH_KEY" in reason and f"'{spec.space_name}' space" in reason
+    assert "SSH_KEY" in reason and "'downstream' space" in reason
+
+
+def test_secrets_come_from_the_space_secret_manager(tmp_path, monkeypatch):
+    """Not the default local store: the space's own secret manager decides."""
+    monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "empty-home"))
+    _space(tmp_path, {"SSH_KEY": "k"})
+    spec = _spec_with(tmp_path, "{secrets: [SSH_KEY]}")
+    assert spec_skip_reason(spec) is None
+
+
+def test_an_unreadable_space_fails_instead_of_skipping(tmp_path):
+    spec = _spec_with(tmp_path, "{secrets: [SSH_KEY]}")  # no space.yaml
+    with pytest.raises(RuntimeError, match="could not read the secrets"):
+        spec_skip_reason(spec)
+
+
+def test_no_secrets_required_never_reads_the_space(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        build_prep, "_space_secrets", lambda uri: pytest.fail("space was read")
+    )
+    assert spec_skip_reason(_spec_with(tmp_path, "{env: []}")) is None
 
 
 def test_not_in_cicd(tmp_path, monkeypatch):

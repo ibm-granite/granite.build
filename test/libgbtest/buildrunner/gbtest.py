@@ -29,7 +29,7 @@ that file — i.e. AFTER sessionstart.
 
 import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import pytest
 import yaml
@@ -139,8 +139,38 @@ ALLOW_SKIPS = "--allow-skips"
 """gbtest's own flag: accept a run in which every test skipped."""
 
 
+def spec_timeout_seconds(data: Any) -> int:
+    """pytest-timeout for a raw (parsed, unvalidated) spec: its build timeout plus a margin.
+
+    Shared by gbtest and the YAML-only runner, which both need the value before
+    the spec is validated.
+
+    Args:
+        data: The parsed buildtest.yaml (None for an empty file).
+
+    Returns:
+        ``timeout_minutes * 60 + TIMEOUT_MARGIN_SECONDS`` (``timeout_minutes``
+        defaults to ``DEFAULT_TIMEOUT_MINUTES``).
+
+    Raises:
+        ValueError: if the spec is not a mapping, or ``timeout_minutes`` is not a
+            whole number of minutes.
+    """
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError(f"the spec must be a mapping, got {type(data).__name__}")
+    minutes = data.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES)
+    if isinstance(minutes, bool):
+        raise ValueError(f"timeout_minutes must be a number, got {minutes!r}")
+    try:
+        return int(minutes) * 60 + TIMEOUT_MARGIN_SECONDS
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"timeout_minutes must be a number, got {minutes!r}") from e
+
+
 def default_timeout_seconds(yaml_path: Path) -> int:
-    """pytest-timeout for a spec: its ``timeout_minutes`` plus a margin.
+    """pytest-timeout for a spec file: its ``timeout_minutes`` plus a margin.
 
     pytest's ini default (``timeout = 1200``) would otherwise kill any build test
     whose ``timeout_minutes`` is over 15, and pytest-timeout's timer starts before
@@ -154,16 +184,23 @@ def default_timeout_seconds(yaml_path: Path) -> int:
 
     Raises:
         OSError: if the file can't be read.
-        ValueError: if ``timeout_minutes`` is not a number.
+        ValueError: if the spec is not a mapping or ``timeout_minutes`` is not a
+            number (see :func:`spec_timeout_seconds`).
         yaml.YAMLError: if the file is not valid YAML.
     """
-    data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
-    minutes = data.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES)
-    return int(minutes) * 60 + TIMEOUT_MARGIN_SECONDS
+    return spec_timeout_seconds(yaml.safe_load(yaml_path.read_text(encoding="utf-8")))
 
 
 def _has_option(args: List[str], name: str) -> bool:
-    """Whether ``args`` already holds ``name`` or ``name=<value>``."""
+    """Whether ``args`` already holds ``name`` or ``name=<value>``.
+
+    Args:
+        args: The pytest arguments.
+        name: An option, e.g. ``--timeout``.
+
+    Returns:
+        True if the option is present, with or without ``=<value>``.
+    """
     return any(a == name or a.startswith(f"{name}=") for a in args)
 
 

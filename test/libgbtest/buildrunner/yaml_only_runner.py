@@ -24,20 +24,22 @@ Where the fixtures are:
 * otherwise the importing module's ``YAML_FIXTURE_ROOT`` /
   ``YAML_FIXTURE_WRAPPER_ROOT`` (``test/steps/test_yaml_only_fixtures.py``, Mode 2).
 
+``--yaml-fixture-exclude=<ids>`` leaves fixtures out (make's ``BUILDTEST_EXCLUDE``).
+
 Run one fixture with ``-k <id>``, its node id
 (``...::TestYamlOnlyFixture::test_runner[<id>]``), or ``gbtest <dir>/buildtest.yaml``.
 """
 
+import re
 from pathlib import Path
-from typing import List, Optional, Self
+from typing import Iterable, List, Optional, Self, Set
 
 import pytest
 import yaml
 from libgbtest.buildrunner.buildtest import AbstractYamlBuildRunnerTest
+from libgbtest.buildrunner.gbtest import spec_timeout_seconds
 
 SPEC_FILENAME = "buildtest.yaml"
-TIMEOUT_MARGIN_SECONDS = 300
-DEFAULT_TIMEOUT_MINUTES = 30
 _SKIPPED_PARTS = {"__pycache__", "site-env"}
 
 
@@ -56,24 +58,46 @@ def has_wrapper(fixture_dir: Path, root: Path, wrapper_root: Path) -> bool:
     return any(mirrored.glob("test_*.py"))
 
 
-def yaml_only_fixtures(root: Path, wrapper_root: Optional[Path]) -> List[Path]:
+def _exclude_set(value: Optional[str]) -> Set[str]:
+    """The fixture ids an exclude option names.
+
+    Args:
+        value: ``--yaml-fixture-exclude``'s value: ids separated by spaces or
+            commas (make's BUILDTEST_EXCLUDE), or None.
+
+    Returns:
+        The ids, e.g. ``{"slurm-bluevela", "slurm/cpu"}``.
+    """
+    return {part for part in re.split(r"[\s,]+", value or "") if part}
+
+
+def yaml_only_fixtures(
+    root: Path, wrapper_root: Optional[Path], exclude: Iterable[str] = ()
+) -> List[Path]:
     """The fixture directories under ``root`` that no wrapper owns, sorted.
+
+    The rule steps/downstream.mk applies too (a unit test keeps them in step): a
+    ``buildtest.yaml`` at any depth below ``root``, but not in ``root`` itself, nor
+    under a ``site-env``, ``__pycache__`` or dot directory.
 
     Args:
         root: The fixtures' root.
         wrapper_root: The wrappers' root, or None (then no fixture is owned).
+        exclude: Fixture ids (paths relative to ``root``) to leave out.
 
     Returns:
-        Each directory holding a ``buildtest.yaml`` with no wrapper.
+        Each directory holding a ``buildtest.yaml`` with no wrapper, not excluded.
     """
     if not root.is_dir():
         return []
+    excluded = set(exclude)
     found = []
     for spec in root.rglob(SPEC_FILENAME):
-        rel_parts = spec.relative_to(root).parts
-        if _SKIPPED_PARTS.intersection(rel_parts) or any(
-            p.startswith(".") for p in rel_parts
-        ):
+        rel_dir = spec.parent.relative_to(root)
+        parts = rel_dir.parts
+        if not parts or _SKIPPED_PARTS.intersection(parts):
+            continue
+        if any(p.startswith(".") for p in parts) or str(rel_dir) in excluded:
             continue
         if wrapper_root is None or not has_wrapper(spec.parent, root, wrapper_root):
             found.append(spec.parent)
@@ -83,37 +107,64 @@ def yaml_only_fixtures(root: Path, wrapper_root: Optional[Path]) -> List[Path]:
 def fixture_marks(fixture_dir: Path) -> list:
     """The pytest marks a fixture's spec asks for.
 
-    Reads the raw YAML, not the validated model, so one bad spec fails its own
-    test (when ``from_yaml`` runs) instead of the whole collection.
+    Reads the raw YAML, not the validated model, and never raises: a spec that
+    can't be read gets only the default timeout, so it fails its own test (when
+    ``from_yaml`` runs, naming the problem) instead of the whole collection.
 
     Args:
         fixture_dir: The fixture directory.
 
     Returns:
-        ``markers``, ``extended`` for ``extended_only``, and a timeout mark.
+        ``markers`` (when it is a list of names), ``extended`` for
+        ``extended_only``, and a timeout mark.
     """
-    data = yaml.safe_load((fixture_dir / SPEC_FILENAME).read_text()) or {}
-    marks = [getattr(pytest.mark, str(name)) for name in data.get("markers") or []]
-    if data.get("extended_only"):
+    try:
+        data = yaml.safe_load((fixture_dir / SPEC_FILENAME).read_text(encoding="utf-8"))
+        timeout = spec_timeout_seconds(data)
+    except (OSError, ValueError, yaml.YAMLError):
+        return [pytest.mark.timeout(spec_timeout_seconds({}))]
+    data = data or {}
+    markers = data.get("markers")
+    names = markers if isinstance(markers, list) else []
+    marks = [getattr(pytest.mark, name) for name in names if isinstance(name, str)]
+    if data.get("extended_only") is True:
         marks.append(pytest.mark.extended)
-    minutes = int(data.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES))
-    marks.append(pytest.mark.timeout(minutes * 60 + TIMEOUT_MARGIN_SECONDS))
+    marks.append(pytest.mark.timeout(timeout))
     return marks
 
 
-def fixture_params(root: Path, wrapper_root: Optional[Path]) -> list:
-    """One ``pytest.param`` per YAML-only fixture, id'd by its path under ``root``."""
+def fixture_params(
+    root: Path, wrapper_root: Optional[Path], exclude: Iterable[str] = ()
+) -> list:
+    """One ``pytest.param`` per YAML-only fixture, id'd by its path under ``root``.
+
+    Args:
+        root: The fixtures' root.
+        wrapper_root: The wrappers' root, or None.
+        exclude: Fixture ids to leave out.
+
+    Returns:
+        The params, each with the fixture's marks.
+    """
     return [
         pytest.param(d, id=str(d.relative_to(root)), marks=fixture_marks(d))
-        for d in yaml_only_fixtures(root, wrapper_root)
+        for d in yaml_only_fixtures(root, wrapper_root, exclude)
     ]
 
 
 def _option_or_module_path(
     metafunc: pytest.Metafunc, option: str, attribute: str
 ) -> Optional[Path]:
-    """A root from the command-line option (relative to the invocation dir), or the
-    importing module's attribute, or None."""
+    """A root from the command line, else from the importing module.
+
+    Args:
+        metafunc: The collecting module's metafunc.
+        option: The option (its value is relative to the invocation dir).
+        attribute: The importing module's attribute to fall back on.
+
+    Returns:
+        The resolved directory, or None if neither is set.
+    """
     value = metafunc.config.getoption(option, None)
     if value:
         return (metafunc.config.invocation_params.dir / value).resolve()
@@ -122,14 +173,19 @@ def _option_or_module_path(
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    """Parametrize ``TestYamlOnlyFixture`` over the YAML-only fixtures."""
+    """Parametrize ``TestYamlOnlyFixture`` over the YAML-only fixtures.
+
+    Args:
+        metafunc: The collecting module's metafunc.
+    """
     if "yaml_fixture_dir" not in metafunc.fixturenames:
         return
     root = _option_or_module_path(metafunc, "--yaml-fixture-root", "YAML_FIXTURE_ROOT")
     wrapper_root = _option_or_module_path(
         metafunc, "--yaml-fixture-wrapper-root", "YAML_FIXTURE_WRAPPER_ROOT"
     )
-    params = fixture_params(root, wrapper_root) if root else []
+    exclude = _exclude_set(metafunc.config.getoption("--yaml-fixture-exclude", None))
+    params = fixture_params(root, wrapper_root, exclude) if root else []
     metafunc.parametrize("yaml_fixture_dir", params)
 
 

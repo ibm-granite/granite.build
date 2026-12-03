@@ -42,7 +42,8 @@
 #                       `make -k buildtests` runs them all. Either way the exit
 #                       status is non-zero if any failed. Do not use -j for
 #                       SkyPilot fixtures: parallel launches on one cluster race.
-#   buildtests-<name>   run the fixture $(BUILDTEST_DIR)/<name>/ only
+#   buildtests-<name>   run the fixture $(BUILDTEST_DIR)/<name>/ only; <name> is its
+#                       path there, so a nested fixture is e.g. buildtests-slurm/cpu
 #   buildtests-list     print the fixtures found, those a wrapper owns, and those
 #                       excluded
 #
@@ -53,7 +54,8 @@
 #   BUILDTEST_WRAPPER_DIR where pytest wrappers are; a fixture with
 #                         <dir>/<name>/test_*.py is left to its wrapper
 #                         (default: test)
-#   BUILDTEST_EXCLUDE     fixture names to skip (default: none)
+#   BUILDTEST_EXCLUDE     fixture names to skip, here and in common.mk's `make test`
+#                         (default: none)
 #   BUILDTEST_ARGS        extra pytest args, e.g. --junitxml=report.xml or
 #                         --keep-build-dir=/tmp/builds (default: none)
 #   BUILDTEST_ALLOW_SKIPS `true` accepts a run in which every test skipped (an
@@ -82,9 +84,16 @@ BUILDTEST_PYTEST      ?= $(VENV_DIR)/bin/python -m pytest
 BUILDTEST_RUNNER      := $(GB_ROOT)/test/libgbtest/buildrunner/yaml_only_runner.py
 BUILDTEST_TEST_CLASS  := TestYamlOnlyFixture
 
-# Fixture names: every $(BUILDTEST_DIR)/<name>/buildtest.yaml, minus those a
-# wrapper owns (the same rule as yaml_only_runner.has_wrapper) and the excluded.
-_BUILDTEST_FOUND := $(patsubst $(BUILDTEST_DIR)/%/buildtest.yaml,%,$(wildcard $(BUILDTEST_DIR)/*/buildtest.yaml))
+# Fixture names: the path of each buildtest.yaml's directory under
+# $(BUILDTEST_DIR)/, at any depth (e.g. slurm-cpu, or slurm/cpu), but not one in
+# $(BUILDTEST_DIR)/ itself nor under a site-env, __pycache__ or dot directory --
+# the rule of yaml_only_runner.yaml_only_fixtures, which a unit test
+# (test/unit/asset/test_downstream_mk.py) keeps in step with this one. Then minus
+# those a wrapper owns (yaml_only_runner.has_wrapper) and the excluded.
+_BUILDTEST_FOUND := $(sort $(shell [ -d '$(BUILDTEST_DIR)' ] && cd '$(BUILDTEST_DIR)' && \
+	find . -mindepth 2 -name buildtest.yaml -not -path '*/.*/*' \
+		-not -path '*/site-env/*' -not -path '*/__pycache__/*' | \
+	sed -e 's|^\./||' -e 's|/buildtest\.yaml$$||'))
 _BUILDTEST_OWNED := $(strip $(foreach n,$(_BUILDTEST_FOUND),$(if $(wildcard $(BUILDTEST_WRAPPER_DIR)/$(n)/test_*.py),$(n))))
 BUILDTEST_NAMES  := $(filter-out $(BUILDTEST_EXCLUDE) $(_BUILDTEST_OWNED),$(_BUILDTEST_FOUND))
 BUILDTEST_TARGETS := $(addprefix buildtests-,$(BUILDTEST_NAMES))
