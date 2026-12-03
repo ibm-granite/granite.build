@@ -24,8 +24,10 @@ step_uri: space://steps/train/lm-engine/pretrain
 | `checkpoint_watch_interval_seconds` | `60` | How often the watcher looks for a newly completed rung. |
 | `require_progress` | `true` | Fail the step when the job made no optimizer progress, instead of reporting success for a job that wrote nothing. |
 | `resume_from_checkpoint_dir` | `""` | Resume from this directory instead of the latest checkpoint under `train_dir`. Empty auto-detects, and starts fresh when `train_dir` holds no checkpoint. |
-| `nccl_env` | `{}` | Cluster facts (interface names, HCA lists, timeouts), exported verbatim into the job's environment. Keys are used as given, so a cluster's `NCCL_*` and `UCX_*` settings belong here. |
-| `nccl_debug` | `WARN` | `NCCL_DEBUG` for the job. |
+| `nccl_env` | `{}` | Cluster facts (interface names, HCA lists, timeouts), exported verbatim into the job's environment. Keys are used as given, so a cluster's `NCCL_*` and `UCX_*` settings belong here. Applied only when `num_nodes > 1`. |
+| `nccl_debug` | `WARN` | `NCCL_DEBUG` for the job, on every run. |
+| `nccl_timeout` | `"10800000"` | `NCCL_TIMEOUT` for the job, in ms, on every run. |
+| `nccl_debug_subsys` | `""` | `NCCL_DEBUG_SUBSYS` for the job, on every run; empty leaves it unset. |
 | `wandb.project` | `""` | Weights & Biases project. |
 | `wandb.mode` | `offline` | `offline` needs no API key; `online` needs one, `disabled` turns tracking off. |
 | `wandb.name` | `""` | Run name; empty lets lm-engine pick one. |

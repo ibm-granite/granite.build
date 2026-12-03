@@ -237,33 +237,48 @@ def test_train_is_ordered_after_data_check(tmp_path):
     assert any(b.startswith("data-check.") for b in bindings.values()), bindings
 
 
-# ─── NCCL: site fabric facts plus the recipe's run knobs ──────────────────────
+# ─── NCCL: site fabric facts, and the recipe's run knobs as step config ──────
+# nccl_env reaches the job only when num_nodes > 1; the run knobs are their own
+# step config keys, which the step exports on every run, one node included.
 
 
 def test_nccl_run_knobs_are_parameters_and_reach_the_job(tmp_path):
     params = _yaml(_PARAMS)
     assert {"NCCL_TIMEOUT", "NCCL_DEBUG_SUBSYS"} <= set(params)
-    env = _config(_render(tmp_path), "train")["nccl_env"]
-    assert env["NCCL_TIMEOUT"] == str(params["NCCL_TIMEOUT"])
-    # The site's fabric facts are still there, untouched.
-    assert env["NCCL_IB_HCA"] == _SITE_KEYS["NCCL_ENV"]["NCCL_IB_HCA"]
+    config = _config(_render(tmp_path), "train")
+    assert config["nccl_timeout"] == str(params["NCCL_TIMEOUT"])
+    # nccl_env is the site's fabric facts and nothing else.
+    assert config["nccl_env"] == _SITE_KEYS["NCCL_ENV"]
 
 
-def test_an_empty_nccl_debug_subsys_adds_nothing(tmp_path):
+def test_an_empty_nccl_debug_subsys_renders_empty(tmp_path):
     assert _yaml(_PARAMS)["NCCL_DEBUG_SUBSYS"] == ""
-    env = _config(_render(tmp_path), "train")["nccl_env"]
-    assert "NCCL_DEBUG_SUBSYS" not in env
+    config = _config(_render(tmp_path), "train")
+    assert config["nccl_debug_subsys"] == ""
+    assert "NCCL_DEBUG_SUBSYS" not in config["nccl_env"]
+
+
+def test_a_null_nccl_debug_subsys_renders_empty_not_none(tmp_path):
+    layer = _layer(tmp_path, "null-subsys", {"NCCL_DEBUG_SUBSYS": None})
+    assert _config(_render(tmp_path, layer), "train")["nccl_debug_subsys"] == ""
 
 
 def test_a_set_nccl_debug_subsys_reaches_the_job(tmp_path):
-    env = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")["nccl_env"]
-    assert env["NCCL_DEBUG_SUBSYS"] == "INIT,ENV"
-    assert env["NCCL_IB_HCA"] == _SITE_KEYS["NCCL_ENV"]["NCCL_IB_HCA"]
+    config = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")
+    assert config["nccl_debug_subsys"] == "INIT,ENV"
+    assert config["nccl_env"] == _SITE_KEYS["NCCL_ENV"]
 
 
 def test_an_nccl_timeout_override_reaches_the_job(tmp_path):
-    env = _config(_render(tmp_path, NCCL_TIMEOUT="600000"), "train")["nccl_env"]
-    assert env["NCCL_TIMEOUT"] == "600000"
+    config = _config(_render(tmp_path, NCCL_TIMEOUT="600000"), "train")
+    assert config["nccl_timeout"] == "600000"
+    assert "NCCL_TIMEOUT" not in config["nccl_env"]
+
+
+def test_a_non_mapping_nccl_env_fails_the_render(tmp_path):
+    layer = _layer(tmp_path, "bad-nccl", {"NCCL_ENV": "NCCL_IB_HCA=example_hca0"})
+    with pytest.raises(Exception, match="NCCL_ENV_must_be_a_mapping"):
+        _render_text(tmp_path, layer)
 
 
 # ─── The rungs ────────────────────────────────────────────────────────────────

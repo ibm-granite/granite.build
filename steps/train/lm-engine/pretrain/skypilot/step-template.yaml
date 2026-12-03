@@ -58,8 +58,16 @@ config:
   # Cluster facts from the site file (interface names, HCA lists, timeouts),
   # exported verbatim into the job's environment. Keys are used as given, so this
   # is where a cluster's NCCL_* and UCX_* settings belong — not in the template.
+  # Applied only when num_nodes > 1: one node turns InfiniBand off instead.
   nccl_env: {}
+  # NCCL_DEBUG for the job, on every run.
   nccl_debug: "WARN"
+  # NCCL_TIMEOUT for the job, in ms, on every run. Long, so a slow first checkpoint
+  # write on a shared filesystem is not mistaken for a hang.
+  nccl_timeout: "10800000"
+  # NCCL_DEBUG_SUBSYS for the job, on every run. Empty leaves it unset (NCCL's
+  # default subsystems).
+  nccl_debug_subsys: ""
   wandb:
     project: ""
     # "offline" keeps the run from needing a WANDB_API_KEY; "online" needs one,
@@ -133,7 +141,6 @@ environment_configs:
             # apart. Every node of one attempt reads the same value, which is the point.
             export GB_ATTEMPT_TOKEN="$(printf '%s' "${GB_SKYPILOT_CLUSTER_NAME:-${GB_SKYPILOT_LAUNCH_ID:-local}}" | tr -c 'A-Za-z0-9._-' '_')"
             # ── code facts: this step's defaults, the same on every cluster ──
-            export NCCL_TIMEOUT=10800000
             export CUDA_DEVICE_MAX_CONNECTIONS=1
             export PYTORCH_ALLOC_CONF=expandable_segments:True
             export OMP_NUM_THREADS=1
@@ -145,7 +152,12 @@ environment_configs:
             export CUDA_DEVICE_ORDER=PCI_BUS_ID
             export CUDA_MODULE_LOADING=LAZY
             export NCCL_ALGO=Ring
+            # ── run knobs: config.nccl_debug, nccl_timeout, nccl_debug_subsys ──
             export NCCL_DEBUG={{ q(config.nccl_debug) }}
+            export NCCL_TIMEOUT={{ q(config.nccl_timeout) }}
+            {%- if config.nccl_debug_subsys is not none and (config.nccl_debug_subsys | string | trim) %}
+            export NCCL_DEBUG_SUBSYS={{ q(config.nccl_debug_subsys | string | trim) }}
+            {%- endif %}
             {%- if num_nodes > 1 %}
             # ── cluster facts: config.nccl_env, verbatim, keys as the site file spells them ──
             {%- for key, value in (config.nccl_env or {}) | dictsort %}

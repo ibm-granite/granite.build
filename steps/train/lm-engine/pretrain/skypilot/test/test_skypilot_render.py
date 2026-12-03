@@ -149,10 +149,39 @@ def test_a_multi_node_run_exports_the_cluster_facts_verbatim():
     assert "export NCCL_DEBUG='INFO'" in run
 
 
+def test_a_single_node_run_still_gets_the_nccl_run_knobs():
+    """nccl_timeout and nccl_debug_subsys are not cluster facts: one node gets them too."""
+    run = _render(
+        dict(
+            _CASES["single_node_train"],
+            nccl_timeout="600000",
+            nccl_debug_subsys="INIT,ENV",
+        )
+    )
+    assert "export NCCL_IB_DISABLE=1" in run
+    assert "export NCCL_TIMEOUT='600000'" in run
+    assert "export NCCL_DEBUG_SUBSYS='INIT,ENV'" in run
+
+
+def test_the_default_nccl_timeout_is_exported_on_one_node():
+    assert "export NCCL_TIMEOUT='10800000'" in _render(_CASES["single_node_train"])
+
+
+@pytest.mark.parametrize("subsys", ["", "  ", None])
+def test_an_empty_nccl_debug_subsys_is_not_exported(subsys):
+    for case in ("single_node_train", "two_node_train_emit"):
+        run = _render(dict(_CASES[case], nccl_debug_subsys=subsys))
+        assert "NCCL_DEBUG_SUBSYS" not in run, case
+
+
+def test_a_set_nccl_debug_subsys_is_exported_on_several_nodes_too():
+    run = _render(dict(_CASES["two_node_train_emit"], nccl_debug_subsys="INIT"))
+    assert "export NCCL_DEBUG_SUBSYS='INIT'" in run
+
+
 def test_the_code_facts_are_the_steps_own_defaults():
     run = _render(_CASES["single_node_train"])
     for fact in (
-        "export NCCL_TIMEOUT=10800000",
         "export CUDA_DEVICE_MAX_CONNECTIONS=1",
         "export PYTORCH_ALLOC_CONF=expandable_segments:True",
         "export OMP_NUM_THREADS=1",

@@ -187,16 +187,10 @@ $${ EXPORT_MODEL_TYPE_must_be_auto_granite_granitemoehybrid_or_llama }
 <%- if RUNGS and (SLIDING_WINDOW | string | trim | lower) not in ("", "null", "none") %>
 $${ SLIDING_WINDOW_must_not_be_set_when_a_run_has_export_or_eval_rungs }
 <%- endif %>
-# ── The job's NCCL environment ─────────────────────────────────────────────
-# The site's NCCL_ENV carries the cluster's fabric facts (HCAs, interfaces); the
-# run's knobs NCCL_TIMEOUT and NCCL_DEBUG_SUBSYS are parameters, merged in after
-# them. An empty NCCL_DEBUG_SUBSYS adds nothing, leaving NCCL's default. A new
-# mapping, so the site's own is not mutated.
-<%- set NCCL = {} %>
-<%- set _ = NCCL.update(NCCL_ENV) %>
-<%- set _ = NCCL.update({"NCCL_TIMEOUT": NCCL_TIMEOUT | string}) %>
-<%- if (NCCL_DEBUG_SUBSYS | string | trim) %>
-<%- set _ = NCCL.update({"NCCL_DEBUG_SUBSYS": NCCL_DEBUG_SUBSYS | string | trim}) %>
+# The site's NCCL_ENV is exported key by key, so anything but a mapping is a typo
+# in the site file, caught here rather than as a step-creation error.
+<%- if NCCL_ENV is not mapping %>
+$${ NCCL_ENV_must_be_a_mapping }
 <%- endif %>
 # ── The lm-engine knobs, in one place ──────────────────────────────────────
 # Every key of render_config.DEFAULT_KNOBS in the lm-engine-pretrain step, which is
@@ -431,10 +425,12 @@ $${ wandb_block() }
             ckpt_rungs: "$${ RUNGS | join(',') }"
             checkpoint_watch_interval_seconds: $${CKPT_WATCH_INTERVAL_SECONDS}
             nccl_debug: "$${NCCL_DEBUG}"
-            # The site's NCCL/UCX fabric facts, verbatim, keys as the site file
-            # spells them, plus NCCL_TIMEOUT and NCCL_DEBUG_SUBSYS (see NCCL
-            # above). The step applies them only when num_nodes > 1.
-            nccl_env: $${ NCCL | tojson }
+            nccl_timeout: "$${NCCL_TIMEOUT}"
+            # A YAML null renders "" (unset), not the string "None".
+            nccl_debug_subsys: "$${ (NCCL_DEBUG_SUBSYS | string | trim) if (NCCL_DEBUG_SUBSYS | string | trim | lower) not in ('', 'null', 'none') else '' }"
+            # The cluster's own NCCL/UCX fabric facts, verbatim, keys as the site
+            # file spells them. The step applies them only when num_nodes > 1.
+            nccl_env: $${ NCCL_ENV | tojson }
 $${ lme_knobs() }
 $${ wandb_block() }
             compute_config:

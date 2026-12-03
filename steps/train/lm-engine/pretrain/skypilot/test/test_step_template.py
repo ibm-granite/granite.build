@@ -32,6 +32,8 @@ _CONFIG_DEFAULTS = {
     "resume_from_checkpoint_dir": "",
     "nccl_env": {},
     "nccl_debug": "WARN",
+    "nccl_timeout": "10800000",
+    "nccl_debug_subsys": "",
     "wandb": {"project": "", "mode": "offline", "name": "", "entity": ""},
 }
 
