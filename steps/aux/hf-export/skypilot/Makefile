@@ -1,4 +1,4 @@
-# hf-export step for the SkyPilot environment (SLURM and LSF).
+# hf-export step for the SkyPilot environment (SLURM).
 #
 # Packages one checkpoint-N of an HF Trainer / accelerate run into a self-contained,
 # downloadable HuggingFace model directory. Builds its own small CPU image from the
