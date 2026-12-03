@@ -6,7 +6,7 @@ granite.build:
   # One Data Designer generation, with the model served
   # on the node by the step's own local_model option: no API key, no secret, no model
   # endpoint. Anyone with the local kind cluster can run it, which is why it ships with the
-  # step (tests that need IBM-internal services live under test/integration/ibm/).
+  # step.
   #
   # Reaching SUCCESS proves, on a real node:
   #   - setup installs data-designer AND Ollama (CPU libraries only) and pulls the model.

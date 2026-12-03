@@ -196,13 +196,9 @@ backend is reachable:
 > fixture is the natural local home for this coverage; it needs a public-DPK image built
 > for the kind node's architecture (arm64 on Apple Silicon) and Debian/Ubuntu-based or
 > carrying SkyPilot's bootstrap packages (see docs/environments/skypilot-kubernetes.md,
-> "Custom images"). The IBM-infra build test
-> `test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_dpk_tok_image.py` runs
-> `tokenization2arrow` with `validate: true` from a prebaked image on BlueVela SLURM; the
-> Dockerfile for that image sits beside its build.yaml. An image for this step must
+> "Custom images"). An image for this step must
 > provide **public** DPK (`dpk_<transform>.runtime`), not IBM-internal DPK, whose module
-> names differ. Its sibling `test_dpk_pii.py` covers the bare-node path on the same
-> cluster.
+> names differ.
 
 > Container images require the Pyxis SPANK plugin on SLURM/LSF, which the local Docker
 > SLURM cluster does not have — so the slurm fixtures leave `dpk_image` empty and run on the
