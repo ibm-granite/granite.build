@@ -45,8 +45,11 @@ JOB_FIELDS: Tuple[Tuple[str, str], ...] = (
 )
 assert JOB_FIELDS[-1][0] == "comment", "comment must be the last squeue field"
 _JOB_FORMAT = "|".join(code for _, code in JOB_FIELDS)
-# Whole-queue load from fixed fields only (state, node count, tres-per-node, partition).
-SQUEUE_LOAD = "squeue -h -a -t RUNNING,PENDING -o '%T|%D|%b|%P'"
+# Whole-queue load from fixed fields only: state, partition and allocated TRES.
+# tres-alloc counts GPUs however a job asked for them (--gres, --gpus,
+# --gpus-per-task, ...); %b (tres-per-node) is N/A for per-job requests. None of
+# these values contain spaces, and the widths are far beyond real ones.
+SQUEUE_LOAD = "squeue -h -a -t RUNNING,PENDING -O 'State:24,Partition:256,tres-alloc:1024'"
 
 
 def squeue_jobs_command(username: str) -> str:
@@ -57,6 +60,10 @@ def squeue_jobs_command(username: str) -> str:
 
 
 _STATES = frozenset({"RUNNING", "PENDING"})
+# -t RUNNING also selects jobs still booting nodes or running a prolog, which %T
+# prints as CONFIGURING (e.g. SkyPilot's --wait-all-nodes=1). They hold their
+# allocation, so they count as running.
+_STATE_ALIASES = {"CONFIGURING": "RUNNING"}
 _EMPTY = frozenset({"", "N/A", "(null)", "None", "n/a"})
 _JOB_ID_RE = re.compile(r"^\d+(?:_(?:\d+|\[[^\]|]*\]))?$")
 # %b is tres-per-node: "gres/gpu:8", "gres:gpu:8", "gres/gpu:h200:4", "gpu:h100:1".
@@ -152,6 +159,7 @@ def parse_job_line(line: str) -> Optional[QueueJob]:
         return None
     raw = {name: value for (name, _), value in zip(JOB_FIELDS, parts)}
     job_id, state = raw["job_id"].strip(), raw["state"].strip()
+    state = _STATE_ALIASES.get(state, state)
     nodes, cpus = raw["nodes"].strip(), raw["cpus"].strip()
     if not _JOB_ID_RE.match(job_id) or state not in _STATES:
         return None
@@ -205,27 +213,29 @@ def parse_jobs(stdout: str) -> Tuple[List[QueueJob], int]:
 
 
 def parse_load(stdout: str) -> Tuple[QueueCounts, int]:
-    """Whole-queue counts from ``%T|%D|%b|%P`` lines. Returns (counts, unparsed)."""
+    """Whole-queue counts from ``SQUEUE_LOAD`` lines. Returns (counts, unparsed).
+
+    Running GPUs are the job's allocated ``gres/gpu`` total from tres-alloc.
+    """
     counts = QueueCounts()
     bad = 0
     for line in stdout.splitlines():
         if not line.strip():
             continue
-        parts = line.split("|")
-        if len(parts) != 4 or parts[0] not in _STATES or not parts[1].isdigit():
+        parts = line.split()
+        if len(parts) not in (2, 3):
             bad += 1
             continue
-        per_node, _, ok = parse_gpu_gres(_blank(parts[2]))
-        if not ok:
+        state = _STATE_ALIASES.get(parts[0], parts[0])
+        if state not in _STATES:
             bad += 1
             continue
-        if parts[0] == "RUNNING":
-            gpus = (per_node or 0) * int(parts[1])
+        if state == "RUNNING":
+            gpus, _ = parse_alloc_gpus(_blank(parts[2]) if len(parts) == 3 else None)
             counts.running += 1
-            counts.running_gpus += gpus
-            part = parts[3].strip()
-            counts.running_gpus_by_partition[part] = (
-                counts.running_gpus_by_partition.get(part, 0) + gpus
+            counts.running_gpus += gpus or 0
+            counts.running_gpus_by_partition[parts[1]] = (
+                counts.running_gpus_by_partition.get(parts[1], 0) + (gpus or 0)
             )
         else:
             counts.pending += 1

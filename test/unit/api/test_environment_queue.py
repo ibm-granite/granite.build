@@ -106,13 +106,18 @@ JOBS = "\n".join(
         ),  # service-account job without a tag
     ]
 )
+def load_line(state, partition, tres=""):
+    """One SQUEUE_LOAD line: fixed-width columns, as squeue -O pads them."""
+    return f"{state:<24}{partition:<256}{tres}".rstrip()
+
+
 LOAD = "\n".join(
     [
-        "RUNNING|2|gres/gpu:h200:4|gpu",
-        "PENDING|1|gres/gpu:8|gpu,gpu-high",
-        "RUNNING|1|N/A|cpu",
-        "RUNNING|4|gres:gpu:8|gpu-high",
-        "PENDING|1|N/A|cpu",
+        load_line("RUNNING", "gpu", "cpu=32,mem=480G,node=2,billing=32,gres/gpu:h200=8,gres/gpu=8"),
+        load_line("PENDING", "gpu,gpu-high", "cpu=8,mem=64G,node=1,gres/gpu=8"),
+        load_line("RUNNING", "cpu", "cpu=8,mem=16G,node=1,billing=8"),
+        load_line("RUNNING", "gpu-high", "cpu=64,mem=960G,node=4,gres/gpu=32"),
+        load_line("PENDING", "cpu"),
     ]
 )
 
@@ -292,9 +297,23 @@ def test_round_trip_through_the_real_writers(raw):
 
 
 def test_load_counts_cover_every_user():
-    counts, bad = so.parse_load(LOAD + "\nCOMPLETED|1|N/A|gpu\nRUNNING|1|N/A")
-    assert (counts.running, counts.pending, counts.running_gpus, bad) == (3, 2, 40, 2)
+    extra = "\n".join([load_line("COMPLETED", "gpu"), "RUNNING", "garbage line with five tokens"])
+    counts, bad = so.parse_load(LOAD + "\n" + extra)
+    assert (counts.running, counts.pending, counts.running_gpus, bad) == (3, 2, 40, 3)
     assert counts.running_gpus_by_partition == {"gpu": 8, "cpu": 0, "gpu-high": 32}
+
+
+def test_load_counts_gpus_requested_per_job():
+    # srun --gpus=4 shows N/A in %b but its allocation in tres-alloc.
+    counts, _ = so.parse_load(load_line("RUNNING", "gpu", "cpu=4,node=1,gres/gpu:h100=4"))
+    assert (counts.running_gpus, counts.running_gpus_by_partition) == (4, {"gpu": 4})
+
+
+def test_configuring_jobs_count_as_running():
+    counts, bad = so.parse_load(load_line("CONFIGURING", "gpu", "node=2,gres/gpu=16"))
+    assert (counts.running, counts.running_gpus, bad) == (1, 16, 0)
+    job = so.parse_job_line(job_line("120", "CONFIGURING"))
+    assert job is not None and job.state == "RUNNING"
 
 
 def test_jobs_command_quotes_the_user():
@@ -304,6 +323,7 @@ def test_jobs_command_quotes_the_user():
     assert "-u 'svc builder;id'" in so.squeue_jobs_command("svc builder;id")
     assert so.squeue_jobs_command(SVC).endswith("|%j|%k'")
     assert "%j" not in so.SQUEUE_LOAD and "%k" not in so.SQUEUE_LOAD
+    assert "tres-alloc" in so.SQUEUE_LOAD and "Comment" not in so.SQUEUE_LOAD
 
 
 # ------------------------------------------------------------- path / asset
