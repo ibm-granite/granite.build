@@ -146,6 +146,8 @@ def sacct_line(
     elapsed="3600",
     tres="billing=8,cpu=8,gres/gpu:h200=4,gres/gpu=4,mem=240G,node=1",
     comment="",
+    start="2026-11-10T09:00:05",
+    end="2026-11-10T10:00:05",
 ):
     return "|".join(
         [
@@ -155,8 +157,8 @@ def sacct_line(
             "normal",
             state,
             "2026-11-10T09:00:00",
-            "2026-11-10T09:00:05",
-            "2026-11-10T10:00:05",
+            start,
+            end,
             elapsed,
             "1",
             tres,
@@ -843,7 +845,12 @@ SACCT = "\n".join(
     [
         sacct_line("300", "COMPLETED", comment=ALICE),
         sacct_line(
-            "301", "FAILED", elapsed="1800", tres="cpu=8,gres/gpu=8,node=1", comment=BOB
+            "301",
+            "FAILED",
+            elapsed="1800",
+            end="2026-11-10T09:30:05",
+            tres="cpu=8,gres/gpu=8,node=1",
+            comment=BOB,
         ),
         sacct_line("302", "CANCELLED by 4242", comment=ALICE + "|tail"),
         sacct_line(
@@ -857,7 +864,7 @@ SACCT = "\n".join(
 def test_history_command_is_fixed_per_window():
     cmd = so.sacct_history_command(SVC, 7)
     assert cmd.startswith(
-        f"sacct -X -n -P -u {SVC} -S now-7days -E now --format=JobID,"
+        f"sacct -X -n -P --truncate -u {SVC} -S now-7days -E now --format=JobID,"
     )
     assert cmd.endswith(",ExitCode,Comment")
     with pytest.raises(AssertionError):
@@ -890,6 +897,27 @@ def test_history_parsing():
     assert by["301"].gpu_hours == 4.0
     assert by["302"].state == "CANCELLED" and by["302"].comment.endswith("|tail")
     assert by["304"].gb is None
+
+
+def test_history_gpu_hours_count_only_time_inside_the_window():
+    # A 20-day job that ended in a 1-day window: --truncate clips Start to the
+    # window start, so it adds one day of GPU-hours, not twenty.
+    line = sacct_line(
+        "310",
+        "COMPLETED",
+        elapsed=str(20 * 86400),
+        start="2026-11-09T10:00:05",
+        end="2026-11-10T10:00:05",
+        tres="cpu=8,gres/gpu=8,node=1",
+    )
+    job = so.parse_history_line(line)
+    assert (job.elapsed_s, job.window_s, job.gpu_hours) == (20 * 86400, 86400, 192.0)
+
+
+def test_history_window_falls_back_to_elapsed_without_times():
+    line = sacct_line("311", "COMPLETED", elapsed="1800", start="Unknown", tres="gres/gpu=2")
+    job = so.parse_history_line(line)
+    assert (job.window_s, job.gpu_hours) == (1800, 1.0)
 
 
 def test_history_route_visibility_and_totals(queue, client):

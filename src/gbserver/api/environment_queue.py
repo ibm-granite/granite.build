@@ -609,7 +609,8 @@ async def get_environment_history(
         False, description="Only jobs whose tag's username is the caller's login"
     ),
 ) -> HistoryResponse:
-    """granite.build's finished jobs from ``sacct``, with measured GPU-hours. Same
+    """granite.build's finished jobs from ``sacct``, with GPU-hours used inside the
+    window (each job clipped to it, so a long job counts only its in-window time). Same
     visibility and 404s as ``…/queue``; ``totals`` cover the returned jobs."""
     record, spaces = await authorize(request, space_name, env_path)
     environment = record.key

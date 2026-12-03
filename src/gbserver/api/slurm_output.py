@@ -10,6 +10,7 @@ which gbserver writes; see ``environment_queue`` for the trust assumption.
 """
 
 import re
+from datetime import datetime
 import shlex
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
@@ -388,11 +389,16 @@ _ALLOC_GPU_RE = re.compile(r"(?:^|,)gres/gpu(?::([^=,]+))?=(\d+)")
 
 
 def sacct_history_command(username: str, days: int) -> str:
-    """``days`` is one of HISTORY_DAYS, so the command stays fixed per window."""
+    """``days`` is one of HISTORY_DAYS, so the command stays fixed per window.
+
+    Without ``--state``, ``-S``/``-E`` select every job that was eligible during
+    the window, including ones that started long before it. ``--truncate`` clips
+    each job's Start and End to the window, so GPU-hours count only time inside it.
+    """
     assert days in HISTORY_DAYS
     return (
-        f"sacct -X -n -P -u {shlex.quote(username)} -S now-{days}days -E now "
-        f"--format={','.join(HISTORY_FIELDS)}"
+        f"sacct -X -n -P --truncate -u {shlex.quote(username)} "
+        f"-S now-{days}days -E now --format={','.join(HISTORY_FIELDS)}"
     )
 
 
@@ -407,9 +413,12 @@ class HistoryJob(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     elapsed_s: int = 0
+    # Seconds inside the window: End - Start as --truncate clips them.
+    window_s: int = 0
     nodes: Optional[int] = None
     gpus: Optional[int] = None
     gpu_model: Optional[str] = None
+    # GPUs × window_s: GPU-hours used inside the window, not the whole job's.
     gpu_hours: float = 0.0
     exit_code: Optional[str] = None
     comment: Optional[str] = None
@@ -433,6 +442,18 @@ def parse_alloc_gpus(tres: Optional[str]) -> Tuple[Optional[int], Optional[str]]
     return total, model
 
 
+def window_seconds(start: Optional[str], end: Optional[str], elapsed: int) -> int:
+    """End - Start of a truncated sacct row; ``elapsed`` if they don't parse.
+
+    Both times are the cluster's local time, so their difference needs no zone.
+    """
+    try:
+        delta = datetime.fromisoformat(end or "") - datetime.fromisoformat(start or "")
+    except ValueError:
+        return elapsed
+    return max(0, int(delta.total_seconds()))
+
+
 def parse_history_line(line: str) -> Optional[HistoryJob]:
     parts = line.rstrip("\n").split("|", len(HISTORY_FIELDS) - 1)
     if len(parts) != len(HISTORY_FIELDS):
@@ -447,6 +468,7 @@ def parse_history_line(line: str) -> Optional[HistoryJob]:
         return None
     gpus, model = parse_alloc_gpus(_blank(raw["AllocTRES"]))
     elapsed = int(raw["ElapsedRaw"])
+    window = window_seconds(_blank(raw["Start"]), _blank(raw["End"]), elapsed)
     comment = _blank(raw["Comment"])
     return HistoryJob(
         job_id=raw["JobID"],
@@ -459,10 +481,11 @@ def parse_history_line(line: str) -> Optional[HistoryJob]:
         start_time=_blank(raw["Start"]),
         end_time=_blank(raw["End"]),
         elapsed_s=elapsed,
+        window_s=window,
         nodes=int(raw["NNodes"]) if raw["NNodes"].isdigit() else None,
         gpus=gpus,
         gpu_model=model,
-        gpu_hours=round((gpus or 0) * elapsed / 3600, 3),
+        gpu_hours=round((gpus or 0) * window / 3600, 3),
         exit_code=_blank(raw["ExitCode"]),
         comment=comment,
         gb=parse_gb_comment(comment),
