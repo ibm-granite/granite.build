@@ -237,6 +237,37 @@ def test_train_is_ordered_after_data_check(tmp_path):
     assert any(b.startswith("data-check.") for b in bindings.values()), bindings
 
 
+# ─── NCCL: site fabric facts plus the recipe's run knobs ──────────────────────
+
+
+def test_nccl_run_knobs_are_parameters_and_reach_the_job(tmp_path):
+    params = _yaml(_PARAMS)
+    assert {"NCCL_TIMEOUT", "NCCL_DEBUG_SUBSYS"} <= set(params)
+    env = _config(_render(tmp_path), "train")["nccl_env"]
+    assert env["NCCL_TIMEOUT"] == str(params["NCCL_TIMEOUT"])
+    # The site's fabric facts are still there, untouched.
+    assert env["NCCL_IB_HCA"] == _SITE_KEYS["NCCL_ENV"]["NCCL_IB_HCA"]
+
+
+def test_an_empty_nccl_debug_subsys_adds_nothing(tmp_path):
+    assert _yaml(_PARAMS)["NCCL_DEBUG_SUBSYS"] == ""
+    env = _config(_render(tmp_path), "train")["nccl_env"]
+    assert "NCCL_DEBUG_SUBSYS" not in env
+
+
+def test_a_set_nccl_debug_subsys_reaches_the_job(tmp_path):
+    env = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")[
+        "nccl_env"
+    ]
+    assert env["NCCL_DEBUG_SUBSYS"] == "INIT,ENV"
+    assert env["NCCL_IB_HCA"] == _SITE_KEYS["NCCL_ENV"]["NCCL_IB_HCA"]
+
+
+def test_an_nccl_timeout_override_reaches_the_job(tmp_path):
+    env = _config(_render(tmp_path, NCCL_TIMEOUT="600000"), "train")["nccl_env"]
+    assert env["NCCL_TIMEOUT"] == "600000"
+
+
 # ─── The rungs ────────────────────────────────────────────────────────────────
 
 

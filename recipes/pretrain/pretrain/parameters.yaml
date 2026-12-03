@@ -325,6 +325,12 @@ CKPT_WATCH_INTERVAL_SECONDS: 60
 # NCCL's own verbosity. INFO on the first multi-node run of a new cluster, WARN
 # after: INFO is tens of MB of log over a long run.
 NCCL_DEBUG: "WARN"
+# NCCL's collective timeout, in ms (NCCL_TIMEOUT). Long, so a slow first checkpoint
+# write on a shared filesystem is not mistaken for a hang.
+NCCL_TIMEOUT: 10800000
+# Which NCCL subsystems NCCL_DEBUG=INFO reports (NCCL_DEBUG_SUBSYS). Empty: NCCL's
+# default.
+NCCL_DEBUG_SUBSYS: ""
 
 # ─── Tracking ─────────────────────────────────────────────────────────
 # Empty turns tracking off entirely. WANDB_MODE "offline" needs no API key and
