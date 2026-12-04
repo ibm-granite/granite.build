@@ -9,7 +9,7 @@ other parametrization.
 | Path | What it is |
 |---|---|
 | [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the evals and the roll-up. |
-| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 114 of them, in 19 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
+| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 112 of them, in 18 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
 | [`pretrain/smoke.yaml`](pretrain/smoke.yaml) | A layer that shortens a run to 4 optimizer steps on one 2-GPU node. |
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
 | [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
@@ -62,7 +62,7 @@ Once per cluster:
    (the keys of the shared SLURM template, plus `GPU_ACCELERATOR` and
    `ENVIRONMENT_URI`), one file per cluster and shared by every recipe that runs
    there, and a **recipe layer** (`NCCL_ENV`, `EVAL_ACCELERATORS`, the images,
-   the roots, the corpus and the tokenizer). Copy the keys of
+   the roots, the corpus with its format, and the tokenizer). Copy the keys of
    [`site.example.yaml`](site.example.yaml) into the two files and fill in your
    own values. Keep both out of this repository.
 2. Build the two images and push them to a registry the cluster can pull from.
@@ -195,7 +195,12 @@ cluster layer supplies the SLURM side: partitions, account and QOS, the shared
 workdir, the container mounts, the image cache, `HF_CACHE_PATH`, the login
 hosts and the GPU model. The recipe layer supplies the fabric, the eval GPU
 model, both images, the two roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and
-the tokenizer.
+the tokenizer. The corpus is its path and its format: `DATASET_PATH`,
+`FILE_TYPE` (`hf_parquet` for raw text, `arrow` for pre-tokenized ids) and
+`COL_NAME` (`tokens` for arrow), because the format belongs to the dataset.
+The `COS_*` keys are there for object-storage streaming, which the image's
+lm-engine cannot do yet: `COS_STREAM=true` fails the render, so download such a
+dataset and point `DATASET_PATH` at the copy.
 
 Each target lands on its own partition:
 

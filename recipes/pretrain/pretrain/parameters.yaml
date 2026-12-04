@@ -29,13 +29,8 @@ EXP: "nemotron-g4-350m-fused-500B"
 SEED: 42
 
 # ─── The corpus ───────────────────────────────────────────────────────
-# hf_parquet tokenizes on the fly from a text column; arrow takes PRE-TOKENIZED ids
-# and then demands COL_NAME "tokens" (render_config.validate refuses anything else).
-FILE_TYPE: "hf_parquet"
-# hf_parquet: the text column. lm-engine's ParquetHandler asserts that exactly one of
-# text/content/contents is present and reads THAT column, so a name outside the set
-# would silently train on another column.
-COL_NAME: "contents"
+# The corpus's format (FILE_TYPE, COL_NAME) is the site's, next to DATASET_PATH: it
+# is a property of the dataset, not of the experiment.
 # Empty: discover every subfolder of DATASET_PATH at equal weight. A comma list names
 # the sub-datasets instead; a name that does not exist is a silent 0-shard iterator,
 # which the data-check target catches.
@@ -62,9 +57,10 @@ DROP_TOKENS: ""
 ENABLE_DATA_CHECKPOINT: false
 
 # ─── COS streaming ────────────────────────────────────────────────────
-# Off: the corpus is read from DATASET_PATH on the shared filesystem. true streams
-# parquet shards from Cloud Object Storage instead, and then COS_BUCKET, COS_ROOT and
-# COS_CACHE_DIR must come from the site file — they name a bucket, not an experiment.
+# Off: the corpus is read from DATASET_PATH on the shared filesystem. true would
+# stream parquet shards from Cloud Object Storage, with COS_BUCKET, COS_ROOT and
+# COS_CACHE_DIR from the site file -- but the image's lm-engine has no COS reader
+# yet, so build.yaml refuses true. Download such a dataset first.
 COS_STREAM: false
 # Shards kept in the local cache before the oldest is evicted.
 COS_KEEP: 2

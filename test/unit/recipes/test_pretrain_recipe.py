@@ -80,6 +80,9 @@ _SITE_KEYS = {
     "LME_IMAGE": "registry.example.org/my-team/lm-engine:0.1.0",
     "DATASET_PATH": "/shared/data/nemotron-full",
     "TOKENIZER_NAME": "/shared/tokenizers/granite-4",
+    # The corpus's format belongs to the dataset DATASET_PATH names.
+    "FILE_TYPE": "hf_parquet",
+    "COL_NAME": "contents",
     "COS_BUCKET": "example-bucket",
     "COS_ROOT": "tables/example",
     "COS_CACHE_DIR": "/cos-cache",
@@ -104,6 +107,8 @@ _SITE_KEYS = {
 _SITE_KNOBS = {
     "dataset_path",
     "tokenizer_name",
+    "file_type",
+    "col_name",
     "cos_bucket",
     "cos_root",
     "cos_cache_dir",
@@ -280,6 +285,31 @@ def test_an_nccl_timeout_override_reaches_the_job(tmp_path):
 def test_a_non_mapping_nccl_env_fails_the_render(tmp_path):
     layer = _layer(tmp_path, "bad-nccl", {"NCCL_ENV": "NCCL_IB_HCA=example_hca0"})
     with pytest.raises(Exception, match="NCCL_ENV_must_be_a_mapping"):
+        _render_text(tmp_path, layer)
+
+
+# ─── COS streaming: refused on this image ────────────────────────────────────
+
+
+def test_cos_streaming_is_off_by_default(tmp_path):
+    for target in ("data-check", "train"):
+        assert _config(_render(tmp_path), target)["lme"]["cos_stream"] is False
+
+
+@pytest.mark.parametrize("value", ["true", "True", "yes", "1"])
+def test_cos_streaming_fails_the_render(tmp_path, value):
+    """The image's dataloader reads arrow and parquet from the filesystem only."""
+    with pytest.raises(
+        Exception, match="COS_STREAM_must_be_false_until_the_image_has_a_COS_reader"
+    ):
+        _render_text(tmp_path, COS_STREAM=value)
+
+
+def test_cos_streaming_from_a_file_layer_fails_the_render(tmp_path):
+    layer = _layer(tmp_path, "cos", {"COS_STREAM": True})
+    with pytest.raises(
+        Exception, match="COS_STREAM_must_be_false_until_the_image_has_a_COS_reader"
+    ):
         _render_text(tmp_path, layer)
 
 

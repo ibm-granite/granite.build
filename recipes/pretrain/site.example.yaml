@@ -133,9 +133,18 @@ EVAL_ROOT: "/shared/pretrain-evals"
 # the same experiment runs against whatever copy of the data a cluster holds.
 DATASET_PATH: "/shared/data/example-corpus"
 TOKENIZER_NAME: "/shared/tokenizers/example-tokenizer"
+# The corpus's format. It belongs to the dataset, so it sits next to DATASET_PATH.
+# hf_parquet tokenizes on the fly from a text column; arrow takes PRE-TOKENIZED ids
+# and then demands COL_NAME "tokens" (render_config.validate refuses anything else).
+FILE_TYPE: "hf_parquet"
+# hf_parquet: the text column. lm-engine's ParquetHandler asserts that exactly one of
+# text/content/contents is present and reads THAT column, so a name outside the set
+# would silently train on another column. arrow: "tokens".
+COL_NAME: "contents"
 # Streaming the corpus from object storage instead of the shared filesystem: the
 # bucket, the prefix under it, and a node-local cache directory. Empty COS_BUCKET
-# keeps the dataloader on DATASET_PATH.
+# keeps the dataloader on DATASET_PATH. Not available yet: the image's lm-engine
+# has no COS reader, so the recipe refuses COS_STREAM true.
 COS_BUCKET: ""
 COS_ROOT: ""
 COS_CACHE_DIR: "/tmp/example-cos-cache"

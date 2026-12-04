@@ -192,6 +192,13 @@ $${ SLIDING_WINDOW_must_not_be_set_when_a_run_has_export_or_eval_rungs }
 <%- if NCCL_ENV is not mapping %>
 $${ NCCL_ENV_must_be_a_mapping }
 <%- endif %>
+# The image's lm-engine has no COS streaming reader: its dataloader reads arrow and
+# parquet from the filesystem only, and does not know the cos knobs a true here
+# would hand it. A dataset in object storage can still be used by downloading it
+# first and pointing DATASET_PATH at the copy.
+<%- if (COS_STREAM | string | trim | lower) in ("true", "yes", "on", "1", "y") %>
+$${ COS_STREAM_must_be_false_until_the_image_has_a_COS_reader }
+<%- endif %>
 # ── The lm-engine knobs, in one place ──────────────────────────────────────
 # Every key of render_config.DEFAULT_KNOBS in the lm-engine-pretrain step, which is
 # the authority on what lm-engine accepts; the step's src/render_config.py turns this
@@ -203,7 +210,7 @@ $${ NCCL_ENV_must_be_a_mapping }
             lme:
               # ── the run ──
               experiment: "$${EXP}"
-              # ── the corpus; dataset_path and tokenizer_name are the site's ──
+              # ── the corpus; its path, format and tokenizer are the site's ──
               dataset_path: "$${DATASET_PATH}"
               sub_datasets: "$${SUB_DATASETS}"
               weights: "$${WEIGHTS}"
