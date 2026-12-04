@@ -32,13 +32,6 @@ configurations/
 │   │   │       └── local/environment.yaml         # gets the shared ../../steps copies
 │   │   └── skypilot-managed/
 │   │       └── kubernetes/environment.yaml
-│   ├── pluggable/                       # generic environments: space://pluggable/<path>
-│   │   └── environments/                # (see docs/environments/README.md#pluggable-environments)
-│   │       └── skypilot/
-│   │           ├── slurm-gpu/environment.yaml    # space://pluggable/environments/skypilot/slurm-gpu (BlueVela SLURM)
-│   │           └── lsf-gpu/                      # space://pluggable/environments/skypilot/lsf-gpu (BlueVela LSF)
-│   │               ├── environment.yaml
-│   │               └── steps/<name>/step.yaml    # this env only
 │   ├── steps/
 │   │   ├── <name>/step.yaml             # shared step (matches any env it admits)
 │   │   └── <env-class>/<name>/step.yaml # env-class-keyed split (matches envs whose
@@ -48,16 +41,27 @@ configurations/
 │       └── <name>/
 │           ├── README.md
 │           └── build.yaml
+├── templates/
+│   └── environments/                    # environment templates, rendered by make templated-envs
+│       ├── README.md
+│       ├── skypilot-slurm/              # -> space://home/environments/skypilot-slurm
+│       │   ├── environment.yaml         # the template ($${KEY} placeholders)
+│       │   └── example-parameters.yaml  # every key, with fake values
+│       └── skypilot-lsf/                # -> space://home/environments/skypilot-lsf
+│           ├── environment.yaml
+│           ├── example-parameters.yaml
+│           └── steps/<name>/step.yaml   # copied beside the rendered env: its own steps
 └── spaces/
     └── local/                       # user-facing local/public/standalone space
-        └── space.yaml               # name: public, base_uris: [file://../../assets]
+        └── space.yaml               # name: public, base_uris: [file://../../assets,
+                                     #   file://$GB_HOME/local-space/overlay]
 ```
 
 ## How it composes
 
 - **`assets/`** is the leaf primitives directory. It holds no `space.yaml`; it's a target for `base_uris`, not a space in its own right.
-- **`assets/pluggable/`** has the same layout as `assets/` and holds the pluggable environments: generic URIs such as `space://pluggable/environments/skypilot/slurm-gpu`, which a developer can back with their own cluster. It resolves through the `assets/` base, so it needs no base of its own. See [Pluggable environments](../docs/environments/README.md#pluggable-environments).
-- **`configurations/spaces/local/space.yaml`** is the canonical user-facing space. Its `base_uris` chains into `configurations/assets/` so `space://environments/...`, `space://assetstores/...`, and `space://steps/...` resolve through to the assets tree.
+- **`templates/environments/`** holds environment templates, not environments: each `<name>/environment.yaml` is rendered by `make templated-envs ENV_PARAMS_DIR=<dir>` with the developer's parameter file `<dir>/<name>.yaml` into the home space, `$GB_HOME/local-space/overlay/home/environments/<name>/`, together with the rest of `<name>/` (such as its own `steps/`; not `example-parameters.yaml`, which shows every key with a fake value). Builds reference the result as `space://home/environments/<name>`. The site-specific environments (BlueVela's) are built this way, so their values never enter this repo. See [Templated environments](../docs/environments/README.md#templated-environments).
+- **`configurations/spaces/local/space.yaml`** is the canonical user-facing space. Its `base_uris` chain into `configurations/assets/`, so `space://environments/...`, `space://assetstores/...`, and `space://steps/...` resolve through to the assets tree, and then into `file://$GB_HOME/local-space/overlay` (gbserver expands `$GB_HOME` to `$GB_HOME_DIR`, or `~/.granite.build`), where the templated environments are. That base comes last, so it only adds URIs, and is skipped when the directory is absent.
 - **Environment-owned `steps/` are not inherited.** A `steps/` next to an `environment.yaml` serves that environment only, not environments nested below it. For example, `kubernetes/local` (which sits under `kubernetes/`, itself an environment) gets nothing from a `kubernetes/steps/`. To share steps with nested environments, put them in a folder with no `environment.yaml`, such as `skypilot/steps/`.
 - **Step resolution**: when a target runs, `space://steps/<name>` resolves to one copy of the step:
   1. **Candidates.** A copy counts only if its `environment_configs` list the active environment's class (e.g. `Bash`, `Docker`, `K8s`, `Skypilot`), and its optional `subtypes` admit the environment. A `steps/` folder next to an `environment.yaml` holds that environment's own steps and serves only that environment, so `skypilot/aws/steps/<name>` serves only `skypilot/aws`. Every other `steps/` folder is shared, so `skypilot/steps/<name>` (in a folder with no `environment.yaml`) serves every environment it admits. A step with no `environment_configs` is never a candidate.

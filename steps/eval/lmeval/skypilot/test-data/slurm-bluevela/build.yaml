@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-slurm-bluevela-eval-lmeval-test
   targets:
     lmeval-test:
-      environment_uri: space://pluggable/environments/skypilot/slurm-gpu
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         granite_results:
           uri: "env://{{ binding.path }}"

@@ -129,7 +129,7 @@ granite.build:
   version: 0.0.1
   targets:
     align:
-      environment_uri: space://pluggable/environments/skypilot/lsf-gpu
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         teacher:
           uri: "env:///proj/models/granite-4.2-30b"
@@ -165,7 +165,7 @@ granite.build:
               verify: true
               dry_run: false
     corpus:
-      environment_uri: space://pluggable/environments/skypilot/lsf-gpu
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         tokenizer:
           binding: align.retagged_student

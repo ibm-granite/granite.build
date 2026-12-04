@@ -10,6 +10,11 @@ base_uris:
   # Pull assetstores, environments, and steps from configurations/assets/.
   # Relative paths resolve against this space.yaml's directory.
   - file://../../assets
+  # The developer's templated environments (make templated-envs), e.g.
+  # space://home/environments/skypilot-slurm. After assets, so they add URIs and
+  # never shadow a committed environment; skipped when the directory is absent.
+  # See configurations/templates/environments/README.md.
+  - file://$GB_HOME/local-space/overlay
 variables:
   DEFAULT_ENVIRONMENT: skypilot/kubernetes
   S3_DIGIT_INPUT_URI: "s3://<your-bucket>/digit/input"

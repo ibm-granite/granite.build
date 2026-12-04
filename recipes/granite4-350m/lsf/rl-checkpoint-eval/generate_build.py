@@ -41,7 +41,7 @@ import sys
 import yaml
 
 # The environment all targets run on (matches sft-eval-full-dataset / ifrl-*).
-ENVIRONMENT_URI = "space://pluggable/environments/skypilot/lsf-gpu"
+ENVIRONMENT_URI = "space://home/environments/skypilot-lsf"
 # The trainer emits per-checkpoint outputs named checkpoint_<step>; the id must
 # match the GB_ARTIFACT_ID the openinstruct-rl step prints for each save.
 CHECKPOINT_OUTPUT_PREFIX = "checkpoint_"

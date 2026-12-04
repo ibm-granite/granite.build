@@ -41,7 +41,7 @@ granite.build:
       # asks for zero GPUs, and BlueVela rejects GPU-less jobs on gpu-mid
       # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
       # runs in the cpu lane"), the same partition the env uses for hfpull/hfpush.
-      environment_uri: space://pluggable/environments/skypilot/slurm-gpu
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         docs:
           # DPK's own pii_redactor test fixture (Apache-2.0), sanitized: the

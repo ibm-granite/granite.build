@@ -103,7 +103,7 @@ granite.build:
   version: 0.0.1
   targets:
     data-validate:
-      environment_uri: space://pluggable/environments/skypilot/lsf-gpu
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         pinned_corpus:
           uri: "env:///proj/run/corpus/train.jsonl"

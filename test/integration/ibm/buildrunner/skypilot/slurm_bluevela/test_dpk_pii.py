@@ -3,7 +3,7 @@
 """The shared `dpk` step on BlueVela SLURM (via Skypilot), running a real transform.
 
 Runs the `dpk` step's ``pii_redactor`` transform against the BlueVela SLURM
-environment (space://pluggable/environments/skypilot/slurm-gpu), which reaches
+environment (space://home/environments/skypilot-slurm), which reaches
 BlueVela's SLURM login node (login1) over SSH and submits to the `cpu`
 partition (the step's `zone: cpu`, overriding the environment's `gpu-mid`). This is the real-cluster
 counterpart of the step's own local fixture at
@@ -77,12 +77,12 @@ explicit ``launcher_config.resources.memory`` wins either way.
 from pathlib import Path
 
 import pytest
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -99,7 +99,7 @@ pytestmark = pytest.mark.ibm
 # serialize rather than contending for the same login node / SSH ControlMaster
 # socket.
 @pytest.mark.xdist_group(name="buildtest_bv")
-@requires_bluevela
+@requires_templated_env("skypilot-slurm")
 class TestDPKBlueVelaSlurm(AbstractYamlBuildRunnerTest):
     """dpk step running pii_redactor on BlueVela SLURM (cpu partition), bare launcher node."""
 

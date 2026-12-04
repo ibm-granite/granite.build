@@ -18,7 +18,7 @@ from gbserver.utils.template import fill_template
 REPO_ROOT = Path(__file__).resolve().parents[4]
 RM_STEP_YAML = (
     REPO_ROOT
-    / "configurations/assets/pluggable/environments/skypilot/lsf-gpu/steps/rm-server/step.yaml"
+    / "configurations/templates/environments/skypilot-lsf/steps/rm-server/step.yaml"
 )
 
 

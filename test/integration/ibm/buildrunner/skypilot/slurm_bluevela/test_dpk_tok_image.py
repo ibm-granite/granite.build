@@ -3,7 +3,7 @@
 """DPK tokenization on BlueVela SLURM in IMAGE MODE (containerized Pyxis path).
 
 Runs the shared `dpk` step's ``tokenization2arrow`` transform against the BlueVela
-SLURM environment (space://pluggable/environments/skypilot/slurm-gpu, cpu partition)
+SLURM environment (space://home/environments/skypilot-slurm, cpu partition)
 with ``dpk_config.dpk_image`` set to a prebaked DPK image from IBM Container
 Registry. This is the real-cluster counterpart of the step's own local fixture at
 ``steps/data/dpk/skypilot/test/slurm-tok`` — same transform, same args, same derivations;
@@ -62,12 +62,12 @@ _get_yaml_spec_dir below.
 from pathlib import Path
 
 import pytest
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -83,7 +83,7 @@ pytestmark = pytest.mark.ibm
 # Shares the bluevela xdist group with the sibling fixtures so the BlueVela tests
 # serialize rather than contending for the same login node / SSH ControlMaster socket.
 @pytest.mark.xdist_group(name="buildtest_bv")
-@requires_bluevela
+@requires_templated_env("skypilot-slurm")
 class TestDPKImageBlueVelaSlurm(AbstractYamlBuildRunnerTest):
     """dpk step in image mode: tokenization2arrow from a prebaked ICR image on BlueVela SLURM."""
 

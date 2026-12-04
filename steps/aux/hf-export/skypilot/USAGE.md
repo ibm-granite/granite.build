@@ -132,7 +132,7 @@ granite.build:
     # align, corpus, train: elided.
 
     export:
-      environment_uri: space://pluggable/environments/skypilot/slurm-gpu
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         train_output:
           binding: train.checkpoint

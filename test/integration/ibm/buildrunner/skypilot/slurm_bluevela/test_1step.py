@@ -3,7 +3,7 @@
 """Containerized command-step target on BlueVela SLURM (via Skypilot) with real hf:// I/O.
 
 Runs a single `command` step against the BlueVela SLURM environment
-(space://pluggable/environments/skypilot/slurm-gpu, resolved through this repo's public space
+(space://home/environments/skypilot-slurm, resolved through this repo's public space
 — see the naming note in docs/environments/skypilot-slurm.md), which reaches
 BlueVela's SLURM login node (login1) over SSH and submits to the `cpu`
 partition (the step's `zone: cpu`, overriding the environment's `gpu-mid`). The command runs INSIDE a container
@@ -24,12 +24,12 @@ _get_yaml_spec_dir below.
 from pathlib import Path
 
 import pytest
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -47,7 +47,7 @@ pytestmark = pytest.mark.ibm
 
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
-@requires_bluevela
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotBlueVelaSlurm1Step(AbstractYamlBuildRunnerTest):
     """Single containerized command step on BlueVela SLURM (cpu partition), real hf:// I/O."""
 

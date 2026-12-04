@@ -86,7 +86,7 @@ with the space `setup-local-space.sh` writes, that is the `public` space.
 
 ```bash
 scripts/setup-local-space.sh \
-  --template recipes/environments/skypilot-slurm.template.yaml \
+  --template configurations/templates/environments/skypilot-slurm/environment.yaml \
   --site "$SITE" --name <env-name>
 ```
 

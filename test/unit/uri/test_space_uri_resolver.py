@@ -2021,3 +2021,34 @@ class TestResolveBaseUris:
         # Error names both the offending entry and the space URI.
         assert "file://rel/path" in str(exc.value)
         assert space_uri in str(exc.value)
+
+    def test_gb_home_token_expands_to_the_gb_home_dir(self, tmp_path, monkeypatch):
+        """A leading file://$GB_HOME names a directory under $GB_HOME_DIR."""
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "home"))
+        out = _resolve_one_base_uri(
+            "file://$GB_HOME/local-space/overlay", None, "git+ssh://h/r.git"
+        )
+        assert out == f"file://{tmp_path / 'home'}/local-space/overlay"
+        assert _resolve_one_base_uri("file://$GB_HOME", None, "x") == (
+            f"file://{tmp_path / 'home'}"
+        )
+
+    def test_gb_home_token_defaults_to_dot_granite_build(self, monkeypatch):
+        """Without GB_HOME_DIR, $GB_HOME is ~/.granite.build."""
+        monkeypatch.delenv("GB_HOME_DIR", raising=False)
+        out = _resolve_one_base_uri("file://$GB_HOME/x", None, "x")
+        assert out == f"file://{Path.home() / '.granite.build'}/x"
+
+    def test_only_a_leading_gb_home_token_is_expanded(self, tmp_path, monkeypatch):
+        """$GB_HOMEX, a mid-path $GB_HOME and other $VARs are left as written."""
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path))
+        space_uri = f"file://{tmp_path}/space"
+        cases = {
+            "file://$GB_HOMEX/a": "$GB_HOMEX/a",
+            "file://a/$GB_HOME/b": "a/$GB_HOME/b",
+            "file://$HOME/a": "$HOME/a",
+        }
+        for entry, literal in cases.items():
+            # Resolved as an ordinary relative entry, the $ text kept verbatim.
+            out = _resolve_one_base_uri(entry, tmp_path, space_uri)
+            assert out == f"file://{tmp_path / literal}", (entry, out)

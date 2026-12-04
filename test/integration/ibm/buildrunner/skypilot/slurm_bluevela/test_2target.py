@@ -3,7 +3,7 @@
 """Two bash-step targets on BlueVela SLURM (via Skypilot) with hf:// I/O.
 
 `first` runs the generic `command` step against the BlueVela SLURM
-environment (space://pluggable/environments/skypilot/slurm-gpu, resolved through this repo's
+environment (space://home/environments/skypilot-slurm, resolved through this repo's
 public space — see the naming note in docs/environments/skypilot-slurm.md): it pulls an hf://
 dataset input, writes a real output file on the allocated compute node, and
 registers it as artifact `out1` — which is pushed to an hf:// dataset repo.
@@ -25,12 +25,12 @@ _get_yaml_spec_dir below.
 from pathlib import Path
 
 import pytest
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -48,7 +48,7 @@ pytestmark = pytest.mark.ibm
 
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
-@requires_bluevela
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotBlueVelaSlurm2Target(AbstractYamlBuildRunnerTest):
     """Two hf:// command targets on BlueVela SLURM; target 2 binds target 1's output."""
 

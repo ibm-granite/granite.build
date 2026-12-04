@@ -7,6 +7,7 @@
 #
 #   scripts/setup-local-space.sh --template T --site S --name NAME
 #                                [--space-dir DIR] [--out DIR] [--env-key KEY]
+#                                [--path P] [--extra-dir D]
 #
 #   --template T   the environment template; $${KEY} values and <% %> blocks,
 #                  the gb CLI's build.yaml parameter syntax. gbserver's own
@@ -21,18 +22,26 @@
 #                  instead, for a private repo backing a shared gbserver; GB_HOME
 #                  and space.yaml are not touched
 #   --env-key KEY  the site file key set to the environment's URI; default
-#                  ENVIRONMENT_URI
+#                  ENVIRONMENT_URI. "" leaves the site file untouched (it then
+#                  need not be writable).
+#   --path P       the environment's path in the space, which is also its URI:
+#                  space://P. Default environments/skypilot-local/NAME. Relative,
+#                  [A-Za-z0-9._-] segments, no '..'.
+#   --extra-dir D  copy D's contents beside the rendered environment.yaml (for
+#                  example an environment's own steps/), except D's own
+#                  environment.yaml and example-parameters.yaml: D may be the
+#                  template's own directory
 #
 # Without --out it writes:
 #
-#   <space-dir>/overlay/environments/skypilot-local/NAME/environment.yaml
-#       T rendered with S, under a skypilot-local/ name so it never shadows a
-#       shipped environment
+#   <space-dir>/overlay/P/environment.yaml
+#       T rendered with S; by default under a skypilot-local/ name so it never
+#       shadows a shipped environment
 #   <space-dir>/space.yaml
 #       a standalone space: that overlay first, then this checkout's
 #       configurations/assets (an existing one that lists the overlay is kept)
 #
-# and in both cases sets KEY in S to space://environments/skypilot-local/NAME,
+# and in both cases sets KEY in S to space://P,
 # leaving every other line of S as it was (scripts/set_site_key.py). A symlinked
 # S is followed, so the link survives; a KEY whose value spans several lines, or
 # that appears twice, is refused before anything is written.
@@ -53,16 +62,18 @@ warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
   cat >&2 <<EOF
 usage: $0 --template T --site S --name NAME [--space-dir DIR] [--out DIR] [--env-key KEY]
+       [--path P] [--extra-dir D]
 EOF
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
 }
 
 TEMPLATE="" SITE="" NAME="" SPACE_DIR="" OUT="" ENV_KEY="ENVIRONMENT_URI"
+ENV_PATH="" EXTRA_DIR=""
 HAVE_NAME=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --template | --site | --name | --space-dir | --out | --env-key)
+    --template | --site | --name | --space-dir | --out | --env-key | --path | --extra-dir)
       [ $# -ge 2 ] || usage "$1 needs a value"
       case "$1" in
         --template) TEMPLATE="$2" ;;
@@ -71,6 +82,8 @@ while [ $# -gt 0 ]; do
         --space-dir) SPACE_DIR="$2" ;;
         --out) OUT="$2" ;;
         --env-key) ENV_KEY="$2" ;;
+        --path) ENV_PATH="$2" ;;
+        --extra-dir) EXTRA_DIR="$2" ;;
       esac
       shift 2
       ;;
@@ -83,12 +96,16 @@ done
 [ "$HAVE_NAME" -eq 1 ] || usage "--name is required"
 [[ "$NAME" =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
   die "--name '$NAME' is not a valid name: use [a-z0-9][a-z0-9-]*"
-[[ "$ENV_KEY" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
-  die "--env-key '$ENV_KEY' is not a valid key: use [A-Za-z_][A-Za-z0-9_]*"
+[ -z "$ENV_KEY" ] || [[ "$ENV_KEY" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+  die "--env-key '$ENV_KEY' is not a valid key: use [A-Za-z_][A-Za-z0-9_]*, or \"\" for none"
+ENV_PATH="${ENV_PATH:-environments/skypilot-local/$NAME}"
+[[ "$ENV_PATH" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] && [[ "/$ENV_PATH/" != *"/../"* ]] &&
+  [[ "/$ENV_PATH/" != *"/./"* ]] || die "--path '$ENV_PATH' is not a plain relative path"
+[ -z "$EXTRA_DIR" ] || [ -d "$EXTRA_DIR" ] || die "$EXTRA_DIR: no such directory"
 [ -z "$OUT" ] || [ -z "$SPACE_DIR" ] || die "--out and --space-dir exclude each other"
 [ -f "$TEMPLATE" ] || die "$TEMPLATE: no such template"
 [ -f "$SITE" ] || die "$SITE: no such site file"
-[ -w "$SITE" ] || die "$SITE: not writable"
+[ -z "$ENV_KEY" ] || [ -w "$SITE" ] || die "$SITE: not writable"
 
 abspath() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
 TEMPLATE="$(abspath "$TEMPLATE")"
@@ -109,13 +126,15 @@ fi
   die "$PY cannot import gbcli; set GB_PYTHON to a Python with granite.build" \
     "installed, or run 'make venv' in $REPO"
 
-URI="space://environments/skypilot-local/$NAME"
+URI="space://$ENV_PATH"
 
 # 0. The site-file edit, checked before anything is written: a key line this
 #    script cannot safely replace (a multi-line value, a duplicate key) refuses
 #    the whole run, not just its last step.
 RC=0
-"$PY" "$HERE/set_site_key.py" check "$SITE" "$ENV_KEY" "$URI" || RC=$?
+if [ -n "$ENV_KEY" ]; then
+  "$PY" "$HERE/set_site_key.py" check "$SITE" "$ENV_KEY" "$URI" || RC=$?
+fi
 [ "$RC" -eq 0 ] || die "cannot set $ENV_KEY in $SITE; nothing written"
 
 # 1. The environment: rendered into a scratch dir first, so a template that
@@ -129,13 +148,13 @@ RC=0
 if [ -n "$OUT" ]; then
   mkdir -p "$OUT"
   OUT="$(cd "$OUT" && pwd)"
-  DEST_DIR="$OUT/environments/skypilot-local/$NAME"
+  DEST_DIR="$OUT/$ENV_PATH"
 else
   S="${SPACE_DIR:-$GB_HOME/local-space}"
   mkdir -p "$S"
   S="$(cd "$S" && pwd)"
   chmod 700 "$S"
-  DEST_DIR="$S/overlay/environments/skypilot-local/$NAME"
+  DEST_DIR="$S/overlay/$ENV_PATH"
 fi
 DEST="$DEST_DIR/environment.yaml"
 mkdir -p "$DEST_DIR"
@@ -148,6 +167,18 @@ TMP="$(mktemp "$DEST_DIR/.environment.yaml.XXXXXX")"
 } >"$TMP"
 chmod 600 "$TMP"
 mv -f "$TMP" "$DEST"
+# The companion files (e.g. the environment's own steps/), replacing any earlier
+# copy so a file removed from D does not linger.
+if [ -n "$EXTRA_DIR" ]; then
+  for entry in "$EXTRA_DIR"/* "$EXTRA_DIR"/.[!.]*; do
+    [ -e "$entry" ] || continue
+    case "$(basename "$entry")" in
+      environment.yaml | example-parameters.yaml) continue ;;
+    esac
+    rm -rf -- "$DEST_DIR/$(basename "$entry")"
+    cp -R "$entry" "$DEST_DIR/"
+  done
+fi
 
 # 2. The space: the overlay first, so its environments win.
 if [ -z "$OUT" ]; then
@@ -186,13 +217,19 @@ fi
 #    every other byte kept. A symlinked site file keeps its link: the real file
 #    is edited. The edit is re-parsed before the atomic replace.
 RC=0
-"$PY" "$HERE/set_site_key.py" apply "$SITE" "$ENV_KEY" "$URI" || RC=$?
+if [ -n "$ENV_KEY" ]; then
+  "$PY" "$HERE/set_site_key.py" apply "$SITE" "$ENV_KEY" "$URI" || RC=$?
+fi
 [ "$RC" -eq 0 ] || die "could not set $ENV_KEY in $SITE; the environment was written, the site file was not"
 
 echo "Set up environment $NAME from $TEMPLATE:"
 echo "  environment  $DEST"
 [ -n "$OUT" ] || echo "  space        $S/space.yaml: $SPACE_NOTE"
-echo "  site         $SITE: $ENV_KEY=$URI"
+if [ -n "$ENV_KEY" ]; then
+  echo "  site         $SITE: $ENV_KEY=$URI"
+else
+  echo "  uri          $URI"
+fi
 echo
 if [ -n "$OUT" ]; then
   echo "Commit $OUT to the private repo your gbserver's space reads, then run a recipe:"

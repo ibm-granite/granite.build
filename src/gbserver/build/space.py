@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Self, Union
 from urllib.parse import urlparse
 
+from gbcommon.types.constants import get_gb_home_dir
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.assetstore import Assetstore
@@ -88,6 +89,30 @@ def _space_dir_from_uri(space_uri: str) -> Optional[Path]:
     return p
 
 
+GB_HOME_TOKEN = "$GB_HOME"
+"""A ``file://`` base_uri may start with this token: ``file://$GB_HOME/...`` names a
+directory under the GB home (``$GB_HOME_DIR``, or ``~/.granite.build``), e.g. the
+developer's templated environments in ``$GB_HOME/local-space/overlay``. It is the
+only token expanded; nothing else in a base_uri is."""
+
+
+def _expand_gb_home(base_uri: str) -> str:
+    """Expand a leading ``$GB_HOME`` in a ``file://`` base_uri to the GB home dir.
+
+    Args:
+        base_uri: A single entry from ``SpaceConfig.base_uris``.
+
+    Returns:
+        ``file://<gb home>/...`` for ``file://$GB_HOME`` or ``file://$GB_HOME/...``;
+        any other entry unchanged.
+    """
+    prefix = f"file://{GB_HOME_TOKEN}"
+    rest = base_uri[len(prefix) :]
+    if not base_uri.startswith(prefix) or rest[:1] not in ("", "/"):
+        return base_uri
+    return f"file://{Path(get_gb_home_dir())}{rest}"
+
+
 def _resolve_one_base_uri(
     base_uri: str,
     space_dir: Optional[Path],
@@ -98,8 +123,9 @@ def _resolve_one_base_uri(
 ) -> str:
     """Resolve a single base_uri entry.
 
-    ``db://`` URIs are unpacked and returned as ``file://``.  Other absolute
-    URIs are returned unchanged.  Relative file:// URIs and bare
+    ``db://`` URIs are unpacked and returned as ``file://``.  A leading
+    ``file://$GB_HOME`` is expanded to the GB home dir (see ``GB_HOME_TOKEN``).
+    Other absolute URIs are returned unchanged.  Relative file:// URIs and bare
     relative paths are resolved against ``space_dir``.  When ``space_dir``
     is None (i.e. the space URI is non-local, such as ``git://...``), a
     relative entry has no anchor to resolve against and a ``ValueError``
@@ -130,6 +156,7 @@ def _resolve_one_base_uri(
             raise ValueError(f"base_uri {base_uri!r} needs a db-backed space")
         # The space's own row, if already loaded (resolve_db_uri checks it).
         return resolve_db_uri(base_uri, unpack_dir(), row=db_row).file_uri
+    base_uri = _expand_gb_home(base_uri)
     parsed = urlparse(base_uri)
     if parsed.scheme and parsed.scheme != "file":
         return base_uri

@@ -23,8 +23,9 @@ copy of this test, in granite.build.internal, keeps the remote gb-test space and
 the ``ibmcloud`` secret manager.)
 
 Runs against the real BlueVela SLURM cluster (like the sibling bluevela build
-tests): no local cluster probe. Skipped without the BlueVela SSH key and in SPS
-CI/CD (``requires_bluevela``).
+tests): no local cluster probe. Skipped until `make templated-envs` has rendered
+space://home/environments/skypilot-slurm, and on SPS CI/CD hosts
+(``requires_templated_env``).
 
 The fixture's build.yaml, buildtest.yaml, and test space live in the directory
 returned by _get_yaml_spec_dir below.
@@ -33,12 +34,12 @@ returned by _get_yaml_spec_dir below.
 from pathlib import Path
 
 import pytest
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -49,7 +50,7 @@ pytestmark = pytest.mark.ibm
 # BlueVela SSH key or in SPS CI/CD.
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
-@requires_bluevela
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotBlueVelaSlurmFileMount(AbstractYamlBuildRunnerTest):
     """Custom step copies a step-relative dir via file_mounts into a container on BlueVela SLURM."""
 

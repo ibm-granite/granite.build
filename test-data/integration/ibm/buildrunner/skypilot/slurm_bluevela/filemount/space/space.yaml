@@ -5,7 +5,7 @@
 # test-specific `steps/filemount-check` step in its own tree. The space's own
 # directory is the first base_uri (see build/space.py), so
 # `space://steps/filemount-check` resolves here; everything else, including
-# `space://pluggable/environments/skypilot/slurm-gpu` and `space://assetstores/hf`, falls
+# `space://home/environments/skypilot-slurm` and `space://assetstores/hf`, falls
 # through to configurations/assets.
 #
 # The slurm-gpu environment's `IdentityKey: BV_SSH_PRIVATE_KEY` must resolve in
@@ -24,3 +24,5 @@ base_uris:
   # Relative path resolves against this space.yaml's directory. Eight `..`, as in
   # the sibling lsf_bluevela/filemount space (same depth).
   - file://../../../../../../../../configurations/assets
+  # The developer's templated environments (make templated-envs).
+  - file://$GB_HOME/local-space/overlay
