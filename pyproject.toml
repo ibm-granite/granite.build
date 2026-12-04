@@ -17,6 +17,11 @@ dependencies = [
     # CLI and web framework
     "click",
     "fastapi[standard]==0.144.0",  # Temporary: 0.145 dropped FastAPI(**extra); SkyPilot's API server passes prefix= and fails to start
+    # Temporary, with the fastapi pin: opentelemetry 1.46 made get_logger()'s version,
+    # schema_url and attributes keyword-only, and fastapi 0.144's telemetry passes them
+    # positionally, so every request fails with a TypeError. Lift with the fastapi pin.
+    "opentelemetry-api<1.46",
+    "opentelemetry-sdk<1.46",
     "uvicorn",
     "python-multipart",
     # Data and serialization
@@ -116,6 +121,8 @@ mcp = [
 # gb-ui analytics service (gb_ui_backend) — routers included directly into gbserver
 analytics = [
     "fastapi[standard]==0.144.0",  # Temporary: see the fastapi pin in dependencies
+    "opentelemetry-api<1.46",  # Temporary: see the opentelemetry caps in dependencies
+    "opentelemetry-sdk<1.46",
     "uvicorn[standard]>=0.30",
     "sqlalchemy[asyncio]>=2.0",
     "asyncpg>=0.29",
