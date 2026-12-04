@@ -147,6 +147,12 @@ if [ "$RANK" = 0 ] && [ "$LME_EMIT" = true ]; then
 fi
 
 # ── the trainer ───────────────────────────────────────────────────────────────
+# SLURM's pyxis/enroot injects the NVIDIA driver libraries at launch, after the
+# image's ld.so.cache was built, so the cache has no libcuda.so and Triton's
+# driver discovery (`ldconfig -p` first) fails with "libcuda.so cannot found!".
+# No image can fix this (pyxis bypasses ENTRYPOINT); the eval and distill steps
+# refresh the cache the same way. Harmless where the cache is already current.
+ldconfig 2>/dev/null || true
 # A subshell, so only torchrun moves: every path it is handed is absolute.
 set +e
 (cd "$LME_SRC" && exec torchrun --nnodes="$NNODES" --node_rank="$RANK" \

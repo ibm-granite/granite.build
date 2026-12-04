@@ -76,6 +76,14 @@ case "$mod" in
 esac
 """
 
+# Records its call, and whether torchrun had already run, so a test can tell the
+# cache was refreshed BEFORE the trainer started.
+_LDCONFIG_STUB = r"""#!/usr/bin/env bash
+if [ -e "$STUB_DIR/torchrun.ran" ]; then echo after > "$STUB_DIR/ldconfig.ran"
+else echo before > "$STUB_DIR/ldconfig.ran"; fi
+exit "${STUB_LDCONFIG_RC:-0}"
+"""
+
 _TORCHRUN_STUB = r"""#!/usr/bin/env bash
 set -u
 : > "$STUB_DIR/torchrun.ran"
@@ -99,7 +107,11 @@ def _world(tmp_path):
     src_dir = tmp_path / "lm-engine-src"
     for path in (stub_dir, bin_dir, train_dir, src_dir):
         path.mkdir()
-    for name, body in (("python", _PYTHON_STUB), ("torchrun", _TORCHRUN_STUB)):
+    for name, body in (
+        ("python", _PYTHON_STUB),
+        ("torchrun", _TORCHRUN_STUB),
+        ("ldconfig", _LDCONFIG_STUB),
+    ):
         script = bin_dir / name
         script.write_text(body)
         script.chmod(0o755)
@@ -212,6 +224,27 @@ def test_a_missing_source_tree_fails_before_the_trainer_starts(world, tmp_path):
     assert proc.returncode != 0
     assert "nowhere" in proc.stderr
     assert not (world.stub_dir / "torchrun.ran").exists()
+
+
+def test_the_linker_cache_is_refreshed_before_the_trainer(world):
+    """pyxis injects libcuda after the image's ld.so.cache was built, and Triton
+    looks there first ("libcuda.so cannot found!")."""
+    proc = world.run()
+    assert proc.returncode == 0, proc.stderr
+    assert (world.stub_dir / "ldconfig.ran").read_text().strip() == "before"
+
+
+def test_a_failing_ldconfig_does_not_stop_the_trainer(world):
+    """Not root, or no cache to write: harmless, the trainer still runs."""
+    proc = world.run(STUB_LDCONFIG_RC="1")
+    assert proc.returncode == 0, proc.stderr
+    assert (world.stub_dir / "torchrun.ran").is_file()
+
+
+def test_data_check_does_not_touch_the_linker_cache(world):
+    proc = world.run(phase="data-check")
+    assert proc.returncode == 0, proc.stderr
+    assert not (world.stub_dir / "ldconfig.ran").exists()
 
 
 def test_rank_0_writes_the_decision_from_a_build_stable_state_file(world):
