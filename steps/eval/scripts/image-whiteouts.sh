@@ -37,7 +37,15 @@ for layer in $(find "$d" -type f | LC_ALL=C sort); do
     esac
     # grep -c is avoided on purpose: the matches themselves are the report,
     # and a layer can carry more than one whiteout.
-    matches=$(tar -tf "$layer" 2>/dev/null | grep -E '(^|/)\.wh\.' || true)
+    # A file tar cannot list is metadata (JSON configs and manifests, VERSION) or a
+    # layer this host cannot read: the second must fail the gate, never pass it.
+    if ! listing=$(tar -tf "$layer" 2>/dev/null); then
+        case "${layer##*/}" in VERSION | json) continue ;; esac
+        case "$(head -c 1 "$layer")" in "{" | "[") continue ;; esac
+        echo "$0: ${layer#"$d"/}: not readable as a tar layer; refusing to pass it" >&2
+        exit 2
+    fi
+    matches=$(printf '%s\n' "$listing" | grep -E '(^|/)\.wh\.' || true)
     [ -n "$matches" ] || continue
     layers=$((layers + 1))
     status=1
