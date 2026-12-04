@@ -1,8 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
+
 import pytest
 
-from gbserver.utils.template import fill_objtemplate
+from gbcommon.utils import template as gbcommon_template
+from gbserver.utils.template import (
+    fill_objtemplate,
+    fill_template,
+    fill_template_in_file,
+)
+
+SECRET = "sk-SENTINEL-do-not-log-5f3a9c"
+
+
+def _secret_data() -> dict:
+    """A config-like data dict holding the sentinel secret at several depths."""
+    return {
+        "api_key": SECRET,
+        "model_provider": {"extra_headers": {"Authorization": f"Bearer {SECRET}"}},
+        "step": {"name": "my-step"},
+    }
+
+
+def _assert_secret_not_logged(caplog: pytest.LogCaptureFixture) -> None:
+    for record in caplog.records:
+        assert SECRET not in record.getMessage(), record.getMessage()
+    assert SECRET not in caplog.text
 
 
 class TestFillObjTemplate:
@@ -111,3 +135,97 @@ class TestFillObjTemplate:
                     strict=test_case["strict"],
                 )
                 assert filled_obj == test_case["expected_obj"]
+
+
+class TestFillTemplateRenderFailureLogging:
+    """A render failure must not write data values to the log (issue #580)."""
+
+    @pytest.mark.parametrize(
+        "templ, strict, inner_type, inner_text",
+        [
+            ("value: {{ missing_var }}", True, Exception, "'missing_var' is undefined"),
+            (
+                "{{ raise_error('model_provider.api_key is invalid') }}",
+                True,
+                ValueError,
+                "model_provider.api_key is invalid",
+            ),
+            ("{{ api_key | json_dumps(bad_kwarg=1) }}", False, TypeError, "bad_kwarg"),
+        ],
+        ids=["strict-undefined", "raise-error", "filter-exception"],
+    )
+    def test_secret_not_logged(self, caplog, templ, strict, inner_type, inner_text):
+        caplog.set_level(logging.DEBUG)
+        with pytest.raises(RuntimeError) as exc_info:
+            fill_template(templ, _secret_data(), strict=strict)
+
+        # Same exception type and message as before the fix.
+        assert str(exc_info.value) == (
+            f"failed to use the data to fill the template:\n{templ}"
+        )
+        assert isinstance(exc_info.value.__cause__, inner_type)
+        assert inner_text in str(exc_info.value.__cause__)
+        assert SECRET not in str(exc_info.value)
+        assert SECRET not in str(exc_info.value.__cause__)
+
+        _assert_secret_not_logged(caplog)
+        # The log still carries the exception text, the data keys and the template.
+        assert inner_text in caplog.text
+        assert "['api_key', 'model_provider', 'step']" in caplog.text
+        assert templ in caplog.text
+
+    def test_fill_template_in_file_secret_not_logged(self, caplog, tmp_path):
+        caplog.set_level(logging.DEBUG)
+        filepath = tmp_path / "step.yaml"
+        # The file itself holds a literal secret, as well as the data.
+        filepath.write_text(
+            f"token: {SECRET}\nkey: {{{{ missing_var }}}}\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError) as exc_info:
+            fill_template_in_file(filepath, _secret_data(), strict=True)
+        assert str(exc_info.value) == f"failed to fill the template at path {filepath}"
+        cause = exc_info.value.__cause__
+        assert isinstance(cause, RuntimeError)
+        assert str(cause) == (
+            f"failed to use the data to fill the template:\n<contents of {filepath}>"
+        )
+        assert SECRET not in str(cause)
+        _assert_secret_not_logged(caplog)
+        assert "'missing_var' is undefined" in caplog.text
+        assert str(filepath) in caplog.text
+
+    def test_invalid_file_template_text_not_shown(self, caplog, tmp_path):
+        caplog.set_level(logging.DEBUG)
+        filepath = tmp_path / "step.yaml"
+        filepath.write_text(f"token: {SECRET}\nkey: {{{{ unclosed\n", encoding="utf-8")
+        with pytest.raises(ValueError) as exc_info:
+            fill_template_in_file(filepath, {}, strict=True)
+        cause = exc_info.value.__cause__
+        assert str(cause) == f"the template is invalid:\n<contents of {filepath}>"
+        _assert_secret_not_logged(caplog)
+
+    @pytest.mark.parametrize(
+        "module",
+        [fill_template, gbcommon_template.fill_template],
+        ids=["gbserver", "gbcommon"],
+    )
+    def test_multiline_template_text_not_shown(self, caplog, module):
+        caplog.set_level(logging.DEBUG)
+        templ = f"token: {SECRET}\nkey: {{{{ api_key.no_such_method() }}}}\n"
+        with pytest.raises(RuntimeError) as exc_info:
+            module(templ, _secret_data(), strict=True)
+        assert str(exc_info.value) == (
+            "failed to use the data to fill the template:\n"
+            f"<2-line template, {len(templ)} chars, not shown>"
+        )
+        _assert_secret_not_logged(caplog)
+
+    def test_gbcommon_fill_template_secret_not_logged(self, caplog):
+        caplog.set_level(logging.DEBUG)
+        templ = "{{ api_key.no_such_method() }}"
+        with pytest.raises(RuntimeError) as exc_info:
+            gbcommon_template.fill_template(templ, _secret_data())
+        assert SECRET not in str(exc_info.value.__cause__)
+        _assert_secret_not_logged(caplog)
+        assert "no_such_method" in caplog.text
+        assert "['api_key', 'model_provider', 'step']" in caplog.text
