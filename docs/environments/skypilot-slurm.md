@@ -33,7 +33,8 @@ reports the same version. Before starting gbserver:
 Optional knobs the patches add: `SKYPILOT_API_SERVER_WORKER_MAX_TASKS` (requests per API-server
 worker before it is recycled; default 100, `0` disables), and a host rsync for container images
 without rsync or apt-get, mounted through `slurm.container_mounts` as
-`/opt/sky-host-tools/rsync: /usr/bin/rsync`.
+`/opt/sky-host-tools/rsync: /usr/bin/rsync`. The per-cluster
+[`uv_cache_dir`](#uv_cache_dir--shared-uv-cache-for-skypilots-runtime) setting is also a patch.
 
 ## Compute environment
 
@@ -577,6 +578,61 @@ logs a warning and launches from the registry reference as before. An `image_id`
 
 A tag that is re-pushed with new content keeps its old cached file. Delete the `.sqsh` to re-import it,
 or use a new tag (the image builds in this repo already tag by commit).
+
+### `uv_cache_dir` — shared uv cache for SkyPilot's runtime
+
+Every step launches its own SkyPilot cluster, and each cluster builds a `skypilot-runtime` venv with
+uv: CPython 3.10 and about 100 packages. SkyPilot keeps uv's wheel cache in `/tmp/uv_cache_<uid>` on
+each compute node, and CPython and the uv binary under the per-cluster `$HOME`, which teardown
+deletes. So every cluster downloads CPython again, and a cluster on a node without that cache also
+downloads every package again. On BlueVela that took 6 min 10 s of an 8 min 42 s runtime setup.
+
+`uv_cache_dir` puts the wheel cache and the CPython installs on the cluster's shared filesystem, so
+only the first cluster downloads them:
+
+```yaml
+config:
+  cloud_config:
+    slurm:
+      cluster_configs:
+        bluevela:
+          workdir: /proj/data-eng/llmb-read-write
+          uv_cache_dir: /proj/data-eng/llmb-read-write/.sky_uv
+```
+
+- The path must be absolute and visible from every compute node. A sibling of the SkyPilot `workdir`
+  works, since the cluster homes already live there (`<workdir>/.sky_clusters/<cluster>`).
+- The path must be writable only by the account the environment launches as: the SSH `User` in
+  `cluster_ssh_configs`, or each user's own account with SkyPilot's `submit_as_user`. Runtime venvs
+  run the CPython they find there, so an account that can write the folder can change what another
+  account's clusters run. Give each account its own `uv_cache_dir`; do not share one between
+  accounts.
+- gbserver exports `UV_CACHE_DIR=<uv_cache_dir>/uv_cache_<account>` and
+  `UV_PYTHON_INSTALL_DIR=<uv_cache_dir>/uv_python_<account>` before every command SkyPilot runs on
+  the cluster's nodes, in place of SkyPilot's `/tmp` export. `<account>` is SkyPilot's submit user
+  when there is one, otherwise the SSH `User`. It is fixed in the path before the command is sent:
+  inside a container, commands run as uid 0 (`--container-remap-root`), so `$(id -u)` cannot tell
+  accounts apart.
+- Inside a container, the same export applies. If the container does not mount the path (the
+  `workdir` is mounted; see [`workdir`](#workdir-containerized-steps)), uv writes the cache into the
+  container's own filesystem, which is discarded with the container, and the setting saves nothing
+  for that cluster.
+- The step's own commands run with the same two variables. A step that runs uv uses the shared cache
+  too; one that does not is unaffected.
+- uv takes file locks on its cache. Concurrent launches from several nodes are safe only if the
+  shared filesystem supports file locks between its clients, as GPFS and NFS with `lockd` normally
+  do. Two clusters that start at once on an empty cache may both download.
+- The cache only grows. `uv cache prune` (with `UV_CACHE_DIR` set to the folder) removes unused
+  entries, and `uv_cache_<account>` can be deleted at any time: the next cluster fills it again.
+  `uv_python_<account>` is different: each cluster's runtime venv uses the CPython build in it, so
+  delete it, or run `uv python uninstall` there, only when none of the account's clusters are
+  running.
+- The runtime venv, `$HOME` and the uv binary stay per cluster.
+- The setting is registered by gbserver's SkyPilot patches. An API server started by an older
+  gbserver refuses it (`Found unsupported field 'uv_cache_dir'`) and the launch fails, so upgrade
+  gbserver and run `sky api stop` before an environment sets it.
+
+Without `uv_cache_dir`, nothing changes.
 
 ### `workdir` (containerized steps)
 

@@ -180,6 +180,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `~/.granite.build`). It works only in local (`file://`) spaces: a git- or
   db-backed space and `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
   environments. See `docs/spaces/README.md`.
+- **Shared uv cache on SkyPilot Slurm (#867).** A new per-cluster setting,
+  `cloud_config.slurm.cluster_configs.<cluster>.uv_cache_dir`, puts uv's wheel cache and CPython
+  installs for SkyPilot's runtime venv on the cluster's shared filesystem, in folders named
+  after the Slurm account, so only the first cluster downloads them. The path must be writable
+  only by that account. Unset, SkyPilot keeps its node-local `/tmp` cache.
+  See `docs/environments/skypilot-slurm.md`.
 
 ### Changed
 
