@@ -11,6 +11,11 @@ import tempfile
 from abc import abstractmethod
 from typing import Optional
 
+from libgbtest.singleton_state import (
+    restore_singleton_storage_state,
+    save_singleton_storage_state,
+)
+
 from gbserver.storage import singleton_storage
 from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
 from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
@@ -91,23 +96,47 @@ class AbstractReadonlySingletonStorageUsingTest:
     """A helper class to enable running tests on a clean/empty set of admin tables that use a table name prefix to
     avoid wrecking the production/staging g.b tables.
     Sets the global singleton storage instances for each test_*() method.
+
+    setup_class replaces the process-wide storage factory and teardown_class puts
+    the previous one back. Subclasses that override either must call ``super()``,
+    and an override of setup_class that does more work after ``super().setup_class()``
+    must call ``cls.teardown_class()`` if that work raises (pytest skips
+    teardown_class when setup_class raises).
     """
 
     @classmethod
     def setup_class(cls):
-        # Safety anchor: these tests create and drop prefix-namespaced tables,
-        # and setup_method() clears them — never let that run against PROD.
-        # setup_class runs once before any setup_method, so this is the
-        # ordering-safe place to guard.  (The cloud-secret bundle for ibm tests
-        # is enforced separately by the conftest `_check_test_env` fixture.)
-        assert (
-            GB_ENVIRONMENT != "PROD"
-        ), "Refusing to run storage tests with GB_ENVIRONMENT=PROD."
-        f = cls._get_storage_factory()
-        assert isinstance(
-            f, StorageFactory
-        ), "A StorageFactory instance was not provided"
-        singleton_storage.set_storage_factory(f)
+        # Save the process-wide storage and factory before replacing them, so
+        # teardown_class can put them back. Otherwise a later class that relies on
+        # the default factory (via _get_storage_factory()) would inherit this
+        # class's one, e.g. SQLite instead of Postgres in a live-storage run.
+        cls._saved_singleton_state = save_singleton_storage_state()
+        try:
+            # Safety anchor: these tests create and drop prefix-namespaced tables,
+            # and setup_method() clears them — never let that run against PROD.
+            # setup_class runs once before any setup_method, so this is the
+            # ordering-safe place to guard.  (The cloud-secret bundle for ibm tests
+            # is enforced separately by the conftest `_check_test_env` fixture.)
+            assert (
+                GB_ENVIRONMENT != "PROD"
+            ), "Refusing to run storage tests with GB_ENVIRONMENT=PROD."
+            f = cls._get_storage_factory()
+            assert isinstance(
+                f, StorageFactory
+            ), "A StorageFactory instance was not provided"
+            singleton_storage.set_storage_factory(f)
+        except BaseException:
+            # pytest skips teardown_class when setup_class raises.
+            cls.teardown_class()
+            raise
+
+    @classmethod
+    def teardown_class(cls):
+        """Restore the storage and factory that were in place before setup_class."""
+        state = cls.__dict__.get("_saved_singleton_state")
+        if state is not None:
+            restore_singleton_storage_state(state)
+            del cls._saved_singleton_state
 
     @classmethod
     @abstractmethod

@@ -90,7 +90,13 @@ class AbstractStorageTest(AbstractSingletonStorageUsingTest):
     @classmethod
     def setup_class(cls):
         super().setup_class()
-        cls.config = cls._get_test_config()
+        try:
+            cls.config = cls._get_test_config()
+        except BaseException:
+            # pytest skips teardown_class when setup_class raises, so restore the
+            # storage factory the base setup_class just replaced.
+            cls.teardown_class()
+            raise
 
     def _get_storage_to_clear(self) -> list[BaseItemStorage]:
         """Override so that we only clear the storage instance being tested, thereby speeding up the tests, hopefully. Seems to reduce times by ~15%"""
