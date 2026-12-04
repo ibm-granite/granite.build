@@ -298,6 +298,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `space://home/environments/skypilot-slurm`; a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
+- **The eval images serve with vLLM 0.33.0, from the shared base images (#768).** The
+  `serve` extra (vllm==0.27.1) leaves the shared eval lock: vLLM cannot share the
+  harness venv (its `mcp` and `filelock` floors clash with nemo-skills' and bfcl-eval's
+  pins), so it lives in the GPU base image's venv of its own and
+  `granite_evals/serving.py` starts it through `GRANITE_EVALS_VLLM`. The harness venv
+  instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
+  family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
+  0.23.2 → 0.23.3 (triton and the CUDA wheels with them). Every family Dockerfile now
+  builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
+  only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
+  cannot carry an overlay whiteout, the image gate refuses an image with one, and a
+  family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
+  accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
+  still records vLLM's version, read from its venv without importing it. Publishing the
+  bases, repinning the recipes and re-baselining the reference results on the new stack
+  follow from this change (the digests land in `images/base/digests.mk` once the bases
+  are published).
+
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
   lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
   where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs

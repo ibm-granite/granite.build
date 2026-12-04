@@ -139,7 +139,7 @@ def test_prune_infra_errors_keeps_model_failures(tmp_path):
 
 
 def test_an_over_length_prompt_is_a_model_failure_not_infra():
-    """vLLM 0.27.1 rejects a prompt longer than the context with a 400 (its /tokenize
+    """vLLM 0.33.0 rejects a prompt longer than the context with a 400 (its /tokenize
     does not: TokenizeParams has no max_total_tokens). That rejection is scored as the
     entry's (wrong) answer, as BFCL's prompt mode does, not retried forever."""
     err = ("Error during inference: Error code: 400 - {'object': 'error', 'message': \"This model's maximum "
