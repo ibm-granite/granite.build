@@ -32,6 +32,10 @@ class RepoSnapshot(BaseModel):
     snapshot_time: Optional[datetime.datetime] = None
     # The space.yaml base_uris entry this was taken for, as written there.
     entry: Optional[str] = None
+    # Set when the snapshot was edited in place after it was taken (e.g. by
+    # ``gb environment create/remove``); it then differs from source_commit,
+    # and re-taking the snapshot from the repo drops those edits.
+    modified_time: Optional[datetime.datetime] = None
 
     def load_archive(self: Self) -> bytes:
         """Decode the archive to zip bytes (empty if unset)."""

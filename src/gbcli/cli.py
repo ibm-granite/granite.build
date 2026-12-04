@@ -36,6 +36,8 @@ class Environment:
 pass_environment = click.make_pass_decorator(Environment, ensure=True)
 command_folder = os.path.abspath(os.path.join(os.path.dirname(__file__), "commands"))
 hidden_commands = ["command_dataset.py"]
+# Unlisted alternate names for a command: alias -> command name.
+command_aliases = {"env": "environment"}
 hidden_names = [
     command.split("_")[1].removesuffix(".py") for command in hidden_commands
 ]
@@ -174,6 +176,7 @@ class GraniteBuildCLI(click.Group):
         # would let `gb Dataset` slip past the `dataset` guard.
         if name.lower() in hidden_names:
             return None
+        name = command_aliases.get(name, name)
         loader = self.command_types.get(name)
         if loader is None:
             return None

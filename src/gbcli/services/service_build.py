@@ -2245,12 +2245,30 @@ def get_params_from_file(file_path: str) -> dict:
 
 
 def load_layered_params(
-    build_file_path: str, parameters_paths: Optional[Union[str, Sequence[str]]]
+    build_file_path: str,
+    parameters_paths: Optional[Union[str, Sequence[str]]],
+    base_params_filename: str = BUILD_PARAMETERS_FILE,
 ) -> dict:
     """Merge parameter files: the recipe's parameters.yaml, then each path in order.
     Top-level keys only; a later layer replaces a key whole. The recipe file next to
     build.yaml is the implicit base layer unless it is also passed explicitly, in which
-    case it applies at that position (never twice)."""
+    case it applies at that position (never twice).
+
+    Args:
+        build_file_path: The template (build.yaml, environment template, ...)
+            whose directory holds the implicit base layer.
+        parameters_paths: Explicit parameter files, applied in order.
+        base_params_filename: Name of the implicit base layer next to
+            ``build_file_path`` (``parameters.yaml`` for builds,
+            ``environment-parameters.yaml`` for environments).
+
+    Returns:
+        The merged parameters.
+
+    Raises:
+        FileNotFoundError: An explicit parameters file does not exist.
+        Exception: A parameters file is not a yaml mapping.
+    """
     if not parameters_paths:
         layers: List[str] = []
     elif isinstance(parameters_paths, str):
@@ -2263,7 +2281,7 @@ def load_layered_params(
             raise FileNotFoundError(f"parameters file not found: {layer}")
 
     recipe_file = os.path.join(
-        os.path.dirname(build_file_path or ""), BUILD_PARAMETERS_FILE
+        os.path.dirname(build_file_path or ""), base_params_filename
     )
     recipe_real = os.path.realpath(recipe_file)
     if os.path.isfile(recipe_file) and not any(
