@@ -27,6 +27,13 @@
 #   LME_DECISION_WAIT_SECONDS   how long a worker waits for rank 0's resume
 #                               decision (default 600). An operations and test
 #                               knob; the template does not set it.
+#   LME_SRC_DIR                 the image's lm-engine source tree (default
+#                               /app/src, its WORKDIR). The trainer runs from here,
+#                               because lm-engine resolves relative knobs such as
+#                               param_groups (configs/param-groups/mup.yml) against
+#                               the working directory, and SkyPilot starts the task
+#                               somewhere else. A test knob; the template does not
+#                               set it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,6 +64,14 @@ if [ "$LME_PHASE" = data-check ]; then
   "${PY[@]}" "$HERE/data_check.py" --knobs "$LME_KNOBS_JSON"
   echo "GB_ARTIFACT_ID:data_check GB_ARTIFACT_PATH:$TRAIN_DIR"
   exit 0
+fi
+
+# The source tree the trainer runs from (LME_SRC_DIR above). Checked before the
+# resume decision, so a wrong image fails before rank 0 writes anything.
+LME_SRC="${LME_SRC_DIR:-/app/src}"
+if [ ! -d "$LME_SRC" ]; then
+  echo "lm-engine: source tree $LME_SRC does not exist; is this the lm-engine image?" >&2
+  exit 1
 fi
 
 # ── the resume decision ───────────────────────────────────────────────────────
@@ -132,10 +147,11 @@ if [ "$RANK" = 0 ] && [ "$LME_EMIT" = true ]; then
 fi
 
 # ── the trainer ───────────────────────────────────────────────────────────────
+# A subshell, so only torchrun moves: every path it is handed is absolute.
 set +e
-torchrun --nnodes="$NNODES" --node_rank="$RANK" --nproc_per_node="$GPUS" \
-  --rdzv_backend=c10d --rdzv_endpoint="$MADDR:29500" \
-  -m lm_engine.training.train --config "$CONFIG" \
+(cd "$LME_SRC" && exec torchrun --nnodes="$NNODES" --node_rank="$RANK" \
+  --nproc_per_node="$GPUS" --rdzv_backend=c10d --rdzv_endpoint="$MADDR:29500" \
+  -m lm_engine.training.train --config "$CONFIG") \
   2>&1 | tee "$TRAIN_DIR/logs/node${RANK}-${NODE_NAME:-$(hostname)}.log"
 rc=${PIPESTATUS[0]}
 set -e

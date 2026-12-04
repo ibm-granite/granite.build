@@ -93,7 +93,10 @@ def _world(tmp_path):
     # the source tree and hide a path bug.
     shutil.copytree(_STEP_DIR / "src", work / "src")
 
-    def run(over=None, *, rc=None, pythonpath="/app/src", tmpdir=None):
+    src_dir = tmp_path / "lm-engine-src"
+    src_dir.mkdir()
+
+    def run(over=None, *, rc=None, pythonpath="/app/src", tmpdir=None, src=None):
         config = dict(_TEMPLATE["config"])
         config.update(_BASE)
         config.update(over or {})
@@ -102,6 +105,7 @@ def _world(tmp_path):
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "STUB_DIR": str(stub_dir),
             "TMPDIR": str(tmpdir or tmp_path / "tmp"),
+            "LME_SRC_DIR": str(src or src_dir),
         }
         pathlib.Path(env["TMPDIR"]).mkdir(parents=True, exist_ok=True)
         if pythonpath is not None:
@@ -137,6 +141,7 @@ def _world(tmp_path):
             "stub_dir": stub_dir,
             "tmp_path": tmp_path,
             "mount": work / "src",
+            "src_dir": src_dir,
         },
     )
 
@@ -204,6 +209,21 @@ def test_an_empty_iteration_is_omitted_rather_than_passed_empty(world):
     """`--iteration ''` would be a rung named "" instead of "the latest present"."""
     assert world.run({"iteration": ""}).returncode == 0
     assert "--iteration" not in world.argv()
+
+
+def test_the_driver_runs_from_the_lm_engine_source_tree(world):
+    """lm-engine resolves relative paths (param_groups) against the working
+    directory, which SkyPilot moves off the image's WORKDIR."""
+    proc = world.run()
+    assert proc.returncode == 0, proc.stderr
+    assert (world.stub_dir / "python.cwd").read_text().strip() == str(world.src_dir)
+
+
+def test_a_missing_source_tree_fails_before_the_driver_starts(world):
+    proc = world.run(src=world.tmp_path / "nowhere")
+    assert proc.returncode != 0
+    assert "nowhere" in proc.stderr
+    assert world.invocations() == 0
 
 
 def test_the_script_runs_the_mounted_export_py_not_some_other_copy(world):

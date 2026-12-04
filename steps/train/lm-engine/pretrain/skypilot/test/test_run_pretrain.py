@@ -80,6 +80,7 @@ _TORCHRUN_STUB = r"""#!/usr/bin/env bash
 set -u
 : > "$STUB_DIR/torchrun.ran"
 printf '%s\n' "stub-torchrun: $*" > "$STUB_DIR/torchrun.argv"
+printf '%s\n' "$PWD" > "$STUB_DIR/torchrun.cwd"
 echo "step = 1 loss = 9.0"
 [ -z "${STUB_TORCHRUN_SLEEP:-}" ] || sleep "$STUB_TORCHRUN_SLEEP"
 exit "${STUB_TORCHRUN_RC:-0}"
@@ -95,7 +96,8 @@ def _world(tmp_path):
     stub_dir = tmp_path / "stub"
     bin_dir = tmp_path / "bin"
     train_dir = tmp_path / "train"
-    for path in (stub_dir, bin_dir, train_dir):
+    src_dir = tmp_path / "lm-engine-src"
+    for path in (stub_dir, bin_dir, train_dir, src_dir):
         path.mkdir()
     for name, body in (("python", _PYTHON_STUB), ("torchrun", _TORCHRUN_STUB)):
         script = bin_dir / name
@@ -121,6 +123,7 @@ def _world(tmp_path):
             "SKYPILOT_NODE_IPS": "10.0.0.1\n10.0.0.2",
             "NODE_NAME": "example-node-7",
             "LME_DECISION_WAIT_SECONDS": "3",
+            "LME_SRC_DIR": str(src_dir),
         }
         env.update(extra)
         return env
@@ -193,6 +196,22 @@ def test_rank_0_renders_a_config_and_emits_the_final_artifact(world):
     # The trainer got the same file, and its output was teed per node.
     assert f"--config {out_path}" in (world.stub_dir / "torchrun.argv").read_text()
     assert (world.train_dir / "logs" / "node0-example-node-7.log").is_file()
+
+
+def test_the_trainer_runs_from_the_lm_engine_source_tree(world, tmp_path):
+    """lm-engine resolves relative knobs (param_groups: configs/param-groups/...)
+    against the working directory, which SkyPilot moves off the image's WORKDIR."""
+    proc = world.run()
+    assert proc.returncode == 0, proc.stderr
+    cwd = (world.stub_dir / "torchrun.cwd").read_text().strip()
+    assert cwd == str(tmp_path / "lm-engine-src")
+
+
+def test_a_missing_source_tree_fails_before_the_trainer_starts(world, tmp_path):
+    proc = world.run(LME_SRC_DIR=str(tmp_path / "nowhere"))
+    assert proc.returncode != 0
+    assert "nowhere" in proc.stderr
+    assert not (world.stub_dir / "torchrun.ran").exists()
 
 
 def test_rank_0_writes_the_decision_from_a_build_stable_state_file(world):

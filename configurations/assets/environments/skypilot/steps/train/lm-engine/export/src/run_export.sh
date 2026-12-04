@@ -63,6 +63,17 @@ echo "lm-engine-export: iteration='${LME_ITERATION:-latest}' model_type='$LME_MO
 # `pipefail` mistake could swallow the exit code that keeps an unfaithful export
 # from being published. `|| rc=$?` is what keeps `set -e` from aborting before the
 # code can be propagated.
+# Run from the image's lm-engine source tree (its WORKDIR): lm-engine resolves
+# relative paths recorded in the training config, such as param_groups, against
+# the working directory, and SkyPilot starts the task somewhere else. LME_SRC_DIR
+# is a test knob; the template does not set it.
+LME_SRC="${LME_SRC_DIR:-/app/src}"
+if [ ! -d "$LME_SRC" ]; then
+  echo "lm-engine-export: source tree $LME_SRC does not exist; is this the lm-engine image?" >&2
+  exit 1
+fi
+cd "$LME_SRC"
+
 rc=0
 python "$HERE/export.py" "${args[@]}" || rc=$?
 exit "$rc"
