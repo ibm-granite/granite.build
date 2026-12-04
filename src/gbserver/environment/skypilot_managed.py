@@ -53,7 +53,7 @@ def _download_logs_with_retry(cluster_name: str, job_name: str):
 
 
 from gbserver.environment._skypilot_metadata import (
-    apply_slurm_comment_override,
+    merge_slurm_sbatch_options,
     normalize_run_metadata,
     task_metadata_labels,
     tracking_metadata,
@@ -213,7 +213,7 @@ class Skypilot_managed(SkypilotLaunchConfigCheck, Environment):
             # sjob/squeue/sacct). Safe to set unconditionally: only the SLURM
             # backend reads it; the slurm section is inert on k8s/cloud/LSF.
             tracked = tracking_metadata(run_metadata, kwargs)
-            apply_slurm_comment_override(cluster_config_overrides, tracked)
+            merge_slurm_sbatch_options(cluster_config_overrides, {}, tracked)
 
             image_id = build_launcher_config.get("image_id") or launcher_config.get(
                 "image_id"

@@ -1851,7 +1851,7 @@ from gbserver.environment._skypilot_cos import (
     store_nonneg_int,
 )
 from gbserver.environment._skypilot_metadata import (
-    apply_slurm_comment_override,
+    merge_slurm_sbatch_options,
     normalize_run_metadata,
     task_metadata_labels,
     tracking_metadata,
@@ -4705,14 +4705,10 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 **((config.get("launcher_config") or {}).get("docker") or {}),
             }
 
-            # Attach build-tracking metadata as a SLURM --comment (searchable via
-            # sjob/squeue/sacct). Safe to set unconditionally: only the SLURM
-            # backend reads it; the slurm section is inert on k8s/cloud/LSF.
-            # Applied BEFORE the per-step sbatch_options merge below so that
-            # deep-merge preserves the comment (an explicit user `comment` in
-            # sbatch_options still wins, as it is merged last).
+            # Build-tracking metadata for the SLURM --comment (searchable via
+            # sjob/squeue/sacct). Applied with the per-step sbatch_options below,
+            # after them, so a step's own `comment` can't replace the tag.
             tracked = tracking_metadata(run_metadata, kwargs)
-            apply_slurm_comment_override(cluster_config_overrides, tracked)
 
             # A shared .sqsh resolved from slurm_image_cache takes precedence
             # over the step's own image_id (build layer over step layer, empty
@@ -4744,31 +4740,27 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 sbatch_options["export"] = _merge_sbatch_export_items(
                     pyxis_directives["export"], sbatch_options["export"]
                 )
-            if sbatch_options:
-                if cloud_group == "slurm":
-                    slurm_over = cluster_config_overrides.get("slurm", {})
-                    cluster_config_overrides["slurm"] = {
-                        **slurm_over,
-                        "sbatch_options": {
-                            **slurm_over.get("sbatch_options", {}),
-                            **sbatch_options,
-                        },
-                    }
-                else:
-                    # Warn only when the step/build explicitly set sbatch_options
-                    # on this (non-SLURM) step. A value inherited solely from the
-                    # env-wide default is a passive no-op here — the build author
-                    # didn't touch it on this step — so log it at DEBUG rather
-                    # than nagging on every non-SLURM step of a SLURM-default env.
-                    explicitly_set = bool(
-                        self._step_sbatch_options(launcher_config, config)
-                    )
-                    log = logger.warning if explicitly_set else logger.debug
-                    log(
-                        "sbatch_options is set but cloud %r is not SLURM; "
-                        "ignoring it.",
-                        cloud_group,
-                    )
+            # The tracking comment is set on every cloud (the slurm section is
+            # inert outside SLURM); sbatch_options only on SLURM.
+            merge_slurm_sbatch_options(
+                cluster_config_overrides,
+                sbatch_options if cloud_group == "slurm" else {},
+                tracked,
+            )
+            if sbatch_options and cloud_group != "slurm":
+                # Warn only when the step/build explicitly set sbatch_options
+                # on this (non-SLURM) step. A value inherited solely from the
+                # env-wide default is a passive no-op here — the build author
+                # didn't touch it on this step — so log it at DEBUG rather
+                # than nagging on every non-SLURM step of a SLURM-default env.
+                explicitly_set = bool(
+                    self._step_sbatch_options(launcher_config, config)
+                )
+                log = logger.warning if explicitly_set else logger.debug
+                log(
+                    "sbatch_options is set but cloud %r is not SLURM; ignoring it.",
+                    cloud_group,
+                )
 
             # A containerized shared_filesystem step relies on SkyPilot's own
             # container run options for the in-container mount: docker_start_cmds

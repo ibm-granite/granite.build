@@ -138,6 +138,25 @@ Limits on the build-files REST endpoints: `GBSERVER_BUILD_FILES_DOWNLOAD_MAX_BYT
 `_GREP_MAX_CONTEXT` (50), `_PEEK_MAX_LINES` (10000), `_PEEK_MAX_BYTES` (256 KiB),
 `_STAT_BATCH_MAX` (500).
 
+## Environment queue API
+
+`GET /api/v1/environments/{space}/{env_path}/queue` (running and pending granite.build jobs),
+`…/capacity` (GPU capacity from `sinfo`) and `…/history?days=1|7|30` (finished jobs and
+GPU-hours from `sacct`) read a Slurm cluster over SSH. The environment is the asset at
+`environments/{env_path}` in `{space}`; login nodes, user and key secret come from its
+`cluster_ssh_configs.slurm` host, so no server configuration names environments. Each route is
+a 404 unless the caller has access to the space and the asset is a Slurm environment. `…/history` needs
+the cluster to keep job comments in accounting (`AccountingStoreFlags=job_comment`); without
+them its jobs can't be linked to builds and are all shown redacted (`comments_recorded: false`).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GBSERVER_ENV_QUEUE_CACHE_TTL_S` | `30` | One `squeue` refresh per environment per TTL; a failed refresh is cached too. `…/history` is cached for 5 minutes. |
+| `GBSERVER_ENV_QUEUE_CAPACITY_TTL_S` | `120` | One `sinfo` refresh for `…/capacity` per environment per TTL (failures included). |
+| `GBSERVER_ENV_QUEUE_SSH_BUDGET_S` | `20` | Time budget for trying the login nodes in turn. |
+| `GBSERVER_ENV_QUEUE_COMMAND_TIMEOUT_S` | `20` | Timeout per remote command. |
+| `GBSERVER_ENV_QUEUE_MAX_JOBS` | `5000` | Cap on jobs returned; `truncated` is set beyond it. |
+
 ## See also
 
 - [Configuration overview](README.md) — the most consequential settings and precedence
