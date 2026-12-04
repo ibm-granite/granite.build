@@ -89,6 +89,7 @@ set -u
 : > "$STUB_DIR/torchrun.ran"
 printf '%s\n' "stub-torchrun: $*" > "$STUB_DIR/torchrun.argv"
 printf '%s\n' "$PWD" > "$STUB_DIR/torchrun.cwd"
+[ ! -e lm_engine/.git ] || cp lm_engine/.git "$STUB_DIR/torchrun.saw-gitdir"
 echo "step = 1 loss = 9.0"
 [ -z "${STUB_TORCHRUN_SLEEP:-}" ] || sleep "$STUB_TORCHRUN_SLEEP"
 exit "${STUB_TORCHRUN_RC:-0}"
@@ -107,6 +108,9 @@ def _world(tmp_path):
     src_dir = tmp_path / "lm-engine-src"
     for path in (stub_dir, bin_dir, train_dir, src_dir):
         path.mkdir()
+    # The image's layout: a clone at src_dir, with its package one level down.
+    (src_dir / ".git").mkdir()
+    (src_dir / "lm_engine").mkdir()
     for name, body in (
         ("python", _PYTHON_STUB),
         ("torchrun", _TORCHRUN_STUB),
@@ -245,6 +249,33 @@ def test_data_check_does_not_touch_the_linker_cache(world):
     proc = world.run(phase="data-check")
     assert proc.returncode == 0, proc.stderr
     assert not (world.stub_dir / "ldconfig.ran").exists()
+
+
+def test_the_package_points_git_at_the_clone_before_the_trainer(world, tmp_path):
+    """Upstream train.py saves commit_id via Repo(<package dir>), which has no .git
+    of its own and GitPython does not search upward: the first save would fail."""
+    src = tmp_path / "lm-engine-src"
+    proc = world.run()
+    assert proc.returncode == 0, proc.stderr
+    assert (world.stub_dir / "torchrun.saw-gitdir").read_text() == (
+        f"gitdir: {src}/.git\n"
+    )
+
+
+def test_an_existing_package_git_is_left_alone(world, tmp_path):
+    pointer = tmp_path / "lm-engine-src" / "lm_engine" / ".git"
+    pointer.write_text("gitdir: /somewhere/else\n")
+    proc = world.run()
+    assert proc.returncode == 0, proc.stderr
+    assert pointer.read_text() == "gitdir: /somewhere/else\n"
+
+
+def test_a_clone_without_git_fails_before_the_trainer(world, tmp_path):
+    (tmp_path / "lm-engine-src" / ".git").rmdir()
+    proc = world.run()
+    assert proc.returncode != 0
+    assert "commit_id" in proc.stderr
+    assert not (world.stub_dir / "torchrun.ran").exists()
 
 
 def test_rank_0_writes_the_decision_from_a_build_stable_state_file(world):

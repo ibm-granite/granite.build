@@ -73,6 +73,20 @@ if [ ! -d "$LME_SRC" ]; then
   echo "lm-engine: source tree $LME_SRC does not exist; is this the lm-engine image?" >&2
   exit 1
 fi
+# Upstream train.py (still on main) records the commit at every checkpoint save as
+# Repo(Path(__file__).parents[1]) -- the lm_engine/ package, not the clone -- and
+# GitPython does not search parent directories, so the first save dies with
+# InvalidGitRepositoryError. A gitfile in the package pointing at the clone's
+# .git is what GitPython (and git) follow for submodules and worktrees. Until a
+# patch lands in the image, write it here, and refuse an image without .git now
+# rather than at the first save, after the allocation has been paid for.
+if [ ! -d "$LME_SRC/.git" ]; then
+  echo "lm-engine: $LME_SRC has no .git; lm-engine records the commit_id at every checkpoint save" >&2
+  exit 1
+fi
+if [ ! -e "$LME_SRC/lm_engine/.git" ]; then
+  printf 'gitdir: %s/.git\n' "$LME_SRC" > "$LME_SRC/lm_engine/.git"
+fi
 
 # ── the resume decision ───────────────────────────────────────────────────────
 # Rank 0 decides and writes the decision file (atomically); every rank then reads
