@@ -236,6 +236,10 @@ $(addprefix publish-image-,$(FAMILIES)): publish-image-%: $(if $(filter true,$(S
 
 # The vendored tests import granite_evals, which the images assemble from the shared
 # core plus one family's modules. Do the same in a temp dir, one family at a time.
+# The family's side-venv inputs (*.in, *-overrides.txt, *-requirements.txt) land in
+# the temp root, one directory up from the tests as in the family's own directory,
+# so the tests that check them against their compiled file run here too (the image
+# does not carry them; those skip there).
 test-src:
 	@set -e; for f in $(FAMILIES); do \
 	  echo "== $$f"; \
@@ -243,6 +247,7 @@ test-src:
 	  mkdir -p $$d/src $$d/tests; \
 	  cp -R src/core/granite_evals $$d/src/; cp -R $$f/src/. $$d/src/granite_evals/benchmarks/; \
 	  cp -R src/core/tests/. $$d/tests/; cp -R $$f/tests/. $$d/tests/ 2>/dev/null || true; \
+	  cp $$f/*.in $$f/*-overrides.txt $$f/*-requirements.txt $$d/ 2>/dev/null || true; \
 	  (cd $$d && PYTHONPATH=$$d/src $(PYTHON) -m pytest -q -p no:cacheprovider tests); rc=$$?; \
 	  rm -rf $$d; [ $$rc -eq 0 ] || exit $$rc; \
 	done

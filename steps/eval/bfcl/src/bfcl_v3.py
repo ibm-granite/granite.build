@@ -122,7 +122,8 @@ class BFCLv3(Benchmark):
     id = "bfcl-v3"
     metric = "overall_accuracy accuracy"
     default_repeats = 1
-    extra = "bfcl"
+    # The harness runs in the side venv, like bfcl-v4's: no job-venv extra either.
+    extra = ""
     # The harness is in the side venv, not the job venv results.json reads
     # versions from; details.harness_versions records the side venv's.
     harness_packages = ()

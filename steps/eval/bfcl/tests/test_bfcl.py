@@ -1,17 +1,39 @@
-"""BFCL v4 adapter tests: result parsing, --limit selection, resume pruning and
-the MCP web-search backend, with fakes (no model, no network)."""
+"""BFCL v4 adapter tests: the parent/child split (the child runs in the bfcl-v4 side
+venv, ``python -I``), result parsing, --limit selection, resume pruning, the MCP
+web-search backend and the memory_vector refusal, with fakes (no model, no network).
+The real child (BFCL's own evaluator in the side venv) runs when that venv is present
+(``GRANITE_BFCL_V4_PYTHON``, or the image's /opt/bfcl-v4), skipped otherwise."""
 
+import ast
 import csv
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 import pytest
 
-from granite_evals.benchmarks import bfcl
-from granite_evals.registry import get
+from granite_evals.benchmarks import bfcl, bfcl_v4_child
+from granite_evals.benchmarks.bfcl_v4_child import (
+    EXCLUDED_CATEGORIES,
+    check_failures,
+    display_name,
+    is_infra_error,
+    missing_results,
+    over_failure_limit,
+    over_limit_categories,
+    prune_infra_errors,
+    refuse_memory_vector,
+    scored_ids,
+    select_ids,
+)
+from granite_evals.mcp_search import MCPSearch, parse_search_text
+from granite_evals.registry import RunConfig, get
+
+V4_PYTHON = os.environ.get(bfcl.PYTHON_ENV) or bfcl.DEFAULT_PYTHON
+needs_v4_venv = pytest.mark.skipif(not Path(V4_PYTHON).exists(), reason=f"no BFCL v4 side venv at {V4_PYTHON}")
 
 SEARCH_TEXT = (
     "Found 2 results for: tallest building in Europe\n\n"
@@ -24,16 +46,56 @@ SEARCH_TEXT = (
 )
 
 
+@pytest.fixture
+def v4_python(tmp_path, monkeypatch):
+    """A stand-in side-venv interpreter: the parent only checks it exists (the child it
+    runs is faked in these tests)."""
+    python = tmp_path / "v4python"
+    python.write_text("")
+    monkeypatch.setenv(bfcl.PYTHON_ENV, str(python))
+    return str(python)
+
+
 def test_registered_with_suite_metric():
     cls = get("bfcl-v4")
     assert cls is bfcl.BFCLv4
     assert cls.metric == "overall_accuracy accuracy"
-    assert cls.extra == "bfcl" and cls.harness_packages == ("bfcl-eval",)
+    # The harness is in the side venv: no job-venv extra, and results.json reads its
+    # versions from details.harness_versions instead of the job venv.
+    assert cls.extra == "" and cls.harness_packages == ()
     assert cls.dataset.startswith("https://pypi.org/") and cls.dataset_revision.startswith("sha256:")
 
 
+def test_child_imports_only_stdlib_at_module_level():
+    """The child runs under the side venv's python -I: it must not import
+    granite_evals (or anything the side venv lacks) at module level."""
+    tree = ast.parse(Path(bfcl_v4_child.__file__).read_text())
+    top = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            top.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            top.add((node.module or "").split(".")[0])
+    assert top <= {"__future__", "json", "logging", "os", "re", "shutil", "sys", "pathlib", "types", "typing"}, top
+
+
+def test_the_child_finds_mcp_search_beside_itself():
+    """The web-search client ships one directory up from the child, in the assembled
+    source tree; granite_evals is never installed into the side venv. Only that one
+    file is loaded: the tree's other modules (registry, data, ...) do not become
+    top-level names that could shadow a side-venv package."""
+    code = ("import sys; sys.path.insert(0, %r)\n"
+            "import bfcl_v4_child as c\n"
+            "m = c.mcp_search()\n"
+            "import importlib.util\n"
+            "print(m.__name__, m.SEARCH_TOOL, importlib.util.find_spec('registry') is None)\n"
+            ) % str(Path(bfcl_v4_child.__file__).parent)
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout
+    assert out.split() == ["mcp_search", "google_pse_search", "True"]
+
+
 def test_parse_search_text_maps_to_bfcl_shape():
-    hits = bfcl.parse_search_text(SEARCH_TEXT)
+    hits = parse_search_text(SEARCH_TEXT)
     assert hits == [
         {
             "title": "List of tallest buildings in Europe - Wikipedia",
@@ -42,7 +104,7 @@ def test_parse_search_text_maps_to_bfcl_shape():
         },
         {"title": "Margherita Hut - Wikipedia", "href": "https://en.wikipedia.org/wiki/Margherita_Hut", "body": ""},
     ]
-    assert bfcl.parse_search_text("Found 0 results for: zzz\n\n") == []
+    assert parse_search_text("Found 0 results for: zzz\n\n") == []
 
 
 def test_select_ids_first_n_per_category_with_memory_prereqs():
@@ -56,10 +118,10 @@ def test_select_ids_first_n_per_category_with_memory_prereqs():
             {"id": "memory_kv_1-b-0", "depends_on": ["memory_kv_prereq_2-b-0"]},
         ],
     }
-    ids = bfcl.select_ids(entries, 1)
+    ids = select_ids(entries, 1)
     assert ids["simple_python"] == ["simple_python_0"]
     assert ids["memory_kv"] == ["memory_kv_prereq_0-a-0", "memory_kv_prereq_1-a-1", "memory_kv_0-a-0"]
-    full = bfcl.select_ids(entries, None)
+    full = select_ids(entries, None)
     assert len(full["memory_kv"]) == 5 and len(full["simple_python"]) == 5
 
 
@@ -71,9 +133,9 @@ def test_prune_infra_errors_keeps_model_failures(tmp_path):
         {"id": "c", "result": "Error during inference: Expecting value: line 1 column 1"},
     ]
     f.write_text("".join(json.dumps(x) + "\n" for x in lines))
-    assert bfcl.prune_infra_errors(f) == 1
+    assert prune_infra_errors(f) == 1
     assert [json.loads(x)["id"] for x in f.read_text().splitlines()] == ["a", "c"]
-    assert bfcl.prune_infra_errors(tmp_path / "missing.json") == 0
+    assert prune_infra_errors(tmp_path / "missing.json") == 0
 
 
 def test_an_over_length_prompt_is_a_model_failure_not_infra():
@@ -83,8 +145,8 @@ def test_an_over_length_prompt_is_a_model_failure_not_infra():
     err = ("Error during inference: Error code: 400 - {'object': 'error', 'message': \"This model's maximum "
            "context length is 32768 tokens. However, you requested 4096 output tokens and your prompt contains "
            "31000 input tokens\", 'type': 'BadRequestError', 'code': 400}")
-    assert not bfcl.is_infra_error({"id": "x", "result": err})
-    assert bfcl.is_infra_error({"id": "x", "result": "Error during inference: Error code: 503 - overloaded"})
+    assert not is_infra_error({"id": "x", "result": err})
+    assert is_infra_error({"id": "x", "result": "Error during inference: Error code: 503 - overloaded"})
 
 
 def test_read_overall_and_category_scores(tmp_path):
@@ -133,9 +195,11 @@ def _mcp_transport(log, *, throttle_first=0, sse=False):
 
 @pytest.mark.parametrize("sse", [False, True])
 def test_mcp_search_handshake_and_retry(sse, monkeypatch):
-    monkeypatch.setattr(bfcl.time, "sleep", lambda s: None)
+    import granite_evals.mcp_search as mcp_search
+
+    monkeypatch.setattr(mcp_search.time, "sleep", lambda s: None)
     log = []
-    s = bfcl.MCPSearch("http://mcp/mcp", client=httpx.Client(transport=_mcp_transport(log, throttle_first=2, sse=sse)))
+    s = MCPSearch("http://mcp/mcp", client=httpx.Client(transport=_mcp_transport(log, throttle_first=2, sse=sse)))
     hits = s.search("q", 3)
     assert len(hits) == 2 and hits[0]["href"].startswith("https://en.wikipedia.org/")
     assert log[0] == ("initialize", None) and log[1] == ("notifications/initialized", "s1")
@@ -151,15 +215,15 @@ def test_search_engine_query_replacement_shape(monkeypatch):
 
         def search(self, query, n):
             self.calls.append((query, n))
-            return bfcl.parse_search_text(SEARCH_TEXT)
+            return parse_search_text(SEARCH_TEXT)
 
     class API:
         show_snippet = True
 
     fake = FakeSearch()
-    query = bfcl.make_search_engine_query(fake)
+    query = bfcl_v4_child.make_search_engine_query(fake)
     api = API()
-    assert query(api, "q", max_results=50, region="de-de") == bfcl.parse_search_text(SEARCH_TEXT)
+    assert query(api, "q", max_results=50, region="de-de") == parse_search_text(SEARCH_TEXT)
     assert fake.calls == [("q", 10)]  # the MCP tool caps num_results at 10
     api.show_snippet = False
     assert query(api, "q", max_results=1) == [{"title": "List of tallest buildings in Europe - Wikipedia",
@@ -169,23 +233,100 @@ def test_search_engine_query_replacement_shape(monkeypatch):
         def search(self, query, n):
             raise RuntimeError("down")
 
-    assert "error" in bfcl.make_search_engine_query(Broken())(api, "q")
+    assert "error" in bfcl_v4_child.make_search_engine_query(Broken())(api, "q")
 
 
 def test_mcp_search_gives_up_with_error(monkeypatch):
-    monkeypatch.setattr(bfcl.time, "sleep", lambda s: None)
+    import granite_evals.mcp_search as mcp_search
+
+    monkeypatch.setattr(mcp_search.time, "sleep", lambda s: None)
     transport = httpx.MockTransport(lambda r: httpx.Response(503))
-    s = bfcl.MCPSearch("http://mcp/mcp", client=httpx.Client(transport=transport), max_attempts=3)
+    s = MCPSearch("http://mcp/mcp", client=httpx.Client(transport=transport), max_attempts=3)
     with pytest.raises(RuntimeError, match="after 3 attempts"):
         s.search("q", 3)
     assert s.stats["errors"] == 1
 
 
-def test_run_collects_child_results(tmp_path, monkeypatch):
+# -- memory_vector ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("categories", [
+    ["memory_vector"],
+    ["simple_python", "memory_vector"],
+    ["all_scoring", "memory_vector"],
+])
+def test_memory_vector_selected_explicitly_is_refused(categories):
+    """The category's embedding backend is not in the side venv; naming it fails at
+    selection, before any inference, with the reason."""
+    with pytest.raises(SystemExit, match="memory_vector is not available: its embedding backend "
+                                         r"\(sentence-transformers, faiss-cpu\) is not installed"):
+        refuse_memory_vector(categories)
+
+
+@pytest.mark.parametrize("categories", [["all_scoring"], ["all"], ["memory"], ["agentic"],
+                                        ["memory_kv", "memory_rec_sum"], ["simple_python"]])
+def test_collections_that_expand_to_memory_vector_are_not_refused(categories):
+    """Only an explicit selection is refused; a collection keeps the silent EXCLUDED_CATEGORIES
+    filter, as the reference run (21/22 categories) does."""
+    refuse_memory_vector(categories)
+    assert "memory_vector" in EXCLUDED_CATEGORIES
+
+
+def test_the_parent_refuses_memory_vector_before_the_child_runs(tmp_path, monkeypatch, v4_python):
+    """--option categories=...memory_vector fails before the child process starts (no
+    inference, no run dir side effects beyond its creation)."""
+    monkeypatch.setattr(bfcl.subprocess, "run", lambda *a, **k: pytest.fail("the child must not run"))
+    cfg = RunConfig(model="m", output_dir=tmp_path, options={"categories": "simple_python,memory_vector"})
+    with pytest.raises(SystemExit, match="memory_vector is not available"):
+        bfcl.BFCLv4(cfg).run("http://srv/v1", "m")
+
+
+# -- generate / score phases ---------------------------------------------------
+
+
+def _write_results(root, ids):
+    d = root / "result" / bfcl.REGISTRY_NAME / "non_live"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "BFCL_v4_simple_python_result.json").write_text(
+        "".join(json.dumps({"id": i, "result": [{"f": "{}"}]}) + "\n" for i in ids))
+
+
+def _fake_child(tmp_path, seen, *, results=("simple_python_0", "simple_python_1")):
+    """The BFCL child by phase: generate writes ids and results, score writes scores
+    (or exits MISSING_EXIT when a selected id has no result), as child_main does."""
+
+    def run(cmd, env, check):
+        root = tmp_path / "out" / "bfcl"
+        cfg = json.loads((root / bfcl.CHILD_CONFIG).read_text())
+        seen.append((cmd, cfg["phase"], env.get("OPENAI_BASE_URL")))
+        (root / bfcl.TEST_IDS_FILE).write_text(json.dumps(
+            {"simple_python": ["simple_python_0", "simple_python_1"], "memory_kv": ["memory_kv_prereq_0-a-0"]}))
+        (root / bfcl_v4_child.HARNESS_VERSIONS).write_text(json.dumps({"bfcl-eval": bfcl.HARNESS_VERSION}))
+        code = 0
+        if cfg["phase"] in ("all", "generate"):
+            _write_results(root, results)
+            (root / bfcl.SEARCH_STATS).write_text(json.dumps({"calls": 4}))
+        if cfg["phase"] == "score" and missing_results(root):
+            code = bfcl.MISSING_EXIT
+        elif cfg["phase"] in ("all", "score"):
+            d = root / "score" / bfcl.REGISTRY_NAME / "non_live"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "BFCL_v4_simple_python_score.json").write_text(
+                json.dumps({"accuracy": 0.5, "correct_count": 1, "total_count": 2}) + "\n")
+            cols = ["Rank", "Overall Acc", "Model", *bfcl.OVERALL_GROUPS.values()]
+            (root / "score" / "data_overall.csv").write_text(
+                ",".join(cols) + "\n" + ",".join(["1", "5.00%", "m"] + ["N/A"] * 7) + "\n")
+        return type("P", (), {"returncode": code})()
+
+    return run
+
+
+def test_run_collects_child_results(tmp_path, monkeypatch, v4_python):
     """run(): the child is faked; results come from BFCL's score files."""
-    from granite_evals.registry import RunConfig
+    cmds = []
 
     def fake_child(cmd, env, check):
+        cmds.append(cmd)
         root = tmp_path / "out" / "bfcl"
         cfg = json.loads((root / bfcl.CHILD_CONFIG).read_text())
         assert cfg["sampling"] == {"temperature": 0.5} and cfg["limit"] == 3
@@ -207,6 +348,7 @@ def test_run_collects_child_results(tmp_path, monkeypatch):
     monkeypatch.setattr(bfcl.subprocess, "run", fake_child)
     b = bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path / "out", limit=3, options={"temperature": "0.5"}))
     out = b.run("http://srv/v1", "m")
+    assert cmds == [[v4_python, "-I", str(bfcl.CHILD), str(tmp_path / "out" / "bfcl" / bfcl.CHILD_CONFIG)]]
     assert out["value"] == pytest.approx(0.1234) and out["n"] == 3
     pak = {"k": 1, "pass_at_1": pytest.approx(0.1234), "pass_at_k": pytest.approx(0.1234), "n": 3}
     assert out["pass_at_k"] == {**pak, "how": "BFCL Overall Acc, one sample"}
@@ -214,111 +356,18 @@ def test_run_collects_child_results(tmp_path, monkeypatch):
     assert out["per_category"]["simple_python"]["correct_count"] == 2
 
 
-@pytest.fixture
-def harness_env(tmp_path, monkeypatch):
-    """What the parent sets for the BFCL child (a fake local endpoint, no network)."""
-    monkeypatch.setenv("BFCL_PROJECT_ROOT", str(tmp_path / "bfcl"))
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
-    monkeypatch.setenv("OPENAI_API_KEY", "EMPTY")
-    pytest.importorskip("bfcl_eval")
-
-
-def test_handler_sends_only_configured_sampling(harness_env):
-    handler_cls = bfcl._make_handler({}, {"done": 0, "total": 0})
-    h = handler_cls(model_name="served", temperature=0.001, registry_name="granite-fc", is_fc_model=True)
-    sent = {}
-    h.generate_with_backoff = lambda **kw: sent.update(kw) or ("resp", 0.1)
-    h._query_FC({"message": [{"role": "user", "content": "hi"}], "tools": []})
-    assert sent == {"messages": [{"role": "user", "content": "hi"}], "model": "served"}
-
-    handler_cls = bfcl._make_handler({"temperature": 0.7, "max_tokens": 100}, {"done": 0, "total": 0})
-    h = handler_cls(model_name="served", temperature=0.001, registry_name="granite-fc", is_fc_model=True)
-    h.generate_with_backoff = lambda **kw: sent.update(kw) or ("resp", 0.1)
-    h._query_FC({"message": [], "tools": [{"type": "function"}]})
-    assert sent["temperature"] == 0.7 and sent["max_tokens"] == 100 and sent["tools"]
-
-
-def test_handler_strips_reasoning_from_history(harness_env):
-    from openai.types.chat import ChatCompletion
-
-    resp = ChatCompletion.model_validate({
-        "id": "x", "object": "chat.completion", "created": 0, "model": "m",
-        "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
-            "role": "assistant", "content": None, "reasoning": "think",
-            "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{\"a\": 1}"}}]}}],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
-    })
-    h = bfcl._make_handler({}, {"done": 0, "total": 0})(
-        model_name="m", temperature=0, registry_name="granite-fc", is_fc_model=True)
-    data = h._parse_query_response_FC(resp)
-    assert data["model_responses"] == [{"f": "{\"a\": 1}"}]
-    assert data["reasoning_content"] == "think"
-    hist = data["model_responses_message_for_chat_history"]
-    assert hist["role"] == "assistant" and "reasoning" not in hist and hist["tool_calls"][0]["id"] == "c1"
-
-
-def test_web_search_patch_target_exists(harness_env):
-    import inspect
-
-    from bfcl_eval.eval_checker.multi_turn_eval.func_source_code.web_search import WebSearchAPI
-
-    params = list(inspect.signature(WebSearchAPI.search_engine_query).parameters)
-    assert params == ["self", "keywords", "max_results", "region"]
-
-
-# -- generate / score phases ---------------------------------------------------
-
-
-def _write_results(root, ids):
-    d = root / "result" / bfcl.REGISTRY_NAME / "non_live"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "BFCL_v4_simple_python_result.json").write_text(
-        "".join(json.dumps({"id": i, "result": [{"f": "{}"}]}) + "\n" for i in ids))
-
-
-def _fake_child(tmp_path, seen, *, results=("simple_python_0", "simple_python_1")):
-    """The BFCL child by phase: generate writes ids and results, score writes scores
-    (or exits MISSING_EXIT when a selected id has no result), as child_main does."""
-
-    def run(cmd, env, check):
-        root = tmp_path / "out" / "bfcl"
-        cfg = json.loads((root / bfcl.CHILD_CONFIG).read_text())
-        seen.append((cfg["phase"], env.get("OPENAI_BASE_URL")))
-        (root / bfcl.TEST_IDS_FILE).write_text(json.dumps(
-            {"simple_python": ["simple_python_0", "simple_python_1"], "memory_kv": ["memory_kv_prereq_0-a-0"]}))
-        code = 0
-        if cfg["phase"] in ("all", "generate"):
-            _write_results(root, results)
-            (root / bfcl.SEARCH_STATS).write_text(json.dumps({"calls": 4}))
-        if cfg["phase"] == "score" and bfcl.missing_results(root):
-            code = bfcl.MISSING_EXIT
-        elif cfg["phase"] in ("all", "score"):
-            d = root / "score" / bfcl.REGISTRY_NAME / "non_live"
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "BFCL_v4_simple_python_score.json").write_text(
-                json.dumps({"accuracy": 0.5, "correct_count": 1, "total_count": 2}) + "\n")
-            cols = ["Rank", "Overall Acc", "Model", *bfcl.OVERALL_GROUPS.values()]
-            (root / "score" / "data_overall.csv").write_text(
-                ",".join(cols) + "\n" + ",".join(["1", "5.00%", "m"] + ["N/A"] * 7) + "\n")
-        return type("P", (), {"returncode": code})()
-
-    return run
-
-
 def test_missing_results_ignores_memory_prereqs(tmp_path):
     root = tmp_path / "bfcl"
     root.mkdir()
     (root / bfcl.TEST_IDS_FILE).write_text(json.dumps(
         {"simple_python": ["simple_python_0", "simple_python_1"], "memory_kv": ["memory_kv_prereq_0-a-0"]}))
-    assert bfcl.scored_ids(root) == ["simple_python_0", "simple_python_1"]
-    assert bfcl.missing_results(root) == ["simple_python_0", "simple_python_1"]
+    assert scored_ids(root) == ["simple_python_0", "simple_python_1"]
+    assert missing_results(root) == ["simple_python_0", "simple_python_1"]
     _write_results(root, ["simple_python_1"])
-    assert bfcl.missing_results(root) == ["simple_python_0"]
+    assert missing_results(root) == ["simple_python_0"]
 
 
-def test_generate_then_score(tmp_path, monkeypatch):
-    from granite_evals.registry import RunConfig
-
+def test_generate_then_score(tmp_path, monkeypatch, v4_python):
     seen = []
     monkeypatch.setattr(bfcl.subprocess, "run", _fake_child(tmp_path, seen))
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
@@ -328,18 +377,19 @@ def test_generate_then_score(tmp_path, monkeypatch):
     assert "value" not in gen and (gen["n"], gen["missing"]) == (2, 0) and gen["web_search"] == {"calls": 4}
     assert "max_tokens" not in gen  # fc_budget.json is the record; generation.json does not repeat it
     assert gen["entries_failed_by_category"] == {}
+    assert gen["harness_versions"] == {"bfcl-eval": bfcl.HARNESS_VERSION}  # the side venv's, via the child
     assert not (tmp_path / "out" / "bfcl" / "score").exists()
     out = bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path / "out", limit=2, phase="score")).run("", "m")
     # score: no endpoint in the child's environment; the search stats are generation's
-    assert seen == [("generate", "http://srv/v1"), ("score", None)]
+    child = [v4_python, "-I", str(bfcl.CHILD), str(tmp_path / "out" / "bfcl" / bfcl.CHILD_CONFIG)]
+    assert seen == [(child, "generate", "http://srv/v1"), (child, "score", None)]
     assert out["value"] == pytest.approx(0.05) and out["n"] == 2
     assert out["web_search_backend"]["calls"] == 4
+    assert out["harness_versions"] == {"bfcl-eval": bfcl.HARNESS_VERSION}
     assert out["max_tokens"]["cap"] == 16384 and "served default" in out["max_tokens"]["source"]
 
 
-def test_score_with_a_missing_generation_fails(tmp_path, monkeypatch):
-    from granite_evals.registry import RunConfig
-
+def test_score_with_a_missing_generation_fails(tmp_path, monkeypatch, v4_python):
     monkeypatch.setattr(bfcl.subprocess, "run", _fake_child(tmp_path, [], results=["simple_python_1"]))
     gen = bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path / "out", limit=2, phase="generate")).run("http://s", "m")
     assert (gen["n"], gen["missing"]) == (1, 1)
@@ -347,27 +397,17 @@ def test_score_with_a_missing_generation_fails(tmp_path, monkeypatch):
         bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path / "out", limit=2, phase="score")).run("", "m")
 
 
+def test_needs_the_side_venv(tmp_path, monkeypatch):
+    monkeypatch.setenv(bfcl.PYTHON_ENV, str(tmp_path / "nope"))
+    with pytest.raises(SystemExit, match="no BFCL v4 interpreter"):
+        bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path)).run("http://s", "m")
+
+
 @pytest.mark.parametrize("name,shown", [("m", "m (FC granite)"), ("m,x", "m x (FC granite)"), ('"ab', " ab (FC granite)")])
-def test_child_score_phase_evaluates_saved_results_only(tmp_path, harness_env, name, shown):
-    """The real child in the score phase: no search, no generation, BFCL's evaluation
-    on the saved result file (endpoint and search server unreachable: never called).
-    A subprocess, as in a run: bfcl_eval fixes its paths from BFCL_PROJECT_ROOT at import."""
-    root = tmp_path / "bfcl"
-    cfg = {"served_model_name": name, "categories": ["simple_python"], "limit": 1, "num_threads": 1,
-           "sampling": {}, "search_mcp_url": "http://127.0.0.1:9/mcp", "include_input_log": False, "phase": "score"}
-    root.mkdir(exist_ok=True)
-    (root / bfcl.CHILD_CONFIG).write_text(json.dumps(cfg))
-    child = [sys.executable, "-m", "granite_evals.benchmarks.bfcl", str(root / bfcl.CHILD_CONFIG)]
-    assert subprocess.run(child, check=False).returncode == bfcl.MISSING_EXIT
-    _write_results(root, ["simple_python_0"])
-    subprocess.run(child, check=True)
-    assert bfcl.read_category_scores(root / "score" / bfcl.REGISTRY_NAME)["simple_python"]["total_count"] == 1
-    # The groups parse at their own columns: no category of the live group ran, which
-    # BFCL reports as 0.00%, not N/A (a shifted row would read the previous column's N/A).
-    assert bfcl.read_overall(root / "score" / "data_overall.csv")["groups"]["live"] == 0.0
-    # A comma or a quote in served_model_name reaches BFCL's unquoted CSV only through display_name.
-    with (root / "score" / "data_overall.csv").open(newline="") as f:
-        assert [r["Model"] for r in csv.DictReader(f)] == [shown]
+def test_display_name_has_no_csv_unsafe_character(name, shown):
+    assert display_name({"served_model_name": name}) == shown
+    assert display_name({"served_model_name": "a,b"}) == "a b (FC granite)"
+    assert display_name({"served_model_name": 'a"b\r\nc'}) == "a b  c (FC granite)"
 
 
 INFRA = "Error during inference: Connection error."
@@ -387,13 +427,11 @@ def test_infra_error_ids_counts_selected_entries_and_memory_prereqs(tmp_path):
     )))
     (root / "result" / bfcl.REGISTRY_NAME / "agentic" / "memory" / "kv" / "BFCL_v4_memory_kv_prereq_result.json"
      ).write_text(json.dumps({"id": "memory_kv_prereq_0-a-0", "result": INFRA}) + "\n")
-    assert bfcl.infra_error_ids(root) == ["memory_kv_prereq_0-a-0", "simple_python_0"]
+    assert bfcl_v4_child.infra_error_ids(root) == ["memory_kv_prereq_0-a-0", "simple_python_0"]
 
 
 @pytest.mark.parametrize("phase, what", [("generate", "generation incomplete"), ("score", "refusing to score")])
-def test_infra_errors_fail_the_phase(tmp_path, monkeypatch, phase, what):
-    from granite_evals.registry import RunConfig
-
+def test_infra_errors_fail_the_phase(tmp_path, monkeypatch, v4_python, phase, what):
     root = tmp_path / "out" / "bfcl"
 
     def run(cmd, env, check):
@@ -436,7 +474,7 @@ def test_failure_rule_is_failure_policys():
                     raises = False
                 except SystemExit:
                     raises = True
-                assert bfcl.over_failure_limit(failed, total, frac) == raises, (failed, total, frac)
+                assert over_failure_limit(failed, total, frac) == raises, (failed, total, frac)
 
 
 def _ids(root, ids):
@@ -452,10 +490,10 @@ def test_failed_entries_memory_prereq_fails_its_category(tmp_path):
     d.mkdir(parents=True)
     (d / "BFCL_v4_memory_kv_prereq_result.json").write_text(json.dumps({"id": "memory_kv_prereq_0-a-0", "result": INFRA}) + "\n")
     # A prereq failure fails every scored entry of its category (they replay its state).
-    assert bfcl.failed_entries(root) == (["memory_kv_0", "memory_kv_1"], 4, {"simple_python": (0, 2), "memory_kv": (2, 2)})
+    assert bfcl_v4_child.failed_entries(root) == (["memory_kv_0", "memory_kv_1"], 4, {"simple_python": (0, 2), "memory_kv": (2, 2)})
 
 
-def test_check_failures_fails_a_category_left_empty_under_the_fraction(tmp_path, monkeypatch):
+def test_check_failures_fails_a_category_left_empty_under_the_fraction(tmp_path):
     root = tmp_path / "bfcl"
     _ids(root, {"simple_python": [f"simple_python_{i}" for i in range(50)], "simple_java": ["simple_java_0"]})
     d = root / "result" / bfcl.REGISTRY_NAME / "non_live"
@@ -463,44 +501,12 @@ def test_check_failures_fails_a_category_left_empty_under_the_fraction(tmp_path,
     (d / "BFCL_v4_simple_java_result.json").write_text(json.dumps({"id": "simple_java_0", "result": INFRA}) + "\n")
     for frac in (0.05, 1.0):  # 1/51 is under either fraction, but simple_java has nothing left to score
         with pytest.raises(SystemExit) as err:
-            bfcl.check_failures("bfcl-v4", root, frac)
+            check_failures("bfcl-v4", root, frac)
         assert err.value.code == bfcl.INFRA_EXIT
     # The same one failure in a category that keeps others is left out, not fatal.
     (d / "BFCL_v4_simple_java_result.json").unlink()
     (d / "BFCL_v4_simple_python_result.json").write_text(json.dumps({"id": "simple_python_0", "result": INFRA}) + "\n")
-    assert bfcl.check_failures("bfcl-v4", root, 0.05) == {"simple_python_0"}
-
-
-def _real_v4_sizes():
-    from bfcl_eval.utils import load_dataset_entry, parse_test_category_argument
-
-    cats = [c for c in parse_test_category_argument(["all_scoring"]) if c not in bfcl.EXCLUDED_CATEGORIES]
-    return {c: [e["id"] for e in load_dataset_entry(c) if "prereq" not in e["id"]] for c in cats}
-
-
-def test_a_full_run_tolerates_one_failure_in_any_category(tmp_path, harness_env):
-    """A full v4 run (the real category sizes, the smallest 16 entries) with one
-    persistent failure in any one category is scored, not refused on every retry:
-    1/16 is 6.25%, above 0.05, but each category may lose one entry."""
-    sizes = _real_v4_sizes()
-    assert min(len(v) for v in sizes.values()) == 16  # live_parallel, live_relevance
-    for cat, ids in sizes.items():
-        assert bfcl.over_limit_categories({cat: (1, len(ids))}, 0.05) == [], cat
-    root = tmp_path / "bfcl"
-    _ids(root, sizes)
-    d = root / "result" / bfcl.REGISTRY_NAME / "live"
-    d.mkdir(parents=True)
-    f = d / "BFCL_v4_live_parallel_result.json"
-    f.write_text(json.dumps({"id": sizes["live_parallel"][0], "result": INFRA}) + "\n")
-    assert bfcl.check_failures("bfcl-v4", root, 0.05) == {sizes["live_parallel"][0]}
-    # Two in the same 16-entry category (12.5%) are refused, and so is one at max_failed_frac=0.
-    f.write_text("".join(json.dumps({"id": i, "result": INFRA}) + "\n" for i in sizes["live_parallel"][:2]))
-    for frac in (0.05, 0.0):
-        with pytest.raises(SystemExit):
-            bfcl.check_failures("bfcl-v4", root, frac)
-    f.write_text(json.dumps({"id": sizes["live_parallel"][0], "result": INFRA}) + "\n")
-    with pytest.raises(SystemExit):
-        bfcl.check_failures("bfcl-v4", root, 0.0)
+    assert check_failures("bfcl-v4", root, 0.05) == {"simple_python_0"}
 
 
 def test_the_refusal_names_the_category_over_its_bound():
@@ -521,19 +527,17 @@ def test_one_category_above_the_fraction_fails_under_the_overall_one(tmp_path):
     d.mkdir(parents=True)
     (d / "BFCL_v4_live_simple_result.json").write_text(
         "".join(json.dumps({"id": f"live_simple_{i}", "result": INFRA}) + "\n" for i in range(2)))
-    assert bfcl.over_limit_categories(bfcl.failed_entries(root)[2], 0.05) == ["live_simple"]
+    assert over_limit_categories(bfcl_v4_child.failed_entries(root)[2], 0.05) == ["live_simple"]
     with pytest.raises(SystemExit) as err:
-        bfcl.check_failures("bfcl-v4", root, 0.05)
+        check_failures("bfcl-v4", root, 0.05)
     assert err.value.code == bfcl.INFRA_EXIT
-    assert bfcl.check_failures("bfcl-v4", root, 0.1) == {"live_simple_0", "live_simple_1"}  # 10% is not above 0.1
+    assert check_failures("bfcl-v4", root, 0.1) == {"live_simple_0", "live_simple_1"}  # 10% is not above 0.1
     msg = str(bfcl.infra_failure("bfcl-v4", ["live_simple_0", "live_simple_1"], 220,
-                                 bfcl.failed_entries(root)[2], 0.05, False))
+                                 bfcl_v4_child.failed_entries(root)[2], 0.05, False))
     assert "bfcl-v4 live_simple: entries_failed 2/20 is above the allowed fraction 0.05" in msg
 
 
-def test_max_failed_frac_option_reaches_the_child(tmp_path, monkeypatch):
-    from granite_evals.registry import RunConfig
-
+def test_max_failed_frac_option_reaches_the_child(tmp_path, monkeypatch, v4_python):
     cfgs = []
     real = _fake_child(tmp_path, [])
 
@@ -549,12 +553,28 @@ def test_max_failed_frac_option_reaches_the_child(tmp_path, monkeypatch):
     assert (out["entries_failed"], out["entries_total"], out["incomplete"]) == (0, 2, False)
 
 
-def _closed_port_url():
-    import socket
+@pytest.mark.parametrize("row", [["1", "5.00%", "m (FC, x)"] + ["N/A"] * 7, ["1", "5.00%"]], ids=["too-many", "too-few"])
+def test_read_overall_refuses_a_shifted_row(tmp_path, row):
+    cols = ["Rank", "Overall Acc", "Model", *bfcl.OVERALL_GROUPS.values()]
+    path = tmp_path / "data_overall.csv"
+    path.write_text(",".join(cols) + "\n" + ",".join(row) + "\n")
+    with pytest.raises(RuntimeError, match="more or fewer cells than columns"):
+        bfcl.read_overall(path)
 
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return f"http://127.0.0.1:{s.getsockname()[1]}/v1"
+
+def test_repeats_unsupported(tmp_path):
+    b = bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path, repeats=2))
+    with pytest.raises(SystemExit, match="single-run metric"):
+        b.run("http://srv/v1", "m")
+
+
+# -- the real child, in the side venv ------------------------------------------------
+
+
+def _v4(code: str, root: Path) -> str:
+    env = {**os.environ, "BFCL_PROJECT_ROOT": str(root), "OPENAI_API_KEY": "EMPTY",
+           "OPENAI_BASE_URL": "http://127.0.0.1:9/v1"}
+    return subprocess.run([V4_PYTHON, "-I", "-c", code], env=env, check=True, capture_output=True, text=True).stdout
 
 
 def _child(root, phase, categories, base_url=None):
@@ -562,95 +582,125 @@ def _child(root, phase, categories, base_url=None):
            "search_mcp_url": "http://127.0.0.1:9/mcp", "include_input_log": False, "phase": phase}
     root.mkdir(exist_ok=True)
     (root / bfcl.CHILD_CONFIG).write_text(json.dumps(cfg))
-    env = {**os.environ, **({"OPENAI_BASE_URL": base_url} if base_url else {})}
-    return subprocess.run([sys.executable, "-m", "granite_evals.benchmarks.bfcl", str(root / bfcl.CHILD_CONFIG)],
+    env = {**os.environ, "BFCL_PROJECT_ROOT": str(root), "OPENAI_API_KEY": "EMPTY",
+           **({"OPENAI_BASE_URL": base_url} if base_url else {})}
+    return subprocess.run([V4_PYTHON, "-I", str(bfcl.CHILD), str(root / bfcl.CHILD_CONFIG)],
                           env=env, capture_output=True, text=True, check=False)
 
 
-def test_child_infra_errors_fail_generate_and_score(tmp_path, harness_env):
+@needs_v4_venv
+def test_handler_sends_only_configured_sampling(tmp_path):
+    """The FC handler in the side venv: the served name, and sampling only when set."""
+    code = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "import json, bfcl_v4_child as c\n"
+        "sent = {}\n"
+        "H = c._make_handler(%s, {'done': 0, 'total': 0})\n"
+        "h = H(model_name='served', temperature=0.001, registry_name='granite-fc', is_fc_model=True)\n"
+        "h.generate_with_backoff = lambda **kw: sent.update(kw) or ('resp', 0.1)\n"
+        "h._query_FC({'message': [{'role': 'user', 'content': 'hi'}], 'tools': []})\n"
+        "print(json.dumps(sent))\n"
+    )
+    src = str(Path(bfcl_v4_child.__file__).parent)
+    assert json.loads(_v4(code % (src, "{}"), tmp_path)) == {
+        "messages": [{"role": "user", "content": "hi"}], "model": "served"}
+    sent = json.loads(_v4(code % (src, "{'temperature': 0.7, 'max_tokens': 100}"), tmp_path))
+    assert sent["temperature"] == 0.7 and sent["max_tokens"] == 100 and sent["model"] == "served"
+
+
+@needs_v4_venv
+def test_handler_strips_reasoning_from_history(tmp_path):
+    code = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "import json, bfcl_v4_child as c\n"
+        "from openai.types.chat import ChatCompletion\n"
+        "resp = ChatCompletion.model_validate({\n"
+        "    'id': 'x', 'object': 'chat.completion', 'created': 0, 'model': 'm',\n"
+        "    'choices': [{'index': 0, 'finish_reason': 'tool_calls', 'message': {\n"
+        "        'role': 'assistant', 'content': None, 'reasoning': 'think',\n"
+        "        'tool_calls': [{'id': 'c1', 'type': 'function', 'function': {'name': 'f', 'arguments': '{\\\"a\\\": 1}'}}]}}],\n"
+        "    'usage': {'prompt_tokens': 1, 'completion_tokens': 2, 'total_tokens': 3},\n"
+        "})\n"
+        "h = c._make_handler({}, {'done': 0, 'total': 0})(model_name='m', temperature=0,\n"
+        "                                                 registry_name='granite-fc', is_fc_model=True)\n"
+        "data = h._parse_query_response_FC(resp)\n"
+        "print(json.dumps({'responses': data['model_responses'], 'reasoning': data.get('reasoning_content'),\n"
+        "                  'history': data['model_responses_message_for_chat_history']}))\n"
+    )
+    out = json.loads(_v4(code % str(Path(bfcl_v4_child.__file__).parent), tmp_path))
+    assert out["responses"] == [{"f": "{\"a\": 1}"}]
+    assert out["reasoning"] == "think"
+    hist = out["history"]
+    assert hist["role"] == "assistant" and "reasoning" not in hist and hist["tool_calls"][0]["id"] == "c1"
+
+
+@needs_v4_venv
+def test_web_search_patch_target_exists(tmp_path):
+    """The pinned release still has the attribute the child patches."""
+    code = (
+        "import inspect, json\n"
+        "from bfcl_eval.eval_checker.multi_turn_eval.func_source_code.web_search import WebSearchAPI\n"
+        "print(json.dumps(list(inspect.signature(WebSearchAPI.search_engine_query).parameters)))\n"
+    )
+    assert json.loads(_v4(code, tmp_path)) == ["self", "keywords", "max_results", "region"]
+
+
+@needs_v4_venv
+@pytest.mark.parametrize("name,shown", [("m", "m (FC granite)"), ("m,x", "m x (FC granite)"), ('"ab', " ab (FC granite)")])
+def test_child_score_phase_evaluates_saved_results_only(tmp_path, name, shown):
+    """The real child in the score phase: no search, no generation, BFCL's evaluation
+    on the saved result file (endpoint and search server unreachable: never called),
+    and the side venv's harness versions recorded. A subprocess, as in a run."""
+    root = tmp_path / "bfcl"
+    cfg = {"served_model_name": name, "categories": ["simple_python"], "limit": 1, "num_threads": 1,
+           "sampling": {}, "search_mcp_url": "http://127.0.0.1:9/mcp", "include_input_log": False, "phase": "score"}
+    root.mkdir(exist_ok=True)
+    (root / bfcl.CHILD_CONFIG).write_text(json.dumps(cfg))
+    child = [V4_PYTHON, "-I", str(bfcl.CHILD), str(root / bfcl.CHILD_CONFIG)]
+    env = {**os.environ, "BFCL_PROJECT_ROOT": str(root), "OPENAI_API_KEY": "EMPTY"}
+    assert subprocess.run(child, env=env, check=False).returncode == bfcl.MISSING_EXIT
+    _write_results(root, ["simple_python_0"])
+    subprocess.run(child, env=env, check=True)
+    assert bfcl.read_category_scores(root / "score" / bfcl.REGISTRY_NAME)["simple_python"]["total_count"] == 1
+    # The groups parse at their own columns: no category of the live group ran, which
+    # BFCL reports as 0.00%, not N/A (a shifted row would read the previous column's N/A).
+    assert bfcl.read_overall(root / "score" / "data_overall.csv")["groups"]["live"] == 0.0
+    # A comma or a quote in served_model_name reaches BFCL's unquoted CSV only through display_name.
+    with (root / "score" / "data_overall.csv").open(newline="") as f:
+        assert [r["Model"] for r in csv.DictReader(f)] == [shown]
+    versions = json.loads((root / bfcl_v4_child.HARNESS_VERSIONS).read_text())
+    assert versions["bfcl-eval"] == bfcl.HARNESS_VERSION  # from the side venv, not the job venv
+
+
+@needs_v4_venv
+def test_child_refuses_memory_vector(tmp_path):
+    """The child, invoked directly, refuses an explicitly selected memory_vector too
+    (a collection keeps the silent filter): the category's backend is not installed."""
+    root = tmp_path / "bfcl"
+    proc = _child(root, "score", ["memory_vector"])
+    assert proc.returncode != 0 and "memory_vector is not available" in proc.stderr, proc.stderr[-2000:]
+    assert not (root / "score").exists()
+    proc = _child(tmp_path / "bfcl-all", "score", ["all_scoring"])
+    assert proc.returncode == bfcl.MISSING_EXIT  # the collection ran (nothing generated yet)
+    # and its selection excludes memory_vector, as the reference run's does
+    assert "memory_vector" not in json.loads((tmp_path / "bfcl-all" / bfcl.TEST_IDS_FILE).read_text())
+
+
+@needs_v4_venv
+def test_child_infra_errors_fail_generate_and_score(tmp_path):
     """The real child: an unreachable endpoint fails generate instead of handing
     the errors to a score phase, and the score phase refuses them."""
     root = tmp_path / "bfcl"
     proc = _child(root, "generate", ["simple_python"], _closed_port_url())
     assert proc.returncode == bfcl.INFRA_EXIT, proc.stderr[-2000:]
     assert "1/1 entries hit infrastructure errors (first: simple_python_0)" in proc.stdout
-    assert bfcl.infra_error_ids(root) == ["simple_python_0"]
+    assert bfcl_v4_child.infra_error_ids(root) == ["simple_python_0"]
     assert _child(root, "score", ["simple_python"]).returncode == bfcl.INFRA_EXIT
     assert not list((root / "score").rglob("*_score.json"))
 
 
-def _irrelevance_dir(tmp_path):
-    from bfcl_eval.utils import get_directory_structure_by_category
-
-    d = tmp_path / "out" / "bfcl" / "result" / bfcl.REGISTRY_NAME / get_directory_structure_by_category("irrelevance")
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _score_irrelevance(tmp_path, limit):
-    from granite_evals.registry import RunConfig
-
-    cfg = RunConfig(model="m", output_dir=tmp_path / "out", limit=limit, phase="score", options={"categories": "irrelevance"})
-    return bfcl.BFCLv4(cfg).run("", "m")
-
-
-def test_score_without_limit_leaves_a_failed_entry_out(tmp_path, harness_env):
-    """The production shape (no --limit): BFCL's full evaluation would score the one
-    failed irrelevance entry as correct; it must count nowhere instead."""
-    from bfcl_eval.utils import load_dataset_entry
-
-    ids = [e["id"] for e in load_dataset_entry("irrelevance")]
-    recs = [{"id": i, "result": INFRA if n == 0 else "I cannot help with that."} for n, i in enumerate(ids)]
-    (_irrelevance_dir(tmp_path) / "BFCL_v4_irrelevance_result.json").write_text(
-        "".join(json.dumps(r) + "\n" for r in recs))
-    out = _score_irrelevance(tmp_path, None)
-    assert out["per_category"]["irrelevance"]["total_count"] == len(ids) - 1
-    assert (out["entries_failed"], out["entries_total"]) == (1, len(ids))
-
-
-def test_a_smaller_limit_evaluates_only_its_selection(tmp_path, harness_env):
-    """An output dir generated at a larger scope, scored with a smaller --limit: the
-    results outside the selection (an infrastructure error among them, which
-    irrelevance would count as correct) are not evaluated at all."""
-    recs = [{"id": f"irrelevance_{i}", "result": INFRA if i == 10 else "I cannot help with that."} for i in range(20)]
-    (_irrelevance_dir(tmp_path) / "BFCL_v4_irrelevance_result.json").write_text(
-        "".join(json.dumps(r) + "\n" for r in recs))
-    out = _score_irrelevance(tmp_path, 5)
-    assert out["per_category"]["irrelevance"] == {"accuracy": 1.0, "correct_count": 5, "total_count": 5}
-    assert (out["entries_failed"], out["entries_total"]) == (0, 5)
-
-
-def test_score_leaves_failed_entries_out_below_the_limit(tmp_path, harness_env):
-    """The real child through the parent: at max_failed_frac (1/20 = 0.05) the failed
-    entry is left out of the score, so irrelevance does not count it as correct, and
-    results.json records the policy; one more (2/20) and the score refuses."""
-    from bfcl_eval.utils import get_directory_structure_by_category
-
-    from granite_evals.registry import RunConfig
-
-    d = tmp_path / "out" / "bfcl" / "result" / bfcl.REGISTRY_NAME / get_directory_structure_by_category("irrelevance")
-    d.mkdir(parents=True)
-
-    def write(n_failed):
-        recs = [{"id": f"irrelevance_{i}", "result": INFRA if i < n_failed else "I cannot help with that."}
-                for i in range(20)]
-        (d / "BFCL_v4_irrelevance_result.json").write_text("".join(json.dumps(r) + "\n" for r in recs))
-
-    def score():
-        cfg = RunConfig(model="m", output_dir=tmp_path / "out", limit=20, phase="score", options={"categories": "irrelevance"})
-        return bfcl.BFCLv4(cfg).run("", "m")
-
-    write(1)
-    out = score()
-    assert out["per_category"]["irrelevance"] == {"accuracy": 1.0, "correct_count": 19, "total_count": 19}
-    assert (out["entries_failed"], out["entries_total"], out["incomplete"]) == (1, 20, True)
-    assert out["entries_failed_by_category"] == {"irrelevance": 1}
-    write(2)
-    with pytest.raises(SystemExit, match="refusing to score: bfcl-v4: entries_failed 2/20 is above the allowed fraction"):
-        score()
-
-
-def test_child_regenerates_a_memory_category_with_infra_errors(tmp_path, harness_env):
+@needs_v4_venv
+def test_child_regenerates_a_memory_category_with_infra_errors(tmp_path):
     """Memory prereq chains are never partly regenerated: an infrastructure error
     anywhere in a memory category drops its results, prereqs and snapshot."""
     root = tmp_path / "bfcl"
@@ -675,24 +725,158 @@ def test_child_regenerates_a_memory_category_with_infra_errors(tmp_path, harness
     assert proc.returncode == bfcl.INFRA_EXIT  # the endpoint is still down: the regenerated chain failed again
 
 
-def test_display_name_has_no_csv_unsafe_character():
-    assert bfcl.display_name({"served_model_name": "m"}) == "m (FC granite)"
-    assert bfcl.display_name({"served_model_name": "a,b"}) == "a b (FC granite)"
-    assert bfcl.display_name({"served_model_name": 'a"b\r\nc'}) == "a b  c (FC granite)"
+def _closed_port_url():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{s.getsockname()[1]}/v1"
 
 
-@pytest.mark.parametrize("row", [["1", "5.00%", "m (FC, x)"] + ["N/A"] * 7, ["1", "5.00%"]], ids=["too-many", "too-few"])
-def test_read_overall_refuses_a_shifted_row(tmp_path, row):
-    cols = ["Rank", "Overall Acc", "Model", *bfcl.OVERALL_GROUPS.values()]
-    path = tmp_path / "data_overall.csv"
-    path.write_text(",".join(cols) + "\n" + ",".join(row) + "\n")
-    with pytest.raises(RuntimeError, match="more or fewer cells than columns"):
-        bfcl.read_overall(path)
+def _real_v4_sizes(root: Path) -> dict[str, list[str]]:
+    """The real v4 category sizes, read in the side venv (bfcl_eval lives there)."""
+    code = (
+        "import json\n"
+        "from bfcl_eval.utils import load_dataset_entry, parse_test_category_argument\n"
+        "cats = [c for c in parse_test_category_argument(['all_scoring']) if c not in %r]\n"
+        "print(json.dumps({c: [e['id'] for e in load_dataset_entry(c) if 'prereq' not in e['id']] for c in cats}))\n"
+    ) % sorted(EXCLUDED_CATEGORIES)
+    return json.loads(_v4(code, root))
 
 
-def test_repeats_unsupported(tmp_path):
-    from granite_evals.registry import RunConfig
+@needs_v4_venv
+def test_a_full_run_tolerates_one_failure_in_any_category(tmp_path):
+    """A full v4 run (the real category sizes, the smallest 16 entries) with one
+    persistent failure in any one category is scored, not refused on every retry:
+    1/16 is 6.25%, above 0.05, but each category may lose one entry."""
+    sizes = _real_v4_sizes(tmp_path)
+    assert min(len(v) for v in sizes.values()) == 16  # live_parallel, live_relevance
+    for cat, ids in sizes.items():
+        assert over_limit_categories({cat: (1, len(ids))}, 0.05) == [], cat
+    root = tmp_path / "bfcl"
+    _ids(root, sizes)
+    d = root / "result" / bfcl.REGISTRY_NAME / "live"
+    d.mkdir(parents=True)
+    f = d / "BFCL_v4_live_parallel_result.json"
+    f.write_text(json.dumps({"id": sizes["live_parallel"][0], "result": INFRA}) + "\n")
+    assert check_failures("bfcl-v4", root, 0.05) == {sizes["live_parallel"][0]}
+    # Two in the same 16-entry category (12.5%) are refused, and so is one at max_failed_frac=0.
+    f.write_text("".join(json.dumps({"id": i, "result": INFRA}) + "\n" for i in sizes["live_parallel"][:2]))
+    for frac in (0.05, 0.0):
+        with pytest.raises(SystemExit):
+            check_failures("bfcl-v4", root, frac)
+    f.write_text(json.dumps({"id": sizes["live_parallel"][0], "result": INFRA}) + "\n")
+    with pytest.raises(SystemExit):
+        check_failures("bfcl-v4", root, 0.0)
 
-    b = bfcl.BFCLv4(RunConfig(model="m", output_dir=tmp_path, repeats=2))
-    with pytest.raises(SystemExit, match="single-run metric"):
-        b.run("http://srv/v1", "m")
+
+def _irrelevance_dir(tmp_path):
+    # BFCL's fixed layout for the pinned release (get_directory_structure_by_category).
+    d = tmp_path / "out" / "bfcl" / "result" / bfcl.REGISTRY_NAME / "non_live"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _score_irrelevance(tmp_path, limit):
+    cfg = RunConfig(model="m", output_dir=tmp_path / "out", limit=limit, phase="score", options={"categories": "irrelevance"})
+    return bfcl.BFCLv4(cfg).run("", "m")
+
+
+@needs_v4_venv
+def test_score_without_limit_leaves_a_failed_entry_out(tmp_path, monkeypatch):
+    """The production shape (no --limit): BFCL's full evaluation would score the one
+    failed irrelevance entry as correct; it must count nowhere instead."""
+    monkeypatch.setenv(bfcl.PYTHON_ENV, V4_PYTHON)
+    ids = [e["id"] for e in _dataset_entries("irrelevance", tmp_path)]
+    recs = [{"id": i, "result": INFRA if n == 0 else "I cannot help with that."} for n, i in enumerate(ids)]
+    (_irrelevance_dir(tmp_path) / "BFCL_v4_irrelevance_result.json").write_text(
+        "".join(json.dumps(r) + "\n" for r in recs))
+    out = _score_irrelevance(tmp_path, None)
+    assert out["per_category"]["irrelevance"]["total_count"] == len(ids) - 1
+    assert (out["entries_failed"], out["entries_total"]) == (1, len(ids))
+
+
+def _dataset_entries(category: str, root: Path) -> list[dict]:
+    """The pinned release's dataset entries for one category, read in the side venv."""
+    code = (
+        "import json\n"
+        "from bfcl_eval.utils import load_dataset_entry\n"
+        "print(json.dumps(load_dataset_entry(%r)))\n" % category
+    )
+    return json.loads(_v4(code, root))
+
+
+@needs_v4_venv
+def test_a_smaller_limit_evaluates_only_its_selection(tmp_path, monkeypatch):
+    """An output dir generated at a larger scope, scored with a smaller --limit: the
+    results outside the selection (an infrastructure error among them, which
+    irrelevance would count as correct) are not evaluated at all."""
+    monkeypatch.setenv(bfcl.PYTHON_ENV, V4_PYTHON)
+    recs = [{"id": f"irrelevance_{i}", "result": INFRA if i == 10 else "I cannot help with that."} for i in range(20)]
+    (_irrelevance_dir(tmp_path) / "BFCL_v4_irrelevance_result.json").write_text(
+        "".join(json.dumps(r) + "\n" for r in recs))
+    out = _score_irrelevance(tmp_path, 5)
+    assert out["per_category"]["irrelevance"] == {"accuracy": 1.0, "correct_count": 5, "total_count": 5}
+    assert (out["entries_failed"], out["entries_total"]) == (0, 5)
+
+
+@needs_v4_venv
+def test_score_leaves_failed_entries_out_below_the_limit(tmp_path, monkeypatch):
+    """The real child through the parent: at max_failed_frac (1/20 = 0.05) the failed
+    entry is left out of the score, so irrelevance does not count it as correct, and
+    results.json records the policy; one more (2/20) and the score refuses."""
+    monkeypatch.setenv(bfcl.PYTHON_ENV, V4_PYTHON)
+    d = _irrelevance_dir(tmp_path)
+
+    def write(n_failed):
+        recs = [{"id": f"irrelevance_{i}", "result": INFRA if i < n_failed else "I cannot help with that."}
+                for i in range(20)]
+        (d / "BFCL_v4_irrelevance_result.json").write_text("".join(json.dumps(r) + "\n" for r in recs))
+
+    def score():
+        return _score_irrelevance(tmp_path, 20)
+
+    write(1)
+    out = score()
+    assert out["per_category"]["irrelevance"] == {"accuracy": 1.0, "correct_count": 19, "total_count": 19}
+    assert (out["entries_failed"], out["entries_total"], out["incomplete"]) == (1, 20, True)
+    assert out["entries_failed_by_category"] == {"irrelevance": 1}
+    write(2)
+    with pytest.raises(SystemExit, match="refusing to score: bfcl-v4: entries_failed 2/20 is above the allowed fraction"):
+        score()
+
+
+# -- the side venv's requirements file ----------------------------------------------
+
+FAMILY = Path(__file__).resolve().parents[1]
+
+
+def _requirements_inputs():
+    """The bfcl side-venv inputs, present when the tests run from the family's directory
+    (the repo); the image and make test-src run the tests from an assembled tree that
+    does not carry them."""
+    if not (FAMILY / "bfcl-v4.in").exists():
+        return None
+    return FAMILY
+
+
+@pytest.mark.parametrize("version", ["v3", "v4"])
+def test_requirements_header_names_the_in_and_overrides_files(version):
+    """The compiled file's header documents its inputs; it must name every pin the .in
+    holds and every override the overrides file applies, so the three cannot drift
+    apart (the install, extras.sh, takes the compiled file with --no-deps)."""
+    family = _requirements_inputs()
+    if family is None:
+        pytest.skip("no side-venv inputs beside the tests (inside the image / assembled tree)")
+    header = (family / f"bfcl-{version}-requirements.txt").read_text().splitlines()
+    pins = [line for line in (family / f"bfcl-{version}.in").read_text().splitlines()
+            if line and not line.startswith("#")]
+    compiled_from = next(line for line in header if f"Compiled from (bfcl-{version}.in):" in line)
+    for pin in pins:
+        assert pin in compiled_from, pin
+    overrides = [line.split(" ;")[0].split(">=")[0].split("==")[0].strip()
+                 for line in (family / f"bfcl-{version}-overrides.txt").read_text().splitlines()
+                 if line and not line.startswith("#")]
+    with_line = "".join(header[header.index(compiled_from):])
+    for override in overrides:
+        assert override in with_line, override

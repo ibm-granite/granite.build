@@ -12,7 +12,7 @@ tests sit beside its modules at `<family>/tests/`:
 | Directory                    | Contents                                                                      |
 |------------------------------|-------------------------------------------------------------------------------|
 | `src/core/`                  | CLI, registry, data, meter, serving, sandbox, `benchmarks/nemo_skills.py`, `pyproject.toml`, `uv.lock` |
-| `bfcl/src/`                  | `bfcl` (BFCL v4); `bfcl_v3` and its child `bfcl_v3_child` (BFCL v3, written here, not from upstream; the child runs in the side venv `bfcl/extras.sh` bakes — v3's harness cannot live in this venv) |
+| `bfcl/src/`                  | `bfcl` (BFCL v4) and its child `bfcl_v4_child`; `bfcl_v3` and its child `bfcl_v3_child` (BFCL v3). Written here, not from upstream. Each child runs in its own side venv that `bfcl/extras.sh` bakes (`/opt/bfcl-v4`, `/opt/bfcl-v3`): neither harness can live in this venv |
 | `bird/src/`                  | `birdbench`                                                                   |
 | `ifbench/src/`               | `ifbench` (split out of upstream `chat_if.py`)                                |
 | `judged/src/`                | `judge_general` (profbench, gdpval), `mcpatlas`, `multi_challenge`, `safety`  |

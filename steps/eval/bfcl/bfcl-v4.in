@@ -1,0 +1,7 @@
+# The inputs of bfcl-v4-requirements.txt (the command that compiles it is in its header).
+bfcl-eval==2026.3.23
+# soundfile: imported by bfcl_eval (through qwen-agent), undeclared, as for the bfcl-v3 venv.
+soundfile==0.13.1
+# httpx: the web-search client the child ships beside itself (granite_evals/mcp_search.py,
+# imported from the job venv's assembled source tree, never installed into this venv).
+httpx==0.28.1
