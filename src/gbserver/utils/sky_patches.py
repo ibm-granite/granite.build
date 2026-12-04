@@ -21,6 +21,7 @@ import importlib.metadata
 import inspect
 import logging
 import os
+import shlex
 import shutil
 import sys
 import time
@@ -56,6 +57,11 @@ _SSH_255_BACKOFF_S = 5
 # reused worker keeps its peak RSS, so long-lived workers grow without bound.
 _WORKER_MAX_TASKS_ENV = "SKYPILOT_API_SERVER_WORKER_MAX_TASKS"
 _DEFAULT_WORKER_MAX_TASKS = 100
+
+# Per-cluster setting (slurm.cluster_configs.<cluster>.uv_cache_dir): an absolute
+# path on the Slurm cluster's shared filesystem for uv's cache, writable only by
+# the account the environment launches as. See uv_env_setup.
+_UV_CACHE_DIR_KEY = "uv_cache_dir"
 
 # An image without rsync or apt-get can use a host rsync that an admin mounts
 # here through slurm.container_mounts (`/opt/sky-host-tools/rsync: /usr/bin/rsync`).
@@ -257,22 +263,59 @@ def _patch_slurm_provision() -> None:
     # symlink-wrapped: the wrap's `sudo mkdir` runs on the compute node as the
     # (sudo-less) login user. The workdir is the cluster's sky_base_dir, which
     # the user can write and which is identity-mounted into the container.
+    #
+    # With `uv_cache_dir` set, every command a runner sends to a node exports
+    # uv's wheel cache and Python install directory under that shared path, in
+    # folders named after the account (see uv_env_setup). Unset, SkyPilot's
+    # node-local /tmp cache stays.
+    schemas.register_slurm_property(
+        _UV_CACHE_DIR_KEY, {"type": "string", "pattern": "^/"}
+    )
+    setattr(slurm_instance, "gb_uv_env_setup", uv_env_setup)
     _rewrite(
         slurm_instance,
         "get_command_runners",
         (
             "    return runners\n",
+            "    gb_cluster = slurm_utils.get_slurm_cluster_from_config(provider_config)\n"
             "    workdir = skypilot_config.get_effective_region_config(\n"
             "        cloud='slurm',\n"
-            "        region=slurm_utils.get_slurm_cluster_from_config(provider_config),\n"
+            "        region=gb_cluster,\n"
             "        keys=('workdir',),\n"
+            "        default_value=None)\n"
+            "    uv_cache_dir = skypilot_config.get_effective_region_config(\n"
+            "        cloud='slurm',\n"
+            "        region=gb_cluster,\n"
+            f"        keys=('{_UV_CACHE_DIR_KEY}',),\n"
             "        default_value=None)\n"
             "    for runner in runners:\n"
             "        runner.gb_unwrapped_mount_prefixes = (\n"
             "            [sky_base_dir] if workdir is not None else [])\n"
+            "        if uv_cache_dir:\n"
+            "            runner._ENV_SETUP = gb_uv_env_setup(\n"
+            "                uv_cache_dir, slurm_user or login_node_ssh_user)\n"
             "    return runners\n",
         ),
     )
+
+
+def uv_env_setup(uv_cache_dir: str, account: str) -> str:
+    """The export a Slurm runner puts before each command, for ``uv_cache_dir``.
+
+    Replaces SkyPilot's ``SlurmCommandRunner._ENV_SETUP``
+    (``export UV_CACHE_DIR=/tmp/uv_cache_$(id -u)``), which keeps uv's wheel
+    cache on each node and leaves CPython under the per-cluster ``$HOME``, so
+    both are downloaded again on every cluster. Here both go under the shared
+    path, in folders named after ``account``: the Slurm account the cluster's
+    jobs run as (SkyPilot's submit user, else the login user).
+
+    The name is resolved here, not with ``$(id -u)`` on the node: in-container
+    commands run with ``--container-remap-root``, where every account is uid 0.
+    """
+    base = uv_cache_dir.rstrip("/") or "/"
+    cache = shlex.quote(f"{base}/uv_cache_{account}")
+    python = shlex.quote(f"{base}/uv_python_{account}")
+    return f"export UV_CACHE_DIR={cache} UV_PYTHON_INSTALL_DIR={python}"
 
 
 def _patch_backend() -> None:

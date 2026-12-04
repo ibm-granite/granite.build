@@ -122,6 +122,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can't log in to an older gbserver, and says so before opening the browser. An older CLI
   still works with a new gbserver, through the legacy endpoints, which still need a single
   rest-server worker.
+- **Shared uv cache on SkyPilot Slurm (#867).** A new per-cluster setting,
+  `cloud_config.slurm.cluster_configs.<cluster>.uv_cache_dir`, puts uv's wheel cache and CPython
+  installs for SkyPilot's runtime venv on the cluster's shared filesystem, in folders named
+  after the Slurm account, so only the first cluster downloads them. The path must be writable
+  only by that account. Unset, SkyPilot keeps its node-local `/tmp` cache.
+  See `docs/environments/skypilot-slurm.md`.
 
 ### Changed
 
