@@ -14,19 +14,19 @@
 #
 # Shared CPU base image for the granite-evals family images (images/base/README.md).
 #
-# Every family image installs the same shared stack -- the core's dependencies
-# (src/core) -- in the same `uv sync` layer as its own packages, so every family
-# rebuild reinstalls it. The shared lock resolves that set identically in every
-# CPU family (bfcl's fork pins one of them lower; test/unit/asset/
+# Every family image used to install the shared stack -- the core's
+# dependencies (src/core) -- in the same `uv sync` layer as its own packages,
+# so every family rebuild reinstalled it. The shared lock resolves that set
+# identically in every CPU family (test/unit/asset/
 # test_eval_base_shared_set.py keeps that measured), so this base carries it
-# once. As the CPU family images only grade (no model served), the base carries
-# no torch stack and no vLLM env: the harness venv holds the core's
-# dependencies alone.
+# once, and the CPU family images build FROM it (their Dockerfiles take it as
+# the ARG EVAL_BASE and may only add on top). As the CPU family images only
+# grade (no model served), the base carries no torch stack and no vLLM env:
+# the harness venv holds the core's dependencies alone.
 #
-# THIS IMAGE IS NOT USED YET: the family Dockerfiles move onto it in a later
-# change, which will refuse a base whose lock label (below) differs from its
-# own tree.
-# Build context is steps/eval/ (see the Makefile):
+# The family Dockerfiles build FROM this base and refuse one whose lock label
+# (below) differs from their own tree's files. Build context is steps/eval/
+# (see the Makefile):
 #   podman build --platform linux/amd64 -f images/base/cpu/Dockerfile . -t <registry>/steps/eval/images/base/cpu:<tag>
 #
 # System packages are installed in a throwaway stage and shipped as ONE plain layer.
