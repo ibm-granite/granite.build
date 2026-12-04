@@ -103,10 +103,15 @@ officeqa = [
     "pandas>=2.2",
     "lxml>=5.2",
 ]
-# The inference server. Kept out of the base install so the CLI, tests and the
-# result tooling run on a laptop without CUDA.
-serve = [
-    "vllm==0.27.1",
+# The torch stack the GPU family images share, at the vLLM venv's versions:
+# the GPU base image (images/base/gpu) hardlinks the harness venv's copy
+# against /opt/vllm/.venv's, so the two must agree, and the constraint below
+# keeps every fork that takes any of it on these pins. vLLM itself never joins
+# this venv (images/base/README.md): it is served from its own.
+torch-stack = [
+    "torch==2.14.0",
+    "transformers==5.20.2",
+    "tokenizers==0.23.3",
 ]
 # MCPMark (eval-sys). The extra is empty on purpose: the harness hard-pins
 # litellm==1.80.0 against the nemoskills/tbench camps and its wheel omits
@@ -133,9 +138,9 @@ override-dependencies = [
     # NeMo-Skills (nemoskills, ifbench, bird) declares its cluster orchestration
     # (NeMo-Run, nemo-evaluator-launcher) as hard dependencies. granite-evals runs only
     # its local prepare / generate / evaluate / metrics modules, which never import
-    # them, and NeMo-Run's leptonai pins (httpx==0.27.2,
-    # prometheus-fastapi-instrumentator==7) cannot co-install with vLLM. A marker
-    # outside requires-python drops them from the resolution.
+    # them, and NeMo-Run's leptonai pins httpx==0.27.2, which cannot co-install with
+    # the litellm==1.84.10 NeMo-Skills itself pins (litellm needs httpx>=0.28). A
+    # marker outside requires-python drops them from the resolution.
     "nemo-run ; python_version < '3'",
     "nemo-evaluator-launcher ; python_version < '3'",
     # NeMo-Skills also declares wandb (core/requirements.txt), for its optional
@@ -154,7 +159,6 @@ override-dependencies = [
 constraint-dependencies = [
     "aiohttp>=3.14.4",
     "black>=26.10.1",
-    "dnspython>=2.9.2",
     "gitpython>=3.2.1",
     "hydra-core>=1.3.8",
     "nltk>=3.10.4",
@@ -163,9 +167,18 @@ constraint-dependencies = [
     "pypdf>=6.21.4",
     "soupsieve>=4.0.0",
     "virtualenv>=21.14.13",
+    # The vLLM venv's stack (images/base/vllm), pinned here for every fork that
+    # takes any of it: a family whose harness pulls torch, transformers or
+    # tokenizers on its own must resolve the versions the GPU base image's two
+    # venvs share (test/unit/asset/test_eval_base_shared_set.py checks the lock
+    # resolves exactly these).
+    "torch==2.14.0",
+    "transformers==5.20.2",
+    "tokenizers==0.23.3",
 ]
-# Each image installs one family's extra (plus serve), so families whose pins
-# clash resolve apart. vllm pins torch, so every fork shares the serve layer.
+# Each image installs one family's extra (plus torch-stack on GPU), so families
+# whose pins clash resolve apart; the torch stack itself is constrained to one
+# version set (above), so every fork shares it.
 conflicts = [
     # tau2 pins litellm<1.82.7; mini-swe-agent resolves a newer one.
     [{ extra = "swebench" }, { extra = "tau" }],
