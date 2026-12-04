@@ -49,6 +49,19 @@ class _ReturnsNoFactory(AbstractReadonlySingletonStorageUsingTest):
         return object()
 
 
+class _BrokenFactory(SqliteStorageFactory):
+    """Fails while set_storage_factory() rebuilds the cached storage from it."""
+
+    def create_build_storage(self, *args, **kwargs):
+        raise RuntimeError("database is down")
+
+
+class _ForcesABrokenFactory(AbstractReadonlySingletonStorageUsingTest):
+    @classmethod
+    def _get_storage_factory(cls) -> StorageFactory:
+        return _BrokenFactory()
+
+
 class _StorageTestWithFailingConfig(AbstractStorageTest):
     """Its base setup_class succeeds, then its own setup_class work raises."""
 
@@ -102,11 +115,27 @@ def test_a_later_default_factory_class_does_not_inherit_a_forced_factory(
         _UsesTheDefaultFactory.teardown_class()
 
 
-def test_a_failing_setup_class_restores_the_previous_state(session_default):
+def test_a_setup_class_that_fails_before_replacing_anything_leaves_state_unchanged(
+    session_default,
+):
+    # The factory check fails before set_storage_factory(), so this only checks
+    # that the failure path leaves the state (and the class) clean.
     with pytest.raises(AssertionError, match="StorageFactory instance"):
         _ReturnsNoFactory.setup_class()
     assert _current() == session_default
     assert "_saved_singleton_state" not in _ReturnsNoFactory.__dict__
+
+
+def test_a_setup_class_that_fails_mid_rebuild_restores_the_previous_state(
+    session_default,
+):
+    # set_storage_factory() installs the new factory, then rebuilds the cached
+    # storage from it; a rebuild failure (e.g. the database is down) used to leave
+    # the half-installed factory behind.
+    with pytest.raises(RuntimeError, match="database is down"):
+        _ForcesABrokenFactory.setup_class()
+    assert _current() == session_default
+    assert "_saved_singleton_state" not in _ForcesABrokenFactory.__dict__
 
 
 def test_teardown_class_without_setup_class_is_a_no_op(session_default):
