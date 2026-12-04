@@ -96,6 +96,12 @@ class AbstractReadonlySingletonStorageUsingTest:
     """A helper class to enable running tests on a clean/empty set of admin tables that use a table name prefix to
     avoid wrecking the production/staging g.b tables.
     Sets the global singleton storage instances for each test_*() method.
+
+    setup_class replaces the process-wide storage factory and teardown_class puts
+    the previous one back. Subclasses that override either must call ``super()``,
+    and an override of setup_class that does more work after ``super().setup_class()``
+    must call ``cls.teardown_class()`` if that work raises (pytest skips
+    teardown_class when setup_class raises).
     """
 
     @classmethod

@@ -14,6 +14,7 @@ singleton globals after each test either way.
 from types import SimpleNamespace
 
 import pytest
+from libgbtest.storage.storage import AbstractStorageTest
 from libgbtest.utils import AbstractReadonlySingletonStorageUsingTest
 
 from gbserver.storage import singleton_storage
@@ -46,6 +47,18 @@ class _ReturnsNoFactory(AbstractReadonlySingletonStorageUsingTest):
     @classmethod
     def _get_storage_factory(cls):
         return object()
+
+
+class _StorageTestWithFailingConfig(AbstractStorageTest):
+    """Its base setup_class succeeds, then its own setup_class work raises."""
+
+    @classmethod
+    def _get_storage_factory(cls) -> StorageFactory:
+        return _ForcedFactory()
+
+    @classmethod
+    def _get_test_config(cls):
+        raise RuntimeError("config unavailable")
 
 
 @pytest.fixture
@@ -98,4 +111,10 @@ def test_a_failing_setup_class_restores_the_previous_state(session_default):
 
 def test_teardown_class_without_setup_class_is_a_no_op(session_default):
     _ForcesAFactory.teardown_class()
+    assert _current() == session_default
+
+
+def test_a_failing_subclass_setup_class_restores_the_previous_state(session_default):
+    with pytest.raises(RuntimeError, match="config unavailable"):
+        _StorageTestWithFailingConfig.setup_class()
     assert _current() == session_default
