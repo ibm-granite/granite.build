@@ -183,7 +183,8 @@ def test_bluevela_fixture_matches_the_environment():
     )
     for target in _targets("slurm-bluevela/build.yaml"):
         assert (
-            target["environment_uri"] == "space://pluggable/environments/skypilot/slurm-gpu"
+            target["environment_uri"]
+            == "space://pluggable/environments/skypilot/slurm-gpu"
         )
         acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
         assert (

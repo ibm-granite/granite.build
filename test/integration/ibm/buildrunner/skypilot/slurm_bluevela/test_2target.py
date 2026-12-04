@@ -25,11 +25,11 @@ _get_yaml_spec_dir below.
 from pathlib import Path
 
 import pytest
+from libgbtest.bluevela import requires_bluevela
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
-from libgbtest.bluevela import requires_bluevela
 from libgbtest.constants import extended_testing_only
 
 pytestmark = pytest.mark.ibm
