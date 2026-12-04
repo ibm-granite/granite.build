@@ -150,16 +150,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `granite_evals/serving.py` starts it through `GRANITE_EVALS_VLLM`. The harness venv
   instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
   family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
-  0.23.2 → 0.23.3 (triton and the CUDA wheels with them). Every family Dockerfile now
+  0.23.2 → 0.23.3 (triton and the CUDA wheels with them); the CPU images of bird, ifbench
+  and nemoskills move the same, and swebench's and tau's tokenizers only. Every family Dockerfile now
   builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
   only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
   cannot carry an overlay whiteout, the image gate refuses an image with one, and a
   family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
   accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
-  still records vLLM's version, read from its venv without importing it. Publishing the
-  bases, repinning the recipes and re-baselining the reference results on the new stack
-  follow from this change (the digests land in `images/base/digests.mk` once the bases
-  are published).
+  still records vLLM's version, read from its venv without importing it.
 
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
   lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,

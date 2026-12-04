@@ -165,14 +165,34 @@ def test_versions_record_the_vllm_venvs_version(tmp_path, monkeypatch):
     # venv, so its version is read from that venv's dist-info, without importing
     # vLLM (its mcp/filelock pins cannot share this venv). A venv-shaped
     # directory with a fake dist-info stands in for it.
-    dist = tmp_path / "vllm-venv" / "lib" / "python3.12" / "site-packages" / "vllm-0.33.0.dist-info"
+    dist = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-0.33.0.dist-info"
+    )
     dist.mkdir(parents=True)
-    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: vllm\nVersion: 0.33.0\n")
+    (dist / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm\nVersion: 0.33.0\n"
+    )
     # A package whose name merely starts the same way must not answer for it.
-    other = tmp_path / "vllm-venv" / "lib" / "python3.12" / "site-packages" / "vllm-extra-9.9.9.dist-info"
+    other = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-extra-9.9.9.dist-info"
+    )
     other.mkdir(parents=True)
-    (other / "METADATA").write_text("Metadata-Version: 2.1\nName: vllm-extra\nVersion: 9.9.9\n")
-    monkeypatch.setenv("GRANITE_EVALS_VLLM", str(tmp_path / "vllm-venv" / "bin" / "vllm"))
+    (other / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm-extra\nVersion: 9.9.9\n"
+    )
+    monkeypatch.setenv(
+        "GRANITE_EVALS_VLLM", str(tmp_path / "vllm-venv" / "bin" / "vllm")
+    )
     assert _package_versions(["vllm"]) == {"vllm": "0.33.0"}
     # Unset (local dev): the harness venv's own metadata, which has no vLLM here.
     monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
@@ -189,6 +209,14 @@ def _granite42(d):
         '@ReasoningParserManager.register_module("granite_thinking_parser")\nclass GraniteThinkingParser: ...'
     )
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_vllm_venv(monkeypatch):
+    """The images set GRANITE_EVALS_VLLM (the vLLM venv's binary) and these tests run
+    in them at build time: start every test without it, so a command assertion means
+    the same in the image as on a laptop. Tests that need it set it themselves."""
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
 
 
 def test_vllm_command_resolves_granite42_parsers(tmp_path):
