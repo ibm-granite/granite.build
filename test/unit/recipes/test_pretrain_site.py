@@ -279,3 +279,11 @@ def test_leak_guard_catches_site_tokens(line):
 def test_leak_guard_allows_fake_values():
     for line in ("example_hca0,example_hca1", "registry.example.org/x:1"):
         assert not LEAK.search(line), line
+
+
+@pytest.mark.parametrize("params", [_PARAMS, _EVAL_PARAMS], ids=lambda p: p.parent.name)
+def test_hf_push_org_is_a_site_key_that_pushes_nothing_by_default(params):
+    """The org is a site fact (whose account the space's HF_TOKEN writes to), so
+    the example carries it empty, and neither recipe's parameters.yaml defines it."""
+    assert _site()["HF_PUSH_ORG"] == ""
+    assert "HF_PUSH_ORG" not in get_params_from_file(str(params))

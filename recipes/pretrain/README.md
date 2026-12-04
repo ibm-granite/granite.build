@@ -8,8 +8,8 @@ other parametrization.
 
 | Path | What it is |
 |---|---|
-| [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the evals and the roll-up. |
-| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 112 of them, in 18 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
+| [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the evals, the roll-up and the optional Hugging Face pushes. |
+| [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 113 of them, in 19 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
 | [`pretrain/smoke.yaml`](pretrain/smoke.yaml) | A layer that shortens a run to 4 optimizer steps on one 2-GPU node. |
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
 | [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
@@ -23,10 +23,15 @@ The steps the recipe runs live in [`steps/train/lm-engine/`](../../steps/train/l
 ## The graph
 
 ```
-data-check ──▶ train ──▶ export-N ──▶ eval-<entry>-ckN ──▶ eval-combined
-   (CPU)    (multi-node    (CPU)           (1 GPU)             (CPU)
-                GPU)
+data-check ──▶ train ──▶ export-N ──▶ eval-<entry>-ckN ──▶ eval-combined ──▶ push-evals
+   (CPU)    (multi-node    (CPU)           (1 GPU)             (CPU)            (CPU)
+                GPU)          │
+                              └──▶ push-N
+                                    (CPU)
 ```
+
+The two `push-` targets exist only when `HF_PUSH_ORG` is set; see
+[Publishing to Hugging Face](#publishing-to-hugging-face).
 
 `data-check` runs the training step with `phase: data-check` in one cheap CPU
 job. It reads schemas only, and it fails in seconds on a mis-mounted volume, a
@@ -47,6 +52,8 @@ gbserver dispatches work on rung N while training continues.
 | `export-N` | N is in `EXPORT_RUNGS` **or** `EVAL_RUNGS` |
 | `eval-<entry>-ckN` | N is in `EVAL_RUNGS`, and `<entry>` is in `SCREEN_EVALS` — or N is in `FULL_EVAL_RUNGS`, which runs the whole `EVAL_CATALOG` |
 | `eval-combined` | any `eval-` target exists |
+| `push-N` | `export-N` exists and `HF_PUSH_ORG` is set |
+| `push-evals` | `eval-combined` exists and `HF_PUSH_ORG` is set |
 
 The two rung lists are a **union**, not a subset: an eval rung implies an export
 rung, because an eval scores a Hugging Face directory. Naming a rung in both
@@ -144,6 +151,35 @@ A list or a mapping — `EVAL_CATALOG`, `KERNELS`, `NCCL_ENV` —
 can only arrive in a `--param-file`. `--param KEY=VALUE` hands every value
 through as a string, so a list passed that way renders as the text of a list.
 
+## Publishing to Hugging Face
+
+Pushing is off by default. To turn it on, set `HF_PUSH_ORG` in the recipe
+layer to the Hub org (or user) to publish to, and give the space an `HF_TOKEN`
+secret that can write there. With it set, each run publishes to private repos:
+
+- **One model repo per run**, `<HF_PUSH_ORG>/<repo>`, with each exported rung
+  under `ckpt_<N>/` on `main`. `<repo>` is `HF_PUSH_REPO`, or `<EXP>-<RUN_NAME>`
+  when that is empty.
+- **One dataset repo for the eval roll-up**, `<HF_PUSH_ORG>/<repo>-evals`,
+  holding `summary.csv`, `per_task.csv` and `summary.md`. `pretrain-eval` pushes
+  this one too, under its own `RUN_NAME` unless `HF_PUSH_REPO` names the
+  training run's repo.
+
+A rung is pushed as soon as its export is done, while training continues.
+`push-N` checks that the export is complete (a `config.json` and at least one
+`.safetensors` file) and hands the directory to gbserver's `hfpush` step, which
+uploads it as a separate CPU job. To load a rung:
+
+```python
+from transformers import AutoModelForCausalLM
+
+model = AutoModelForCausalLM.from_pretrained("example-org/<repo>", subfolder="ckpt_20000")
+```
+
+The render rejects an org or repo name the Hub would refuse, before any job is
+queued. Only letters, digits, `.`, `_` and `-` are allowed, and the repo name may
+be at most 90 characters.
+
 ## Resuming
 
 `MAX_RETRIES` (2 by default) lets gbserver retry a failed build in place,
@@ -206,7 +242,7 @@ Each target lands on its own partition:
 
 | Target | Partition | Environment-wide GPU constraint |
 |---|---|---|
-| `data-check`, `export-N`, `eval-combined` (and `pretrain-eval`'s adopt targets and roll-up) | `CPU_PARTITION` | no |
+| `data-check`, `export-N`, `eval-combined`, `push-N`, `push-evals` (and `pretrain-eval`'s adopt targets, roll-up and push) | `CPU_PARTITION` | no |
 | `train` | the environment's default (GPU) partition | yes |
 | `eval-<entry>-ckN` | `EVAL_PARTITION` | yes |
 

@@ -17,6 +17,10 @@
 #   export-<N> --> eval-<entry>-ck<N> --> eval-combined
 #     (CPU)              (1 GPU)             (CPU)
 #
+# and, when the site sets HF_PUSH_ORG, eval-combined --> push-evals (CPU), which
+# publishes the roll-up to the Hub. The exports are another run's, so nothing here
+# pushes a model.
+#
 # THE EVAL AND ROLL-UP TARGETS ARE THE PRETRAINING RECIPE'S OWN TEXT, copied between
 # its markers; test/unit/recipes/test_pretrain_eval_recipe.py holds the two copies
 # byte-identical, so a change to one is a failing test until it is made to both
@@ -137,6 +141,29 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
 <%- set _ = SCREENED.append(e) %>
 <%- endfor %>
 # ─── end catalog ───
+# ─── hf push (shared with pretrain-eval) ───
+# ── Publishing to Hugging Face, checked once ───────────────────────────────
+# HF_PUSH_ORG is the site's: the Hub org (or user) the space's HF_TOKEN writes to.
+# Empty renders no push target at all. HF_PUSH_REPO names the run's repo, and
+# empty means EXP-RUN_NAME, so each run gets its own. A name the Hub refuses would
+# otherwise fail in hfpush, after the rung it was meant to publish was exported,
+# so the names are checked here: the Hub's characters (stricter than an hf:// URI
+# allows) and its 96-character limit, less the "-evals" of the results repo.
+<%- set HF_ORG = (HF_PUSH_ORG | default("") | string | trim) if (HF_PUSH_ORG | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
+<%- set HF_REPO = (HF_PUSH_REPO | string | trim) if (HF_PUSH_REPO | string | trim | lower) not in ("", "null", "none") else (EXP ~ "-" ~ RUN_NAME) %>
+<%- set HUB_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %>
+<%- if HF_ORG %>
+<%- for ch in HF_ORG if ch not in HUB_CHARS %>
+$${ HF_PUSH_ORG_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- for ch in HF_REPO if ch not in HUB_CHARS %>
+$${ HF_PUSH_REPO_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- if HF_REPO | length > 90 %>
+$${ HF_PUSH_REPO_must_be_at_most_90_characters }
+<%- endif %>
+<%- endif %>
+# ─── end hf push ───
 
   targets:
     # ─── adopted exports ────────────────────────────────────────────────────
@@ -630,6 +657,45 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
                 memory: $${REPORT_MEMORY}
               sbatch_options:
                 constraint: null
+<%- if HF_ORG %>
+    #
+    # push-evals publishes the roll-up's directory (summary.csv, per_task.csv,
+    # summary.md) as the private DATASET repo <repo>-evals, on main, through the
+    # same hfpush step as the model pushes. Present only when HF_PUSH_ORG is set.
+    push-evals:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        report:
+          binding: eval-combined.report
+      outputs:
+        hub_results:
+          uri: "hf://huggingface.co/datasets/$${HF_ORG}/$${HF_REPO}-evals/main"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              command: |
+                set -euo pipefail
+                OUT="$${EVAL_DIR}/report"
+                test -f "$OUT/summary.csv" || { echo "push-evals: $OUT has no summary.csv" >&2; exit 1; }
+                ls -l "$OUT"
+                echo "GB_ARTIFACT_ID:hub_results GB_ARTIFACT_PATH:$${EVAL_DIR}/report"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- endif %>
 <%- endif %>
 
     # ─── end evals ───

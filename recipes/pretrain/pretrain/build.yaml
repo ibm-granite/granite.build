@@ -44,6 +44,11 @@
 # retry resumes from the checkpoints the previous attempt wrote.
 ######
 <%- set RUN_DIR = (WORKDIR_ROOT | string).rstrip("/") ~ "/" ~ EXP ~ "/" ~ RUN_NAME %>
+# Rung N's Hugging Face export directory: export-N's output and output_dir, and
+# the folder push-N hands to hfpush. Spelled once, so the three cannot drift.
+<%- macro export_dir(n) -%>
+$${RUN_DIR}/export/ckpt_$${n}/hf
+<%- endmacro %>
 # ── The rungs, checked once ────────────────────────────────────────────────
 # A rung the trainer never writes is not a late error but a target that never
 # dispatches, so each one must sit on the save grid and inside the run. The two
@@ -159,6 +164,29 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
 <%- set _ = SCREENED.append(e) %>
 <%- endfor %>
 # ─── end catalog ───
+# ─── hf push (shared with pretrain-eval) ───
+# ── Publishing to Hugging Face, checked once ───────────────────────────────
+# HF_PUSH_ORG is the site's: the Hub org (or user) the space's HF_TOKEN writes to.
+# Empty renders no push target at all. HF_PUSH_REPO names the run's repo, and
+# empty means EXP-RUN_NAME, so each run gets its own. A name the Hub refuses would
+# otherwise fail in hfpush, after the rung it was meant to publish was exported,
+# so the names are checked here: the Hub's characters (stricter than an hf:// URI
+# allows) and its 96-character limit, less the "-evals" of the results repo.
+<%- set HF_ORG = (HF_PUSH_ORG | default("") | string | trim) if (HF_PUSH_ORG | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
+<%- set HF_REPO = (HF_PUSH_REPO | string | trim) if (HF_PUSH_REPO | string | trim | lower) not in ("", "null", "none") else (EXP ~ "-" ~ RUN_NAME) %>
+<%- set HUB_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %>
+<%- if HF_ORG %>
+<%- for ch in HF_ORG if ch not in HUB_CHARS %>
+$${ HF_PUSH_ORG_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- for ch in HF_REPO if ch not in HUB_CHARS %>
+$${ HF_PUSH_REPO_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- if HF_REPO | length > 90 %>
+$${ HF_PUSH_REPO_must_be_at_most_90_characters }
+<%- endif %>
+<%- endif %>
+# ─── end hf push ───
 # ── The export architecture, resolved once ─────────────────────────────────
 # EXPORT_MODEL_TYPE `auto` reads the knobs the run actually trains with, because the
 # Hugging Face architecture is not a free choice: _export_llama_config ASSERTS the
@@ -474,7 +502,7 @@ $${ wandb_block() }
         # second target reports SUCCESS with an EMPTY output list, and everything
         # downstream of it then waits forever.
         hf_model:
-          uri: "env://$${RUN_DIR}/export/ckpt_$${N}/hf"
+          uri: "env://$${ export_dir(N) }"
           type: model
       steps:
         - step_uri: space://steps/train/lm-engine/export
@@ -485,8 +513,8 @@ $${ wandb_block() }
             # what makes each export read its own global_step<N>/.
             train_dir: "$${RUN_DIR}/train"
             iteration: $${N}
-            # Must equal the path in the hf_model URI above.
-            output_dir: "$${RUN_DIR}/export/ckpt_$${N}/hf"
+            # The path in the hf_model URI above.
+            output_dir: "$${ export_dir(N) }"
             # The trained tokenizer, copied byte for byte -- the same directory the
             # run trained with, so the exported model cannot segment text
             # differently from the model that was fit.
@@ -544,6 +572,64 @@ $${ wandb_block() }
               sbatch_options:
                 constraint: null
 <%- endfor %>
+<%- if HF_ORG %>
+
+    # ─── pushes ─────────────────────────────────────────────────────────────
+    # One push-<N> per exported rung, present only when HF_PUSH_ORG is set. The
+    # target itself uploads nothing: it checks rung <N>'s export is complete and
+    # prints the export directory as its hub_model artifact, and because that
+    # output's URI is hf://, gbserver then queues the builtin hfpush step -- a
+    # separate CPU job, with the space's HF_TOKEN -- which uploads the folder as
+    # ckpt_<N>/ on main of ONE private repo per run. Each rung is published as
+    # soon as its export is done, while training continues. Load one with
+    # from_pretrained("<org>/<repo>", subfolder="ckpt_<N>").
+    #
+    # The path is ABSOLUTE (it hangs off WORKDIR_ROOT) because hfpush runs on
+    # another node and resolves a relative path against its own working
+    # directory.
+<%- for N in RUNGS %>
+
+    push-$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # Rung $${N}'s export, and the ordering that waits for it.
+        hf_model:
+          binding: export-$${N}.hf_model
+      outputs:
+        hub_model:
+          uri: "hf://huggingface.co/$${HF_ORG}/$${HF_REPO}/main/ckpt_$${N}"
+          type: model
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              command: |
+                set -euo pipefail
+                SRC="$${ export_dir(N) }"
+                test -d "$SRC" || { echo "push-$${N}: no export at $SRC" >&2; exit 1; }
+                # A config and no weights is what a crashed export leaves behind,
+                # and a published copy of it does not load.
+                test -f "$SRC/config.json" || { echo "push-$${N}: $SRC has no config.json" >&2; exit 1; }
+                ls "$SRC"/*.safetensors >/dev/null 2>&1 ||
+                  { echo "push-$${N}: $SRC holds no .safetensors weights" >&2; exit 1; }
+                ls -l "$SRC"
+                echo "GB_ARTIFACT_ID:hub_model GB_ARTIFACT_PATH:$${ export_dir(N) }"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- endfor %>
+<%- endif %>
 
     # ─── evals (shared with pretrain-eval) ───
     # One eval-<name>-ck<N> per (evaluated rung, catalog entry), through the generic
@@ -982,6 +1068,45 @@ $${ wandb_block() }
                 memory: $${REPORT_MEMORY}
               sbatch_options:
                 constraint: null
+<%- if HF_ORG %>
+    #
+    # push-evals publishes the roll-up's directory (summary.csv, per_task.csv,
+    # summary.md) as the private DATASET repo <repo>-evals, on main, through the
+    # same hfpush step as the model pushes. Present only when HF_PUSH_ORG is set.
+    push-evals:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        report:
+          binding: eval-combined.report
+      outputs:
+        hub_results:
+          uri: "hf://huggingface.co/datasets/$${HF_ORG}/$${HF_REPO}-evals/main"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              command: |
+                set -euo pipefail
+                OUT="$${EVAL_DIR}/report"
+                test -f "$OUT/summary.csv" || { echo "push-evals: $OUT has no summary.csv" >&2; exit 1; }
+                ls -l "$OUT"
+                echo "GB_ARTIFACT_ID:hub_results GB_ARTIFACT_PATH:$${EVAL_DIR}/report"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- endif %>
 <%- endif %>
 
     # ─── end evals ───

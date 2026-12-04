@@ -30,6 +30,7 @@ _SITE = _PRETRAIN / "site.example.yaml"
 
 _SHARED = [
     ("# ─── catalog (shared with pretrain-eval) ───", "# ─── end catalog ───"),
+    ("# ─── hf push (shared with pretrain-eval) ───", "# ─── end hf push ───"),
     ("# ─── evals (shared with pretrain-eval) ───", "# ─── end evals ───"),
 ]
 
@@ -44,7 +45,7 @@ def _block(path, start, end):
 # ─── The copies stay identical ────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("start,end", _SHARED, ids=["catalog", "evals"])
+@pytest.mark.parametrize("start,end", _SHARED, ids=["catalog", "hf-push", "evals"])
 def test_the_shared_blocks_are_byte_identical(start, end):
     """One source, two files: a change made to one copy only is this failure. The
     eval block decides what is scored and where the results land, so two versions
@@ -234,6 +235,7 @@ def test_the_shared_eval_knobs_match_the_training_recipe():
         "REPORT_CPUS",
         "REPORT_MEMORY",
         "FULL_EVAL_RUNGS",
+        "HF_PUSH_REPO",
     ):
         assert mine[key] == theirs[key], key
 
@@ -251,17 +253,17 @@ def _site_key(key):
 
 
 def _render_placed(tmp_path):
-    return _render(tmp_path, **_PLACEMENT)
+    return _render(tmp_path, HF_PUSH_ORG="example-org", **_PLACEMENT)
 
 
 def _is_cpu_target(name):
-    return name.startswith("export-") or name == "eval-combined"
+    return name.startswith(("export-", "push-")) or name == "eval-combined"
 
 
 def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_path):
     rendered = _render_placed(tmp_path)
     cpu = [n for n in _targets(rendered) if _is_cpu_target(n)]
-    assert {"export-10000", "export-20000", "eval-combined"} <= set(cpu)
+    assert {"export-10000", "export-20000", "eval-combined", "push-evals"} <= set(cpu)
     for name in cpu:
         config = _config(rendered, name)
         assert config["zone"] == _site_key("CPU_PARTITION"), name
@@ -313,3 +315,53 @@ def test_no_target_names_a_launcher_zone(tmp_path):
     for name in _targets(rendered):
         resources = _config(rendered, name)["launcher_config"].get("resources") or {}
         assert "zone" not in resources, name
+
+
+# ─── Publishing to Hugging Face ───────────────────────────────────────────────
+
+
+def test_no_push_target_without_an_org(tmp_path):
+    """site.example.yaml's HF_PUSH_ORG is empty, which renders the graph as it was."""
+    assert yaml.safe_load(_SITE.read_text(encoding="utf-8"))["HF_PUSH_ORG"] == ""
+    assert not [t for t in _targets(_render(tmp_path)) if t.startswith("push-")]
+
+
+def test_push_evals_publishes_the_roll_up(tmp_path):
+    """Only the roll-up: the exports here are another run's, already published (or
+    not) by the build that wrote them, so there is no push-N."""
+    rendered = _render(tmp_path, RUN_NAME="e1", HF_PUSH_ORG="example-org")
+    assert [t for t in _targets(rendered) if t.startswith("push-")] == ["push-evals"]
+    target = _targets(rendered)["push-evals"]
+    exp = yaml.safe_load(_PARAMS.read_text(encoding="utf-8"))["EXP"]
+    assert target["outputs"]["hub_results"] == {
+        "uri": f"hf://huggingface.co/datasets/example-org/{exp}-e1-evals/main",
+        "type": "dataset",
+    }
+    assert [s["binding"] for s in target["inputs"].values()] == ["eval-combined.report"]
+    command = _config(rendered, "push-evals")["command_config"]["command"]
+    report = _targets(rendered)["eval-combined"]["outputs"]["report"]["uri"]
+    path = report[len("env://") :]
+    assert path.startswith("/")
+    assert f"GB_ARTIFACT_ID:hub_results GB_ARTIFACT_PATH:{path}" in command
+
+
+def test_hf_push_repo_overrides_the_repo_name(tmp_path):
+    rendered = _render(tmp_path, HF_PUSH_ORG="example-org", HF_PUSH_REPO="my-model")
+    assert _targets(rendered)["push-evals"]["outputs"]["hub_results"]["uri"] == (
+        "hf://huggingface.co/datasets/example-org/my-model-evals/main"
+    )
+
+
+@pytest.mark.parametrize(
+    "params,message",
+    [
+        ({"HF_PUSH_ORG": "example org"}, "HF_PUSH_ORG_must_be_"),
+        (
+            {"HF_PUSH_ORG": "example-org", "HF_PUSH_REPO": "my/model"},
+            "HF_PUSH_REPO_must_be_",
+        ),
+    ],
+)
+def test_a_bad_hub_name_fails_the_render(tmp_path, params, message):
+    with pytest.raises(Exception, match=message):
+        _render(tmp_path, **params)

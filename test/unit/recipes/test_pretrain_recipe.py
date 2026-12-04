@@ -101,6 +101,9 @@ _SITE_KEYS = {
     # Distinctive values, so a partition hardcoded in build.yaml cannot pass.
     "CPU_PARTITION": "cpu-partition-x",
     "EVAL_PARTITION": "eval-partition-x",
+    # The Hugging Face org the exports and the roll-up are pushed to. Empty pushes
+    # nothing, which is what every test that does not name one renders.
+    "HF_PUSH_ORG": "",
 }
 
 # The knobs the site file sets, so parameters.yaml carries no path at all.
@@ -555,7 +558,11 @@ def test_every_step_uri_is_expected(tmp_path):
 
 
 def test_every_recipe_config_key_is_in_step_schema(tmp_path):
-    for params in ({}, {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"}):
+    for params in (
+        {},
+        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"},
+        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000", "HF_PUSH_ORG": "example-org"},
+    ):
         rendered = _render(tmp_path, **params)
         for target in _targets(rendered):
             step = _step(rendered, target)
@@ -1277,13 +1284,25 @@ def test_the_default_catalog_is_the_designed_one(tmp_path):
 
 
 def _is_cpu_target(name):
-    return name == "data-check" or name.startswith("export-") or name == "eval-combined"
+    return (
+        name == "data-check"
+        or name.startswith(("export-", "push-"))
+        or name == "eval-combined"
+    )
 
 
 def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_path):
-    rendered = _render(tmp_path, EXPORT_RUNGS="", EVAL_RUNGS="10000")
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="", EVAL_RUNGS="10000", HF_PUSH_ORG="example-org"
+    )
     cpu = [n for n in _targets(rendered) if _is_cpu_target(n)]
-    assert {"data-check", "export-10000", "eval-combined"} <= set(cpu)
+    assert {
+        "data-check",
+        "export-10000",
+        "eval-combined",
+        "push-10000",
+        "push-evals",
+    } <= set(cpu)
     for name in cpu:
         config = _config(rendered, name)
         assert config["zone"] == _SITE_KEYS["CPU_PARTITION"], name
@@ -1325,8 +1344,13 @@ def _placement(config, cpu, eval_):
 
 def test_every_target_has_exactly_one_placement(tmp_path):
     rendered = _render(
-        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="20000", FULL_EVAL_RUNGS="20000"
+        tmp_path,
+        EXPORT_RUNGS="10000",
+        EVAL_RUNGS="20000",
+        FULL_EVAL_RUNGS="20000",
+        HF_PUSH_ORG="example-org",
     )
+    assert {"push-10000", "push-20000", "push-evals"} <= set(_targets(rendered))
     seen = {}
     for name in _targets(rendered):
         kind = _placement(
@@ -1351,3 +1375,173 @@ def test_no_target_names_a_launcher_zone(tmp_path):
     for name in _targets(rendered):
         resources = _config(rendered, name)["launcher_config"].get("resources") or {}
         assert "zone" not in resources, name
+
+
+# ─── Publishing to Hugging Face (push-N, push-evals) ──────────────────────────
+
+_ORG = "example-org"
+_MARKER = re.compile(r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:([^\"\s]+)")
+
+
+def _pushes(rendered):
+    return {
+        name: target
+        for name, target in _targets(rendered).items()
+        if name.startswith("push-")
+    }
+
+
+def _marker(rendered, target):
+    """(artifact id, path) of the one GB_ARTIFACT line a push target prints."""
+    command = _config(rendered, target)["command_config"]["command"]
+    (marker,) = _MARKER.findall(command)
+    return marker
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"EXPORT_RUNGS": "10000,20000"},
+        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "20000", "FULL_EVAL_RUNGS": "20000"},
+    ],
+)
+def test_no_push_target_without_an_org(tmp_path, params):
+    """HF_PUSH_ORG empty is the default and renders the graph as it was."""
+    assert _SITE_KEYS["HF_PUSH_ORG"] == ""
+    assert _pushes(_render(tmp_path, **params)) == {}
+
+
+def test_one_push_per_exported_rung(tmp_path):
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="20000,10000", EVAL_RUNGS="30000,10000", HF_PUSH_ORG=_ORG
+    )
+    assert set(_pushes(rendered)) == {
+        "push-10000",
+        "push-20000",
+        "push-30000",
+        "push-evals",
+    }
+    rungs = {n.split("-", 1)[1] for n in _exports(rendered)}
+    assert {n.split("-", 1)[1] for n in _pushes(rendered)} - {"evals"} == rungs
+
+
+def test_each_push_publishes_its_own_rung(tmp_path):
+    """The pairing: push-N binds export-N, names ckpt_N in the repo, and hands
+    hfpush export-N's own directory -- an absolute path, because hfpush is a
+    separate job on another node and resolves a relative one against its own CWD."""
+    params = _layered(tmp_path)
+    rendered = _render(
+        tmp_path, RUN_NAME="r1", EXPORT_RUNGS="10000,20000", HF_PUSH_ORG=_ORG
+    )
+    for rung in ("10000", "20000"):
+        name = f"push-{rung}"
+        target = _targets(rendered)[name]
+        bindings = [spec["binding"] for spec in target["inputs"].values()]
+        assert bindings == [f"export-{rung}.hf_model"], name
+        out = target["outputs"]["hub_model"]
+        assert out["type"] == "model", name
+        assert out["uri"] == (
+            f"hf://huggingface.co/{_ORG}/{params['EXP']}-r1/main/ckpt_{rung}"
+        ), name
+        export_uri = _targets(rendered)[f"export-{rung}"]["outputs"]["hf_model"]["uri"]
+        artifact, path = _marker(rendered, name)
+        assert artifact == "hub_model", name
+        assert path == export_uri[len("env://") :], name
+        assert path.startswith("/"), name
+        assert path == _config(rendered, f"export-{rung}")["output_dir"], name
+
+
+def test_push_refuses_an_incomplete_export(tmp_path):
+    """A config and no weights is what a crashed export leaves behind; pushing it
+    would publish a model that does not load."""
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    step = _step(rendered, "push-10000")
+    assert step["step_uri"] == "space://steps/command"
+    command = step["config"]["command_config"]["command"]
+    assert command.lstrip().startswith("set -euo pipefail")
+    assert "config.json" in command
+    assert ".safetensors" in command
+    assert step["config"]["command_config"]["image"] == _yaml(_PARAMS)["REPORT_IMAGE"]
+
+
+def test_hf_push_repo_overrides_the_repo_name(tmp_path):
+    rendered = _render(
+        tmp_path,
+        EXPORT_RUNGS="10000",
+        EVAL_RUNGS="10000",
+        HF_PUSH_ORG=_ORG,
+        HF_PUSH_REPO="my-model",
+    )
+    targets = _targets(rendered)
+    assert targets["push-10000"]["outputs"]["hub_model"]["uri"] == (
+        f"hf://huggingface.co/{_ORG}/my-model/main/ckpt_10000"
+    )
+    assert targets["push-evals"]["outputs"]["hub_results"]["uri"] == (
+        f"hf://huggingface.co/datasets/{_ORG}/my-model-evals/main"
+    )
+
+
+def test_push_evals_publishes_the_roll_up(tmp_path):
+    params = _layered(tmp_path)
+    rendered = _render(tmp_path, RUN_NAME="r1", EVAL_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    target = _targets(rendered)["push-evals"]
+    bindings = [spec["binding"] for spec in target["inputs"].values()]
+    assert bindings == ["eval-combined.report"]
+    out = target["outputs"]["hub_results"]
+    assert out["type"] == "dataset"
+    assert out["uri"] == (
+        f"hf://huggingface.co/datasets/{_ORG}/{params['EXP']}-r1-evals/main"
+    )
+    artifact, path = _marker(rendered, "push-evals")
+    assert artifact == "hub_results"
+    report = _targets(rendered)["eval-combined"]["outputs"]["report"]["uri"]
+    assert path == report[len("env://") :]
+    assert path.startswith("/")
+    command = _config(rendered, "push-evals")["command_config"]["command"]
+    assert "summary.csv" in command
+
+
+def test_no_push_evals_without_evals(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    assert set(_pushes(rendered)) == {"push-10000"}
+
+
+def test_push_evals_is_inside_the_shared_eval_block():
+    raw = _BUILD.read_text(encoding="utf-8")
+    block = raw.split("─── evals (shared with pretrain-eval) ───", 1)[1].split(
+        "─── end evals ───", 1
+    )[0]
+    assert "push-evals:" in block
+    assert "push-$${N}:" not in block
+
+
+@pytest.mark.parametrize(
+    "params,message",
+    [
+        ({"HF_PUSH_ORG": "example org"}, "HF_PUSH_ORG_must_be_"),
+        ({"HF_PUSH_ORG": "example/org"}, "HF_PUSH_ORG_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "my/model"}, "HF_PUSH_REPO_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "my+model"}, "HF_PUSH_REPO_must_be_"),
+        # The default repo name is EXP-RUN_NAME, so a RUN_NAME the Hub refuses is
+        # caught here, not by hfpush after the first rung has been exported.
+        ({"HF_PUSH_ORG": _ORG, "RUN_NAME": "run:1"}, "HF_PUSH_REPO_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "x" * 91}, "HF_PUSH_REPO_must_be_"),
+    ],
+)
+def test_a_bad_hub_name_fails_the_render(tmp_path, params, message):
+    with pytest.raises(Exception, match=message):
+        _render_text(tmp_path, EXPORT_RUNGS="10000", **params)
+
+
+def test_a_bad_repo_name_is_fine_when_nothing_is_pushed(tmp_path):
+    """The checks guard a push; with HF_PUSH_ORG empty the names are never used."""
+    _render_text(tmp_path, EXPORT_RUNGS="10000", RUN_NAME="run:1")
+
+
+def test_hf_push_org_is_a_site_key_and_hf_push_repo_a_parameter():
+    params = _yaml(_PARAMS)
+    assert "HF_PUSH_ORG" not in params
+    assert params["HF_PUSH_REPO"] == ""
+    site = _yaml(_PRETRAIN / "site.example.yaml")
+    assert site["HF_PUSH_ORG"] == ""

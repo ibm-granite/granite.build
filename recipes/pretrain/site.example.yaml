@@ -148,3 +148,9 @@ COL_NAME: "contents"
 COS_BUCKET: ""
 COS_ROOT: ""
 COS_CACHE_DIR: "/tmp/example-cos-cache"
+
+# ─── Recipe: publishing ──────────────────────────────────────────────
+# The Hugging Face org (or user) the run's exports and eval results are pushed
+# to, as private repos (HF_PUSH_REPO, a recipe parameter, names them). Empty
+# pushes nothing. The space's HF_TOKEN must be able to write to it.
+HF_PUSH_ORG: ""
