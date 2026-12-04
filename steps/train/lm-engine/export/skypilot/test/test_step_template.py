@@ -110,6 +110,15 @@ def test_image_id_renders_from_config_image(image, expected):
     )
 
 
+def test_pythonpath_is_restored_for_the_image_source_tree():
+    """SkyPilot runs the task under `env -u PYTHONPATH`, dropping the image's ENV.
+
+    lm_engine (and its tools/ tree) is not an installed package: the image reaches
+    it only through PYTHONPATH=/app/src, so the launcher has to set it again.
+    """
+    assert _launcher()["envs"]["PYTHONPATH"] == "/app/src"
+
+
 def test_src_is_file_mounted_and_shipped_verbatim():
     """The Python helpers reach the run through file_mounts, un-Jinja'd."""
     assert _launcher()["file_mounts"] == {"src": "src"}
