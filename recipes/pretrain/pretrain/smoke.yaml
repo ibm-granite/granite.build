@@ -76,3 +76,10 @@ EXPORT_MEMORY: 32
 # Nothing to track in 4 steps, and a smoke run should not appear in a project's
 # history as a run.
 WANDB_PROJECT: ""
+
+# ─── Publishing ───────────────────────────────────────────────────────
+# With HF_PUSH_ORG set in the site, every smoke run pushes to ONE fixed repo rather
+# than a new <EXP>-<RUN_NAME> repo per run: each run overwrites ckpt_2/ and ckpt_4/,
+# so smoke checkpoints never pile up in the org. Clear the org on the command line
+# (--param HF_PUSH_ORG=) to skip the pushes entirely.
+HF_PUSH_REPO: "pretrain-smoke"
