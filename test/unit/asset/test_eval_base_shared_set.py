@@ -7,23 +7,26 @@ is taken from.
 steps/eval/images/base/{gpu,cpu} (image-base-gpu / image-base-cpu in
 steps/eval/Makefile) carry what every family image installs anyway, so a
 family rebuild stops reinstalling it. Both carry the harness venv with the
-src/core dependencies. The GPU base also carries vLLM in a virtualenv of its
-own (/opt/vllm/.venv, resolved from images/base/vllm's lock), because
-vLLM >= 0.32 cannot share an environment with the harnesses (it requires
-mcp>=2.2.0 and filelock>=3.20.3; nemo-skills 0.7.0 requires mcp<2.0 and
-bfcl-eval pins filelock==3.20.0).
+src/core dependencies; the GPU base's also carries the core's `torch-stack`
+extra, at the vLLM venv's versions. The GPU base also carries vLLM in a
+virtualenv of its own (/opt/vllm/.venv, resolved from images/base/vllm's
+lock), because vLLM >= 0.32 cannot share an environment with the harnesses
+(it requires mcp>=2.2.0 and filelock>=3.20.3; nemo-skills 0.7.0 requires
+mcp<2.0 and bfcl-eval pins filelock==3.20.0).
 
-A family image adds its own extra on top of a base, so it finds the shared set
-already installed only if its resolution agrees with the base's on it. These
-tests re-derive both sides from the locks (uv export --frozen, offline, on a
-temp copy of each lock pair) and compare them as sets of (name, version)
+A family image may only ADD to its base (its sync runs with --inexact, never
+removing a base package, because replacing or deleting a base file leaves
+overlay whiteouts SLURM's image import cannot apply), so it finds the shared
+set already installed only if its resolution agrees with the base's on it.
+These tests re-derive both sides from the locks (uv export --frozen, offline,
+on a temp copy of each lock pair) and compare them as sets of (name, version)
 pairs, after evaluating every marker for the platform the images run on:
 linux/amd64 (the Makefile builds --platform linux/amd64) under the
 python:3.12-slim-bookworm interpreter. uv export resolves each fork for every
 platform and Python at once, so a line-by-line comparison would be wrong twice
 over: a marker-split package appears at several versions, and a family that
 replaces a package on the image's platform can still carry the base's version
-on another platform's branch.
+on another platform's marker branch.
 """
 
 import os
@@ -62,6 +65,16 @@ def _make_var(name):
 
 GPU_FAMILIES = _make_var("FAMILIES")
 CPU_FAMILIES = _make_var("CPU_FAMILIES")
+
+
+@lru_cache(maxsize=None)
+def _family_extras():
+    """The extras the core's pyproject.toml defines, by name. A family without
+    one (bfcl: its harnesses live in hash-locked side venvs, beside the job
+    venv) installs only what its base already carries."""
+    pyproject = tomllib.loads((_CORE / "pyproject.toml").read_text())
+    return set(pyproject["project"]["optional-dependencies"])
+
 
 # The environment every marker is evaluated for: the platform the images run
 # on. default_environment() fills the variables no marker in these locks uses
@@ -150,10 +163,32 @@ def _export(pair, extras=()):
 def _resolve(*extras):
     """The pins src/core's lock resolves for these extras, on the image's
     platform: what a harness venv synced with `uv sync --no-dev --extra ...`
-    installs. No extras is the base's own set. A GPU family is compared
-    without the core's `serve` extra on purpose: the base never carries it
-    (vLLM lives in its own env), and the vLLM raise (#768) empties it."""
+    installs. No extras is the CPU base's own set; `torch-stack` alone is the
+    GPU base's (the harness venv never contains vLLM: it lives in its own
+    env, /opt/vllm/.venv)."""
     return _export(_CORE, tuple(extras))
+
+
+def _family_extra(family):
+    """The extra a family image syncs into the harness venv, or None when it
+    has none (bfcl: only what the base carries)."""
+    return family if family in _family_extras() else None
+
+
+def _family_pins(kind, family):
+    """The pins a family image's harness venv resolves: the base's extras plus
+    the family's own (a GPU family adds its extra to torch-stack, a CPU family
+    to the bare core set)."""
+    extras = [] if kind == "cpu" else ["torch-stack"]
+    if (extra := _family_extra(family)) is not None:
+        extras.append(extra)
+    return _resolve(*extras)
+
+
+def _base_pins(kind):
+    """The pins a base image's harness venv resolves: the core set (CPU) or
+    the core set plus the torch stack (GPU)."""
+    return _resolve(*([] if kind == "cpu" else ["torch-stack"]))
 
 
 @lru_cache(maxsize=None)
@@ -168,21 +203,16 @@ def _vllm_lock_pins():
 
 # Every family whose resolution replaces a base package, computed from the
 # locks (uv export, base vs base+family, markers evaluated for the image's
-# platform), never guessed. bfcl's fork pins filelock==3.20.0 where the base
-# (and every other fork) resolves 4.2.1: bfcl-eval's blanket pin, whose
-# advisory does not affect it (the accepted case in scan-ignore's terms).
-# Expected to stay until bfcl-eval moves off that pin.
-_REPLACES_BASE = {
-    ("cpu", "bfcl"): {("filelock", "4.2.1")},
-    ("gpu", "bfcl"): {("filelock", "4.2.1")},
-}
+# platform), never guessed. No family is expected to replace one: the bfcl
+# fork that pinned filelock lower left the shared lock with its extra (its
+# harnesses run from side venvs now), so a measured entry here is news.
+_REPLACES_BASE: dict[tuple[str, str], frozenset] = {}
 
 
-def _replaced_base_pins(family_pins):
-    """The base pins a family's resolution would move. The core's own
-    dependencies are unconditional, so a family fork must carry each of them,
-    at the same version."""
-    return set(_resolve() - family_pins)
+def _replaced_base_pins(kind, family_pins):
+    """The base pins a family's resolution would move: what the family's
+    --inexact sync would replace in the base's layer."""
+    return set(_base_pins(kind) - family_pins)
 
 
 def test_the_base_sets_are_parsed():
@@ -192,19 +222,34 @@ def test_the_base_sets_are_parsed():
     core_names = {n for n, _ in core}
     assert {"datasets", "httpx", "huggingface-hub", "pyyaml"} <= core_names
     assert 30 < len(core)
-    # The harness venv never contains vLLM: it lives in /opt/vllm/.venv.
-    assert "vllm" not in core_names
+    # The torch stack joins the GPU base's harness venv, at the vLLM venv's
+    # versions; the harness venv never contains vLLM itself.
+    gpu_names = {n for n, _ in _resolve("torch-stack")}
+    assert {"torch", "transformers", "tokenizers"} <= gpu_names
+    assert "vllm" not in gpu_names
     vllm = _vllm_lock_pins()
     assert {"vllm", "torch", "transformers", "tokenizers", "triton"} <= set(vllm)
     assert 150 < len(vllm)
 
 
+def test_every_family_has_an_extra_or_is_known_side_venv():
+    # A family whose name stops matching an extra by typo would silently
+    # compare the base's own set, so the two known shapes are pinned: bfcl
+    # has no extra (its harnesses live in side venvs), every other family
+    # has exactly the extra named after it.
+    assert _family_extra("bfcl") is None
+    for family in [*GPU_FAMILIES, *CPU_FAMILIES]:
+        if family == "bfcl":
+            continue
+        assert _family_extra(family) == family, family
+
+
 @pytest.mark.parametrize("family", GPU_FAMILIES)
 def test_gpu_base_set_resolves_in_every_family(family):
-    # The GPU base's harness venv carries the core set; a family image adds
-    # its own extra on top of it.
-    allowed = _REPLACES_BASE.get(("gpu", family), set())
-    replaced = _replaced_base_pins(_resolve(family))
+    # The GPU base's harness venv carries the core set plus the torch stack;
+    # a family image adds its own extra on top of it, and may only add.
+    allowed = _REPLACES_BASE.get(("gpu", family), frozenset())
+    replaced = _replaced_base_pins("gpu", _family_pins("gpu", family))
     assert replaced <= allowed, (
         f"{family}'s resolution replaces the GPU base's {sorted(replaced - allowed)}: "
         "the base image and the family image would disagree on them"
@@ -214,9 +259,9 @@ def test_gpu_base_set_resolves_in_every_family(family):
 @pytest.mark.parametrize("family", CPU_FAMILIES)
 def test_cpu_base_set_resolves_in_every_family(family):
     # The CPU base's harness venv carries the core set alone; a family image
-    # adds its own extra on top of it.
-    allowed = _REPLACES_BASE.get(("cpu", family), set())
-    replaced = _replaced_base_pins(_resolve(family))
+    # adds its own extra on top of it, and may only add.
+    allowed = _REPLACES_BASE.get(("cpu", family), frozenset())
+    replaced = _replaced_base_pins("cpu", _family_pins("cpu", family))
     assert replaced <= allowed, (
         f"{family}'s resolution replaces the CPU base's {sorted(replaced - allowed)}: "
         "the base image and the family image would disagree on them"
@@ -225,16 +270,30 @@ def test_cpu_base_set_resolves_in_every_family(family):
 
 def test_the_allowance_table_lists_exactly_the_diff():
     # The table above must name what actually differs, no more: a re-lock that
-    # closes (or widens) a fork fails here, so the allowance is re-measured
-    # instead of silently rotting.
+    # introduces (or removes) a replacement fails here, so the allowance is
+    # re-measured instead of silently rotting.
     for kind, families in (("cpu", CPU_FAMILIES), ("gpu", GPU_FAMILIES)):
         for family in families:
-            allowed = _REPLACES_BASE.get((kind, family), set())
-            replaced = _replaced_base_pins(_resolve(family))
+            allowed = _REPLACES_BASE.get((kind, family), frozenset())
+            replaced = _replaced_base_pins(kind, _family_pins(kind, family))
             assert replaced == allowed, (
                 f"the {kind} allowance for {family} is stale: the lock now "
                 f"replaces {sorted(replaced)}, the table says {sorted(allowed)}"
             )
+
+
+def test_the_core_lock_pins_the_torch_stack_at_the_vllm_envs_versions():
+    """The core's torch-stack extra (what the GPU base syncs into the harness
+    venv) resolves torch, transformers and tokenizers at exactly the versions
+    the vLLM env's lock pins: the base hardlinks the stack between the two
+    venvs, so a drift would store it twice and leave the venvs disagreeing."""
+    vllm = _vllm_lock_pins()
+    harness = dict(_resolve("torch-stack"))
+    for name in ("torch", "transformers", "tokenizers"):
+        assert harness.get(name) == vllm[name], (
+            f"src/core's lock resolves {name}=={harness.get(name)}, the vLLM "
+            f"env's lock {vllm[name]}: the two stacks have drifted"
+        )
 
 
 def test_the_vllm_env_lock_agrees_with_its_label_and_the_distill_stack():

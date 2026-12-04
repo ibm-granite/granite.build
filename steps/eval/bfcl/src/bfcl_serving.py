@@ -11,7 +11,7 @@ prints the extra ``vllm serve`` arguments, one per line (none, or the budget). N
 
 The budget: FC sends no max_tokens, so a checkpoint that loops runs to the end of its
 context, into the client's 600 s timeout, an infrastructure error instead of its (wrong)
-answer. Served with ``--override-generation-config '{"max_new_tokens":16384}'``, vLLM 0.27.1
+answer. Served with ``--override-generation-config '{"max_new_tokens":16384}'``, vLLM 0.33.0
 caps a request that sends no max_tokens at min(16384, the context left) (get_max_tokens).
 A served default, not a request field: vLLM rejects a request whose prompt plus its
 max_tokens exceeds the context (renderers/params.py), so a client-side default would turn
@@ -23,7 +23,7 @@ It is applied only when nothing else sets the output length:
   2) (bfcl-v4 has no handler option: always FC);
 - not with an explicit ``max_tokens`` option, which is sent with every request;
 - not when the step's vllm_args set the generation config (recorded as unknown): vLLM
-  0.27.1's serve parser reads it from ``--override-generation-config`` (a later JSON one
+  0.33.0's serve parser reads it from ``--override-generation-config`` (a later JSON one
   replaces the budget; dotted keys too), ``--generation-config``, a ``--config`` file,
   with underscores for dashes and any unique prefix;
 - not when the checkpoint's generation_config.json sets ``max_new_tokens`` (vLLM applies

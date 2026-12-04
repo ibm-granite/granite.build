@@ -115,7 +115,9 @@ class VLLMServer:
     def command(self) -> list[str]:
         c = self.config
         cmd = [
-            "vllm", "serve", c.model,
+            # The images keep vLLM in a venv of its own (images/base/README.md),
+            # off PATH; they point at its binary through this variable.
+            os.environ.get("GRANITE_EVALS_VLLM") or "vllm", "serve", c.model,
             "--host", "127.0.0.1",
             "--port", str(self.port),
             "--served-model-name", c.served_model_name,

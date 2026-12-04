@@ -18,12 +18,14 @@
 # One image per benchmark family, because the upstream harnesses' own dependencies
 # conflict with one another (see [tool.uv] conflicts in src/core/pyproject.toml).
 # Build context is steps/eval/ (see the Makefile):
-#   podman build --platform linux/amd64 -f officeqa/Dockerfile.cpu . -t <registry>/steps/eval/officeqa/images/cpu:<tag>
+#   podman build --platform linux/amd64 --build-arg EVAL_BASE=<base-ref> -f officeqa/Dockerfile.cpu . -t <registry>/steps/eval/officeqa/images/cpu:<tag>
 #
-# CPU sibling of the GPU image for `--phase score` (grading, no model served):
-# no vLLM. The image carries the shared granite_evals core (src/core) overlaid
-# with this family's benchmark modules (officeqa/src) and the family's pinned
-# harness (the `officeqa` extra).
+# CPU sibling of the GPU image for `--phase score` (grading, no model served): it builds FROM the
+# shared CPU base (images/base/README.md), which the Makefile passes as the EVAL_BASE build arg and
+# which carries the system layer (the enroot CLI included) and the harness venv with the core's
+# dependencies alone -- no torch stack and no vLLM. On top of it the image carries the shared
+# granite_evals core (src/core) overlaid with this family's benchmark modules (officeqa/src) and the
+# family's pinned harness (the `officeqa` extra).
 #
 # LICENSE / DATA: upstream's scorer and page extraction are Apache-2.0 (ported into
 # this repo with attribution). The question CSVs and the parsed corpus are
@@ -45,82 +47,32 @@
 #     pandas          BSD-3-Clause
 #     lxml            BSD-3-Clause
 # (transitives as resolved by src/core/uv.lock, the same set every family image
-# ships; no vllm -- that is the GPU image's `serve` extra).
+# ships; no vllm anywhere -- it lives in the GPU base's own venv).
 #
-# System packages are installed in a throwaway stage and shipped as ONE plain layer.
-# Installing them on top of the base image in place would replace files the base ships
-# (e.g. the /etc/alternatives awk links), leaving overlay whiteouts. An unprivileged
-# unsquashfs (Pyxis) cannot create those, so the container would not start on SLURM.
-# Tag AND digest: the tag says which Python and Debian release, the digest makes a
-# rebuild start from the base the published image was built on (Python 3.12.16 on
-# bookworm, resolved 2026-11-24). Bump both together.
-FROM python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0 AS sysdeps
 
-ARG ENROOT_VERSION=4.2.1
+# A family layer may only ADD to the base. Replacing or deleting a file the
+# base ships leaves overlay whiteouts, and an unprivileged unsquashfs (Pyxis)
+# cannot apply those, so the container would not start on SLURM; the syncs
+# below therefore run --inexact (they never remove a base package), and the
+# image gate (scan-image-<family> / scan-image-cpu-<family>) refuses an image
+# with a whiteout in any layer.
+ARG EVAL_BASE
+FROM ${EVAL_BASE}
 
-# No compiler: no build step compiles anything (every sdist the image installs is pure
-# Python) and, without vLLM, nothing compiles kernels at run time. build-essential
-# would also bring libc6-dev and the kernel headers (linux-libc-dev) into the image.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        bash ca-certificates curl git jq gawk parallel pigz squashfs-tools zstd \
-        libcap2-bin procps \
-    && arch=$(dpkg --print-architecture) \
-    && curl -fsSLO "https://github.com/NVIDIA/enroot/releases/download/v${ENROOT_VERSION}/enroot_${ENROOT_VERSION}-1_${arch}.deb" \
-    && apt-get install -y --no-install-recommends ./enroot_${ENROOT_VERSION}-1_${arch}.deb \
-    && rm -f ./enroot_*.deb && rm -rf /var/lib/apt/lists/*
-
-# Security updates from Debian's security archive: the base is a snapshot, and its
-# packages fall behind the archive's fixes. The upgrade reads a sources list naming
-# bookworm-security only, so neither a point release (bookworm, bookworm-updates) nor a
-# vendor repository moves any other package: those keep the versions installed above.
-# Not reproducible from the commit alone: a later rebuild picks up newer security
-# packages, so the published, trivy-scanned digest is the record of what shipped.
-# pip is removed from the base interpreter: nothing in the image runs it (uv installs
-# every environment), and its vendored copies carry advisories of their own.
-RUN mkdir /tmp/apt-security \
-    && printf '%s\n' 'Types: deb' 'URIs: http://deb.debian.org/debian-security' \
-        'Suites: bookworm-security' 'Components: main' \
-        'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
-        > /tmp/apt-security/security.sources \
-    && apt-get update -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/apt-security \
-    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-        -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/apt-security \
-        -o Dpkg::Options::=--force-confold \
-    && rm -rf /tmp/apt-security /var/lib/apt/lists/* \
-    && python3 -m pip uninstall -y --root-user-action=ignore pip
-
-COPY --from=ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 /uv /usr/local/bin/uv
-
-FROM scratch
-COPY --from=sysdeps / /
-# What the python base image would have set.
-ENV PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
-    LANG=C.UTF-8
-
-ENV EVALS_HOME=/opt/granite-evals
-WORKDIR ${EVALS_HOME}
-# UV_NO_CACHE: keep uv's download cache, a second unpacked copy of every package the
-# image installs, out of the layers.
-ENV UV_PROJECT_ENVIRONMENT=${EVALS_HOME}/.venv \
-    UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_NO_CACHE=1 \
-    VIRTUAL_ENV=${EVALS_HOME}/.venv \
-    PATH=${EVALS_HOME}/.venv/bin:$PATH
-
-# One sync with every extra, in a single layer. A later sync that re-resolved a package
-# would replace files from this layer and leave overlay whiteouts (see above). Dependencies
-# come first so code edits don't reinstall them. --chmod: the build host's checkout may be
-# unreadable to other users, which COPY would preserve.
+# One sync with the family's extra, in a single layer. --inexact: a package the
+# base installed but this fork's resolution drops is left in place, not removed
+# (see the header). Dependencies come first so code edits don't reinstall them.
+# --chmod: the build host's checkout may be unreadable to other users, which
+# COPY would preserve.
 COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 
-RUN uv sync --locked --no-install-project --no-dev --extra officeqa
+RUN uv sync --locked --inexact --no-install-project --no-dev --extra officeqa
 # The shared core first, then the family's modules merged into the same package.
 COPY --chmod=755 src/core/granite_evals ./src/granite_evals
 COPY --chmod=755 officeqa/src ./src/granite_evals/benchmarks
 COPY --chmod=755 src/core/tests ./tests
 COPY --chmod=755 officeqa/tests ./tests
-RUN uv sync --locked --no-dev --extra officeqa \
+RUN uv sync --locked --inexact --no-dev --extra officeqa \
     && uv run --no-sync --with pytest pytest -q -p no:cacheprovider --basetemp=/opt/granite-evals/.pytest-tmp tests \
     && granite-evals list \
     && rm -rf /opt/granite-evals/.pytest-tmp /tmp/pytest-of-root

@@ -14,29 +14,29 @@
 #
 # Shared GPU base image for the granite-evals family images (images/base/README.md).
 #
-# Every family image installs the same shared stack -- the core's dependencies
-# (src/core) plus vLLM and its torch stack -- in the same `uv sync` layer as its own
-# packages, so every family rebuild reinstalls ~9 GB. The shared lock resolves
-# the core set identically in every family (bfcl's fork pins one of them lower;
-# test/unit/asset/test_eval_base_shared_set.py keeps that measured), so this
-# base carries it once.
+# Every family image used to install the same shared stack -- the core's
+# dependencies (src/core) plus vLLM and its torch stack -- in the same `uv sync`
+# layer as its own packages, so every family rebuild reinstalled ~9 GB. The shared
+# lock resolves the core set identically in every family
+# (test/unit/asset/test_eval_base_shared_set.py keeps that measured), so this
+# base carries it once, and the family images build FROM it (their Dockerfiles
+# take it as the ARG EVAL_BASE and may only add on top).
 #
 # vLLM gets a virtualenv of its OWN (/opt/vllm/.venv), and the harness venv
 # never contains it: vLLM >= 0.32 cannot share an environment with the eval
 # harnesses -- it requires mcp>=2.2.0 and filelock>=3.20.3, while nemo-skills
 # 0.7.0 (the bird, ifbench and nemoskills families) requires mcp<2.0 and
 # bfcl-eval pins filelock==3.20.0 -- and granite-evals runs it as a separate
-# process anyway (src/core/granite_evals/serving.py, `vllm serve ...`). So this
-# Dockerfile never runs the core's `--extra serve`: the harness venv gets the
-# core's dependencies only. images/base/vllm's lock pins torch, transformers and
-# tokenizers at the distill GPU image's versions (steps/train/distill/images/gpu),
-# on purpose; the families that need torch get the same versions, locked in the
-# core, with the vLLM raise (#768).
+# process anyway (src/core/granite_evals/serving.py, `vllm serve ...`). So the
+# core has no vLLM extra any more: the harness venv is synced with the core's
+# dependencies plus its `torch-stack` extra, which pins torch, transformers and
+# tokenizers at exactly the vLLM venv's versions (images/base/vllm's lock, at
+# the distill GPU image's, steps/train/distill/images/gpu), so the multi-GB
+# stack is hardlinked between the two venvs, not stored twice.
 #
-# THIS IMAGE IS NOT USED YET: the family Dockerfiles move onto it in a later
-# change (with a vLLM raise and the core lock's serve extra emptied), which
-# will refuse a base whose lock label (below) differs from its own tree.
-# Build context is steps/eval/ (see the Makefile):
+# The family Dockerfiles build FROM this base and refuse one whose lock label
+# (below) differs from their own tree's files. Build context is steps/eval/
+# (see the Makefile):
 #   podman build --platform linux/amd64 -f images/base/gpu/Dockerfile . -t <registry>/steps/eval/images/base/gpu:<tag>
 #
 # System packages are installed in a throwaway stage and shipped as ONE plain layer.
@@ -126,9 +126,9 @@ COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 #      (vLLM and the torch stack it forces). UV_PROJECT_ENVIRONMENT points
 #      that one command at /opt/vllm/.venv; every other command in this RUN
 #      keeps the ENV block's harness venv.
-#   b. the harness env at ${EVALS_HOME}/.venv: the core's dependencies only
-#      (`uv sync --locked`, no extras, no project code -- each family image
-#      adds its own).
+#   b. the harness env at ${EVALS_HOME}/.venv: the core's dependencies plus
+#      its `torch-stack` extra (`uv sync --locked --extra torch-stack`, no
+#      project code -- each family image adds its own and its family extra).
 #   c. the cache removed.
 #
 # UV_CACHE_DIR / UV_LINK_MODE / UV_NO_CACHE override the ENV block for this
@@ -136,11 +136,11 @@ COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 # at the same version is HARDLINKED into each venv from the same cache entry
 # (same wheel, same cache, one inode). Hardlinks inside one layer are stored
 # once: the layer tar writes the file's content for the first link and link
-# entries for the rest. Today the two share only small packages; once the torch
-# stack joins the harness env (#768), its multi-GB is paid for once. That is
-# also why this must be one RUN (a second layer would store its own copy) and
-# why the cache is removed in the SAME one: a later layer's removal would
-# leave the cached copies in this one.
+# entries for the rest. The torch stack is installed in BOTH venvs at the same
+# versions (the core's torch-stack extra pins the vLLM lock's), so its multi-GB
+# is paid for once. That is also why this must be one RUN (a second layer would
+# store its own copy) and why the cache is removed in the SAME one: a later
+# layer's removal would leave the cached copies in this one.
 #
 # test -n: a build without the lock-hash build arg (a lock file missing on the
 # build host makes the Makefile's hash come out empty) must fail here, not
@@ -149,13 +149,13 @@ RUN test -n "$EVAL_LOCK_SHA256" \
     && export UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=hardlink UV_NO_CACHE=0 \
     && (cd /opt/vllm && UV_PROJECT_ENVIRONMENT=/opt/vllm/.venv \
         uv sync --locked --no-dev --no-install-project) \
-    && uv sync --locked --no-install-project --no-dev \
+    && uv sync --locked --no-install-project --no-dev --extra torch-stack \
     && rm -rf /tmp/uv-cache
 
 # The vLLM binary the eval steps serve with. Deliberately NOT on PATH -- not
 # even after the harness venv -- so the harness venv can never import vLLM
 # (the mcp / filelock conflicts above): serving.py starts it as a separate
-# process, and the later code change runs it through this absolute path.
+# process, through this absolute path (GRANITE_EVALS_VLLM).
 ENV GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm
 
 # No GRANITE_EVALS_SANDBOX and no HF_HOME: those stay per family. The base is

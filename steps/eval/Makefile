@@ -31,6 +31,11 @@
 #   make prefetch HF_HOME=/path/to/hf-cache       download the pinned HF datasets into a cache
 #   make check-pins                               verify the dataset pins against the source
 #
+# Every family image builds FROM the shared base images: EVAL_BASE_GPU /
+# EVAL_BASE_CPU (images/base/digests.mk, by digest) name them, must be set, and
+# are checked against this tree's lock hash. Override one on the command line
+# (make image-bird EVAL_BASE_GPU=<ref>) for a trial build against a local base.
+#
 # Image references are the ones the recipes pin (recipes/evals/<family>/...):
 # ${REGISTRY}/steps/eval/<family>/images/gpu:${IMAGE_VERSION} and .../images/cpu:...
 # The shared base images live at ${REGISTRY}/steps/eval/images/base/{gpu,cpu}:${IMAGE_VERSION}.
@@ -51,14 +56,18 @@ cpu_ref = $(REGISTRY)/steps/eval/$(1)/images/cpu:$(IMAGE_VERSION)
 
 # The shared base images (images/base/{gpu,cpu}; see the base targets below and
 # images/base/README.md): the stack every family image installs anyway -- the core's
-# dependencies, plus on GPU vLLM and its torch stack in a virtualenv of their
+# dependencies, plus on GPU the torch stack and vLLM in a virtualenv of its
 # own (images/base/vllm) -- resolved once from the same locks, so a family rebuild
 # does not reinstall it. Built, gated and published on their own; deliberately not in
 # FAMILIES / CPU_FAMILIES, so images / scan-images / publish-images leave them alone.
-# No family Dockerfile builds from them yet.
+# Every family Dockerfile builds FROM them, through the ARG EVAL_BASE the image
+# targets below pass: EVAL_BASE_GPU / EVAL_BASE_CPU (images/base/digests.mk, by
+# digest, filled after the bases are published; overridable on the command line
+# for a trial build against a local base).
 base_gpu_ref = $(REGISTRY)/steps/eval/images/base/gpu:$(IMAGE_VERSION)
 base_cpu_ref = $(REGISTRY)/steps/eval/images/base/cpu:$(IMAGE_VERSION)
 BASE_REFS := $(base_gpu_ref) $(base_cpu_ref)
+include images/base/digests.mk
 # sha256 over the lock files each base resolves from, concatenated in order, passed
 # to the Dockerfiles as a build arg and written into the image as LABEL
 # org.granitebuild.eval-lock-sha256: a family build will refuse a base whose label
@@ -82,6 +91,36 @@ EVAL_LOCK_SHA256_GPU := $(shell cat $(EVAL_LOCK_FILES_GPU) | if command -v sha25
 define require-lock-sha
 	@test -n "$(2)" || { echo "make $@: $(1) is empty -- no sha256 tool on the host, or overridden empty?" >&2; exit 1; }; \
 	for f in $(3); do test -r "$$f" || { echo "make $@: $$f, hashed into $(1), is missing or unreadable" >&2; exit 1; }; done
+endef
+
+# ---- The base a family image builds FROM ---------------------------------------
+# A family Dockerfile's FROM is the ARG EVAL_BASE, and the build must refuse to
+# run without one (docker's own error for an empty FROM is far less helpful)
+# and against a base resolved from a different lock than this tree's. The
+# references live in images/base/digests.mk, by digest, filled after a
+# publish-images-base lands; a command-line override
+# (`make image-bird EVAL_BASE_GPU=<ref>`) builds against a local or trial base.
+#
+# require-eval-base <value> <variable>: refuse an empty base reference.
+define require-eval-base
+	@test -n "$(1)" || { echo "make $@: $(2) is empty -- the family Dockerfiles build FROM it. Fill it in images/base/digests.mk (after make publish-images-base), or pass one on the command line: make $@ $(2)=<base-image-ref>" >&2; exit 1; }
+endef
+
+# check-eval-base <base ref> <base variable> <sha variable> <this tree's sha>: the
+# base image must label itself with this tree's EVAL_LOCK_SHA256
+# (org.granitebuild.eval-lock-sha256; the base targets compute it from the same
+# files). A base whose label differs was resolved from a different lock, so a
+# family image built on it would disagree with it on the shared set; a missing
+# label is a mismatch. The image is pulled first when it is not in local storage
+# (a digest reference has no tag to have built locally).
+define check-eval-base
+	@$(DOCKER) image inspect "$(1)" >/dev/null 2>&1 || $(DOCKER) pull "$(1)" \
+		|| { echo "make $@: cannot find or pull the base image $(1)" >&2; exit 1; }; \
+	label=$$($(DOCKER) image inspect --format '{{ index .Config.Labels "org.granitebuild.eval-lock-sha256" }}' "$(1)" 2>/dev/null); \
+	if [ "$$label" != "$(4)" ]; then \
+		echo "make $@: $(1) was built from a different lock: its org.granitebuild.eval-lock-sha256 label is '$$label', this tree's $(3) is '$(4)'. Rebuild and publish the bases from this tree (make images-base REGISTRY=... IMAGE_VERSION=...), update images/base/digests.mk, or point $(2) at the matching base." >&2; \
+		exit 1; \
+	fi
 endef
 
 # ---- Image gate ---------------------------------------------------------------
@@ -121,6 +160,13 @@ check-severity = $(if $(SEVERITY_UP_$(SCAN_SEVERITY)),,$(error SCAN_SEVERITY=$(S
 # Does a tag exist on its registry (present / absent / unknown)? Manifest only, no pull.
 TAG_STATUS    := sh "$(CURDIR)/../scripts/registry-tag-status.sh"
 
+# The overlay whiteout gate's script (see the scan-image macro): fails when any
+# layer of the saved image carries a whiteout entry -- a path component starting
+# `.wh.` -- which SLURM's unprivileged image import (Pyxis, unsquashfs) cannot
+# apply, so the container would not start. A family layer may only ADD to its
+# base (images/base/README.md, "What the families add").
+WHITEOUT_CHECK := $(CURDIR)/scripts/image-whiteouts.sh
+
 # scan-ignore scopes each accepted id to the packages (purls) it names, and trivy's
 # plain-text ignore format cannot say that: it would accept the id in every package.
 # So trivy gets the YAML ignore file scripts/trivy-ignore.py writes from scan-ignore at
@@ -145,6 +191,8 @@ define scan-image
 	tar="$(SCAN_CACHE)/$(2)-$(IMAGE_VERSION).tar"; rm -f "$$tar"; \
 	echo "[scan] saving $(1)"; \
 	$(DOCKER) save -o "$$tar" $(1) || { rm -f "$$tar"; exit 1; }; \
+	echo "[scan] overlay whiteout gate for $(1)"; \
+	sh "$(WHITEOUT_CHECK)" "$$tar" || { rm -f "$$tar"; echo "[scan] FAILED: $(1) has overlay whiteout entries (above); an unprivileged unsquashfs (Pyxis) cannot apply them, so the container would not start on SLURM. A family layer may only ADD to its base." >&2; exit 1; }; \
 	t() { $(DOCKER) run --rm -v "$$tar:/scan/image.tar:ro,Z" -v "$(SCAN_CACHE)/trivy:/root/.cache/trivy:Z" \
 		$${ign:+-v "$$ign:/scan/ignore.yaml:ro,Z"} $(TRIVY_IMAGE) image --quiet --input /scan/image.tar --scanners vuln --timeout $(TRIVY_TIMEOUT) \
 		$${ign:+--ignorefile /scan/ignore.yaml} "$$@"; }; \
@@ -199,6 +247,7 @@ help:
 	@echo "Targets: images, scan-images, publish-images (all scans, then all pushes), image-<family>, scan-image-<family>, publish-image-<family> (and the -cpu- forms; push-image-<family> is publish-images' push step and refuses on its own), images-base, image-base-gpu, image-base-cpu, scan-image-base-gpu, scan-image-base-cpu, publish-image-base-gpu, publish-image-base-cpu, publish-images-base (the shared base images, built on their own, not part of images), test-src, prefetch, check-pins, scan-deps"
 	@echo "Families: $(FAMILIES)"
 	@echo "Set REGISTRY (e.g. quay.io/myorg); IMAGE_VERSION defaults to the git short SHA ($(IMAGE_VERSION))."
+	@echo "Family images build FROM the bases in images/base/digests.mk: EVAL_BASE_GPU / EVAL_BASE_CPU must be set (empty refuses); override one on the command line for a trial build against a local base."
 
 define require_registry
 	@test -n "$(REGISTRY)" || { echo "REGISTRY is not set: make $@ REGISTRY=quay.io/myorg" >&2; exit 1; }
@@ -249,7 +298,10 @@ $(addprefix push-image-cpu-,$(CPU_FAMILIES)): push-image-cpu-%:
 
 $(addprefix image-cpu-,$(CPU_FAMILIES)): image-cpu-%:
 	$(require_registry)
-	$(DOCKER) build --platform $(PLATFORM) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
+	$(call require-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU),$(EVAL_LOCK_FILES_CPU))
+	$(call check-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_CPU) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
 
 $(addprefix scan-image-cpu-,$(CPU_FAMILIES)): scan-image-cpu-%: scan-deps
 	$(require_registry)
@@ -259,9 +311,19 @@ $(addprefix publish-image-cpu-,$(CPU_FAMILIES)): publish-image-cpu-%: $(if $(fil
 	$(require_registry)
 	$(call push-image,$(call cpu_ref,$*))
 
+# mcpmark flattens its own system layer on top of the base (its Dockerfile): the
+# FROM scratch stage drops the base's LABELs, so it re-declares the lock-hash one
+# from the EVAL_LOCK_SHA256 build arg, which no other family Dockerfile needs
+# (they inherit the base's label with its layers). The target-specific variable
+# adds that build arg to mcpmark's image builds alone.
+image-mcpmark: FAMILY_BUILD_ARGS = --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_GPU)
+
 $(addprefix image-,$(FAMILIES)): image-%:
 	$(require_registry)
-	$(DOCKER) build --platform $(PLATFORM) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
+	$(call require-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU),$(EVAL_LOCK_FILES_GPU))
+	$(call check-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_GPU) $(FAMILY_BUILD_ARGS) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
 
 $(addprefix scan-image-,$(FAMILIES)): scan-image-%: scan-deps
 	$(require_registry)

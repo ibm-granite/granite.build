@@ -22,8 +22,8 @@ requires-python = "==3.12.*"
 # steps/train/distill/images/gpu/{pyproject.toml,uv.lock}, so the serving code
 # paths here run the stack that image was validated with;
 # test/unit/asset/test_eval_base_shared_set.py fails if they drift. The harness
-# env of the same image gets torch, transformers and tokenizers at these
-# versions with the vLLM raise (#768); until then only this env carries them.
+# env of the same image installs torch, transformers and tokenizers at these
+# versions too (src/core's torch-stack extra, constrained to them).
 dependencies = [
     # 0.33.0, the distill GPU image's version: every release before 0.22.0
     # carries a CRITICAL OpenAI-server auth bypass, 0.33.0 has no known

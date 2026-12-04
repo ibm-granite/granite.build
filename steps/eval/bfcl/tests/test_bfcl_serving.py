@@ -78,7 +78,7 @@ def test_the_checkpoints_own_limit_is_kept(ckpt):
     assert bfcl_serving.plan("bfcl-v3", ckpt({"max_length": 8192}), "", "") == ("context-left:checkpoint-max_length", [])
 
 
-# Every form vLLM 0.27.1's serve parser reads as the generation config (checked with its
+# Every form vLLM 0.33.0's serve parser reads as the generation config (checked with its
 # FlexibleArgumentParser: underscores, unique prefixes, dotted keys, a --config file).
 OVERRIDES = [
     '--override-generation-config={"temperature":0.5}',  # replaces the step's JSON override

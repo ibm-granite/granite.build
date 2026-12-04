@@ -2,9 +2,11 @@
 
 Two images, built from `gpu/Dockerfile` and `cpu/Dockerfile` in this directory,
 carry the stack every granite-evals family image installs anyway, so a family
-rebuild stops reinstalling it (~9 GB on GPU). No family image builds from them
-**yet** — the family Dockerfiles move onto them in a later change; this one adds
-only the bases and their tooling.
+rebuild stops reinstalling it (~9 GB on GPU). The family Dockerfiles build
+`FROM` them (through their `EVAL_BASE` build arg, which the Makefile fills from
+`digests.mk`) and may only **add** on top: replacing or deleting a file the
+base ships leaves overlay whiteouts, which SLURM's unprivileged image import
+cannot apply (the family Dockerfiles say why).
 
 ## Why the GPU base carries two environments
 
@@ -18,12 +20,13 @@ the same reason, and granite-evals already starts it as a separate process
 So the GPU base carries **two** venvs, built in one `RUN` from one shared uv
 cache:
 
-- **The harness venv**, `/opt/granite-evals/.venv`: the core's dependencies,
-  resolved from `src/core`'s lock (`uv sync --locked`, no extras, no project
-  code — each family image adds its own). The harness venv never contains
-  vLLM: the base never runs the core's `serve` extra. The torch stack the
-  torch-using families share (bfcl, bird, ifbench, nemoskills) joins it, locked
-  in the core at the vLLM venv's versions, with the vLLM raise (#768).
+- **The harness venv**, `/opt/granite-evals/.venv`: the core's dependencies
+  plus its `torch-stack` extra, resolved from `src/core`'s lock
+  (`uv sync --locked --extra torch-stack`, no project code — each family image
+  adds its own). The harness venv never contains vLLM: the core has no vLLM
+  extra any more. The `torch-stack` extra pins torch, transformers and
+  tokenizers at exactly the vLLM venv's versions, so the stack both venvs
+  install is hardlinked between them, not stored twice.
 - **The vLLM venv**, `/opt/vllm/.venv`: vLLM and the torch stack it forces,
   resolved from `vllm/{pyproject.toml,uv.lock}` in this directory — vllm,
   torch, transformers and tokenizers pinned exactly, at the distill GPU
@@ -32,8 +35,8 @@ cache:
 
 The vLLM venv's `bin` is deliberately **not** on `PATH` — the harness venv must
 never import vLLM. Instead the image sets
-`ENV GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm`, the absolute path serving
-starts it through (a later code change wires `serving.py` to that variable).
+`ENV GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm`, the absolute path
+`serving.py` starts it through (`os.environ.get("GRANITE_EVALS_VLLM")`).
 
 ### Why one RUN and one cache
 
@@ -42,9 +45,9 @@ Both venvs are built in a single `RUN` with `UV_CACHE_DIR=/tmp/uv-cache` and
 `RUN`. A package both venvs install at the same version is hardlinked into
 each venv from the same cache entry: same wheel, same cache, one inode.
 Hardlinks inside one layer are stored once — the layer tar writes the file's
-content for the first link and link entries for the rest. Today the two
-share only small packages; once the torch stack joins the harness venv
-(#768), its multi-GB is paid for once.
+content for the first link and link entries for the rest. The torch stack is
+installed in BOTH venvs (the harness venv's `torch-stack` extra pins the vLLM
+lock's versions), so its multi-GB is paid for once.
 That is also why it must be one `RUN` (a second layer would store its own
 copy) and why the cache is removed in the same one: a later layer's removal
 would leave the cached copies in this one.
@@ -55,15 +58,16 @@ would leave the cached copies in this one.
 nothing else: the CPU family images only grade, so there is no vLLM venv and
 no compiler.
 
-## What the families replace
+## What the families add
 
-The lock resolves the core set identically in every family but `bfcl`, whose
-fork pins `filelock` lower. `test/unit/asset/test_eval_base_shared_set.py`
-re-derives that from the locks — with environment markers evaluated
-for the platform the images actually run on (linux/amd64, CPython 3.12), so a
-family replacing a package on that platform cannot hide behind another
-platform's marker branch — and fails if the measured set of replacements
-drifts from the documented one.
+A family image syncs its extra into the harness venv on top of the base's set,
+with `--inexact` so nothing the base installed is removed. The lock resolves
+the base's set identically in every family fork, so the sync only adds
+packages: `test/unit/asset/test_eval_base_shared_set.py` re-derives that from
+the locks — with environment markers evaluated for the platform the images
+actually run on (linux/amd64, CPython 3.12), so a family replacing a package
+on that platform cannot hide behind another platform's marker branch — and
+fails on any replacement.
 
 What the bases deliberately do **not** carry: benchmark modules, family
 extras, a family's own system packages (mcpmark's browser libraries, PostgreSQL
@@ -119,3 +123,16 @@ make -C steps/eval publish-images-base     REGISTRY=quay.io/myorg IMAGE_VERSION=
 The bases are **not** part of `images`, `scan-images` or `publish-images`: they
 are built on their own, because they change only when the locks or the system
 layer do, not when a family's benchmark modules do.
+
+## How a family build finds its base
+
+`images/base/digests.mk` holds `EVAL_BASE_GPU` and `EVAL_BASE_CPU`, the
+published bases' references **by digest** (`<repo>@sha256:<digest>`): the
+family image targets pass them to the Dockerfiles as the `EVAL_BASE` build
+arg. The references are filled in after a `publish-images-base` lands (the
+digest exists only then; until then both stay empty and every family image
+target refuses to build, saying so). A family build also refuses a base whose
+`org.granitebuild.eval-lock-sha256` label does not equal this tree's hash.
+`EVAL_BASE_GPU` / `EVAL_BASE_CPU` may be overridden on the command line
+(`make image-bird EVAL_BASE_GPU=<ref>`) to build a family against a local or
+trial base; the label check still applies.
