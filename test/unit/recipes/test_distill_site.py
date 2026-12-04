@@ -36,10 +36,10 @@ _REAL_ENV = (
     _REPO
     / "configurations"
     / "assets"
+    / "pluggable"
     / "environments"
     / "skypilot"
-    / "slurm"
-    / "bluevela"
+    / "slurm-gpu"
     / "environment.yaml"
 )
 

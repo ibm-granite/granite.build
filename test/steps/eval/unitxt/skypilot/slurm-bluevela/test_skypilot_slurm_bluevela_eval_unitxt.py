@@ -19,7 +19,7 @@ of torch. Ten instances make the score noisy; reaching SUCCESS proves:
   checks it landed on the Hub, and deletes it afterwards.
 
 It uses the step's local space and the in-repo environment
-``space://environments/skypilot/slurm/bluevela``, so the step resolves from this
+``space://pluggable/environments/skypilot/slurm-gpu``, so the step resolves from this
 source tree. That environment logs in as the shared functional ID with the key in
 the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space from
 ``~/.ssh/ibm-bluevela.key``

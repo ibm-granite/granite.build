@@ -37,7 +37,7 @@ from libgbtest.constants import extended_testing_only
 pytestmark = pytest.mark.ibm
 
 # Environment defaults, mirroring
-# configurations/assets/environments/skypilot/lsf/ibm-bluevela/environment.yaml.
+# configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml.
 _BV_HOST = os.environ.get("BV_SSH_HOST", "login4.bluevela.rmf.ibm.com")
 _BV_USER = os.environ.get("BV_SSH_USER", "granitebuild")
 _BV_KEY = os.environ.get("BV_SSH_KEY", "~/.ssh/ibm-bluevela.key")
@@ -115,7 +115,7 @@ def _bluevela_reachable() -> bool:
 @pytest.mark.xdist_group(name="buildtest_bv")
 @pytest.mark.skipif(
     os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Needs environments/skypilot/lsf/bluevela/environment.yaml with a "
+    reason="Needs configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml with a "
     "BV_SSH_PRIVATE_KEY reference in the space repos; locally this uses the "
     "local space and ~/.ssh/ibm-bluevela.key",
 )

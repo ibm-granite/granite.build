@@ -4,7 +4,7 @@
 
 """Integration test: the judged eval step runs end to end on BlueVela SLURM (Skypilot).
 
-Runs gdpval on the shared ``space://environments/skypilot/slurm/bluevela``
+Runs gdpval on the shared ``space://pluggable/environments/skypilot/slurm-gpu``
 with granite-4.2-3b served by vLLM inside the job and ``judge_model=self``
 -- the key-less smoke path that grades with the served model -- so no judge
 endpoint and no ``EVAL_JUDGE_API_KEY`` are needed. Scoring needs the server

@@ -5,7 +5,7 @@
 """Integration test: the nemoskills eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: math-500 generates on the
+``space://pluggable/environments/skypilot/slurm-gpu``: math-500 generates on the
 family's GPU image and scores on its CPU image, bound by the
 granite_generation artifact, using the model-free ``answers=gold`` mode (the
 gold server answers every problem with its reference solution), so one

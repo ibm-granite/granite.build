@@ -5,7 +5,7 @@
 """Integration test: the lmeval eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the model-free ``answers=gold`` mode of mmlu-prox-lite on the shared
-``space://environments/skypilot/slurm/bluevela``: the GoldLM answers every
+``space://pluggable/environments/skypilot/slurm-gpu``: the GoldLM answers every
 question with its reference letter, so the run serves no model and needs no
 GPU, no LLM keys and no secrets. What it proves end to end: the step
 dispatch, the family image (pinned tag from the shared registry), the pinned

@@ -4,7 +4,7 @@
 
 """Integration test: the mcpmark eval step runs end to end on BlueVela SLURM (Skypilot).
 
-Runs mcpmark-filesystem on the shared ``space://environments/skypilot/slurm/bluevela``
+Runs mcpmark-filesystem on the shared ``space://pluggable/environments/skypilot/slurm-gpu``
 with granite-4.2-3b served by vLLM inside the job (small LIMIT, phase all):
 upstream's MCP harness, the filesystem MCP server in its enroot sandbox, agentic tool use against the served model, and the aggregated results.json.
 

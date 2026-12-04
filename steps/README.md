@@ -728,8 +728,8 @@ subdirs) are copied — `src/` and cluster-agnostic unit tests at `test/`'s root
 [`eval/eval-example/skypilot/test/test_eval.py`](eval/eval-example/skypilot/test/test_eval.py)) stay Mode-1
 only.
 
-**Remote-space (IBM) build tests.** A cluster that only an IBM space defines (e.g.
-BlueVela SLURM, `space://environments/skypilot/slurm/bluevela`) needs a fixture whose
+**Remote-space (IBM) build tests.** A cluster whose environment only a remote IBM space
+defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
 `git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config`. Mark such a
 test `pytestmark = pytest.mark.ibm`. `publish-step` copies a **remote** `space_uri`

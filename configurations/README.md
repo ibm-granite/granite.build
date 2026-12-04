@@ -29,10 +29,16 @@ configurations/
 │   │   │   │   └── steps/               # optional: this env only
 │   │   │   │       └── <name>/step.yaml # wins over the shared ../steps copy for this env
 │   │   │   └── slurm/
-│   │   │       ├── local/environment.yaml         # gets the shared ../../steps copies
-│   │   │       └── bluevela/environment.yaml      # gets the shared ../../steps copies
+│   │   │       └── local/environment.yaml         # gets the shared ../../steps copies
 │   │   └── skypilot-managed/
 │   │       └── kubernetes/environment.yaml
+│   ├── pluggable/                       # generic environments: space://pluggable/<path>
+│   │   └── environments/                # (see docs/environments/README.md#pluggable-environments)
+│   │       └── skypilot/
+│   │           ├── slurm-gpu/environment.yaml    # space://pluggable/environments/skypilot/slurm-gpu (BlueVela SLURM)
+│   │           └── lsf-gpu/                      # space://pluggable/environments/skypilot/lsf-gpu (BlueVela LSF)
+│   │               ├── environment.yaml
+│   │               └── steps/<name>/step.yaml    # this env only
 │   ├── steps/
 │   │   ├── <name>/step.yaml             # shared step (matches any env it admits)
 │   │   └── <env-class>/<name>/step.yaml # env-class-keyed split (matches envs whose
@@ -50,6 +56,7 @@ configurations/
 ## How it composes
 
 - **`assets/`** is the leaf primitives directory. It holds no `space.yaml`; it's a target for `base_uris`, not a space in its own right.
+- **`assets/pluggable/`** has the same layout as `assets/` and holds the pluggable environments: generic URIs such as `space://pluggable/environments/skypilot/slurm-gpu`, which a developer can back with their own cluster. It resolves through the `assets/` base, so it needs no base of its own. See [Pluggable environments](../docs/environments/README.md#pluggable-environments).
 - **`configurations/spaces/local/space.yaml`** is the canonical user-facing space. Its `base_uris` chains into `configurations/assets/` so `space://environments/...`, `space://assetstores/...`, and `space://steps/...` resolve through to the assets tree.
 - **Environment-owned `steps/` are not inherited.** A `steps/` next to an `environment.yaml` serves that environment only, not environments nested below it. For example, `kubernetes/local` (which sits under `kubernetes/`, itself an environment) gets nothing from a `kubernetes/steps/`. To share steps with nested environments, put them in a folder with no `environment.yaml`, such as `skypilot/steps/`.
 - **Step resolution**: when a target runs, `space://steps/<name>` resolves to one copy of the step:

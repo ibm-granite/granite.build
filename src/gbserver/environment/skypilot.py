@@ -3394,7 +3394,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         a container image) — but the fixes encode site quirks (BlueVela's
         submit filter and its driver library layout), so the generation is
         opt-in: an environment must set ``slurm_gpu_sbatch_directives: true``
-        to receive them (the ibm-bluevela environment does; every other SLURM
+        to receive them (the pluggable slurm-gpu environment, BlueVela, does; every other SLURM
         environment, including the local slurm-docker test fixture, stays off).
 
         Only applies when the step both requests an accelerator and runs a

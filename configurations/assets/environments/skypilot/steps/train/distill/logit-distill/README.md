@@ -356,7 +356,7 @@ granite.build:
   name: logit-distill-example
   targets:
     train:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://pluggable/environments/skypilot/lsf-gpu
       inputs:
         student:
           uri: "env:///proj/.../student_overlays/granite-4.1-3b-base-hub"

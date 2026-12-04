@@ -56,6 +56,42 @@ A step runs through a small lifecycle the environment implements as suffixed met
 `step.yaml` `environment_configs` section (below) selects which launcher and monitors to use per
 environment type.
 
+## Pluggable environments
+
+Build tests and recipes that need a specific cluster refer to it by a **generic** URI instead of
+by the cluster's name, so that the same `build.yaml` can run on whatever environment is plugged in
+behind that URI:
+
+| URI | File | Currently holds |
+|---|---|---|
+| `space://pluggable/environments/skypilot/slurm-gpu` | [`configurations/assets/pluggable/environments/skypilot/slurm-gpu/environment.yaml`](../../configurations/assets/pluggable/environments/skypilot/slurm-gpu/environment.yaml) | IBM BlueVela, SLURM |
+| `space://pluggable/environments/skypilot/lsf-gpu` | [`configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml`](../../configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml) | IBM BlueVela, LSF (with its own `steps/`) |
+
+They resolve like any other `space://` URI. `configurations/assets/pluggable/` has the same
+layout as `configurations/assets/` (here, `environments/<path>/`). Any space that lists
+`configurations/assets/` in its `base_uris` therefore resolves `space://pluggable/<path>` to
+`configurations/assets/pluggable/<path>/`, with no extra base. That includes the public space,
+`configurations/spaces/local`. The `pluggable/` segment keeps a generic URI distinct from the
+committed `space://environments/...` ones. The environment's class comes from its
+`environment.yaml` `type:`, not from the URI's path.
+
+Environments and asset stores resolve this way (`space://pluggable/assetstores/<name>` works the
+same as `space://pluggable/environments/...`). Steps don't, yet. Only a URI that starts with
+`space://steps/` gets step resolution: environment-class and `subtypes` matching, an
+environment's own `steps/` first, and the builtin fallback. The one exception is an environment's
+own `steps/`, such as `lsf-gpu/steps/`, which serves that environment only through ordinary
+`space://steps/<name>` URIs.
+
+To run these build tests or recipes on your own cluster, replace the `environment.yaml` behind the
+URI with one for that cluster. The step build tests still set some BlueVela values in their
+`build.yaml`, such as `cluster: bluevela`, the `cpu` and `gpu-mid` partitions, and `H200`
+accelerators (ibm-granite/granite.build#876). Recipes take those values from their
+`parameters.yaml`, so you can override them with `--param-file`.
+
+Today the pluggable environments are committed. A later change will make
+`configurations/assets/pluggable/` a git-ignored tree that each developer supplies, for example as a link
+to a private clone, with tests that skip when it is absent (ibm-granite/granite.build#875).
+
 ## `environment.yaml` — common top-level structure
 
 ```yaml

@@ -24,15 +24,17 @@ from gbcommon.uri.uri import URI
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS = REPO_ROOT / "configurations" / "assets"
 SKY = ASSETS / "environments" / "skypilot"
+# The BlueVela environments are pluggable (space://environments/skypilot/<name>).
+PLUG = ASSETS / "pluggable" / "environments" / "skypilot"
 NEW_STEP = SKY / "steps" / "train" / "openinstruct-sft"
 LEGACY = {
-    SKY / "lsf" / "ibm-bluevela" / "steps" / "openinstruct-sft",
+    PLUG / "lsf-gpu" / "steps" / "openinstruct-sft",
     SKY / "aws" / "steps" / "openinstruct-sft",
 }
 ENVS = {
-    "lsf-bluevela": (SKY / "lsf" / "ibm-bluevela", "lsf"),
+    "lsf-bluevela": (PLUG / "lsf-gpu", "lsf"),
     "aws": (SKY / "aws", "aws"),  # as its environment.yaml declares
-    "slurm-bluevela": (SKY / "slurm" / "bluevela", "slurm"),
+    "slurm-bluevela": (PLUG / "slurm-gpu", "slurm"),
     "kubernetes-local": (SKY / "kubernetes" / "local", "kubernetes"),
 }
 _TL_ATTRS = (

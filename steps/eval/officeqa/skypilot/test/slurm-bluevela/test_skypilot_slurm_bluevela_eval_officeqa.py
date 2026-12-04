@@ -5,7 +5,7 @@
 """Integration test: the officeqa eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: officeqa-pro generates on
+``space://pluggable/environments/skypilot/slurm-gpu``: officeqa-pro generates on
 the family's GPU image (granite-4.2-3b served by vLLM, answering from
 gold-page contexts built out of a synthetic parsed corpus) and scores on its
 CPU image, bound by the granite_generation artifact. The dataset is the

@@ -21,7 +21,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 
-_LSF_ENV = "space://environments/skypilot/lsf/ibm-bluevela"
+_LSF_ENV = "space://pluggable/environments/skypilot/lsf-gpu"
 _BASH_ENV = "space://environments/bash"
 
 # step path (under space://steps/) -> the environment it is resolved in

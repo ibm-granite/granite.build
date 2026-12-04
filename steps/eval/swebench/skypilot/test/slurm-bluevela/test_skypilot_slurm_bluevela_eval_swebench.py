@@ -5,7 +5,7 @@
 """Integration test: the swebench eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: swebench generates on the
+``space://pluggable/environments/skypilot/slurm-gpu``: swebench generates on the
 family's GPU image and scores on its CPU image, bound by the
 granite_generation artifact (with granite-4.2-3b served by vLLM, small
 LIMIT), so one build test covers both family images end to end.

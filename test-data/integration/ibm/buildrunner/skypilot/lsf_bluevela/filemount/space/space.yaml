@@ -16,5 +16,3 @@ base_uris:
   # the bluevela test tree (integration/ibm/buildrunner/skypilot/lsf_bluevela/) is one
   # level deeper than the slurm tree.
   - file://../../../../../../../../configurations/assets
-variables:
-  DEFAULT_ENVIRONMENT: skypilot/lsf/ibm-bluevela

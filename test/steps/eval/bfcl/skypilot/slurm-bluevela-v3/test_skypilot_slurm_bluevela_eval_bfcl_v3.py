@@ -5,7 +5,7 @@
 """Integration test: the bfcl eval step runs bfcl-v3 end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: bfcl generates on the
+``space://pluggable/environments/skypilot/slurm-gpu``: bfcl generates on the
 family's GPU image and scores on its CPU image, bound by the
 granite_generation artifact (with granite-4.0-micro served by vLLM, small
 LIMIT), once per request format (fc and legacy-granite), so one build test

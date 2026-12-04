@@ -6,7 +6,7 @@
 SkyPilot environment resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
-lived only under ``skypilot/lsf/ibm-bluevela/steps/`` (plus AWS variants of the
+lived only under ``pluggable/environments/skypilot/lsf-gpu/steps/`` (plus AWS variants of the
 two evals under ``skypilot/aws/steps/``). Neither is an ancestor of a SLURM env,
 so env-class-match chose between them and its lexicographic tie-break picked the
 AWS evals (``infra: aws/us-east-2``) for SLURM.
@@ -28,6 +28,8 @@ from gbcommon.uri.uri import URI
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ASSETS = REPO_ROOT / "configurations/assets"
 SKY = ASSETS / "environments/skypilot"
+# The BlueVela environments are pluggable (space://environments/skypilot/<name>).
+PLUG = ASSETS / "pluggable/environments/skypilot"
 
 STEP_NAMES = (
     "skypilot-teardown",
@@ -107,7 +109,7 @@ def local_overlay(tmp_path: Path) -> Path:
     ahead of ``configurations/assets`` in base_uris."""
     env_dir = tmp_path / "overlay/environments/skypilot-local/test-slurm"
     env_dir.mkdir(parents=True)
-    src = SKY / "slurm/bluevela/environment.yaml"
+    src = PLUG / "slurm-gpu/environment.yaml"
     (env_dir / "environment.yaml").write_text(src.read_text(encoding="utf-8"))
     return tmp_path / "overlay"
 
@@ -120,8 +122,8 @@ def _setup(env_key: str, overlay: Optional[Path]) -> Path:
         return overlay / "environments/skypilot-local/test-slurm"
     SpaceURI.set_baseuris([f"file://{ASSETS}"], {})
     return {
-        "slurm": SKY / "slurm/bluevela",
-        "lsf": SKY / "lsf/ibm-bluevela",
+        "slurm": PLUG / "slurm-gpu",
+        "lsf": PLUG / "lsf-gpu",
         "aws": SKY / "aws",
         "kubernetes": SKY / "kubernetes",
     }[env_key]

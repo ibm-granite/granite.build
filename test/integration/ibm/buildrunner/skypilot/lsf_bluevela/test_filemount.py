@@ -16,7 +16,7 @@ gives coverage that the feature works when the underlying cloud is BlueVela LSF.
 
 Runs against the real BlueVela cluster (like the sibling bluevela build tests):
 no local cluster probe. For this test to run in IBM SPS build tests it needs an
-``environments/skypilot/lsf/bluevela/environment.yaml`` referencing the
+``configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml`` referencing the
 ``BV_SSH_PRIVATE_KEY`` secret; without that it uses the local space and expects a
 local ``~/.ssh/ibm-bluevela.key`` (so it can be run locally with cluster access).
 
@@ -45,7 +45,7 @@ pytestmark = pytest.mark.ibm
 @pytest.mark.xdist_group(name="buildtest_bv")
 @pytest.mark.skipif(
     os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/lsf/bluevela/environment.yaml with key reference in gb-test and other space repos",
+    reason="Skip in SPS CI/CD until we have configurations/assets/pluggable/environments/skypilot/lsf-gpu/environment.yaml with key reference in gb-test and other space repos",
 )
 class TestSkypilotBlueVelaFileMount(AbstractYamlBuildRunnerTest):
     """Custom step copies a step-relative dir via file_mounts on BlueVela LSF."""

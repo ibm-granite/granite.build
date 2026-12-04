@@ -5,7 +5,7 @@
 """Integration test: the tau eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: tau3-bench generates on
+``space://pluggable/environments/skypilot/slurm-gpu``: tau3-bench generates on
 the family's GPU image and scores on its CPU image, bound by the
 granite_generation artifact, using the model-free ``agent=gold`` mode (each
 task's reference actions are replayed instead of running the model or the

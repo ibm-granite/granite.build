@@ -26,7 +26,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 
 _SKY = "environments/skypilot/steps"
-_LSF = "environments/skypilot/lsf/ibm-bluevela/steps"
+_LSF = "pluggable/environments/skypilot/lsf-gpu/steps"
 _AWS = "environments/skypilot/aws/steps"
 
 # step dir (relative to configurations/assets) -> (required, optional). Empty sets are

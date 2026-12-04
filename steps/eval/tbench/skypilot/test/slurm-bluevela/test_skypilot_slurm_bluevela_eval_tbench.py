@@ -4,7 +4,7 @@
 
 """Integration test: the tbench eval step runs end to end on BlueVela SLURM (Skypilot).
 
-Runs terminal-bench-2.1 on the shared ``space://environments/skypilot/slurm/bluevela``
+Runs terminal-bench-2.1 on the shared ``space://pluggable/environments/skypilot/slurm-gpu``
 with granite-4.2-3b served by vLLM inside the job (small LIMIT, phase all):
 the Terminal-Bench harness inside the family image, the enroot-sandboxed task containers, and the results.json.
 
