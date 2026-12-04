@@ -231,12 +231,18 @@ cluster layer supplies the SLURM side: partitions, account and QOS, the shared
 workdir, the container mounts, the image cache, `HF_CACHE_PATH`, the login
 hosts and the GPU model. The recipe layer supplies the fabric, the eval GPU
 model, both images, the two roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and
-the tokenizer. The corpus is its path and its format: `DATASET_PATH`,
-`FILE_TYPE` (`hf_parquet` for raw text, `arrow` for pre-tokenized ids) and
+the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
+`TOKENIZER_URI` (`env:///<path>` on the shared filesystem), because they are
+target inputs: `data-check` and `train` declare both, and every `export-N`
+declares the tokenizer, so a build's lineage records what each checkpoint was
+trained on and which tokenizer each export carries. The steps read the resolved
+binding path, so any scheme the environment pulls works. The corpus's format
+is `FILE_TYPE` (`hf_parquet` for raw text, `arrow` for pre-tokenized ids) and
 `COL_NAME` (`tokens` for arrow), because the format belongs to the dataset.
+The old keys `DATASET_PATH` and `TOKENIZER_NAME` fail the render.
 The `COS_*` keys are there for object-storage streaming, which the image's
 lm-engine cannot do yet: `COS_STREAM=true` fails the render, so download such a
-dataset and point `DATASET_PATH` at the copy.
+dataset and point `DATASET_URI` at the copy.
 
 Each target lands on its own partition:
 
@@ -253,9 +259,9 @@ feature, and `EVAL_ACCELERATORS` must be the GPU model the constraint pins.
 
 Steps run in containers (Pyxis) and see only `CONTAINER_MOUNTS` and
 `CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_ROOT`, `HF_CACHE_PATH`,
-`DATASET_PATH`, `TOKENIZER_NAME` — must sit under one of them. `NCCL_ENV` holds
-only the fabric's facts (HCAs, interfaces); `NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS`
-and `NCCL_TIMEOUT` are recipe parameters.
+the paths of an `env://` `DATASET_URI` and `TOKENIZER_URI` — must sit under
+one of them. `NCCL_ENV` holds only the fabric's facts (HCAs, interfaces);
+`NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS` and `NCCL_TIMEOUT` are recipe parameters.
 
 ## Not yet verified on a cluster
 

@@ -29,11 +29,11 @@ EXP: "nemotron-g4-350m-fused-500B"
 SEED: 42
 
 # ─── The corpus ───────────────────────────────────────────────────────
-# The corpus's format (FILE_TYPE, COL_NAME) is the site's, next to DATASET_PATH: it
+# The corpus's format (FILE_TYPE, COL_NAME) is the site's, next to DATASET_URI: it
 # is a property of the dataset, not of the experiment.
-# Empty: discover every subfolder of DATASET_PATH at equal weight. A comma list names
-# the sub-datasets instead; a name that does not exist is a silent 0-shard iterator,
-# which the data-check target catches.
+# Empty: discover every subfolder of the corpus (DATASET_URI) at equal weight. A
+# comma list names the sub-datasets instead; a name that does not exist is a silent
+# 0-shard iterator, which the data-check target catches.
 SUB_DATASETS: ""
 # Empty: equal weights. Otherwise one positive number per sub-dataset, in order.
 WEIGHTS: ""
@@ -57,7 +57,7 @@ DROP_TOKENS: ""
 ENABLE_DATA_CHECKPOINT: false
 
 # ─── COS streaming ────────────────────────────────────────────────────
-# Off: the corpus is read from DATASET_PATH on the shared filesystem. true would
+# Off: the corpus is read from DATASET_URI on the shared filesystem. true would
 # stream parquet shards from Cloud Object Storage, with COS_BUCKET, COS_ROOT and
 # COS_CACHE_DIR from the site file -- but the image's lm-engine has no COS reader
 # yet, so build.yaml refuses true. Download such a dataset first.

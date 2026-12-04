@@ -73,9 +73,9 @@ CLUSTER_WORKDIR: "/shared/gb"
 # SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
 CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
 # Extra identity bind mounts into step containers: container_path, host_path,
-# mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH, DATASET_PATH and TOKENIZER_NAME
-# below must be under one of them (or under CLUSTER_WORKDIR): train, export and
-# the evals run in containers.
+# mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH and the paths of the env://
+# DATASET_URI and TOKENIZER_URI below must be under one of them (or under
+# CLUSTER_WORKDIR): train, export and the evals run in containers.
 CONTAINER_MOUNTS:
   - container_path: "/shared"
     host_path: "/shared"
@@ -131,9 +131,12 @@ EVAL_ROOT: "/shared/pretrain-evals"
 # ─── Recipe: the corpus ──────────────────────────────────────────────
 # The tokenized corpus and the tokenizer that produced it. Both are site facts:
 # the same experiment runs against whatever copy of the data a cluster holds.
-DATASET_PATH: "/shared/data/example-corpus"
-TOKENIZER_NAME: "/shared/tokenizers/example-tokenizer"
-# The corpus's format. It belongs to the dataset, so it sits next to DATASET_PATH.
+# Both are target inputs, so gbserver records them in the build's lineage; write
+# them as URIs. env:///<path> is read in place on the shared filesystem; another
+# scheme the environment pulls (hf://, s3://) is downloaded into the cache first.
+DATASET_URI: "env:///shared/data/example-corpus"
+TOKENIZER_URI: "env:///shared/tokenizers/example-tokenizer"
+# The corpus's format. It belongs to the dataset, so it sits next to DATASET_URI.
 # hf_parquet tokenizes on the fly from a text column; arrow takes PRE-TOKENIZED ids
 # and then demands COL_NAME "tokens" (render_config.validate refuses anything else).
 FILE_TYPE: "hf_parquet"
@@ -143,7 +146,7 @@ FILE_TYPE: "hf_parquet"
 COL_NAME: "contents"
 # Streaming the corpus from object storage instead of the shared filesystem: the
 # bucket, the prefix under it, and a node-local cache directory. Empty COS_BUCKET
-# keeps the dataloader on DATASET_PATH. Not available yet: the image's lm-engine
+# keeps the dataloader on DATASET_URI. Not available yet: the image's lm-engine
 # has no COS reader, so the recipe refuses COS_STREAM true.
 COS_BUCKET: ""
 COS_ROOT: ""

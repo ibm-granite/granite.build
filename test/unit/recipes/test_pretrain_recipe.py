@@ -78,9 +78,9 @@ _SITE_KEYS = {
     "ENVIRONMENT_URI": "space://environments/skypilot-local/example",
     "WORKDIR_ROOT": "/shared/pretrain",
     "LME_IMAGE": "registry.example.org/my-team/lm-engine:0.1.0",
-    "DATASET_PATH": "/shared/data/nemotron-full",
-    "TOKENIZER_NAME": "/shared/tokenizers/granite-4",
-    # The corpus's format belongs to the dataset DATASET_PATH names.
+    "DATASET_URI": "env:///shared/data/nemotron-full",
+    "TOKENIZER_URI": "env:///shared/tokenizers/granite-4",
+    # The corpus's format belongs to the dataset DATASET_URI names.
     "FILE_TYPE": "hf_parquet",
     "COL_NAME": "contents",
     "COS_BUCKET": "example-bucket",
@@ -116,6 +116,10 @@ _SITE_KNOBS = {
     "cos_root",
     "cos_cache_dir",
 }
+
+# Site keys the recipe has retired. build.yaml names them only to refuse them
+# ("... is defined"), so they are undeclared on purpose.
+_RETIRED_SITE_KEYS = {"DATASET_PATH", "TOKENIZER_NAME"}
 
 
 # ─── Rendering ────────────────────────────────────────────────────────────────
@@ -316,6 +320,87 @@ def test_cos_streaming_from_a_file_layer_fails_the_render(tmp_path):
         _render_text(tmp_path, layer)
 
 
+# ─── The corpus and the tokenizer are lineage inputs ─────────────────────────
+# Declared on every target that reads them, so gbserver records what a checkpoint
+# was trained on and which tokenizer an export carries. The steps read the
+# RESOLVED binding path, never the URI, so any scheme the environment pulls works.
+
+_CORPUS_PATH = "{{ bindings.corpus.binding.path }}"
+_TOKENIZER_PATH = "{{ bindings.tokenizer.binding.path }}"
+
+
+@pytest.mark.parametrize("target", ["data-check", "train"])
+def test_corpus_and_tokenizer_are_inputs_of_the_lme_targets(tmp_path, target):
+    inputs = _targets(_render(tmp_path))[target]["inputs"]
+    assert inputs["corpus"] == {"uri": _SITE_KEYS["DATASET_URI"]}
+    assert inputs["tokenizer"] == {"uri": _SITE_KEYS["TOKENIZER_URI"]}
+
+
+@pytest.mark.parametrize("target", ["data-check", "train"])
+def test_the_lme_targets_read_the_resolved_paths(tmp_path, target):
+    lme = _config(_render(tmp_path), target)["lme"]
+    assert lme["dataset_path"] == _CORPUS_PATH
+    assert lme["tokenizer_name"] == _TOKENIZER_PATH
+
+
+def test_train_keeps_its_data_check_ordering_binding(tmp_path):
+    inputs = _targets(_render(tmp_path))["train"]["inputs"]
+    assert inputs["data_check"] == {"binding": "data-check.data_check"}
+
+
+def test_every_export_declares_and_reads_the_tokenizer(tmp_path):
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    exports = _exports(rendered)
+    assert exports
+    for name in exports:
+        target = _targets(rendered)[name]
+        assert target["inputs"]["tokenizer"] == {"uri": _SITE_KEYS["TOKENIZER_URI"]}
+        assert "corpus" not in target["inputs"]
+        assert _config(rendered, name)["tokenizer_path"] == _TOKENIZER_PATH
+
+
+def test_no_step_config_carries_the_raw_corpus_or_tokenizer(tmp_path):
+    """A raw path in a step config next to the input would let the lineage
+    record one artifact while the job reads another."""
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    raw = {_SITE_KEYS["DATASET_URI"], _SITE_KEYS["TOKENIZER_URI"]}
+    raw |= {uri.removeprefix("env://") for uri in raw}
+    for name, target in _targets(rendered).items():
+        dumped = yaml.safe_dump([s["config"] for s in target["steps"]])
+        assert not [r for r in raw if r in dumped], name
+
+
+def test_a_trailing_slash_is_stripped_from_both_uris(tmp_path):
+    """Lineage deduplicates by URI: two spellings would register two artifacts."""
+    rendered = _render(
+        tmp_path,
+        DATASET_URI="env:///shared/data/x/",
+        TOKENIZER_URI="env:///shared/tok/",
+    )
+    inputs = _targets(rendered)["train"]["inputs"]
+    assert inputs["corpus"] == {"uri": "env:///shared/data/x"}
+    assert inputs["tokenizer"] == {"uri": "env:///shared/tok"}
+
+
+@pytest.mark.parametrize(
+    "key, new", [("DATASET_PATH", "DATASET_URI"), ("TOKENIZER_NAME", "TOKENIZER_URI")]
+)
+def test_a_retired_site_key_fails_the_render(tmp_path, key, new):
+    layer = _layer(tmp_path, "old-site", {key: "/shared/whatever"})
+    with pytest.raises(
+        Exception, match=f"{key}_was_renamed_so_the_site_must_set_{new}"
+    ):
+        _render_text(tmp_path, layer)
+
+
+@pytest.mark.parametrize("key", ["DATASET_URI", "TOKENIZER_URI"])
+@pytest.mark.parametrize("value", ["/shared/data/bare-path", "env:///"])
+def test_a_uri_without_a_scheme_fails_the_render(tmp_path, key, value):
+    """A bare "env:///" strips to "env:", which names no path at all."""
+    with pytest.raises(Exception, match=f"{key}_must_be_a_URI_such_as_env"):
+        _render_text(tmp_path, **{key: value})
+
+
 # ─── The rungs ────────────────────────────────────────────────────────────────
 
 
@@ -412,8 +497,8 @@ def test_knobs_reach_step(tmp_path):
     assert lme["num_training_steps"] == params["NUM_TRAINING_STEPS"]
     assert lme["experiment"] == params["EXP"]
     assert lme["seed"] == params["SEED"]
-    assert lme["dataset_path"] == _SITE_KEYS["DATASET_PATH"]
-    assert lme["tokenizer_name"] == _SITE_KEYS["TOKENIZER_NAME"]
+    assert lme["dataset_path"] == _CORPUS_PATH
+    assert lme["tokenizer_name"] == _TOKENIZER_PATH
 
 
 def test_knob_defaults_are_the_350m_mup_values(tmp_path):
@@ -602,7 +687,7 @@ def test_every_template_name_resolves(tmp_path):
     name that cannot exist, which is how the renderer fails with a message. Those are
     spelled `..._must_...` and are the only undefined names allowed."""
     known = set(_layered(tmp_path)) | {"run_metadata", "binding", "unique_hash"}
-    undefined = _template_names() - known
+    undefined = _template_names() - known - _RETIRED_SITE_KEYS
     assert all("_must_" in name for name in undefined), sorted(undefined)
     # ... and every one of them is reachable, i.e. the trick works at all.
     assert undefined
@@ -724,7 +809,9 @@ def test_each_export_exports_its_own_rung(tmp_path):
     assert len(exports) == 3
     for name, target in exports.items():
         rung = name.split("-", 1)[1]
-        bindings = [spec["binding"] for spec in target["inputs"].values()]
+        # The tokenizer is a uri input; the rung is the one and only binding.
+        inputs = target["inputs"].values()
+        bindings = [spec["binding"] for spec in inputs if "binding" in spec]
         assert bindings == [f"train.checkpoint_{rung}"], name
         config = _config(rendered, name)
         assert str(config["iteration"]) == rung, name
@@ -753,7 +840,7 @@ def test_export_runs_the_export_step_on_one_cpu_pod(tmp_path):
     assert step["step_uri"] == "space://steps/train/lm-engine/export"
     config = step["config"]
     assert config["image"] == _SITE_KEYS["LME_IMAGE"]
-    assert config["tokenizer_path"] == _SITE_KEYS["TOKENIZER_NAME"]
+    assert config["tokenizer_path"] == _TOKENIZER_PATH
     assert config["compute_config"]["num_nodes"] == 1
     assert "num_gpus_per_node" not in config["compute_config"]
     assert "accelerators" not in config["launcher_config"]["resources"]

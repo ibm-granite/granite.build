@@ -223,9 +223,31 @@ $${ NCCL_ENV_must_be_a_mapping }
 # The image's lm-engine has no COS streaming reader: its dataloader reads arrow and
 # parquet from the filesystem only, and does not know the cos knobs a true here
 # would hand it. A dataset in object storage can still be used by downloading it
-# first and pointing DATASET_PATH at the copy.
+# first and pointing DATASET_URI at the copy.
 <%- if (COS_STREAM | string | trim | lower) in ("true", "yes", "on", "1", "y") %>
 $${ COS_STREAM_must_be_false_until_the_image_has_a_COS_reader }
+<%- endif %>
+# The corpus and the tokenizer are target INPUTS, so gbserver records them in the
+# lineage, and the steps read the resolved binding path, not the URI. The site
+# therefore names them by URI (env:///<path> on a shared filesystem). The old path
+# keys are refused rather than ignored: an old site file would otherwise fail on
+# an undefined DATASET_URI with no hint of the rename.
+<%- if DATASET_PATH is defined %>
+$${ DATASET_PATH_was_renamed_so_the_site_must_set_DATASET_URI }
+<%- endif %>
+<%- if TOKENIZER_NAME is defined %>
+$${ TOKENIZER_NAME_was_renamed_so_the_site_must_set_TOKENIZER_URI }
+<%- endif %>
+# One spelling per artifact: lineage deduplicates inputs by URI, so a trailing
+# slash would register the same corpus twice. The scheme is checked on the
+# stripped value, so a bare "env:///" (which strips to "env:") is refused too.
+<%- set CORPUS_URI = (DATASET_URI | string | trim).rstrip("/") %>
+<%- set TOKENIZER_INPUT_URI = (TOKENIZER_URI | string | trim).rstrip("/") %>
+<%- if "://" not in CORPUS_URI %>
+$${ DATASET_URI_must_be_a_URI_such_as_env_triple_slash_path }
+<%- endif %>
+<%- if "://" not in TOKENIZER_INPUT_URI %>
+$${ TOKENIZER_URI_must_be_a_URI_such_as_env_triple_slash_path }
 <%- endif %>
 # ── The lm-engine knobs, in one place ──────────────────────────────────────
 # Every key of render_config.DEFAULT_KNOBS in the lm-engine-pretrain step, which is
@@ -238,8 +260,8 @@ $${ COS_STREAM_must_be_false_until_the_image_has_a_COS_reader }
             lme:
               # ── the run ──
               experiment: "$${EXP}"
-              # ── the corpus; its path, format and tokenizer are the site's ──
-              dataset_path: "$${DATASET_PATH}"
+              # ── the corpus: the `corpus` input, resolved; its format is the site's ──
+              dataset_path: "{{ bindings.corpus.binding.path }}"
               sub_datasets: "$${SUB_DATASETS}"
               weights: "$${WEIGHTS}"
               col_name: "$${COL_NAME}"
@@ -259,8 +281,8 @@ $${ COS_STREAM_must_be_false_until_the_image_has_a_COS_reader }
               cos_root: "$${COS_ROOT}"
               cos_cache_dir: "$${COS_CACHE_DIR}"
               cos_keep: $${COS_KEEP}
-              # ── the tokenizer ──
-              tokenizer_name: "$${TOKENIZER_NAME}"
+              # ── the tokenizer: the `tokenizer` input, resolved ──
+              tokenizer_name: "{{ bindings.tokenizer.binding.path }}"
               # ── kernels ──
               kernels: $${ KERNELS | tojson }
               # ── architecture ──
@@ -367,6 +389,13 @@ granite.build:
     # accelerator, every failure printed rather than just the first.
     data-check:
       environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # Lineage inputs, and the very paths this check validates: lme_knobs()
+        # reads their resolved binding paths, as train does.
+        corpus:
+          uri: "$${CORPUS_URI}"
+        tokenizer:
+          uri: "$${TOKENIZER_INPUT_URI}"
       outputs:
         # The ordering primitive for train. Nothing reads its contents; what matters
         # is that it does not exist until the corpus has been accepted.
@@ -407,10 +436,15 @@ $${ wandb_block() }
     train:
       environment_uri: "$${ENVIRONMENT_URI}"
       inputs:
-        # ORDERING ONLY. No data flows along this edge -- the corpus and the
-        # tokenizer arrive through config.lme as paths on the shared filesystem --
-        # but a binding is the only thing that orders two targets, and the whole
-        # point of data-check is that it runs before the allocation is requested.
+        # What the run trains on, in the lineage. lme_knobs() reads the resolved
+        # binding paths, so data-check validated exactly these.
+        corpus:
+          uri: "$${CORPUS_URI}"
+        tokenizer:
+          uri: "$${TOKENIZER_INPUT_URI}"
+        # ORDERING ONLY. No data flows along this edge, but a binding is the only
+        # thing that orders two targets, and the whole point of data-check is that
+        # it runs before the allocation is requested.
         data_check:
           binding: data-check.data_check
       outputs:
@@ -496,6 +530,10 @@ $${ wandb_block() }
         # guarantee that checkpoint $${N} is finished -- not the data.
         checkpoint:
           binding: train.checkpoint_$${N}
+        # The tokenizer the export copies into the model directory, in the lineage
+        # of every published model.
+        tokenizer:
+          uri: "$${TOKENIZER_INPUT_URI}"
       outputs:
         # One directory per rung, under this run's own RUN_DIR, so no two exports --
         # here or in another build -- can claim one URI. A collision is silent: the
@@ -517,8 +555,9 @@ $${ wandb_block() }
             output_dir: "$${ export_dir(N) }"
             # The trained tokenizer, copied byte for byte -- the same directory the
             # run trained with, so the exported model cannot segment text
-            # differently from the model that was fit.
-            tokenizer_path: "$${TOKENIZER_NAME}"
+            # differently from the model that was fit. The `tokenizer` input,
+            # resolved.
+            tokenizer_path: "{{ bindings.tokenizer.binding.path }}"
             model_type: "$${MODEL_TYPE}"
             parity_tolerance: $${EXPORT_PARITY_TOLERANCE}
             # What the written config.json must still say, keyed by the pretrain

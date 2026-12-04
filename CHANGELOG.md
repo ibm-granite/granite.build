@@ -114,7 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   site file kept as two private layers, cluster and recipe (`site.example.yaml` lists both, with
   fake values), and a test holds the site keys and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`
-  (trivy) gate `publish-image`.
+  (trivy) gate `publish-image`. The corpus and the tokenizer are target inputs (`DATASET_URI`,
+  `TOKENIZER_URI`), so the lineage records them.
 
 - **`lm-eval` generic benchmark bridge (#745)** — `benchmark: lm-eval` in the `lmeval` family
   runs any task or group the pinned lm-evaluation-harness knows, chosen by the recipe's

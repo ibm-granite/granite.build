@@ -56,6 +56,9 @@ _RUN_PARAMS = {
 
 # NCCL settings that are run knobs, hence recipe parameters, not site facts.
 _NCCL_RUN_KNOBS = {"NCCL_TIMEOUT", "NCCL_DEBUG", "NCCL_DEBUG_SUBSYS"}
+# Site keys the pretrain recipe has retired: it names them only in render guards
+# that refuse them, so no layer is expected to supply them.
+_RETIRED_SITE_KEYS = {"DATASET_PATH", "TOKENIZER_NAME"}
 
 
 def _site():
@@ -116,8 +119,10 @@ def test_example_site_has_no_unused_key():
 def test_both_recipes_get_every_key_from_site_and_parameters(build):
     """Every name a recipe reads comes from the site file or parameters.yaml,
     except its render guards: undefined names spelled `..._must_...` that fail
-    the render with their own text (test_pretrain_recipe.py holds that rule)."""
+    the render with their own text (test_pretrain_recipe.py holds that rule), and
+    the retired site keys those guards refuse ("... is defined")."""
     reads = {k for k in undeclared_keys(build) if "_must_" not in k}
+    reads -= _RETIRED_SITE_KEYS
     given = set(load_layered_params(str(build), [str(_SITE)]))
     assert reads <= given, sorted(reads - given)
 
@@ -133,19 +138,20 @@ def test_no_key_is_both_a_site_key_and_a_parameter(params):
 
 def test_example_paths_are_visible_in_the_container():
     """Training, export and eval run in containers, which see only the mounts
-    and the cluster workdir: the example's paths are under one of them."""
+    and the cluster workdir: the example's paths are under one of them. An env://
+    input is read in place, so its path counts; another scheme downloads into the
+    cache (HF_CACHE_PATH or the shared workdir), which is checked already."""
     site = _site()
     roots = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
     roots.append(site["CLUSTER_WORKDIR"])
-    for key in (
-        "WORKDIR_ROOT",
-        "EVAL_ROOT",
-        "HF_CACHE_PATH",
-        "DATASET_PATH",
-        "TOKENIZER_NAME",
-    ):
-        path = pathlib.PurePosixPath(site[key])
-        assert any(path.is_relative_to(r) for r in roots), (key, site[key])
+    paths = {key: site[key] for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH")}
+    for key in ("DATASET_URI", "TOKENIZER_URI"):
+        if site[key].startswith("env://"):
+            paths[key] = site[key].removeprefix("env://")
+    assert {"DATASET_URI", "TOKENIZER_URI"} <= set(paths)  # the example uses env://
+    for key, value in paths.items():
+        path = pathlib.PurePosixPath(value)
+        assert any(path.is_relative_to(r) for r in roots), (key, value)
 
 
 def test_nccl_env_is_a_mapping_of_strings():
