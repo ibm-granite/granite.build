@@ -97,6 +97,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Granite 4.0 prompt format; with `temperature=0.001` it reproduces the granite-4.0-micro
   and granite-4.0-h-small model cards' BFCL v3 numbers within 0.4 points). Recipe
   `recipes/evals/bfcl/bfcl-v3`; the SLURM build test covers both handlers.
+- **Shared base images for the eval families** — `steps/eval/images/base/{gpu,cpu}`
+  (`make -C steps/eval images-base REGISTRY=...`): what every family image installs
+  anyway, carried once so a family rebuild stops reinstalling it (~9 GB on GPU). Both
+  bases carry the core's dependencies in the harness venv. The GPU base also carries
+  vLLM 0.33.0 in a virtualenv of its own, `/opt/vllm/.venv`, resolved from
+  `images/base/vllm/{pyproject.toml,uv.lock}` at the distill GPU image's torch,
+  transformers and tokenizers versions: vLLM >= 0.32 cannot share an environment with
+  the harnesses (its `mcp` and `filelock` floors clash with nemo-skills' and
+  bfcl-eval's pins). Its binary is exposed as `GRANITE_EVALS_VLLM` rather than on
+  `PATH`. Both venvs are built in one `RUN` from one shared uv cache with
+  `UV_LINK_MODE=hardlink`, so a package both install is stored once. The bases are
+  gated like the family images (`scan-deps` covers both locks) and labelled with a
+  lock hash (`org.granitebuild.eval-lock-sha256`) and `org.granitebuild.vllm-version`;
+  a build with an empty lock hash is refused. `test/unit/asset/test_eval_base_shared_set.py`
+  compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
+  and checks the vLLM lock against the version label and the distill stack; CI installs
+  a pinned uv to run it. Not yet used by the families: they move onto the bases with
+  the vLLM raise (#768).
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
@@ -124,6 +142,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rest-server worker.
 
 ### Changed
+
+- **The eval images serve with vLLM 0.33.0, from the shared base images (#768).** The
+  `serve` extra (vllm==0.27.1) leaves the shared eval lock: vLLM cannot share the
+  harness venv (its `mcp` and `filelock` floors clash with nemo-skills' and bfcl-eval's
+  pins), so it lives in the GPU base image's venv of its own and
+  `granite_evals/serving.py` starts it through `GRANITE_EVALS_VLLM`. The harness venv
+  instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
+  family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
+  0.23.2 → 0.23.3 (triton and the CUDA wheels with them); the CPU images of bird, ifbench
+  and nemoskills move the same, and swebench's and tau's tokenizers only. Every family Dockerfile now
+  builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
+  only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
+  cannot carry an overlay whiteout, the image gate refuses an image with one, and a
+  family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
+  accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
+  still records vLLM's version, read from its venv without importing it.
+
+- **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
+  lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
+  where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
+  filelock>=3.29.4), so no one pin works for every family and the bfcl image would fork
+  the lock. `bfcl-v4` now runs the way `bfcl-v3` always has: the harness lives in a
+  hash-locked side venv, `/opt/bfcl-v4` (built by `bfcl/extras.sh` from
+  `bfcl/bfcl-v4-requirements.txt`, at the versions the job venv's bfcl fork resolved
+  before the move — no version changes), and `granite_evals.benchmarks.bfcl` runs it as
+  a child process (`python -I`) through `GRANITE_BFCL_V4_PYTHON`. The job venv carries
+  no bfcl-eval, and `results.json` records the harness versions from the side venv under
+  `details.harness_versions`. sentence-transformers and faiss-cpu — only the
+  `memory_vector` category's embedding backend, and with them torch, transformers and
+  the CUDA stack — are left out of the venv: naming `memory_vector` in
+  `--option categories=` is refused with the reason (collections keep excluding it, as
+  the reference run does). The lock lost the bfcl fork (30 packages) and its conflicts;
+  no other family's resolution changed on the images' CPython 3.12.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`

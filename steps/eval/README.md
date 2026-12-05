@@ -8,7 +8,7 @@ benchmark runtime those images are built from, and the image recipes themselves.
 | Path | What it is |
 |---|---|
 | `<family>/skypilot/` | One step per benchmark family: `step-template.yaml` (the source of truth), `README.md` / `USAGE.md`, and the shared contract test. |
-| `<family>/Dockerfile.gpu`, `<family>/Dockerfile.cpu` | The family's image recipe(s). Every family has a GPU image; the families whose benchmarks split into GPU generate + CPU score (`--phase`) also have a CPU image. Both are tagged `<registry>/steps/eval/<family>/images/{gpu,cpu}:<version>`, the form the recipes pin. Families needing extra system setup carry an `extras.sh` (and `nemoskills` a pinned `comet-requirements.txt` for its COMET judge, `bfcl` a pinned `bfcl-v3-requirements.txt` for its BFCL v3 venv). |
+| `<family>/Dockerfile.gpu`, `<family>/Dockerfile.cpu` | The family's image recipe(s). Every family has a GPU image; the families whose benchmarks split into GPU generate + CPU score (`--phase`) also have a CPU image. Both are tagged `<registry>/steps/eval/<family>/images/{gpu,cpu}:<version>`, the form the recipes pin. Families needing extra system setup carry an `extras.sh` (and `nemoskills` a pinned `comet-requirements.txt` for its COMET judge, `bfcl` pinned `bfcl-v3-requirements.txt` / `bfcl-v4-requirements.txt` for its BFCL v3 / v4 side venvs). |
 | `src/core/` | The shared granite-evals runtime: harness adapters, vLLM serving, scoring, results. |
 | `<family>/src/`, `<family>/tests/` | The family's benchmark modules and their unit tests. `src/` is overlaid onto the core's `granite_evals/benchmarks/` package dir at image-build time (what each family contains: [VENDORED.md](VENDORED.md)). |
 | `shared/output_dir.j2` | The run-script block every family template shares (HF cache and warm-cache env, the options as words, the composed output dir), pulled into each `step-template.yaml` by `gb-include` (see [steps/README.md](../README.md#sharing-jinja-between-templates-gb-include)). |
@@ -32,9 +32,18 @@ runs either BFCL version, `bfcl-v4` or `bfcl-v3`, from one image pair (its
 
 `make images REGISTRY=...` from this directory builds every family image from
 `<family>/Dockerfile.{gpu,cpu}` (build context: this directory; see the
-[Makefile](Makefile)). The steps themselves build nothing at run time: each picks
+[Makefile](Makefile)). Every family image builds `FROM` one of the shared
+base images ([images/base/README.md](images/base/README.md)): the base carries
+the system layer and the harness venv (the core's dependencies, plus the torch
+stack on GPU, plus vLLM in a venv of its own), so a family rebuild reinstalls
+only the family's own packages. `images/base/digests.mk` names the bases by
+digest (`EVAL_BASE_GPU` / `EVAL_BASE_CPU`); a family build refuses an empty
+reference or a base whose lock-hash label differs from this tree's, and a
+command-line override (`make image-bird EVAL_BASE_GPU=<ref>`) builds against
+a local base. The steps themselves build nothing at run time: each picks
 its pinned image (`config.image`, set by the recipe — e.g. the `IMAGE` /
-`IMAGE_CPU` parameters), serves the checkpoint with vLLM, and shells out to
+`IMAGE_CPU` parameters), serves the checkpoint with vLLM (through
+`GRANITE_EVALS_VLLM`, the vLLM venv's binary), and shells out to
 `granite-evals run <benchmark>` inside the job.
 
 Bumping a benchmark's behavior means editing `src/` or the family's

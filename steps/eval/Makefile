@@ -25,13 +25,20 @@
 #   make scan-image-nemoskills REGISTRY=...       the image gate on a built image (scan-image-cpu-<family>)
 #   make publish-image-nemoskills REGISTRY=...    scan, then push one, refusing an existing tag
 #   make publish-images REGISTRY=...              scan every image, check every tag, then push them all (needs `podman login`)
+#   make images-base REGISTRY=...                 build the shared base images (image-base-gpu/cpu; scan-image-base-*, publish-image-base-* and publish-images-base gate and push them; not part of images)
 #   make scan-images REGISTRY=...                 the image gate on every built image (scan-images-cpu: the CPU ones)
 #   make test-src                                 run the vendored unit tests (no GPU, no network)
 #   make prefetch HF_HOME=/path/to/hf-cache       download the pinned HF datasets into a cache
 #   make check-pins                               verify the dataset pins against the source
 #
+# Every family image builds FROM the shared base images: EVAL_BASE_GPU /
+# EVAL_BASE_CPU (images/base/digests.mk, by digest) name them, must be set, and
+# are checked against this tree's lock hash. Override one on the command line
+# (make image-bird EVAL_BASE_GPU=<ref>) for a trial build against a local base.
+#
 # Image references are the ones the recipes pin (recipes/evals/<family>/...):
 # ${REGISTRY}/steps/eval/<family>/images/gpu:${IMAGE_VERSION} and .../images/cpu:...
+# The shared base images live at ${REGISTRY}/steps/eval/images/base/{gpu,cpu}:${IMAGE_VERSION}.
 
 FAMILIES := bfcl bird ifbench judged lmeval mcpmark nemoskills officeqa swebench tau tbench
 # Families whose benchmarks split into GPU generate + CPU score (--phase); lmeval and tbench score inside generation.
@@ -46,6 +53,75 @@ PYTHON    ?= python
 
 gpu_ref = $(REGISTRY)/steps/eval/$(1)/images/gpu:$(IMAGE_VERSION)
 cpu_ref = $(REGISTRY)/steps/eval/$(1)/images/cpu:$(IMAGE_VERSION)
+
+# The shared base images (images/base/{gpu,cpu}; see the base targets below and
+# images/base/README.md): the stack every family image installs anyway -- the core's
+# dependencies, plus on GPU the torch stack and vLLM in a virtualenv of its
+# own (images/base/vllm) -- resolved once from the same locks, so a family rebuild
+# does not reinstall it. Built, gated and published on their own; deliberately not in
+# FAMILIES / CPU_FAMILIES, so images / scan-images / publish-images leave them alone.
+# Every family Dockerfile builds FROM them, through the ARG EVAL_BASE the image
+# targets below pass: EVAL_BASE_GPU / EVAL_BASE_CPU (images/base/digests.mk, by
+# digest, filled after the bases are published; overridable on the command line
+# for a trial build against a local base).
+base_gpu_ref = $(REGISTRY)/steps/eval/images/base/gpu:$(IMAGE_VERSION)
+base_cpu_ref = $(REGISTRY)/steps/eval/images/base/cpu:$(IMAGE_VERSION)
+BASE_REFS := $(base_gpu_ref) $(base_cpu_ref)
+include images/base/digests.mk
+# sha256 over the lock files each base resolves from, concatenated in order, passed
+# to the Dockerfiles as a build arg and written into the image as LABEL
+# org.granitebuild.eval-lock-sha256: a family build will refuse a base whose label
+# differs from its own tree's files, so a base resolved from a different lock cannot
+# be mistaken for this one's. The two labels cover different file sets (README.md,
+# The lock-hash label): the CPU base resolves from the two src/core files, the GPU
+# base from those two plus the vLLM env's pair (its harness venv and its vLLM venv
+# come from different locks). GNU coreutils' sha256sum on the Linux build hosts;
+# shasum where that is all there is (macOS).
+EVAL_LOCK_FILES_CPU := src/core/pyproject.toml src/core/uv.lock
+EVAL_LOCK_FILES_GPU := src/core/pyproject.toml src/core/uv.lock images/base/vllm/pyproject.toml images/base/vllm/uv.lock
+EVAL_LOCK_SHA256_CPU := $(shell cat $(EVAL_LOCK_FILES_CPU) | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
+EVAL_LOCK_SHA256_GPU := $(shell cat $(EVAL_LOCK_FILES_GPU) | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
+# An empty or wrong lock hash must never reach a build. Empty: `cat` with no
+# hashing tool on the host (no sha256sum, no shasum) or a variable overridden
+# empty on the command line. Wrong: `cat` on a missing lock file fails silently
+# inside $(shell ...), and the pipeline then hashes whatever it did read, so
+# the files are checked for readability too. The Dockerfiles fail the build as
+# well (RUN test -n "$EVAL_LOCK_SHA256"); this refuses earlier, at the make
+# level. $(call require-lock-sha,<variable>,<value>,<the files it hashes>)
+define require-lock-sha
+	@test -n "$(2)" || { echo "make $@: $(1) is empty -- no sha256 tool on the host, or overridden empty?" >&2; exit 1; }; \
+	for f in $(3); do test -r "$$f" || { echo "make $@: $$f, hashed into $(1), is missing or unreadable" >&2; exit 1; }; done
+endef
+
+# ---- The base a family image builds FROM ---------------------------------------
+# A family Dockerfile's FROM is the ARG EVAL_BASE, and the build must refuse to
+# run without one (docker's own error for an empty FROM is far less helpful)
+# and against a base resolved from a different lock than this tree's. The
+# references live in images/base/digests.mk, by digest, filled after a
+# publish-images-base lands; a command-line override
+# (`make image-bird EVAL_BASE_GPU=<ref>`) builds against a local or trial base.
+#
+# require-eval-base <value> <variable>: refuse an empty base reference.
+define require-eval-base
+	@test -n "$(1)" || { echo "make $@: $(2) is empty -- the family Dockerfiles build FROM it. Fill it in images/base/digests.mk (after make publish-images-base), or pass one on the command line: make $@ $(2)=<base-image-ref>" >&2; exit 1; }
+endef
+
+# check-eval-base <base ref> <base variable> <sha variable> <this tree's sha>: the
+# base image must label itself with this tree's EVAL_LOCK_SHA256
+# (org.granitebuild.eval-lock-sha256; the base targets compute it from the same
+# files). A base whose label differs was resolved from a different lock, so a
+# family image built on it would disagree with it on the shared set; a missing
+# label is a mismatch. The image is pulled first when it is not in local storage
+# (a digest reference has no tag to have built locally).
+define check-eval-base
+	@$(DOCKER) image inspect "$(1)" >/dev/null 2>&1 || $(DOCKER) pull "$(1)" \
+		|| { echo "make $@: cannot find or pull the base image $(1)" >&2; exit 1; }; \
+	label=$$($(DOCKER) image inspect --format '{{ index .Config.Labels "org.granitebuild.eval-lock-sha256" }}' "$(1)" 2>/dev/null); \
+	if [ "$$label" != "$(4)" ]; then \
+		echo "make $@: $(1) was built from a different lock: its org.granitebuild.eval-lock-sha256 label is '$$label', this tree's $(3) is '$(4)'. Rebuild and publish the bases from this tree (make images-base REGISTRY=... IMAGE_VERSION=...), update images/base/digests.mk, or point $(2) at the matching base." >&2; \
+		exit 1; \
+	fi
+endef
 
 # ---- Image gate ---------------------------------------------------------------
 # scan-image-<family> / scan-image-cpu-<family>: scan-deps (below), then trivy on the
@@ -84,6 +160,13 @@ check-severity = $(if $(SEVERITY_UP_$(SCAN_SEVERITY)),,$(error SCAN_SEVERITY=$(S
 # Does a tag exist on its registry (present / absent / unknown)? Manifest only, no pull.
 TAG_STATUS    := sh "$(CURDIR)/../scripts/registry-tag-status.sh"
 
+# The overlay whiteout gate's script (see the scan-image macro): fails when any
+# layer of the saved image carries a whiteout entry -- a path component starting
+# `.wh.` -- which SLURM's unprivileged image import (Pyxis, unsquashfs) cannot
+# apply, so the container would not start. A family layer may only ADD to its
+# base (images/base/README.md, "What the families add").
+WHITEOUT_CHECK := $(CURDIR)/scripts/image-whiteouts.sh
+
 # scan-ignore scopes each accepted id to the packages (purls) it names, and trivy's
 # plain-text ignore format cannot say that: it would accept the id in every package.
 # So trivy gets the YAML ignore file scripts/trivy-ignore.py writes from scan-ignore at
@@ -108,6 +191,8 @@ define scan-image
 	tar="$(SCAN_CACHE)/$(2)-$(IMAGE_VERSION).tar"; rm -f "$$tar"; \
 	echo "[scan] saving $(1)"; \
 	$(DOCKER) save -o "$$tar" $(1) || { rm -f "$$tar"; exit 1; }; \
+	echo "[scan] overlay whiteout gate for $(1)"; \
+	sh "$(WHITEOUT_CHECK)" "$$tar" || { rm -f "$$tar"; echo "[scan] FAILED: $(1) has overlay whiteout entries (above); an unprivileged unsquashfs (Pyxis) cannot apply them, so the container would not start on SLURM. A family layer may only ADD to its base." >&2; exit 1; }; \
 	t() { $(DOCKER) run --rm -v "$$tar:/scan/image.tar:ro,Z" -v "$(SCAN_CACHE)/trivy:/root/.cache/trivy:Z" \
 		$${ign:+-v "$$ign:/scan/ignore.yaml:ro,Z"} $(TRIVY_IMAGE) image --quiet --input /scan/image.tar --scanners vuln --timeout $(TRIVY_TIMEOUT) \
 		$${ign:+--ignorefile /scan/ignore.yaml} "$$@"; }; \
@@ -156,12 +241,13 @@ define push-image
 	$(DOCKER) push $(1)
 endef
 
-.PHONY: help $(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES)) scan-deps scan-images scan-images-cpu images-cpu publish-images-cpu $(addprefix image-cpu-,$(CPU_FAMILIES)) $(addprefix publish-image-cpu-,$(CPU_FAMILIES)) images publish-images test-src prefetch check-pins $(addprefix image-,$(FAMILIES)) $(addprefix publish-image-,$(FAMILIES)) $(addprefix scan-image-,$(FAMILIES)) $(addprefix scan-image-cpu-,$(CPU_FAMILIES))
+.PHONY: help $(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES)) scan-deps scan-images scan-images-cpu images-cpu publish-images-cpu $(addprefix image-cpu-,$(CPU_FAMILIES)) $(addprefix publish-image-cpu-,$(CPU_FAMILIES)) images publish-images test-src prefetch check-pins $(addprefix image-,$(FAMILIES)) $(addprefix publish-image-,$(FAMILIES)) $(addprefix scan-image-,$(FAMILIES)) $(addprefix scan-image-cpu-,$(CPU_FAMILIES)) images-base publish-images-base image-base-gpu image-base-cpu scan-image-base-gpu scan-image-base-cpu publish-image-base-gpu publish-image-base-cpu
 
 help:
-	@echo "Targets: images, scan-images, publish-images (all scans, then all pushes), image-<family>, scan-image-<family>, publish-image-<family> (and the -cpu- forms; push-image-<family> is publish-images' push step and refuses on its own), test-src, prefetch, check-pins, scan-deps"
+	@echo "Targets: images, scan-images, publish-images (all scans, then all pushes), image-<family>, scan-image-<family>, publish-image-<family> (and the -cpu- forms; push-image-<family> is publish-images' push step and refuses on its own), images-base, image-base-gpu, image-base-cpu, scan-image-base-gpu, scan-image-base-cpu, publish-image-base-gpu, publish-image-base-cpu, publish-images-base (the shared base images, built on their own, not part of images), test-src, prefetch, check-pins, scan-deps"
 	@echo "Families: $(FAMILIES)"
 	@echo "Set REGISTRY (e.g. quay.io/myorg); IMAGE_VERSION defaults to the git short SHA ($(IMAGE_VERSION))."
+	@echo "Family images build FROM the bases in images/base/digests.mk: EVAL_BASE_GPU / EVAL_BASE_CPU must be set (empty refuses); override one on the command line for a trial build against a local base."
 
 define require_registry
 	@test -n "$(REGISTRY)" || { echo "REGISTRY is not set: make $@ REGISTRY=quay.io/myorg" >&2; exit 1; }
@@ -212,7 +298,10 @@ $(addprefix push-image-cpu-,$(CPU_FAMILIES)): push-image-cpu-%:
 
 $(addprefix image-cpu-,$(CPU_FAMILIES)): image-cpu-%:
 	$(require_registry)
-	$(DOCKER) build --platform $(PLATFORM) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
+	$(call require-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU),$(EVAL_LOCK_FILES_CPU))
+	$(call check-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_CPU) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
 
 $(addprefix scan-image-cpu-,$(CPU_FAMILIES)): scan-image-cpu-%: scan-deps
 	$(require_registry)
@@ -222,9 +311,19 @@ $(addprefix publish-image-cpu-,$(CPU_FAMILIES)): publish-image-cpu-%: $(if $(fil
 	$(require_registry)
 	$(call push-image,$(call cpu_ref,$*))
 
+# mcpmark flattens its own system layer on top of the base (its Dockerfile): the
+# FROM scratch stage drops the base's LABELs, so it re-declares the lock-hash one
+# from the EVAL_LOCK_SHA256 build arg, which no other family Dockerfile needs
+# (they inherit the base's label with its layers). The target-specific variable
+# adds that build arg to mcpmark's image builds alone.
+image-mcpmark: FAMILY_BUILD_ARGS = --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_GPU)
+
 $(addprefix image-,$(FAMILIES)): image-%:
 	$(require_registry)
-	$(DOCKER) build --platform $(PLATFORM) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
+	$(call require-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU),$(EVAL_LOCK_FILES_GPU))
+	$(call check-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_GPU) $(FAMILY_BUILD_ARGS) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
 
 $(addprefix scan-image-,$(FAMILIES)): scan-image-%: scan-deps
 	$(require_registry)
@@ -234,8 +333,59 @@ $(addprefix publish-image-,$(FAMILIES)): publish-image-%: $(if $(filter true,$(S
 	$(require_registry)
 	$(call push-image,$(call gpu_ref,$*))
 
+# ---- The shared base images ----------------------------------------------------
+# images/base/{gpu,cpu} carry the stack every family image installs anyway, resolved
+# once from the shared locks (images/base/README.md). The GPU base carries TWO
+# venvs: the harness venv (/opt/granite-evals/.venv -- the core's dependencies) and
+# vLLM's own (/opt/vllm/.venv, from images/base/vllm's lock), because vLLM >= 0.32 cannot share
+# an environment with the harnesses (mcp, filelock). The CPU base carries the harness
+# venv alone. They are built, gated and published on their own -- the same gate and
+# the same push rules as a family image: scan-deps (both locks below), then trivy on
+# the saved image (scan-ignore as the documented exception list, generated per image
+# as for the families), and a push only of a tag the registry reports absent.
+# publish-images-base is all or nothing, as publish-images: both images scanned and
+# both tags checked absent before the first push (each push still re-checks its own
+# tag, so a tag published meanwhile is refused too).
+images-base: image-base-gpu image-base-cpu
+
+image-base-gpu:
+	$(require_registry)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU),$(EVAL_LOCK_FILES_GPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_GPU) -f images/base/gpu/Dockerfile . -t $(base_gpu_ref)
+
+image-base-cpu:
+	$(require_registry)
+	$(call require-lock-sha,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU),$(EVAL_LOCK_FILES_CPU))
+	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_CPU) -f images/base/cpu/Dockerfile . -t $(base_cpu_ref)
+
+scan-image-base-gpu: scan-deps
+	$(require_registry)
+	$(call scan-image,$(base_gpu_ref),base-gpu)
+
+scan-image-base-cpu: scan-deps
+	$(require_registry)
+	$(call scan-image,$(base_cpu_ref),base-cpu)
+
+publish-image-base-gpu: $(if $(filter true,$(SKIP_SCAN)),,scan-image-base-gpu)
+	$(require_registry)
+	$(call push-image,$(base_gpu_ref))
+
+publish-image-base-cpu: $(if $(filter true,$(SKIP_SCAN)),,scan-image-base-cpu)
+	$(require_registry)
+	$(call push-image,$(base_cpu_ref))
+
+publish-images-base: $(if $(filter true,$(SKIP_SCAN)),,scan-image-base-gpu scan-image-base-cpu)
+	$(require_registry)
+	$(call check-all-absent,$(BASE_REFS))
+	$(call push-image,$(base_gpu_ref))
+	$(call push-image,$(base_cpu_ref))
+
 # The vendored tests import granite_evals, which the images assemble from the shared
 # core plus one family's modules. Do the same in a temp dir, one family at a time.
+# The family's side-venv inputs (*.in, *-overrides.txt, *-requirements.txt) land in
+# the temp root, one directory up from the tests as in the family's own directory,
+# so the tests that check them against their compiled file run here too (the image
+# does not carry them; those skip there).
 test-src:
 	@set -e; for f in $(FAMILIES); do \
 	  echo "== $$f"; \
@@ -243,6 +393,7 @@ test-src:
 	  mkdir -p $$d/src $$d/tests; \
 	  cp -R src/core/granite_evals $$d/src/; cp -R $$f/src/. $$d/src/granite_evals/benchmarks/; \
 	  cp -R src/core/tests/. $$d/tests/; cp -R $$f/tests/. $$d/tests/ 2>/dev/null || true; \
+	  cp $$f/*.in $$f/*-overrides.txt $$f/*-requirements.txt $$d/ 2>/dev/null || true; \
 	  (cd $$d && PYTHONPATH=$$d/src $(PYTHON) -m pytest -q -p no:cacheprovider tests); rc=$$?; \
 	  rm -rf $$d; [ $$rc -eq 0 ] || exit $$rc; \
 	done
@@ -255,18 +406,18 @@ check-pins:
 	$(PYTHON) scripts/prefetch_datasets.py --check
 
 # Pre-build dependency gate: trivy and osv-scanner over the resolved dependency sets -- the
-# shared uv.lock (every family's forks resolve in it) and every family's nested
-# requirement files (e.g. nemoskills' comet-requirements.txt). Catches the
-# lock-level CVE class (a pinned dependency with a fix available) in seconds,
-# before any image build; the image gate stays the backstop for what the lock
-# cannot see: apt packages, vendored harnesses, and bits vendored inside tools
-# (npm's own dependencies, setuptools' _vendor). Same rule as the image gate (fixable
-# TRIVY_GATE_SEVERITY, scan-ignore the documented exception list), and scan-image-*
-# runs it first. trivy recognises a pip requirements file only by the name
-# requirements.txt (any other name is "no supported files", i.e. a silent pass), so
-# each one is scanned from a temp dir under that name. The lock is scanned whole, so a
-# package one fork pins below its fix fails here even when no image installs that fork
-# (trivy reads no markers).
+# shared uv.lock (every family's forks resolve in it), the vLLM env's lock (images/base/vllm,
+# the GPU base image's second venv) and every family's nested requirement files (e.g.
+# nemoskills' comet-requirements.txt). Catches the lock-level CVE class (a pinned
+# dependency with a fix available) in seconds, before any image build; the image gate
+# stays the backstop for what the lock cannot see: apt packages, vendored harnesses,
+# and bits vendored inside tools (npm's own dependencies, setuptools' _vendor). Same
+# rule as the image gate (fixable TRIVY_GATE_SEVERITY, scan-ignore the documented
+# exception list), and scan-image-* runs it first. trivy recognises a pip requirements
+# file only by the name requirements.txt (any other name is "no supported files", i.e.
+# a silent pass), so each one is scanned from a temp dir under that name. Each lock is
+# scanned whole, so a package one fork pins below its fix fails here even when no
+# image installs that fork (trivy reads no markers).
 #
 # Each file is copied alone into a temp dir under SCAN_CACHE (which a podman machine
 # shares with its VM, unlike /tmp on macOS) and scanned there by the pinned TRIVY_IMAGE.
@@ -288,7 +439,7 @@ scan-deps:
 	@mkdir -p "$(SCAN_CACHE)/trivy"
 	@rc=0; \
 	$(call gen-ignore,deps); \
-	for f in src/core/uv.lock $$(ls */*requirements*.txt 2>/dev/null); do \
+	for f in src/core/uv.lock images/base/vllm/uv.lock $$(ls */*requirements*.txt 2>/dev/null); do \
 	  echo "== $$f (fixable $(TRIVY_GATE_SEVERITY))"; \
 	  d=$$(mktemp -d "$(SCAN_CACHE)/deps.XXXXXX") || exit 1; \
 	  case "$$f" in *.txt) cp "$$f" "$$d/requirements.txt";; *) cp "$$f" "$$d/";; esac || { rm -rf "$$d"; exit 1; }; \
