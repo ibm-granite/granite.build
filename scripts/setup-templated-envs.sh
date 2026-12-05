@@ -4,7 +4,7 @@
 
 # Render the templated environments into the developer's home space.
 #
-#   scripts/setup-templated-envs.sh --env-params-dir DIR [--space-dir DIR]
+#   scripts/setup-templated-envs.sh --env-params-dir DIR
 #
 #   --env-params-dir DIR
 #                   a directory of parameter files, paired one to one with the
@@ -14,12 +14,11 @@
 #                   default. Keep it out of this repo (e.g. in a private repo):
 #                   the files name your hosts, users and paths. Secrets are named
 #                   in them, never given.
-#   --space-dir D   the standalone space to write to; default $GB_HOME/local-space
 #
 # For each template <name>/environment.yaml with a parameter file, it runs
 # scripts/setup-local-space.sh to write
 #
-#   <space-dir>/overlay/home/environments/<name>/environment.yaml
+#   $GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml
 #
 # plus the rest of the template's directory (for example the environment's own
 # steps/; not environment.yaml or example-parameters.yaml) beside it. Builds reference
@@ -27,6 +26,11 @@
 # file is skipped; a parameter file without a template is reported. The parameter
 # files are only read. GB_HOME is $GB_HOME_DIR, or ~/.granite.build. It is safe to
 # re-run. See configurations/templates/environments/README.md.
+#
+# The location is fixed, not an option: the spaces reach it through their
+# file://$GB_HOME/local-space/overlay base, and the build tests' skip gate
+# (test/libgbtest/templated_envs.py) checks the same path. To render somewhere
+# else, set GB_HOME_DIR, which gbserver and the tests honor too.
 set -euo pipefail
 
 PROG="setup-templated-envs"
@@ -36,20 +40,17 @@ die() {
 }
 warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
-  echo "usage: $0 --env-params-dir DIR [--space-dir DIR]" >&2
+  echo "usage: $0 --env-params-dir DIR" >&2
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
 }
 
-ENV_PARAMS_DIR="" SPACE_ARGS=()
+ENV_PARAMS_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --env-params-dir | --space-dir)
+    --env-params-dir)
       [ $# -ge 2 ] || usage "$1 needs a value"
-      case "$1" in
-        --env-params-dir) ENV_PARAMS_DIR="$2" ;;
-        --space-dir) SPACE_ARGS=(--space-dir "$2") ;;
-      esac
+      ENV_PARAMS_DIR="$2"
       shift 2
       ;;
     -h | --help) usage ;;
@@ -63,6 +64,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 [ -d "$TEMPLATES" ] || die "$TEMPLATES: no templates directory"
 
+# The one place the spaces and the tests look (see above).
+GB_HOME="${GB_HOME_DIR:-$HOME/.granite.build}"
+SPACE="$GB_HOME/local-space"
+
 rendered=() skipped=()
 for template in "$TEMPLATES"/*/environment.yaml; do
   [ -e "$template" ] || continue
@@ -75,7 +80,7 @@ for template in "$TEMPLATES"/*/environment.yaml; do
   fi
   "$HERE/setup-local-space.sh" --template "$template" --site "$params" --name "$name" \
     --path "home/environments/$name" --env-key "" --extra-dir "$dir" \
-    ${SPACE_ARGS[@]+"${SPACE_ARGS[@]}"} >/dev/null ||
+    --space-dir "$SPACE" >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done
@@ -87,8 +92,6 @@ for params in "$ENV_PARAMS_DIR"/*.yaml; do
     warn "$params matches no template in $TEMPLATES; ignored"
 done
 
-GB_HOME="${GB_HOME_DIR:-$HOME/.granite.build}"
-SPACE="${SPACE_ARGS[1]:-$GB_HOME/local-space}"
 if [ ${#rendered[@]} -eq 0 ]; then
   die "no parameter file in $ENV_PARAMS_DIR matches a template in $TEMPLATES"
 fi
