@@ -1,23 +1,29 @@
-# SkyPilot-on-SLURM environment TEMPLATE, shared by the recipes that run on
-# SkyPilot/SLURM from a site file:
+# SkyPilot-on-SLURM environment TEMPLATE. It is not an environment and is in no
+# space: every site-specific value is a placeholder filled from a private parameter
+# file that never enters this repo. example-parameters.yaml beside it lists every key
+# with a fake value. It is rendered in two ways:
 #
-#   recipes/distill/                                    site.example.yaml
-#   recipes/granite-switch/skypilot/slurm/<recipe>/     site.example.yaml
+# - As a templated environment, with every other template that has a parameter
+#   file, into the developer's home space:
 #
-# This file is not an environment and is not in any space. Every site-specific
-# value is a placeholder filled from a private site file that never enters this
-# repo; each recipe's site.example.yaml lists every key with a fake value.
-# Render it into a usable environment with:
+#     make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
 #
-#   scripts/setup-local-space.sh \
-#     --template recipes/environments/skypilot-slurm.template.yaml \
-#     --site <site.yaml> --name <env-name>
+#   which writes $GB_HOME/local-space/overlay/home/environments/skypilot-slurm/.
+#   Build tests and recipes reference it as space://home/environments/skypilot-slurm.
+#   See README.md in this directory.
 #
-# which writes the rendered environment into a standalone space (or, with
-# --out DIR, a private repo backing a shared gbserver) and sets ENVIRONMENT_URI
-# in the site file to it. Pass the same site file to the recipe:
+# - By a recipe that runs from a site file (recipes/distill/,
+#   recipes/granite-switch/skypilot/slurm/<recipe>/, each with a site.example.yaml):
 #
-#   gb build start -f <recipe>/build.yaml --param-file <site.yaml>
+#     scripts/setup-local-space.sh \
+#       --template configurations/templates/environments/skypilot-slurm/environment.yaml \
+#       --site <site.yaml> --name <env-name>
+#
+#   which writes the rendered environment into a standalone space (or, with
+#   --out DIR, a private repo backing a shared gbserver) and sets ENVIRONMENT_URI
+#   in the site file to it. Pass the same site file to the recipe:
+#
+#     gb build start -f <recipe>/build.yaml --param-file <site.yaml>
 #
 # Syntax: the gb CLI's build.yaml parameter syntax, rendered under
 # StrictUndefined, so a key missing from the site file is an error. A value is

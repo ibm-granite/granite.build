@@ -17,8 +17,8 @@ target_expectations:
     input_artifact_count: 1
     output_artifact_count: 1
 # Co-located test space (space/ next to this file) — carries the custom
-# filemount-check step and chains to the remote gb-test space (for the bluevela
-# SLURM environment + assetstores) via its base_uris.
+# filemount-check step and chains, via its base_uris, to configurations/assets
+# (assetstores) and the home overlay (the templated skypilot-slurm environment).
 space_uri: space
 # Run only the basic build (skip the cancellation variant) — this test verifies
 # file_mounts, not cancel/retry behavior (covered by the sibling 1step test).

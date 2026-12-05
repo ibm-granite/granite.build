@@ -1,6 +1,6 @@
 # EXAMPLE custom build-test environment: IBM BlueVela over SLURM. Not used by
 # default: the build.yaml beside this file runs on the shared
-# space://environments/skypilot/slurm/bluevela. To test local environment
+# space://home/environments/skypilot-slurm. To test local environment
 # changes, edit this copy and switch build.yaml to `environment_uri: file:.`
 # (the build's own directory; see "Custom test environments" in
 # steps/README.md).
@@ -8,12 +8,12 @@ name: sky-slurm-bluevela
 type: Skypilot
 subtype: slurm
 # IBM BlueVela over SLURM — the SLURM sibling of the LSF environment in
-# environments/skypilot/lsf/ibm-bluevela. Both reach BlueVela as the shared
+# home/environments/skypilot-lsf. Both reach BlueVela as the shared
 # `granitebuild` functional ID; they differ in scheduler and login nodes (login1/2
 # run SLURM, login3-5 run LSF). Settings mirror the SLURM environment that the
 # BlueVela integration fixtures under
 # test-data/integration/ibm/buildrunner/skypilot/slurm_bluevela/ run against.
-# Reference with: environment_uri: space://environments/skypilot/slurm/bluevela
+# Reference with: environment_uri: space://home/environments/skypilot-slurm
 config:
   default_cloud: slurm
   # SLURM does not support cluster autostop (gbserver forces autostop=None); a

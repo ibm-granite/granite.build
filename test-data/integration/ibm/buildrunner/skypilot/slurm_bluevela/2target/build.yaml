@@ -20,7 +20,7 @@ granite.build:
   # Requires HF_TOKEN with write access to the ibm-research output repos.
   targets:
     first:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # Real hf:// dataset input — buildrunner queues an hfpull step that
         # downloads it onto the compute node and binds its local path.
@@ -69,7 +69,7 @@ granite.build:
             # The environment's cluster (bluevela) resolves the infra; the
             # `zone: cpu` above picks the partition.
     second:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # Cross-target binding: first.out1 is an hf:// artifact, so buildrunner
         # hf-pulls it onto second's node and binds its local path.

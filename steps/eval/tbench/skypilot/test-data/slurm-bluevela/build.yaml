@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-slurm-bluevela-eval-tbench-test
   targets:
     tbench-test:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # The model checkpoint as a real HF artifact: the launcher queues an
         # hfpull step for it (public model, no token) and stages the download;

@@ -252,13 +252,15 @@ under `config.steps` take their per-type partition. For a real-cluster example, 
 integration fixtures under `test-data/integration/ibm/buildrunner/skypilot/slurm_bluevela/` run on
 BlueVela (reached through its SLURM login nodes) via the `bluevela` environment, whose default partition is `gpu-mid`.
 
-> **Those fixtures use the `bluevela` environment from a remote space.** They resolve
-> `space://environments/skypilot/slurm/bluevela` against a remote space (e.g. `gb-test`), not
-> against this repo. This repo also has a copy at
-> `configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml`, which the step
-> build tests under `steps/` use. Both set `cluster: bluevela`, `zone: gpu-mid`, a shared
-> `shared_workdir`, and the `cloud_config` workdir mapping described below, and both authenticate
-> to the SLURM login node with the SSH key held in the space's `BV_SSH_PRIVATE_KEY` secret (see
+> **Those fixtures and the step build tests under `steps/` use the templated `skypilot-slurm`
+> environment.** They resolve `space://home/environments/skypilot-slurm` through this repo's
+> public space (`configurations/spaces/local`), whose `file://$GB_HOME/local-space/overlay` base
+> finds it once `make templated-envs` has rendered it from
+> [`configurations/templates/environments/skypilot-slurm/environment.yaml`](../../configurations/templates/environments/skypilot-slurm/environment.yaml)
+> and the developer's parameter file (see [Templated environments](README.md#templated-environments)).
+> Rendered with BlueVela's parameters, it sets `cluster: bluevela`, `zone: gpu-mid`, a shared
+> `shared_workdir`, and the `cloud_config` workdir mapping described below, and authenticates to
+> the SLURM login node with the SSH key held in the space's `BV_SSH_PRIVATE_KEY` secret (see
 > [Secrets in `cluster_ssh_configs`](#secrets-in-cluster_ssh_configs)).
 >
 > BlueVela is IBM-internal. Using the `bluevela` environment needs IBM network access and the
@@ -279,7 +281,7 @@ Layer 2 — under `launcher_config.resources` (wins over a top-level `zone`):
 # build.yaml
 targets:
   my-target:
-    environment_uri: space://environments/skypilot/slurm/bluevela
+    environment_uri: space://home/environments/skypilot-slurm
     steps:
       - step_uri: space://steps/command
         config:

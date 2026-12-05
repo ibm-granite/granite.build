@@ -41,7 +41,7 @@ DATASET: "https://github.com/openai/prm800k/raw/main/prm800k/math_splits/test.js
 DATASET_REVISION: "sha256:35dc41080a3680858b27fa7e0533d2d547825316fc5dafe5d316f4ccc5a06132"
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
+ENVIRONMENT_URI: "space://home/environments/skypilot-slurm"
 CLUSTER: "bluevela"
 QUEUE: "gpu-mid"
 GPU_MEMORY: 256

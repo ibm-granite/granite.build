@@ -8,7 +8,7 @@ granite.build:
     max_retries: 5
   targets:
     olmes-agi-eval:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"
@@ -37,7 +37,7 @@ granite.build:
                 memory: "$${MEMORY}"
 
     olmes-bbh:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"
@@ -66,7 +66,7 @@ granite.build:
                 memory: "$${MEMORY}"
 
     olmes-mmlu-pro:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"
@@ -95,7 +95,7 @@ granite.build:
                 memory: "$${MEMORY}"
 
     olmes-ifeval:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"
@@ -124,7 +124,7 @@ granite.build:
                 memory: "$${MEMORY}"
 
     olmes-mmlu-mc:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"

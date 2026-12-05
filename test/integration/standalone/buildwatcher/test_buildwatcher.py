@@ -4,7 +4,8 @@
 
 """Standalone BuildWatcher tests on the in-process Bash environment.
 
-The standalone counterpart of test/integration/ibm/buildwatcher/test_buildwatcher.py:
+The standalone counterpart of the Vela BuildWatcher test (now in granite.build.internal,
+tests/integration/buildwatcher/test_buildwatcher.py):
 the same run/cancel/invalid/multi-build cases, but the builds run in the local
 Bash environment through a thread BuildRunner, against the repo's local space,
 with no GitHub token (so no PRs). No IBM cloud, cluster, or image-tag

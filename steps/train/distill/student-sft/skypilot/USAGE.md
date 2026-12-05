@@ -148,7 +148,7 @@ The warm-up stage, after align and data-prep (their targets as in the
 
 ```yaml
     train-sft:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: align.retagged_student

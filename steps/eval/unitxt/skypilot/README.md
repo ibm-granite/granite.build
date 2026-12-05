@@ -49,7 +49,7 @@ provides everything. It is generated from the sources here by the shared Makefil
   where the nightly extended suite runs it against the published step.
 - `test/slurm-bluevela/` + `test-data/slurm-bluevela/`: the GPU build test, on an
   internal GPU SLURM cluster through the in-repo environment
-  `space://environments/skypilot/slurm/bluevela`. It evaluates
+  `space://home/environments/skypilot-slurm`. It evaluates
   `ibm-granite/granite-4.2-3b` on one H200 (`device=cuda`, PyPI's default CUDA torch)
   on 10 instances, and pushes `results` the same way as `slurm-cpu`. The environment
   logs in with the key in the `BV_SSH_PRIVATE_KEY` space secret: create it once in the

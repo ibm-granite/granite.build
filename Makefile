@@ -490,6 +490,22 @@ slurm-teardown:
 	source .venv/bin/activate;\
 	bash scripts/slurm/teardown-slurm.sh
 
+# Render the templated environments (configurations/templates/environments/<name>/)
+# from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
+# home space, as space://home/environments/<name>. The BlueVela build tests and
+# recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
+# no default); keep it out of this repo, e.g. in a private repo. See
+# configurations/templates/environments/README.md.
+.PHONY: templated-envs
+templated-envs:
+	@if [ -z "$(ENV_PARAMS_DIR)" ]; then \
+		echo "make templated-envs: set ENV_PARAMS_DIR to your parameter directory," \
+			"e.g. make templated-envs ENV_PARAMS_DIR=<dir> (see" \
+			"configurations/templates/environments/README.md)" >&2; \
+		exit 2; \
+	fi
+	bash scripts/setup-templated-envs.sh --env-params-dir "$(ENV_PARAMS_DIR)"
+
 # Local TLS-enabled PostgreSQL for the standalone SQL storage tests
 # (test/unit/storage/postgres). Setup writes the GBSERVER_SQL_* connection env to
 # .cache/gbtest-postgres/postgres.env, which libgbtest/local_postgres.py loads in

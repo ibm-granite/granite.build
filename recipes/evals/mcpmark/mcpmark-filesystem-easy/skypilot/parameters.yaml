@@ -45,7 +45,7 @@ TENSOR_PARALLEL_SIZE: 1
 MAX_MODEL_LEN: ""
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
+ENVIRONMENT_URI: "space://home/environments/skypilot-slurm"
 CLUSTER: "bluevela"
 QUEUE: "gpu-mid"
 GPU_MEMORY: 64

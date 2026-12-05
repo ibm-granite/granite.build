@@ -28,9 +28,9 @@ granite.build:
   targets:
 
     tokenize:
-      # BlueVela SLURM, resolved from the gb-test space. The step sets `zone: cpu`
+      # The templated skypilot-slurm environment (BlueVela SLURM). The step sets `zone: cpu`
       # (CPU-only), overriding the environment's default `zone: gpu-mid`.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         docs:
           # Public dataset: DPK's own tokenization test fixture (5 parquet, 2
@@ -46,7 +46,7 @@ granite.build:
           uri: "env:///tokens"
           type: dataset
       steps:
-        - step_uri: space://steps/dpk
+        - step_uri: space://steps/data/dpk
           config:
             # Fast completion detection (the skypilot monitor default is 300s, which
             # would dominate wall-clock for this quick job).

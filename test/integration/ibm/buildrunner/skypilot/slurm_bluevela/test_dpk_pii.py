@@ -3,7 +3,7 @@
 """The shared `dpk` step on BlueVela SLURM (via Skypilot), running a real transform.
 
 Runs the `dpk` step's ``pii_redactor`` transform against the BlueVela SLURM
-environment (space://environments/skypilot/slurm/bluevela), which reaches
+environment (space://home/environments/skypilot-slurm), which reaches
 BlueVela's SLURM login node (login1) over SSH and submits to the `cpu`
 partition (the step's `zone: cpu`, overriding the environment's `gpu-mid`). This is the real-cluster
 counterpart of the step's own local fixture at
@@ -15,9 +15,10 @@ counterpart of the step's own local fixture at
 
 so what this fixture adds is the CLUSTER, not the transform.
 
-Both assets resolve from the one gb-test space the sibling fixtures already use:
-the environment from gb-test itself, and ``space://steps/dpk`` from gb-test's own
-base_uri (the assets repo, at ``steps/skypilot/dpk``). The step admits this env
+Both assets resolve through this repo's local space, as for the sibling fixtures:
+the templated ``space://home/environments/skypilot-slurm`` environment, from the
+developer's home overlay, and the published ``space://steps/data/dpk`` step. (An internal copy of this test, in granite.build.internal, keeps the remote
+gb-test space.) The step admits this env
 because its ``environment_configs`` declares ``Skypilot`` with no ``subtypes:``
 restriction.
 
@@ -60,7 +61,8 @@ Why, because it applies to any bare-host step that ships files, not just dpk:
    runs as ``granitebuild``, which has no passwordless sudo.
 3. The fix gives ``SlurmCommandRunner`` the exemption ``LsfCommandRunner`` already
    had, rooted at the SLURM ``workdir`` (``cloud_config.slurm.cluster_configs.
-   bluevela.workdir`` in the gb-test env, an ancestor of ``shared_workdir``).
+   <cluster>.workdir`` in the skypilot-slurm env, an ancestor of
+   ``shared_workdir``).
 
 A containerized step never hit this — its file_mounts run as root inside the
 enroot container, where SkyPilot aliases ``sudo`` away — which is why the sibling
@@ -73,7 +75,6 @@ SkyPilot's 1 GB per CPU (2 CPUs / 2G) and was OOM-killed loading
 explicit ``launcher_config.resources.memory`` wins either way.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -98,16 +100,7 @@ pytestmark = pytest.mark.ibm
 # serialize rather than contending for the same login node / SSH ControlMaster
 # socket.
 @pytest.mark.xdist_group(name="buildtest_bv")
-# For this test to run in IBM SPS build tests, it needs to
-# 1) have an environments/skypilot/slurm/bluevela/environment.yaml referencing
-#    the BV_SSH_PRIVATE_KEY secret (IdentityKey: BV_SSH_PRIVATE_KEY)
-# 2) Change the test to use the public IBM space, which uses the ibm secret manager
-# The fixture resolves the `bluevela` env from the remote gb-test space
-# (buildtest.yaml space_uri: git+ssh://.../gb-test.git@gbspace-config).
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/slurm/bluevela/environment.yaml with key reference in gb-test and other space repos",
-)
+@requires_templated_env("skypilot-slurm")
 class TestDPKBlueVelaSlurm(AbstractYamlBuildRunnerTest):
     """dpk step running pii_redactor on BlueVela SLURM (cpu partition), bare launcher node."""
 

@@ -14,9 +14,7 @@ target_expectations:
     output_artifact_count: 2 # hf output + env:// output
 # Resolve space:// URIs (env + the shared `command` step) from the repo's local
 # space without cloning from GitHub. Relative to this YAML's directory.
-#space_uri: ../../../../../../../configurations/spaces/local
-#space_uri: ../../../../../../../../gb-test
-space_uri: git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config
+space_uri: ../../../../../../../configurations/spaces/local
 # No simulated failure: the runner test exercises the happy path, and the
 # runner_cancellation test cancels a genuinely-running step.
 simulate_step_failure: false

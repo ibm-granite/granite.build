@@ -6,7 +6,7 @@
 SkyPilot environment resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
-lived only under ``skypilot/lsf/ibm-bluevela/steps/`` (plus AWS variants of the
+lived only under ``home/environments/skypilot-lsf/steps/`` (plus AWS variants of the
 two evals under ``skypilot/aws/steps/``). Neither is an ancestor of a SLURM env,
 so env-class-match chose between them and its lexicographic tie-break picked the
 AWS evals (``infra: aws/us-east-2``) for SLURM.
@@ -21,6 +21,7 @@ from typing import Optional
 
 import pytest
 import yaml
+from libgbtest.site_template import render_templated_env
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
@@ -105,10 +106,13 @@ def local_overlay(tmp_path: Path) -> Path:
     """The standalone layout ``scripts/setup-local-space.sh`` writes: a SLURM env
     under ``<space>/overlay/environments/skypilot-local/<name>``, with the overlay
     ahead of ``configurations/assets`` in base_uris."""
-    env_dir = tmp_path / "overlay/environments/skypilot-local/test-slurm"
-    env_dir.mkdir(parents=True)
-    src = SKY / "slurm/bluevela/environment.yaml"
-    (env_dir / "environment.yaml").write_text(src.read_text(encoding="utf-8"))
+    render_templated_env(
+        "skypilot-slurm", tmp_path / "overlay/environments/skypilot-local/test-slurm"
+    )
+    # The templated environments (make templated-envs), rendered from their
+    # example parameters into the overlay's home/environments/.
+    for name in ("skypilot-slurm", "skypilot-lsf"):
+        render_templated_env(name, tmp_path / "overlay/home/environments" / name)
     return tmp_path / "overlay"
 
 
@@ -119,9 +123,10 @@ def _setup(env_key: str, overlay: Optional[Path]) -> Path:
         SpaceURI.set_baseuris([f"file://{overlay}", f"file://{ASSETS}"], {})
         return overlay / "environments/skypilot-local/test-slurm"
     SpaceURI.set_baseuris([f"file://{ASSETS}"], {})
+    assert overlay is not None
     return {
-        "slurm": SKY / "slurm/bluevela",
-        "lsf": SKY / "lsf/ibm-bluevela",
+        "slurm": overlay / "home/environments/skypilot-slurm",
+        "lsf": overlay / "home/environments/skypilot-lsf",
         "aws": SKY / "aws",
         "kubernetes": SKY / "kubernetes",
     }[env_key]

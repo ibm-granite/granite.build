@@ -11,7 +11,7 @@ granite.build:
   # credentials and real pushes while still driving the command step end-to-end.
   targets:
     image-run:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # env:// input: a shared-FS path pulled as a no-op. The path need not
         # exist and its value isn't asserted; it just flows to the command as a

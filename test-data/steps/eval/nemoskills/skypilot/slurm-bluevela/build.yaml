@@ -5,7 +5,7 @@ granite.build:
   # both images.
   targets:
     nemoskills-generate:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         granite_generation:
           uri: "env://{{ binding.path }}"
@@ -43,7 +43,7 @@ granite.build:
               sbatch_options:
                 constraint: null
     nemoskills-score:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         generation:
           binding: nemoskills-generate.granite_generation

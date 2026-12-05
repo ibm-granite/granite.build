@@ -134,7 +134,7 @@ granite.build:
   name: gold-onpolicy-example
   targets:
     rollout-server:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env:///proj/.../student"          # the STUDENT, for on-policy GOLD
@@ -154,7 +154,7 @@ granite.build:
               max_lifetime_seconds: 18000             # backstop; must outlast the run
               stop_file: "/proj/.../<build>/rollout.stop"  # = the trainer's rollout_stop_file
     train:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           uri: "env:///proj/.../student"
@@ -176,7 +176,7 @@ granite.build:
               # ... the rest of the trainer's config
               vllm_num_servers: 1
     teardown:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         gate: {binding: train.checkpoint}            # ordering only
         vllm_cluster: {binding: rollout-server.cluster_name}

@@ -2,7 +2,7 @@
 
 """recipes/distill/: the shared SLURM environment template and the example site file.
 
-The template (recipes/environments/skypilot-slurm.template.yaml) is rendered the
+The template (configurations/templates/environments/skypilot-slurm/environment.yaml) is rendered the
 way scripts/setup-local-space.sh renders it, by scripts/render_env_template.py
 run as a subprocess, so these tests exercise the real gb CLI parameter syntax
 (dollar-dollar-brace values, <% %> blocks).
@@ -26,20 +26,22 @@ from libgbtest.site_template import (
     value_keys,
 )
 
+from gbcommon.types.constants import get_gb_home_dir
+
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _DISTILL = _REPO / "recipes" / "distill"
 _TEMPLATE = SLURM_TEMPLATE
 _SITE = _DISTILL / "site.example.yaml"
-# The site-specific environment the template was derived from. It may leave the
-# public repo later; the test comparing against it then skips.
+# A site-specific environment rendered from the template, when the developer has
+# one (make templated-envs): the tests comparing against it skip otherwise. The
+# site's own environment is no longer in the public repo.
 _REAL_ENV = (
-    _REPO
-    / "configurations"
-    / "assets"
+    pathlib.Path(get_gb_home_dir())
+    / "local-space"
+    / "overlay"
+    / "home"
     / "environments"
-    / "skypilot"
-    / "slurm"
-    / "bluevela"
+    / "skypilot-slurm"
     / "environment.yaml"
 )
 

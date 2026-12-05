@@ -3,7 +3,7 @@
 """recipes/granite-switch/skypilot/slurm/: the example site file.
 
 The recipe runs in an environment rendered from the shared SLURM template
-(recipes/environments/skypilot-slurm.template.yaml) and takes its site values
+(configurations/templates/environments/skypilot-slurm/environment.yaml) and takes its site values
 from the same site file. These tests check that the example renders the
 template, that it and parameters.yaml together give the recipe every key it
 reads, that no key is in both, and that nothing site-specific is committed

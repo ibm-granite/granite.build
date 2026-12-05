@@ -12,7 +12,7 @@ granite.build:
   # exist on disk.
   targets:
     first:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         out1:
           # env_local: the URI resolves to the path emitted via GB_ARTIFACT_PATH.
@@ -34,7 +34,7 @@ granite.build:
               resources:
                 cluster: bluevela
     second:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         from_first:
           binding: first.out1

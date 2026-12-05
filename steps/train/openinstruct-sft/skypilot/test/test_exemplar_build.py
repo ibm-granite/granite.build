@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.templated_envs import load_templated_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -111,15 +112,9 @@ def test_single_node(build):
 
 
 def test_bluevela_fixture_matches_the_environment():
-    repo = _HERE.parents[4]
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        ).read_text()
-    )
+    env = load_templated_env("skypilot-slurm")
     target = _target(_load("slurm-bluevela/build.yaml"))
-    assert target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
+    assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
     assert acc.split(":")[0].lower() == env["config"]["sbatch_options"]["constraint"]
 

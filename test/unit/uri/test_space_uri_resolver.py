@@ -21,6 +21,7 @@ Importing ``gbcommon.uri.space`` triggers ``gbcommon.uri``'s package init,
 which registers the ``space``/``file`` URI handlers used here.
 """
 
+import os
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -2021,3 +2022,61 @@ class TestResolveBaseUris:
         # Error names both the offending entry and the space URI.
         assert "file://rel/path" in str(exc.value)
         assert space_uri in str(exc.value)
+
+    def test_gb_home_token_expands_to_the_gb_home_dir(self, tmp_path, monkeypatch):
+        """A leading file://$GB_HOME names a directory under $GB_HOME_DIR."""
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "home"))
+        out = _resolve_one_base_uri(
+            "file://$GB_HOME/local-space/overlay", None, "git+ssh://h/r.git"
+        )
+        assert out == f"file://{tmp_path / 'home'}/local-space/overlay"
+        assert _resolve_one_base_uri("file://$GB_HOME", None, "x") == (
+            f"file://{tmp_path / 'home'}"
+        )
+
+    def test_gb_home_token_with_a_relative_gb_home_dir(self, tmp_path, monkeypatch):
+        """A relative (or ~) GB_HOME_DIR still expands to an absolute file:// path."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GB_HOME_DIR", "rel-home")
+        out = _resolve_one_base_uri("file://$GB_HOME/overlay", None, "x")
+        assert out == f"file://{os.path.abspath('rel-home')}/overlay"
+        monkeypatch.setenv("GB_HOME_DIR", "~/gbh")
+        out = _resolve_one_base_uri("file://$GB_HOME/overlay", None, "x")
+        assert out == f"file://{Path.home() / 'gbh'}/overlay"
+
+    def test_gb_home_token_defaults_to_dot_granite_build(self, monkeypatch):
+        """Without GB_HOME_DIR, $GB_HOME is ~/.granite.build."""
+        monkeypatch.delenv("GB_HOME_DIR", raising=False)
+        out = _resolve_one_base_uri("file://$GB_HOME/x", None, "x")
+        assert out == f"file://{Path.home() / '.granite.build'}/x"
+
+    def test_only_a_leading_gb_home_token_is_expanded(self, tmp_path, monkeypatch):
+        """$GB_HOMEX, a mid-path $GB_HOME and other $VARs are left as written."""
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path))
+        space_uri = f"file://{tmp_path}/space"
+        cases = {
+            "file://$GB_HOMEX/a": "$GB_HOMEX/a",
+            "file://a/$GB_HOME/b": "a/$GB_HOME/b",
+            "file://$HOME/a": "$HOME/a",
+        }
+        for entry, literal in cases.items():
+            # Resolved as an ordinary relative entry, the $ text kept verbatim.
+            out = _resolve_one_base_uri(entry, tmp_path, space_uri)
+            assert out == f"file://{tmp_path / literal}", (entry, out)
+
+    def test_gb_home_token_is_refused_in_a_db_backed_space(self, tmp_path, monkeypatch):
+        """In a db-backed (snapshot) space $GB_HOME would name the server's own home
+        (its space secrets and database), outside the snapshot: refused, not expanded.
+        """
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "server-home"))
+        for entry in ("file://$GB_HOME", "file://$GB_HOME/space_secrets"):
+            with pytest.raises(ValueError) as exc:
+                _resolve_one_base_uri(
+                    entry,
+                    tmp_path / "snapshot",
+                    "db://spaces/x",
+                    db_space_name="x",
+                    unpack_dir=lambda: tmp_path / "snapshot",
+                )
+            assert "only for local spaces" in str(exc.value)
+            assert str(tmp_path / "server-home") not in str(exc.value)

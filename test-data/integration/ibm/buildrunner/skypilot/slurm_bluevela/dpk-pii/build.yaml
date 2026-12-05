@@ -35,13 +35,14 @@ granite.build:
   targets:
 
     redact:
-      # The BlueVela SLURM env, resolved from the gb-test space (same space_uri
-      # the sibling 1step/2target fixtures use). The step overrides the
+      # The templated skypilot-slurm env (BlueVela SLURM when rendered from its
+      # parameters), resolved through this repo's local space and the home overlay
+      # (same space_uri the sibling 1step/2target fixtures use). The step overrides the
       # environment's default `zone: gpu-mid` with `zone: cpu`: this transform
       # asks for zero GPUs, and BlueVela rejects GPU-less jobs on gpu-mid
       # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
       # runs in the cpu lane"), the same partition the env uses for hfpull/hfpush.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         docs:
           # DPK's own pii_redactor test fixture (Apache-2.0), sanitized: the
@@ -63,11 +64,10 @@ granite.build:
           uri: "env:///tmp/dpk-pii-output"
           type: dataset
       steps:
-        # Resolves through gb-test's own base_uri (the assets repo, at
-        # steps/skypilot/dpk) — see the note in buildtest.yaml. The step's
+        # This repo's published dpk step — see the note in buildtest.yaml. The step's
         # environment_configs admit Skypilot with no subtype restriction, which is
         # what makes the same step usable on slurm as on aws/lsf/kubernetes.
-        - step_uri: space://steps/dpk
+        - step_uri: space://steps/data/dpk
           config:
             # Fast completion detection for the test (base skypilot default 300s),
             # matching the sibling bluevela fixtures.

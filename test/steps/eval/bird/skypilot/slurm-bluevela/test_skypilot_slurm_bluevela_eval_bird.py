@@ -5,7 +5,7 @@
 """Integration test: the bird eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the recipes' two-target shape on the shared
-``space://environments/skypilot/slurm/bluevela``: bird generates on the
+``space://home/environments/skypilot-slurm``: bird generates on the
 family's GPU image and scores on its CPU image, bound by the
 granite_generation artifact (with granite-4.2-3b served by vLLM, small
 LIMIT), so one build test covers both family images end to end.
@@ -22,7 +22,6 @@ BlueVela key for the ``granitebuild`` functional ID is at the path the
 environment names. Also skipped in SPS CI, which has no key on the host.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -31,24 +30,15 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
-
-# The key the shared environment reads (cluster_ssh_configs IdentityFile).
-_BLUEVELA_KEY = Path("~/.ssh/ibm-bluevela.key").expanduser()
 
 
 @extended_testing_only
 # No xdist_group: skypilot_integration already puts it in the serialized
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
-@pytest.mark.skipif(
-    not _BLUEVELA_KEY.is_file(),
-    reason=f"BlueVela granitebuild SSH key not found at {_BLUEVELA_KEY}",
-)
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmBlueVelaEvalBird(AbstractYamlBuildRunnerTest):
     """The bird step runs birdbench end to end on BlueVela SLURM."""
 

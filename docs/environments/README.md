@@ -56,6 +56,51 @@ A step runs through a small lifecycle the environment implements as suffixed met
 `step.yaml` `environment_configs` section (below) selects which launcher and monitors to use per
 environment type.
 
+## Templated environments
+
+Some environments are site-specific: they name a cluster's hosts, partitions, accounts and
+paths. Instead of committing them, the repo ships **templates** in
+[`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
+Each developer renders their own environments from **parameter files they provide**, into their
+home space:
+
+```bash
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/
+```
+
+| Template | URI | What it describes |
+|---|---|---|
+| [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
+| [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+
+**Parameter files.** Each template, `<name>/environment.yaml`, pairs one to one with a parameter
+file named after it, `ENV_PARAMS_DIR/<name>.yaml`. A template without one is skipped.
+`<name>/example-parameters.yaml` lists every key with a fake value. Keep the real files out of this repo: they name your hosts, users
+and paths. Secrets are only named in them (for example the space secret holding an SSH key),
+never given. IBM's BlueVela parameter files are in granite.build.internal's
+`configurations/parameters/environments/`.
+
+**Where they go.** `make templated-envs` (`scripts/setup-templated-envs.sh`) writes
+`$GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml`, and copies the rest of
+the template's directory (an environment's own `steps/`; not `example-parameters.yaml`) beside
+it. `$GB_HOME` is `$GB_HOME_DIR`, or `~/.granite.build`.
+
+**How builds find them.** The public space, `configurations/spaces/local`, lists the overlay as
+its last base: `file://$GB_HOME/local-space/overlay`. gbserver expands the `$GB_HOME` token, and
+only that token. So does the space `make space` renders for a step's own tests, and the
+standalone space `scripts/setup-local-space.sh` writes. A base whose directory is missing is
+skipped. Because the overlay comes after `configurations/assets`, a templated environment adds a
+URI but never shadows a committed one.
+
+**Without them.** Until you render an environment, its URI is unresolvable. The build tests on
+it skip, saying to run `make templated-envs`; see `requires_templated_env` in
+`test/libgbtest/templated_envs.py`.
+
+The step build tests on these environments still set some BlueVela values in their `build.yaml`:
+`cluster: bluevela`, the `cpu` and `gpu-mid` partitions, and `H200` accelerators
+(ibm-granite/granite.build#876). Recipes take those values from their `parameters.yaml`, so you can
+override them with `--param-file`.
+
 ## `environment.yaml` — common top-level structure
 
 ```yaml

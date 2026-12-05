@@ -4,8 +4,10 @@
 # steps resolve from the shared assets directory — but ALSO carries the
 # test-specific `steps/filemount-check` step in its own tree. The space's own
 # directory is the first base_uri (see build/space.py), so
-# `space://steps/filemount-check` resolves here; everything else falls through
-# to configurations/assets.
+# `space://steps/filemount-check` resolves here; assetstores and builtins come
+# from configurations/assets, and the templated
+# `space://home/environments/skypilot-lsf` (with its steps) from the developer's
+# home overlay (the last base_uri, written by `make templated-envs`).
 name: filemount-bluevela-test
 secret_manager:
   type: local
@@ -16,5 +18,5 @@ base_uris:
   # the bluevela test tree (integration/ibm/buildrunner/skypilot/lsf_bluevela/) is one
   # level deeper than the slurm tree.
   - file://../../../../../../../../configurations/assets
-variables:
-  DEFAULT_ENVIRONMENT: skypilot/lsf/ibm-bluevela
+  # The developer's templated environments (make templated-envs).
+  - file://$GB_HOME/local-space/overlay

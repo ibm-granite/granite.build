@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Skip gates for build tests that run on a templated environment.
+
+A templated environment (configurations/templates/environments/<name>/) exists
+only once the developer renders it from their own parameter file into the home space
+with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
+``space://home/environments/<name>``, resolved through the spaces'
+``file://$GB_HOME/local-space/overlay`` base. A test on one skips, saying how to
+create it, when it has not been rendered (checked at test setup, against the
+``GB_HOME_DIR`` the build will use), and on SPS CI/CD hosts, which have no cluster
+credentials.
+"""
+
+import functools
+import os
+from pathlib import Path
+from typing import Any, Callable, TypeVar, cast
+
+import pytest
+
+from gbcommon.types.constants import get_gb_home_dir
+
+_T = TypeVar("_T")
+
+
+def templated_env_dir(name: str) -> Path:
+    """The home-space directory a templated environment is rendered into.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        ``$GB_HOME/local-space/overlay/home/environments/<name>``.
+    """
+    return (
+        Path(get_gb_home_dir())
+        / "local-space"
+        / "overlay"
+        / "home"
+        / "environments"
+        / name
+    )
+
+
+def skip_unless_templated_env(name: str) -> None:
+    """Skip the running test unless the templated environment ``name`` is rendered.
+
+    Checked when called, against ``GB_HOME_DIR`` at that moment: the same value
+    gbserver expands ``file://$GB_HOME`` from when the test's build runs.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Raises:
+        pytest.skip.Exception: The environment's ``environment.yaml`` is missing.
+    """
+    env_yaml = templated_env_dir(name) / "environment.yaml"
+    if not env_yaml.is_file():
+        pytest.skip(
+            f"templated environment {name} not rendered ({env_yaml} missing): run "
+            "`make templated-envs ENV_PARAMS_DIR=<dir>` with a parameter file "
+            f"<dir>/{name}.yaml (see configurations/templates/environments/README.md)"
+        )
+
+
+def requires_templated_env(name: str):
+    """Decorator: skip a test (class or function) unless ``name`` is rendered.
+
+    The rendered-environment check runs at test setup, not at import: for a class,
+    before its ``setup_method`` (so a skipped build test creates no storage); for a
+    function, before its body. It then sees the ``GB_HOME_DIR`` the test's build
+    will use, even when a fixture or the conftest changed it after import. Runs on
+    SPS CI/CD hosts (``RUNNING_IN_CICD=true``) are skipped too.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        The decorator.
+    """
+    cicd = pytest.mark.skipif(
+        os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
+        reason="No cluster credentials on SPS CI/CD hosts",
+    )
+
+    def decorate(test: _T) -> _T:
+        if isinstance(test, type):
+            _check_before_setup(test, name)
+            return cast(_T, cicd(test))
+        func = cast(Callable[..., Any], test)
+
+        @functools.wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            skip_unless_templated_env(name)
+            return func(*args, **kwargs)
+
+        return cast(_T, cicd(wrapper))
+
+    return decorate
+
+
+def _check_before_setup(cls: type, name: str) -> None:
+    """Make ``cls.setup_method`` check the environment before the original runs.
+
+    Args:
+        cls: The test class.
+        name: The template's basename.
+    """
+    original = getattr(cls, "setup_method", None)
+
+    def setup_method(self: Any, *args: Any, **kwargs: Any) -> None:
+        skip_unless_templated_env(name)
+        if original is not None:
+            original(self, *args, **kwargs)
+
+    setup_method.__doc__ = getattr(original, "__doc__", None)
+    cls.setup_method = setup_method  # type: ignore[attr-defined]
+
+
+def load_templated_env(name: str) -> dict:
+    """The rendered templated environment ``name``, parsed; skip the test if absent.
+
+    For tests that check a fixture against the site's real environment values (which
+    only the developer's rendered environment has, not the template).
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        The rendered ``environment.yaml`` as a mapping.
+    """
+    import yaml
+
+    skip_unless_templated_env(name)
+    env_yaml = templated_env_dir(name) / "environment.yaml"
+    return yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
