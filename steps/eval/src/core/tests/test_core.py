@@ -3,7 +3,7 @@ import json
 import pytest
 from granite_evals import cli, data, registry, suites
 from granite_evals.registry import Benchmark, RunConfig
-from granite_evals.results import write_results
+from granite_evals.results import _package_versions, write_results
 from granite_evals.sandbox import enroot
 from granite_evals.sandbox.enroot import enroot_uri
 from granite_evals.serving import ServerConfig, VLLMServer, server_env
@@ -160,6 +160,45 @@ def test_results_schema(tmp_path):
     assert record["smoke"] is True and record["details"] == {"extra": 1}
 
 
+def test_versions_record_the_vllm_venvs_version(tmp_path, monkeypatch):
+    # vLLM lives in the vLLM venv GRANITE_EVALS_VLLM points at, not the harness
+    # venv, so its version is read from that venv's dist-info, without importing
+    # vLLM (its mcp/filelock pins cannot share this venv). A venv-shaped
+    # directory with a fake dist-info stands in for it.
+    dist = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-0.33.0.dist-info"
+    )
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm\nVersion: 0.33.0\n"
+    )
+    # A package whose name merely starts the same way must not answer for it.
+    other = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-extra-9.9.9.dist-info"
+    )
+    other.mkdir(parents=True)
+    (other / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm-extra\nVersion: 9.9.9\n"
+    )
+    monkeypatch.setenv(
+        "GRANITE_EVALS_VLLM", str(tmp_path / "vllm-venv" / "bin" / "vllm")
+    )
+    assert _package_versions(["vllm"]) == {"vllm": "0.33.0"}
+    # Unset (local dev): the harness venv's own metadata, which has no vLLM here.
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    assert "vllm" not in _package_versions(["vllm"])
+
+
 def _granite42(d):
     # Excerpts of ibm-granite/granite-4.2-3b's chat_template.jinja and plugin.
     d.mkdir()
@@ -170,6 +209,14 @@ def _granite42(d):
         '@ReasoningParserManager.register_module("granite_thinking_parser")\nclass GraniteThinkingParser: ...'
     )
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_vllm_venv(monkeypatch):
+    """The images set GRANITE_EVALS_VLLM (the vLLM venv's binary) and these tests run
+    in them at build time: start every test without it, so a command assertion means
+    the same in the image as on a laptop. Tests that need it set it themselves."""
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
 
 
 def test_vllm_command_resolves_granite42_parsers(tmp_path):
@@ -184,6 +231,18 @@ def test_vllm_command_resolves_granite42_parsers(tmp_path):
     assert cmd[cmd.index("--reasoning-parser-plugin") + 1] == str(
         m / "granite_thinking_parser.py"
     )
+
+
+def test_vllm_command_starts_the_vllm_venv_binary(tmp_path, monkeypatch):
+    # The images keep vLLM in a venv of its own, off PATH (images/base/README.md),
+    # and point serving at its binary through GRANITE_EVALS_VLLM; nothing else
+    # may resolve it, so the harness venv never needs vLLM installed.
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    m = _granite42(tmp_path / "m")
+    cfg = ServerConfig(model=str(m), served_model_name="g")
+    assert VLLMServer(cfg, tmp_path / "log").command()[0] == "vllm"
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", "/opt/vllm/.venv/bin/vllm")
+    assert VLLMServer(cfg, tmp_path / "log").command()[0] == "/opt/vllm/.venv/bin/vllm"
 
 
 def test_vllm_command_parsers_explicit_and_undetected(tmp_path):
@@ -232,9 +291,10 @@ def test_dockerfile_extras_run_without_project_uv_config():
     if not dockerfiles:  # the image build runs the tests without the family dirs
         pytest.skip("no family Dockerfiles (inside the image)")
     for dockerfile in dockerfiles:
+        text = dockerfile.read_text()
         # Re-join continuation lines so a RUN and its command read as one string.
         runs = []
-        for line in dockerfile.read_text().splitlines():
+        for line in text.splitlines():
             if line.startswith("RUN"):
                 runs.append(line)
             elif runs and runs[-1].endswith("\\"):
@@ -242,3 +302,15 @@ def test_dockerfile_extras_run_without_project_uv_config():
         for run in runs:
             if "/tmp/extras/" in run and ".sh" in run:
                 assert "UV_NO_CONFIG=1 bash" in run, dockerfile.name
+        # Every family image builds FROM the shared base (the ARG the Makefile
+        # fills; no default, so an unset one fails the build, not the run), and
+        # every sync is --inexact: a family layer may only add to the base
+        # (replacing or deleting a base file leaves overlay whiteouts, which
+        # SLURM's unprivileged image import cannot apply).
+        assert "ARG EVAL_BASE\nFROM ${EVAL_BASE}" in text, dockerfile.name
+        assert "FROM python:" not in text and "AS sysdeps" not in text, dockerfile.name
+        syncs = [r for r in runs if r.startswith("RUN uv sync")]
+        assert syncs, dockerfile.name
+        for sync in syncs:
+            assert "--inexact" in sync, dockerfile.name
+            assert "--extra serve" not in sync, dockerfile.name
