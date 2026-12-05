@@ -21,6 +21,7 @@ Importing ``gbcommon.uri.space`` triggers ``gbcommon.uri``'s package init,
 which registers the ``space``/``file`` URI handlers used here.
 """
 
+import os
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -2032,6 +2033,16 @@ class TestResolveBaseUris:
         assert _resolve_one_base_uri("file://$GB_HOME", None, "x") == (
             f"file://{tmp_path / 'home'}"
         )
+
+    def test_gb_home_token_with_a_relative_gb_home_dir(self, tmp_path, monkeypatch):
+        """A relative (or ~) GB_HOME_DIR still expands to an absolute file:// path."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GB_HOME_DIR", "rel-home")
+        out = _resolve_one_base_uri("file://$GB_HOME/overlay", None, "x")
+        assert out == f"file://{os.path.abspath('rel-home')}/overlay"
+        monkeypatch.setenv("GB_HOME_DIR", "~/gbh")
+        out = _resolve_one_base_uri("file://$GB_HOME/overlay", None, "x")
+        assert out == f"file://{Path.home() / 'gbh'}/overlay"
 
     def test_gb_home_token_defaults_to_dot_granite_build(self, monkeypatch):
         """Without GB_HOME_DIR, $GB_HOME is ~/.granite.build."""

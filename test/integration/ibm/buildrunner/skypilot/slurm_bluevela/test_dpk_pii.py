@@ -15,9 +15,9 @@ counterpart of the step's own local fixture at
 
 so what this fixture adds is the CLUSTER, not the transform.
 
-Both assets resolve from this repo's public space, as for the sibling fixtures:
-the pluggable ``slurm-gpu`` environment and the published ``space://steps/data/dpk``
-step. (An internal copy of this test, in granite.build.internal, keeps the remote
+Both assets resolve through this repo's local space, as for the sibling fixtures:
+the templated ``space://home/environments/skypilot-slurm`` environment, from the
+developer's home overlay, and the published ``space://steps/data/dpk`` step. (An internal copy of this test, in granite.build.internal, keeps the remote
 gb-test space.) The step admits this env
 because its ``environment_configs`` declares ``Skypilot`` with no ``subtypes:``
 restriction.
@@ -61,7 +61,8 @@ Why, because it applies to any bare-host step that ships files, not just dpk:
    runs as ``granitebuild``, which has no passwordless sudo.
 3. The fix gives ``SlurmCommandRunner`` the exemption ``LsfCommandRunner`` already
    had, rooted at the SLURM ``workdir`` (``cloud_config.slurm.cluster_configs.
-   bluevela.workdir`` in the slurm-gpu env, an ancestor of ``shared_workdir``).
+   <cluster>.workdir`` in the skypilot-slurm env, an ancestor of
+   ``shared_workdir``).
 
 A containerized step never hit this — its file_mounts run as root inside the
 enroot container, where SkyPilot aliases ``sudo`` away — which is why the sibling

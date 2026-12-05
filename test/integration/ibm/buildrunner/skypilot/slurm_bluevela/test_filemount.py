@@ -14,10 +14,13 @@ build, if it is missing), exercising both the Skypilot launcher's relative-sourc
 resolution against the step.yaml dir AND the enroot/Pyxis container bind-mount of
 the per-run workdir on the BlueVela SLURM path.
 
-The co-located test space chains to ``configurations/assets`` for the pluggable
-``slurm-gpu`` environment and ``assetstores/hf``; the builtin
+The co-located test space chains to ``configurations/assets`` for
+``assetstores/hf`` and to the developer's home overlay
+(``file://$GB_HOME/local-space/overlay``) for the templated
+``space://home/environments/skypilot-slurm`` environment; the builtin
 ``monitors/skypilot`` is auto-resolved. It uses the ``local`` secret manager, so
-the env's ``BV_SSH_PRIVATE_KEY`` must be defined for this space
+the SSH key secret the environment's ``IdentityKey`` names (the parameter file's
+``SSH_KEY_SECRET``) must be defined for this space
 (``filemount-slurm-bluevela-test``) — see the note in its space.yaml. (An internal
 copy of this test, in granite.build.internal, keeps the remote gb-test space and
 the ``ibmcloud`` secret manager.)
@@ -46,8 +49,8 @@ pytestmark = pytest.mark.ibm
 
 # Real-infra build test (launches a BlueVela SLURM job via Skypilot) — only run
 # in the extended suite (make extended-tests), grouped with the other bluevela
-# build tests so they don't launch concurrent jobs, and skipped without the
-# BlueVela SSH key or in SPS CI/CD.
+# build tests so they don't launch concurrent jobs, and skipped until the
+# skypilot-slurm environment is rendered, or in SPS CI/CD.
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")

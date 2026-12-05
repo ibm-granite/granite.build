@@ -7,6 +7,7 @@ The space.
 """
 
 import glob
+import os
 import shutil
 import tempfile
 import traceback
@@ -121,8 +122,9 @@ def _expand_gb_home(base_uri: str, db_space_name: Optional[str] = None) -> str:
         db_space_name: The space's database row name when it is db-backed, else None.
 
     Returns:
-        ``file://<gb home>/...`` for ``file://$GB_HOME`` or ``file://$GB_HOME/...``;
-        any other entry unchanged.
+        ``file://<gb home>/...`` for ``file://$GB_HOME`` or ``file://$GB_HOME/...``,
+        with the GB home made absolute (against the current directory when
+        ``GB_HOME_DIR`` is relative); any other entry unchanged.
 
     Raises:
         ValueError: The entry uses the token in a db-backed space.
@@ -135,7 +137,10 @@ def _expand_gb_home(base_uri: str, db_space_name: Optional[str] = None) -> str:
             f" {GB_HOME_TOKEN} token is only for local spaces"
         )
     rest = base_uri[len(f"file://{GB_HOME_TOKEN}") :]
-    return f"file://{Path(get_gb_home_dir())}{rest}"
+    # Absolute even when GB_HOME_DIR is relative (or starts with ~): a relative
+    # home would give file://<rel>, which reads as host <rel>, not a path.
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    return f"file://{home}{rest}"
 
 
 def _resolve_one_base_uri(

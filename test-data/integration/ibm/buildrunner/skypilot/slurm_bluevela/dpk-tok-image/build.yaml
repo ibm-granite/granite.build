@@ -28,7 +28,7 @@ granite.build:
   targets:
 
     tokenize:
-      # BlueVela SLURM, the pluggable slurm-gpu environment. The step sets `zone: cpu`
+      # The templated skypilot-slurm environment (BlueVela SLURM). The step sets `zone: cpu`
       # (CPU-only), overriding the environment's default `zone: gpu-mid`.
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
