@@ -108,14 +108,34 @@ def _check_before_setup(cls: type, name: str) -> None:
         name: The template's basename.
     """
     original = getattr(cls, "setup_method", None)
+    # pytest passes ``method`` only to a setup_method with a named parameter after
+    # ``self`` (``*args`` doesn't count), so the wrapper declares one, and forwards it
+    # only when the original takes it, by the same rule.
+    pass_method = original is not None and _takes_method(original)
 
-    def setup_method(self: Any, *args: Any, **kwargs: Any) -> None:
+    def setup_method(self: Any, method: Any = None) -> None:
         skip_unless_templated_env(name)
-        if original is not None:
-            original(self, *args, **kwargs)
+        if original is None:
+            return
+        if pass_method:
+            original(self, method)
+        else:
+            original(self)
 
     setup_method.__doc__ = getattr(original, "__doc__", None)
     cls.setup_method = setup_method  # type: ignore[attr-defined]
+
+
+def _takes_method(setup: Callable[..., Any]) -> bool:
+    """Whether an unbound ``setup_method`` accepts pytest's ``method`` argument.
+
+    Args:
+        setup: The class's original ``setup_method`` function.
+
+    Returns:
+        True when it has a positional parameter after ``self`` (pytest's own rule).
+    """
+    return getattr(setup, "__code__", None) is None or setup.__code__.co_argcount > 1
 
 
 def load_templated_env(name: str) -> dict:

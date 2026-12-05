@@ -15,6 +15,42 @@ from libgbtest.templated_envs import requires_templated_env, skip_unless_templat
 
 _NAME = "skypilot-slurm"
 
+# pytester runs a test file through pytest itself, so pytest calls setup_method.
+pytest_plugins = ["pytester"]
+
+# Run by pytest below. ``_Base.setup_method`` requires ``method``, as
+# AbstractYamlBuildRunnerTest's does (libgbtest/utils.py).
+_PYTEST_FILE = """
+from libgbtest.templated_envs import requires_templated_env
+
+
+class _Base:
+    def setup_method(self, method):
+        assert method is not None
+        self.method_name = method.__name__
+
+
+@requires_templated_env("skypilot-slurm")
+class TestRequiresMethod(_Base):
+    def test_it(self):
+        assert self.method_name == "test_it"
+
+
+@requires_templated_env("skypilot-slurm")
+class TestNoMethodArg:
+    def setup_method(self):
+        self.ready = True
+
+    def test_it(self):
+        assert self.ready
+
+
+@requires_templated_env("skypilot-slurm")
+class TestNoSetup:
+    def test_it(self):
+        pass
+"""
+
 
 @requires_templated_env(_NAME)
 class _Decorated:
@@ -111,3 +147,19 @@ def test_skip_message_names_the_missing_file(empty_home: Path) -> None:
     message = str(info.value)
     assert str(empty_home) in message
     assert f"<dir>/{_NAME}.yaml" in message
+
+
+def test_pytest_runs_decorated_classes_when_rendered(
+    pytester: pytest.Pytester, rendered_home: Path
+) -> None:
+    """Through pytest, each class's own setup_method gets the arguments it declares."""
+    pytester.makepyfile(_PYTEST_FILE)
+    pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(passed=3)
+
+
+def test_pytest_skips_decorated_classes_when_not_rendered(
+    pytester: pytest.Pytester, empty_home: Path
+) -> None:
+    """Through pytest, every decorated class skips at setup."""
+    pytester.makepyfile(_PYTEST_FILE)
+    pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(skipped=3)
