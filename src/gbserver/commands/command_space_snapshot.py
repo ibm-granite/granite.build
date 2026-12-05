@@ -25,6 +25,7 @@ import click
 import yaml
 
 from gbcommon.types.gbenvconfig import DEFAULT_GH_DOMAIN
+from gbserver.build.space import GB_HOME_TOKEN, is_gb_home_base_uri
 from gbserver.spaces.db_space import (
     SNAPSHOT_MAX_ENTRIES,
     SNAPSHOT_MAX_UNCOMPRESSED_BYTES,
@@ -359,7 +360,17 @@ def _subdirectory(entry: str) -> str:
 
 
 def _check_local_entry(entry: str) -> None:
-    """A relative file entry is served from inside the snapshot; refuse escapes."""
+    """A relative file entry is served from inside the snapshot; refuse escapes.
+
+    ``file://$GB_HOME/...`` is refused too: it is not relative, and in a snapshot
+    served by a gbserver it would name the server's own GB home (its secrets and
+    database). gbserver refuses it in a db-backed space as well.
+    """
+    if is_gb_home_base_uri(entry):
+        raise click.ClickException(
+            f"base_uri {entry!r} uses {GB_HOME_TOKEN}, which only a local space can"
+            " use, not a snapshot; drop it from the snapshotted space.yaml"
+        )
     parsed = urllib.parse.urlparse(entry)
     if parsed.scheme not in ("", "file"):
         return

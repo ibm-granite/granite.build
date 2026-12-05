@@ -2052,3 +2052,20 @@ class TestResolveBaseUris:
             # Resolved as an ordinary relative entry, the $ text kept verbatim.
             out = _resolve_one_base_uri(entry, tmp_path, space_uri)
             assert out == f"file://{tmp_path / literal}", (entry, out)
+
+    def test_gb_home_token_is_refused_in_a_db_backed_space(self, tmp_path, monkeypatch):
+        """In a db-backed (snapshot) space $GB_HOME would name the server's own home
+        (its space secrets and database), outside the snapshot: refused, not expanded.
+        """
+        monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "server-home"))
+        for entry in ("file://$GB_HOME", "file://$GB_HOME/space_secrets"):
+            with pytest.raises(ValueError) as exc:
+                _resolve_one_base_uri(
+                    entry,
+                    tmp_path / "snapshot",
+                    "db://spaces/x",
+                    db_space_name="x",
+                    unpack_dir=lambda: tmp_path / "snapshot",
+                )
+            assert "only for local spaces" in str(exc.value)
+            assert str(tmp_path / "server-home") not in str(exc.value)
