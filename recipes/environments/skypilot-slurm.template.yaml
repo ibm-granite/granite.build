@@ -3,6 +3,7 @@
 #
 #   recipes/distill/                                    site.example.yaml
 #   recipes/granite-switch/skypilot/slurm/<recipe>/     site.example.yaml
+#   recipes/pretrain/                                   site.example.yaml
 #
 # This file is not an environment and is not in any space. Every site-specific
 # value is a placeholder filled from a private site file that never enters this

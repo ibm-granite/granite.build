@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# EXAMPLE site file for the recipes under recipes/pretrain/ on SkyPilot/SLURM:
+# every value the pretraining recipes and their environment need that is a
+# property of a CLUSTER rather than of an experiment.
+#
+# EVERY VALUE HERE IS FAKE. The names are the shape of a real one, nothing more:
+# no cluster, host, account, registry, path or HCA named below exists.
+#
+# Real values live outside this repository, in two layers:
+#   * a cluster layer: the keys of the shared SLURM template (the "Cluster"
+#     sections below) plus GPU_ACCELERATOR and ENVIRONMENT_URI. One file per
+#     cluster, shared by every recipe that runs there.
+#   * a recipe layer: the rest (the "Recipe" sections), this recipe's own keys.
+# This example lists both layers in one file. Keep your copies private: they
+# name your hosts, users, accounts, paths and data. Secrets are named here,
+# never given.
+#
+# Render the environment from the cluster layer:
+#
+#   scripts/setup-local-space.sh \
+#     --template recipes/environments/skypilot-slurm.template.yaml \
+#     --site <cluster-layer.yaml> --name <env-name>
+#
+# which writes the environment into a standalone space and sets ENVIRONMENT_URI
+# in that file to it. Then run with both layers, layered over the recipe's
+# parameters.yaml (a --param KEY=VALUE still overrides any of them):
+#
+#   gb build start -f recipes/pretrain/pretrain/build.yaml \
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param RUN_NAME=run-$(date +%Y%m%d-%H%M)
+#
+# Two rules this file exists to keep:
+#   * No path, image or cluster name in the recipes' parameters.yaml. A parameter
+#     is an experiment knob; a path is a site fact. A unit test holds the two sets
+#     disjoint, so a key here is never also a parameter.
+#   * List and mapping values (CONTAINER_MOUNTS, LOGIN_HOSTS, NCCL_ENV) can only
+#     arrive in a FILE. `--param KEY=VALUE` hands every value through as a
+#     string, so a list passed that way renders as the text of a list.
+
+# ─── Cluster: identity and scheduler ─────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "slurm-example"
+# SkyPilot cluster name (infra=slurm/<CLUSTER>); also the SSH Host alias and the cluster_configs key.
+CLUSTER: "example-cluster"
+# The GPU partition: the environment's default zone, where train runs.
+GPU_PARTITION: "gpu"
+# The CPU-only partition: HF I/O steps, the image-cache import job and this
+# recipe's CPU-only targets (data check, export, roll-up).
+CPU_PARTITION: "cpu"
+# #SBATCH --constraint pinning jobs to one GPU node type; "" leaves the directive out.
+GPU_CONSTRAINT: "a100"
+# SLURM account (association) the jobs are billed to.
+SLURM_ACCOUNT: "my-account"
+# Env-wide SLURM QOS, accepted on GPU_PARTITION.
+SLURM_QOS: "normal"
+# QOS for jobs on CPU_PARTITION.
+CPU_QOS: "cpu"
+# QOS for jobs on EVAL_PARTITION, when that partition refuses SLURM_QOS (a
+# preemptible partition often admits only its own). "" uses SLURM_QOS there.
+EVAL_QOS: "preemptible"
+# Partition for the per-rung eval targets (short, idempotent, retryable: a
+# preemptible one suits, the build retries a preempted eval). In this example
+# it is distinct from GPU_PARTITION and CPU_PARTITION, so the eval lane renders.
+# The evals keep GPU_CONSTRAINT, so this partition must have nodes with that feature.
+EVAL_PARTITION: "gpu-preemptible"
+
+# ─── Cluster: filesystems ────────────────────────────────────────────
+# Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
+SHARED_WORKDIR: "/shared/gb/builds/"
+# SkyPilot's cluster workdir; an ancestor of SHARED_WORKDIR, bind-mounted into containers.
+CLUSTER_WORKDIR: "/shared/gb"
+# SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
+CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
+# Extra identity bind mounts into step containers: container_path, host_path,
+# mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH and the paths of the env://
+# DATASET_URI and TOKENIZER_URI below must be under one of them (or under
+# CLUSTER_WORKDIR): train, export and the evals run in containers.
+CONTAINER_MOUNTS:
+  - container_path: "/shared"
+    host_path: "/shared"
+    mode: "rw"
+# Shared directory holding the imported .sqsh container images.
+IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
+# Hugging Face cache for hf:// pulls, on shared storage; the eval jobs read it too.
+HF_CACHE_PATH: "/shared/gb/hfcache/"
+
+# ─── Cluster: SSH to the login nodes ─────────────────────────────────
+# Interchangeable login nodes; gbserver picks one per launch and fails over.
+LOGIN_HOSTS:
+  - "login1.example.org"
+  - "login2.example.org"
+# The user the jobs are submitted as.
+SSH_USER: "my-user"
+# NAME of the space secret holding that user's SSH private key (not the key).
+SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+
+# ─── Cluster: where it runs, and its GPUs ────────────────────────────
+# The environment every target runs in; setup-local-space.sh rewrites this line.
+ENVIRONMENT_URI: "space://environments/skypilot-local/slurm-example"
+# The training nodes' GPU model as SkyPilot names it (with a GPU_CONSTRAINT, the
+# one it pins). The recipe appends ":<count>" (its GPUS_PER_NODE).
+GPU_ACCELERATOR: "A100"
+
+# ─── Recipe: fabric ──────────────────────────────────────────────────
+# The cluster's fabric facts only (HCAs, interfaces), exported into the
+# multi-node training jobs' environment. A MAPPING, so it can only come from a
+# file. The run knobs (NCCL_DEBUG, NCCL_DEBUG_SUBSYS, NCCL_TIMEOUT) are recipe
+# parameters, not site facts.
+NCCL_ENV:
+  NCCL_IB_HCA: "example_hca0,example_hca1"
+
+# ─── Recipe: accelerators ────────────────────────────────────────────
+# The GPU model one eval job asks for, as SkyPilot names it (the recipe appends ":1").
+# The evals keep GPU_CONSTRAINT, so this must be the model that constraint pins.
+EVAL_ACCELERATORS: "A100"
+
+# ─── Recipe: images ──────────────────────────────────────────────────
+# The lm-engine pretraining image (steps/train/lm-engine/Dockerfile.gpu, built and
+# pushed to a registry this cluster can pull from) and the granite-evals lmeval
+# image the eval fan-out runs. Pin both by tag or digest, never `latest`: a build
+# that resumes weeks later must run the same code.
+LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
+LMEVAL_IMAGE: "registry.example.org/example/granite-evals-lmeval:0.1.0"
+
+# ─── Recipe: paths on the shared filesystem ──────────────────────────
+# Where runs are written, and where evals are written.
+WORKDIR_ROOT: "/shared/pretrain"
+EVAL_ROOT: "/shared/pretrain-evals"
+
+# ─── Recipe: the corpus ──────────────────────────────────────────────
+# The tokenized corpus and the tokenizer that produced it. Both are site facts:
+# the same experiment runs against whatever copy of the data a cluster holds.
+# Both are target inputs, so gbserver records them in the build's lineage; write
+# them as URIs. env:///<path> is read in place on the shared filesystem; another
+# scheme the environment pulls (hf://, s3://) is downloaded into the cache first.
+DATASET_URI: "env:///shared/data/example-corpus"
+TOKENIZER_URI: "env:///shared/tokenizers/example-tokenizer"
+# The corpus's format. It belongs to the dataset, so it sits next to DATASET_URI.
+# hf_parquet tokenizes on the fly from a text column; arrow takes PRE-TOKENIZED ids
+# and then demands COL_NAME "tokens" (render_config.validate refuses anything else).
+FILE_TYPE: "hf_parquet"
+# hf_parquet: the text column. lm-engine's ParquetHandler asserts that exactly one of
+# text/content/contents is present and reads THAT column, so a name outside the set
+# would silently train on another column. arrow: "tokens".
+COL_NAME: "contents"
+# Streaming the corpus from object storage instead of the shared filesystem: the
+# bucket, the prefix under it, and a node-local cache directory. Empty COS_BUCKET
+# keeps the dataloader on DATASET_URI. Not available yet: the image's lm-engine
+# has no COS reader, so the recipe refuses COS_STREAM true.
+COS_BUCKET: ""
+COS_ROOT: ""
+COS_CACHE_DIR: "/tmp/example-cos-cache"
+
+# ─── Recipe: publishing ──────────────────────────────────────────────
+# The Hugging Face org (or user) the run's exports and eval results are pushed
+# to, as private repos (HF_PUSH_REPO, a recipe parameter, names them). Empty
+# pushes nothing. The space's HF_TOKEN must be able to write to it.
+HF_PUSH_ORG: ""

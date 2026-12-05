@@ -1,0 +1,35 @@
+From 68b7f4146d628beca117cbea3d8b6ab2e4df0424 Mon Sep 17 00:00:00 2001
+From: Constantin Adam <cmadam@us.ibm.com>
+Date: Fri, 4 Dec 2026 22:54:01 -0500
+Subject: [PATCH 6/6] Seed the data shuffle from the dataset's class_args seed
+
+build_experimental_data_loader passed a literal seed=42 to
+StreamingDocDataset, so the seed in the FSDPDataset class_args had no
+effect on which shards each rank reads or on the document order within
+a shard. Use cfg.seed, which the loader config takes from class_args,
+and keep 42 when the class_args give none, so existing configs read
+the same data in the same order.
+
+gbansible rewrote the literal at job launch with a sed
+(roles/lm_engine_pretrain_job/templates/appwrapper_pretrain.yml.j2);
+this bakes it into the source.
+---
+ lm_engine/training/data/ibm.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lm_engine/training/data/ibm.py b/lm_engine/training/data/ibm.py
+index 1f610794..8fbf2fa7 100644
+--- a/lm_engine/training/data/ibm.py
++++ b/lm_engine/training/data/ibm.py
+@@ -1511,7 +1511,7 @@ def build_experimental_data_loader(cfg, tokenizer: TOKENIZER_TYPE):
+         bos_token=None if cfg.bos_token == -1 else cfg.bos_token,
+         strip_tokens=set(droplist),
+         min_length=3,
+-        seed=42,
++        seed=getattr(cfg, "seed", 42),
+     )
+     # Add rescaling/resharding
+     data = ScalableShardDataset(
+-- 
+2.56.1
+
