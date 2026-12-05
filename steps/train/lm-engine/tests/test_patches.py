@@ -20,7 +20,7 @@ def test_upstream_pins_a_full_sha():
 
 def test_patches_are_numbered_and_listed():
     names = sorted(p.name for p in (_DIR / "patches").glob("*.patch"))
-    assert [n[:4] for n in names] == ["0001", "0002", "0003", "0004"]
+    assert [n[:4] for n in names] == ["0001", "0002", "0003", "0004", "0005", "0006"]
     text = (_DIR / "UPSTREAM").read_text()
     for n in names:
         assert n[:4] in text, f"{n} not explained in UPSTREAM"

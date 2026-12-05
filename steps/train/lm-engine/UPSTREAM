@@ -19,6 +19,18 @@ patches (applied in order with `git apply`):
   0004 non-reentrant activation checkpointing passes determinism_check="none"
        (bf16-forward / fp32-recompute metadata mismatch). Was a runtime sed in
        gbansible.
+  0005 COSParquetHandler: hf_parquet shards streamed from COS (S3 API) with a
+       node-local fetch-use-evict cache; under LME_COS_STREAM=1, setup() reads shard
+       names, sizes and counts from <dataset_path>/meta/counts.csv. Also
+       CheckpointDataset divides by max(1, num_workers), and each DataLoader worker
+       gets its own cache subtree and temporary file. Opt-in through the cos_*
+       class_args; with cos_stream unset the loader behaves as after 0004.
+       Squashed from thinkahead/dolomite-engine@vela-fsdp-pretrain, author karve:
+       529a62b (handler), 1399f05 (counts.csv setup) and e160148 (num_workers and
+       per-worker cache). Their base, 5cf867a, has an ibm.py byte-identical to
+       0001-0004 applied here, so the diff is carried unchanged.
+  0006 StreamingDocDataset is seeded from the class_args seed rather than a literal
+       42 (42 stays the default). Was a runtime sed in gbansible.
 
 deviations from the reference image:
   0001 and 0002 reproduce the reference image's two source changes byte for byte.
@@ -26,6 +38,8 @@ deviations from the reference image:
   to upstream there, because gbansible sed-patched them at job launch instead. We
   bake them so this recipe does not depend on gbansible. The image built from this
   pin is therefore intentionally not equivalent to :0.1.0-cuda-fa2cc.
+  0005 matches the source of gbansible's COS-streaming image, which is built from
+  the fork branch above. 0006 does not exist there; gbansible sed-patches it.
 
 not carried:
   the train.py git-metadata guard -- the reference image needed it because its

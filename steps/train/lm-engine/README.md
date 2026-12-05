@@ -3,7 +3,7 @@
 `Dockerfile.gpu` here builds the one image that every step under
 `steps/train/lm-engine/<step>/<env>/` runs in — `pretrain/skypilot/` and `export/skypilot/`. It
 carries [open-lm-engine/lm-engine](https://github.com/open-lm-engine/lm-engine) at the
-sha pinned in [`UPSTREAM`](UPSTREAM), with the four patches in `patches/` applied, plus its CUDA
+sha pinned in [`UPSTREAM`](UPSTREAM), with the six patches in `patches/` applied, plus its CUDA
 dependencies and a prebuilt flash-attn.
 
 No step builds an image. Each step's `step-template.yaml` takes the ref from its own
@@ -233,7 +233,9 @@ deliberately **not** bit-equivalent to it:
 
 * **Patches.** `0001` and `0002` reproduce the reference image's two source changes byte for byte.
   `0003` and `0004` do not exist there — gbansible `sed`-patched those files at job launch instead.
-  Baking them is what lets this recipe run without gbansible.
+  Baking them is what lets this recipe run without gbansible. `0005` (COS streaming) carries the
+  source of gbansible's COS-streaming image unchanged; `0006` (the data shuffle honours the
+  configured seed) is another of its launch-time `sed`s.
 * **Dependency versions.** Using lm-engine's committed `uv.lock` differs from the reference image's
   resolved environment on 70 of 176 packages, because that build re-resolved from scratch (its
   `uv.lock` had been `.dockerignore`d away). `torch` (2.10.0+cu128) and `transformers` (4.57.3) are

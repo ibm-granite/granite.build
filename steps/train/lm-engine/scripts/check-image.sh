@@ -14,13 +14,19 @@ import subprocess
 from lm_engine.training.data.ibm import get_ibm_dataloaders  # noqa: F401
 from lm_engine.training.models import GPTBaseConfig  # noqa: F401
 
+# patch 0005's COS reader. pyarrow.fs imports even in a pyarrow built without S3, and
+# then only the first COS open() would fail, mid-run; importing S3FileSystem by name
+# fails here instead.
+from lm_engine.training.data.ibm import COSParquetHandler  # noqa: F401
+from pyarrow.fs import S3FileSystem  # noqa: F401
+
 # the export step imports this; it lives in lm-engine's tools/ directory, which is NOT
 # part of the installed package -- it is reachable only because /app/src is on PYTHONPATH
 import tools.model_conversion  # noqa: F401
 
 sha = subprocess.check_output(["git", "-C", "/app/src", "rev-parse", "HEAD"], text=True).strip()
 print("lm-engine", sha)
-for m in ("torch", "flash_attn", "transformers"):
+for m in ("torch", "flash_attn", "transformers", "pyarrow"):
     print(m, importlib.import_module(m).__version__)
 PY
 
