@@ -244,11 +244,13 @@ Splitting the server out dissolves all three:
 
 The server is vLLM's own OpenAI-compatible server, started through trl's `vllm-serve` with
 no API key. It binds the node's advertised address (`--host "$ADDR"`), not every
-interface, but that address has to be reachable from the trainer's allocation, so for the
-job's lifetime anyone on the cluster network can generate with the student, push weights
-into it or call into its workers. The image's `images/gpu/scan-ignore` records this as an
-accepted exposure, until 2027-05-31; #775 tracks binding it more
-narrowly.
+interface — and since #775 no distill step's rollout server binds `0.0.0.0`
+(`space://steps/train/distill/logit-distill`'s in-allocation server binds its own node's
+address too). What is left is the routes themselves: they carry no authentication, and the
+one address they bind has to be reachable from the trainer's allocation, so for the job's
+lifetime anyone on the cluster network can generate with the student, push weights into it
+or call into its workers. The image's `images/gpu/scan-ignore` records this as an
+accepted exposure, until 2027-05-31.
 
 ### Bring-up and failure messages
 

@@ -231,7 +231,7 @@ def _step_run(tmp_path, gold):
     """_step_renders, with the renderer's stderr: (exit code, config or None, stderr)."""
     import os
 
-    from jinja2 import Template
+    from jinja2 import Environment
 
     step = yaml.safe_load((_RENDER.parent.parent / "step-template.yaml").read_text())
     script = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"][
@@ -252,7 +252,12 @@ def _step_run(tmp_path, gold):
         "corpus": {"binding": {"path": "/data/corpus/train.jsonl"}},
         "vllm": {"binding": {"state": "http://rollout:8000"}},
     }
-    rendered = Template(script).render(config=config, bindings=bindings)
+    # Only the renderer's command line is extracted and run here, so the template's
+    # own render-time refusals (raise_error; e.g. vllm_num_servers > 1 with the vllm
+    # input bound) are a no-op: test_step_template.py covers them.
+    env = Environment()
+    env.globals["raise_error"] = lambda msg: ""
+    rendered = env.from_string(script).render(config=config, bindings=bindings)
     start = rendered.index(
         '"$PYBIN" "$DISTILL_HOME/steps/logit-distill/render_gold_config.py"'
     )
