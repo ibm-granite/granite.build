@@ -31,16 +31,12 @@ def templated_env_dir(name: str) -> Path:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
 
     Returns:
-        ``$GB_HOME/local-space/overlay/home/environments/<name>``.
+        ``$GB_HOME/local-space/overlay/home/environments/<name>``, with the GB home
+        made absolute as gbserver expands ``file://$GB_HOME`` (``~`` expanded, a
+        relative ``GB_HOME_DIR`` taken against the current directory).
     """
-    return (
-        Path(get_gb_home_dir())
-        / "local-space"
-        / "overlay"
-        / "home"
-        / "environments"
-        / name
-    )
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    return Path(home) / "local-space" / "overlay" / "home" / "environments" / name
 
 
 def skip_unless_templated_env(name: str) -> None:

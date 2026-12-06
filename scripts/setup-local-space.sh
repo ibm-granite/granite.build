@@ -46,7 +46,8 @@
 # S is followed, so the link survives; a KEY whose value spans several lines, or
 # that appears twice, is refused before anything is written.
 #
-# GB_HOME is $GB_HOME_DIR, or ~/.granite.build. The Python used for rendering is
+# GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute as gbserver does
+# (scripts/gb-home.sh). The Python used for rendering is
 # $GB_PYTHON, else this checkout's .venv/bin/python, else python3; it must be
 # able to import gbcli. The script reads no secret: the site file only names
 # secrets. It is safe to re-run.
@@ -113,7 +114,10 @@ SITE="$(abspath "$SITE")"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-GB_HOME="${GB_HOME_DIR:-$HOME/.granite.build}"
+# Absolute, as gbserver expands it (a relative or quoted-~ GB_HOME_DIR included).
+# shellcheck source=scripts/gb-home.sh
+. "$HERE/gb-home.sh"
+GB_HOME="$(gb_home_dir)"
 
 if [ -n "${GB_PYTHON:-}" ]; then
   PY="$GB_PYTHON"

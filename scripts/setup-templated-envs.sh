@@ -24,8 +24,10 @@
 # steps/; not environment.yaml or example-parameters.yaml) beside it. Builds reference
 # the result as space://home/environments/<name>. A template without a parameter
 # file is skipped; a parameter file without a template is reported. The parameter
-# files are only read. GB_HOME is $GB_HOME_DIR, or ~/.granite.build. It is safe to
-# re-run. See configurations/templates/environments/README.md.
+# files are only read. GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute
+# as gbserver does (a leading ~ expanded, a relative path taken against the
+# current directory; scripts/gb-home.sh). It is safe to re-run. See
+# configurations/templates/environments/README.md.
 #
 # The location is fixed, not an option: the spaces reach it through their
 # file://$GB_HOME/local-space/overlay base, and the build tests' skip gate
@@ -64,8 +66,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 [ -d "$TEMPLATES" ] || die "$TEMPLATES: no templates directory"
 
-# The one place the spaces and the tests look (see above).
-GB_HOME="${GB_HOME_DIR:-$HOME/.granite.build}"
+# The one place the spaces and the tests look (see above): absolute, as gbserver
+# expands it, so a relative or quoted-~ GB_HOME_DIR lands where they read.
+# shellcheck source=scripts/gb-home.sh
+. "$HERE/gb-home.sh"
+GB_HOME="$(gb_home_dir)"
 SPACE="$GB_HOME/local-space"
 
 rendered=() skipped=()
