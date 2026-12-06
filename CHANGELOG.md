@@ -122,8 +122,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can't log in to an older gbserver, and says so before opening the browser. An older CLI
   still works with a new gbserver, through the legacy endpoints, which still need a single
   rest-server worker.
+- **Templated environments (#875, #879)**: site-specific environments are no longer committed.
+  The repo ships templates in `configurations/templates/environments/<name>/`
+  (`skypilot-slurm`, `skypilot-lsf`), and each developer renders their own from parameter files
+  they keep elsewhere, with `make templated-envs ENV_PARAMS_DIR=<dir>`. The result goes into
+  `$GB_HOME/local-space/overlay/home/environments/<name>/`, where builds use it as
+  `space://home/environments/<name>`. Build tests on a missing environment skip, saying how to
+  render it. See `configurations/templates/environments/README.md`.
+- **`$GB_HOME` token in a space's `base_uris` (#879)**: a `file://` base may start with
+  `$GB_HOME`, which gbserver expands to the absolute GB home (`$GB_HOME_DIR`, or
+  `~/.granite.build`). It works only in local spaces: a db-backed space and
+  `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
+  environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
+  step build tests and recipes now use `space://home/environments/skypilot-slurm` and
+  `space://home/environments/skypilot-lsf`, in place of the committed
+  `space://environments/skypilot/slurm/bluevela` and `space://environments/skypilot/lsf/ibm-bluevela`.
+  Render them first (see Added). The `skypilot-slurm` template also runs the `dpk` step on its
+  CPU partition by default (`config.steps.dpk`), as it does `hfpull`/`hfpush`, so the dpk
+  fixtures no longer set a zone. The five `slurm_bluevela` tests that used the remote `gb-test`
+  space now use the local space.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
@@ -576,6 +597,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `distill-sft-gold`, `gold-blend-smoke`, `gold-onpolicy-smoke`, `gold-onpolicy-full-smoke`,
     `gold-smoke`, `gold-sweep-100`, `gold-sweep-smoke`);
   - `recipes/granite4-350m/lsf/distill-{probe,smoke,stage1,stage1-v2,onpolicy-v2,checkpoint-eval}`.
+- **The committed BlueVela environments (#879)**:
+  `configurations/assets/environments/skypilot/{slurm/bluevela,lsf/ibm-bluevela}`, the byoc
+  step's example BlueVela `environment.yaml`, and `recipes/environments/` (its SLURM template
+  moved to `configurations/templates/environments/skypilot-slurm/`). Builds that referenced the
+  old URIs should use the templated environments instead (see Added).
+- **Build tests that need internal-only environments or steps (#879)**, moved to IBM's internal
+  repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
+  and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
+  `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
 
 ### Fixed
 

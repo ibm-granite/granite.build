@@ -33,21 +33,56 @@ Each template directory holds:
 
    For each template with a parameter file, this writes
    `$GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml` (plus the template
-   directory's other contents beside it), where `$GB_HOME` is `$GB_HOME_DIR`, or
-   `~/.granite.build`. A template without a parameter file is skipped, and a parameter file
-   without a template is reported. It is safe to re-run after editing a parameter file.
+   directory's other contents beside it, but not `example-parameters.yaml`). `$GB_HOME` is
+   `$GB_HOME_DIR`, or `~/.granite.build`, made absolute the way gbserver does: a leading `~` is
+   expanded, and a relative `GB_HOME_DIR` is taken against the current directory. A template
+   without a parameter file is skipped, and a parameter file without a template is reported. It
+   is safe to re-run, and you should, after editing a parameter file or pulling a change to a
+   template.
 3. **Define the secrets** the parameter files name (for example the SSH key secret) in the space
    you run builds in. See
    [Secrets in `cluster_ssh_configs`](../../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs).
 
 ## How builds find them
 
-The public space, `configurations/spaces/local`, lists `file://$GB_HOME/local-space/overlay` as
-its last base (gbserver expands the `$GB_HOME` token), and so does the space `make space`
-renders for a step's own build tests. So `space://home/environments/<name>` resolves to your
-rendered environment, from build tests, recipes and `gbserver standalone` alike. Until you render
-one, its URI is unresolvable, and the build tests on it skip, saying to run
-`make templated-envs`.
+A space reaches the rendered environments through the base `file://$GB_HOME/local-space/overlay`.
+gbserver expands the `$GB_HOME` token, and only that token, and skips the base while its
+directory doesn't exist (see
+[The `$GB_HOME` token in `base_uris`](../../../docs/spaces/README.md#the-gb_home-token-in-base_uris)).
+Where the base sits in a space's list decides whether a rendered environment can shadow a
+committed one:
+
+| Space | Overlay position | Effect |
+|---|---|---|
+| `configurations/spaces/local` (build tests, recipes) | last, after `configurations/assets` | adds URIs, never shadows a committed environment |
+| the space `make space` renders for a step's own build tests | last | the same |
+| the standalone space `scripts/setup-local-space.sh` writes (`$GB_HOME/local-space/space.yaml`) | first | your environments win |
+
+So `space://home/environments/<name>` resolves to your rendered environment from build tests,
+recipes and `gbserver standalone` alike. The token works only in a local space: a db-backed
+space, or `gbserver space-snapshot`, refuses it.
+
+## Running the build tests on them
+
+The build tests that use these environments skip until the environment is rendered, saying to
+run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated_envs.py`). The
+check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
+SPS CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
+`slurm_bluevela/` and `lsf_bluevela/` integration tests, and the step tests under
+`steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
+[docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
+
+Some of those tests' `build.yaml` files still set BlueVela values, such as `cluster: bluevela`,
+the `cpu` and `gpu-mid` partitions and `H200` accelerators. Generalizing them is
+ibm-granite/granite.build#876.
+
+## Changing a rendered environment
+
+Edit the parameter file and re-run `make templated-envs`; don't edit the rendered copy, which the
+next render overwrites. To try a change for one build test, copy the rendered `environment.yaml`
+next to the test's `build.yaml` and use `environment_uri: file:.` (see
+[Custom test environments](../../../steps/README.md#custom-test-environments)). Don't commit that
+copy: it holds your site's values.
 
 ## Adding a template
 

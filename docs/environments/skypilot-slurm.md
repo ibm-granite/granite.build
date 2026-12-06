@@ -211,7 +211,7 @@ clear), so a space running it defines exactly **one** secret:
 | `BV_SSH_PRIVATE_KEY` | The SSH private key contents (`IdentityKey`). |
 
 How you set it depends on the secret manager the space's `space.yaml` selects (see
-[Secrets](../../secrets/README.md) for the full backend docs); on a machine that already holds the
+[Secrets](../secrets/README.md) for the full backend docs); on a machine that already holds the
 key, `gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<key>` is the quickest route:
 
 - **`local`** — a file in the space's secrets dir (default
@@ -247,10 +247,12 @@ the step launcher's `resources`). Because the resolver ends by falling back to t
 `config.cluster` / `config.zone`, this env-wide default is **enforced for every step** — including
 step types not listed under `config.steps` (see
 [Per-step-type config defaults](README.md#per-step-type-config-defaults-configstepstype)). A `command`
-step with no `zone` of its own thus lands on the environment's partition, while `hfpull`/`hfpush` listed
-under `config.steps` take their per-type partition. For a real-cluster example, the SLURM/BlueVela
-integration fixtures under `test-data/integration/ibm/buildrunner/skypilot/slurm_bluevela/` run on
-BlueVela (reached through its SLURM login nodes) via the `bluevela` environment, whose default partition is `gpu-mid`.
+step with no `zone` of its own thus lands on the environment's partition, while the step types listed
+under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template) take their
+per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures under
+`test-data/integration/ibm/buildrunner/skypilot/slurm_bluevela/` run on BlueVela (reached through its
+SLURM login nodes) via the templated `skypilot-slurm` environment, whose default partition, rendered
+with BlueVela's parameters, is `gpu-mid`.
 
 > **Those fixtures and the step build tests under `steps/` use the templated `skypilot-slurm`
 > environment.** They resolve `space://home/environments/skypilot-slurm` through this repo's
@@ -305,9 +307,13 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
 
 > **BlueVela: CPU-only steps must use the `cpu` partition.** BlueVela rejects a job that requests
 > no GPUs on its GPU partitions (`sbatch: error: This job requests no GPUs, so it cannot run in
-> gpu-mid`). Only the build knows whether a step needs a GPU, so a CPU-only step sets `zone: cpu`
-> and clears the environment's `constraint: h200` (which the `cpu` partition doesn't take), the same
-> override the `bluevela` environment applies to its own `hfpull`/`hfpush` steps:
+> gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this itself:
+> its `config.steps` sends `hfpull`, `hfpush` and `dpk` to `CPU_PARTITION` and clears the GPU
+> constraint. For any other step, such as `command`, only the build knows whether it needs a GPU,
+> so a CPU-only step sets `zone: cpu` and clears the environment's `constraint: h200` (which the
+> `cpu` partition doesn't take) itself. `cpu` is BlueVela's name; use your site's `CPU_PARTITION`
+> ([#876](https://github.com/ibm-granite/granite.build/issues/876) would move this into the
+> environment):
 >
 > ```yaml
 >         config:

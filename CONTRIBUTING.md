@@ -48,6 +48,11 @@ pytest -s test/unit/space/test_space_config.py
 pytest -s test/unit/space/test_space_config.py::TestSpaceConfig::test_load
 ```
 
+Build tests that run on a real SLURM or LSF cluster use a templated environment, which you
+render from your own parameter file with `make templated-envs ENV_PARAMS_DIR=<dir>`. Until then
+they skip. See
+[Tests on templated environments](docs/testing/README.md#tests-on-templated-environments).
+
 ## Project Structure
 
 The repository is a monorepo with several source packages:

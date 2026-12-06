@@ -16,7 +16,7 @@ _This repository is currently in alpha. The code and documentation are under act
 ## Contents
 
 - [What is Granite.Build?](#what-is-granitebuild)
-- [Quick start](#quick-start)
+- [Quick start](#quick-start-standalone)
 - [Example `build.yaml`](#example-buildyaml)
 - [Repository layout](#repository-layout)
 - [Features](#features)
@@ -190,7 +190,7 @@ For the full schema, see [`docs/builds/build-yaml-specification.md`](docs/builds
 | `docs/` | User, operator, and contributor docs — start at [`docs/README.md`](docs/README.md). |
 | `samples/` | Sample build configs, environments, and steps. The [`standalone-quickstart`](samples/standalone/standalone-quickstart/) is the canonical first build. |
 | `steps/` | Source for the repo's steps: the [step framework](steps/README.md). Each step is authored under `steps/<category>/<name>/<env>/` (a `step-template.yaml`, `Makefile`, `src/`, and per-cluster build tests), and `make publish-step` promotes it into `configurations/assets/`, with its tests into `test/steps/`. Start a new one with the [`create-framework-step`](#coding-agent-skills) skill. |
-| `configurations/` | Space, environment, step, and assetstore configurations consumed by builds. [`configurations/assets/`](configurations/assets/) holds the reusable assetstores, environments, and steps; steps sourced in `steps/` are generated here and shouldn't be edited in place. [`configurations/spaces/local/`](configurations/spaces/local/) is the user-facing space for `GB_ENVIRONMENT=STANDALONE` and ships the build templates. |
+| `configurations/` | Space, environment, step, and assetstore configurations consumed by builds. [`configurations/assets/`](configurations/assets/) holds the reusable assetstores, environments, and steps; steps sourced in `steps/` are generated here and shouldn't be edited in place. [`configurations/spaces/local/`](configurations/spaces/local/) is the user-facing space for `GB_ENVIRONMENT=STANDALONE` and ships the build templates. Site-specific environments (your SLURM or LSF cluster) aren't committed: [`configurations/templates/environments/`](configurations/templates/environments/README.md) holds templates you render with your own values (`make templated-envs`). |
 | `test/` | Test suites for all components. |
 | `scripts/` | Helper scripts including the standalone and SLURM demos. |
 | `k8s/` | Helm charts for production Kubernetes deployment. |
