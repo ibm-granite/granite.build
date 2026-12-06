@@ -24,7 +24,7 @@ source .venv/bin/activate
 ```
 
 ### Running Tests
-`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. The non-obvious make targets:
+`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
 ```shell
 make cicd-pr-test     # abbreviated CI set (coverage + parallel)
 make cicd-merge-test  # extended CI set (the `extended` marker)

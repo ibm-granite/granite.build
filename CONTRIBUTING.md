@@ -10,6 +10,9 @@ Thank you for your interest in contributing to Granite.Build! This guide covers 
 
 ## Development Setup
 
+Run `make help` (or plain `make`) to list the Makefile's targets, each with a short
+description.
+
 1. Fork and clone the repository:
 
    ```bash
