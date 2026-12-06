@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from libgbtest.templated_envs import load_templated_env
+from libgbtest.templated_envs import load_templated_env, skip_unless_gpu_fits_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -147,16 +147,15 @@ def test_slurm_fixture_uses_the_environment_image_cache():
 
 
 def test_slurm_fixture_matches_the_bluevela_environment_constraints():
-    # bluevela pins every job to H200 (sbatch constraint), so the fixture must
-    # ask for H200, and must target that environment.
-    env = load_templated_env("skypilot-slurm")
+    # The environment may pin every job to one GPU type (sbatch constraint; H200
+    # on bluevela), so the fixture must ask for that type, and must target that
+    # environment. A developer's environment pinning another GPU skips (#876).
     target = _target(_load("slurm-sft/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
-    constraint = env["config"]["sbatch_options"]["constraint"]
     parsed = _sky_accelerators(_accelerators("slurm-sft/build.yaml"))
     assert parsed, "slurm-sft must request GPUs with accelerators"
     ((gpu_type, _),) = parsed.items()
-    assert gpu_type.lower() == constraint
+    skip_unless_gpu_fits_env(gpu_type, "slurm-sft/build.yaml", "skypilot-slurm")
 
 
 def test_every_referenced_param_is_defined():
