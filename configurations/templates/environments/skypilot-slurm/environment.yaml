@@ -35,7 +35,7 @@
 # Everything SLURM-specific (partitions, account, QOS, constraint, sbatch
 # options) lives here, so the recipes use the generic SkyPilot launcher keys
 # (cluster, zone, accelerators, memory). A CPU-only target may also clear the
-# GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush
+# GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush/dpk
 # defaults below do.
 name: $${ENV_NAME}
 type: Skypilot
@@ -63,11 +63,13 @@ config:
   retry:
     max_retries: 20
     provision_backoff_max: 180
-  # The auto-queued HF I/O steps need no GPU, so send them to the CPU partition
-  # (keyed by step-type slug; a build can still override). A GPU-less I/O job has
-  # no business being pinned to the constrained GPU subset, so they also drop the
-  # GPU constraint below: `null` removes the directive, where "" would emit a
-  # bare `--constraint=`. With an empty GPU_CONSTRAINT there is nothing to drop.
+  # The auto-queued HF I/O steps, and the dpk data-processing step (CPU-only
+  # unless a build asks for GPUs), need no GPU, so send them to the CPU partition
+  # (keyed by step-type slug; a build can still override). A GPU-less job has no
+  # business being pinned to the constrained GPU subset (a site may even reject
+  # GPU-less jobs on its GPU partition), so they also drop the GPU constraint
+  # below: `null` removes the directive, where "" would emit a bare
+  # `--constraint=`. With an empty GPU_CONSTRAINT there is nothing to drop.
   steps:
     hfpull:
       zone: $${CPU_PARTITION}
@@ -75,6 +77,11 @@ config:
       launcher_config: { sbatch_options: { constraint: null } }
 <%- endif %>
     hfpush:
+      zone: $${CPU_PARTITION}
+<%- if GPU_CONSTRAINT %>
+      launcher_config: { sbatch_options: { constraint: null } }
+<%- endif %>
+    dpk:
       zone: $${CPU_PARTITION}
 <%- if GPU_CONSTRAINT %>
       launcher_config: { sbatch_options: { constraint: null } }

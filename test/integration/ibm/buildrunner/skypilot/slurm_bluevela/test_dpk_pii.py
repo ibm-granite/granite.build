@@ -4,8 +4,9 @@
 
 Runs the `dpk` step's ``pii_redactor`` transform against the BlueVela SLURM
 environment (space://home/environments/skypilot-slurm), which reaches
-BlueVela's SLURM login node (login1) over SSH and submits to the `cpu`
-partition (the step's `zone: cpu`, overriding the environment's `gpu-mid`). This is the real-cluster
+BlueVela's SLURM login node (login1) over SSH and submits to its CPU
+partition (the environment's ``config.steps.dpk`` default, CPU_PARTITION,
+in place of its GPU partition). This is the real-cluster
 counterpart of the step's own local fixture at
 ``steps/data/dpk/skypilot/test/slurm-pii`` (Docker SLURM) and of its
 ``test/aws-pii`` (EC2): same step, same transform, same two derivations —
