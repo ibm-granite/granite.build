@@ -56,6 +56,10 @@ granite.build:
             # partition here: override the env's zone (gpu-mid) with the `cpu`
             # partition and drop the env-wide `constraint: h200`, exactly as the
             # environment does for its own hfpull/hfpush steps.
+            # `cpu` is BlueVela's CPU partition name (its parameter file's CPU_PARTITION).
+            # A build.yaml can't read the site's parameters and gbserver has no setting
+            # for GPU-less steps yet, so it is hard-coded here: on another site, set
+            # your CPU partition. #876 tracks moving this into the environment.
             zone: cpu
             launcher_config:
               sbatch_options:
