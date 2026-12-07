@@ -39,6 +39,13 @@
 #                               the working directory, and SkyPilot starts the task
 #                               somewhere else. A test knob; the template does not
 #                               set it.
+#   SLURM_JOB_ID                names this job's COS cache under cos_cache_dir
+#                               (default: GB_ATTEMPT_TOKEN, off SLURM)
+#   LME_COS_CACHE_MIN_KB        the free space, in KB, the COS cache's filesystem
+#                               must have (default 25000000, about twice the
+#                               ~12 GB a node caches at the default knobs). An
+#                               operations and test knob; the template does not
+#                               set it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -91,6 +98,49 @@ if [ ! -d "$LME_SRC/.git" ]; then
 fi
 if [ ! -e "$LME_SRC/lm_engine/.git" ]; then
   printf 'gitdir: %s/.git\n' "$LME_SRC" > "$LME_SRC/lm_engine/.git"
+fi
+
+# ── the COS cache ─────────────────────────────────────────────────────────────
+# cos_cache_dir is node-local scratch that other jobs share, and the trainer's
+# COSParquetHandler only evicts its own shards beyond cos_keep, never the
+# directory. So each job caches in a subdirectory of its own -- two jobs on one
+# node, or a retry onto a node the last attempt left dirty, never read each
+# other's shards -- and removes it on every exit path. Created and sized here, so
+# a full or unwritable disk fails before rank 0 writes a decision, not as a
+# loader error once the allocation has been paid for.
+COS_BASE=""
+CACHE=""
+remove_cache() {
+  # Only the per-job subdirectory, never the shared base it lives under.
+  [ -n "$CACHE" ] && [ "$CACHE" != "$COS_BASE" ] || return 0
+  rm -rf -- "$CACHE"
+}
+if [ "${LME_COS_STREAM:-}" = 1 ]; then
+  COS_BASE="$("${PY[@]}" -c 'import json,os; print(json.loads(os.environ["LME_KNOBS_JSON"]).get("cos_cache_dir") or "")')"
+  if [ -z "$COS_BASE" ]; then
+    echo "lm-engine: cos_stream is on, so cos_cache_dir must be set" >&2
+    exit 1
+  fi
+  # SLURM_JOB_ID is unique per job on the cluster; off SLURM the attempt token
+  # is, and it changes on every retry.
+  CACHE="${COS_BASE%/}/${SLURM_JOB_ID:-$TOKEN}"
+  # Before the mkdir: a failure anywhere after it still removes the directory.
+  trap remove_cache EXIT
+  if ! mkdir -p "$CACHE"; then
+    echo "lm-engine: cannot create the COS cache $CACHE" >&2
+    exit 1
+  fi
+  avail_kb="$(df -Pk "$CACHE" | awk 'NR == 2 { print $4 }')"
+  need_kb="${LME_COS_CACHE_MIN_KB:-25000000}"
+  if [ "${avail_kb:-0}" -lt "$need_kb" ]; then
+    echo "lm-engine: the COS cache $CACHE has ${avail_kb:-0} KB available; it needs $need_kb KB" >&2
+    exit 1
+  fi
+  echo "lm-engine: COS cache $CACHE (available ${avail_kb} KB)"
+  # render_config.py copies the knob into the dataset's class_args, so this is
+  # the directory the trainer caches in.
+  LME_KNOBS_JSON="$("${PY[@]}" -c 'import json,os,sys; k=json.loads(os.environ["LME_KNOBS_JSON"]); k["cos_cache_dir"]=sys.argv[1]; print(json.dumps(k))' "$CACHE")"
+  export LME_KNOBS_JSON
 fi
 
 # ── the resume decision ───────────────────────────────────────────────────────
@@ -156,7 +206,12 @@ release_watcher() {
   wait "$WATCH" 2>/dev/null || true
   WATCH=""
 }
-trap release_watcher EXIT
+# A shell has one EXIT trap, so this one replaces the cache's and does both.
+on_exit() {
+  release_watcher
+  remove_cache
+}
+trap on_exit EXIT
 
 if [ "$RANK" = 0 ] && [ "$LME_EMIT" = true ]; then
   "${PY[@]}" "$HERE/ckpt_watch.py" --train-dir "$TRAIN_DIR" --rungs "$LME_RUNGS" \

@@ -11,9 +11,11 @@ that the watcher's stop file is written even when the trainer fails, and that a
 worker exits 0 rather than inheriting a rank test's status.
 """
 
+import json
 import os
 import pathlib
 import subprocess
+import sys
 import time
 
 import pytest
@@ -24,11 +26,14 @@ _TOKEN = "gb-build-tgt-abcdef123456-r2"
 
 # One stub for all four helpers, dispatching on the module name the script
 # passes, so the test exercises the real argv the script builds. ``-I`` is
-# dropped the way an interpreter would consume it.
+# dropped the way an interpreter would consume it. An inline ``-c`` program (the
+# script's knob reads and rewrites) is run by the real interpreter, so the JSON
+# handling under test is the script's own.
 _PYTHON_STUB = r"""#!/usr/bin/env bash
 set -u
 args=()
 for a in "$@"; do [ "$a" = "-I" ] || args+=("$a"); done
+[ "${args[0]}" != "-c" ] || exec "$STUB_REAL_PYTHON" -I "${args[@]}"
 mod="$(basename "${args[0]}")"
 rest=("${args[@]:1}")
 value_of() {
@@ -60,6 +65,7 @@ case "$mod" in
     ;;
   render_config.py)
     printf '%s' "$(value_of --out)" > "$STUB_DIR/render.out-path"
+    printf '%s' "$(value_of --knobs)" > "$STUB_DIR/render.knobs"
     printf 'stub: rendered config\n' > "$(value_of --out)"
     ;;
   ckpt_watch.py)
@@ -124,6 +130,7 @@ def _world(tmp_path):
         env = {
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "STUB_DIR": str(stub_dir),
+            "STUB_REAL_PYTHON": sys.executable,
             "TRAIN_DIR": str(train_dir),
             "LME_PHASE": phase,
             "LME_KNOBS_JSON": '{"experiment": "e"}',
@@ -404,3 +411,139 @@ def test_a_failing_data_check_emits_no_artifact(world):
     proc = world.run(phase="data-check", STUB_DATA_CHECK_RC="1")
     assert proc.returncode == 1
     assert "GB_ARTIFACT_ID:" not in proc.stdout
+
+
+# ── the per-job COS cache ──────────────────────────────────────────────────────
+
+
+def _cos_knobs(base):
+    return json.dumps({"experiment": "e", "cos_stream": True, "cos_cache_dir": base})
+
+
+def _rendered_knobs(world):
+    return json.loads((world.stub_dir / "render.knobs").read_text())
+
+
+def test_cos_cache_is_per_job_and_removed_on_exit(world, tmp_path):
+    base = tmp_path / "cache"
+    proc = world.run(
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB="1",
+    )
+    assert proc.returncode == 0, proc.stderr
+    knobs = _rendered_knobs(world)
+    assert knobs["cos_cache_dir"] == str(base / "42")
+    # Every other knob passes through untouched.
+    assert knobs["experiment"] == "e" and knobs["cos_stream"] is True
+    assert f"lm-engine: COS cache {base / '42'} (available " in proc.stdout
+    assert not (base / "42").exists()
+    assert base.is_dir()
+
+
+def test_cos_cache_falls_back_to_the_attempt_token(world, tmp_path):
+    base = tmp_path / "cache"
+    proc = world.run(
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        LME_COS_CACHE_MIN_KB="1",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert _rendered_knobs(world)["cos_cache_dir"] == str(base / _TOKEN)
+    assert not (base / _TOKEN).exists()
+    assert base.is_dir()
+
+
+def test_an_uncreatable_cache_fails_before_the_trainer(world, tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root can create a directory under a read-only one")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o555)
+    base = locked / "cache"
+    try:
+        proc = world.run(
+            LME_COS_STREAM="1",
+            LME_KNOBS_JSON=_cos_knobs(str(base)),
+            SLURM_JOB_ID="42",
+            LME_COS_CACHE_MIN_KB="1",
+        )
+    finally:
+        locked.chmod(0o755)
+    assert proc.returncode == 1
+    assert f"cannot create the COS cache {base / '42'}" in proc.stderr
+    assert not (world.stub_dir / "torchrun.ran").exists()
+    assert not (world.stub_dir / "resume.ran").exists()
+    assert not (world.train_dir / f".resume-decision.{_TOKEN}.json").exists()
+
+
+def test_too_little_cache_space_fails_before_the_trainer(world, tmp_path):
+    base = tmp_path / "cache"
+    need = str(10**15)
+    proc = world.run(
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB=need,
+    )
+    assert proc.returncode == 1
+    assert str(base / "42") in proc.stderr
+    assert need in proc.stderr
+    # ...and the available figure, which df reported for this filesystem.
+    line = next(ln for ln in proc.stderr.splitlines() if need in ln)
+    assert any(w.isdigit() and w != need for w in line.replace("(", " ").split())
+    assert not (world.stub_dir / "torchrun.ran").exists()
+    assert not (world.stub_dir / "resume.ran").exists()
+    assert not (base / "42").exists()
+
+
+def test_the_cache_is_removed_when_the_trainer_fails(world, tmp_path):
+    base = tmp_path / "cache"
+    proc = world.run(
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB="1",
+        STUB_TORCHRUN_RC="3",
+    )
+    assert proc.returncode == 3
+    assert (world.stub_dir / "torchrun.ran").is_file()
+    assert not (base / "42").exists()
+    assert base.is_dir()
+
+
+def test_no_cache_without_cos_stream(world, tmp_path):
+    base = tmp_path / "cache"
+    knobs = _cos_knobs(str(base))
+    proc = world.run(LME_KNOBS_JSON=knobs, SLURM_JOB_ID="42")
+    assert proc.returncode == 0, proc.stderr
+    assert not base.exists()
+    assert (world.stub_dir / "render.knobs").read_text() == knobs
+    assert "COS cache" not in proc.stdout
+
+
+def test_data_check_creates_no_cache(world, tmp_path):
+    base = tmp_path / "cache"
+    proc = world.run(
+        phase="data-check",
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB="1",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not base.exists()
+
+
+def test_an_empty_cos_cache_dir_fails_before_the_trainer(world):
+    proc = world.run(
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(""),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB="1",
+    )
+    assert proc.returncode == 1
+    assert "cos_cache_dir" in proc.stderr
+    assert not (world.stub_dir / "torchrun.ran").exists()
+    assert not (world.stub_dir / "resume.ran").exists()
