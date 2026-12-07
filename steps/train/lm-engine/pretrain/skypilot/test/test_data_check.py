@@ -395,6 +395,244 @@ def test_every_failure_is_reported(tmp_path):
         assert any(needle in e for e in found), (needle, found)
 
 
+# ── COS mode ────────────────────────────────────────────────────────────────────
+#
+# With cos_stream on, dataset_path is a manifest: meta/counts*.csv plus one empty
+# folder per sub-dataset. Patch 0005's COSParquetHandler maps the placeholder
+# <dataset_path>/<sub>/<rel> to the object <bucket>/<cos_root>/<sub>/<rel>.
+
+
+class FakeS3:
+    """Serves <bucket>/<key> from a local dir; raises like pyarrow for a denied read."""
+
+    def __init__(self, root, deny=False):
+        self.root, self.deny, self.opened = pathlib.Path(root), deny, []
+
+    def open_input_file(self, path):
+        self.opened.append(path)
+        if self.deny:
+            raise OSError("AWS Error ACCESS_DENIED during HeadObject operation")
+        return pa.OSFile(str(self.root / path), "rb")
+
+
+def cos_manifest(root, rows, counts="counts.csv"):
+    for name in {r.split("/")[1] for r in rows}:
+        (root / name).mkdir(parents=True, exist_ok=True)
+    (root / "meta").mkdir(parents=True, exist_ok=True)
+    lines = ["dataset/filename,size,documents,tokens"] + [f"{r},10,2,2" for r in rows]
+    (root / "meta" / counts).write_text("\n".join(lines) + "\n")
+    return root
+
+
+def cos_knobs(manifest, **over):
+    cos = {
+        "file_type": "hf_parquet",
+        "col_name": "contents",
+        "cos_stream": True,
+        "cos_bucket": "example-bucket",
+        "cos_root": "tables/example",
+    }
+    return knobs(manifest, **{**cos, **over})
+
+
+def put(objects, key, columns=("contents",)):
+    return write_parquet(
+        objects / "example-bucket" / "tables/example" / key, columns=columns
+    )
+
+
+ROWS = [
+    "/sub_a/data/x.parquet",
+    "/sub_a/data/y.parquet",
+    "/sub_b/data/z.parquet",
+]
+
+
+def test_cos_manifest_with_readable_footers_ok(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    objects = tmp_path / "objects"
+    for row in ROWS:
+        put(objects, row.lstrip("/"))
+    fs = FakeS3(objects)
+    assert dc.check_data(cos_knobs(manifest), open_fs=lambda: fs) == []
+    # The first sorted shard of each sub-dataset, keyed as _cos_key() keys it.
+    assert fs.opened == [
+        "example-bucket/tables/example/sub_a/data/x.parquet",
+        "example-bucket/tables/example/sub_b/data/z.parquet",
+    ]
+
+
+def test_cos_mode_needs_no_shard_files(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    assert not any(p.is_file() for p in (manifest / "sub_a").rglob("*"))
+    assert not any(p.is_file() for p in (manifest / "sub_b").rglob("*"))
+    objects = tmp_path / "objects"
+    for row in ROWS:
+        put(objects, row.lstrip("/"))
+    assert dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(objects)) == []
+
+
+def test_cos_leading_slash_in_cos_root_is_stripped(tmp_path):
+    # COSParquetHandler strips "/" off cos_root before building the key.
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    fs = FakeS3(objects)
+    k = cos_knobs(manifest, cos_root="/tables/example/")
+    assert dc.check_data(k, open_fs=lambda: fs) == []
+    assert fs.opened == ["example-bucket/tables/example/sub_a/data/x.parquet"]
+
+
+def test_cos_missing_counts_csv(tmp_path):
+    manifest = tmp_path / "manifest"
+    (manifest / "sub_a").mkdir(parents=True)
+    found = dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(tmp_path))
+    assert len(found) == 1, found
+    assert "counts" in found[0] and str(manifest) in found[0]
+
+
+def test_cos_counts_mix_csv_is_accepted(tmp_path):
+    # setup() takes any meta/ entry whose name holds "counts" and "csv".
+    manifest = cos_manifest(tmp_path / "manifest", ROWS, counts="counts_mix.csv")
+    objects = tmp_path / "objects"
+    for row in ROWS:
+        put(objects, row.lstrip("/"))
+    assert dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(objects)) == []
+
+
+def test_cos_two_counts_csvs_are_ambiguous(tmp_path):
+    # setup() reads whichever one os.listdir() returns first.
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    cos_manifest(manifest, ROWS, counts="counts_mix.csv")
+    found = dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(tmp_path))
+    assert any("counts.csv" in e and "counts_mix.csv" in e for e in found), found
+
+
+def test_cos_counts_csv_needs_size_and_documents(tmp_path):
+    manifest = tmp_path / "manifest"
+    (manifest / "sub_a").mkdir(parents=True)
+    (manifest / "meta").mkdir()
+    (manifest / "meta" / "counts.csv").write_text(
+        "dataset/filename,tokens\n/sub_a/data/x.parquet,2\n"
+    )
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    found = dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(objects))
+    assert any("size" in e and "documents" in e for e in found), found
+
+
+def test_cos_sub_dataset_without_rows(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:2])
+    (manifest / "sub_b").mkdir()
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    found = dc.check_data(
+        cos_knobs(manifest, sub_datasets="sub_a,sub_b"),
+        open_fs=lambda: FakeS3(objects),
+    )
+    assert len(found) == 1, found
+    assert "sub_b" in found[0]
+
+
+def test_cos_object_without_the_column(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet", columns=("text",))
+    found = dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(objects))
+    assert any("contents" in e and "s3://" in e for e in found), found
+
+
+def test_cos_access_denied(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s3cr3t-value")
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://s3.example.invalid")
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    found = dc.check_data(
+        cos_knobs(manifest), open_fs=lambda: FakeS3(tmp_path, deny=True)
+    )
+    assert len(found) == 1, found
+    assert "s3://example-bucket/tables/example/sub_a/data/x.parquet" in found[0]
+    assert "ACCESS_DENIED" in found[0]
+    assert "s3.example.invalid" in found[0]
+    assert not any("s3cr3t-value" in e for e in found)
+
+
+def test_cos_credential_value_is_redacted_from_errors(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s3cr3t-value")
+
+    def leaky():
+        raise ValueError("bad secret s3cr3t-value")
+
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    found = dc.check_data(cos_knobs(manifest), open_fs=leaky)
+    assert len(found) == 1, found
+    assert "s3cr3t-value" not in found[0]
+
+
+def test_cos_real_open_fs_without_endpoint(tmp_path, monkeypatch):
+    pytest.importorskip("pyarrow.fs")
+    monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    found = dc.check_data(cos_knobs(manifest))
+    assert len(found) == 1, found
+    assert "AWS_ENDPOINT_URL" in found[0]
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        *[("cos_bucket", v) for v in ("", None, "null")],
+        # The handler strips "/" off cos_root, so "/" is an empty root too.
+        *[("cos_root", v) for v in ("", None, "null", "/")],
+    ],
+)
+def test_cos_empty_bucket_or_root(tmp_path, key, value):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    fs = FakeS3(tmp_path)
+    found = dc.check_data(cos_knobs(manifest, **{key: value}), open_fs=lambda: fs)
+    assert len(found) == 1, found
+    assert key in found[0]
+    assert fs.opened == []
+
+
+def test_cos_stream_needs_hf_parquet(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    found = dc.check_data(
+        cos_knobs(manifest, file_type="arrow", col_name="tokens"),
+        open_fs=lambda: FakeS3(tmp_path),
+    )
+    assert any("hf_parquet" in e for e in found), found
+
+
+@pytest.mark.parametrize("flag", [True, "true", "1", "yes"])
+def test_cos_stream_flag_spellings(tmp_path, flag):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    fs = FakeS3(objects)
+    assert dc.check_data(cos_knobs(manifest, cos_stream=flag), open_fs=lambda: fs) == []
+    assert fs.opened
+
+
+@pytest.mark.parametrize("flag", [False, "false", "", None])
+def test_cos_stream_off_walks_shard_files(tmp_path, flag):
+    root = parquet_tree(tmp_path)
+
+    def never():
+        raise AssertionError("open_fs must not be called with streaming off")
+
+    assert dc.check_data(knobs(root, cos_stream=flag), open_fs=never) == []
+
+
+def test_check_passes_open_fs_through(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    fs = FakeS3(objects)
+    found = dc.check(cos_knobs(manifest), load_tokenizer=_ok_loader, open_fs=lambda: fs)
+    assert found == []
+    assert fs.opened
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────────
 
 

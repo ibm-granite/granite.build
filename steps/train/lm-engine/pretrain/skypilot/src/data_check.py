@@ -30,6 +30,22 @@ dataloader as ``lm_engine/training/data/ibm.py``):
   one of ``text``/``content``/``contents`` is present and then reads *that*
   column -- a ``col_name`` outside that set would silently train on another
   column, so both are checked.
+* COS mode (``cos_stream`` on; patch 0005, ``COSParquetHandler``). With
+  ``LME_COS_STREAM=1``, ``StreamingDocDataset.setup()`` takes shard names, sizes
+  and document counts from ``<dataset_path>/meta/<x>`` -- the first entry whose
+  name holds both ``counts`` and ``csv`` -- so ``dataset_path`` is a *manifest*:
+  that CSV plus one empty folder per sub-dataset. The shard walk above is
+  replaced by: exactly one counts CSV, carrying the ``dataset/filename``,
+  ``size`` and ``documents`` columns ``setup()`` reads; ``file_type`` is
+  ``hf_parquet`` and ``cos_bucket``/``cos_root`` are set; every sub-dataset has
+  a row (``setup()`` keeps rows holding ``/<sub>/``, by ``rfind``); and the
+  first of them (sorted, as ``setup()`` sorts) is read from COS as the handler's
+  ``_cos_key()`` names it, ``<cos_bucket>/<cos_root>/<sub>/<rel>``, with the
+  filesystem built as its ``_s3()`` builds it from ``AWS_ENDPOINT_URL``,
+  ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_REGION``. Only the
+  parquet *footer* is read, and the column rules above apply to it. This proves
+  the keys and that COS is reachable from the CPU node data-check runs on, not
+  from the GPU nodes; credential values never appear in an error.
 * the tokenizer directory loads, and its ``bos``/``eos``/``pad`` ids match the
   knobs -- ``model_wrapper/base.py::_setup_model`` asserts all three at model
   construction, each guarded by ``is not None`` on the *tokenizer* side. A
@@ -82,6 +98,15 @@ def _is_set(value: Any) -> bool:
     if isinstance(value, (list, tuple, dict)):
         return len(value) > 0
     return True
+
+
+def _flag(value: Any) -> bool:
+    """Whether a boolean knob is on (``render_config._flag``)."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("true", "yes", "on", "1", "y")
 
 
 def _splitstrip(value: Any) -> list:
@@ -138,29 +163,206 @@ def _check_columns(path: str, file_type: str, col_name: str) -> list[str]:
         )
     except Exception as exc:  # unreadable, truncated, wrong format
         return [f"cannot read the {file_type} schema of {path}: {exc}"]
+    return _column_errors(path, columns, file_type, col_name)
 
+
+def _column_errors(
+    label: str, columns: list[str], file_type: str, col_name: str
+) -> list[str]:
+    """The column rules, for the shard (file or COS object) named ``label``."""
     errors: list[str] = []
     if col_name not in columns:
-        errors.append(f"{path} has no column {col_name!r} (columns: {sorted(columns)})")
+        errors.append(
+            f"{label} has no column {col_name!r} (columns: {sorted(columns)})"
+        )
     if file_type == "hf_parquet":
         # ParquetHandler.open() ignores col_name and reads the one legal field.
         overlap = sorted(set(_PARQUET_LEGAL_FIELDS) & set(columns))
         if len(overlap) != 1:
             errors.append(
-                f"{path} must have exactly one of {list(_PARQUET_LEGAL_FIELDS)} "
+                f"{label} must have exactly one of {list(_PARQUET_LEGAL_FIELDS)} "
                 f"(has {overlap}); lm-engine's ParquetHandler asserts this"
             )
         elif overlap[0] != col_name:
             errors.append(
                 f"col_name {col_name!r} is not one of "
                 f"{list(_PARQUET_LEGAL_FIELDS)}, so lm-engine would read "
-                f"{overlap[0]!r} from {path} instead"
+                f"{overlap[0]!r} from {label} instead"
             )
     return errors
 
 
-def check_data(knobs: dict) -> list[str]:
-    """Errors about ``dataset_path``/``sub_datasets``/``weights``/shard files."""
+# ── COS mode ────────────────────────────────────────────────────────────────────
+
+#: The environment ``COSParquetHandler._s3()`` reads; values are never printed.
+_COS_SECRETS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+#: Columns of the counts CSV ``StreamingDocDataset.setup()`` reads in COS mode.
+_COUNTS_COLUMNS = ("dataset/filename", "size", "documents")
+
+
+def open_cos_fs():
+    """The COS filesystem, built as ``COSParquetHandler._s3()`` builds it.
+
+    A seam the tests replace; ``pyarrow`` is lazy. A missing variable raises
+    ``KeyError`` naming it, as the handler would.
+    """
+    import pyarrow.fs as pafs
+
+    endpoint = (
+        os.environ["AWS_ENDPOINT_URL"].replace("https://", "").replace("http://", "")
+    )
+    return pafs.S3FileSystem(
+        endpoint_override=endpoint,
+        access_key=os.environ["AWS_ACCESS_KEY_ID"],
+        secret_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+        region=os.environ.get("AWS_REGION", "us-east"),
+        scheme="https",
+    )
+
+
+def _redact(text: str) -> str:
+    """``text`` with any credential value from the environment masked."""
+    for var in _COS_SECRETS:
+        value = os.environ.get(var, "")
+        if value:
+            text = text.replace(value, f"<{var}>")
+    return text
+
+
+def _counts_files(dataset_path: str) -> list[str]:
+    """``meta/`` entries ``setup()`` would take as the counts CSV."""
+    meta = os.path.join(dataset_path, "meta")
+    if not os.path.isdir(meta):
+        return []
+    return sorted(x for x in os.listdir(meta) if "counts" in x and "csv" in x)
+
+
+def _manifest_rows(dataset_path: str) -> tuple[list[str], list[str]]:
+    """(``dataset/filename`` values, errors) from the manifest's counts CSV."""
+    import csv
+
+    meta = os.path.join(dataset_path, "meta")
+    found = _counts_files(dataset_path)
+    if not found:
+        return [], [
+            f"cos_stream is on but {meta} holds no counts*.csv; with LME_COS_STREAM=1 "
+            f"lm-engine reads shard names from it, so the manifest at {dataset_path} "
+            "is incomplete"
+        ]
+    if len(found) > 1:
+        return [], [
+            f"{meta} holds several counts CSVs ({found}); lm-engine reads whichever "
+            "os.listdir() returns first, so keep exactly one"
+        ]
+    path = os.path.join(meta, found[0])
+    try:
+        with open(path, newline="") as handle:
+            reader = csv.DictReader(handle)
+            missing = [c for c in _COUNTS_COLUMNS if c not in (reader.fieldnames or [])]
+            if missing:
+                return [], [
+                    f"{path} lacks the column(s) {missing}; lm-engine's setup() reads "
+                    f"{list(_COUNTS_COLUMNS)} from it (size and documents too)"
+                ]
+            return [row["dataset/filename"] or "" for row in reader], []
+    except (OSError, csv.Error, UnicodeDecodeError) as exc:
+        return [], [f"cannot read {path}: {exc}"]
+
+
+def _shards_of(rows: list[str], dataset: str) -> list[str]:
+    """``setup()``'s COS branch: shard paths under ``dataset``, by ``rfind``."""
+    shards = set()
+    for row in rows:
+        prefix = row.rfind("/" + dataset + "/")
+        if prefix >= 0:
+            shards.add(row[prefix + len(dataset) + 2 :])
+    return sorted(shards)
+
+
+def _check_cos(
+    knobs: dict,
+    dataset_path: str,
+    sub_datasets: list[str],
+    open_fs: Callable[[], Any] | None,
+) -> list[str]:
+    """The shard check for a COS manifest: one parquet footer per sub-dataset."""
+    errors: list[str] = []
+    if knobs.get("file_type") != "hf_parquet":
+        errors.append(
+            "cos_stream needs file_type 'hf_parquet' (COSParquetHandler streams "
+            f"parquet shards only; got {knobs.get('file_type')!r})"
+        )
+    bucket = str(knobs.get("cos_bucket") or "").strip()
+    # COSParquetHandler strips "/" off cos_root before it builds the key.
+    cos_root = str(knobs.get("cos_root") or "").strip().strip("/")
+    for key, value in (("cos_bucket", bucket), ("cos_root", cos_root)):
+        if not _is_set(value):
+            errors.append(f"cos_stream is on, so {key} must be set")
+
+    rows, row_errors = _manifest_rows(dataset_path)
+    errors += row_errors
+    if errors:
+        return errors
+
+    targets = []
+    for name in sub_datasets:
+        shards = _shards_of(rows, name)
+        if not shards:
+            errors.append(
+                f"sub-dataset {name} has no row in {dataset_path}/meta's counts CSV "
+                f"(no dataset/filename holds '/{name}/'), so lm-engine would see "
+                "0 shards for it"
+            )
+            continue
+        # The local placeholder is <dataset_path>/<name>/<shard>; _cos_key()
+        # takes its path relative to dataset_path and prefixes cos_root.
+        targets.append(f"{bucket}/{cos_root}/{name}/{shards[0]}")
+    if not targets:
+        return errors
+
+    endpoint = os.environ.get("AWS_ENDPOINT_URL", "")
+    where = f" at {endpoint}" if endpoint else ""
+    try:
+        fs = (open_fs or open_cos_fs)()
+    except KeyError as exc:
+        var = exc.args[0] if exc.args else "an AWS_* variable"
+        return errors + [
+            f"{var} is not set in the job's environment; COS streaming needs "
+            "AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+        ]
+    except Exception as exc:
+        return errors + [
+            _redact(
+                f"cannot build the COS filesystem{where}: {type(exc).__name__}: {exc}"
+            )
+        ]
+
+    import pyarrow.parquet as pq
+
+    for obj in targets:
+        try:
+            with fs.open_input_file(obj) as source:
+                columns = list(pq.read_metadata(source).schema.names)
+        except Exception as exc:
+            errors.append(
+                _redact(
+                    f"cannot read the parquet footer of s3://{obj}{where}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+            )
+            continue
+        errors += _column_errors(
+            f"s3://{obj}", columns, "hf_parquet", str(knobs.get("col_name"))
+        )
+    return errors
+
+
+def check_data(knobs: dict, *, open_fs: Callable[[], Any] | None = None) -> list[str]:
+    """Errors about ``dataset_path``/``sub_datasets``/``weights``/shard files.
+
+    With ``cos_stream`` on the shards are COS objects named by the manifest;
+    ``open_fs`` (default ``open_cos_fs``) returns the filesystem to read them.
+    """
     errors: list[str] = []
 
     file_type = knobs.get("file_type")
@@ -202,6 +404,9 @@ def check_data(knobs: dict) -> list[str]:
             )
 
     errors += _check_weights(knobs, len(sub_datasets))
+
+    if _flag(knobs.get("cos_stream")):
+        return errors + _check_cos(knobs, dataset_path, sub_datasets, open_fs)
 
     if file_type in FILE_TYPES:
         ext = _SHARD_EXT[file_type]
@@ -301,10 +506,13 @@ def check_tokenizer(knobs: dict, load: Callable[[str], Any] | None = None) -> li
 
 
 def check(
-    knobs: dict, *, load_tokenizer: Callable[[str], Any] | None = None
+    knobs: dict,
+    *,
+    load_tokenizer: Callable[[str], Any] | None = None,
+    open_fs: Callable[[], Any] | None = None,
 ) -> list[str]:
     """Every error in the knobs' dataset and tokenizer (empty = ok)."""
-    return check_data(knobs) + check_tokenizer(knobs, load_tokenizer)
+    return check_data(knobs, open_fs=open_fs) + check_tokenizer(knobs, load_tokenizer)
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────
