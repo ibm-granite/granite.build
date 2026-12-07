@@ -144,12 +144,7 @@ def test_example_paths_are_visible_in_the_container():
     site = _site()
     roots = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
     roots.append(site["CLUSTER_WORKDIR"])
-    # COS_CACHE_DIR is node-local, but the trainer writes it from inside the
-    # container, so it needs a mount all the same.
-    paths = {
-        key: site[key]
-        for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH", "COS_CACHE_DIR")
-    }
+    paths = {key: site[key] for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH")}
     for key in ("DATASET_URI", "TOKENIZER_URI"):
         if site[key].startswith("env://"):
             paths[key] = site[key].removeprefix("env://")
@@ -157,6 +152,38 @@ def test_example_paths_are_visible_in_the_container():
     for key, value in paths.items():
         path = pathlib.PurePosixPath(value)
         assert any(path.is_relative_to(r) for r in roots), (key, value)
+
+
+def _commented_mounts(text):
+    """container_path of each CONTAINER_MOUNTS entry the example comments out,
+    with the comment line just above it."""
+    lines = text.splitlines()
+    found = {}
+    for n, line in enumerate(lines):
+        m = re.fullmatch(r'\s*#\s*- container_path: "([^"]+)"', line)
+        if m:
+            found[m.group(1)] = lines[n - 1].strip()
+    return found
+
+
+def test_the_cos_cache_mount_is_documented_but_off():
+    """COS_CACHE_DIR is node-local, but the trainer writes it from inside the
+    container, so it needs a mount. The example leaves that mount commented out:
+    pyxis fails every container job whose host path is missing, and the example
+    does not stream from COS (COS_STREAM is false by default). So the cache must
+    be under an active mount or under the commented one, whose comment says
+    when to turn it on."""
+    site = _site()
+    cache = pathlib.PurePosixPath(site["COS_CACHE_DIR"])
+    active = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
+    active.append(site["CLUSTER_WORKDIR"])
+    if any(cache.is_relative_to(r) for r in active):
+        return
+    commented = _commented_mounts(_SITE.read_text(encoding="utf-8"))
+    (root,) = [r for r in commented if cache.is_relative_to(r)]
+    assert "uncomment when COS_STREAM is true" in commented[root], commented[root]
+    params = get_params_from_file(str(_PARAMS))
+    assert str(params["COS_STREAM"]).lower() == "false"
 
 
 def test_nccl_env_is_a_mapping_of_strings():

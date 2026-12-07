@@ -75,15 +75,16 @@ CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
 # Extra identity bind mounts into step containers: container_path, host_path,
 # mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH and the paths of the env://
 # DATASET_URI and TOKENIZER_URI below must be under one of them (or under
-# CLUSTER_WORKDIR): train, export and the evals run in containers. The second
-# mount is a node-local disk, for COS_CACHE_DIR.
+# CLUSTER_WORKDIR): train, export and the evals run in containers. The
+# commented mount is a node-local disk, for COS_CACHE_DIR.
 CONTAINER_MOUNTS:
   - container_path: "/shared"
     host_path: "/shared"
     mode: "rw"
-  - container_path: "/local-scratch"
-    host_path: "/local-scratch"
-    mode: "rw"
+  # uncomment when COS_STREAM is true: pyxis fails every container job whose host path is missing
+  # - container_path: "/local-scratch"
+  #   host_path: "/local-scratch"
+  #   mode: "rw"
 # Shared directory holding the imported .sqsh container images.
 IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
 # Hugging Face cache for hf:// pulls, on shared storage; the eval jobs read it too.
@@ -154,7 +155,8 @@ COL_NAME: "contents"
 # shards are fetched into. With COS_STREAM true an empty COS_BUCKET, COS_ROOT,
 # COS_ENDPOINT or COS_CACHE_DIR fails the render. COS_CACHE_DIR must be node-local
 # (each node fetches its own shards) and visible inside the container, so it must
-# be under one of CONTAINER_MOUNTS. The HMAC keys are space secrets, named by the
+# be under one of CONTAINER_MOUNTS: uncomment the /local-scratch mount above (or
+# mount your own node-local disk) when COS_STREAM is true. The HMAC keys are space secrets, named by the
 # recipe parameters COS_ACCESS_KEY_SECRET and COS_SECRET_KEY_SECRET.
 COS_BUCKET: ""
 COS_ROOT: ""
