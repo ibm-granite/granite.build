@@ -64,6 +64,9 @@ class TestStandaloneCommand(AbstractIsolatedSqliteStorageTest):
             started_event.set()
 
         with patch.dict(os.environ, env):
+            # patch.dict restores it on exit; drop any caller override so the
+            # link below reflects what _run_standalone derives from its port.
+            os.environ.pop("GB_WEB_UI_URL", None)
             from gbserver.commands.command_standalone import _run_standalone
 
             server_holder: dict = {}
@@ -112,6 +115,13 @@ class TestStandaloneCommand(AbstractIsolatedSqliteStorageTest):
                     pytest.fail(
                         f"Could not connect to standalone server on port {port}: {last_err}"
                     )
+
+                # Build status/lineage links point at this server, not PROD (#260).
+                from gbserver.utils.utils import get_build_status_link
+
+                assert get_build_status_link("b1") == (
+                    f"http://127.0.0.1:{port}/dashboard/builds/b1"
+                )
             finally:
                 # Stop the server so its BuildWatcher thread is stopped rather than
                 # left polling global storage for the rest of the test session
