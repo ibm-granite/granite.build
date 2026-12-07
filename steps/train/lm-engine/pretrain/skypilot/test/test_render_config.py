@@ -16,6 +16,7 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
 import render_config as rc  # conftest.py puts src/ on sys.path
 import yaml
 
@@ -372,3 +373,51 @@ def test_main_rejects_load_and_decision_together(tmp_path):
         str(tmp_path / "c.yml"),
     )
     assert r.returncode != 0
+
+
+# ── COS streaming ───────────────────────────────────────────────────────────────
+
+
+def test_cos_defaults_name_no_bucket_or_prefix():
+    """Bucket and prefix are site facts; the public defaults name none."""
+    assert BASE["cos_bucket"] == ""
+    assert BASE["cos_root"] == ""
+
+
+def cos_errs(**over):
+    """COS errors only, with every COS knob set to a valid (fake) value."""
+    k = dict(
+        cos_stream=True,
+        cos_bucket="example-bucket",
+        cos_root="tables/example",
+        cos_cache_dir="/scratch/cos",
+        file_type="hf_parquet",
+        col_name="contents",
+    )
+    k.update(over)
+    return [e for e in errs(**k) if "cos" in e]
+
+
+def test_cos_stream_with_every_cos_key_validates():
+    assert cos_errs() == []
+
+
+def test_cos_stream_off_ignores_empty_cos_keys():
+    assert cos_errs(cos_stream=False, cos_bucket="", cos_root="") == []
+
+
+@pytest.mark.parametrize("key", ["cos_bucket", "cos_root", "cos_cache_dir"])
+def test_cos_stream_needs_each_cos_key(key):
+    errors = cos_errs(**{key: ""})
+    assert any(key in e for e in errors), errors
+
+
+def test_cos_stream_needs_hf_parquet():
+    errors = cos_errs(file_type="arrow", col_name="tokens")
+    assert any("hf_parquet" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("keep", [0, "x"])
+def test_cos_keep_must_be_a_positive_integer(keep):
+    errors = cos_errs(cos_keep=keep)
+    assert any("cos_keep" in e for e in errors), errors

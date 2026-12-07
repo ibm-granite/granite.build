@@ -51,6 +51,8 @@ upper-cased as build parameters, and the recipe passes them back as ``config.lme
 
 ``dataset_path`` and ``tokenizer_name`` default to "" (the role's own defaults, not
 the 350M vars file's internal filesystem paths): the recipe must set both.
+``cos_bucket`` and ``cos_root`` default to "" for the same reason: they are site
+facts, and ``validate`` requires them only when ``cos_stream`` is on.
 """
 
 from __future__ import annotations
@@ -82,8 +84,8 @@ DEFAULT_KNOBS: dict[str, Any] = {
     "enable_data_checkpoint": False,
     # ── COS on-the-fly streaming (off) ──
     "cos_stream": False,
-    "cos_bucket": "cos-optimal-llm-pile",
-    "cos_root": "tables/ibmdatapile/internet",
+    "cos_bucket": "",  # site fact; required when cos_stream is on
+    "cos_root": "",  # site fact; required when cos_stream is on
     "cos_cache_dir": "/cos-cache",
     "cos_keep": 2,
     # ── tokenizer: ids must match the model ids below ──
@@ -317,6 +319,26 @@ def validate(knobs: dict, *, num_nodes: int, gpus_per_node: int) -> list[str]:
             "file_type 'arrow' requires col_name 'tokens' "
             f"(got {knobs.get('col_name')!r})"
         )
+
+    # 8. COS streaming: COSParquetHandler (patch 0005) streams hf_parquet only, and
+    #    reads the object s3://<cos_bucket>/<cos_root>/<rel>; an empty part is a
+    #    key that cannot exist, found only at the first open() of a run.
+    if _flag(knobs.get("cos_stream")):
+        if file_type != "hf_parquet":
+            errors.append(
+                "cos_stream needs file_type 'hf_parquet' (COSParquetHandler streams "
+                f"parquet text only; got {file_type!r})"
+            )
+        for key in ("cos_bucket", "cos_root", "cos_cache_dir"):
+            if not _is_set(knobs.get(key)):
+                errors.append(f"cos_stream is on, so {key} must be set")
+        try:
+            if int(str(knobs.get("cos_keep", 2)).strip()) < 1:
+                errors.append(f"cos_keep must be >= 1 (got {knobs.get('cos_keep')!r})")
+        except (TypeError, ValueError):
+            errors.append(
+                f"cos_keep must be an integer (got {knobs.get('cos_keep')!r})"
+            )
 
     return errors
 
