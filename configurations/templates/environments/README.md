@@ -62,6 +62,13 @@ So `space://home/environments/<name>` resolves to your rendered environment from
 recipes and `gbserver standalone` alike. The token works only in a local space: a db-backed
 space, or `gbserver space-snapshot`, refuses it.
 
+The eval recipes don't name the URI themselves. Their `ENVIRONMENT_URI` is
+`{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`. `configurations/spaces/local` and the
+standalone space `scripts/setup-local-space.sh` writes both set it to
+`space://home/environments/skypilot-slurm`, so you don't change anything. A shared space sets
+the variable to its own environment, and `--param ENVIRONMENT_URI=<uri>` overrides it for one
+build.
+
 ## Running the build tests on them
 
 The build tests that use these environments skip until the environment is rendered, saying to

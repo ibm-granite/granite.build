@@ -17,6 +17,11 @@ base_uris:
   - file://$GB_HOME/local-space/overlay
 variables:
   DEFAULT_ENVIRONMENT: skypilot/kubernetes
+  # The SkyPilot SLURM environment the eval recipes run on (their ENVIRONMENT_URI):
+  # each developer's templated skypilot-slurm environment, rendered into
+  # ~/.granite.build by `make templated-envs`. The same for everyone, so leave it;
+  # a shared space sets its own. Override one build with --param ENVIRONMENT_URI=.
+  SKYPILOT_SLURM_ENVIRONMENT_URI: space://home/environments/skypilot-slurm
   S3_DIGIT_INPUT_URI: "s3://<your-bucket>/digit/input"
   S3_DIGIT_OUTPUT_URI: "s3://<your-bucket>/digit/output"
   S3_SAGE_OUTPUT_URI: "s3://<your-bucket>/sage/output"

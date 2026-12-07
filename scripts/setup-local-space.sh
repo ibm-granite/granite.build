@@ -39,7 +39,9 @@
 #       shadows a shipped environment
 #   <space-dir>/space.yaml
 #       a standalone space: that overlay first, then this checkout's
-#       configurations/assets (an existing one that lists the overlay is kept)
+#       configurations/assets, and the SKYPILOT_SLURM_ENVIRONMENT_URI variable the
+#       eval recipes need (an existing one that lists the overlay is kept, with
+#       a warning if it lacks that variable)
 #
 # and in both cases sets KEY in S to space://P,
 # leaving every other line of S as it was (scripts/set_site_key.py). A symlinked
@@ -188,6 +190,9 @@ fi
 if [ -z "$OUT" ]; then
   OVERLAY="file://$S/overlay"
   ASSETS="file://$REPO/configurations/assets"
+  # The space variable the eval recipes take their environment from.
+  SKYPILOT_SLURM_VAR=SKYPILOT_SLURM_ENVIRONMENT_URI
+  SKYPILOT_SLURM_URI=space://home/environments/skypilot-slurm
   if [ ! -f "$S/space.yaml" ]; then
     TMP="$(mktemp "$S/.space.yaml.XXXXXX")"
     cat >"$TMP" <<EOF
@@ -202,6 +207,9 @@ secret_manager:
 base_uris:
   - $OVERLAY
   - $ASSETS
+variables:
+  # The eval recipes' environment, as in configurations/spaces/local.
+  $SKYPILOT_SLURM_VAR: $SKYPILOT_SLURM_URI
 EOF
     chmod 600 "$TMP"
     mv -f "$TMP" "$S/space.yaml"
@@ -210,6 +218,9 @@ EOF
     SPACE_NOTE="kept (it already lists the overlay)"
     grep -qF -- "- $ASSETS" "$S/space.yaml" ||
       warn "$S/space.yaml does not list this checkout's assets, $ASSETS"
+    grep -qE "^[[:space:]]+$SKYPILOT_SLURM_VAR:" "$S/space.yaml" ||
+      warn "$S/space.yaml defines no $SKYPILOT_SLURM_VAR, which the eval recipes need:" \
+        "add '$SKYPILOT_SLURM_VAR: $SKYPILOT_SLURM_URI' under its variables:"
   else
     SPACE_NOTE="NOT changed"
     warn "$S/space.yaml exists but does not list the overlay; left as is." \

@@ -145,6 +145,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CPU partition by default (`config.steps.dpk`), as it does `hfpull`/`hfpush`, so the dpk
   fixtures no longer set a zone. The five `slurm_bluevela` tests that used the remote `gb-test`
   space now use the local space.
+- **The eval recipes take their SLURM environment from the space (#879)**: their
+  `ENVIRONMENT_URI` defaults to `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`, so each
+  space names its own. `configurations/spaces/local` (and the standalone space
+  `scripts/setup-local-space.sh` writes) set it to `space://home/environments/skypilot-slurm`;
+  a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
+  for one build. A space that uses an undefined space variable in a URI now fails with an
+  error naming the variable, instead of a generic template error.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`

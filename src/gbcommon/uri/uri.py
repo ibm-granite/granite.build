@@ -5,6 +5,7 @@
 import hashlib
 import importlib
 import os
+import re
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -157,6 +158,7 @@ class URI(ABC):
             raise ValueError("uri cannot be empty")
         if isinstance(uri, URI):
             uri = URI.get_uristr(uri)
+        check_space_variables(uri, URI.get_space_config())
         uri = fill_template(uri, URI.get_space_config(), True)
         parsed_uri = urlparse(uri, default_scheme)
         if parsed_uri.scheme not in cls.uri_handler_classes:
@@ -236,3 +238,56 @@ class URI(ABC):
 
 class UnknownURIScheme(Exception):
     """Unknown URI Scheme exception"""
+
+
+class UndefinedSpaceVariable(ValueError):
+    """A URI references a space variable that the build's space does not define."""
+
+
+# `space.variables.NAME` or `space.variables['NAME']` inside a URI's Jinja.
+_SPACE_VARIABLE_REF = re.compile(
+    r"space\.variables(?:\.([A-Za-z_]\w*)|\[\s*['\"]([^'\"]+)['\"]\s*\])"
+)
+
+
+def missing_space_variables(text: str, space_config: dict) -> List[str]:
+    """The space variables ``text`` references that ``space_config`` doesn't define.
+
+    Args:
+        text: A URI (or other template text) as written, before rendering.
+        space_config: The render context from ``URI.get_space_config()``. When it
+            is empty (no space is set), nothing is reported: there is no space to
+            check against.
+
+    Returns:
+        The missing variable names, sorted and without duplicates.
+    """
+    if not space_config or "{" not in text:
+        return []
+    defined = (space_config.get("space") or {}).get("variables") or {}
+    names = {a or b for a, b in _SPACE_VARIABLE_REF.findall(text)}
+    return sorted(name for name in names if name not in defined)
+
+
+def check_space_variables(uri: str, space_config: dict) -> None:
+    """Fail clearly when a URI uses a space variable its space doesn't define.
+
+    Without this, the template fill fails with a generic "failed to use the data
+    to fill the template" that doesn't say which variable is missing.
+
+    Args:
+        uri: The URI as written.
+        space_config: The render context from ``URI.get_space_config()``.
+
+    Raises:
+        UndefinedSpaceVariable: ``uri`` references a variable the space lacks.
+    """
+    missing = missing_space_variables(uri, space_config)
+    if not missing:
+        return
+    space = (space_config.get("space") or {}).get("name") or "?"
+    raise UndefinedSpaceVariable(
+        f"URI {uri!r} uses the space variable(s) {', '.join(missing)}, which space "
+        f"{space!r} does not define: add them under `variables:` in the space's "
+        "space.yaml, or give the URI directly"
+    )
