@@ -131,8 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   render it. See `configurations/templates/environments/README.md`.
 - **`$GB_HOME` token in a space's `base_uris` (#879)**: a `file://` base may start with
   `$GB_HOME`, which gbserver expands to the absolute GB home (`$GB_HOME_DIR`, or
-  `~/.granite.build`). It works only in local spaces: a db-backed space and
-  `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
+  `~/.granite.build`). It works only in local (`file://`) spaces: a git- or
+  db-backed space and `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
   environments. See `docs/spaces/README.md`.
 
 ### Changed

@@ -6,7 +6,7 @@
 # code-server target is sufficient: the trainer takes only the rm_server_url
 # binding, and teardown downs only the rm-server cluster.
 #
-# Three targets on space://environments/skypilot/lsf:
+# Three targets on space://home/environments/skypilot-lsf:
 #   rm-server          — reward-model FastAPI service; emits rm_server_url binding
 #   identityrl-training — openinstruct-rl GRPO trainer; consumes the RM URL, runs
 #                         ~2 optimizer updates, emits a checkpoint output.

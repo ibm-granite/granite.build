@@ -174,7 +174,10 @@ TMP="$(mktemp "$DEST_DIR/.environment.yaml.XXXXXX")"
 chmod 600 "$TMP"
 mv -f "$TMP" "$DEST"
 # The companion files (e.g. the environment's own steps/), replacing any earlier
-# copy so a file removed from D does not linger.
+# copy so a file removed from inside one of them (e.g. a step under steps/) does not
+# linger. Only the top-level entries D still has are replaced: one deleted from D
+# altogether stays in the rendered directory until removed by hand. That doesn't
+# arise while steps/ is the only companion entry.
 if [ -n "$EXTRA_DIR" ]; then
   for entry in "$EXTRA_DIR"/* "$EXTRA_DIR"/.[!.]*; do
     [ -e "$entry" ] || continue

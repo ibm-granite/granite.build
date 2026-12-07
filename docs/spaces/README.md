@@ -95,10 +95,11 @@ gbserver expands it to the GB home directory when it resolves the space:
 - **Only that token.** It must be the whole entry (`file://$GB_HOME`) or be followed by `/`.
   `file://$GB_HOMEX`, a `$GB_HOME` later in the path, and any other `$VAR` are left as written, so
   they resolve as an ordinary relative path.
-- **Local spaces only.** In a db-backed space (`space_uri: db://spaces/<name>`) the token would
-  name the *server's* home (its space secrets and its database), outside the snapshot, so gbserver
-  refuses it with an error. `gbserver space-snapshot` refuses it as well, rather than storing an
-  entry the server would read from its own home.
+- **Local spaces only**, ones loaded from a `file://` directory. Any other space may be read by a
+  shared gbserver, where the token would name the *server's* home (its space secrets and its
+  database), so gbserver refuses it with an error: in a git space (`space_uri: git+ssh://...`) and
+  in a db-backed one (`space_uri: db://spaces/<name>`). `gbserver space-snapshot` refuses it as
+  well, rather than storing an entry the server would read from its own home.
 - **A missing directory is skipped**, as for any `file://` base, so a space can list it before the
   developer has created anything there.
 

@@ -59,8 +59,8 @@ committed one:
 | the standalone space `scripts/setup-local-space.sh` writes (`$GB_HOME/local-space/space.yaml`) | first | your environments win |
 
 So `space://home/environments/<name>` resolves to your rendered environment from build tests,
-recipes and `gbserver standalone` alike. The token works only in a local space: a db-backed
-space, or `gbserver space-snapshot`, refuses it.
+recipes and `gbserver standalone` alike. The token works only in a local (`file://`) space:
+a git- or db-backed space, or `gbserver space-snapshot`, refuses it.
 
 The eval recipes don't name the URI themselves. Their `ENVIRONMENT_URI` is
 `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`. `configurations/spaces/local` and the

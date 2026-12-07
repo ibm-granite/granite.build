@@ -1,6 +1,6 @@
 ######
 # IFRL smoke recipe — minutes-long end-to-end plumbing test.
-# Three targets on space://environments/skypilot/lsf:
+# Three targets on space://home/environments/skypilot-lsf:
 #   rm-server   — reward-model FastAPI service; emits rm_server_url binding
 #   code-server — code-execution FastAPI service; emits code_server_url binding
 #   ifrl-training — openinstruct-rl GRPO trainer; consumes both URLs, runs ~2
