@@ -39,13 +39,13 @@
 #                               the working directory, and SkyPilot starts the task
 #                               somewhere else. A test knob; the template does not
 #                               set it.
-#   SLURM_JOB_ID                names this job's COS cache under cos_cache_dir
-#                               (default: GB_ATTEMPT_TOKEN, off SLURM)
+#   SLURM_JOB_ID                prefixes this job's COS cache under cos_cache_dir
+#                               (<job>.<attempt token>.node<rank>; off SLURM just
+#                               <attempt token>.node<rank>)
 #   LME_COS_CACHE_MIN_KB        the free space, in KB, the COS cache's filesystem
-#                               must have (default 25000000, about twice the
-#                               ~12 GB a node caches at the default knobs). An
-#                               operations and test knob; the template does not
-#                               set it.
+#                               must have (default 25000000, above the ~18 GB a
+#                               node caches at the default knobs). An operations
+#                               and test knob; the template does not set it.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -108,12 +108,35 @@ fi
 # other's shards -- and removes it on every exit path. Created and sized here, so
 # a full or unwritable disk fails before rank 0 writes a decision, not as a
 # loader error once the allocation has been paid for.
+#
+# A SIGKILL (or a preemption that ends in one) runs no trap, so such a job
+# leaves its subdirectory behind; nothing sweeps those yet.
 COS_BASE=""
 CACHE=""
+WATCH=""
 remove_cache() {
-  # Only the per-job subdirectory, never the shared base it lives under.
+  # Only the per-job subdirectory, never the shared base it lives under. A
+  # failed removal is a warning: it must never turn a run's status into rm's.
   [ -n "$CACHE" ] && [ "$CACHE" != "$COS_BASE" ] || return 0
-  rm -rf -- "$CACHE"
+  rm -rf -- "$CACHE" ||
+    echo "lm-engine: warning: could not remove the COS cache $CACHE" >&2
+}
+# The checkpoint watcher's release (below); a no-op until it is started.
+release_watcher() {
+  [ -n "$WATCH" ] || return 0
+  : > "$STOP" 2>/dev/null || true
+  wait "$WATCH" 2>/dev/null || true
+  WATCH=""
+}
+# A shell has one EXIT trap, so this one does both. It saves the status the
+# script is exiting with and exits with it again, so nothing the cleanup runs
+# (under set -e, a failing command would exit the trap early) can change it.
+on_exit() {
+  local rc=$?
+  set +e
+  release_watcher
+  remove_cache
+  exit "$rc"
 }
 if [ "${LME_COS_STREAM:-}" = 1 ]; then
   COS_BASE="$("${PY[@]}" -c 'import json,os; print(json.loads(os.environ["LME_KNOBS_JSON"]).get("cos_cache_dir") or "")')"
@@ -121,11 +144,11 @@ if [ "${LME_COS_STREAM:-}" = 1 ]; then
     echo "lm-engine: cos_stream is on, so cos_cache_dir must be set" >&2
     exit 1
   fi
-  # SLURM_JOB_ID is unique per job on the cluster; off SLURM the attempt token
-  # is, and it changes on every retry.
-  CACHE="${COS_BASE%/}/${SLURM_JOB_ID:-$TOKEN}"
+  # Unique per job (SLURM_JOB_ID, when there is one), per attempt (the token
+  # changes on every retry) and per node (two ranks may share a node's disk).
+  CACHE="${COS_BASE%/}/${SLURM_JOB_ID:+$SLURM_JOB_ID.}$TOKEN.node$RANK"
   # Before the mkdir: a failure anywhere after it still removes the directory.
-  trap remove_cache EXIT
+  trap on_exit EXIT
   if ! mkdir -p "$CACHE"; then
     echo "lm-engine: cannot create the COS cache $CACHE" >&2
     exit 1
@@ -199,18 +222,6 @@ cat "$CONFIG"
 # The watcher is waited for, never killed — its last sweep is what emits a rung
 # that completed just before the trainer exited.
 STOP="$TRAIN_DIR/.train-exited.$TOKEN"
-WATCH=""
-release_watcher() {
-  [ -n "$WATCH" ] || return 0
-  : > "$STOP" 2>/dev/null || true
-  wait "$WATCH" 2>/dev/null || true
-  WATCH=""
-}
-# A shell has one EXIT trap, so this one replaces the cache's and does both.
-on_exit() {
-  release_watcher
-  remove_cache
-}
 trap on_exit EXIT
 
 if [ "$RANK" = 0 ] && [ "$LME_EMIT" = true ]; then

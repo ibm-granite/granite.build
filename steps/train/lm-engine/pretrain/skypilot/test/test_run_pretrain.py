@@ -98,6 +98,11 @@ printf '%s\n' "$PWD" > "$STUB_DIR/torchrun.cwd"
 [ ! -e lm_engine/.git ] || cp lm_engine/.git "$STUB_DIR/torchrun.saw-gitdir"
 echo "step = 1 loss = 9.0"
 [ -z "${STUB_TORCHRUN_SLEEP:-}" ] || sleep "$STUB_TORCHRUN_SLEEP"
+# A cache the EXIT trap cannot remove: a file in a read-only child directory.
+if [ -n "${STUB_LOCK_CACHE:-}" ]; then
+  mkdir -p "$STUB_LOCK_CACHE/ro" && : > "$STUB_LOCK_CACHE/ro/f"
+  chmod 555 "$STUB_LOCK_CACHE/ro"
+fi
 exit "${STUB_TORCHRUN_RC:-0}"
 """
 
@@ -424,6 +429,10 @@ def _rendered_knobs(world):
     return json.loads((world.stub_dir / "render.knobs").read_text())
 
 
+#: The cache subdirectory for SLURM job 42, this attempt, node 0.
+_JOB_CACHE = f"42.{_TOKEN}.node0"
+
+
 def test_cos_cache_is_per_job_and_removed_on_exit(world, tmp_path):
     base = tmp_path / "cache"
     proc = world.run(
@@ -434,11 +443,11 @@ def test_cos_cache_is_per_job_and_removed_on_exit(world, tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     knobs = _rendered_knobs(world)
-    assert knobs["cos_cache_dir"] == str(base / "42")
+    assert knobs["cos_cache_dir"] == str(base / _JOB_CACHE)
     # Every other knob passes through untouched.
     assert knobs["experiment"] == "e" and knobs["cos_stream"] is True
-    assert f"lm-engine: COS cache {base / '42'} (available " in proc.stdout
-    assert not (base / "42").exists()
+    assert f"lm-engine: COS cache {base / _JOB_CACHE} (available " in proc.stdout
+    assert not (base / _JOB_CACHE).exists()
     assert base.is_dir()
 
 
@@ -450,8 +459,8 @@ def test_cos_cache_falls_back_to_the_attempt_token(world, tmp_path):
         LME_COS_CACHE_MIN_KB="1",
     )
     assert proc.returncode == 0, proc.stderr
-    assert _rendered_knobs(world)["cos_cache_dir"] == str(base / _TOKEN)
-    assert not (base / _TOKEN).exists()
+    assert _rendered_knobs(world)["cos_cache_dir"] == str(base / f"{_TOKEN}.node0")
+    assert not (base / f"{_TOKEN}.node0").exists()
     assert base.is_dir()
 
 
@@ -472,7 +481,7 @@ def test_an_uncreatable_cache_fails_before_the_trainer(world, tmp_path):
     finally:
         locked.chmod(0o755)
     assert proc.returncode == 1
-    assert f"cannot create the COS cache {base / '42'}" in proc.stderr
+    assert f"cannot create the COS cache {base / _JOB_CACHE}" in proc.stderr
     assert not (world.stub_dir / "torchrun.ran").exists()
     assert not (world.stub_dir / "resume.ran").exists()
     assert not (world.train_dir / f".resume-decision.{_TOKEN}.json").exists()
@@ -488,14 +497,14 @@ def test_too_little_cache_space_fails_before_the_trainer(world, tmp_path):
         LME_COS_CACHE_MIN_KB=need,
     )
     assert proc.returncode == 1
-    assert str(base / "42") in proc.stderr
+    assert str(base / _JOB_CACHE) in proc.stderr
     assert need in proc.stderr
     # ...and the available figure, which df reported for this filesystem.
     line = next(ln for ln in proc.stderr.splitlines() if need in ln)
     assert any(w.isdigit() and w != need for w in line.replace("(", " ").split())
     assert not (world.stub_dir / "torchrun.ran").exists()
     assert not (world.stub_dir / "resume.ran").exists()
-    assert not (base / "42").exists()
+    assert not (base / _JOB_CACHE).exists()
 
 
 def test_the_cache_is_removed_when_the_trainer_fails(world, tmp_path):
@@ -509,8 +518,56 @@ def test_the_cache_is_removed_when_the_trainer_fails(world, tmp_path):
     )
     assert proc.returncode == 3
     assert (world.stub_dir / "torchrun.ran").is_file()
-    assert not (base / "42").exists()
+    assert not (base / _JOB_CACHE).exists()
     assert base.is_dir()
+
+
+def test_the_cache_is_per_node(world, tmp_path):
+    base = tmp_path / "cache"
+    world.decide()
+    proc = world.run(
+        rank="1",
+        nnodes="2",
+        LME_COS_STREAM="1",
+        LME_KNOBS_JSON=_cos_knobs(str(base)),
+        SLURM_JOB_ID="42",
+        LME_COS_CACHE_MIN_KB="1",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert _rendered_knobs(world)["cos_cache_dir"] == str(base / f"42.{_TOKEN}.node1")
+
+
+def _unlock(cache):
+    ro = cache / "ro"
+    if ro.exists():
+        ro.chmod(0o755)
+
+
+@pytest.mark.parametrize("trainer_rc", [3, 0])
+def test_a_failed_cache_removal_keeps_the_exit_status(world, tmp_path, trainer_rc):
+    if os.geteuid() == 0:
+        pytest.skip("root can remove a file under a read-only directory")
+    base = tmp_path / "cache"
+    cache = base / _JOB_CACHE
+    try:
+        proc = world.run(
+            emit="true",
+            LME_COS_STREAM="1",
+            LME_KNOBS_JSON=_cos_knobs(str(base)),
+            SLURM_JOB_ID="42",
+            LME_COS_CACHE_MIN_KB="1",
+            STUB_TORCHRUN_RC=str(trainer_rc),
+            STUB_LOCK_CACHE=str(cache),
+        )
+        assert cache.is_dir()  # the removal really failed
+    finally:
+        _unlock(cache)
+    assert proc.returncode == trainer_rc, proc.stderr
+    assert f"lm-engine: warning: could not remove the COS cache {cache}" in proc.stderr
+    artifact = f"GB_ARTIFACT_ID:checkpoint GB_ARTIFACT_PATH:{world.train_dir}"
+    assert (artifact in proc.stdout) == (trainer_rc == 0)
+    # The watcher was still released and waited for.
+    assert (world.train_dir / f".train-exited.{_TOKEN}").is_file()
 
 
 def test_no_cache_without_cos_stream(world, tmp_path):
