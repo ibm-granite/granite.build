@@ -240,9 +240,8 @@ binding path, so any scheme the environment pulls works. The corpus's format
 is `FILE_TYPE` (`hf_parquet` for raw text, `arrow` for pre-tokenized ids) and
 `COL_NAME` (`tokens` for arrow), because the format belongs to the dataset.
 The old keys `DATASET_PATH` and `TOKENIZER_NAME` fail the render.
-The `COS_*` keys are there for object-storage streaming, which the image's
-lm-engine cannot do yet: `COS_STREAM=true` fails the render, so download such a
-dataset and point `DATASET_URI` at the copy.
+The `COS_*` keys are for streaming the corpus from object storage instead; see
+[Streaming from COS](#streaming-from-cos).
 
 Each target lands on its own partition:
 
@@ -262,6 +261,55 @@ Steps run in containers (Pyxis) and see only `CONTAINER_MOUNTS` and
 the paths of an `env://` `DATASET_URI` and `TOKENIZER_URI` — must sit under
 one of them. `NCCL_ENV` holds only the fabric's facts (HCAs, interfaces);
 `NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS` and `NCCL_TIMEOUT` are recipe parameters.
+
+### Streaming from COS
+
+`COS_STREAM=true` makes `data-check` and `train` stream `hf_parquet` shards
+from Cloud Object Storage (lm-engine patch 0005) rather than read them from the
+shared filesystem. It needs:
+
+- **A manifest as the corpus.** `DATASET_URI` then names a directory holding
+  `meta/counts.csv` and one empty folder per sub-dataset, not the data. Build it
+  once per corpus, outside the recipe, with the step's
+  [`src/cos_manifest.py`](../../steps/train/lm-engine/pretrain/skypilot/src/cos_manifest.py),
+  where `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are
+  set and `pyarrow` is installed. It lists the objects and reads one parquet
+  footer per shard; no shard body is downloaded:
+
+  ```bash
+  python -I steps/train/lm-engine/pretrain/skypilot/src/cos_manifest.py \
+    --bucket example-bucket --cos-root tables/example \
+    --dataset sub_a --dataset sub_b \
+    --out-dir /shared/manifests/example-mix
+  ```
+
+  then set `DATASET_URI: "env:///shared/manifests/example-mix"`.
+- **Five site keys**: `COS_BUCKET` and `COS_ROOT` (shards are fetched from
+  `s3://COS_BUCKET/COS_ROOT/<sub-dataset>/...`), `COS_ENDPOINT`, `COS_REGION`,
+  and `COS_CACHE_DIR`. An empty bucket, root, endpoint or cache directory fails
+  the render, as do a `FILE_TYPE` other than `hf_parquet` and a `COS_KEEP` that
+  is not a positive integer.
+- **Two space secrets**, holding the HMAC keys. The recipe names them, by
+  `COS_ACCESS_KEY_SECRET` and `COS_SECRET_KEY_SECRET` (default
+  `COS_ACCESS_KEY_ID` and `COS_SECRET_ACCESS_KEY`, the names the S3/COS asset
+  store uses), and declares them on `data-check` and `train` only, as
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. No other target gets them.
+- **A node-local `COS_CACHE_DIR`, mounted into the container.** Each node fetches
+  its own shards, so it must be local disk, and the trainer writes it from inside
+  the container, so it must sit under a `CONTAINER_MOUNTS` entry. Each job caches
+  under its own subdirectory and removes it on exit.
+
+`data-check` then validates the manifest (one counts CSV with the columns the
+loader reads, a row for every sub-dataset) and reads one parquet footer per
+sub-dataset from COS, so a wrong key, endpoint, bucket or root fails on the CPU
+node in seconds. It proves COS is reachable from that node, not from the GPU
+nodes.
+
+Each loader process keeps `COS_KEEP` shards before evicting the oldest, so one
+node's cache peaks near `GPUS_PER_NODE` x `NUM_WORKERS` x `COS_KEEP` x the
+shard size: 64 shards at the default knobs, about 12 GB for the corpus the step
+was sized against. The step refuses to start with less than about 25 GB free
+there.
 
 ## Not yet verified on a cluster
 
