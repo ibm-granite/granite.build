@@ -35,6 +35,39 @@ step_uri: space://steps/train/lm-engine/pretrain
 | `wandb.name` | `""` | Run name; empty lets lm-engine pick one. |
 | `wandb.entity` | `""` | W&B entity. |
 
+## COS streaming
+
+With `lme.cos_stream` true the corpus streams from COS (lm-engine patch 0005):
+`lme.dataset_path` is a manifest built by `src/cos_manifest.py`, and the shards
+are fetched into `lme.cos_cache_dir`, a node-local directory.
+
+- **A per-job cache.** Each node caches in its own subdirectory of
+  `cos_cache_dir`, named `<SLURM_JOB_ID>.<attempt token>.node<rank>` (off
+  SLURM, `<attempt token>.node<rank>`), so two jobs, two attempts or two ranks
+  that share a disk never read each other's shards. The trainer is handed that
+  subdirectory as its `cos_cache_dir`.
+- **Removed on exit.** An EXIT trap removes the subdirectory, never the shared
+  base, on every exit path the shell sees (success, failure, SIGTERM). A failed
+  removal prints `lm-engine: warning: could not remove the COS cache <dir>` and
+  leaves the job's exit status as it was.
+- **Free space.** Before the resume decision, the job checks that the cache's
+  filesystem has at least `LME_COS_CACHE_MIN_KB` KB available (default
+  25000000, about 25 GB, above the ~18 GB a node holds at the default knobs) and
+  fails at once if not. `LME_COS_CACHE_MIN_KB` is an operations and test knob,
+  read from the job's environment; the template does not set it.
+- **What data-check read.** In COS mode, `phase: data-check` reads one parquet
+  footer per sub-dataset and, on success, logs one line per object before the
+  final `data-check: ok`:
+
+  ```text
+  data-check: cos ok s3://example-bucket/tables/example/sub_a/data/x.parquet (3 columns)
+  data-check: ok
+  ```
+
+**Known limitation:** a job that is killed outright (SIGKILL, or a preemption
+that ends in one) runs no trap and leaves its cache subdirectory behind.
+Nothing sweeps those yet.
+
 ## Inputs
 
 The step declares no named inputs: the corpus and the tokenizer arrive through

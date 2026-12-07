@@ -283,7 +283,18 @@ shared filesystem. It needs:
     --out-dir /shared/manifests/example-mix
   ```
 
-  then set `DATASET_URI: "env:///shared/manifests/example-mix"`.
+  then set `DATASET_URI: "env:///shared/manifests/example-mix"`. A footer
+  read that fails is retried with backoff; one that keeps failing, or a
+  dataset that lists no shard, stops the build and writes nothing. All
+  datasets must share `--cos-root` (the loader fetches every shard from the
+  run's one `COS_ROOT`); `--allow-mixed-roots` overrides that check.
+- **The mix follows `counts.csv`.** With `WEIGHTS` empty, the loader weights
+  each sub-dataset by the sum of its rows' `tokens` column. `cos_manifest.py`
+  fills that column with document counts by default (`--tokens-proxy
+  documents`), or with bytes (`--tokens-proxy size`, a better proxy across
+  heterogeneous datasets), so the mix is proportional to that proxy, not to
+  real token counts. A filesystem corpus without `counts.csv`, by contrast,
+  mixes its sub-datasets evenly. Set `WEIGHTS` to choose the mix yourself.
 - **Five site keys**: `COS_BUCKET` and `COS_ROOT` (shards are fetched from
   `s3://COS_BUCKET/COS_ROOT/<sub-dataset>/...`), `COS_ENDPOINT`, `COS_REGION`,
   and `COS_CACHE_DIR`. An empty bucket, root, endpoint or cache directory fails
@@ -296,20 +307,29 @@ shared filesystem. It needs:
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. No other target gets them.
 - **A node-local `COS_CACHE_DIR`, mounted into the container.** Each node fetches
   its own shards, so it must be local disk, and the trainer writes it from inside
-  the container, so it must sit under a `CONTAINER_MOUNTS` entry. Each job caches
-  under its own subdirectory and removes it on exit.
+  the container, so it must sit under a `CONTAINER_MOUNTS` entry. The example
+  site file ships that mount commented out: Pyxis fails every container job
+  whose host path is missing, so uncomment it only where the disk exists. Each
+  job caches under its own subdirectory and removes it on exit (see the step's
+  [USAGE.md](../../steps/train/lm-engine/pretrain/skypilot/USAGE.md#cos-streaming)).
 
 `data-check` then validates the manifest (one counts CSV with the columns the
-loader reads, a row for every sub-dataset) and reads one parquet footer per
-sub-dataset from COS, so a wrong key, endpoint, bucket or root fails on the CPU
-node in seconds. It proves COS is reachable from that node, not from the GPU
-nodes.
+loader reads, `tokens` included when `WEIGHTS` is empty, and a row for every
+sub-dataset) and reads one parquet footer per sub-dataset from COS, so a wrong
+key, endpoint, bucket or root fails on the CPU node in seconds. Its log names
+each object it read (`data-check: cos ok s3://...`). It proves COS is reachable
+from that node, not from the GPU nodes.
 
-Each loader process keeps `COS_KEEP` shards before evicting the oldest, so one
-node's cache peaks near `GPUS_PER_NODE` x `NUM_WORKERS` x `COS_KEEP` x the
-shard size: 64 shards at the default knobs, about 12 GB for the corpus the step
+Each loader process keeps `COS_KEEP` shards, but it writes a new shard before
+it evicts the oldest, so it briefly holds `COS_KEEP` + 1. One node's cache
+therefore peaks near `GPUS_PER_NODE` x `NUM_WORKERS` x (`COS_KEEP` + 1) x the
+shard size: 96 shards at the default knobs, about 18 GB for the corpus the step
 was sized against. The step refuses to start with less than about 25 GB free
 there.
+
+A job that is killed outright (SIGKILL, or a preemption that ends in one) runs
+no cleanup, so it leaves its cache subdirectory behind under `COS_CACHE_DIR`.
+Nothing sweeps those yet; remove them by hand.
 
 ## Not yet verified on a cluster
 
@@ -331,3 +351,7 @@ a cluster yet. Specifically:
 - `require_progress` cannot catch a run that dies before its first checkpoint;
   it has no baseline to compare against.
 - A seeded resume symlink dangles if the source run's directory is reaped.
+- **COS streaming** has run only against local stand-ins: the streaming path
+  through patch 0005 on real GPUs, the per-node cache of a multi-node job, and
+  whether the GPU nodes (not just the CPU node `data-check` runs on) reach the
+  COS endpoint are all untested.
