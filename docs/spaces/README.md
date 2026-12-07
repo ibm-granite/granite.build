@@ -30,7 +30,7 @@ secret_manager:                   # Required. How secrets are resolved for this 
   type: local                     # local | env | hybrid | ibmcloud
   config: {}                      # Type-specific config (see the secret-manager section).
 base_uris:                        # Optional. Where space:// URIs resolve. Relative paths resolve
-  - file://../../assets           # against this space.yaml's directory; absolute URIs pass through.
+  - file://../../assets           # against this space.yaml's directory; other schemes pass through.
 variables:                        # Optional. Template values exposed to build.yaml as
   DEFAULT_ENVIRONMENT: skypilot/kubernetes   # ${variables.<key>} / space.variables.<key>.
 ```
@@ -39,7 +39,7 @@ variables:                        # Optional. Template values exposed to build.y
 |-------|------|----------|---------|
 | `name` | string | — (default `""`) | Space identifier, used in secret grouping and logs. |
 | `secret_manager` | `{type, config}` | **yes** | Backend that resolves the build's secrets. `type` is one of `local`, `env`, `hybrid`, `ibmcloud`; `config` is type-specific. |
-| `base_uris` | list of URIs | no | Base locations searched to resolve `space://…` URIs. Relative `file://`/bare paths resolve against the space directory; absolute URIs (any scheme, e.g. `git://`) pass through unchanged. A `file://` entry may start with the [`$GB_HOME` token](#the-gb_home-token-in-base_uris). |
+| `base_uris` | list of URIs | no | Base locations searched to resolve `space://…` URIs. Relative `file://`/bare paths resolve against the space directory; other schemes (e.g. `git://`) pass through unchanged. An absolute `file://`/bare path is allowed only in a local (`file://`) space; gbserver refuses it in a git- or db-backed space, where it would name a server-host path. A `file://` entry may start with the [`$GB_HOME` token](#the-gb_home-token-in-base_uris). |
 | `variables` | map of string→string | no | Space-level template variables, referenced in `build.yaml` as `${variables.<key>}` (or `space.variables.<key>`). |
 
 ### `base_uris` and `space://` resolution
@@ -220,7 +220,8 @@ out docs, images and other files builds don't resolve. It then:
   `db://spaces/<name>/base_uri_<i>` (a `#subdirectory=` suffix is kept). The list keeps its
   order, so `space://` lookups search the bases in the same order as before. An entry for a
   repo and branch already snapshotted reuses the earlier slot. Relative `file://` entries are
-  served from inside the space snapshot; one that points outside the space repo is refused;
+  served from inside the space snapshot; one that points outside the space repo, or an absolute
+  `file://`/bare path, is refused;
 - records each snapshot's source repo (normalized to `https://host/org/repo`), branch, commit,
   and the `base_uris` entry it was taken for.
 
