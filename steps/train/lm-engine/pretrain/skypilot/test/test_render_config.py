@@ -377,25 +377,27 @@ def test_main_rejects_load_and_decision_together(tmp_path):
 
 # ── COS streaming ───────────────────────────────────────────────────────────────
 
-
-def test_cos_defaults_name_no_bucket_or_prefix():
-    """Bucket and prefix are site facts; the public defaults name none."""
-    assert BASE["cos_bucket"] == ""
-    assert BASE["cos_root"] == ""
+# Every COS knob set to a valid (fake) value; the rest are the defaults, which
+# validate cleanly (test_defaults_valid), so any error is a COS one.
+COS_ON = dict(
+    cos_stream=True,
+    cos_bucket="example-bucket",
+    cos_root="tables/example",
+    cos_cache_dir="/scratch/cos",
+    file_type="hf_parquet",
+    col_name="contents",
+)
 
 
 def cos_errs(**over):
-    """COS errors only, with every COS knob set to a valid (fake) value."""
-    k = dict(
-        cos_stream=True,
-        cos_bucket="example-bucket",
-        cos_root="tables/example",
-        cos_cache_dir="/scratch/cos",
-        file_type="hf_parquet",
-        col_name="contents",
-    )
-    k.update(over)
-    return [e for e in errs(**k) if "cos" in e]
+    return errs(**dict(COS_ON, **over))
+
+
+def test_cos_defaults_name_no_site_facts():
+    """Bucket, prefix and cache dir are site facts; the public defaults name none."""
+    assert BASE["cos_bucket"] == ""
+    assert BASE["cos_root"] == ""
+    assert BASE["cos_cache_dir"] == ""
 
 
 def test_cos_stream_with_every_cos_key_validates():
@@ -403,21 +405,46 @@ def test_cos_stream_with_every_cos_key_validates():
 
 
 def test_cos_stream_off_ignores_empty_cos_keys():
-    assert cos_errs(cos_stream=False, cos_bucket="", cos_root="") == []
+    assert (
+        cos_errs(cos_stream=False, cos_bucket="", cos_root="", cos_cache_dir="") == []
+    )
+
+
+def test_cos_stream_string_true_is_on():
+    assert cos_errs(cos_stream="true", cos_bucket="") == [
+        "cos_stream is on, so cos_bucket must be set"
+    ]
 
 
 @pytest.mark.parametrize("key", ["cos_bucket", "cos_root", "cos_cache_dir"])
 def test_cos_stream_needs_each_cos_key(key):
-    errors = cos_errs(**{key: ""})
-    assert any(key in e for e in errors), errors
+    assert cos_errs(**{key: ""}) == [f"cos_stream is on, so {key} must be set"]
+
+
+@pytest.mark.parametrize("value", ["null", "none", "  ", None])
+def test_cos_bucket_unset_spellings(value):
+    assert cos_errs(cos_bucket=value) == ["cos_stream is on, so cos_bucket must be set"]
 
 
 def test_cos_stream_needs_hf_parquet():
     errors = cos_errs(file_type="arrow", col_name="tokens")
-    assert any("hf_parquet" in e for e in errors), errors
+    assert len(errors) == 1 and "needs file_type 'hf_parquet'" in errors[0], errors
 
 
-@pytest.mark.parametrize("keep", [0, "x"])
-def test_cos_keep_must_be_a_positive_integer(keep):
-    errors = cos_errs(cos_keep=keep)
-    assert any("cos_keep" in e for e in errors), errors
+@pytest.mark.parametrize(
+    "keep, message",
+    [
+        (0, "cos_keep must be >= 1 (got 0)"),
+        (-1, "cos_keep must be >= 1 (got -1)"),
+        ("x", "cos_keep must be an integer (got 'x')"),
+    ],
+)
+def test_cos_keep_must_be_a_positive_integer(keep, message):
+    assert cos_errs(cos_keep=keep) == [message]
+
+
+def test_cos_keep_missing_defaults_to_two():
+    k = copy.deepcopy(BASE)
+    k.update(COS_ON)
+    del k["cos_keep"]
+    assert rc.validate(k, num_nodes=4, gpus_per_node=8) == []

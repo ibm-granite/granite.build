@@ -51,8 +51,9 @@ upper-cased as build parameters, and the recipe passes them back as ``config.lme
 
 ``dataset_path`` and ``tokenizer_name`` default to "" (the role's own defaults, not
 the 350M vars file's internal filesystem paths): the recipe must set both.
-``cos_bucket`` and ``cos_root`` default to "" for the same reason: they are site
-facts, and ``validate`` requires them only when ``cos_stream`` is on.
+``cos_bucket``, ``cos_root`` and ``cos_cache_dir`` default to "" too: they are site
+facts and stay out of the public defaults. ``validate`` requires them only when
+``cos_stream`` is on.
 """
 
 from __future__ import annotations
@@ -86,7 +87,7 @@ DEFAULT_KNOBS: dict[str, Any] = {
     "cos_stream": False,
     "cos_bucket": "",  # site fact; required when cos_stream is on
     "cos_root": "",  # site fact; required when cos_stream is on
-    "cos_cache_dir": "/cos-cache",
+    "cos_cache_dir": "",  # site fact; required when cos_stream is on
     "cos_keep": 2,
     # ── tokenizer: ids must match the model ids below ──
     "tokenizer_name": "",  # required; the recipe sets it
@@ -322,7 +323,9 @@ def validate(knobs: dict, *, num_nodes: int, gpus_per_node: int) -> list[str]:
 
     # 8. COS streaming: COSParquetHandler (patch 0005) streams hf_parquet only, and
     #    reads the object s3://<cos_bucket>/<cos_root>/<rel>; an empty part is a
-    #    key that cannot exist, found only at the first open() of a run.
+    #    key that cannot exist, found only at the first open() of a run. An empty
+    #    cos_cache_dir caches under the CWD, and the handler silently clamps a
+    #    cos_keep below 1 up to 1.
     if _flag(knobs.get("cos_stream")):
         if file_type != "hf_parquet":
             errors.append(
@@ -332,13 +335,13 @@ def validate(knobs: dict, *, num_nodes: int, gpus_per_node: int) -> list[str]:
         for key in ("cos_bucket", "cos_root", "cos_cache_dir"):
             if not _is_set(knobs.get(key)):
                 errors.append(f"cos_stream is on, so {key} must be set")
+        cos_keep = knobs.get("cos_keep", 2)
+        # Not _int(): it maps a bad value to its default and hides "not an integer".
         try:
-            if int(str(knobs.get("cos_keep", 2)).strip()) < 1:
-                errors.append(f"cos_keep must be >= 1 (got {knobs.get('cos_keep')!r})")
+            if int(str(cos_keep).strip()) < 1:
+                errors.append(f"cos_keep must be >= 1 (got {cos_keep!r})")
         except (TypeError, ValueError):
-            errors.append(
-                f"cos_keep must be an integer (got {knobs.get('cos_keep')!r})"
-            )
+            errors.append(f"cos_keep must be an integer (got {cos_keep!r})")
 
     return errors
 
