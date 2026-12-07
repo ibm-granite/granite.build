@@ -41,14 +41,10 @@ To run against the UNPUSHED assets step (before the assets branch is pushed):
    local alternatives there), and edit that clone's space.yaml so its `base_uris`
    resolves the step from the local assets clone:
    `base_uris: [file:///path/to/your/assets-clone]`.
-5. The step.yaml's git+ssh `validator_uri` is cloned EAGERLY by the custom_code
-   validator's constructor (Asset(...).sync during assimilate), and base_uris
-   redirection does NOT apply to it — disabling validation would not avoid this
-   clone. So either push the assets branch, OR temporarily set the local assets
-   clone's step.yaml `validator_uri` to a local file:// path:
-   `file:///path/to/your/assets-clone/steps/custom_code_skypilot/validators`.
+   The step.yaml's `validator_uri` is a space:// URI, so the custom_code
+   validator is read from the same local assets clone.
 
-All of steps 2, 4, 5 are manual edits to your own clones — never automated.
+Steps 2 and 4 are manual edits to your own clones — never automated.
 
 Note (SSH auth): to validate SSH against a freshly edited key/credential, set
 GBTEST_SKY_SSH_RESET=true in gbserver's environment before running — SkyPilot

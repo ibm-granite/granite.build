@@ -30,11 +30,9 @@ target_expectations:
 # MANUAL LOCAL RUN: to test the UNPUSHED assets step, point this at a LOCAL
 # gb-test clone (relative to this YAML's dir, or absolute file://), AND edit that
 # clone's space.yaml so its base_uris resolves the step from the local assets
-# clone: base_uris: [file:///path/to/your/assets-clone]. The step.yaml's
-# git+ssh validator_uri is cloned eagerly regardless of base_uris — either push
-# the assets branch or temporarily set validator_uri to
-# file:///path/to/your/assets-clone/steps/custom_code_skypilot/validators in the
-# local assets clone (see the test docstring).
+# clone: base_uris: [file:///path/to/your/assets-clone]. The step's space://
+# validator_uri resolves through the same base_uris, so it follows (see the
+# test docstring).
 #space_uri: ../../../../../../../../gb-test
 space_uri: git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config
 # Happy-path only. The cancellation variant is intentionally omitted for v1: a
