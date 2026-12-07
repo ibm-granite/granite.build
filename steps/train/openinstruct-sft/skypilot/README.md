@@ -283,7 +283,7 @@ need the image published first.
 
 | | aws | slurm-bluevela |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | GPU | `A10G:1` | `H200:1` (the environment pins `h200`), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
@@ -338,7 +338,7 @@ reuses the published image.
   `PUBLISH_REQUIRE_IMAGE=false`.
 - **Legacy recipe compatibility (#569).** The 8 `recipes/granite4-350m/{lsf,aws}/sft*`
   builds use the hand-authored `space://steps/openinstruct-sft` (the
-  `skypilot/lsf/ibm-bluevela` and `skypilot/aws` assets, unchanged here). They
+  `home/environments/skypilot-lsf` and `skypilot/aws` assets, unchanged here). They
   depend on:
   - fork-only `finetune.py` flags: `--tokenized_data` (pre-tokenized data),
     `--padfree`, `--reduce_loss`, `--hf_dir`, `--chat_template <file>`;

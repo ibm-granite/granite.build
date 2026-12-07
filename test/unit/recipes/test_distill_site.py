@@ -2,7 +2,7 @@
 
 """recipes/distill/: the shared SLURM environment template and the example site file.
 
-The template (recipes/environments/skypilot-slurm.template.yaml) is rendered the
+The template (configurations/templates/environments/skypilot-slurm/environment.yaml) is rendered the
 way scripts/setup-local-space.sh renders it, by scripts/render_env_template.py
 run as a subprocess, so these tests exercise the real gb CLI parameter syntax
 (dollar-dollar-brace values, <% %> blocks).
@@ -25,23 +25,31 @@ from libgbtest.site_template import (
     undeclared_keys,
     value_keys,
 )
+from libgbtest.templated_envs import templated_env_dir
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _DISTILL = _REPO / "recipes" / "distill"
 _TEMPLATE = SLURM_TEMPLATE
 _SITE = _DISTILL / "site.example.yaml"
-# The site-specific environment the template was derived from. It may leave the
-# public repo later; the test comparing against it then skips.
-_REAL_ENV = (
-    _REPO
-    / "configurations"
-    / "assets"
-    / "environments"
-    / "skypilot"
-    / "slurm"
-    / "bluevela"
-    / "environment.yaml"
-)
+
+
+# The developer's rendered skypilot-slurm environment (make templated-envs), when
+# they have one: the tests comparing against it skip otherwise, since the site's own
+# environment is no longer in the public repo. Same path as the build tests' gate
+# (``templated_env_dir``). Looked up at import on purpose: test/unit/conftest.py
+# points GB_HOME_DIR at an empty temp dir for every test, so at test time it would
+# never find the developer's environment.
+_REAL_ENV_PATH = templated_env_dir("skypilot-slurm") / "environment.yaml"
+
+
+def _real_env() -> pathlib.Path:
+    """The rendered environment found at import (see ``_REAL_ENV_PATH``).
+
+    Returns:
+        The path to its ``environment.yaml``, which may not exist.
+    """
+    return _REAL_ENV_PATH
+
 
 _GBSERVER_TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}")
 
@@ -127,8 +135,8 @@ def test_gbserver_templates_pass_through(rendered_example):
     found = _GBSERVER_TEMPLATE.findall(template)
     for t in found:
         assert t in rendered_example, t
-    if _REAL_ENV.is_file():
-        source = _REAL_ENV.read_text(encoding="utf-8")
+    if _real_env().is_file():
+        source = _real_env().read_text(encoding="utf-8")
         assert sorted(_GBSERVER_TEMPLATE.findall(source)) == sorted(found)
 
 
@@ -161,9 +169,9 @@ def test_no_site_specific_tokens_under_recipes_distill():
 
 def test_leak_guard_matches_the_source_env():
     """The guard would catch the values this template was derived from."""
-    if not _REAL_ENV.is_file():
+    if not _real_env().is_file():
         pytest.skip("source environment not present")
-    with open(_REAL_ENV, encoding="utf-8") as f:
+    with open(_real_env(), encoding="utf-8") as f:
         real = yaml.safe_load(f)
     site = _site_from_real_env(real)
     for key in ("CLUSTER", "SLURM_ACCOUNT", "SHARED_WORKDIR", "SSH_USER"):
@@ -221,9 +229,10 @@ def _site_from_real_env(env):
     return site
 
 
-@pytest.mark.skipif(not _REAL_ENV.is_file(), reason="source environment not present")
 def test_real_values_reproduce_the_source_env(tmp_path):
-    with open(_REAL_ENV, encoding="utf-8") as f:
+    if not _real_env().is_file():
+        pytest.skip("source environment not present")
+    with open(_real_env(), encoding="utf-8") as f:
         real = yaml.safe_load(f)
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(_site_from_real_env(real)), encoding="utf-8")

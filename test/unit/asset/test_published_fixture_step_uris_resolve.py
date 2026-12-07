@@ -20,6 +20,7 @@ from typing import Iterator, List, Optional, Tuple
 
 import pytest
 import yaml
+from libgbtest.site_template import render_templated_home
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
@@ -36,6 +37,22 @@ _TL_ATTRS = (
     "current_env_class_name",
     "current_env_subtype",
 )
+
+
+@pytest.fixture(scope="module", name="templated_home")
+def _templated_home(tmp_path_factory) -> pathlib.Path:
+    """A GB home with the templated environments, rendered from their examples."""
+    return render_templated_home(tmp_path_factory.mktemp("gb_home"))
+
+
+@pytest.fixture(autouse=True)
+def _use_templated_home(templated_home, monkeypatch) -> None:
+    """Point GB_HOME_DIR at it for each test (conftest restores GB_* vars per test).
+
+    The BlueVela fixtures run on space://home/environments/skypilot-{slurm,lsf},
+    which the spaces resolve through their file://$GB_HOME/local-space/overlay base.
+    """
+    monkeypatch.setenv("GB_HOME_DIR", str(templated_home))
 
 
 @pytest.fixture(autouse=True)

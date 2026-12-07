@@ -121,7 +121,7 @@ granite.build:
   name: teacher-logits-example
   targets:
     precompute:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         corpus:
           binding: corpus.corpus            # a space://steps/train/distill/data-prep target

@@ -232,7 +232,7 @@ nothing.
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
-`space://environments/skypilot/slurm/bluevela`). What differs from a cloud
+`space://home/environments/skypilot-slurm`). What differs from a cloud
 endpoint:
 
 - **The image is cached automatically.** SLURM environments with a `slurm_image_cache`

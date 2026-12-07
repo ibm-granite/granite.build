@@ -112,7 +112,7 @@ granite.build:
   name: data-prep-example
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         retagged_student:
           uri: "env://{{ binding.path }}"
@@ -137,7 +137,7 @@ granite.build:
               out_dir: "$${RUN_NAME}/align"
 
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         tokenizer:
           binding: align.retagged_student

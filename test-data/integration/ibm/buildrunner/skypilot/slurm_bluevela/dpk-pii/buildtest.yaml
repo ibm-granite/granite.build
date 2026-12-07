@@ -25,28 +25,20 @@ target_expectations:
     # derived its module and pip extra from it. Read from step_storage, so this
     # assertion holds independently of the lineage store.
     expected_steps:
-      - step_uri: space://steps/dpk
+      - step_uri: space://steps/data/dpk
         config:
           dpk_config:
             transform: pii_redactor
-# Same space as the sibling 1step/2target fixtures. Both assets this target needs
-# resolve through this one chain, so no test-local space is required:
-#   * space://environments/skypilot/slurm/bluevela -> gb-test itself
-#   * space://steps/dpk -> gb-test's own base_uri, the assets repo
-#     (assets.git@gbspace-config-dev), at steps/skypilot/dpk. Its step.yaml is
-#     byte-identical to the one this repo publishes at
-#     configurations/assets/environments/skypilot/steps/data/dpk (the README
-#     beside it differs).
-#     The URI is space://steps/dpk, not this repo's space://steps/data/dpk, on
-#     purpose: in the assets repo `skypilot` is an env-partition dir, so `dpk` is
-#     the step's real name there. The assets repo has no data/ category.
+# Same space as the sibling 1step/2target fixtures: this repo's public space.
+#   * space://home/environments/skypilot-slurm -> $GB_HOME/local-space/overlay (make templated-envs)
+#   * space://steps/data/dpk -> this repo's published dpk step
+# (An internal copy of this test in granite.build.internal keeps the remote
+# gb-test space and its assets repo's space://steps/dpk.)
 # The step resolves for this env because its step.yaml declares
 # `environment_configs: {Skypilot: ...}` with NO `subtypes:` restriction, so it
 # admits all four SkyPilot endpoints, slurm included. If someone later adds a
 # subtypes restriction that omits slurm, this fixture fails at render, not at run.
-#space_uri: ../../../../../../../configurations/spaces/local
-#space_uri: ../../../../../../../../gb-test
-space_uri: git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config
+space_uri: ../../../../../../../configurations/spaces/local
 # Happy-path run only. Cancellation on this environment is already covered by
 # test_1step.py's runner_cancellation; this fixture is about the dpk step
 # resolving and running on BlueVela SLURM, not about cancel/retry behavior.

@@ -564,6 +564,36 @@ def test_relative_entry_outside_the_space_repo_is_refused(env, tmp_path):
     assert "outside the space repo" in result.output
 
 
+def test_gb_home_entry_is_refused(env, tmp_path):
+    """file://$GB_HOME would name the serving gbserver's own home in a snapshot."""
+    space_dir = tmp_path / "space-gbhome"
+    _repo(
+        space_dir,
+        {
+            "space.yaml": SPACE_YAML.replace(
+                "git+ssh://github.example.com/org/assets.git@gbspace-config",
+                "file://$GB_HOME/local-space/overlay",
+            )
+        },
+        "git@github.example.com:org/gbspace-x.git",
+        "gbspace-config",
+    )
+    result = CliRunner().invoke(
+        cmd.cli,
+        [
+            "--space-name",
+            "x",
+            "--create",
+            "--space-repo",
+            str(space_dir),
+            "--space-ref",
+            "gbspace-config",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "$GB_HOME" in result.output and "only a local space" in result.output
+
+
 ENTRY = "git+ssh://github.example.com/org/assets.git@gbspace-config"
 DB = "db://spaces/x/base_uri_0"
 

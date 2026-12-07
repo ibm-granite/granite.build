@@ -99,7 +99,7 @@ G.B BuildRunner - orchestrates a single build execution
 Every build runs in a **space**. A space is a named, self-contained context that supplies
 everything a build references but does not define inline. A `build.yaml` therefore stays short
 and portable with references into the space, for example
-[`space://environments/skypilot/slurm/bluevela`](../../configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml) or
+[`space://home/environments/skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) or
 [`space://steps/eval/lmeval`](../../configurations/assets/environments/skypilot/steps/eval/lmeval/README.md).
 The space decides what those names mean, what credentials they use, and where the data lives.
 Moving a build to a new team or cluster usually means running it in a different space, not
@@ -281,7 +281,7 @@ The parts in brief:
   (usually just one). See [II.1 Targets](#ii1-targets).
 - **Environments** are referenced, not defined, in the build:
   `environment_uri:` [`space://environments/bash`](../../configurations/assets/environments/bash/environment.yaml), [`…/docker`](../../configurations/assets/environments/docker/environment.yaml),
-  [`…/skypilot/kubernetes`](../../configurations/assets/environments/skypilot/kubernetes/environment.yaml), [`…/skypilot/slurm/bluevela`](../../configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml) or
+  [`…/skypilot/kubernetes`](../../configurations/assets/environments/skypilot/kubernetes/environment.yaml), [`…/skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) or
   [`…/skypilot/aws`](../../configurations/assets/environments/skypilot/aws/environment.yaml). The definitions live in the space. See
   [II.2 Environments](#ii2-environments).
 - **Input and output artifacts** are named, URI-addressed data, for example an input
@@ -333,7 +333,7 @@ target's declared outputs.
 ```yaml
 targets:
   train:
-    environment_uri: space://environments/skypilot/slurm/bluevela
+    environment_uri: space://home/environments/skypilot-slurm
     inputs:
       base_model:
         uri: hf:///ibm-granite/granite-4.0-350m
@@ -970,7 +970,7 @@ standard assets, each backend is a separate environment with a matching `subtype
   passing files between steps. Partitions are selected with `cluster`/`zone` or
   `resources.infra`. `#SBATCH` directives can be passed with `sbatch_options`. Container images
   (`image_id`) require the cluster's Pyxis plugin. On bare-host SLURM, omit the image.
-  Examples: [`space://environments/skypilot/slurm/bluevela`](../../configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml) and
+  Examples: [`space://home/environments/skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) and
   [`…/slurm/local`](../../configurations/assets/environments/skypilot/slurm/local/environment.yaml).
 - **Kubernetes (`default_cloud: kubernetes`):** Each step runs as a pod on an existing cluster.
   The kube context comes either from the gbserver host's kubeconfig (`KUBECONFIG` or

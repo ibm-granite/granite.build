@@ -13,7 +13,7 @@ granite.build:
 
     train:
       # BlueVela SLURM, gpu-mid partition, as the shared granitebuild functional ID.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
           # Public, tiny model so the hfpull runs anonymously. Overriding

@@ -7,6 +7,7 @@ The space.
 """
 
 import glob
+import os
 import shutil
 import tempfile
 import traceback
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Self, Union
 from urllib.parse import urlparse
 
+from gbcommon.types.constants import get_gb_home_dir
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.assetstore import Assetstore
@@ -88,6 +90,62 @@ def _space_dir_from_uri(space_uri: str) -> Optional[Path]:
     return p
 
 
+GB_HOME_TOKEN = "$GB_HOME"
+"""A ``file://`` base_uri may start with this token: ``file://$GB_HOME/...`` names a
+directory under the GB home (``$GB_HOME_DIR``, or ``~/.granite.build``), e.g. the
+developer's templated environments in ``$GB_HOME/local-space/overlay``. It is the
+only token expanded; nothing else in a base_uri is."""
+
+
+def is_gb_home_base_uri(base_uri: str) -> bool:
+    """Whether a base_uri is ``file://$GB_HOME`` or starts with ``file://$GB_HOME/``.
+
+    Args:
+        base_uri: A single entry from ``SpaceConfig.base_uris``.
+
+    Returns:
+        True for an entry the ``$GB_HOME`` token expansion applies to.
+    """
+    prefix = f"file://{GB_HOME_TOKEN}"
+    return base_uri.startswith(prefix) and base_uri[len(prefix) :][:1] in ("", "/")
+
+
+def _expand_gb_home(base_uri: str, space_uri: str, local: bool) -> str:
+    """Expand a leading ``$GB_HOME`` in a ``file://`` base_uri to the GB home dir.
+
+    Only for a local space, one loaded from a ``file://`` directory: ``$GB_HOME``
+    names the home of whoever reads the space. For any other space (git- or
+    db-backed) that reader may be a shared gbserver, and the token would name the
+    *server's* home (its space secrets and its database), outside the space.
+
+    Args:
+        base_uri: A single entry from ``SpaceConfig.base_uris``.
+        space_uri: The space's URI, for the error message.
+        local: Whether the space is local: a ``file://`` space, not db-backed.
+
+    Returns:
+        ``file://<gb home>/...`` for ``file://$GB_HOME`` or ``file://$GB_HOME/...``,
+        with the GB home made absolute (against the current directory when
+        ``GB_HOME_DIR`` is relative); any other entry unchanged.
+
+    Raises:
+        ValueError: The entry uses the token in a space that isn't local.
+    """
+    if not is_gb_home_base_uri(base_uri):
+        return base_uri
+    if not local:
+        raise ValueError(
+            f"base_uri {base_uri!r} of space {space_uri!r}: the {GB_HOME_TOKEN}"
+            " token is only for local spaces (a file:// directory, not a git- or"
+            " db-backed space)"
+        )
+    rest = base_uri[len(f"file://{GB_HOME_TOKEN}") :]
+    # Absolute even when GB_HOME_DIR is relative (or starts with ~): a relative
+    # home would give file://<rel>, which reads as host <rel>, not a path.
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    return f"file://{home}{rest}"
+
+
 def _resolve_one_base_uri(
     base_uri: str,
     space_dir: Optional[Path],
@@ -98,8 +156,9 @@ def _resolve_one_base_uri(
 ) -> str:
     """Resolve a single base_uri entry.
 
-    ``db://`` URIs are unpacked and returned as ``file://``.  Other absolute
-    URIs are returned unchanged.  Relative file:// URIs and bare
+    ``db://`` URIs are unpacked and returned as ``file://``.  A leading
+    ``file://$GB_HOME`` is expanded to the GB home dir (see ``GB_HOME_TOKEN``).
+    Other absolute URIs are returned unchanged.  Relative file:// URIs and bare
     relative paths are resolved against ``space_dir``.  When ``space_dir``
     is None (i.e. the space URI is non-local, such as ``git://...``), a
     relative entry has no anchor to resolve against and a ``ValueError``
@@ -130,6 +189,8 @@ def _resolve_one_base_uri(
             raise ValueError(f"base_uri {base_uri!r} needs a db-backed space")
         # The space's own row, if already loaded (resolve_db_uri checks it).
         return resolve_db_uri(base_uri, unpack_dir(), row=db_row).file_uri
+    local = space_dir is not None and db_space_name is None
+    base_uri = _expand_gb_home(base_uri, space_uri, local)
     parsed = urlparse(base_uri)
     if parsed.scheme and parsed.scheme != "file":
         return base_uri

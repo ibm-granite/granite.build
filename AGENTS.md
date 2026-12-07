@@ -24,7 +24,7 @@ source .venv/bin/activate
 ```
 
 ### Running Tests
-`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. The non-obvious make targets:
+`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
 ```shell
 make cicd-pr-test     # abbreviated CI set (coverage + parallel)
 make cicd-merge-test  # extended CI set (the `extended` marker)
@@ -33,6 +33,9 @@ make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not ibm 
 make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM and kind
 make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs kind, socat, GNU netcat
                    # if missing; needs docker + kubectl; leaves your current kube context as it was)
+make templated-envs ENV_PARAMS_DIR=<dir>  # render the site environments (space://home/environments/<name>)
+                   # the real-cluster (BlueVela) tests need; they skip without them.
+                   # See configurations/templates/environments/README.md
 make kube-teardown # delete the kind cluster and remove gbserver's cloud_config from ~/.sky/config.yaml
 ```
 

@@ -244,17 +244,14 @@ class TestEnvironmentLoad:
                 "slurm_gpu_sbatch_directives"
             )
 
-    def test_the_bluevela_environment_loads(self):
-        from pathlib import Path
-
+    def test_the_slurm_template_environment_loads(self, tmp_path):
+        """The SLURM template, rendered as make templated-envs does, has a cache."""
         import yaml
+        from libgbtest.site_template import render_templated_env
 
         from gbserver.types.environmentconfig import EnvironmentConfig
 
-        path = (
-            Path(__file__).resolve().parents[3]
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        )
+        path = render_templated_env("skypilot-slurm", tmp_path) / "environment.yaml"
         env = EnvironmentConfig(**yaml.safe_load(path.read_text()))
         assert parse_cache_config(env.config["slurm_image_cache"]) is not None
 

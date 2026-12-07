@@ -4,7 +4,7 @@
 
 The SLURM counterpart of ``test/aws-sft``: the same short SFT run on a tiny base
 model, on BlueVela's gpu-mid partition via
-``space://environments/skypilot/slurm/bluevela``. Reaching SUCCESS proves the
+``space://home/environments/skypilot-slurm``. Reaching SUCCESS proves the
 step's SLURM path: the base model is staged by a separate hfpull step onto the
 shared /proj filesystem, the NeMo-RL image runs as a Pyxis/enroot container from
 the environment's shared ``.sqsh`` image cache (#560), ``examples/run_sft.py`` trains, ``convert_dcp_to_hf.py``
@@ -25,7 +25,6 @@ file, resolved by the repo's ``test/`` <-> ``test-data/`` helper so the pairing
 holds in both test modes (see steps/README.md).
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -34,22 +33,13 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
 
-# The key the bluevela SLURM environment reads (cluster_ssh_configs IdentityFile).
-_BLUEVELA_KEY = Path("~/.ssh/ibm-bluevela.key").expanduser()
-
 
 @extended_testing_only
-@pytest.mark.skipif(
-    not _BLUEVELA_KEY.is_file(),
-    reason=f"BlueVela granitebuild SSH key not found at {_BLUEVELA_KEY}",
-)
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmNemoRlSft(AbstractYamlBuildRunnerTest):
     """nemo-rl step: single-node SFT end to end on BlueVela SLURM (gpu-mid)."""
 

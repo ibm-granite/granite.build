@@ -79,6 +79,25 @@ PR_PYTEST_MARKERS ?= $(DEFAULT_PYTEST_MARKERS) and not extended
 MERGE_PYTEST_MARKERS ?=  $(DEFAULT_PYTEST_MARKERS)
 STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_required and not ibm and not nats and not extended
 
+# `make` with no target lists the targets.
+.DEFAULT_GOAL := help
+
+# List the targets, grouped by section. A target is listed when its rule line ends
+# with `## <description>`; it goes in the section named by the closest `##@ <name>`
+# line above it. A section may be split across the file: its parts print together.
+# Sections print in HELP_SECTIONS order, then any others in order of appearance.
+# Unannotated targets (internal helpers) are hidden.
+HELP_SECTIONS = Help|Setup|Formatting and checks|Test suites|Local test infrastructure|Frontend and Python packaging|Images, release and deployment|Admin (lakehouse tables)
+##@ Help
+.PHONY: help
+help: ## List the targets with a short description (the default)
+	@awk -v sections='$(HELP_SECTIONS)' 'BEGIN { FS = ":+[^#]*## "; n = split(sections, order, "|"); for (i = 1; i <= n; i++) seen[order[i]] = 1 } \
+	/^##@ / { sec = substr($$0, 5); if (!(sec in seen)) { seen[sec] = 1; order[++n] = sec }; next } \
+	/^[a-zA-Z0-9][a-zA-Z0-9_.-]*:.*## / { items[sec] = items[sec] sprintf("  %-28s %s\n", $$1, $$2) } \
+	END {									\
+		print "Usage: make <target> [VAR=value ...]";		\
+		for (i = 1; i <= n; i++) if (order[i] in items) printf "\n%s:\n%s", order[i], items[order[i]]; \
+	}' $(firstword $(MAKEFILE_LIST))
 
 .PHONY: ask-user-to-confirm
 ask-user-to-confirm:
@@ -94,8 +113,9 @@ ask-user-to-confirm:
 		echo 'asking user for confirmation is disabled' ; \
 	fi
 
+##@ Setup
 .PHONY: info
-info:
+info: ## Print the git state and the image names and tags the test and image targets use
 	@echo "GB_ENVIRONMENT_LOWER  : ${GB_ENVIRONMENT_LOWER}"
 	@echo "DOCKER                : ${DOCKER}"
 	@echo "GIT_COMMIT            : ${GIT_COMMIT}"
@@ -115,7 +135,7 @@ info:
 #   colima  — colima start
 #   docker  — open Docker Desktop
 .PHONY: start-docker
-start-docker:
+start-docker: ## Start the container runtime (DOCKER=podman|colima|docker) if it isn't running
 	@if [ "${DOCKER}" = "podman" ]; then \
 		echo "Starting Podman machine..."; \
 		if ! podman machine list --format "{{.Running}}" 2>/dev/null | grep -q "true"; then \
@@ -149,11 +169,12 @@ start-docker:
 NATS_TEST_CONTAINER ?= gb-nats-test
 NATS_TEST_PORT ?= 4222
 
+##@ Local test infrastructure
 # Start a containerised nats-server with JetStream for the messaging
 # integration tests. Idempotent (removes any prior container) and blocks until
 # the port accepts connections so the tests do not race the daemon coming up.
 .PHONY: start-nats
-start-nats: start-docker
+start-nats: start-docker ## Start the NATS (JetStream) container the messaging tests use
 	@echo "Starting NATS (JetStream) test server '${NATS_TEST_CONTAINER}'..."
 	@${DOCKER} rm -f ${NATS_TEST_CONTAINER} >/dev/null 2>&1 || true
 	@# No --rm: a crashed container must survive so the readiness-timeout path below
@@ -175,7 +196,7 @@ start-nats: start-docker
 
 # Stop and remove the NATS test server started by start-nats.
 .PHONY: stop-nats
-stop-nats:
+stop-nats: ## Stop and remove the NATS test container
 	@${DOCKER} rm -f ${NATS_TEST_CONTAINER} >/dev/null 2>&1 || true
 
 .PHONY: check-git-status-clean
@@ -241,16 +262,17 @@ check-container-registry-login:
 	echo "export GBSERVER_IMAGE_TAG=$${image_tag}";				\
 	echo "export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=$${image_tag}"
 	
+##@ Images, release and deployment
 .PHONY: get-latest-staging-image-tag
-get-latest-staging-image-tag:
+get-latest-staging-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest staging image
 	$(MAKE) GB_ENV=gb-staging .get-commit-env-help
 
 .PHONY: get-latest-dev-image-tag
-get-latest-dev-image-tag:
+get-latest-dev-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest dev image
 	$(MAKE) GB_ENV=gb-dev .get-commit-env-help
 
 .PHONY: get-latest-prod-image-tag
-get-latest-prod-image-tag:
+get-latest-prod-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest prod image
 	$(MAKE) GB_ENV=gb-prod .get-commit-env-help
 
 
@@ -262,24 +284,25 @@ check-github-token:
 check-table-prefix:
 	@if [[ -z "${MY_TABLE_PREFIX}" ]] ; then echo 'Please set the environment variable MY_TABLE_PREFIX' && exit 1 ; fi
 
+##@ Formatting and checks
 .PHONY: format
-format:
+format: ## Format the whole repo with isort and black
 	isort --profile black . && black .
 	# workaround for the build directory
 	isort --profile black src/gbserver/build/*
 	black src/gbserver/build/*
 
 .PHONY: staticcheck
-staticcheck:
+staticcheck: ## Run pylint and mypy on src/gbserver
 	pylint src/gbserver/ || echo '\npylint failed but run the next check anyway\n'
 	mypy --disable-error-code=import-untyped src/gbserver/
 
 .PHONY: xcheck
-xcheck:
+xcheck: ## Run pylint and mypy on the Python files changed vs main
 	./scripts/limited-typecheck.sh
 
 .PHONY: xformat
-xformat:
+xformat: ## Format the Python files changed vs main
 	./scripts/limited-format.sh
 
 # Kept for backwards compatibility (for a while, since 10/3/2025)
@@ -287,13 +310,14 @@ xformat:
 cicd-test: 
 	$(MAKE) cicd-pr-test 
 
+##@ Test suites
 .PHONY: cicd-pr-test
-cicd-pr-test: 
+cicd-pr-test: ## CI: build the IBM venv, then run test-pr
 	$(MAKE) ibm-venv
 	$(MAKE) test-pr 
 
 .PHONY: quick-tests-setup
-quick-tests-setup:
+quick-tests-setup: ## Build the standalone venv for quick-tests
 	$(MAKE) venv
 
 # Setup does not setup slurm, so the skypilot/slurm/local tests are skipped
@@ -301,7 +325,7 @@ quick-tests-setup:
 # HF is never touched — the action has no HF_TOKEN secret on PRs and we don't want
 # CI flaking on HF rate limits. A test needing real HF opts in via @pytest.mark.live("hf").
 .PHONY: quick-tests
-quick-tests:
+quick-tests: ## Fast suite: mock mode, not ibm, not extended (narrow with PYTEST_TEST_TARGETS)
 	export GB_ENVIRONMENT=STANDALONE &&			\
 	$(MAKE) GBTEST_MODE=mock				\
 		PYTEST_MARKERS="not ibm and not extended" 	\
@@ -312,7 +336,7 @@ quick-tests:
 # Brings up the local infrastructure the extended tests launch into: SLURM and the
 # kind cluster for the skypilot/kubernetes tests (either one missing fails setup),
 # plus a best-effort local PostgreSQL.
-extended-tests-setup:
+extended-tests-setup: ## Build the venv and start local SLURM, kind and (best effort) PostgreSQL
 	$(MAKE) venv
 	$(MAKE) slurm-setup
 	$(MAKE) kube-setup
@@ -322,7 +346,7 @@ extended-tests-setup:
 
 # Stops what extended-tests-setup started.
 .PHONY: extended-tests-teardown
-extended-tests-teardown:
+extended-tests-teardown: ## Stop what extended-tests-setup started
 	@# "-": run every teardown even if one fails, so the postgres container and its
 	@# password-bearing env file never outlive a failed slurm-teardown.
 	-$(MAKE) slurm-teardown
@@ -335,7 +359,7 @@ extended-tests-teardown:
 # point rather than just this target. No export is needed here; set it in the
 # environment to override that default.
 .PHONY: extended-tests
-extended-tests: check-image-tag-not-dirty
+extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, extended tests included
 	export GB_ENVIRONMENT=STANDALONE &&			\
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="not ibm" 			\
@@ -343,14 +367,14 @@ extended-tests: check-image-tag-not-dirty
 		.test
 
 .PHONY: ibm-quick-tests-setup
-ibm-quick-tests-setup:
+ibm-quick-tests-setup: ## Build the IBM venv for ibm-quick-tests
 	$(MAKE) ibm-venv
 
 # GBTEST_MODE=mock defaults GBTEST_MOCK_HF=true so HF is never touched (no HF_TOKEN
 # secret on PRs; avoids HF rate-limit flakes).
 # secret_manager tests require IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL env var, which SPS is not providing or so it seems
 .PHONY: ibm-quick-tests
-ibm-quick-tests: check_ibm_sps_api_key .check-ibm-venv
+ibm-quick-tests: check_ibm_sps_api_key .check-ibm-venv ## ibm-marked tests in mock mode, not extended (needs GBTEST_SPS_IBMCLOUD_API_KEY)
 	export GB_ENVIRONMENT=STAGING &&			\
 	$(MAKE) GBTEST_MODE=mock				\
 		PYTEST_MARKERS="ibm and not extended" 	\
@@ -358,11 +382,11 @@ ibm-quick-tests: check_ibm_sps_api_key .check-ibm-venv
 		.test
 
 .PHONY: ibm-extended-tests-setup
-ibm-extended-tests-setup: start-nats
+ibm-extended-tests-setup: start-nats ## Start NATS and build the IBM venv for ibm-extended-tests
 	$(MAKE) ibm-venv
 
 .PHONY: ibm-extended-tests
-ibm-extended-tests: check_ibm_sps_api_key check-image-tag-not-dirty .check-ibm-venv
+ibm-extended-tests: check_ibm_sps_api_key check-image-tag-not-dirty .check-ibm-venv ## All ibm-marked tests in live mode, e.g. the BlueVela tests (needs the SPS key)
 	export GB_ENVIRONMENT=STAGING &&			\
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="ibm" 			\
@@ -380,7 +404,7 @@ check_ibm_sps_api_key:
 	echo The GBTEST_SPS_IBMCLOUD_API_KEY env var is present for IBM tests. 
 
 .PHONY: test-pr
-test-pr: check-image-tag-not-dirty .check-ibm-venv
+test-pr: check-image-tag-not-dirty .check-ibm-venv ## The PR CI selection (unit, e2e, integration/ibm; not extended), live
 	# NOTE: #92 switched this target to GBTEST_MODE=mock, but the full PR suite is
 	# not green under mock yet (some tests need an admin GitHub token and the
 	# IBM-backed secret manager). Revert to live for now; making test-pr pass under
@@ -391,12 +415,12 @@ test-pr: check-image-tag-not-dirty .check-ibm-venv
 		.test
 
 .PHONY: cicd-merge-test
-cicd-merge-test:
+cicd-merge-test: ## CI: build the IBM venv, then run test-merge
 	$(MAKE) ibm-venv
 	$(MAKE) test-merge 
 
 .PHONY: test-merge
-test-merge: check-image-tag-not-dirty .check-ibm-venv
+test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection: test-pr plus the extended tests
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(MERGE_PYTEST_MARKERS)" 	\
 		PYTEST_TEST_TARGETS="test/unit test/e2e test/integration/ibm"	\
@@ -442,7 +466,7 @@ check_hf_token:
 		$(COVERAGE_GATE)
 
 .PHONY: py-test
-py-test:
+py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, default test/)
 	# - Default (all tests): make py-test
 	# - Specific test: make py-test ARGS=test/integration/ibm/utils/test_user_spaces_list.py
 	# - Multiple args: make py-test ARGS="test/integration/ibm/api -k test_artifact_get"
@@ -472,35 +496,54 @@ G4OS_TEST_FILES = \
 	test/e2e/standalone/test_standalone_rest_api_e2e.py
 
 .PHONY: test-g4os
-test-g4os:
+test-g4os: ## The g4os-marked tests in G4OS_TEST_FILES
 	pytest -m g4os $(G4OS_TEST_FILES)
 
 .PHONY: cicd-skypilot-pr
-cicd-skypilot-pr: test-g4os
+cicd-skypilot-pr: test-g4os ## CI: the SkyPilot PR workflow's suite (test-g4os)
 
 # --- Local infrastructure (SLURM + Kubernetes + S3) ---
 
+##@ Local test infrastructure
 .PHONY: slurm-setup
-slurm-setup:
+slurm-setup: ## Start the local Docker SLURM cluster for the skypilot/slurm tests
 	source .venv/bin/activate;\
 	bash scripts/slurm/setup-slurm.sh
 
 .PHONY: slurm-teardown
-slurm-teardown:
+slurm-teardown: ## Stop the local SLURM cluster
 	source .venv/bin/activate;\
 	bash scripts/slurm/teardown-slurm.sh
+
+##@ Setup
+# Render the templated environments (configurations/templates/environments/<name>/)
+# from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
+# home space, as space://home/environments/<name>. The BlueVela build tests and
+# recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
+# no default); keep it out of this repo, e.g. in a private repo. See
+# configurations/templates/environments/README.md.
+.PHONY: templated-envs
+templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into your home space
+	@if [ -z "$(ENV_PARAMS_DIR)" ]; then \
+		echo "make templated-envs: set ENV_PARAMS_DIR to your parameter directory," \
+			"e.g. make templated-envs ENV_PARAMS_DIR=<dir> (see" \
+			"configurations/templates/environments/README.md)" >&2; \
+		exit 2; \
+	fi
+	bash scripts/setup-templated-envs.sh --env-params-dir "$(ENV_PARAMS_DIR)"
 
 # Local TLS-enabled PostgreSQL for the standalone SQL storage tests
 # (test/unit/storage/postgres). Setup writes the GBSERVER_SQL_* connection env to
 # .cache/gbtest-postgres/postgres.env, which libgbtest/local_postgres.py loads in
 # GB_ENVIRONMENT=STANDALONE test runs (extended-tests sets that).
 
+##@ Local test infrastructure
 .PHONY: postgres-setup
-postgres-setup:
+postgres-setup: ## Start a local TLS PostgreSQL for the SQL storage tests
 	bash scripts/postgres/setup-postgres.sh
 
 .PHONY: postgres-teardown
-postgres-teardown:
+postgres-teardown: ## Stop the local PostgreSQL
 	bash scripts/postgres/teardown-postgres.sh
 
 # Local kind Kubernetes cluster (via `sky local up`) for the skypilot/kubernetes
@@ -508,17 +551,17 @@ postgres-teardown:
 # the venv), socat and GNU netcat first if missing; needs docker and kubectl.
 # Leaves the current kube context as it was; see the scripts.
 .PHONY: kube-prereqs
-kube-prereqs:
+kube-prereqs: ## Install kind, socat and GNU netcat if missing
 	source .venv/bin/activate;\
 	bash scripts/kube/install-prereqs.sh
 
 .PHONY: kube-setup
-kube-setup: kube-prereqs
+kube-setup: kube-prereqs ## Start the local kind cluster for the skypilot/kubernetes tests
 	source .venv/bin/activate;\
 	bash scripts/kube/setup-kind.sh
 
 .PHONY: kube-teardown
-kube-teardown:
+kube-teardown: ## Stop the local kind cluster
 	source .venv/bin/activate;\
 	bash scripts/kube/teardown-kind.sh
 
@@ -526,57 +569,61 @@ kube-teardown:
 # s3:// SLURM integration tests (test_skypilot_s3.py, via the s3-local assetstore).
 # Local-only — keep out of CI setup targets (Docker Hub anonymous rate limit).
 .PHONY: s3-setup
-s3-setup:
+s3-setup: ## Start the local S3-compatible store (SeaweedFS) for the s3:// SLURM tests
 	source .venv/bin/activate;\
 	bash scripts/s3/setup-s3.sh
 
 .PHONY: s3-teardown
-s3-teardown:
+s3-teardown: ## Stop the local S3 store
 	source .venv/bin/activate;\
 	bash scripts/s3/teardown-s3.sh
 
+##@ Test suites
 .PHONY: integration-test
-integration-test:
+integration-test: ## The skypilot_integration-marked tests
 	source $(VENVDIR)/bin/activate && \
 		pytest -s -m skypilot_integration --strict-markers test
 
+##@ Local test infrastructure
 .PHONY: demo-slurm
-demo-slurm:
+demo-slurm: ## Run the local SLURM demo (scripts/demo-slurm.sh)
 	bash scripts/demo-slurm.sh
 
 # --- Mock/Live test mode targets ---
 
+##@ Test suites
 .PHONY: test-mock
-test-mock:
+test-mock: ## All non-extended tests in mock mode
 	source $(VENVDIR)/bin/activate && \
 		GBTEST_MODE=mock pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
 .PHONY: test-live
-test-live:
+test-live: ## test/unit and test/integration/ibm in live mode, not extended
 	source $(VENVDIR)/bin/activate && \
 		GBTEST_MODE=live pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test/unit test/integration/ibm
 
 .PHONY: test-live-storage
-test-live-storage:
+test-live-storage: ## All non-extended tests in mock mode with live storage
 	source $(VENVDIR)/bin/activate && \
 		GBTEST_MODE=mock GBTEST_LIVE_STORAGE=true pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
 # --- Open-source CI targets (no IBM credentials required) ---
 
 .PHONY: test-standalone
-test-standalone:
+test-standalone: ## Open-source CI: test/unit without IBM infra, NATS or Docker
 	source $(VENVDIR)/bin/activate && pytest -s -m "$(STANDALONE_PYTEST_MARKERS)" --strict-markers test/unit
 
 .PHONY: test-docker
-test-docker:
+test-docker: ## The docker_required tests, not extended
 	source $(VENVDIR)/bin/activate && pytest -s test/ -m "docker_required and not extended"
 
 .PHONY: test-all
-test-all:
+test-all: ## Every test except the extended ones
 	source $(VENVDIR)/bin/activate && pytest -s test/ -m "not extended"
 
+##@ Formatting and checks
 .PHONY: lint
-lint:
+lint: ## Check formatting and license headers, then pylint and mypy on src/
 	source $(VENVDIR)/bin/activate && \
 		isort --check . && \
 		black --check . && \
@@ -588,16 +635,18 @@ lint:
 		mypy --disable-error-code=import-untyped src/gbcli/ && \
 		mypy --disable-error-code=import-untyped src/gbcommon/
 
+##@ Test suites
 .PHONY: test-local-build
-test-local-build: .check-test-env
+test-local-build: .check-test-env ## Run the local hello-world sample build (needs Lakehouse, oc login, GITHUB_TOKEN)
 	cd samples/tests/local_hello_world_full/ && gbserver build run && cd -
 
 .PHONY: test-remote-build
-test-remote-build: .check-test-env
+test-remote-build: .check-test-env ## Run the remote Vela sample build (needs Lakehouse, oc login, GITHUB_TOKEN)
 	cd samples/tests/hello-gb-vela/ && gbserver build run && cd -
 
+##@ Admin (lakehouse tables)
 .PHONY: start-watching-builds
-start-watching-builds: check-github-token check-table-prefix
+start-watching-builds: check-github-token check-table-prefix ## Run a build watcher on your prefixed tables (GITHUB_TOKEN, MY_TABLE_PREFIX)
 	gbserver \
 	--gb-admin-table-prefix ${MY_TABLE_PREFIX} \
 	build-watch \
@@ -605,14 +654,14 @@ start-watching-builds: check-github-token check-table-prefix
 	--config samples/config/build-watcher-config.yaml
 
 .PHONY: create-spaces
-create-spaces: check-table-prefix
+create-spaces: check-table-prefix ## Create the staging spaces in your prefixed tables (MY_TABLE_PREFIX)
 	gbserver \
 	--gb-admin-table-prefix "${MY_TABLE_PREFIX}" \
 	create-spaces \
 	--spaces-path samples/config/create-staging-spaces.yaml
 
 .PHONY: delete-tables
-delete-tables: check-table-prefix
+delete-tables: check-table-prefix ## Delete your prefixed admin tables (MY_TABLE_PREFIX; spaces too with MY_DELETE_SPACES_TABLE)
 	@echo "deleting tables with the prefix: ${MY_TABLE_PREFIX} in namespace granite_dot_build.admin"
 	if [[ -n "${MY_DELETE_SPACES_TABLE}" ]] ; then dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_spaces ; fi
 	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_builds
@@ -621,8 +670,8 @@ delete-tables: check-table-prefix
 	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_artifacts
 
 
-clean::
-	@# Help: Clean up the distribution build and the venv 
+##@ Setup
+clean:: ## Remove the venv and the build outputs (dist, build, egg-info)
 	rm -rf $(VENVDIR) dist build 
 	rm -rf src/*egg-info
 
@@ -649,24 +698,25 @@ clean::
 
 YARN ?= yarn
 
+##@ Frontend and Python packaging
 .PHONY: clean-frontend
-clean-frontend:
+clean-frontend: ## Remove the built web dashboard
 	rm -rf frontend/apps/standalone/out frontend/apps/standalone/.next src/gbserver/static/ui
 
 .PHONY: build-frontend
-build-frontend:
+build-frontend: ## Build the web dashboard into src/gbserver/static/ui
 	cd frontend && $(YARN) install --frozen-lockfile && $(YARN) build
 	mkdir -p src/gbserver/static/ui
 	rsync -a --delete frontend/apps/standalone/out/ src/gbserver/static/ui/
 
 .PHONY: build
-build: $(VENVDIR)
+build: $(VENVDIR) ## Build the Python distribution into dist/
 	source $(VENVDIR)/bin/activate &&	\
 	${PIP} install --upgrade build &&	\
 	${PYTHON} -m build
 
 .PHONY: publish 
-publish:: .check-build-env
+publish:: .check-build-env ## Upload dist/ to IBM Artifactory (ARTIFACTORY_USER, ARTIFACTORY_API_KEY)
 	source $(VENVDIR)/bin/activate;	\
 	twine upload --verbose --non-interactive --skip-existing \
 		--repository-url ${ARTIFACTORY_DESTINATION}	\
@@ -674,12 +724,13 @@ publish:: .check-build-env
 		-p ${ARTIFACTORY_API_KEY} \
 		dist/*
 
+##@ Images, release and deployment
 # This publishes a bash image for use in build tests in CI/CD 
-publish-test-images-icr:
+publish-test-images-icr: ## Push bash:latest to ICR for the CI/CD build tests
 	$(DOCKER) pull bash:latest
 	$(MAKE) DOCKER_IMAGE_NAME=bash DOCKER_IMAGE_VERSION=latest publish-icr
 
-publish-icr:
+publish-icr: ## Tag and push DOCKER_IMAGE_NAME:DOCKER_IMAGE_VERSION to ICR
 	#ibmcloud login -q -u "$(IBM_CLOUD_USER)" -apikey "$(IBM_CLOUD_API_KEY)" 
 	$(MAKE) ibmcloud-cr-login
 	#ibmcloud cr login --client $(DOCKER) 
@@ -687,6 +738,7 @@ publish-icr:
 	$(DOCKER) push us.icr.io/cil15-shared-registry/$(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION)
 	# ibmcloud cr image-list | grep $(DOCKER_IMAGE_NAME)
 
+##@ Setup
 # Stop any SkyPilot API server running from the venv we're about to rebuild.
 # The server is a long-lived local process (started lazily by sky.* calls); it
 # keeps the venv's site-packages on its sys.path. If the venv is deleted/rebuilt
@@ -696,7 +748,7 @@ publish-icr:
 # Run this BEFORE deleting the venv. Skipped when the venv (or its sky CLI) does
 # not exist; a no-op when no server is running.
 .PHONY: sky-api-stop
-sky-api-stop:
+sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuilding it)
 	@if [ -f "$(VENVDIR)/bin/activate" ] && [ -x "$(VENVDIR)/bin/sky" ]; then	\
 		echo "Stopping any SkyPilot API server running from $(VENVDIR)";	\
 		source $(VENVDIR)/bin/activate && sky api stop >/dev/null 2>&1 || true;	\
@@ -713,11 +765,11 @@ sky-api-stop:
 # (sky-api-stop + rm) and, for ibm-venv, checks the Artifactory credentials before
 # deleting the existing venv.
 .PHONY: venv
-venv:
+venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B VENV_USE_ARTIFACTORY= $(VENVDIR)
 
 .PHONY: ibm-venv
-ibm-venv:
+ibm-venv: ## (Re)build .venv with all extras, incl. IBM Artifactory deps (ARTIFACTORY_* creds)
 	$(MAKE) -B VENV_INSTALL_TARGET='$(IBM_VENV_INSTALL_TARGET)' VENV_USE_ARTIFACTORY=1 $(VENVDIR)
 
 # Fails if $(VENVDIR) was built as a non-IBM flavor. Guards the targets that run
@@ -759,12 +811,13 @@ $(VENVDIR): pyproject.toml
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
 	echo '$(if $(VENV_USE_ARTIFACTORY),ibm,standalone)' > $(VENV_FLAVOR_FILE)
 
-gbcli:
+gbcli: ## Install gbcli into the venv from its git repo
 	source $(VENVDIR)/bin/activate &&	\
 	${PIP} install "gbcli @ git+ssh://git@${GB_GH_DOMAIN}/granite-dot-build/gbcli.git"
 
+##@ Images, release and deployment
 .PHONY: image
-image: .check-build-env check-git-status-clean
+image: .check-build-env check-git-status-clean ## Build the gbserver image (clean git tree, ARTIFACTORY_* creds)
 	@echo "Using ${DOCKER} to build the image"
 	${DOCKER} build . \
 	-t ${IMAGE_NAME_AND_TAG} \
@@ -776,7 +829,7 @@ image: .check-build-env check-git-status-clean
     
 
 .PHONY: imagex
-imagex: .check-build-env check-git-status-clean
+imagex: .check-build-env check-git-status-clean ## Build the gbserver image for linux/x86_64 (e.g. on Apple silicon)
 	# Cross-platform build. Allow a build on e.g. Mac M1/M2/M3 for the RIS3 cluster
 	@echo "Using ${DOCKER} to build the cross-platform image"
 	${DOCKER} buildx build . \
@@ -791,27 +844,27 @@ imagex: .check-build-env check-git-status-clean
 
 # This is the SPS entry point for dev
 .PHONY: imagepush-dev
-imagepush-dev: gbserver-imagepush-dev sidecar-imagepush-dev
+imagepush-dev: gbserver-imagepush-dev sidecar-imagepush-dev ## Build and push the gbserver and sidecar images to the dev registry
 # This is the SPS entry point for staging (default)
 .PHONY: imagepush-staging
-imagepush-staging: gbserver-imagepush-staging sidecar-imagepush-staging
+imagepush-staging: gbserver-imagepush-staging sidecar-imagepush-staging ## Build and push the gbserver and sidecar images to the staging registry
 # This is the SPS entry point for prod
 .PHONY: imagepush-prod
-imagepush-prod: gbserver-imagepush-prod sidecar-imagepush-prod
+imagepush-prod: gbserver-imagepush-prod sidecar-imagepush-prod ## Build and push the gbserver and sidecar images to the prod registry
 
-gbserver-imagepush-dev: imagex check-container-registry-login
+gbserver-imagepush-dev: imagex check-container-registry-login ## Build and push only the gbserver image to dev
 	@echo "Tagging the dev image: ${IMAGE_NAME_AND_TAG} ${DEV_IMAGE}"
 	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${DEV_IMAGE}
 	@echo "Pushing the dev image ${DEV_IMAGE}"
 	${DOCKER} push ${DEV_IMAGE}
 
-gbserver-imagepush-staging: imagex check-container-registry-login
+gbserver-imagepush-staging: imagex check-container-registry-login ## Build and push only the gbserver image to staging
 	@echo "Tagging the staging image: ${IMAGE_NAME_AND_TAG} ${STAGING_IMAGE}"
 	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${STAGING_IMAGE}
 	@echo "Pushing the staging image ${STAGING_IMAGE}"
 	${DOCKER} push ${STAGING_IMAGE}
 
-gbserver-imagepush-prod: imagex check-container-registry-login
+gbserver-imagepush-prod: imagex check-container-registry-login ## Build and push only the gbserver image to prod
 	@echo "Tagging the prod image: ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE}"
 	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE}
 	@echo "Pushing the prod image ${PROD_IMAGE}"
@@ -823,7 +876,7 @@ gbserver-imagepush-prod: imagex check-container-registry-login
 	# ${DOCKER} push ${PROD_IMAGE_TAG_LATEST}
 
 .PHONY: sidecar-image
-sidecar-image: check-git-status-clean
+sidecar-image: check-git-status-clean ## Build the sidecar monitoring image
 	@echo "Using ${DOCKER} to build the sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG}"
 	${DOCKER} buildx build . \
 	-f Dockerfile.monitoring \
@@ -841,28 +894,28 @@ ibmcloud-cr-login:
 	ibmcloud cr login --client ${DOCKER}
 
 .PHONY: sidecar-imagepush-dev
-sidecar-imagepush-dev: sidecar-image check-container-registry-login
+sidecar-imagepush-dev: sidecar-image check-container-registry-login ## Build and push only the sidecar image to dev
 	@echo "Tagging the dev sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${DEV_SIDECAR_IMAGE}"
 	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${DEV_SIDECAR_IMAGE}
 	@echo "Pushing the dev sidecar image ${DEV_SIDECAR_IMAGE}"
 	${DOCKER} push ${DEV_SIDECAR_IMAGE}
 
 .PHONY: sidecar-imagepush-staging
-sidecar-imagepush-staging: sidecar-image check-container-registry-login
+sidecar-imagepush-staging: sidecar-image check-container-registry-login ## Build and push only the sidecar image to staging
 	@echo "Tagging the staging sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${STAGING_SIDECAR_IMAGE}"
 	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${STAGING_SIDECAR_IMAGE}
 	@echo "Pushing the staging sidecar image ${STAGING_SIDECAR_IMAGE}"
 	${DOCKER} push ${STAGING_SIDECAR_IMAGE}
 
 .PHONY: sidecar-imagepush-prod
-sidecar-imagepush-prod: sidecar-image check-container-registry-login
+sidecar-imagepush-prod: sidecar-image check-container-registry-login ## Build and push only the sidecar image to prod
 	@echo "Tagging the prod sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${PROD_SIDECAR_IMAGE}"
 	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${PROD_SIDECAR_IMAGE}
 	@echo "Pushing the prod sidecar image ${PROD_SIDECAR_IMAGE}"
 	${DOCKER} push ${PROD_SIDECAR_IMAGE}
 
 .PHONY: update-deployment-vpc
-update-deployment-vpc:
+update-deployment-vpc: ## helm upgrade the llm-build-<GB_ENVIRONMENT_LOWER> deployment (asks first)
 	@cat k8s/chart/values-${GB_ENVIRONMENT_LOWER}.yaml | sed "s/gbserver:latest/gbserver:commit-${GIT_COMMIT}/"
 	@echo
 	@echo '-------------------'
@@ -876,7 +929,7 @@ update-deployment-vpc:
 	cd k8s/chart && cat values-${GB_ENVIRONMENT_LOWER}.yaml | sed "s/gbserver:latest/gbserver:commit-${GIT_COMMIT}/" | helm upgrade --namespace ${VPC_K8S_NAMESPACE} --values values.yaml --values - ${LLMB_RELEASE_NAME} .
 
 .PHONY: create-release-branch
-create-release-branch:
+create-release-branch: ## Create a release branch to PR into main
 	@echo Creating a release branch to be PRd into main
 	scripts/create-release-branch.sh
 	@echo After merging the PR to main, please use scripts/tag-main.sh to tag the release.

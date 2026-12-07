@@ -19,7 +19,7 @@ granite.build:
   # is safe; shrinking the pair is not.
   targets:
     gold-smoke:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       # The pair and the dataset as the step's named inputs (student, teacher,
       # corpus) — the step reads their resolved paths itself, so gold_config carries
       # no path for them. Literal paths because the build-test harness passes no

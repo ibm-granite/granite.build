@@ -33,12 +33,6 @@ collect_ignore: list[str] = []
 
 if not _can_import("psutil"):
     collect_ignore += [
-        "integration/ibm/buildrunner/k8s/test_buildrunner_1step_cpu.py",
-        "integration/ibm/buildrunner/k8s/test_buildrunner_1step_gpu.py",
-        "integration/ibm/buildrunner/k8s/test_buildrunner_retry.py",
-        "integration/ibm/buildrunner/k8s/test_buildrunnerjob.py",
-        "integration/ibm/buildrunner/k8s/test_builds.py",
-        "integration/ibm/buildwatcher/test_buildwatcher.py",
         "e2e/sidecar/test_multi_sidecar_cmdmon_delayed_pytest.py",
         "e2e/sidecar/test_multi_sidecar_cmdmon_pytest.py",
         "e2e/sidecar/test_multi_sidecar_pytest.py",
@@ -49,7 +43,6 @@ if not _can_import("psutil"):
     ]
 
 if not _can_import("kubernetes_asyncio"):
-    collect_ignore.append("unit/resilience/test_k8s_retry.py")
     collect_ignore.append("unit/monitoring/test_appwrapper_monitor.py")
     collect_ignore.append("unit/environment/test_cleanup_retry.py")
     collect_ignore.append("integration/environment/test_k8s_raycluster_cleanup.py")

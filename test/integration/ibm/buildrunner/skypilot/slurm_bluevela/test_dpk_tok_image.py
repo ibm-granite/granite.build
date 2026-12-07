@@ -3,7 +3,7 @@
 """DPK tokenization on BlueVela SLURM in IMAGE MODE (containerized Pyxis path).
 
 Runs the shared `dpk` step's ``tokenization2arrow`` transform against the BlueVela
-SLURM environment (space://environments/skypilot/slurm/bluevela, cpu partition)
+SLURM environment (space://home/environments/skypilot-slurm, cpu partition)
 with ``dpk_config.dpk_image`` set to a prebaked DPK image from IBM Container
 Registry. This is the real-cluster counterpart of the step's own local fixture at
 ``steps/data/dpk/skypilot/test/slurm-tok`` — same transform, same args, same derivations;
@@ -59,7 +59,6 @@ The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -68,6 +67,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -83,16 +83,7 @@ pytestmark = pytest.mark.ibm
 # Shares the bluevela xdist group with the sibling fixtures so the BlueVela tests
 # serialize rather than contending for the same login node / SSH ControlMaster socket.
 @pytest.mark.xdist_group(name="buildtest_bv")
-# For this test to run in IBM SPS build tests, it needs to
-# 1) have an environments/skypilot/slurm/bluevela/environment.yaml referencing
-#    the BV_SSH_PRIVATE_KEY secret (IdentityKey: BV_SSH_PRIVATE_KEY)
-# 2) Change the test to use the public IBM space, which uses the ibm secret manager
-# The fixture resolves the `bluevela` env from the remote gb-test space
-# (buildtest.yaml space_uri: git+ssh://.../gb-test.git@gbspace-config).
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/slurm/bluevela/environment.yaml with key reference in gb-test and other space repos",
-)
+@requires_templated_env("skypilot-slurm")
 class TestDPKImageBlueVelaSlurm(AbstractYamlBuildRunnerTest):
     """dpk step in image mode: tokenization2arrow from a prebaked ICR image on BlueVela SLURM."""
 

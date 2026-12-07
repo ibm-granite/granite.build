@@ -5,7 +5,7 @@ granite.build:
   # both images.
   targets:
     bfcl-generate:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # The model checkpoint as a real HF artifact: the launcher queues an
         # hfpull step for it (public model, no token) and stages the download;
@@ -57,7 +57,7 @@ granite.build:
                 accelerators: "H200:1"
                 memory: 256
     bfcl-score:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # The same model artifact the generate target declares: a target only
         # resolves bindings for inputs it declares itself (the granite4-350m

@@ -246,6 +246,10 @@ TAG_STATUS    := sh $(COMMON_MK_DIR)scripts/registry-tag-status.sh
 # Override SPACE_BASE_URI if you nest SPACE_DIR or move the assets tree.
 STEP_TO_ROOT := $(COMMON_MK_DIR)..
 SPACE_BASE_URI ?= file://../$(STEP_TO_ROOT)/configurations/assets
+# Second base_uri, after SPACE_BASE_URI: the developer's templated environments
+# (make templated-envs), as in configurations/spaces/local. gbserver expands the
+# $GB_HOME token; a missing directory is skipped. Set it empty to leave it out.
+SPACE_HOME_URI ?= file://$$GB_HOME/local-space/overlay
 
 # ---- Publish (render into the committed assets tree + copy build tests) ------
 # `make publish-step` promotes a step from this authoring dir into the repo's shared,
@@ -562,7 +566,8 @@ endef
 # Render a self-contained Space into $(SPACE_DIR)/:
 #   $(SPACE_DIR)/steps/$(STEP_PATH)/step.yaml   (+ bundled src/)
 #   $(SPACE_DIR)/steps/$(STEP_PATH)/.gbignore   (the step's own, copied)
-#   $(SPACE_DIR)/space.yaml                       (base_uris -> $(SPACE_BASE_URI))
+#   $(SPACE_DIR)/space.yaml                       (base_uris -> $(SPACE_BASE_URI),
+#                                                  then $(SPACE_HOME_URI))
 # step-template.yaml is rendered by render-step-template above (gb-include lines
 # expanded, then ONLY ${IMAGE_REF} substituted), so runtime Jinja ({{ ... }}) and
 # shell expansions (${VAR}, $(cmd)) in the run/setup blocks pass through
@@ -583,6 +588,9 @@ space:
 	$(call copy-gbignore,$(SPACE_DIR)/steps/$(STEP_PATH))
 	@printf 'name: %s\nsecret_manager:\n  type: local\n  config: {}\nbase_uris:\n  - %s\n' \
 		"$(SPACE_NAME)" "$(SPACE_BASE_URI)" > $(SPACE_DIR)/space.yaml
+	@if [ -n '$(SPACE_HOME_URI)' ]; then \
+		printf '  - %s\n' '$(SPACE_HOME_URI)' >> $(SPACE_DIR)/space.yaml; \
+	fi
 	@if [ -n "$(DEFAULT_ENVIRONMENT)" ]; then \
 		printf 'variables:\n  DEFAULT_ENVIRONMENT: %s\n' "$(DEFAULT_ENVIRONMENT)" >> $(SPACE_DIR)/space.yaml; \
 	fi

@@ -219,8 +219,8 @@ class EnvironmentConfig(Config):
     def _validate_slurm_gpu_sbatch_directives(self) -> "EnvironmentConfig":
         """Reject a non-boolean ``slurm_gpu_sbatch_directives`` at load time.
 
-        The key is optional (off by default; the ibm-bluevela environment sets
-        it true), but when set it must be a bool — a typo like ``flase`` would
+        The key is optional (off by default; the ``skypilot-slurm`` environment
+        template sets it true), but when set it must be a bool — a typo like ``flase`` would
         otherwise silently never opt the environment in.
         """
         raw = (self.config or {}).get("slurm_gpu_sbatch_directives")

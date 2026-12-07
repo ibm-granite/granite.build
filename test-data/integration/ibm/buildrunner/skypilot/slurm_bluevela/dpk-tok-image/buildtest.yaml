@@ -30,21 +30,18 @@ target_expectations:
     # values this build sets. In particular do not assert dpk_version: it is
     # deliberately omitted because image mode ignores it.
     expected_steps:
-      - step_uri: space://steps/dpk
+      - step_uri: space://steps/data/dpk
         config:
           dpk_config:
             transform: tokenization2arrow
             validate: true
             dpk_image: us.icr.io/cil15-shared-registry/preprocessing-pipelines/tokenization-python:dpk-1.1.8
-# Same space as the sibling slurm_bluevela fixtures. Both assets resolve through this
-# one chain, so no test-local space is needed:
-#   * space://environments/skypilot/slurm/bluevela -> gb-test itself
-#   * space://steps/dpk -> gb-test's own base_uri, the assets repo
-#     (assets.git@gbspace-config-dev), at steps/skypilot/dpk. The URI is
-#     space://steps/dpk, not this repo's space://steps/data/dpk, on purpose: in
-#     the assets repo `skypilot` is an env-partition dir, so `dpk` is the step's
-#     real name there. The assets repo has no data/ category.
-space_uri: git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config
+# Same space as the sibling slurm_bluevela fixtures: this repo's public space.
+#   * space://home/environments/skypilot-slurm -> $GB_HOME/local-space/overlay (make templated-envs)
+#   * space://steps/data/dpk -> this repo's published dpk step
+# (An internal copy of this test in granite.build.internal keeps the remote
+# gb-test space and its assets repo's space://steps/dpk.)
+space_uri: ../../../../../../../configurations/spaces/local
 # Happy-path run only. The workload is short, so there is no stable RUNNING window to
 # cancel in; cancellation on this environment is covered by test_1step.py.
 tests:

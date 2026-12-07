@@ -11,7 +11,7 @@ granite.build:
   # 30b reference teacher does.
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       # The step declares both models as named inputs and reads their resolved paths
       # itself; env:// because they already sit on /proj.
       inputs:

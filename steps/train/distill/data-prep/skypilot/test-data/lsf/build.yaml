@@ -16,7 +16,7 @@ granite.build:
   # tokenizer. It also makes this fixture prove the cross-target binding.
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         teacher:
           uri: "env:///proj/granite-build/g4os/models/granite-4.2-3b-nothink"
@@ -53,7 +53,7 @@ granite.build:
               out_dir: "align"
 
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # The tokenizer that DEFINES this corpus, and the ordering edge that guarantees it
         # exists before this target starts.

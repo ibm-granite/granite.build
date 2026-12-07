@@ -19,7 +19,7 @@ of torch. Ten instances make the score noisy; reaching SUCCESS proves:
   checks it landed on the Hub, and deletes it afterwards.
 
 It uses the step's local space and the in-repo environment
-``space://environments/skypilot/slurm/bluevela``, so the step resolves from this
+``space://home/environments/skypilot-slurm``, so the step resolves from this
 source tree. That environment logs in as the shared functional ID with the key in
 the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space from
 ``~/.ssh/ibm-bluevela.key``
@@ -41,7 +41,6 @@ The fixture's build.yaml and buildtest.yaml live in the directory returned by
 ``_get_yaml_spec_dir`` below.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -51,6 +50,7 @@ from libgbtest.buildrunner.buildtest import (
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
 
@@ -85,10 +85,7 @@ def _bluevela_secret_present() -> bool:
         f"(gb secret create {_SECRET} --from-file ~/.ssh/ibm-bluevela.key)"
     ),
 )
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmBlueVelaUnitxtGpu(
     HfPushCleanupMixin, AbstractYamlBuildRunnerTest
 ):

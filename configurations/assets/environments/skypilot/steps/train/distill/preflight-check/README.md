@@ -86,7 +86,7 @@ granite.build:
   name: preflight-check-example
   targets:
     load-student:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
@@ -97,7 +97,7 @@ granite.build:
               probe: load-student
               checkpoint: /proj/run/checkpoints/epoch_hf_2
     tokenizer:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
@@ -108,7 +108,7 @@ granite.build:
               probe: tokenizer
               checkpoint: /proj/run/checkpoints/epoch_hf_2
     tokenizer-fit:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:

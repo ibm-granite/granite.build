@@ -4,7 +4,7 @@
 
 """Integration test: the mcpmark eval step runs end to end on BlueVela SLURM (Skypilot).
 
-Runs mcpmark-filesystem on the shared ``space://environments/skypilot/slurm/bluevela``
+Runs mcpmark-filesystem on the shared ``space://home/environments/skypilot-slurm``
 with granite-4.2-3b served by vLLM inside the job (small LIMIT, phase all):
 upstream's MCP harness, the filesystem MCP server in its enroot sandbox, agentic tool use against the served model, and the aggregated results.json.
 
@@ -20,7 +20,6 @@ BlueVela key for the ``granitebuild`` functional ID is at the path the
 environment names. Also skipped in SPS CI, which has no key on the host.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -29,24 +28,15 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
-
-# The key the shared environment reads (cluster_ssh_configs IdentityFile).
-_BLUEVELA_KEY = Path("~/.ssh/ibm-bluevela.key").expanduser()
 
 
 @extended_testing_only
 # No xdist_group: skypilot_integration already puts it in the serialized
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
-@pytest.mark.skipif(
-    not _BLUEVELA_KEY.is_file(),
-    reason=f"BlueVela granitebuild SSH key not found at {_BLUEVELA_KEY}",
-)
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmBlueVelaEvalMcpmark(AbstractYamlBuildRunnerTest):
     """The mcpmark step runs mcpmark-filesystem end to end on BlueVela SLURM."""
 

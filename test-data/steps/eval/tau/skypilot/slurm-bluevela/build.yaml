@@ -5,7 +5,7 @@ granite.build:
   # both images.
   targets:
     tau-generate:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         granite_generation:
           uri: "env://{{ binding.path }}"
@@ -44,7 +44,7 @@ granite.build:
               sbatch_options:
                 constraint: null
     tau-score:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         generation:
           binding: tau-generate.granite_generation

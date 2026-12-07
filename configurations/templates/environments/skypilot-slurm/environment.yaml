@@ -1,23 +1,29 @@
-# SkyPilot-on-SLURM environment TEMPLATE, shared by the recipes that run on
-# SkyPilot/SLURM from a site file:
+# SkyPilot-on-SLURM environment TEMPLATE. It is not an environment and is in no
+# space: every site-specific value is a placeholder filled from a private parameter
+# file that never enters this repo. example-parameters.yaml beside it lists every key
+# with a fake value. It is rendered in two ways:
 #
-#   recipes/distill/                                    site.example.yaml
-#   recipes/granite-switch/skypilot/slurm/<recipe>/     site.example.yaml
+# - As a templated environment, with every other template that has a parameter
+#   file, into the developer's home space:
 #
-# This file is not an environment and is not in any space. Every site-specific
-# value is a placeholder filled from a private site file that never enters this
-# repo; each recipe's site.example.yaml lists every key with a fake value.
-# Render it into a usable environment with:
+#     make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
 #
-#   scripts/setup-local-space.sh \
-#     --template recipes/environments/skypilot-slurm.template.yaml \
-#     --site <site.yaml> --name <env-name>
+#   which writes $GB_HOME/local-space/overlay/home/environments/skypilot-slurm/.
+#   Build tests and recipes reference it as space://home/environments/skypilot-slurm.
+#   See README.md in this directory.
 #
-# which writes the rendered environment into a standalone space (or, with
-# --out DIR, a private repo backing a shared gbserver) and sets ENVIRONMENT_URI
-# in the site file to it. Pass the same site file to the recipe:
+# - By a recipe that runs from a site file (recipes/distill/,
+#   recipes/granite-switch/skypilot/slurm/<recipe>/, each with a site.example.yaml):
 #
-#   gb build start -f <recipe>/build.yaml --param-file <site.yaml>
+#     scripts/setup-local-space.sh \
+#       --template configurations/templates/environments/skypilot-slurm/environment.yaml \
+#       --site <site.yaml> --name <env-name>
+#
+#   which writes the rendered environment into a standalone space (or, with
+#   --out DIR, a private repo backing a shared gbserver) and sets ENVIRONMENT_URI
+#   in the site file to it. Pass the same site file to the recipe:
+#
+#     gb build start -f <recipe>/build.yaml --param-file <site.yaml>
 #
 # Syntax: the gb CLI's build.yaml parameter syntax, rendered under
 # StrictUndefined, so a key missing from the site file is an error. A value is
@@ -29,7 +35,7 @@
 # Everything SLURM-specific (partitions, account, QOS, constraint, sbatch
 # options) lives here, so the recipes use the generic SkyPilot launcher keys
 # (cluster, zone, accelerators, memory). A CPU-only target may also clear the
-# GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush
+# GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush/dpk
 # defaults below do.
 name: $${ENV_NAME}
 type: Skypilot
@@ -57,11 +63,13 @@ config:
   retry:
     max_retries: 20
     provision_backoff_max: 180
-  # The auto-queued HF I/O steps need no GPU, so send them to the CPU partition
-  # (keyed by step-type slug; a build can still override). A GPU-less I/O job has
-  # no business being pinned to the constrained GPU subset, so they also drop the
-  # GPU constraint below: `null` removes the directive, where "" would emit a
-  # bare `--constraint=`. With an empty GPU_CONSTRAINT there is nothing to drop.
+  # The auto-queued HF I/O steps, and the dpk data-processing step (CPU-only
+  # unless a build asks for GPUs), need no GPU, so send them to the CPU partition
+  # (keyed by step-type slug; a build can still override). A GPU-less job has no
+  # business being pinned to the constrained GPU subset (a site may even reject
+  # GPU-less jobs on its GPU partition), so they also drop the GPU constraint
+  # below: `null` removes the directive, where "" would emit a bare
+  # `--constraint=`. With an empty GPU_CONSTRAINT there is nothing to drop.
   steps:
     hfpull:
       zone: $${CPU_PARTITION}
@@ -69,6 +77,11 @@ config:
       launcher_config: { sbatch_options: { constraint: null } }
 <%- endif %>
     hfpush:
+      zone: $${CPU_PARTITION}
+<%- if GPU_CONSTRAINT %>
+      launcher_config: { sbatch_options: { constraint: null } }
+<%- endif %>
+    dpk:
       zone: $${CPU_PARTITION}
 <%- if GPU_CONSTRAINT %>
       launcher_config: { sbatch_options: { constraint: null } }

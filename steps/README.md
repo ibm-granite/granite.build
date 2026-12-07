@@ -728,8 +728,8 @@ subdirs) are copied — `src/` and cluster-agnostic unit tests at `test/`'s root
 [`eval/eval-example/skypilot/test/test_eval.py`](eval/eval-example/skypilot/test/test_eval.py)) stay Mode-1
 only.
 
-**Remote-space (IBM) build tests.** A cluster that only an IBM space defines (e.g.
-BlueVela SLURM, `space://environments/skypilot/slurm/bluevela`) needs a fixture whose
+**Remote-space (IBM) build tests.** A cluster whose environment only a remote IBM space
+defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
 `git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config`. Mark such a
 test `pytestmark = pytest.mark.ibm`. `publish-step` copies a **remote** `space_uri`
@@ -759,18 +759,21 @@ both test modes: `make publish-step` copies the whole `test-data/<cluster>/` fol
 environment included. The step still comes from the generated space, so the test
 exercises your local source.
 
-The example is [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/).
-Its `build.yaml` runs on the shared BlueVela SLURM environment by default; the
-`environment.yaml` beside it is a ready-made copy to edit when testing environment
-changes, by switching to `environment_uri: file:.`. Notes:
+For example, [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/)
+runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
+that environment, copy your rendered one
+(`$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, from
+`make templated-envs`) beside its `build.yaml`, edit it, and switch to
+`environment_uri: file:.`. Don't commit a copy of a templated environment: it holds your
+site's hosts, users and paths. Notes:
 
 * The fixture folder is what's loaded as the environment, so it must hold exactly one
   `environment.yaml`. To ship several, give each its own folder (`environments/<name>/`)
   and reference it with a relative path, `file:environments/<name>`: a relative path is
   looked up from the current directory first, then in the build's own directory.
-* Start from the shared environment (`configurations/assets/environments/...`) and
-  edit the copy; the shared one is unaffected. Say in its header comment where it came
-  from.
+* Start from the shared environment (`configurations/assets/environments/...`, or your
+  rendered templated one) and edit the copy; the shared one is unaffected. Say in its
+  header comment where it came from.
 * `file:` environment URIs work only on a standalone server, which `make test` uses.
 * The same rule applies to a relative `file:` `step_uri`, so a fixture can also ship a
   small helper step (`file:steps/<name>`). Don't use it for the step under test: that

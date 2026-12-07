@@ -92,7 +92,7 @@ granite.build:
   name: data-mixture-example
   targets:
     sources:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         corpus_source:
           uri: "env://{{ binding.path }}"
@@ -109,7 +109,7 @@ granite.build:
               shuffle_seed: 42
               output_dir: /proj/run/sources
     prep:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         source_dataset: {binding: sources.corpus_source}
       steps:

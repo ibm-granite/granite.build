@@ -13,7 +13,6 @@ environment's shared .sqsh cache (slurm_image_cache, #560): a cold cache imports
 it once in a CPU job before the GPU job starts.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -22,24 +21,15 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
-
-# The key the bluevela SLURM environment reads (cluster_ssh_configs IdentityFile).
-_BLUEVELA_KEY = Path("~/.ssh/ibm-bluevela.key").expanduser()
 
 
 @extended_testing_only
 # No xdist_group: skypilot_integration already puts it in the serialized
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
-@pytest.mark.skipif(
-    not _BLUEVELA_KEY.is_file(),
-    reason=f"BlueVela granitebuild SSH key not found at {_BLUEVELA_KEY}",
-)
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmBluevelaTrainOpeninstructSft(AbstractYamlBuildRunnerTest):
     """openinstruct-sft step: single-GPU SFT end to end on BlueVela SLURM."""
 

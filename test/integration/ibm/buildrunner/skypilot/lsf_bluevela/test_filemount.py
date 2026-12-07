@@ -15,16 +15,15 @@ The ``file_mounts`` relative-source resolution is cloud-agnostic (same
 gives coverage that the feature works when the underlying cloud is BlueVela LSF.
 
 Runs against the real BlueVela cluster (like the sibling bluevela build tests):
-no local cluster probe. For this test to run in IBM SPS build tests it needs an
-``environments/skypilot/lsf/bluevela/environment.yaml`` referencing the
-``BV_SSH_PRIVATE_KEY`` secret; without that it uses the local space and expects a
-local ``~/.ssh/ibm-bluevela.key`` (so it can be run locally with cluster access).
+no local cluster probe. It runs on space://home/environments/skypilot-lsf, which
+``make templated-envs`` renders into the home space from the developer's
+skypilot-lsf.yaml parameter file; until then, and on SPS CI/CD hosts, it is skipped
+(``requires_templated_env``).
 
 The fixture's build.yaml, buildtest.yaml, and test space live in the directory
 returned by _get_yaml_spec_dir below.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -33,6 +32,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -43,10 +43,7 @@ pytestmark = pytest.mark.ibm
 # shared spaces carry a bluevela environment.yaml with the SSH-key secret ref.
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/lsf/bluevela/environment.yaml with key reference in gb-test and other space repos",
-)
+@requires_templated_env("skypilot-lsf")
 class TestSkypilotBlueVelaFileMount(AbstractYamlBuildRunnerTest):
     """Custom step copies a step-relative dir via file_mounts on BlueVela LSF."""
 

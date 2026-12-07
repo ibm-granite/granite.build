@@ -13,7 +13,7 @@ granite.build:
   # and no real files need to exist on disk. Keeps the test HF-free/fast.
   targets:
     filemount:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # env:// input: a shared-FS path pulled as a no-op. The path need not
         # exist and its value isn't asserted; it just flows to the command as a
