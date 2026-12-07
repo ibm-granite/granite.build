@@ -48,6 +48,8 @@ pytestmark = pytest.mark.ibm
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")
+# above buildtest.yaml's timeout_minutes (30); pyproject's global 1200s would kill it first
+@pytest.mark.timeout(2100)
 class TestSkypilotBlueVelaSlurm1Step(AbstractYamlBuildRunnerTest):
     """Single containerized command step on BlueVela SLURM (cpu partition), real hf:// I/O."""
 
