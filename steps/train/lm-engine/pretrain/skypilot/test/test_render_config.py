@@ -443,7 +443,7 @@ def test_cos_keep_must_be_a_positive_integer(keep, message):
     assert cos_errs(cos_keep=keep) == [message]
 
 
-def test_cos_keep_missing_defaults_to_two():
+def test_cos_keep_missing_validates():
     k = copy.deepcopy(BASE)
     k.update(COS_ON)
     del k["cos_keep"]
