@@ -21,6 +21,7 @@
 import copy
 import html
 import json
+import logging
 import math
 import os
 import random
@@ -71,6 +72,75 @@ from trl.data_utils import (
 from trl.experimental.utils import empty_cache, truncate_dataset
 from trl.extras.profiling import profiling_decorator
 from trl.generation.vllm_client import VLLMClient
+
+_LOGGER = logging.getLogger(__name__)
+
+# Call sites whose stream restore has already been logged: a weight sync happens every
+# vllm_sync_frequency steps, and each one logs at most once per process (#869).
+_STREAM_RESTORE_LOGGED: set[str] = set()
+
+
+def _restore_default_cuda_stream(where: str) -> None:
+    """Make the default CUDA stream current again after vLLM switched it (#869).
+
+    WHY THIS EXISTS. With use_vllm in server mode, trl's ``VLLMClient.init_communicator``
+    builds the trainer side of the weight-transfer group through vLLM's
+    ``PyNcclCommunicator``, whose ``_init_comm`` -- and every one of its collectives that
+    runs with ``stream=None`` -- calls vLLM's ``current_stream()``
+    (vllm/utils/torch_utils.py). On first use per thread that creates a dedicated CUDA
+    stream and switches the thread to it via ``torch.cuda.set_stream`` (which vLLM has
+    patched to also record the stream in a thread-local), and nothing switches back. The
+    trainer's forward and backward then run on vLLM's stream, while DeepSpeed ZeRO-3
+    orders its gradient bucket copy and reduce-scatter against ``default_stream()``
+    (deepspeed/runtime/zero/stage3.py, ``__add_grad_to_ipg_bucket``): on the thread the
+    copy races the backward, reads unwritten bf16 memory, and the gradient comes out
+    non-finite -- which AdamW turns into NaN weights even at learning rate 0.
+
+    ``torch.cuda.set_stream(torch.cuda.default_stream(device))`` puts the default stream
+    back. By the time vLLM can leak a stream that alias is vLLM's patched one (the leak
+    only happens because vLLM patched it), so the restore also updates vLLM's
+    thread-local and the next pynccl collective agrees with torch about what is current.
+    The device is the current one: trl's ``init_communicator`` calls
+    ``torch.cuda.set_device`` for the communicator's device before building it, and
+    nothing changes the device in between.
+
+    A no-op without CUDA and when the default stream is already current, so every rank
+    may call it. Safe in colocate mode too: vLLM's engine core runs on its own threads
+    and enters the streams it needs per operation, so the trainer's main thread sitting
+    on the default stream between calls is what both sides assume -- and what DeepSpeed
+    requires.
+
+    Args:
+        where: the call site, named in the one info-level log line per process and site.
+    """
+    if not torch.cuda.is_available():
+        return
+    device = torch.cuda.current_device()
+    current = torch.cuda.current_stream()
+    default = torch.cuda.default_stream(device)
+    if current == default:
+        return
+    torch.cuda.set_stream(default)
+    if where not in _STREAM_RESTORE_LOGGED:
+        _STREAM_RESTORE_LOGGED.add(where)
+        _LOGGER.info(
+            "restored the default CUDA stream after %s (was %r)", where, current
+        )
+
+
+def _as_float_or_none(value) -> float | None:
+    """``value`` as a float, or None when it cannot be read as one.
+
+    The gradient-norm guard must never reject a value it cannot judge: with DeepSpeed
+    clipping off, ``get_global_grad_norm()`` returns None, and a structured value is left
+    alone rather than guessed at.
+    """
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 class MultiVLLMClient:
@@ -3240,6 +3310,13 @@ class CustomGOLDTrainer(GOLDTrainer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # super().__init__ built trl's VLLMGeneration and, in server mode on the main
+        # process, called VLLMClient.init_communicator -- which leaves vLLM's dedicated
+        # CUDA stream current on this thread (#869). Everything below, and the training
+        # loop, assumes the default stream; DeepSpeed ZeRO-3 orders its gradient bucket
+        # copy against it. A no-op without CUDA, without vLLM, or when the stream was
+        # never switched, so every rank and the CPU-only paths call it freely.
+        _restore_default_cuda_stream("trainer init")
         self.model_accepts_loss_kwargs = False
         self._last_log_time = time.time()
         if int(getattr(self.args, "stop_at_step", 0) or 0) > 0:
@@ -3353,59 +3430,9 @@ class CustomGOLDTrainer(GOLDTrainer):
             # the server sees the trained weights every vllm_sync_frequency steps as before.
             self.add_callback(_VLLMWeightSyncCallback(self))
 
-        # More servers than the one GOLDTrainer connected to: add a client per extra server and
-        # put the set where VLLMGeneration reads it, so generation and weight sync reach all.
-        if (
-            self.use_vllm
-            and self.vllm_mode == "server"
-            and self.accelerator.is_main_process
-            and self.args.vllm_num_servers > 1
-        ):
-            hosts_str = os.environ.get("VLLM_SERVER_HOSTS", "")
-            ports_str = os.environ.get("VLLM_SERVER_PORTS", "")
-            nccl_ports_str = os.environ.get("VLLM_NCCL_COORDINATOR_PORTS", "")
-            if not hosts_str or not ports_str or not nccl_ports_str:
-                raise ValueError(
-                    "VLLM_SERVER_HOSTS, VLLM_SERVER_PORTS, and VLLM_NCCL_COORDINATOR_PORTS "
-                    "environment variables must be set when vllm_num_servers > 1."
-                )
-            hosts = hosts_str.split(",")
-            ports = [int(p) for p in ports_str.split(",")]
-            nccl_ports = [int(p) for p in nccl_ports_str.split(",")]
-            if len(hosts) != self.args.vllm_num_servers:
-                raise ValueError(
-                    f"Expected {self.args.vllm_num_servers} hosts in VLLM_SERVER_HOSTS, got {len(hosts)}."
-                )
-            first = self.vllm_client
-            servers = list(zip(hosts, ports, nccl_ports))
-            first_url = first.base_url.rstrip("/")
-            extra = [(h, p, n) for h, p, n in servers if f"http://{h}:{p}" != first_url]
-            if len(extra) != len(servers) - 1:
-                raise ValueError(
-                    f"vllm_server_host/port ({first_url}) must be one of the servers in "
-                    f"VLLM_SERVER_HOSTS/PORTS ({servers}); it is the one trl already joined."
-                )
-            first_nccl = [n for h, p, n in servers if f"http://{h}:{p}" == first_url][0]
-            if first_nccl != self.args.vllm_group_port:
-                # trl joined that server's weight-transfer group on vllm_group_port; a
-                # different port listed for it would be silently ignored.
-                raise ValueError(
-                    f"VLLM_NCCL_COORDINATOR_PORTS lists {first_nccl} for {first_url}, but trl "
-                    f"joined it on vllm_group_port={self.args.vllm_group_port}; set them equal."
-                )
-            clients = [first]
-            for host, port, nccl_port in extra:
-                client = VLLMClient(
-                    host=host,
-                    server_port=port,
-                    group_port=nccl_port,
-                    connection_timeout=self.args.vllm_server_timeout,
-                )
-                client.init_communicator(device=self.accelerator.device)
-                clients.append(client)
-            self.vllm_client = MultiVLLMClient(clients)
-            self.vllm_generation.vllm_client = self.vllm_client
-            print(f"MultiVLLMClient initialized with {len(clients)} servers: {servers}")
+        # More servers than the one GOLDTrainer connected to: one client per extra server,
+        # and the default CUDA stream restored after their init_communicator calls (#869).
+        self._init_multi_server_vllm_clients()
 
         if (
             self.use_uld_loss
@@ -3552,6 +3579,71 @@ class CustomGOLDTrainer(GOLDTrainer):
                 from transformers.convert_slow_tokenizer import bytes_to_unicode
 
                 self._unicode_to_byte = {v: k for k, v in bytes_to_unicode().items()}
+
+    def _init_multi_server_vllm_clients(self):
+        """More servers than the one GOLDTrainer connected to: add a client per extra
+        server and put the set where VLLMGeneration reads it, so generation and weight
+        sync reach all. Moved out of __init__ unchanged (same condition, same body) so
+        its handling of the CUDA stream is testable without the vLLM stack.
+
+        Each extra client's init_communicator builds another PyNcclCommunicator, each of
+        which can leave vLLM's dedicated stream current on this thread (#869), so the
+        default stream is restored once after the loop; a no-op on the ranks whose
+        stream was never switched.
+        """
+        if not (
+            self.use_vllm
+            and self.vllm_mode == "server"
+            and self.accelerator.is_main_process
+            and self.args.vllm_num_servers > 1
+        ):
+            return
+        hosts_str = os.environ.get("VLLM_SERVER_HOSTS", "")
+        ports_str = os.environ.get("VLLM_SERVER_PORTS", "")
+        nccl_ports_str = os.environ.get("VLLM_NCCL_COORDINATOR_PORTS", "")
+        if not hosts_str or not ports_str or not nccl_ports_str:
+            raise ValueError(
+                "VLLM_SERVER_HOSTS, VLLM_SERVER_PORTS, and VLLM_NCCL_COORDINATOR_PORTS "
+                "environment variables must be set when vllm_num_servers > 1."
+            )
+        hosts = hosts_str.split(",")
+        ports = [int(p) for p in ports_str.split(",")]
+        nccl_ports = [int(p) for p in nccl_ports_str.split(",")]
+        if len(hosts) != self.args.vllm_num_servers:
+            raise ValueError(
+                f"Expected {self.args.vllm_num_servers} hosts in VLLM_SERVER_HOSTS, got {len(hosts)}."
+            )
+        first = self.vllm_client
+        servers = list(zip(hosts, ports, nccl_ports))
+        first_url = first.base_url.rstrip("/")
+        extra = [(h, p, n) for h, p, n in servers if f"http://{h}:{p}" != first_url]
+        if len(extra) != len(servers) - 1:
+            raise ValueError(
+                f"vllm_server_host/port ({first_url}) must be one of the servers in "
+                f"VLLM_SERVER_HOSTS/PORTS ({servers}); it is the one trl already joined."
+            )
+        first_nccl = [n for h, p, n in servers if f"http://{h}:{p}" == first_url][0]
+        if first_nccl != self.args.vllm_group_port:
+            # trl joined that server's weight-transfer group on vllm_group_port; a
+            # different port listed for it would be silently ignored.
+            raise ValueError(
+                f"VLLM_NCCL_COORDINATOR_PORTS lists {first_nccl} for {first_url}, but trl "
+                f"joined it on vllm_group_port={self.args.vllm_group_port}; set them equal."
+            )
+        clients = [first]
+        for host, port, nccl_port in extra:
+            client = VLLMClient(
+                host=host,
+                server_port=port,
+                group_port=nccl_port,
+                connection_timeout=self.args.vllm_server_timeout,
+            )
+            client.init_communicator(device=self.accelerator.device)
+            clients.append(client)
+        self.vllm_client = MultiVLLMClient(clients)
+        self.vllm_generation.vllm_client = self.vllm_client
+        print(f"MultiVLLMClient initialized with {len(clients)} servers: {servers}")
+        _restore_default_cuda_stream("multi-server vllm init")
 
     def _configure_vllm_generation(self) -> None:
         """Set the sampling parameters trl's VLLMGeneration sends to this trainer's values.
@@ -4482,6 +4574,43 @@ class CustomGOLDTrainer(GOLDTrainer):
         self._timing_weight_sync_params = len(
             self.vllm_generation._weight_metadata or []
         )
+        # In server mode the sync streams the tensors through vLLM's pynccl on this
+        # thread, whose collectives can leave vLLM's dedicated stream current (#869);
+        # in colocate mode it loads them in-process and the restore is a no-op unless
+        # something switched the stream. Every rank calls it, harmless where nothing
+        # was switched.
+        _restore_default_cuda_stream("weight sync")
+
+    def _get_grad_norm(self, model, grad_norm=None):
+        """Refuse a non-finite gradient norm, before the optimizer step (#869).
+
+        transformers (5.20.2, Trainer._run_epoch) calls this on every rank after
+        clipping and before optimizer.step(). With DeepSpeed, the value is the engine's
+        global all-reduced norm (accelerate's clip_grad_norm_ returns
+        get_global_grad_norm()), so every rank holds the same number and raises
+        together: no rank enters the ZeRO step collectives alone, and the run fails
+        instead of hanging. A non-finite gradient makes AdamW's update inf/inf = NaN
+        even at learning rate 0, so before this guard a corrupted step silently trained
+        on NaN weights forever (loss 0, grad_norm sqrt(2), issue #869).
+
+        A value the guard cannot read as a float -- None, which is what
+        get_global_grad_norm returns when DeepSpeed's own clipping is off -- passes
+        through untouched, as does every finite one.
+        """
+        value = super()._get_grad_norm(model, grad_norm=grad_norm)
+        number = _as_float_or_none(value)
+        if number is not None and not math.isfinite(number):
+            state = getattr(self, "state", None)
+            step = getattr(state, "global_step", None)
+            # HF increments global_step only after the optimizer step, so the step being
+            # computed is one more than the state holds.
+            step = step + 1 if isinstance(step, int) else "unknown"
+            raise FloatingPointError(
+                f"CustomGOLDTrainer step {step}: gradient norm is {number!r}; a "
+                "non-finite gradient makes AdamW's update NaN even at learning rate 0, "
+                "so the run stops here instead of training a ruined model."
+            )
+        return value
 
     def _build_alignment_groups_at_bytes_from_completion_ids(
         self, completion_ids, new_completion_ids
