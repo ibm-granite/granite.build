@@ -13,6 +13,7 @@ count as relative.
 
 import logging
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -365,6 +366,45 @@ class TestBuildWithEnvBesideBuildYaml:
 
         assert env_uris[0] != env_uris[1]
         assert hashes[0] == hashes[1]
+
+    def test_output_target_hash_is_the_same_across_builds(
+        self, tmp_path, in_dir, monkeypatch
+    ):
+        """``{{ target_hash }}`` in an output URI doesn't change with the workspace.
+
+        A step shipped next to the build.yaml (``file:steps/<name>``) is
+        anchored to each build's own copy. ``target_hash`` is documented to be
+        the same whenever the same steps run on the same inputs, across
+        separate builds, so it must hash the step URI as written.
+        """
+        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        fixture = tmp_path / "fixture"
+        _write_env_beside_build_yaml(fixture)
+        shutil.copytree(
+            _REPO / "src" / "gbserver" / "builtins" / "steps" / "bash" / "command",
+            fixture / "steps" / "cmd",
+        )
+        build_yaml = fixture / "build.yaml"
+        build_yaml.write_text(
+            build_yaml.read_text().replace("space://steps/command", "file:steps/cmd")
+            + "      outputs:\n"
+            + "        model:\n"
+            + "          uri: file:///tmp/out-{{ target_hash }}\n"
+        )
+        in_dir(tmp_path)
+        space = Space(f"file://{_REPO / 'configurations' / 'spaces' / 'local'}")
+
+        step_uris, output_uris = [], []
+        for name in ("w1", "w2"):
+            build = Build(build_dir=fixture, space=space, workspace_dir=tmp_path / name)
+            target = build.targets["t"]
+            step_uris.append(target.config.steps[0].step_uri)
+            BuildRun(build)._BuildRun__resolve_output_uris(target)
+            output_uris.append(target.config.outputs["model"].uri)
+
+        assert step_uris[0] != step_uris[1]  # anchored to each build's copy
+        assert "{{" not in output_uris[0]
+        assert output_uris[0] == output_uris[1]
 
     def test_file_dot_loads_the_env_shipped_with_the_build(
         self, tmp_path, in_dir, monkeypatch
