@@ -521,6 +521,62 @@ def test_cos_counts_csv_needs_size_and_documents(tmp_path):
     assert any("size" in e and "documents" in e for e in found), found
 
 
+def _manifest_without_tokens(tmp_path):
+    manifest = tmp_path / "manifest"
+    (manifest / "sub_a").mkdir(parents=True)
+    (manifest / "meta").mkdir()
+    (manifest / "meta" / "counts.csv").write_text(
+        "dataset/filename,size,documents\n/sub_a/data/x.parquet,10,2\n"
+    )
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet")
+    return manifest, objects
+
+
+def test_cos_counts_csv_needs_tokens_when_weights_are_unset(tmp_path):
+    # get_datasets_weights() sums int(row["tokens"]) per sub-dataset then.
+    manifest, objects = _manifest_without_tokens(tmp_path)
+    found = dc.check_data(cos_knobs(manifest), open_fs=lambda: FakeS3(objects))
+    assert len(found) == 1, found
+    assert "'tokens'" in found[0] and "weights" in found[0]
+
+
+def test_cos_counts_csv_without_tokens_is_fine_with_weights(tmp_path):
+    manifest, objects = _manifest_without_tokens(tmp_path)
+    found = dc.check_data(
+        cos_knobs(manifest, weights="1"), open_fs=lambda: FakeS3(objects)
+    )
+    assert found == []
+
+
+def test_main_reports_the_cos_objects_it_read(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dc, "load_tokenizer", _ok_loader)
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    objects = tmp_path / "objects"
+    for row in ROWS:
+        put(objects, row.lstrip("/"))
+    monkeypatch.setattr(dc, "open_cos_fs", lambda: FakeS3(objects))
+    assert dc.main(["--knobs", json.dumps(cos_knobs(manifest))]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "data-check: cos ok s3://example-bucket/tables/example/sub_a/data/x.parquet "
+        "(1 columns)",
+        "data-check: cos ok s3://example-bucket/tables/example/sub_b/data/z.parquet "
+        "(1 columns)",
+        "data-check: ok",
+    ]
+
+
+def test_cos_report_skips_objects_with_errors(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS[:1])
+    objects = tmp_path / "objects"
+    put(objects, "sub_a/data/x.parquet", columns=("text",))
+    report = []
+    found = dc.check_data(
+        cos_knobs(manifest), open_fs=lambda: FakeS3(objects), report=report
+    )
+    assert found and report == []
+
+
 def test_cos_sub_dataset_without_rows(tmp_path):
     manifest = cos_manifest(tmp_path / "manifest", ROWS[:2])
     (manifest / "sub_b").mkdir()

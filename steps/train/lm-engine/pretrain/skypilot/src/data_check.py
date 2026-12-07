@@ -36,7 +36,9 @@ dataloader as ``lm_engine/training/data/ibm.py``):
   name holds both ``counts`` and ``csv`` -- so ``dataset_path`` is a *manifest*:
   that CSV plus one empty folder per sub-dataset. The shard walk above is
   replaced by: exactly one counts CSV, carrying the ``dataset/filename``,
-  ``size`` and ``documents`` columns ``setup()`` reads; ``file_type`` is
+  ``size`` and ``documents`` columns ``setup()`` reads, and the ``tokens``
+  column too when ``weights`` is unset (``get_datasets_weights()`` then sums
+  ``int(row["tokens"])`` per sub-dataset to weight the mix); ``file_type`` is
   ``hf_parquet`` and ``cos_bucket``/``cos_root`` are set; every sub-dataset has
   a row (``setup()`` keeps rows holding ``/<sub>/``, by ``rfind``); and the
   first of them (sorted, as ``setup()`` sorts) is read from COS as the handler's
@@ -45,7 +47,9 @@ dataloader as ``lm_engine/training/data/ibm.py``):
   ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY`` and ``AWS_REGION``. Only the
   parquet *footer* is read, and the column rules above apply to it. This proves
   the keys and that COS is reachable from the CPU node data-check runs on, not
-  from the GPU nodes; credential values never appear in an error.
+  from the GPU nodes; credential values never appear in an error. On success
+  the CLI prints one ``data-check: cos ok s3://<bucket>/<key> (<n> columns)``
+  line per object it read, before the final ``data-check: ok``.
 * the tokenizer directory loads, and its ``bos``/``eos``/``pad`` ids match the
   knobs -- ``model_wrapper/base.py::_setup_model`` asserts all three at model
   construction, each guarded by ``is not None`` on the *tokenizer* side. A
@@ -198,6 +202,8 @@ def _column_errors(
 _COS_SECRETS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 #: Columns of the counts CSV ``StreamingDocDataset.setup()`` reads in COS mode.
 _COUNTS_COLUMNS = ("dataset/filename", "size", "documents")
+#: The column ``get_datasets_weights()`` sums per sub-dataset when weights is unset.
+_TOKENS_COLUMN = "tokens"
 
 
 def open_cos_fs():
@@ -237,8 +243,13 @@ def _counts_files(dataset_path: str) -> list[str]:
     return sorted(x for x in os.listdir(meta) if "counts" in x and "csv" in x)
 
 
-def _manifest_rows(dataset_path: str) -> tuple[list[str], list[str]]:
-    """(``dataset/filename`` values, errors) from the manifest's counts CSV."""
+def _manifest_rows(
+    dataset_path: str, need_tokens: bool = False
+) -> tuple[list[str], list[str]]:
+    """(``dataset/filename`` values, errors) from the manifest's counts CSV.
+
+    ``need_tokens``: weights is unset, so the loader reads ``tokens`` as well.
+    """
     import csv
 
     meta = os.path.join(dataset_path, "meta")
@@ -264,6 +275,13 @@ def _manifest_rows(dataset_path: str) -> tuple[list[str], list[str]]:
                     f"{path} lacks the column(s) {missing}; lm-engine's setup() reads "
                     f"{list(_COUNTS_COLUMNS)} from it (size and documents too)"
                 ]
+            if need_tokens and _TOKENS_COLUMN not in (reader.fieldnames or []):
+                return [], [
+                    f"{path} lacks the column {_TOKENS_COLUMN!r}; with weights unset "
+                    "lm-engine's get_datasets_weights() sums it per sub-dataset to "
+                    "weight the mix (set weights, or rebuild the manifest with "
+                    "cos_manifest.py)"
+                ]
             return [row["dataset/filename"] or "" for row in reader], []
     except (OSError, csv.Error, UnicodeDecodeError) as exc:
         return [], [f"cannot read {path}: {exc}"]
@@ -284,8 +302,13 @@ def _check_cos(
     dataset_path: str,
     sub_datasets: list[str],
     open_fs: Callable[[], Any] | None,
+    report: list[str] | None = None,
 ) -> list[str]:
-    """The shard check for a COS manifest: one parquet footer per sub-dataset."""
+    """The shard check for a COS manifest: one parquet footer per sub-dataset.
+
+    Each object read cleanly is appended to ``report`` as a
+    ``cos ok s3://<bucket>/<key> (<n> columns)`` line.
+    """
     errors: list[str] = []
     if knobs.get("file_type") != "hf_parquet":
         errors.append(
@@ -299,7 +322,9 @@ def _check_cos(
         if not _is_set(value):
             errors.append(f"cos_stream is on, so {key} must be set")
 
-    rows, row_errors = _manifest_rows(dataset_path)
+    rows, row_errors = _manifest_rows(
+        dataset_path, need_tokens=not _is_set(knobs.get("weights"))
+    )
     errors += row_errors
     if errors:
         return errors
@@ -351,17 +376,26 @@ def _check_cos(
                 )
             )
             continue
-        errors += _column_errors(
+        column_errors = _column_errors(
             f"s3://{obj}", columns, "hf_parquet", str(knobs.get("col_name"))
         )
+        errors += column_errors
+        if report is not None and not column_errors:
+            report.append(f"cos ok s3://{obj} ({len(columns)} columns)")
     return errors
 
 
-def check_data(knobs: dict, *, open_fs: Callable[[], Any] | None = None) -> list[str]:
+def check_data(
+    knobs: dict,
+    *,
+    open_fs: Callable[[], Any] | None = None,
+    report: list[str] | None = None,
+) -> list[str]:
     """Errors about ``dataset_path``/``sub_datasets``/``weights``/shard files.
 
     With ``cos_stream`` on the shards are COS objects named by the manifest;
-    ``open_fs`` (default ``open_cos_fs``) returns the filesystem to read them.
+    ``open_fs`` (default ``open_cos_fs``) returns the filesystem to read them,
+    and each object read is noted in ``report`` (if given).
     """
     errors: list[str] = []
 
@@ -406,7 +440,7 @@ def check_data(knobs: dict, *, open_fs: Callable[[], Any] | None = None) -> list
     errors += _check_weights(knobs, len(sub_datasets))
 
     if _flag(knobs.get("cos_stream")):
-        return errors + _check_cos(knobs, dataset_path, sub_datasets, open_fs)
+        return errors + _check_cos(knobs, dataset_path, sub_datasets, open_fs, report)
 
     if file_type in FILE_TYPES:
         ext = _SHARD_EXT[file_type]
@@ -510,9 +544,15 @@ def check(
     *,
     load_tokenizer: Callable[[str], Any] | None = None,
     open_fs: Callable[[], Any] | None = None,
+    report: list[str] | None = None,
 ) -> list[str]:
-    """Every error in the knobs' dataset and tokenizer (empty = ok)."""
-    return check_data(knobs, open_fs=open_fs) + check_tokenizer(knobs, load_tokenizer)
+    """Every error in the knobs' dataset and tokenizer (empty = ok).
+
+    ``report`` collects what was read from COS (see ``check_data``).
+    """
+    return check_data(knobs, open_fs=open_fs, report=report) + check_tokenizer(
+        knobs, load_tokenizer
+    )
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────
@@ -531,11 +571,14 @@ def main(argv=None) -> int:
 
     # No loader passed: check_tokenizer() falls back to the module-level
     # load_tokenizer, which a test (and a caller) can swap.
-    errors = check(knobs)
+    report: list[str] = []
+    errors = check(knobs, report=report)
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
         return 1
+    for line in report:
+        print(f"data-check: {line}")
     print("data-check: ok")
     return 0
 
