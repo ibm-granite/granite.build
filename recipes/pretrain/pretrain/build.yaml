@@ -229,17 +229,30 @@ $${ NCCL_ENV_must_be_a_mapping }
 <%- if COS and (FILE_TYPE | string | trim) != "hf_parquet" %>
 $${ FILE_TYPE_must_be_hf_parquet_when_COS_STREAM_is_true }
 <%- endif %>
-<%- if COS and (COS_BUCKET | string | trim | lower) in ("", "null", "none") %>
+# "is not defined" first: a site file that omits a key would otherwise stop the
+# render with a bare UndefinedError instead of the message naming the key.
+<%- if COS and (COS_BUCKET is not defined or (COS_BUCKET | string | trim | lower) in ("", "null", "none")) %>
 $${ COS_BUCKET_must_be_set_when_COS_STREAM_is_true }
 <%- endif %>
-<%- if COS and (COS_ROOT | string | trim | lower) in ("", "null", "none") %>
+<%- if COS and (COS_ROOT is not defined or (COS_ROOT | string | trim | lower) in ("", "null", "none")) %>
 $${ COS_ROOT_must_be_set_when_COS_STREAM_is_true }
 <%- endif %>
-<%- if COS and (COS_ENDPOINT | string | trim | lower) in ("", "null", "none") %>
+<%- if COS and (COS_ENDPOINT is not defined or (COS_ENDPOINT | string | trim | lower) in ("", "null", "none")) %>
 $${ COS_ENDPOINT_must_be_set_when_COS_STREAM_is_true }
 <%- endif %>
-<%- if COS and (COS_CACHE_DIR | string | trim | lower) in ("", "null", "none") %>
+<%- if COS and COS_REGION is not defined %>
+$${ COS_REGION_must_be_set_in_the_site_when_COS_STREAM_is_true }
+<%- endif %>
+<%- if COS and (COS_CACHE_DIR is not defined or (COS_CACHE_DIR | string | trim | lower) in ("", "null", "none")) %>
 $${ COS_CACHE_DIR_must_be_set_when_COS_STREAM_is_true }
+<%- endif %>
+# An empty secret name is not "no secret": gbserver falls back to the env_name
+# (AWS_ACCESS_KEY_ID), a space secret that most likely does not exist.
+<%- if COS and (COS_ACCESS_KEY_SECRET | string | trim | lower) in ("", "null", "none") %>
+$${ COS_ACCESS_KEY_SECRET_must_name_a_space_secret_when_COS_STREAM_is_true }
+<%- endif %>
+<%- if COS and (COS_SECRET_KEY_SECRET | string | trim | lower) in ("", "null", "none") %>
+$${ COS_SECRET_KEY_SECRET_must_name_a_space_secret_when_COS_STREAM_is_true }
 <%- endif %>
 # An empty COS_KEEP would render cos_keep as a YAML null, which the step refuses
 # only once the job is up. The digits test refuses a null and a negative too.

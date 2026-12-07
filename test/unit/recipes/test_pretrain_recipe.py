@@ -410,6 +410,64 @@ def test_cos_streaming_needs_every_site_part(tmp_path, key):
         _render_text(tmp_path, **dict(_COS_ON, **{key: ""}))
 
 
+def _render_text_with_site(tmp_path, site, **params):
+    """Render with ``site`` as the site layer instead of _SITE_KEYS, so a test can
+    leave a key out of the site file altogether (not just empty)."""
+    merged = get_params_from_file(str(_PARAMS))
+    merged.update(get_params_from_file(str(_layer(tmp_path, "partial-site", site))))
+    return apply_parameters(
+        _BUILD.read_text(encoding="utf-8"),
+        [f"{k}={v}" for k, v in params.items()],
+        merged,
+        str(tmp_path),
+    )
+
+
+def _site_without(*keys):
+    return {k: v for k, v in _SITE_KEYS.items() if k not in keys}
+
+
+@pytest.mark.parametrize(
+    "key, error",
+    [
+        ("COS_ENDPOINT", "COS_ENDPOINT_must_be_set_when_COS_STREAM_is_true"),
+        ("COS_REGION", "COS_REGION_must_be_set_in_the_site_when_COS_STREAM_is_true"),
+    ],
+)
+def test_a_cos_key_missing_from_the_site_is_named(tmp_path, key, error):
+    """A key the site file omits must fail with its own message, not with a bare
+    UndefinedError."""
+    site = dict(_SITE_KEYS, COS_ENDPOINT="https://s3.example.invalid")
+    del site[key]
+    with pytest.raises(Exception, match=error):
+        _render_text_with_site(tmp_path, site, COS_STREAM="true")
+
+
+def test_a_site_without_the_cos_endpoint_and_region_renders_with_cos_off(tmp_path):
+    rendered = yaml.safe_load(
+        _render_text_with_site(tmp_path, _site_without("COS_ENDPOINT", "COS_REGION"))
+    )
+    for target in _LME_TARGETS:
+        config = _config(rendered, target)
+        assert config["lme"]["cos_stream"] is False, target
+        assert "cos_endpoint" not in config and "cos_region" not in config, target
+
+
+@pytest.mark.parametrize("key", ["COS_ACCESS_KEY_SECRET", "COS_SECRET_KEY_SECRET"])
+@pytest.mark.parametrize("value", ["", "  ", "null"])
+def test_an_empty_cos_secret_name_is_refused(tmp_path, key, value):
+    """gbserver reads an empty secret_name as the env_name (AWS_ACCESS_KEY_ID), a
+    space secret that most likely does not exist."""
+    with pytest.raises(
+        Exception, match=f"{key}_must_name_a_space_secret_when_COS_STREAM_is_true"
+    ):
+        _render_text(tmp_path, **dict(_COS_ON, **{key: value}))
+
+
+def test_empty_cos_secret_names_are_fine_with_cos_off(tmp_path):
+    _render_text(tmp_path, COS_ACCESS_KEY_SECRET="", COS_SECRET_KEY_SECRET="")
+
+
 @pytest.mark.parametrize("value", ["", "0", "-1", "two"])
 def test_cos_keep_must_be_a_positive_integer(tmp_path, value):
     """An empty COS_KEEP would render a YAML null the step refuses only once the
