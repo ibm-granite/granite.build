@@ -75,10 +75,14 @@ CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
 # Extra identity bind mounts into step containers: container_path, host_path,
 # mode. WORKDIR_ROOT, EVAL_ROOT, HF_CACHE_PATH and the paths of the env://
 # DATASET_URI and TOKENIZER_URI below must be under one of them (or under
-# CLUSTER_WORKDIR): train, export and the evals run in containers.
+# CLUSTER_WORKDIR): train, export and the evals run in containers. The second
+# mount is a node-local disk, for COS_CACHE_DIR.
 CONTAINER_MOUNTS:
   - container_path: "/shared"
     host_path: "/shared"
+    mode: "rw"
+  - container_path: "/local-scratch"
+    host_path: "/local-scratch"
     mode: "rw"
 # Shared directory holding the imported .sqsh container images.
 IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
@@ -144,13 +148,19 @@ FILE_TYPE: "hf_parquet"
 # text/content/contents is present and reads THAT column, so a name outside the set
 # would silently train on another column. arrow: "tokens".
 COL_NAME: "contents"
-# Streaming the corpus from object storage instead of the shared filesystem: the
-# bucket, the prefix under it, and a node-local cache directory. Empty COS_BUCKET
-# keeps the dataloader on DATASET_URI. Not available yet: the image's lm-engine
-# has no COS reader, so the recipe refuses COS_STREAM true.
+# Streaming the corpus from Cloud Object Storage instead of the shared filesystem,
+# read only when the recipe parameter COS_STREAM is true (the one switch): the
+# bucket, the prefix under it, the S3 endpoint URL and region, and the cache the
+# shards are fetched into. With COS_STREAM true an empty COS_BUCKET, COS_ROOT,
+# COS_ENDPOINT or COS_CACHE_DIR fails the render. COS_CACHE_DIR must be node-local
+# (each node fetches its own shards) and visible inside the container, so it must
+# be under one of CONTAINER_MOUNTS. The HMAC keys are space secrets, named by the
+# recipe parameters COS_ACCESS_KEY_SECRET and COS_SECRET_KEY_SECRET.
 COS_BUCKET: ""
 COS_ROOT: ""
-COS_CACHE_DIR: "/tmp/example-cos-cache"
+COS_ENDPOINT: ""
+COS_REGION: "us-east"
+COS_CACHE_DIR: "/local-scratch/example-cos-cache"
 
 # ─── Recipe: publishing ──────────────────────────────────────────────
 # The Hugging Face org (or user) the run's exports and eval results are pushed

@@ -144,7 +144,12 @@ def test_example_paths_are_visible_in_the_container():
     site = _site()
     roots = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
     roots.append(site["CLUSTER_WORKDIR"])
-    paths = {key: site[key] for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH")}
+    # COS_CACHE_DIR is node-local, but the trainer writes it from inside the
+    # container, so it needs a mount all the same.
+    paths = {
+        key: site[key]
+        for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH", "COS_CACHE_DIR")
+    }
     for key in ("DATASET_URI", "TOKENIZER_URI"):
         if site[key].startswith("env://"):
             paths[key] = site[key].removeprefix("env://")

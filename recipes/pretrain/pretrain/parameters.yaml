@@ -57,13 +57,18 @@ DROP_TOKENS: ""
 ENABLE_DATA_CHECKPOINT: false
 
 # ─── COS streaming ────────────────────────────────────────────────────
-# Off: the corpus is read from DATASET_URI on the shared filesystem. true would
-# stream parquet shards from Cloud Object Storage, with COS_BUCKET, COS_ROOT and
-# COS_CACHE_DIR from the site file -- but the image's lm-engine has no COS reader
-# yet, so build.yaml refuses true. Download such a dataset first.
+# Off: the corpus is read from DATASET_URI on the shared filesystem. true streams
+# hf_parquet shards from Cloud Object Storage (lm-engine patch 0005): DATASET_URI is
+# then a manifest (meta/counts.csv + one empty folder per sub-dataset, built once by
+# the step's src/cos_manifest.py), and COS_BUCKET, COS_ROOT, COS_ENDPOINT,
+# COS_REGION and COS_CACHE_DIR come from the site file.
 COS_STREAM: false
-# Shards kept in the local cache before the oldest is evicted.
+# Shards each loader process keeps in the node-local cache before the oldest is evicted.
 COS_KEEP: 2
+# The NAMES of the space secrets holding the COS HMAC keys (not the keys). The same
+# names the S3/COS asset store uses.
+COS_ACCESS_KEY_SECRET: "COS_ACCESS_KEY_ID"
+COS_SECRET_KEY_SECRET: "COS_SECRET_ACCESS_KEY"
 
 # ─── The model: granite-4.0 350M ──────────────────────────────────────
 HIDDEN_SIZE: 1024

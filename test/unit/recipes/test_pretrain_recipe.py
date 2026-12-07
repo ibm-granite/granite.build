@@ -63,6 +63,8 @@ _GENERIC_CONFIG = {
     "compute_config",
     "launcher_config",
     "zone",
+    # Read by the SkyPilot environment itself: the declared space secrets.
+    "skypilot",
 }
 
 # Free-form mappings: the schema spells them `{}` on purpose, so the key-by-key
@@ -86,6 +88,10 @@ _SITE_KEYS = {
     "COS_BUCKET": "example-bucket",
     "COS_ROOT": "tables/example",
     "COS_CACHE_DIR": "/cos-cache",
+    # Empty, as a site that never streams leaves it: COS_STREAM true then fails
+    # the render, so the tests that stream set it (_COS_ON).
+    "COS_ENDPOINT": "",
+    "COS_REGION": "example-region",
     "GPU_ACCELERATOR": "H100",
     "NCCL_ENV": {"NCCL_IB_HCA": "example_hca0,example_hca1"},
     # The eval fan-out's site facts: a registry ref, two filesystem roots and the
@@ -295,29 +301,161 @@ def test_a_non_mapping_nccl_env_fails_the_render(tmp_path):
         _render_text(tmp_path, layer)
 
 
-# ─── COS streaming: refused on this image ────────────────────────────────────
+# ─── COS streaming ───────────────────────────────────────────────────────────
+# Only data-check and train read the corpus, so only they get the endpoint and
+# the HMAC keys; the keys arrive as declared space secrets, never as config.
+
+_COS_ON = dict(COS_STREAM="true", COS_ENDPOINT="https://s3.example.invalid")
+_LME_TARGETS = ("data-check", "train")
+# Rungs, evals and pushes, so every kind of target the recipe has is rendered.
+_EVERY_TARGET = dict(
+    EXPORT_RUNGS="10000",
+    EVAL_RUNGS="20000",
+    FULL_EVAL_RUNGS="20000",
+    HF_PUSH_ORG="example-org",
+)
+_COS_SECRETS = [
+    {"env_name": "AWS_ACCESS_KEY_ID", "secret_name": "COS_ACCESS_KEY_ID"},
+    {"env_name": "AWS_SECRET_ACCESS_KEY", "secret_name": "COS_SECRET_ACCESS_KEY"},
+]
+
+
+def _secrets(rendered, target):
+    return (
+        _config(rendered, target)
+        .get("skypilot", {})
+        .get("secrets", {})
+        .get("secret_names_to_use_as_env_variable")
+    )
 
 
 def test_cos_streaming_is_off_by_default(tmp_path):
-    for target in ("data-check", "train"):
+    for target in _LME_TARGETS:
         assert _config(_render(tmp_path), target)["lme"]["cos_stream"] is False
 
 
+def test_no_secret_is_declared_when_cos_is_off(tmp_path):
+    """A declared secret the space does not hold fails the target, so none by default."""
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    for target in _targets(rendered):
+        config = _config(rendered, target)
+        assert "skypilot" not in config, target
+        assert "cos_endpoint" not in config, target
+
+
+def test_cos_secrets_reach_only_the_lme_targets(tmp_path):
+    rendered = _render(tmp_path, **_COS_ON, **_EVERY_TARGET)
+    assert {"export-10000", "eval-combined", "push-10000", "push-evals"} <= set(
+        _targets(rendered)
+    )
+    for target in _targets(rendered):
+        if target in _LME_TARGETS:
+            assert _secrets(rendered, target) == _COS_SECRETS, target
+        else:
+            config = _config(rendered, target)
+            assert "skypilot" not in config, target
+            assert "cos_endpoint" not in config, target
+
+
+def test_the_cos_secret_names_are_parameters(tmp_path):
+    params = _yaml(_PARAMS)
+    assert params["COS_ACCESS_KEY_SECRET"] == "COS_ACCESS_KEY_ID"
+    assert params["COS_SECRET_KEY_SECRET"] == "COS_SECRET_ACCESS_KEY"
+    rendered = _render(
+        tmp_path,
+        **_COS_ON,
+        COS_ACCESS_KEY_SECRET="MY_KEY_ID",
+        COS_SECRET_KEY_SECRET="MY_SECRET",
+    )
+    for target in _LME_TARGETS:
+        assert _secrets(rendered, target) == [
+            {"env_name": "AWS_ACCESS_KEY_ID", "secret_name": "MY_KEY_ID"},
+            {"env_name": "AWS_SECRET_ACCESS_KEY", "secret_name": "MY_SECRET"},
+        ], target
+
+
+def test_cos_endpoint_and_region_come_from_the_site(tmp_path):
+    rendered = _render(tmp_path, **_COS_ON)
+    for target in _LME_TARGETS:
+        config = _config(rendered, target)
+        assert config["cos_endpoint"] == _COS_ON["COS_ENDPOINT"], target
+        assert config["cos_region"] == _SITE_KEYS["COS_REGION"], target
+
+
 @pytest.mark.parametrize("value", ["true", "True", "yes", "1"])
-def test_cos_streaming_fails_the_render(tmp_path, value):
-    """The image's dataloader reads arrow and parquet from the filesystem only."""
-    with pytest.raises(
-        Exception, match="COS_STREAM_must_be_false_until_the_image_has_a_COS_reader"
-    ):
-        _render_text(tmp_path, COS_STREAM=value)
+def test_cos_stream_turns_the_knob_on(tmp_path, value):
+    rendered = _render(tmp_path, **dict(_COS_ON, COS_STREAM=value))
+    for target in _LME_TARGETS:
+        lme = _config(rendered, target)["lme"]
+        assert lme["cos_stream"] is True, target
+        assert lme["cos_bucket"] == _SITE_KEYS["COS_BUCKET"], target
+        assert lme["cos_root"] == _SITE_KEYS["COS_ROOT"], target
+        assert lme["cos_cache_dir"] == _SITE_KEYS["COS_CACHE_DIR"], target
 
 
-def test_cos_streaming_from_a_file_layer_fails_the_render(tmp_path):
-    layer = _layer(tmp_path, "cos", {"COS_STREAM": True})
+def test_cos_streaming_needs_hf_parquet(tmp_path):
+    """COSParquetHandler streams parquet only; an arrow corpus would fail at the
+    first shard fetch, with the GPUs held."""
     with pytest.raises(
-        Exception, match="COS_STREAM_must_be_false_until_the_image_has_a_COS_reader"
+        Exception, match="FILE_TYPE_must_be_hf_parquet_when_COS_STREAM_is_true"
     ):
-        _render_text(tmp_path, layer)
+        _render_text(tmp_path, **_COS_ON, FILE_TYPE="arrow", COL_NAME="tokens")
+
+
+@pytest.mark.parametrize(
+    "key", ["COS_BUCKET", "COS_ROOT", "COS_ENDPOINT", "COS_CACHE_DIR"]
+)
+def test_cos_streaming_needs_every_site_part(tmp_path, key):
+    with pytest.raises(Exception, match=f"{key}_must_be_set_when_COS_STREAM_is_true"):
+        _render_text(tmp_path, **dict(_COS_ON, **{key: ""}))
+
+
+@pytest.mark.parametrize("value", ["", "0", "-1", "two"])
+def test_cos_keep_must_be_a_positive_integer(tmp_path, value):
+    """An empty COS_KEEP would render a YAML null the step refuses only once the
+    job is up."""
+    with pytest.raises(Exception, match="COS_KEEP_must_be_a_positive_integer"):
+        _render_text(tmp_path, **_COS_ON, COS_KEEP=value)
+
+
+def test_a_null_cos_keep_fails_the_render(tmp_path):
+    layer = _layer(tmp_path, "null-keep", {"COS_KEEP": None})
+    with pytest.raises(Exception, match="COS_KEEP_must_be_a_positive_integer"):
+        _render_text(tmp_path, layer, **_COS_ON)
+
+
+def test_the_cos_checks_are_skipped_when_cos_is_off(tmp_path):
+    """A site that never streams may leave every COS key empty."""
+    _render_text(tmp_path, COS_BUCKET="", COS_ROOT="", COS_CACHE_DIR="", COS_KEEP="")
+
+
+def test_render_config_validate_passes_with_cos_on(tmp_path):
+    module = _render_config()
+    params = _layered(tmp_path)
+    lme = _config(_render(tmp_path, **_COS_ON), "train")["lme"]
+    errors = module.validate(
+        lme,
+        num_nodes=int(params["NUM_NODES"]),
+        gpus_per_node=int(params["GPUS_PER_NODE"]),
+    )
+    assert errors == []
+
+
+def test_cos_streaming_from_a_file_layer_renders(tmp_path):
+    layer = _layer(
+        tmp_path,
+        "cos",
+        {
+            "COS_STREAM": True,
+            "COS_ENDPOINT": "https://s3.example.invalid",
+            "COS_KEEP": 3,
+        },
+    )
+    rendered = _render(tmp_path, layer)
+    for target in _LME_TARGETS:
+        assert _config(rendered, target)["lme"]["cos_stream"] is True, target
+        assert _config(rendered, target)["lme"]["cos_keep"] == 3, target
+        assert _secrets(rendered, target) == _COS_SECRETS, target
 
 
 # ─── The corpus and the tokenizer are lineage inputs ─────────────────────────
@@ -647,6 +785,7 @@ def test_every_recipe_config_key_is_in_step_schema(tmp_path):
         {},
         {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"},
         {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000", "HF_PUSH_ORG": "example-org"},
+        dict(_COS_ON, **_EVERY_TARGET),
     ):
         rendered = _render(tmp_path, **params)
         for target in _targets(rendered):
