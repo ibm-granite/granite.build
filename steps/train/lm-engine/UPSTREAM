@@ -25,7 +25,7 @@ patches (applied in order with `git apply`):
        CheckpointDataset divides by max(1, num_workers), and each DataLoader worker
        gets its own cache subtree and temporary file. Opt-in through the cos_*
        class_args; with cos_stream unset the loader behaves as after 0004.
-       Squashed from thinkahead/dolomite-engine@vela-fsdp-pretrain, author karve:
+       Squashed from thinkahead/dolomite-engine, author karve:
        529a62b (handler), 1399f05 (counts.csv setup) and e160148 (num_workers and
        per-worker cache). Their base, 5cf867a, has an ibm.py byte-identical to
        0001-0004 applied here, so the diff is carried unchanged.

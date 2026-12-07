@@ -19,7 +19,7 @@ num_workers=0 no longer raises ZeroDivisionError, and gives each
 DataLoader worker its own cache subtree and temporary file, so workers
 never evict or replace each other's shards.
 
-Carried from thinkahead/dolomite-engine@vela-fsdp-pretrain, squashed:
+Carried from thinkahead/dolomite-engine, squashed:
   529a62b ibm.py: COSParquetHandler
   1399f05 ibm.py: setup() reads shard names from meta/counts.csv
   e160148 ibm.py: num_workers + per-worker cache isolation
