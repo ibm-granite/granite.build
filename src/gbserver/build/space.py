@@ -110,16 +110,18 @@ def is_gb_home_base_uri(base_uri: str) -> bool:
     return base_uri.startswith(prefix) and base_uri[len(prefix) :][:1] in ("", "/")
 
 
-def _expand_gb_home(base_uri: str, db_space_name: Optional[str] = None) -> str:
+def _expand_gb_home(base_uri: str, space_uri: str, local: bool) -> str:
     """Expand a leading ``$GB_HOME`` in a ``file://`` base_uri to the GB home dir.
 
-    Only for a local space: a db-backed space is a snapshot someone registered on
-    the server, and ``$GB_HOME`` would name the *server's* home (its space secrets
-    and its database), outside the snapshot.
+    Only for a local space, one loaded from a ``file://`` directory: ``$GB_HOME``
+    names the home of whoever reads the space. For any other space (git- or
+    db-backed) that reader may be a shared gbserver, and the token would name the
+    *server's* home (its space secrets and its database), outside the space.
 
     Args:
         base_uri: A single entry from ``SpaceConfig.base_uris``.
-        db_space_name: The space's database row name when it is db-backed, else None.
+        space_uri: The space's URI, for the error message.
+        local: Whether the space is local: a ``file://`` space, not db-backed.
 
     Returns:
         ``file://<gb home>/...`` for ``file://$GB_HOME`` or ``file://$GB_HOME/...``,
@@ -127,14 +129,15 @@ def _expand_gb_home(base_uri: str, db_space_name: Optional[str] = None) -> str:
         ``GB_HOME_DIR`` is relative); any other entry unchanged.
 
     Raises:
-        ValueError: The entry uses the token in a db-backed space.
+        ValueError: The entry uses the token in a space that isn't local.
     """
     if not is_gb_home_base_uri(base_uri):
         return base_uri
-    if db_space_name is not None:
+    if not local:
         raise ValueError(
-            f"base_uri {base_uri!r} of db-backed space {db_space_name!r}: the"
-            f" {GB_HOME_TOKEN} token is only for local spaces"
+            f"base_uri {base_uri!r} of space {space_uri!r}: the {GB_HOME_TOKEN}"
+            " token is only for local spaces (a file:// directory, not a git- or"
+            " db-backed space)"
         )
     rest = base_uri[len(f"file://{GB_HOME_TOKEN}") :]
     # Absolute even when GB_HOME_DIR is relative (or starts with ~): a relative
@@ -186,7 +189,8 @@ def _resolve_one_base_uri(
             raise ValueError(f"base_uri {base_uri!r} needs a db-backed space")
         # The space's own row, if already loaded (resolve_db_uri checks it).
         return resolve_db_uri(base_uri, unpack_dir(), row=db_row).file_uri
-    base_uri = _expand_gb_home(base_uri, db_space_name)
+    local = space_dir is not None and db_space_name is None
+    base_uri = _expand_gb_home(base_uri, space_uri, local)
     parsed = urlparse(base_uri)
     if parsed.scheme and parsed.scheme != "file":
         return base_uri
