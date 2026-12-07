@@ -126,12 +126,15 @@ environment_configs:
           run: |
             {#- q: shell-quote one value; a YAML null renders as empty, like an unset key. -#}
             {%- macro q(v) -%}'{{ ("" if v is none else v) | string | replace("'", "'\"'\"'") }}'{%- endmacro -%}
-            {#- The spellings gbserver's Jinja accepts for a true flag; it has no `bool` filter. -#}
-            {%- set _true = [true, "true", "True", "1", 1] -%}
+            {#- A flag is on when (str(v).strip().lower()) is one of these: exactly
+                render_config._flag, so the template and the job agree on every
+                spelling. gbserver's Jinja has no `bool` filter; a YAML null is off. -#}
+            {%- set _on = ["true", "yes", "on", "1", "y"] -%}
+            {%- macro on(v) -%}{{ "1" if (v is not none and (v | string | trim | lower) in _on) else "" }}{%- endmacro -%}
             {%- if not config.train_dir %}{{ raise_error("lm-engine-pretrain: config.train_dir is required; set it to a path on the cluster's shared filesystem that is stable across attempts of this build.") }}{% endif %}
             {%- if config.phase not in ["train", "data-check"] %}{{ raise_error("lm-engine-pretrain: config.phase must be 'train' or 'data-check', got '" ~ config.phase ~ "'.") }}{% endif %}
             {#- COS streaming: the corpus is read from object storage, not the shared filesystem. -#}
-            {%- set cos = (config.lme or {}).get("cos_stream") in _true -%}
+            {%- set cos = on((config.lme or {}).get("cos_stream")) == "1" -%}
             {%- if cos and not (("" if config.cos_endpoint is none else config.cos_endpoint) | string | trim) %}{{ raise_error("lm-engine-pretrain: lme.cos_stream is on, so config.cos_endpoint is required (the COS endpoint URL).") }}{% endif %}
             {#- num_nodes is the build's, not the step's: gbserver fills this block from
                 the merged config at step creation, and a build that never sets
@@ -144,10 +147,10 @@ environment_configs:
             export LME_PHASE={{ q(config.phase) }}
             export LME_KNOBS_JSON={{ q(config.lme | json_dumps) }}
             export LME_RUNGS={{ q(config.ckpt_rungs) }}
-            export LME_EMIT={{ q("true" if config.emit_checkpoint_artifacts in _true else "false") }}
+            export LME_EMIT={{ q("true" if on(config.emit_checkpoint_artifacts) == "1" else "false") }}
             export LME_WATCH_INTERVAL={{ q(config.checkpoint_watch_interval_seconds) }}
             export LME_RESUME_SRC={{ q(config.resume_from_checkpoint_dir) }}
-            export LME_REQUIRE_PROGRESS={{ q("true" if config.require_progress in _true else "false") }}
+            export LME_REQUIRE_PROGRESS={{ q("true" if on(config.require_progress) == "1" else "false") }}
             {%- if cos %}
             # ── COS streaming: endpoint and region; the keys arrive as declared secrets ──
             export LME_COS_STREAM='1'

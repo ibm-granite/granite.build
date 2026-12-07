@@ -13,7 +13,10 @@ import json
 import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+_HERE = pathlib.Path(__file__).resolve().parent
+# The test module imports the step's src/ by flat name, as conftest.py arranges
+# under pytest.
+sys.path[:0] = [str(_HERE), str(_HERE.parent / "src")]
 
 from test_skypilot_render import _CASES, _GOLDEN_PATH, _render  # noqa: E402
 

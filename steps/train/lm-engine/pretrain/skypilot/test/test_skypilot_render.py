@@ -21,6 +21,7 @@ import re
 import subprocess
 
 import pytest
+import render_config as rc  # conftest.py puts src/ on sys.path
 import yaml
 
 from gbserver.types.stepconfig import StepEnvironmentTypeConfig
@@ -246,7 +247,7 @@ def test_no_cos_exports_without_cos_stream():
     assert "LME_COS_STREAM" not in run and "AWS_" not in run
 
 
-@pytest.mark.parametrize("flag", [False, "false", None])
+@pytest.mark.parametrize("flag", [False, "false", None, "no", "off", "0", "", "1.0"])
 def test_a_false_cos_stream_exports_nothing(flag):
     run = _render(_with_cos("single_node_train", lme={"cos_stream": flag}))
     assert "LME_COS_STREAM" not in run and "AWS_" not in run
@@ -256,6 +257,30 @@ def test_cos_stream_given_as_a_string_turns_it_on():
     run = _render(_with_cos("single_node_train", lme={"cos_stream": "true"}))
     assert "export LME_COS_STREAM='1'" in run
     assert "export AWS_ENDPOINT_URL='https://s3.example.invalid'" in run
+
+
+@pytest.mark.parametrize("flag", ["yes", "TRUE", " On ", "y", "1", 1, True])
+def test_cos_stream_spellings_match_render_config(flag):
+    # The template and render_config._flag must agree, or the job would get
+    # cos_stream in its config but no LME_COS_STREAM / AWS_* (or the reverse).
+    assert rc._flag(flag)
+    run = _render(_with_cos("single_node_train", lme={"cos_stream": flag}))
+    assert "export LME_COS_STREAM='1'" in run
+
+
+@pytest.mark.parametrize(
+    "flag", [True, "yes", "TRUE", "on", "1", False, "no", "False", None, "0"]
+)
+def test_every_template_flag_follows_render_config(flag):
+    want = "true" if rc._flag(flag) else "false"
+    over = dict(
+        _CASES["single_node_train"],
+        emit_checkpoint_artifacts=flag,
+        require_progress=flag,
+    )
+    run = _render(over)
+    assert f"export LME_EMIT='{want}'" in run
+    assert f"export LME_REQUIRE_PROGRESS='{want}'" in run
 
 
 def test_the_data_check_phase_gets_the_cos_endpoint_too():
