@@ -68,6 +68,13 @@ config:
   # NCCL_DEBUG_SUBSYS for the job, on every run. Empty leaves it unset (NCCL's
   # default subsystems).
   nccl_debug_subsys: ""
+  # The COS endpoint the corpus streams from when lme.cos_stream is true (a site
+  # fact: the recipe's COS_ENDPOINT), exported as AWS_ENDPOINT_URL. The access keys
+  # are not config: the recipe declares them as space secrets (config.skypilot.secrets),
+  # which gbserver injects below every variable this block exports.
+  cos_endpoint: ""
+  # AWS_REGION for the COS client; COSParquetHandler's own default.
+  cos_region: "us-east"
   wandb:
     project: ""
     # "offline" keeps the run from needing a WANDB_API_KEY; "online" needs one,
@@ -113,7 +120,7 @@ environment_configs:
             PYTHONPATH: /app/src
           # Nothing is computed here that the job could compute itself: this block
           # turns `config` into the environment src/run_pretrain.sh documents, and
-          # the script owns every decision. The two render-time checks below are
+          # the script owns every decision. The render-time checks below are
           # the exception — a config gbserver can reject when it creates the step
           # costs no allocation.
           run: |
@@ -123,6 +130,9 @@ environment_configs:
             {%- set _true = [true, "true", "True", "1", 1] -%}
             {%- if not config.train_dir %}{{ raise_error("lm-engine-pretrain: config.train_dir is required; set it to a path on the cluster's shared filesystem that is stable across attempts of this build.") }}{% endif %}
             {%- if config.phase not in ["train", "data-check"] %}{{ raise_error("lm-engine-pretrain: config.phase must be 'train' or 'data-check', got '" ~ config.phase ~ "'.") }}{% endif %}
+            {#- COS streaming: the corpus is read from object storage, not the shared filesystem. -#}
+            {%- set cos = (config.lme or {}).get("cos_stream") in _true -%}
+            {%- if cos and not (("" if config.cos_endpoint is none else config.cos_endpoint) | string | trim) %}{{ raise_error("lm-engine-pretrain: lme.cos_stream is on, so config.cos_endpoint is required (the COS endpoint URL).") }}{% endif %}
             {#- num_nodes is the build's, not the step's: gbserver fills this block from
                 the merged config at step creation, and a build that never sets
                 compute_config gets one node. -#}
@@ -138,6 +148,12 @@ environment_configs:
             export LME_WATCH_INTERVAL={{ q(config.checkpoint_watch_interval_seconds) }}
             export LME_RESUME_SRC={{ q(config.resume_from_checkpoint_dir) }}
             export LME_REQUIRE_PROGRESS={{ q("true" if config.require_progress in _true else "false") }}
+            {%- if cos %}
+            # ── COS streaming: endpoint and region; the keys arrive as declared secrets ──
+            export LME_COS_STREAM='1'
+            export AWS_ENDPOINT_URL={{ q(config.cos_endpoint | string | trim) }}
+            export AWS_REGION={{ q(config.cos_region) }}
+            {%- endif %}
             # retry_workload relaunches into the same per-run workdir, so the file
             # handshakes under the build-stable train_dir need a name that changes per
             # attempt. GB_SKYPILOT_CLUSTER_NAME carries the relaunch counter

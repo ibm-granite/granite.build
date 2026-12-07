@@ -34,6 +34,8 @@ _CONFIG_DEFAULTS = {
     "nccl_debug": "WARN",
     "nccl_timeout": "10800000",
     "nccl_debug_subsys": "",
+    "cos_endpoint": "",
+    "cos_region": "us-east",
     "wandb": {"project": "", "mode": "offline", "name": "", "entity": ""},
 }
 

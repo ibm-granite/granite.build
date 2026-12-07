@@ -77,6 +77,22 @@ _CASES = {
     },
 }
 
+# COS streaming on, with fake site facts. _with_cos merges the lme knobs into the
+# case's own, since a plain dict(case, **_COS) would replace the case's lme whole.
+_COS = {
+    "lme": {"cos_stream": True, "cos_bucket": "example-bucket"},
+    "cos_endpoint": "https://s3.example.invalid",
+    "cos_region": "example-region",
+}
+
+
+def _with_cos(case: str, **over) -> dict:
+    lme = {**_CASES[case]["lme"], **_COS["lme"], **over.pop("lme", {})}
+    return {**_CASES[case], **_COS, "lme": lme, **over}
+
+
+_CASES["cos_train"] = _with_cos("single_node_train")
+
 
 def _cfg(over: dict | None = None) -> dict:
     cfg = json.loads(json.dumps(_TEMPLATE["config"]))
@@ -218,6 +234,52 @@ def test_the_run_block_hands_off_to_the_entry_point():
     assert (_STEP_DIR / "src" / "run_pretrain.sh").is_file()
 
 
+def test_cos_streaming_exports_the_endpoint_region_and_flag():
+    run = _render(_CASES["cos_train"])
+    assert "export LME_COS_STREAM='1'" in run
+    assert "export AWS_ENDPOINT_URL='https://s3.example.invalid'" in run
+    assert "export AWS_REGION='example-region'" in run
+
+
+def test_no_cos_exports_without_cos_stream():
+    run = _render(_CASES["single_node_train"])
+    assert "LME_COS_STREAM" not in run and "AWS_" not in run
+
+
+@pytest.mark.parametrize("flag", [False, "false", None])
+def test_a_false_cos_stream_exports_nothing(flag):
+    run = _render(_with_cos("single_node_train", lme={"cos_stream": flag}))
+    assert "LME_COS_STREAM" not in run and "AWS_" not in run
+
+
+def test_cos_stream_given_as_a_string_turns_it_on():
+    run = _render(_with_cos("single_node_train", lme={"cos_stream": "true"}))
+    assert "export LME_COS_STREAM='1'" in run
+    assert "export AWS_ENDPOINT_URL='https://s3.example.invalid'" in run
+
+
+def test_the_data_check_phase_gets_the_cos_endpoint_too():
+    """data_check.py reads the manifest and footers from COS, so it needs them."""
+    run = _render(_with_cos("data_check"))
+    assert "export LME_COS_STREAM='1'" in run
+    assert "export AWS_ENDPOINT_URL='https://s3.example.invalid'" in run
+    assert "export AWS_REGION='example-region'" in run
+
+
+def test_the_default_cos_region_is_exported():
+    over = _with_cos("single_node_train")
+    del over["cos_region"]
+    assert "export AWS_REGION='us-east'" in _render(over)
+
+
+def test_the_template_never_sets_a_credential():
+    """Declared secrets are the LOWEST env layer: a template export would shadow them."""
+    run = _render(_CASES["cos_train"])
+    assert "AWS_ACCESS_KEY_ID" not in run and "AWS_SECRET_ACCESS_KEY" not in run
+    assert "AWS_ACCESS_KEY_ID" not in _LAUNCHER.get("envs", {})
+    assert "AWS_SECRET_ACCESS_KEY" not in _LAUNCHER.get("envs", {})
+
+
 # ── render-time refusals ───────────────────────────────────────────────────────
 
 
@@ -237,6 +299,12 @@ def test_a_non_mapping_compute_config_is_refused():
     assert "compute_config must be a mapping" in _render_error(
         dict(_CASES["single_node_train"], compute_config="2")
     )
+
+
+@pytest.mark.parametrize("endpoint", ["", "  ", None])
+def test_cos_streaming_without_an_endpoint_is_refused(endpoint):
+    msg = _render_error(_with_cos("single_node_train", cos_endpoint=endpoint))
+    assert "cos_endpoint" in msg
 
 
 # ── what bash actually receives ────────────────────────────────────────────────

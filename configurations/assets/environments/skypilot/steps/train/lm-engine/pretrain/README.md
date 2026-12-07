@@ -28,6 +28,8 @@ step_uri: space://steps/train/lm-engine/pretrain
 | `nccl_debug` | `WARN` | `NCCL_DEBUG` for the job, on every run. |
 | `nccl_timeout` | `"10800000"` | `NCCL_TIMEOUT` for the job, in ms, on every run. |
 | `nccl_debug_subsys` | `""` | `NCCL_DEBUG_SUBSYS` for the job, on every run; empty leaves it unset. |
+| `cos_endpoint` | `""` | The COS endpoint URL the corpus streams from, exported as `AWS_ENDPOINT_URL`. Required when `lme.cos_stream` is true. The access keys are not config: the build declares them as space secrets. |
+| `cos_region` | `us-east` | `AWS_REGION` for the COS client; exported only when `lme.cos_stream` is true. |
 | `wandb.project` | `""` | Weights & Biases project. |
 | `wandb.mode` | `offline` | `offline` needs no API key; `online` needs one, `disabled` turns tracking off. |
 | `wandb.name` | `""` | Run name; empty lets lm-engine pick one. |

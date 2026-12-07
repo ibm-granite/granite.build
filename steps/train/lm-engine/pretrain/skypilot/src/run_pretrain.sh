@@ -19,6 +19,11 @@
 #   LME_RESUME_SRC        config.resume_from_checkpoint_dir ("" = auto-detect)
 #   LME_REQUIRE_PROGRESS  "true" to fail an attempt that trained nothing
 #   GB_ATTEMPT_TOKEN      a token that CHANGES on every attempt of the build
+#   LME_COS_STREAM        "1" when config.lme.cos_stream is on (unset otherwise)
+#   AWS_ENDPOINT_URL      config.cos_endpoint, when COS streaming is on
+#   AWS_REGION            config.cos_region, when COS streaming is on
+#   (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY come from the build's declared
+#   secrets, never from the template.)
 #
 # Read from the environment, with a default:
 #   SKYPILOT_NODE_RANK / _NUM_NODES / _NUM_GPUS_PER_NODE / _NODE_IPS  the topology
