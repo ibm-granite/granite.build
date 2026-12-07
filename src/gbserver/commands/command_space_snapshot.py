@@ -375,9 +375,8 @@ def _check_local_entry(entry: str) -> None:
     if parsed.scheme not in ("", "file"):
         return
     path = (parsed.netloc + parsed.path) if parsed.scheme == "file" else entry
-    if not path:
-        return
-    if path.startswith("/"):
+    # An empty path is the host root too: file: + etc/x joins as file:///etc/x.
+    if not path or path.startswith("/"):
         raise click.ClickException(
             f"base_uri {entry!r} names a host path, which a snapshot can't use;"
             " ship it in the space repo or name its repo as a git base_uri"

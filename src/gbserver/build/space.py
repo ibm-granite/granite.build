@@ -197,17 +197,16 @@ def _resolve_one_base_uri(
         path_str = (parsed.netloc or "") + (parsed.path or "")
     else:
         path_str = base_uri
-    if not path_str:
-        return base_uri
     p = Path(path_str)
-    if p.is_absolute():
+    # An empty path is the host root too: file: + etc/x joins as file:///etc/x.
+    if not path_str or p.is_absolute():
         if not local:
             raise ValueError(
                 f"base_uri {base_uri!r} of space {space_uri!r} names a host path,"
                 " which only a local (file://) space may; ship it in the space"
                 " repo or name its repo as a git base_uri"
             )
-        return f"file://{p}"
+        return f"file://{p}" if path_str else base_uri
     if space_dir is None:
         raise ValueError(
             f"Cannot resolve relative base_uri {base_uri!r} for non-local "

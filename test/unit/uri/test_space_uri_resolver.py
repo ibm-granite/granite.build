@@ -2001,7 +2001,14 @@ class TestResolveBaseUris:
         )
         assert out == "file:///abs/assets"
 
-    HOST_PATHS = ("file:///srv/gb-home/space_secrets", "file:/srv/gb-home", "/srv")
+    # file: and file:// have an empty path, which joins as the host root.
+    HOST_PATHS = (
+        "file:///srv/gb-home/space_secrets",
+        "file:/srv/gb-home",
+        "/srv",
+        "file:",
+        "file://",
+    )
 
     def test_host_path_is_refused_in_a_git_space(self):
         """A git space may be read by a shared gbserver: an absolute file base
@@ -2031,6 +2038,7 @@ class TestResolveBaseUris:
         space_uri = f"file://{tmp_path}"
         assert _resolve_one_base_uri("/srv", tmp_path, space_uri) == "file:///srv"
         assert _resolve_one_base_uri("file:/srv", tmp_path, space_uri) == "file:///srv"
+        assert _resolve_one_base_uri("file:", tmp_path, space_uri) == "file:"
 
     def test_non_file_scheme_passes_through(self):
         git_uri = "git://github.ibm.com/org/repo"

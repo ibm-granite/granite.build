@@ -594,7 +594,10 @@ def test_gb_home_entry_is_refused(env, tmp_path):
     assert "$GB_HOME" in result.output and "only a local space" in result.output
 
 
-@pytest.mark.parametrize("entry", ["file:///srv/gb-home", "/srv/gb-home"])
+# '"file:"' is quoted: unquoted, YAML reads it as a mapping, not a string.
+@pytest.mark.parametrize(
+    "entry", ["file:///srv/gb-home", "/srv/gb-home", '"file:"', "file://"]
+)
 def test_host_path_entry_is_refused(env, tmp_path, entry):
     """An absolute entry would name a path on the serving gbserver's host."""
     space_dir = tmp_path / "space-abs"
