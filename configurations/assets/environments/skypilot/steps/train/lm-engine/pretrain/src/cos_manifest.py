@@ -23,10 +23,11 @@ shard (for the row count); no shard body is downloaded.
 
 Pass ``--dataset`` repeatedly for a mix: all datasets become sibling folders of
 one ``--out-dir`` and share one ``counts.csv``. ``NAME:COS_ROOT`` gives a dataset
-its own parent prefix (COS prefixes hold no ``:``). Note that
-``COSParquetHandler`` fetches every shard under the single ``cos_root`` knob, so
-a dataset whose root differs from the run's ``cos_root`` is listed but not
-fetchable by the patched loader as it stands. An existing
+its own parent prefix (COS prefixes hold no ``:``). ``COSParquetHandler``
+fetches every shard under the single ``cos_root`` knob, so a dataset whose root
+differs from ``--cos-root`` (or, without it, from the other datasets' roots) is
+listed but not fetchable by the patched loader as it stands: such a mix is
+refused unless ``--allow-mixed-roots`` is passed. An existing
 ``meta/counts.csv`` is never truncated: pass ``--append`` to merge into it
 (rows de-duplicated by ``dataset/filename``, the new listing winning), or use a
 fresh ``--out-dir``.
@@ -43,7 +44,9 @@ variables are set, ``pyarrow`` is installed and ``--out-dir`` is writable::
       --cos-root tables/example --dataset sub_a --dataset sub_b \\
       --out-dir /shared/manifests/example-mix --workers 32
 
-Add ``--limit N`` (per dataset) for a quick probe.
+Add ``--limit N`` (per dataset) for a quick probe. Each footer read is retried
+with exponential backoff (``FOOTER_ATTEMPTS`` tries); a read that still fails,
+or a dataset that lists no shard, stops the build with exit 1 and writes nothing.
 
 Ported from gbansible ``scripts/cos_build_manifest.py`` by karve.
 """
@@ -55,6 +58,7 @@ import csv
 import os
 import pathlib
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
@@ -69,13 +73,48 @@ HEADER = ("dataset/filename", "size", "documents", "tokens")
 
 Row = tuple[str, int, int, int]
 
+#: Tries per footer read, and the first backoff delay (doubled after each try).
+FOOTER_ATTEMPTS = 5
+FOOTER_BACKOFF_S = 1.0
+
+
+class ManifestError(Exception):
+    """A failure that stops the build: printed as one line, exit 1."""
+
+
+def _strip_root(root: str | None) -> str | None:
+    """A COS root as ``COSParquetHandler`` uses it: ``"/"`` stripped; ``""`` -> None."""
+    if root is None:
+        return None
+    return root.strip().strip("/") or None
+
 
 def parse_dataset_arg(value: str, default_root: str | None) -> tuple[str, str | None]:
-    """``NAME`` -> (NAME, default_root); ``NAME:COS_ROOT`` -> (NAME, COS_ROOT)."""
+    """``NAME`` -> (NAME, default_root); ``NAME:COS_ROOT`` -> (NAME, COS_ROOT).
+
+    Roots come back stripped of ``/``; one that strips to nothing is ``None``.
+    """
     if ":" in value:
         name, root = value.split(":", 1)
-        return name.strip(), root.strip()
-    return value.strip(), default_root
+        return name.strip(), _strip_root(root)
+    return value.strip(), _strip_root(default_root)
+
+
+def _num_rows(
+    fs: Any, path: str, attempts: int, backoff: float, sleep: Callable[[float], None]
+) -> int:
+    """The parquet footer's row count, retrying ``OSError`` with exponential backoff."""
+    import pyarrow.parquet as pq
+
+    for attempt in range(1, attempts + 1):
+        try:
+            with fs.open_input_file(path) as source:
+                return pq.read_metadata(source).num_rows
+        except OSError:
+            if attempt == attempts:
+                raise
+            sleep(backoff * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def collect_dataset_rows(
@@ -87,15 +126,28 @@ def collect_dataset_rows(
     workers: int,
     limit: int,
     tokens_proxy: str,
+    *,
+    attempts: int = FOOTER_ATTEMPTS,
+    backoff: float = FOOTER_BACKOFF_S,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[Row]:
-    """List and footer-read one dataset's shards: ``(/<dataset>/<rel>, size, docs, tokens)``."""
+    """List and footer-read one dataset's shards: ``(/<dataset>/<rel>, size, docs, tokens)``.
+
+    Raises ``ManifestError`` when the listing is empty or a footer read still
+    fails after ``attempts`` tries; reads not yet started are then cancelled.
+    """
     import pyarrow.fs as pafs
-    import pyarrow.parquet as pq
 
     cos_root = cos_root.strip("/")
     data_prefix = f"{bucket}/{cos_root}/{dataset}/{data_subdir}"
     print(f"[{dataset}] listing {data_prefix} ...", flush=True)
-    infos = fs.get_file_info(pafs.FileSelector(data_prefix, recursive=True))
+    selector = pafs.FileSelector(data_prefix, recursive=True, allow_not_found=True)
+    try:
+        infos = fs.get_file_info(selector)
+    except OSError as exc:
+        raise ManifestError(
+            f"cannot list s3://{data_prefix}: {type(exc).__name__}: {exc}"
+        ) from None
     shards = [
         i for i in infos if i.type == pafs.FileType.File and i.path.endswith(".parquet")
     ]
@@ -103,18 +155,33 @@ def collect_dataset_rows(
     if limit:
         shards = shards[:limit]
     print(f"[{dataset}] {len(shards)} parquet shards", flush=True)
+    if not shards:
+        raise ManifestError(
+            f"dataset {dataset} lists no *.parquet shard under s3://{data_prefix}; "
+            "check the dataset name, --cos-root and --data-subdir"
+        )
 
     base = f"{bucket}/{cos_root}/{dataset}/"  # rel = path under <dataset>/
 
     def num_rows(info):
-        with fs.open_input_file(info.path) as source:
-            return info, pq.read_metadata(source).num_rows
+        return info, _num_rows(fs, info.path, attempts, backoff, sleep)
 
     rows: list[Row] = []
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futures = [ex.submit(num_rows, s) for s in shards]
+        futures = {ex.submit(num_rows, s): s for s in shards}
         for done, future in enumerate(as_completed(futures), start=1):
-            info, n = future.result()
+            try:
+                info, n = future.result()
+            except Exception as exc:
+                # Stop at the first failure: drop the reads still queued.
+                ex.shutdown(wait=False, cancel_futures=True)
+                tries = (
+                    f" after {attempts} attempts" if isinstance(exc, OSError) else ""
+                )
+                raise ManifestError(
+                    f"cannot read the parquet footer of s3://{futures[future].path}"
+                    f"{tries}: {type(exc).__name__}: {exc}"
+                ) from None
             rel = info.path[len(base) :]
             tokens = info.size if tokens_proxy == "size" else n
             rows.append((f"/{dataset}/{rel}", info.size, n, tokens))
@@ -164,6 +231,13 @@ def _parser() -> argparse.ArgumentParser:
         "(rows de-duplicated by dataset/filename; the new listing wins on conflict)",
     )
     ap.add_argument(
+        "--allow-mixed-roots",
+        action="store_true",
+        help="accept a NAME:COS_ROOT whose root differs from --cos-root (or from "
+        "another dataset's). COSParquetHandler fetches every shard from the run's "
+        "single cos_root, so such a dataset is not fetchable by the loader as it stands",
+    )
+    ap.add_argument(
         "--tokens-proxy",
         choices=["documents", "size"],
         default="documents",
@@ -189,7 +263,17 @@ def _read_counts(csv_path: str) -> dict[str, Row]:
     return rows
 
 
-def main(argv=None, open_fs: Callable[[], Any] | None = None) -> int:
+def _mixed_roots(datasets: list[tuple[str, str]], cos_root: str | None) -> list:
+    """``NAME:COS_ROOT`` entries the handler's single ``cos_root`` cannot fetch."""
+    reference = cos_root or datasets[0][1]
+    return [(name, root) for name, root in datasets if root != reference]
+
+
+def main(
+    argv=None,
+    open_fs: Callable[[], Any] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
     ap = _parser()
     args = ap.parse_args(argv)
 
@@ -198,7 +282,16 @@ def main(argv=None, open_fs: Callable[[], Any] | None = None) -> int:
     if missing:
         ap.error(
             f"no COS root for dataset(s) {missing}: pass --cos-root or use "
-            "--dataset NAME:COS_ROOT"
+            "--dataset NAME:COS_ROOT (a root of '/' strips to nothing)"
+        )
+    mixed = _mixed_roots(datasets, _strip_root(args.cos_root))
+    if mixed and not args.allow_mixed_roots:
+        reference = _strip_root(args.cos_root) or datasets[0][1]
+        ap.error(
+            f"dataset(s) {mixed} have a COS root other than {reference!r}; "
+            "COSParquetHandler fetches every shard from the run's single cos_root, "
+            "so the loader could not fetch them. Pass --allow-mixed-roots to "
+            "build such a manifest anyway"
         )
     csv_path = os.path.join(args.out_dir, "meta", "counts.csv")
     if os.path.exists(csv_path) and not args.append:
@@ -224,25 +317,39 @@ def main(argv=None, open_fs: Callable[[], Any] | None = None) -> int:
         print(f"appending to existing {csv_path} ({len(all_rows)} rows)", flush=True)
 
     summary = []
-    for name, root in datasets:
-        rows = collect_dataset_rows(
-            fs,
-            args.bucket,
-            root,
-            name,
-            args.data_subdir,
-            args.workers,
-            args.limit,
-            args.tokens_proxy,
-        )
-        for row in rows:
-            all_rows[row[0]] = row
-        # The empty sibling folder is how SamplingDataset discovers the dataset.
-        os.makedirs(os.path.join(args.out_dir, name), exist_ok=True)
-        summary.append(
-            (name, root, len(rows), sum(r[1] for r in rows), sum(r[2] for r in rows))
-        )
+    try:
+        for name, root in datasets:
+            rows = collect_dataset_rows(
+                fs,
+                args.bucket,
+                root,
+                name,
+                args.data_subdir,
+                args.workers,
+                args.limit,
+                args.tokens_proxy,
+                sleep=sleep,
+            )
+            for row in rows:
+                all_rows[row[0]] = row
+            summary.append(
+                (
+                    name,
+                    root,
+                    len(rows),
+                    sum(r[1] for r in rows),
+                    sum(r[2] for r in rows),
+                )
+            )
+    except ManifestError as exc:
+        print(f"error: {exc}; nothing written", file=sys.stderr)
+        return 1
 
+    # Written only once every dataset is listed and read, so a failure leaves
+    # no partial manifest. The empty sibling folder is how SamplingDataset
+    # discovers the dataset.
+    for name, _root in datasets:
+        os.makedirs(os.path.join(args.out_dir, name), exist_ok=True)
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
     with open(csv_path, "w", newline="") as handle:
         writer = csv.writer(handle)
