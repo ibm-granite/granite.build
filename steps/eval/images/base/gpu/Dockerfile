@@ -48,7 +48,13 @@
 # bookworm, resolved 2026-11-24). Bump both together.
 FROM python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0 AS sysdeps
 
+# enroot comes from GitHub releases, not a Debian mirror, so its .deb is
+# checksum-pinned before apt touches it. The version and BOTH sha256s come
+# from the same release (v4.2.1's assets, per GitHub's release API) and must
+# change together.
 ARG ENROOT_VERSION=4.2.1
+ARG ENROOT_SHA256_AMD64=5955c51e88df0c5ed538d87abb5264609d4bad55fa8570745ed5d4ec66c8ab91
+ARG ENROOT_SHA256_ARM64=267018b335815a6b32a562915de1f3fad579f7c9d6748e98c62e7369b40be421
 
 # gcc, g++ and libc6-dev are run-time packages here, not build tools: when the model is
 # served, Triton (vLLM's kernels) compiles its launchers with the system C compiler and
@@ -60,7 +66,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         bash ca-certificates curl git jq gawk parallel pigz squashfs-tools zstd \
         libcap2-bin procps gcc g++ libc6-dev \
     && arch=$(dpkg --print-architecture) \
+    && case "$arch" in \
+           amd64) enroot_sha="${ENROOT_SHA256_AMD64}" ;; \
+           arm64) enroot_sha="${ENROOT_SHA256_ARM64}" ;; \
+           *) echo "no enroot ${ENROOT_VERSION} .deb for architecture $arch" >&2; exit 1 ;; \
+       esac \
     && curl -fsSLO "https://github.com/NVIDIA/enroot/releases/download/v${ENROOT_VERSION}/enroot_${ENROOT_VERSION}-1_${arch}.deb" \
+    && echo "${enroot_sha}  enroot_${ENROOT_VERSION}-1_${arch}.deb" | sha256sum -c - \
     && apt-get install -y --no-install-recommends ./enroot_${ENROOT_VERSION}-1_${arch}.deb \
     && rm -f ./enroot_*.deb && rm -rf /var/lib/apt/lists/*
 

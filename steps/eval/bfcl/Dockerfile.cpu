@@ -38,7 +38,7 @@
 ARG EVAL_BASE
 FROM ${EVAL_BASE}
 
-# One sync with the family's extra, in a single layer. --inexact: a package the
+# The core sync, with no family extra, in a single layer. --inexact: a package the
 # base installed but this fork's resolution drops is left in place, not removed
 # (see the header). Dependencies come first so code edits don't reinstall them.
 # --chmod: the build host's checkout may be unreadable to other users, which
