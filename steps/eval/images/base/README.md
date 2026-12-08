@@ -128,10 +128,9 @@ layer do, not when a family's benchmark modules do.
 
 `images/base/digests.mk` holds `EVAL_BASE_GPU` and `EVAL_BASE_CPU`, the
 published bases' references **by digest** (`<repo>@sha256:<digest>`): the
-family image targets pass them to the Dockerfiles as the `EVAL_BASE` build
-arg. The references are filled in after a `publish-images-base` lands (the
-digest exists only then; until then both stay empty and every family image
-target refuses to build, saying so). A family build also refuses a base whose
+family image targets resolve their `EVAL_BASE` build arg from it. Both are
+published and filled in; an empty value would make every family image target
+refuse to build, saying so. A family build also refuses a base whose
 `org.granitebuild.eval-lock-sha256` label does not equal this tree's hash.
 `EVAL_BASE_GPU` / `EVAL_BASE_CPU` may be overridden on the command line
 (`make image-bird EVAL_BASE_GPU=<ref>`) to build a family against a local or
