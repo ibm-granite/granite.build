@@ -79,7 +79,7 @@ def test_prod_and_staging_spaces_with_sso(gbdir, capsys):
     }
     assert "staging" not in creds["contexts"]  # an SSO token is per server
     assert "user" in creds  # kept for older gb
-    assert "gb cleanup --legacy" in capsys.readouterr().err
+    assert "Old entries were kept" in capsys.readouterr().err
 
 
 def test_gb_environment_selects_the_current_context(gbdir, monkeypatch):

@@ -37,11 +37,6 @@ from gbcli.utils.utils import check_runnable_browser
     help="Cleanup credentials. Set by env var GB_CONFIG. If not set, defaults to: (~/.gbcli/credentials).",
 )
 @click.option(
-    "--legacy",
-    is_flag=True,
-    help="Remove pre-context entries from config/credentials once migrated to contexts.",
-)
-@click.option(
     "--yes",
     "-y",
     is_flag=True,
@@ -63,7 +58,6 @@ def cli(
     all,
     config,
     credentials,
-    legacy,
     yes,
     local_cache,
     space_repo_fork,
@@ -92,24 +86,12 @@ def cli(
             not all
             and not config
             and not credentials
-            and not legacy
             and not local_cache
             and not space_repo_fork
         ):
             click.echo("❌ Please select an option.", err=True)
             click.echo(ctx.get_help(), err=True)
             return
-
-        if legacy and not (config or all):
-            click.echo(f"{CLIPBOARD_CHAR}Cleanup legacy config entries")
-            try:
-                removed = cleanup_client.remove_legacy()
-            except ValueError as e:
-                click.echo(f"❌ Error: {e}", err=True)
-                ctx.exit(1)
-            click.echo(
-                f"✅ Removed: {', '.join(removed)}" if removed else "Nothing to remove."
-            )
 
         if config or all:
             try:

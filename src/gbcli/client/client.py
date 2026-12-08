@@ -59,7 +59,6 @@ from gbcli.services.service_build import (
 from gbcli.services.service_cleanup import (
     remove_config,
     remove_credentials,
-    remove_legacy,
     remove_local_cache,
     remove_user_fork_from_default,
 )
@@ -936,9 +935,6 @@ class GBClient:
 
         def remove_credentials(self):
             return remove_credentials()
-
-        def remove_legacy(self):
-            return remove_legacy()
 
         def remove_local_cache(self):
             return remove_local_cache()

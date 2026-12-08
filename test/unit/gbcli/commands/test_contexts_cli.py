@@ -2,7 +2,7 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""`gb config`, `gb auth login --server`, `--context` and `gb cleanup --legacy`."""
+"""`gb config`, `gb auth login --server`, `--context` and `gb cleanup`."""
 
 from unittest.mock import patch
 
@@ -130,23 +130,6 @@ def test_context_flag_on_a_subcommand(gbdir):
         result = _run("version", "--context", "a")
     assert result.exit_code == 0, result.output
     assert version.call_args.args[1] == SERVER
-
-
-def test_cleanup_legacy(gbdir):
-    (gbdir / "config").write_text("[gb.spaces]\nexpiration_timestamp = 1.0\n")
-    (gbdir / "credentials").write_text(
-        '[user]\ndefault_provider = "sso"\n[user.sso]\nid_token = "t"\n'
-        '[user.github]\ntoken = "gh"\n'
-    )
-    # Not migrated yet: refuse.
-    assert _run("cleanup", "--legacy", "--skip-version-check").exit_code != 0
-    with patch.object(ctxmod, "legacy_server_url", return_value=SERVER):
-        _run("config", "get-contexts")  # any command migrates
-    result = _run("cleanup", "--legacy", "--skip-version-check")
-    assert result.exit_code == 0, result.output
-    assert "gb" not in toml.load(gbdir / "config")
-    user = toml.load(gbdir / "credentials")["user"]
-    assert user == {"github": {"token": "gh"}}  # GitHub tokens are still read here
 
 
 def test_cleanup_config_asks_before_deleting_contexts(gbdir):

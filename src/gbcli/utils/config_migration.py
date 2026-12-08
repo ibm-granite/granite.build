@@ -4,7 +4,7 @@
 
 Runs offline, once per config dir (marked by ``config_version``). Legacy
 sections are *copied*, never moved, so an older gb keeps working on the same
-files; ``gb cleanup --legacy`` removes them later.
+files. They stay until the files are removed (``gb cleanup --all``).
 """
 
 import copy
@@ -134,8 +134,8 @@ def migrate_if_needed() -> List[str]:
     names = [env.lower() for env in envs]
     labels = [f"{n} (current)" if n == current.lower() else n for n in names]
     print(
-        f"Migrated ~/.gbcli/config to contexts: {', '.join(labels)}. Old entries were "
-        "kept for older gb versions; remove them with 'gb cleanup --legacy'.",
+        f"Migrated ~/.gbcli/config to contexts: {', '.join(labels)}. Old entries "
+        "were kept for older gb versions.",
         file=sys.stderr,
     )
     return names

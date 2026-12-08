@@ -49,8 +49,8 @@ and refreshed only by `gb config refresh` or another login.
 context), and `STANDALONE` is ignored with a warning.
 
 On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its
-space settings are copied (an older `gb` keeps working on the same files), and
-`gb cleanup --legacy` removes the old entries afterwards. If the server address
+space settings are copied, so an older `gb` keeps working on the same files;
+`gb cleanup --all` removes everything, old entries included. If the server address
 can't be determined, commands stop with a `gb auth login --server` hint; that
 login carries the space settings over.
 
@@ -190,7 +190,6 @@ Tuning flags: `--temp`, `--max`, `--top_p`, `--system`, `--chat_template`.
 |------------|---------|
 | `gb cleanup --all` | Clean everything below. |
 | `gb cleanup --config [--yes]` | Remove `~/.gbcli/config`, including contexts (asks first unless `--yes`). |
-| `gb cleanup --legacy` | Remove entries an older `gb` wrote, once they are migrated to contexts. |
 | `gb cleanup --credentials` | Remove `~/.gbcli/credentials`. |
 | `gb cleanup --local-cache` | Clear `~/.gbcli/workdir`. |
 | `gb cleanup --space-repo-fork` | Print instructions to delete a fork repo. |

@@ -224,7 +224,7 @@ class Context:
     server: str
     origin: str
     legacy_env: Optional[str] = None
-    """The pre-context env this context was migrated from (for ``cleanup --legacy``)."""
+    """The pre-context env whose space settings this context took over."""
     _config: Optional[DeploymentConfig] = field(default=None, repr=False)
     config_source: Optional[str] = None
     """``server`` when ``config`` came from the server, else a fallback."""
