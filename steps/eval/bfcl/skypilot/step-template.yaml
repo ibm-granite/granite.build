@@ -204,7 +204,7 @@ environment_configs:
             # Nested enroot bind-mounts this job's cgroup path into each sandbox; SLURM's
             # step cgroup path carries ../.. segments that do not exist lexically, so the
             # enroot cgroup mount fails until the resolved source directory exists. Create
-            # it (validated as probe6, SLURM job 432842: REPRO_EXIT=1 -> FIX_EXIT=0).
+            # it (validated on a SLURM cluster: the mount failed before the fix and succeeds after it).
             CG=$(awk -F: '/^0::/{print $3}' /proc/self/cgroup)
             LEX=$(readlink -m "/sys/fs/cgroup/$CG")
             mkdir -p "$LEX" 2>/dev/null || true
