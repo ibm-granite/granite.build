@@ -62,7 +62,7 @@ def gh_login(gh_access_token: str):
 
 
 def lh_artifact_token(github_token: str, callback=None) -> str:
-    url = f"{server_api("secrets")}lakehouse/artifact_token"
+    url = f"{server_api('secrets')}lakehouse/artifact_token"
     token = make_gbserver_call(
         lambda: gbserver_get(github_token, url),
         callback,
@@ -78,7 +78,7 @@ def lh_artifact_token(github_token: str, callback=None) -> str:
 
 
 def lh_user_token(github_token: str, callback=None) -> str:
-    url = f"{server_api("secrets")}lakehouse/user_token"
+    url = f"{server_api('secrets')}lakehouse/user_token"
     token = make_gbserver_call(
         lambda: gbserver_get(github_token, url),
         callback,

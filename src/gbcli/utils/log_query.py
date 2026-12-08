@@ -123,7 +123,7 @@ def run_logquery(
     if not username or (not github_token and cli_config().requires_token):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    url = f"{server_api("logs")}logquery"
+    url = f"{server_api('logs')}logquery"
     if query_server:
         url += "/server/admin" if is_admin else "/server/" + build_id
 

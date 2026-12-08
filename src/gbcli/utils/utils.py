@@ -526,7 +526,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
 
 def get_build_lineage_url(build_id: str):
-    return f"{(cli_config().web_ui_url or "")}/builds/{build_id}"
+    return f"{(cli_config().web_ui_url or '')}/builds/{build_id}"
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:

@@ -359,7 +359,7 @@ def init(
             progress_bar_description = f"Cloning build from existing build {from_build}"
         else:
             progress_bar_description = (
-                f"Cloning template from {(template_repo or (cli_config().spaces.assets_repo or "")).rstrip('/').split('/')[-1]} repository"
+                f"Cloning template from {(template_repo or (cli_config().spaces.assets_repo or '')).rstrip('/').split('/')[-1]} repository"
                 if not space
                 else f"Cloning template from the space '{space}' repository"
             )
@@ -763,7 +763,7 @@ def start(
                 else "BUILD_ID"
             )
             details_page = (
-                f"{(cli_config().web_ui_url or "")}/builds/{requested_build_url}"
+                f"{(cli_config().web_ui_url or '')}/builds/{requested_build_url}"
             )
             if not quiet:
                 click.echo(
@@ -1198,7 +1198,7 @@ def restart_build_cmd(ctx, build_id, format, skip_version_check, quiet):
             # uuid that was restarted.
             restarted_build_id = result["build_id"]
             details_page = (
-                f"{(cli_config().web_ui_url or "")}/builds/{restarted_build_id}"
+                f"{(cli_config().web_ui_url or '')}/builds/{restarted_build_id}"
             )
             if not quiet:
                 click.echo(f"✅ Restarting build {restarted_build_id}: {details_page}")

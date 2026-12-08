@@ -46,9 +46,9 @@ def get_tags(
 
     # Select the appropriate API endpoint based on resource type
     if resource_type == "artifacts":
-        api_url = f"{server_api("artifacts")}tags"
+        api_url = f"{server_api('artifacts')}tags"
     elif resource_type == "builds":
-        api_url = f"{server_api("builds")}tags"
+        api_url = f"{server_api('builds')}tags"
     else:
         raise ValueError(
             f"Invalid resource_type: {resource_type}. Must be 'artifacts' or 'builds'"

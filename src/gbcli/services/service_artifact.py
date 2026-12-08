@@ -388,7 +388,7 @@ def lookup_hf_resource_group_id(
     """Resolve an HF Enterprise resource group id via gbserver."""
     if not space_name or not organization:
         return None
-    url = f"{server_api("artifacts")}hf/resource-group"
+    url = f"{server_api('artifacts')}hf/resource-group"
     try:
         response = gb_server_request(
             user_token=github_token,
