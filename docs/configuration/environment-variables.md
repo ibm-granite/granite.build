@@ -13,7 +13,7 @@ important ones by concern. Defaults shown are the built-in values (before any
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GBSERVER_MODE` | `standalone` | `standalone` or `shared`. See [deployment.md](deployment.md). |
+| `GBSERVER_MODE` | `standalone` | `standalone` (one user's own server) or `shared` (a server several users share). See [Server mode](deployment.md#server-mode-gbserver_mode). |
 | `GBSERVER_DEPLOYMENT_CONFIG` | — | YAML file with the deployment settings. |
 | `GB_ENVIRONMENT` | — | Deprecated; only supplies the deployment name and mode. See [deployment.md](deployment.md#gb_environment-deprecated). |
 | `GBSERVER_METADATA_STORAGE` | `sql` | Metadata backend: `sql` (PostgreSQL) or `sqlite`. |

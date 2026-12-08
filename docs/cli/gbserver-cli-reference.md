@@ -77,7 +77,7 @@ the config files, and the deployment settings / standalone mechanics live in
 
 | Variable | Purpose |
 |----------|---------|
-| `GBSERVER_MODE` | `standalone` (default) or `shared`; a shared server sets its own [deployment settings](../configuration/deployment.md) (`standalone` forces standalone). |
+| `GBSERVER_MODE` | `standalone` (default; one user's own server) or `shared` (several users; see [Server mode](../configuration/deployment.md#server-mode-gbserver_mode)); a shared server sets its own [deployment settings](../configuration/deployment.md) (`standalone` forces standalone). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread` — how `build-watch` / `build-runner` execute builds. |
 | `GBSERVER_GITHUB_TOKEN` | Default GitHub token for the watchers/runner (overridable per-command with `--gh-token`). |
 

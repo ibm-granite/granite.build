@@ -16,7 +16,7 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 
 | Field (YAML key) | Env var | Default | Purpose |
 |------------------|---------|---------|---------|
-| `mode` | `GBSERVER_MODE` | `standalone` | `standalone` or `shared`. |
+| `mode` | `GBSERVER_MODE` | `standalone` | `standalone` or `shared`; see [Server mode](#server-mode-gbserver_mode). |
 | `deployment_name` | `GBSERVER_DEPLOYMENT_NAME` | `standalone` | A label (display, the `gb_environment` step variable). |
 | `default_sql_schema` | `GBSERVER_SQL_SCHEMA` | `standalone` | PostgreSQL schema. **Required in shared mode.** |
 | `default_pod_namespace` | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | `default` | Namespace for build-runner jobs. |
@@ -52,6 +52,43 @@ repo's default branch, and a warning is logged.
 
 Build-runner pods receive the server's resolved settings in `GBSERVER_DEPLOYMENT_CONFIG_JSON`, so they
 need no separate configuration.
+
+## Server mode (`GBSERVER_MODE`)
+
+Every gbserver runs in one of two modes:
+
+- **`standalone`** — one user's own server, on their machine. Builds may use the
+  server host itself, everything is stored locally, and nothing external is required.
+- **`shared`** — a server that several users share. Builds can't reach the server
+  host, users authenticate, and the deployment supplies its own database, secret
+  manager, images and the other [deployment settings](#deployment-settings).
+
+The mode is resolved, first match wins:
+
+1. `gbserver standalone` always runs standalone (it sets `GBSERVER_MODE=standalone`);
+2. `GBSERVER_MODE` (`standalone` or `shared`; any other value is an error);
+3. the deprecated `GB_ENVIRONMENT` (`STANDALONE` means standalone, anything else shared);
+4. otherwise `standalone`.
+
+What the mode changes:
+
+| | `standalone` | `shared` |
+|---|---|---|
+| Builds using the server host: the Bash environment, `file:` URIs, host-path file mounts | allowed | rejected |
+| Metadata storage (`GBSERVER_METADATA_STORAGE`) | SQLite | PostgreSQL |
+| Build runner (`GBSERVER_DEFAULT_BUILDRUNNER_TYPE`) | in-process thread | Kubernetes job |
+| Auth (`GBSERVER_AUTH_MODE`) | API key; localhost allowed without one while `GBSERVER_API_KEY` is unset | `github` (or `oidc`, `multi`) |
+| Per-user secrets (`GBSERVER_USER_SECRET_MANAGER`) | local files | a remote secret manager |
+| Lineage provider (`GBSERVER_LINEAGE_PROVIDER`) | `none` | `wandb` |
+| Build events (`GBSERVER_EVENT_PUBLISHING_ENABLED`) | on, via embedded NATS when `nats-server` is installed | off; RabbitMQ (`RABBITMQ_HOST`) when enabled |
+| Required settings | none | `GBSERVER_SQL_SCHEMA` (the server refuses to start without it) |
+
+Except for host access and the required settings, these are only defaults: setting the
+variable in the parentheses overrides them in either mode.
+
+Clients don't read `GBSERVER_MODE`. The server advertises the mode, and what follows from
+it (whether requests need a token, where spaces come from, the GitHub host), in
+[`/api/v1/deployment-config`](#what-clients-see); the `gb` CLI caches that per context.
 
 ## What clients see
 
