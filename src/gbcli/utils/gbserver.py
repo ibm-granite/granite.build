@@ -6,7 +6,7 @@ from typing import Any, List, Optional
 import requests
 from requests.exceptions import ConnectionError
 
-from gbcli.utils.context import is_standalone_context
+from gbcli.utils.context import requires_token
 from gbcli.utils.gbconstants import (
     VPN_CONNECTION_ERROR_MESSAGE,
     gbserver_spaces_api,
@@ -791,7 +791,7 @@ def update_build_gserver(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured). Without this, an empty
     # token would silently skip the update and the change would never be sent.
-    if server_api and (user_token or is_standalone_context()):
+    if server_api and (user_token or not requires_token()):
         put_url = f"{server_api}{build_id}/update"
         try:
 

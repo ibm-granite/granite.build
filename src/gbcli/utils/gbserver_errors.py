@@ -24,12 +24,12 @@ def relogin_hint() -> str:
     SSO or API-key user must be pointed at their own flow instead.
     """
     from gbcli.utils.cli_config import get_local_gb_config
-    from gbcli.utils.context import credential_sections, is_standalone_context
+    from gbcli.utils.context import api_key_only, credential_sections
     from gbcli.utils.gbcredentials import GBTomlConfig
 
     # Never exits: this runs while an error is being reported (e.g. in gbmcp).
     try:
-        standalone = is_standalone_context()
+        standalone = api_key_only()
     except (SystemExit, OSError, ValueError):  # no usable context
         standalone = False
     if standalone:

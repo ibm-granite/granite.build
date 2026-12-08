@@ -58,7 +58,7 @@ def build_deployment_config(
             providers=providers,
             default_provider=providers[0] if providers else None,
             github_domain=None if standalone else DEFAULT_GH_DOMAIN,
-            requires_github_token=not standalone,
+            requires_token=not standalone,
         ),
         web_ui_url=settings.web_ui_url or None,
         default_space=settings.default_space or None,

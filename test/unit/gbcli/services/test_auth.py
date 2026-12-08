@@ -33,7 +33,7 @@ def isolated_gb_config(monkeypatch, tmp_path):
 
 
 class TestAuth:
-    @patch("gbcli.utils.context.is_standalone_context", return_value=False)
+    @patch("gbcli.utils.context.api_key_only", return_value=False)
     @patch("gbcli.services.service_auth._request_github_user")
     def test_gh_login(self, mock_request_user, _standalone):
         """
@@ -56,7 +56,7 @@ class TestAuth:
         assert mock_user_obj.login == credentials.get("login", section=gh_section)
         assert mock_user_obj.email == credentials.get("email", section=gh_section)
 
-    @patch("gbcli.utils.context.is_standalone_context", return_value=False)
+    @patch("gbcli.utils.context.api_key_only", return_value=False)
     @patch("gbcli.utils.gh_auth.requests.get")
     def test_gh_login_after_sso_stores_github_identity(
         self, mock_get, _standalone, isolated_gb_config
@@ -85,7 +85,7 @@ class TestAuth:
         assert credentials.get("default_provider", section="user") == "github"
         assert credentials.get("login", section="user.sso") == "sso@example.com"
 
-    @patch("gbcli.utils.context.is_standalone_context", return_value=True)
+    @patch("gbcli.utils.context.api_key_only", return_value=True)
     @patch(
         "gbcli.utils.gh_auth.requests.get",
         side_effect=AssertionError("unexpected network"),
@@ -99,7 +99,7 @@ class TestAuth:
             "standalone"
         )
 
-    @patch("gbcli.utils.context.is_standalone_context", return_value=False)
+    @patch("gbcli.utils.context.api_key_only", return_value=False)
     @patch("gbcli.utils.gh_auth.requests.get")
     def test_gh_login_private_email(self, mock_get, _standalone):
         """GitHub returns null name/email for a private profile; login still works."""

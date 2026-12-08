@@ -5,8 +5,8 @@ from datetime import datetime, timedelta
 
 from gbcli.utils.context import (
     cli_config,
-    is_standalone_context,
     profiles_section,
+    spaces_from_server,
     spaces_section,
 )
 from gbcli.utils.gbconstants import (
@@ -79,7 +79,7 @@ def resolve_space(github_token: str, space=None, callback=None):
 
     # In standalone mode, get_spaces() returns remote spaces directly.
     # Resolve space by name without going through the profile layer.
-    if is_standalone_context():
+    if spaces_from_server():
         space_name = (
             (cli_config().default_space or "")
             if (not space or space == "default")
@@ -206,7 +206,7 @@ def get_spaces(github_token: str, callback=None):
     """
     makes a call to gbserver if new spaces are needed from remote
     """
-    if is_standalone_context():
+    if spaces_from_server():
         # In standalone mode, skip caching and always fetch directly from gbserver.
         logger.info("fetching user spaces from GBSERVER (standalone)")
         return get_remote_spaces(github_token, callback)

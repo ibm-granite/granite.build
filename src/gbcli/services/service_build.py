@@ -33,8 +33,10 @@ from gbcli.utils.buildutil import (
 from gbcli.utils.cli_config import get_local_build_cache
 from gbcli.utils.context import (
     active_context_or_exit,
+    api_key_only,
     cli_config,
-    is_standalone_context,
+    requires_token,
+    spaces_from_server,
 )
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_URL,
@@ -362,7 +364,7 @@ def build_start(
             Path(save_build_file).write_text(resolved_text, encoding="utf-8")
         return resolved_text
 
-    if is_standalone_context():
+    if api_key_only():
         creds = GBCredentials()
         user_name = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"
@@ -372,10 +374,12 @@ def build_start(
     build_archive = None
 
     if not space:
-        if is_standalone_context():
-            space = "standalone"
-        else:
-            space = "default"
+        # Server-sourced spaces: name the deployment's default for clearer errors.
+        space = (
+            (cli_config().default_space or "default")
+            if spaces_from_server()
+            else "default"
+        )
     global_space = resolve_space(github_token, space, callback)
     if not global_space:
         if callback is not None:
@@ -1101,7 +1105,7 @@ def build_log(
     # In standalone mode an empty token is legitimate: the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured. Only require a non-empty
     # token outside standalone mode.
-    if not github_token and not is_standalone_context():
+    if not github_token and requires_token():
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     resolved_space = (
@@ -2987,7 +2991,7 @@ def update_build(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured), so only require a
     # non-empty token outside standalone mode.
-    if not username or (not github_token and not is_standalone_context()):
+    if not username or (not github_token and requires_token()):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     gbserver_artifact = update_build_gserver(

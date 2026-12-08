@@ -37,7 +37,8 @@ class AuthInfo(_Section):
     """Login flows the server accepts: ``github``, ``sso``, ``apikey``."""
     default_provider: Optional[str] = None
     github_domain: Optional[str] = None
-    requires_github_token: Optional[bool] = None
+    requires_token: Optional[bool] = None
+    """Whether requests need a user token (standalone accepts none from localhost)."""
 
 
 class SpacesInfo(_Section):

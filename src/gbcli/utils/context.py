@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
+from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbcommon.types.deploymentconfig import (
     DEPLOYMENT_CONFIG_PATH,
     SCHEMA_VERSION,
@@ -111,7 +112,8 @@ def config_from_legacy(env: str) -> DeploymentConfig:
         auth=AuthInfo(
             providers=["apikey"] if standalone else ["github", "sso"],
             default_provider="apikey" if standalone else "github",
-            requires_github_token=not standalone,
+            github_domain=None if standalone else DEFAULT_GH_DOMAIN,
+            requires_token=not standalone,
         ),
         web_ui_url=legacy.web_ui_url or None,
         default_space=legacy.default_space or None,
@@ -548,9 +550,33 @@ def credential_sections(ctx: Optional[Context] = None) -> CredentialSections:
     return LEGACY_CREDENTIAL_SECTIONS
 
 
+# Capabilities of the active context's server. Prefer these over the mode.
+
+
 def is_standalone_context() -> bool:
-    """Whether the active context's server is standalone (transitional)."""
+    """Whether the server runs in standalone mode (cloud-only features absent)."""
     return active_context_or_exit().is_standalone
+
+
+def requires_token() -> bool:
+    """Whether requests need a user token; unknown means yes."""
+    return cli_config().auth.requires_token is not False
+
+
+def spaces_from_server() -> bool:
+    """Spaces come from the server on every call (no local cache, no profiles)."""
+    return cli_config().spaces.source == "server"
+
+
+def api_key_only() -> bool:
+    """The server takes only API keys, so there is no GitHub/SSO identity."""
+    return cli_config().auth.providers == ["apikey"]
+
+
+def has_github() -> bool:
+    """The deployment uses GitHub (templates, version tags, space repos)."""
+    auth = cli_config().auth
+    return bool(auth.github_domain) or "github" in auth.providers
 
 
 def cli_config() -> DeploymentConfig:

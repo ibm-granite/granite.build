@@ -210,3 +210,46 @@ def test_context_presets_plugin(monkeypatch):
     )
     assert ctxmod.load_context_presets() == {"prod": "https://p.example.com"}
     assert ctxmod.legacy_server_url("PROD") == "https://p.example.com"
+
+
+class TestCapabilities:
+    """Call sites ask what the server offers, not which mode it runs in."""
+
+    def _use(self, **sections):
+        from gbcommon.types.deploymentconfig import SpacesInfo
+
+        cfg = DeploymentConfig(
+            deployment=DeploymentInfo(mode=sections.pop("mode", "deployed")),
+            auth=AuthInfo(**sections.pop("auth", {})),
+            spaces=SpacesInfo(**sections.pop("spaces", {})),
+        )
+        save_context("a", SERVER_A, cfg)
+        set_current_context("a")
+        ctxmod.reset_cache()
+
+    def test_unknown_values_are_conservative(self):
+        self._use()
+        assert ctxmod.requires_token()
+        assert not ctxmod.spaces_from_server()
+        assert not ctxmod.api_key_only()
+        assert not ctxmod.has_github()
+
+    def test_deployed_api_key_server_without_github(self):
+        self._use(auth={"providers": ["apikey"], "requires_token": True})
+        assert not ctxmod.is_standalone_context()
+        assert ctxmod.api_key_only() and ctxmod.requires_token()
+        assert not ctxmod.has_github()
+
+    def test_standalone_server_with_github(self):
+        self._use(
+            mode="standalone",
+            auth={"providers": ["apikey", "github"], "requires_token": False},
+            spaces={"source": "server"},
+        )
+        assert ctxmod.is_standalone_context()
+        assert not ctxmod.api_key_only() and ctxmod.has_github()
+        assert not ctxmod.requires_token() and ctxmod.spaces_from_server()
+
+    def test_github_domain_alone_means_github(self):
+        self._use(auth={"providers": ["sso"], "github_domain": "github.example.com"})
+        assert ctxmod.has_github()

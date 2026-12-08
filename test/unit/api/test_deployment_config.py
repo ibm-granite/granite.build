@@ -49,7 +49,7 @@ def test_deployed_document():
         settings, auth_mode="github", standalone=False, lakehouse_environment="PROD"
     )
     assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "deployed")
-    assert cfg.auth.requires_github_token and cfg.auth.github_domain
+    assert cfg.auth.requires_token and cfg.auth.github_domain
     assert cfg.spaces.source == "github"
     assert cfg.web_ui_url == "https://ui.example.com"
     assert cfg.huggingface.enterprise_organizations == ["org-a"]
@@ -65,7 +65,7 @@ def test_standalone_document():
         lakehouse_environment="",
     )
     assert cfg.is_standalone and cfg.lakehouse is None
-    assert cfg.auth.requires_github_token is False and cfg.auth.github_domain is None
+    assert cfg.auth.requires_token is False and cfg.auth.github_domain is None
     assert cfg.spaces.source == "server"
 
 

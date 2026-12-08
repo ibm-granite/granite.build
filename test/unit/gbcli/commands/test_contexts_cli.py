@@ -30,7 +30,9 @@ def gbdir(monkeypatch, tmp_path):
 def _apikey_server(name="Team-A"):
     return DeploymentConfig(
         deployment=DeploymentInfo(name=name, mode="standalone"),
-        auth=AuthInfo(providers=["apikey"], default_provider="apikey"),
+        auth=AuthInfo(
+            providers=["apikey"], default_provider="apikey", requires_token=False
+        ),
     )
 
 

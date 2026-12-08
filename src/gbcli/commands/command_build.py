@@ -21,7 +21,7 @@ from gbcli.commands.common_options import (
     pass_context_and_reject_standalone,
 )
 from gbcli.utils.click_utils import validation_formatting
-from gbcli.utils.context import is_standalone_context
+from gbcli.utils.context import has_github
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_NAME,
     BUILD_DESCRIBE_ARTIFACTS_HEADERS,
@@ -314,7 +314,7 @@ def init(
         )
         ctx.exit(1)  # Exit with a non-zero status
 
-    if from_template and is_standalone_context():
+    if from_template and not has_github():
         # --from-template clones the template from GitHub Enterprise, which is
         # unavailable in standalone mode. Use --from-build instead.
         click.echo(
@@ -601,7 +601,7 @@ def start(
             click.echo(resolved, nl=False)
         return
 
-    if not is_standalone_context():
+    if has_github():
         enforce_version_check(ctx, skip_version_check)
 
     if not quiet:

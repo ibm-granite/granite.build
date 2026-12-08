@@ -39,11 +39,11 @@ def gh_token_verify(device_code: str) -> TokenURLResponse:
 
 
 def gh_login(gh_access_token: str):
-    from gbcli.utils.context import is_standalone_context
+    from gbcli.utils.context import api_key_only
 
     # Record the token's own GitHub identity, whatever default_provider this
     # login replaces. Standalone has no GitHub: keep its synthetic user.
-    if is_standalone_context():
+    if api_key_only():
         user_obj = get_user(token=gh_access_token)
     else:
         user_obj = _request_github_user(gh_access_token)

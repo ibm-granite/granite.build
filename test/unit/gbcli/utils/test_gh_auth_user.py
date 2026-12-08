@@ -39,7 +39,7 @@ def github_creds(tmp_path):
         patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ),
-        patch("gbcli.utils.context.is_standalone_context", return_value=False),
+        patch("gbcli.utils.context.api_key_only", return_value=False),
         patch(
             "gbcli.utils.gh_auth.get_gh_credentials_section",
             return_value="user.github",
@@ -124,13 +124,13 @@ class TestReloginHint:
                 "gbcli.utils.cli_config.get_local_gb_config",
                 return_value=str(tmp_path),
             ),
-            patch("gbcli.utils.context.is_standalone_context", return_value=False),
+            patch("gbcli.utils.context.api_key_only", return_value=False),
         ):
             assert command in gbserver_errors.relogin_hint()
             assert command in GBServerAuthError("Invalid token").detail
 
     def test_standalone_points_at_gbserver_login(self):
-        with patch("gbcli.utils.context.is_standalone_context", return_value=True):
+        with patch("gbcli.utils.context.api_key_only", return_value=True):
             assert "'gb auth login --api-key'" in gbserver_errors.relogin_hint()
 
     def test_corrupt_credentials_fall_back_without_exiting(self, tmp_path):
@@ -140,7 +140,7 @@ class TestReloginHint:
             patch(
                 "gbcli.utils.cli_config.get_local_gb_config", return_value=str(tmp_path)
             ),
-            patch("gbcli.utils.context.is_standalone_context", return_value=False),
+            patch("gbcli.utils.context.api_key_only", return_value=False),
         ):
             assert "'gb auth login'" in gbserver_errors.relogin_hint()
 

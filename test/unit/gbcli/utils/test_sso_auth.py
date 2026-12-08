@@ -380,9 +380,7 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch(
-                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
-            ):
+            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -401,9 +399,7 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch(
-                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
-            ):
+            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 with pytest.raises(SystemExit) as exc_info:
@@ -478,9 +474,7 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch(
-                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
-            ):
+            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
                 with patch(
                     "requests.get", side_effect=AssertionError("unexpected network")
                 ):
@@ -527,9 +521,7 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch(
-                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
-            ):
+            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -746,9 +738,7 @@ class TestAuthProviderCommand:
         )
 
         runner = CliRunner()
-        with patch(
-            "gbcli.commands.command_auth.is_standalone_context", return_value=False
-        ):
+        with patch("gbcli.commands.command_auth.api_key_only", return_value=False):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
                 instance.provider = "github"
@@ -768,9 +758,7 @@ class TestAuthProviderCommand:
         from gbcli.commands.command_auth import provider
 
         runner = CliRunner()
-        with patch(
-            "gbcli.commands.command_auth.is_standalone_context", return_value=False
-        ):
+        with patch("gbcli.commands.command_auth.api_key_only", return_value=False):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
                 instance.provider = "sso"

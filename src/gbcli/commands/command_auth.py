@@ -20,9 +20,9 @@ from gbcli.utils.context import (
     Context,
     ContextError,
     active_context,
+    api_key_only,
     config_from_legacy,
     current_context_name,
-    is_standalone_context,
     legacy_env_for_server,
     normalize_server_url,
     reset_cache,
@@ -427,7 +427,7 @@ def provider(ctx, set_provider):
 
     if set_provider is None:
         # Show current provider
-        if is_standalone_context():
+        if api_key_only():
             raw = "apikey"
         else:
             raw = creds.provider or "github"
