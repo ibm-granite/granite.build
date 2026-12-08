@@ -50,6 +50,14 @@ dataloader as ``lm_engine/training/data/ibm.py``):
   from the GPU nodes; credential values never appear in an error. On success
   the CLI prints one ``data-check: cos ok s3://<bucket>/<key> (<n> columns)``
   line per object it read, before the final ``data-check: ok``.
+* COS mode, provenance. ``cos_manifest.py`` writes ``meta/manifest.json``
+  beside the CSV (the bucket, root and datasets the rows were listed from).
+  When it is there, a ``format`` other than 1, a ``bucket`` or ``cos_root``
+  other than the run's (both stripped of ``/``), or a sub-dataset it does not
+  list is an error -- the loader would fetch keys the manifest was never built
+  from -- and the CLI prints ``data-check: manifest s3://<bucket>/<root> (<n>
+  shards[, probe: first <limit> per dataset])``. When it is absent (a manifest
+  from an older builder) the check warns and goes on.
 * the tokenizer directory loads, and its ``bos``/``eos``/``pad`` ids match the
   knobs -- ``model_wrapper/base.py::_setup_model`` asserts all three at model
   construction, each guarded by ``is not None`` on the *tokenizer* side. A
@@ -287,6 +295,88 @@ def _manifest_rows(
         return [], [f"cannot read {path}: {exc}"]
 
 
+#: ``meta/manifest.json`` formats this checker understands (cos_manifest.py).
+_MANIFEST_FORMATS = (1,)
+
+
+def _check_manifest_json(
+    dataset_path: str,
+    bucket: str,
+    cos_root: str,
+    sub_datasets: list[str],
+    report: list[str] | None,
+) -> list[str]:
+    """``meta/manifest.json`` against the run's bucket, root and sub-datasets.
+
+    Absent: a warning in ``report``, no error. Present: errors for a malformed
+    file, an unknown ``format``, another bucket or root, or a sub-dataset it
+    does not list; on none, a ``manifest s3://...`` line in ``report``.
+    """
+    path = os.path.join(dataset_path, "meta", "manifest.json")
+    if not os.path.isfile(path):
+        if report is not None:
+            report.append(
+                f"warning: {dataset_path} has no meta/manifest.json; bucket and "
+                "root not verified (rebuild with the manifest phase)"
+            )
+        return []
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        return [f"cannot read {path}: {exc}"]
+    if not isinstance(data, dict):
+        return [f"{path} is not a JSON object"]
+    if data.get("format") not in _MANIFEST_FORMATS:
+        return [
+            f"{path} has format {data.get('format')!r}; this check knows "
+            f"{list(_MANIFEST_FORMATS)} (rebuild the manifest, or update the step)"
+        ]
+    datasets = data.get("datasets")
+    if not isinstance(datasets, dict):
+        return [f"{path} has no 'datasets' mapping"]
+
+    errors: list[str] = []
+    built_bucket = str(data.get("bucket") or "").strip()
+    built_root = str(data.get("cos_root") or "").strip().strip("/")
+    if built_bucket != bucket:
+        errors.append(
+            f"the manifest at {dataset_path} was built from bucket "
+            f"{built_bucket!r}, but cos_bucket is {bucket!r}"
+        )
+    if built_root != cos_root:
+        errors.append(
+            f"the manifest at {dataset_path} was built from cos_root "
+            f"{built_root!r}, but cos_root is {cos_root!r}; lm-engine would "
+            "fetch every shard from the wrong prefix"
+        )
+    unlisted = [name for name in sub_datasets if name not in datasets]
+    if unlisted:
+        errors.append(
+            f"sub-dataset(s) {unlisted} are not in {path} "
+            f"(it lists {sorted(datasets)})"
+        )
+    if errors:
+        return errors
+
+    if report is not None:
+        shards = 0
+        for entry in datasets.values():
+            try:
+                shards += int((entry or {}).get("shards") or 0)
+            except (AttributeError, TypeError, ValueError):
+                pass
+        try:
+            limit = int(data.get("limit") or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        probe = f", probe: first {limit} per dataset" if limit > 0 else ""
+        report.append(
+            f"manifest s3://{built_bucket}/{built_root} ({shards} shards{probe})"
+        )
+    return []
+
+
 def _shards_of(rows: list[str], dataset: str) -> list[str]:
     """``setup()``'s COS branch: shard paths under ``dataset``, by ``rfind``."""
     shards = set()
@@ -326,6 +416,9 @@ def _check_cos(
         dataset_path, need_tokens=not _is_set(knobs.get("weights"))
     )
     errors += row_errors
+    if errors:
+        return errors
+    errors += _check_manifest_json(dataset_path, bucket, cos_root, sub_datasets, report)
     if errors:
         return errors
 

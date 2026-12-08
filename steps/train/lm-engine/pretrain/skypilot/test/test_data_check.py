@@ -558,6 +558,8 @@ def test_main_reports_the_cos_objects_it_read(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(dc, "open_cos_fs", lambda: FakeS3(objects))
     assert dc.main(["--knobs", json.dumps(cos_knobs(manifest))]) == 0
     assert capsys.readouterr().out.splitlines() == [
+        f"data-check: warning: {manifest} has no meta/manifest.json; bucket and "
+        "root not verified (rebuild with the manifest phase)",
         "data-check: cos ok s3://example-bucket/tables/example/sub_a/data/x.parquet "
         "(1 columns)",
         "data-check: cos ok s3://example-bucket/tables/example/sub_b/data/z.parquet "
@@ -574,7 +576,8 @@ def test_cos_report_skips_objects_with_errors(tmp_path):
     found = dc.check_data(
         cos_knobs(manifest), open_fs=lambda: FakeS3(objects), report=report
     )
-    assert found and report == []
+    assert found
+    assert not any(line.startswith("cos ok") for line in report), report
 
 
 def test_cos_sub_dataset_without_rows(tmp_path):
@@ -687,6 +690,173 @@ def test_check_passes_open_fs_through(tmp_path):
     found = dc.check(cos_knobs(manifest), load_tokenizer=_ok_loader, open_fs=lambda: fs)
     assert found == []
     assert fs.opened
+
+
+# ── COS mode: meta/manifest.json ───────────────────────────────────────────────
+#
+# cos_manifest.py records where the rows came from; a manifest built from another
+# bucket or root would have lm-engine fetch keys that were never listed.
+
+
+def manifest_json(manifest, **over):
+    """A format-1 meta/manifest.json for ROWS' two sub-datasets."""
+    data = {
+        "format": 1,
+        "bucket": "example-bucket",
+        "cos_root": "tables/example",
+        "data_subdir": "data",
+        "tokens_proxy": "documents",
+        "limit": 0,
+        "datasets": {
+            "sub_a": {"root": "tables/example", "shards": 2, "bytes": 20},
+            "sub_b": {"root": "tables/example", "shards": 1, "bytes": 10},
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "builder": "test",
+        **over,
+    }
+    (manifest / "meta" / "manifest.json").write_text(json.dumps(data))
+    return manifest
+
+
+def _cos_world(tmp_path):
+    manifest = cos_manifest(tmp_path / "manifest", ROWS)
+    objects = tmp_path / "objects"
+    for row in ROWS:
+        put(objects, row.lstrip("/"))
+    return manifest, FakeS3(objects)
+
+
+def _check(manifest, fs, **over):
+    report = []
+    found = dc.check_data(
+        cos_knobs(manifest, **over), open_fs=lambda: fs, report=report
+    )
+    return found, report
+
+
+def test_a_matching_manifest_json_is_reported(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest)
+    found, report = _check(manifest, fs)
+    assert found == []
+    assert report[0] == "manifest s3://example-bucket/tables/example (3 shards)"
+    assert not any(line.startswith("warning:") for line in report)
+    assert fs.opened  # the footers are still read
+
+
+def test_a_probe_manifest_says_so(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, limit=50)
+    found, report = _check(manifest, fs)
+    assert found == []
+    assert report[0] == (
+        "manifest s3://example-bucket/tables/example "
+        "(3 shards, probe: first 50 per dataset)"
+    )
+
+
+def test_no_manifest_json_warns_and_goes_on(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    found, report = _check(manifest, fs)
+    assert found == []
+    assert report[0] == (
+        f"warning: {manifest} has no meta/manifest.json; bucket and root not "
+        "verified (rebuild with the manifest phase)"
+    )
+    assert fs.opened
+
+
+def test_a_manifest_from_another_bucket_is_refused(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, bucket="other-bucket")
+    found, report = _check(manifest, fs)
+    assert len(found) == 1, found
+    assert "other-bucket" in found[0] and "example-bucket" in found[0]
+    assert fs.opened == [] and report == []
+
+
+def test_a_manifest_from_another_root_is_refused(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, cos_root="tables/other")
+    found, _ = _check(manifest, fs)
+    assert len(found) == 1, found
+    assert "tables/other" in found[0] and "cos_root" in found[0]
+    assert fs.opened == []
+
+
+def test_roots_are_compared_stripped_of_slashes(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, cos_root="/tables/example/")
+    found, _ = _check(manifest, fs, cos_root="tables/example/")
+    assert found == []
+
+
+def test_a_sub_dataset_the_manifest_does_not_list_is_refused(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, datasets={"sub_a": {"root": "tables/example", "shards": 2}})
+    found, _ = _check(manifest, fs)
+    assert len(found) == 1, found
+    assert "sub_b" in found[0] and "manifest.json" in found[0]
+
+
+def test_bucket_root_and_datasets_are_all_reported(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, bucket="b2", cos_root="r2", datasets={})
+    found, _ = _check(manifest, fs)
+    assert len(found) == 3, found
+
+
+@pytest.mark.parametrize("fmt", [2, 0, None, "1"])
+def test_an_unknown_manifest_format_is_refused(tmp_path, fmt):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, format=fmt)
+    found, _ = _check(manifest, fs)
+    assert len(found) == 1, found
+    assert "format" in found[0]
+    assert fs.opened == []
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1, 2]", ""])
+def test_a_malformed_manifest_json_is_refused(tmp_path, text):
+    manifest, fs = _cos_world(tmp_path)
+    (manifest / "meta" / "manifest.json").write_text(text)
+    found, _ = _check(manifest, fs)
+    assert len(found) == 1, found
+    assert "manifest.json" in found[0]
+    assert fs.opened == []
+
+
+def test_a_manifest_without_datasets_is_refused(tmp_path):
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, datasets=["sub_a", "sub_b"])
+    found, _ = _check(manifest, fs)
+    assert len(found) == 1 and "datasets" in found[0], found
+
+
+def test_main_prints_the_manifest_line_first(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dc, "load_tokenizer", _ok_loader)
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, limit=5)
+    monkeypatch.setattr(dc, "open_cos_fs", lambda: fs)
+    assert dc.main(["--knobs", json.dumps(cos_knobs(manifest))]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == (
+        "data-check: manifest s3://example-bucket/tables/example "
+        "(3 shards, probe: first 5 per dataset)"
+    )
+    assert out[-1] == "data-check: ok"
+
+
+def test_main_prints_errors_for_a_mismatched_manifest(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dc, "load_tokenizer", _ok_loader)
+    manifest, fs = _cos_world(tmp_path)
+    manifest_json(manifest, bucket="other-bucket")
+    monkeypatch.setattr(dc, "open_cos_fs", lambda: fs)
+    assert dc.main(["--knobs", json.dumps(cos_knobs(manifest))]) == 1
+    captured = capsys.readouterr()
+    assert "error: " in captured.err and "other-bucket" in captured.err
+    assert "data-check: ok" not in captured.out
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────

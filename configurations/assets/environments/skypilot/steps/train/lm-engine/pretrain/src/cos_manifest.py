@@ -8,6 +8,8 @@ tree of shard files but a *manifest*::
   <out-dir>/<dataset>/        one empty folder per sub-dataset
   <out-dir>/meta/counts.csv   dataset/filename,size,documents,tokens
                               one row per shard, for every dataset
+  <out-dir>/meta/manifest.json  where the rows came from (below); written
+                              last, so it marks a complete manifest
 
 ``StreamingDocDataset.setup()`` takes shard names, sizes and document counts from
 ``counts.csv`` and opens nothing; ``COSParquetHandler`` then fetches
@@ -32,6 +34,33 @@ refused unless ``--allow-mixed-roots`` is passed. An existing
 (rows de-duplicated by ``dataset/filename``, the new listing winning), or use a
 fresh ``--out-dir``.
 
+``meta/manifest.json`` records the build (format 1)::
+
+  {"format": 1, "bucket": ..., "cos_root": ..., "data_subdir": ...,
+   "tokens_proxy": ..., "limit": <max of the datasets' limits; 0 = full>,
+   "datasets": {<name>: {"root", "shards", "bytes", "documents", "limit"}},
+   "created_at": <UTC ISO 8601>, "builder": ...}
+
+No endpoint and no credential is recorded. ``data_check.py`` refuses a run
+whose ``cos_bucket``/``cos_root`` differ from it or whose sub-datasets it does
+not list. Both files are written atomically (a temporary file in ``meta/``,
+then ``os.replace``), ``counts.csv`` first and ``manifest.json`` last.
+
+``--append`` merges into ``manifest.json`` too: the ``datasets`` entries of the
+datasets listed now are replaced (their counts recomputed from the merged
+``counts.csv``), and a ``bucket``, ``cos_root``, ``data_subdir`` or
+``tokens_proxy`` other than the existing manifest's is refused (exit 2, nothing
+written). ``limit`` is kept per dataset; the top-level ``limit`` is their
+maximum, so one probe dataset marks the whole manifest as a probe. A
+``counts.csv`` without a ``manifest.json`` (an older builder, or a build that
+died between the two writes) cannot be appended to: its provenance is unknown,
+so rebuild it into a fresh ``--out-dir``.
+
+The step runs this as its ``manifest`` phase (``run_pretrain.sh``), passing
+the step's ``config.manifest`` mapping as ``--config JSON``: its keys are the
+long options below with ``_`` for ``-`` (``datasets`` is a list or a comma
+string; ``append`` and ``allow_mixed_roots`` are flags).
+
 Run once per corpus, outside the recipe, where the ``AWS_ENDPOINT_URL``,
 ``AWS_ACCESS_KEY_ID`` and ``AWS_SECRET_ACCESS_KEY`` (optionally ``AWS_REGION``)
 variables are set, ``pyarrow`` is installed and ``--out-dir`` is writable::
@@ -55,23 +84,33 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
+import json
 import os
 import pathlib
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 try:
-    from data_check import open_cos_fs
+    from data_check import _flag, _splitstrip, open_cos_fs
 except ModuleNotFoundError:  # pragma: no cover - python -I/-P: no script dir on path
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-    from data_check import open_cos_fs
+    from data_check import _flag, _splitstrip, open_cos_fs
 
 HEADER = ("dataset/filename", "size", "documents", "tokens")
 
 Row = tuple[str, int, int, int]
+
+#: ``meta/manifest.json``'s ``format``; data_check refuses any other.
+MANIFEST_FORMAT = 1
+MANIFEST_NAME = "manifest.json"
+BUILDER = "granite.build steps/train/lm-engine/pretrain cos_manifest.py"
+#: Top-level fields an ``--append`` must agree with.
+APPEND_MUST_MATCH = ("bucket", "cos_root", "data_subdir", "tokens_proxy")
 
 #: Tries per footer read, and the first backoff delay (doubled after each try).
 FOOTER_ATTEMPTS = 5
@@ -192,6 +231,15 @@ def collect_dataset_rows(
 
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument(
+        "--config",
+        default=None,
+        metavar="JSON",
+        help="the step's config.manifest mapping, as JSON: keys bucket, cos_root, "
+        "datasets (list or comma string), out_dir, data_subdir, workers, limit, "
+        "tokens_proxy, append, allow_mixed_roots. Stands for the options it "
+        "names; options given after it are added",
+    )
     ap.add_argument("--bucket", required=True)
     ap.add_argument(
         "--cos-root",
@@ -269,13 +317,120 @@ def _mixed_roots(datasets: list[tuple[str, str]], cos_root: str | None) -> list:
     return [(name, root) for name, root in datasets if root != reference]
 
 
+#: ``--config`` keys: option name, and whether the key is a flag.
+_CONFIG_KEYS = {
+    "bucket": False,
+    "cos_root": False,
+    "datasets": False,
+    "out_dir": False,
+    "data_subdir": False,
+    "workers": False,
+    "limit": False,
+    "tokens_proxy": False,
+    "append": True,
+    "allow_mixed_roots": True,
+}
+
+
+def config_argv(text: str) -> list[str]:
+    """The argv a ``--config`` JSON mapping stands for (the step's ``config.manifest``).
+
+    Raises ``ValueError`` on bad JSON, a non-mapping or an unknown key. An empty
+    value (``""``/``None``) is left out, so the option's default applies.
+    """
+    try:
+        cfg = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"--config is not valid JSON: {exc}") from None
+    if not isinstance(cfg, dict):
+        raise ValueError(f"--config must be a JSON object, got {type(cfg).__name__}")
+    unknown = sorted(set(cfg) - set(_CONFIG_KEYS))
+    if unknown:
+        raise ValueError(f"--config has unknown key(s) {unknown}")
+    argv: list[str] = []
+    for key, is_flag in _CONFIG_KEYS.items():
+        value = cfg.get(key)
+        option = "--" + key.replace("_", "-")
+        if is_flag:
+            if _flag(value):
+                argv.append(option)
+            continue
+        if key == "datasets":
+            names = [] if value is None else _splitstrip(value)
+            for name in names:
+                if name is not None and str(name).strip():
+                    argv += ["--dataset", str(name).strip()]
+            continue
+        if value is None or str(value).strip() == "":
+            continue
+        argv += [option, str(value).strip()]
+    return argv
+
+
+def _write_atomic(path: str, write: Callable[[Any], None]) -> None:
+    """``write(handle)`` into a temporary file next to ``path``, then rename it.
+
+    The temporary name holds neither "counts" nor "csv": lm-engine's setup()
+    takes the first ``meta/`` entry holding both as the counts CSV, so a
+    leftover temp file must never look like one.
+    """
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".partial-")
+    try:
+        with os.fdopen(fd, "w", newline="") as handle:
+            write(handle)
+        # mkstemp creates the file 0600; give it the mode open() would have.
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _read_manifest(path: str) -> dict:
+    """The existing ``manifest.json``; ``ValueError`` if it is not one."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from None
+    if not isinstance(data, dict) or data.get("format") != MANIFEST_FORMAT:
+        raise ValueError(
+            f"{path} is not a format-{MANIFEST_FORMAT} manifest "
+            f"(format {data.get('format') if isinstance(data, dict) else None!r})"
+        )
+    if not isinstance(data.get("datasets"), dict):
+        raise ValueError(f"{path} has no 'datasets' mapping")
+    return data
+
+
+def _dataset_stats(rows: dict[str, Row], name: str) -> tuple[int, int, int]:
+    """(shards, bytes, documents) of the merged rows under ``/<name>/``."""
+    mine = [r for key, r in rows.items() if key.startswith(f"/{name}/")]
+    return len(mine), sum(r[1] for r in mine), sum(r[2] for r in mine)
+
+
 def main(
     argv=None,
     open_fs: Callable[[], Any] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     ap = _parser()
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config", default=None)
+    known, rest = pre.parse_known_args(argv)
+    if known.config is not None:
+        try:
+            argv = config_argv(known.config) + rest
+        except ValueError as exc:
+            ap.error(str(exc))
     args = ap.parse_args(argv)
+    if not args.bucket.strip():
+        ap.error("--bucket is empty")
 
     datasets = [parse_dataset_arg(d, args.cos_root) for d in args.dataset]
     missing = [name for name, root in datasets if not root]
@@ -294,11 +449,42 @@ def main(
             "build such a manifest anyway"
         )
     csv_path = os.path.join(args.out_dir, "meta", "counts.csv")
+    json_path = os.path.join(args.out_dir, "meta", MANIFEST_NAME)
     if os.path.exists(csv_path) and not args.append:
         ap.error(
             f"{csv_path} already exists; use --append to merge, or a fresh "
             "--out-dir (refusing to truncate it)"
         )
+    top = {
+        "bucket": args.bucket.strip(),
+        "cos_root": _strip_root(args.cos_root) or datasets[0][1],
+        "data_subdir": args.data_subdir,
+        "tokens_proxy": args.tokens_proxy,
+    }
+    existing: dict = {}
+    if args.append and os.path.exists(csv_path):
+        if not os.path.exists(json_path):
+            ap.error(
+                f"{csv_path} has no {MANIFEST_NAME} beside it (an older builder, "
+                "or a build that stopped between the two writes), so where its "
+                "rows came from is unknown; rebuild into a fresh --out-dir"
+            )
+        try:
+            existing = _read_manifest(json_path)
+        except ValueError as exc:
+            ap.error(str(exc))
+        clash = [
+            f"{key} {existing.get(key)!r} (now {top[key]!r})"
+            for key in APPEND_MUST_MATCH
+            if existing.get(key) != top[key]
+        ]
+        if clash:
+            ap.error(
+                f"--append to {json_path} with a different "
+                + ", ".join(clash)
+                + "; one manifest describes one bucket, root, data subdir and "
+                "tokens proxy. Use a fresh --out-dir"
+            )
 
     try:
         fs = (open_fs or open_cos_fs)()
@@ -351,14 +537,51 @@ def main(
     for name, _root in datasets:
         os.makedirs(os.path.join(args.out_dir, name), exist_ok=True)
     os.makedirs(os.path.dirname(csv_path), exist_ok=True)
-    with open(csv_path, "w", newline="") as handle:
+
+    # manifest.json is the completion marker: an append first removes the old
+    # one, so a build that dies after counts.csv is replaced leaves no marker
+    # describing rows it no longer matches.
+    if os.path.exists(json_path):
+        os.unlink(json_path)
+
+    def write_counts(handle):
         writer = csv.writer(handle)
         writer.writerow(HEADER)
         for key in sorted(all_rows):
             writer.writerow(all_rows[key])
 
+    _write_atomic(csv_path, write_counts)
+
+    entries = dict(existing.get("datasets") or {})
+    for name, root, *_ in summary:
+        shards, size, docs = _dataset_stats(all_rows, name)
+        entries[name] = {
+            "root": root,
+            "shards": shards,
+            "bytes": size,
+            "documents": docs,
+            "limit": args.limit,
+        }
+    manifest = {
+        "format": MANIFEST_FORMAT,
+        **top,
+        "limit": max(int(e.get("limit") or 0) for e in entries.values()),
+        "datasets": {name: entries[name] for name in sorted(entries)},
+        "created_at": datetime.datetime.now(datetime.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "builder": BUILDER,
+    }
+
+    def write_manifest(handle):
+        json.dump(manifest, handle, indent=2, sort_keys=False)
+        handle.write("\n")
+
+    _write_atomic(json_path, write_manifest)
+
     print(
-        f"\nwrote {csv_path}  ({len(all_rows)} total shards across "
+        f"\nwrote {csv_path} and {MANIFEST_NAME}  ({len(all_rows)} total shards across "
         f"{len(datasets)} dataset(s))"
     )
     for name, root, shards, size, docs in summary:
