@@ -15,11 +15,14 @@ from pathlib import Path
 
 import pytest
 import yaml
-from libgbtest.templated_envs import load_templated_env, skip_unless_gpu_fits_env
+from libgbtest.site_template import EXAMPLE_PARAMETERS_FILE, SLURM_TEMPLATE
+from libgbtest.templated_envs import load_templated_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
+# The SLURM fixture's GPU model, filled by the environment's GPU_TYPE variable.
+_GPU_TYPE_REF = "{{ environment.variables.GPU_TYPE }}"
 
 # The exemplar plus one fixture per cluster test (test/<cluster>/ <-> test-data/<cluster>/).
 BUILDS = ["build.yaml", "aws-sft/build.yaml", "slurm-sft/build.yaml"]
@@ -112,11 +115,25 @@ def _sky_accelerators(spec):
         return None
 
 
+def _with_example_gpu_type(spec):
+    """Fill the environment's GPU_TYPE reference with the template example's value.
+
+    :param spec: An accelerators value, which may reference the GPU_TYPE variable.
+    :returns: ``spec`` with the reference replaced by the skypilot-slurm template's
+        example GPU_TYPE (a GPU in SkyPilot's catalog), so SkyPilot can parse it.
+    """
+    if not isinstance(spec, str) or _GPU_TYPE_REF not in spec:
+        return spec
+    with open(SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE, encoding="utf-8") as f:
+        example_gpu = yaml.safe_load(f)["GPU_TYPE"]
+    return spec.replace(_GPU_TYPE_REF, example_gpu)
+
+
 @pytest.mark.parametrize("build", ["aws-sft/build.yaml", "slurm-sft/build.yaml"])
 def test_cluster_fixture_requests_a_typed_gpu(build):
     # GPUs come only from launcher_config.resources.accelerators: without it the
     # node has no GPU, and NeMo-RL cannot train.
-    spec = _accelerators(build)
+    spec = _with_example_gpu_type(_accelerators(build))
     parsed = _sky_accelerators(spec)
     assert (
         parsed
@@ -146,16 +163,13 @@ def test_slurm_fixture_uses_the_environment_image_cache():
     assert "image_id" not in nrl, "slurm-sft must use the step's registry image"
 
 
-def test_slurm_fixture_matches_the_bluevela_environment_constraints():
-    # The environment may pin every job to one GPU type (sbatch constraint; H200
-    # on bluevela), so the fixture must ask for that type, and must target that
-    # environment. A developer's environment pinning another GPU skips (#876).
+def test_slurm_fixture_asks_for_the_environments_gpu():
+    # The environment may pin every job to one GPU type (its sbatch constraint), so
+    # the fixture asks for the environment's own GPU model, GPU_TYPE, and runs on
+    # any site's templated skypilot-slurm environment.
     target = _target(_load("slurm-sft/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
-    parsed = _sky_accelerators(_accelerators("slurm-sft/build.yaml"))
-    assert parsed, "slurm-sft must request GPUs with accelerators"
-    ((gpu_type, _),) = parsed.items()
-    skip_unless_gpu_fits_env(gpu_type, "slurm-sft/build.yaml", "skypilot-slurm")
+    assert _accelerators("slurm-sft/build.yaml").startswith(f"{_GPU_TYPE_REF}:")
 
 
 def test_every_referenced_param_is_defined():

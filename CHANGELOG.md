@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `config:`. A reference to a name the environment doesn't define fails the target before launch,
   naming the variable and the environment. See
   [Environment variables](docs/environments/README.md#environment-variables).
+- **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
+  `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required
+  parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
+  **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
+  `make templated-envs`, which otherwise fails naming it.
+- **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
+  SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
+  no longer name BlueVela's partitions or GPU. A CPU-only target sets
+  `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
+  environment's GPU partition applies) and requests
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
+  zones and accelerators out of them. The LSF tests are unchanged.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support

@@ -33,9 +33,10 @@ granite.build:
             hf_home: ""
             launcher_config:
               resources:
-                # Gold mode is CPU-only: run on the cpu partition and drop the
-                # env-wide h200 constraint (as byoc's BlueVela test does).
-                zone: "cpu"
+                # CPU-only: the environment's CPU partition, with its GPU constraint dropped
+                # (as the environment does for its own hfpull/hfpush steps): a GPU partition
+                # may reject GPU-less jobs.
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
               sbatch_options:

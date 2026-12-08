@@ -3,7 +3,7 @@
 # steps/README.md).
 #
 # ONE target on an internal GPU SLURM cluster: unitxt-evaluate in hf mode on one
-# H200, against a bound hf:// model. See the sibling build.yaml for what SUCCESS
+# GPU, against a bound hf:// model. See the sibling build.yaml for what SUCCESS
 # proves.
 targets:
   - evaluate

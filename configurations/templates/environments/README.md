@@ -79,9 +79,13 @@ SPS CI/CD hosts, which have no cluster credentials. Today these are the BlueVela
 `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
 
-Some of those tests' `build.yaml` files still set BlueVela values, such as `cluster: bluevela`,
-the `cpu` and `gpu-mid` partitions and `H200` accelerators. Generalizing them is
-ibm-granite/granite.build#876.
+The SLURM tests name no site values: the `skypilot-slurm` template renders `variables:`
+(`GPU_PARTITION`, `CPU_PARTITION` and `GPU_TYPE`, from your parameter file), and their
+`build.yaml` files use `zone: "{{ environment.variables.CPU_PARTITION }}"` for a CPU-only target
+and `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"` for a GPU one (see
+[Environment variables](../../../docs/environments/README.md#environment-variables)). So they
+run on any site's rendering of the template. The LSF tests still set BlueVela's queue, cluster
+and GPU model (ibm-granite/granite.build#876).
 
 ## Changing a rendered environment
 

@@ -15,7 +15,7 @@ credentials.
 import functools
 import os
 from pathlib import Path
-from typing import Any, Callable, Optional, TypeVar, cast
+from typing import Any, Callable, TypeVar, cast
 
 import pytest
 
@@ -151,43 +151,3 @@ def load_templated_env(name: str) -> dict:
     skip_unless_templated_env(name)
     env_yaml = templated_env_dir(name) / "environment.yaml"
     return yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
-
-
-def gpu_constraint(env: dict) -> Optional[str]:
-    """The ``#SBATCH --constraint`` a rendered SLURM environment pins every job to.
-
-    Args:
-        env: A rendered environment, as ``load_templated_env`` returns it.
-
-    Returns:
-        The constraint, lower-cased, or None when the environment sets none (the
-        template leaves ``sbatch_options`` out when ``GPU_CONSTRAINT`` is "").
-    """
-    options = (env.get("config") or {}).get("sbatch_options") or {}
-    constraint = options.get("constraint")
-    return str(constraint).lower() if constraint else None
-
-
-def skip_unless_gpu_fits_env(gpu_type: str, fixture: str, name: str) -> None:
-    """Skip unless a fixture's GPU type can run on the rendered environment ``name``.
-
-    The step build test fixtures ask for BlueVela's GPU (#876), while the rendered
-    environment carries the developer's own parameters. With no constraint any GPU
-    type fits; with a different one the fixture's build test could not run there
-    either, so the check skips rather than fails.
-
-    Args:
-        gpu_type: The GPU type the fixture requests (e.g. ``"H200"``).
-        fixture: The fixture's name, for the skip message.
-        name: The templated environment's basename, e.g. ``"skypilot-slurm"``.
-
-    Raises:
-        pytest.skip.Exception: The environment is not rendered, or pins another GPU.
-    """
-    constraint = gpu_constraint(load_templated_env(name))
-    if constraint is not None and gpu_type.lower() != constraint:
-        pytest.skip(
-            f"{fixture} requests {gpu_type}, but your rendered {name} environment pins "
-            f"jobs to {constraint} (GPU_CONSTRAINT): the fixture targets BlueVela "
-            "until its resources are generalized (#876)"
-        )
