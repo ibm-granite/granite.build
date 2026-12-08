@@ -59,8 +59,8 @@ ENABLE_DATA_CHECKPOINT: false
 # ─── COS streaming ────────────────────────────────────────────────────
 # Off: the corpus is read from DATASET_URI on the shared filesystem. true streams
 # hf_parquet shards from Cloud Object Storage (lm-engine patch 0005): DATASET_URI is
-# then a manifest (meta/counts.csv + one empty folder per sub-dataset, built once by
-# the step's src/cos_manifest.py), and COS_BUCKET, COS_ROOT, COS_ENDPOINT,
+# then a manifest (meta/counts.csv, meta/manifest.json + one empty folder per
+# sub-dataset, built once by ../cos-manifest), and COS_BUCKET, COS_ROOT, COS_ENDPOINT,
 # COS_REGION and COS_CACHE_DIR come from the site file.
 COS_STREAM: false
 # Shards each loader process keeps in the node-local cache before the oldest is evicted.

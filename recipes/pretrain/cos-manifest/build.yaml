@@ -1,0 +1,143 @@
+######
+# cos-manifest -- build the manifest a COS-streaming pretraining run reads as its
+# corpus.
+#
+#   gb build start -f recipes/pretrain/cos-manifest/build.yaml \
+#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param-file <cos-corpus-layer.yaml> [--param LIMIT=50 --param MANIFEST_DIR=<dir>]
+#
+# Layers: this directory's parameters.yaml, then the SAME site layers a COS run of
+# recipes/pretrain/pretrain is given (the cluster, the recipe layer, and the COS
+# corpus layer with COS_BUCKET, COS_ROOT, COS_ENDPOINT, COS_REGION, DATASET_URI
+# and SUB_DATASETS), then each --param. Later layers win.
+#
+# The graph is one target:
+#
+#   manifest
+#    (CPU)
+#
+# It runs the pretraining step with phase: manifest: the step's
+# src/cos_manifest.py lists s3://COS_BUCKET/COS_ROOT/<sub-dataset>/DATA_SUBDIR/
+# and reads one parquet footer per shard, then writes meta/counts.csv,
+# meta/manifest.json (the bucket, root and datasets it came from; data-check holds
+# a run to them) and one empty folder per sub-dataset into the manifest
+# directory. That directory is DATASET_URI's path unless MANIFEST_DIR is set, so
+# the pretraining run then streams exactly what this build listed.
+#
+# The output `manifest` is the directory, as env://<dir>. Two builds may not
+# register one artifact URI, but the builder refuses a directory that already
+# holds a manifest anyway, so a second build into the same directory fails
+# rather than reporting an empty output list.
+#
+# Two templating layers meet in this file, as in the pretraining recipe: the CLI
+# resolves the dollar-dollar-brace values and the less-than-percent blocks before
+# submission, gbserver the double-brace templates per step. Comments name
+# parameters bare.
+######
+# ── The site's COS facts, checked once ─────────────────────────────────────
+# "is not defined" first: a site layer that omits a key would otherwise stop the
+# render with a bare UndefinedError instead of the message naming the key.
+<%- if COS_BUCKET is not defined or (COS_BUCKET | string | trim | lower) in ("", "null", "none") %>
+$${ COS_BUCKET_must_be_set_to_build_a_manifest }
+<%- endif %>
+<%- if COS_ROOT is not defined or (COS_ROOT | string | trim | lower) in ("", "null", "none") %>
+$${ COS_ROOT_must_be_set_to_build_a_manifest }
+<%- endif %>
+<%- if COS_ENDPOINT is not defined or (COS_ENDPOINT | string | trim | lower) in ("", "null", "none") %>
+$${ COS_ENDPOINT_must_be_set_to_build_a_manifest }
+<%- endif %>
+<%- if COS_REGION is not defined %>
+$${ COS_REGION_must_be_set_in_the_site_to_build_a_manifest }
+<%- endif %>
+# An empty secret name is not "no secret": gbserver falls back to the env_name
+# (AWS_ACCESS_KEY_ID), a space secret that most likely does not exist.
+<%- if (COS_ACCESS_KEY_SECRET | string | trim | lower) in ("", "null", "none") %>
+$${ COS_ACCESS_KEY_SECRET_must_name_a_space_secret }
+<%- endif %>
+<%- if (COS_SECRET_KEY_SECRET | string | trim | lower) in ("", "null", "none") %>
+$${ COS_SECRET_KEY_SECRET_must_name_a_space_secret }
+<%- endif %>
+# ── What to list ───────────────────────────────────────────────────────────
+<%- set DATASETS = [] %>
+<%- for d in (SUB_DATASETS | string).split(",") if (d | trim) and (d | trim | lower) not in ("null", "none") %>
+<%- set _ = DATASETS.append(d | trim) %>
+<%- endfor %>
+<%- if not DATASETS %>
+$${ SUB_DATASETS_must_name_the_sub_datasets_to_list }
+<%- endif %>
+<%- if not (LIMIT | string | trim).isdigit() %>
+$${ LIMIT_must_be_a_non_negative_integer }
+<%- endif %>
+<%- if not ((WORKERS | string | trim).isdigit() and (WORKERS | string | trim | int) >= 1) %>
+$${ WORKERS_must_be_a_positive_integer }
+<%- endif %>
+<%- if (TOKENS_PROXY | string | trim) not in ("documents", "size") %>
+$${ TOKENS_PROXY_must_be_documents_or_size }
+<%- endif %>
+# ── Where it goes ──────────────────────────────────────────────────────────
+# MANIFEST_DIR, or else the path of an env:/// DATASET_URI: the manifest is a
+# directory on the shared filesystem, so another scheme has no path to write to.
+<%- set OVERRIDE = (MANIFEST_DIR | string | trim) if (MANIFEST_DIR | string | trim | lower) not in ("", "null", "none") else "" %>
+<%- set CORPUS_URI = (DATASET_URI | string | trim) if DATASET_URI is defined else "" %>
+<%- if not OVERRIDE and not CORPUS_URI.startswith("env://") %>
+$${ DATASET_URI_must_be_env_triple_slash_path_or_MANIFEST_DIR_must_be_set }
+<%- endif %>
+<%- set OUT = (OVERRIDE or CORPUS_URI[6:]).rstrip("/") %>
+<%- if not OUT.startswith("/") %>
+$${ MANIFEST_DIR_or_the_DATASET_URI_path_must_be_an_absolute_path }
+<%- endif %>
+granite.build:
+  name: cos-manifest
+  retries:
+    max_retries: $${MAX_RETRIES}
+  targets:
+
+    # ─── manifest ───────────────────────────────────────────────────────────
+    # The pretraining step, phase: manifest, on one CPU job. The keys arrive as
+    # gbserver declared secrets, from the space secrets NAMED by
+    # COS_ACCESS_KEY_SECRET and COS_SECRET_KEY_SECRET, exactly as the pretraining
+    # run's data-check and train targets get them.
+    manifest:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      outputs:
+        # The manifest directory. A COS run's DATASET_URI names it.
+        manifest:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/train/lm-engine/pretrain
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            image: "$${LME_IMAGE}"
+            phase: "manifest"
+            manifest:
+              bucket: "$${COS_BUCKET | string | trim}"
+              cos_root: "$${COS_ROOT | string | trim}"
+              datasets: $${ DATASETS | tojson }
+              out_dir: "$${OUT}"
+              workers: $${WORKERS}
+              limit: $${LIMIT}
+              tokens_proxy: "$${TOKENS_PROXY}"
+              data_subdir: "$${DATA_SUBDIR}"
+              append: false
+              allow_mixed_roots: false
+            cos_endpoint: "$${COS_ENDPOINT}"
+            cos_region: "$${COS_REGION}"
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+                  - { env_name: AWS_ACCESS_KEY_ID, secret_name: "$${COS_ACCESS_KEY_SECRET}" }
+                  - { env_name: AWS_SECRET_ACCESS_KEY, secret_name: "$${COS_SECRET_KEY_SECRET}" }
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${MANIFEST_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${MANIFEST_CPUS}
+                memory: $${MANIFEST_MEMORY}
+              sbatch_options:
+                constraint: null

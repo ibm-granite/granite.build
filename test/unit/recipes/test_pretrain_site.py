@@ -4,9 +4,10 @@
 
 """recipes/pretrain/: the example site file.
 
-Both pretrain recipes run in an environment rendered from the shared SLURM
-template (recipes/environments/skypilot-slurm.template.yaml) and take their site
-values from the same site file. These tests check that the example renders the
+The pretrain recipes (pretrain, pretrain-eval, cos-manifest) run in an
+environment rendered from the shared SLURM template
+(recipes/environments/skypilot-slurm.template.yaml) and take their site values
+from the same site file. These tests check that the example renders the
 template (eval lane included), that it and each recipe's parameters.yaml
 together give the recipe every key it reads, that no key is in both, that the
 example's paths are visible inside the containers, and that nothing
@@ -41,6 +42,8 @@ _BUILD = _PRETRAIN / "pretrain" / "build.yaml"
 _PARAMS = _PRETRAIN / "pretrain" / "parameters.yaml"
 _EVAL_BUILD = _PRETRAIN / "pretrain-eval" / "build.yaml"
 _EVAL_PARAMS = _PRETRAIN / "pretrain-eval" / "parameters.yaml"
+_MANIFEST_BUILD = _PRETRAIN / "cos-manifest" / "build.yaml"
+_MANIFEST_PARAMS = _PRETRAIN / "cos-manifest" / "parameters.yaml"
 _SITE = _PRETRAIN / "site.example.yaml"
 _SETUP = REPO_ROOT / "scripts" / "setup-local-space.sh"
 
@@ -51,6 +54,14 @@ _RUN_PARAMS = {
         "RUN_NAME=e1",
         "EXPORT_DIR=/shared/pretrain/exp/run1/export",
         "RUNGS=10000,20000",
+    ],
+    # The example site streams nothing, so its COS keys are empty: a COS corpus
+    # layer supplies them, as --param here.
+    _MANIFEST_BUILD: [
+        "COS_BUCKET=example-bucket",
+        "COS_ROOT=tables/example",
+        "COS_ENDPOINT=https://s3.example.invalid",
+        "SUB_DATASETS=sub_a",
     ],
 }
 
@@ -110,13 +121,20 @@ def test_every_required_template_key_is_in_example_site():
 def test_example_site_has_no_unused_key():
     """A key neither the template nor either recipe reads is a value a user is
     asked to find out for nothing."""
-    used = undeclared_keys(_BUILD) | undeclared_keys(_EVAL_BUILD) | undeclared_keys()
+    used = (
+        undeclared_keys(_BUILD)
+        | undeclared_keys(_EVAL_BUILD)
+        | undeclared_keys(_MANIFEST_BUILD)
+        | undeclared_keys()
+    )
     unused = set(_site()) - used
     assert not unused, sorted(unused)
 
 
-@pytest.mark.parametrize("build", [_BUILD, _EVAL_BUILD], ids=lambda p: p.parent.name)
-def test_both_recipes_get_every_key_from_site_and_parameters(build):
+@pytest.mark.parametrize(
+    "build", [_BUILD, _EVAL_BUILD, _MANIFEST_BUILD], ids=lambda p: p.parent.name
+)
+def test_every_recipe_gets_every_key_from_site_and_parameters(build):
     """Every name a recipe reads comes from the site file or parameters.yaml,
     except its render guards: undefined names spelled `..._must_...` that fail
     the render with their own text (test_pretrain_recipe.py holds that rule), and
@@ -127,7 +145,9 @@ def test_both_recipes_get_every_key_from_site_and_parameters(build):
     assert reads <= given, sorted(reads - given)
 
 
-@pytest.mark.parametrize("params", [_PARAMS, _EVAL_PARAMS], ids=lambda p: p.parent.name)
+@pytest.mark.parametrize(
+    "params", [_PARAMS, _EVAL_PARAMS, _MANIFEST_PARAMS], ids=lambda p: p.parent.name
+)
 def test_no_key_is_both_a_site_key_and_a_parameter(params):
     """The layers are merged in order, so a key in both would be silently
     overridden by whichever came last -- and a cluster path would travel in the
@@ -197,8 +217,8 @@ def test_nccl_env_is_a_mapping_of_strings():
     assert not _NCCL_RUN_KNOBS & set(nccl), sorted(_NCCL_RUN_KNOBS & set(nccl))
 
 
-def test_setup_script_points_both_recipes_at_the_rendered_environment(tmp_path):
-    """scripts/setup-local-space.sh on a copy of the example: both recipes then
+def test_setup_script_points_every_recipe_at_the_rendered_environment(tmp_path):
+    """scripts/setup-local-space.sh on a copy of the example: every recipe then
     render with every target in the environment it wrote."""
     site = tmp_path / "site.yaml"
     site.write_text(_SITE.read_text(encoding="utf-8"), encoding="utf-8")

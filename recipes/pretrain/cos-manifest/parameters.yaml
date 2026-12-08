@@ -1,0 +1,48 @@
+# cos-manifest — what to list, and how. Nothing about the site.
+#
+# Builds the manifest a COS-streaming run of ../pretrain reads as its corpus. The
+# bucket, the root, the endpoint, the region and the manifest's own location
+# (DATASET_URI) come from the site layers (--param-file), the same ones the
+# pretraining run is given; a key here may not also be defined there.
+#
+# Values arrive from --param as STRINGS (the CLI does no YAML parsing of them).
+
+# ─── What to list ─────────────────────────────────────────────────────
+# The sub-dataset folders under s3://COS_BUCKET/COS_ROOT/, comma-separated: the
+# same SUB_DATASETS the pretraining run is given, usually from the COS corpus
+# layer. Required: a manifest lists named datasets only, so empty fails the render.
+SUB_DATASETS: ""
+# The folder under each <COS_ROOT>/<sub-dataset> that holds the parquet (an
+# Iceberg table's is "data").
+DATA_SUBDIR: "data"
+
+# ─── Where it goes ────────────────────────────────────────────────────
+# Empty: the path of the site's DATASET_URI (which must then be env:///<path>), so
+# the pretraining run reads exactly what this build wrote. Set it to an absolute
+# path on the shared filesystem for a probe, to keep the probe out of the real
+# manifest's place. The builder refuses a directory that already holds a manifest.
+MANIFEST_DIR: ""
+
+# ─── How ──────────────────────────────────────────────────────────────
+# Only the first N shards per sub-dataset, for a probe; 0 lists every shard. The
+# manifest records it, and data-check reports such a manifest as a probe.
+LIMIT: 0
+# Parallel footer reads (one parquet footer per shard; no shard body is read).
+WORKERS: 32
+# What counts.csv's `tokens` column holds: "documents" (row counts) or "size"
+# (bytes). With WEIGHTS empty the pretraining run mixes its sub-datasets by it.
+TOKENS_PROXY: "documents"
+# The NAMES of the space secrets holding the COS HMAC keys (not the keys): the
+# pretraining recipe's own parameters, with the same defaults.
+COS_ACCESS_KEY_SECRET: "COS_ACCESS_KEY_ID"
+COS_SECRET_KEY_SECRET: "COS_SECRET_ACCESS_KEY"
+
+# ─── The job ──────────────────────────────────────────────────────────
+# One CPU job: listing and footer reads are network-bound.
+MANIFEST_CPUS: 4
+MANIFEST_MEMORY: 16
+# A failed build writes nothing, so a retry is safe, but the footer reads are
+# already retried inside the job.
+MAX_RETRIES: 0
+POLL_INTERVAL_SECONDS: 60
+LOG_RETRIEVAL_INTERVAL_SECONDS: 60
