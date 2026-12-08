@@ -3,9 +3,10 @@
 Ready-to-run `build.yaml` files, grouped by model or workflow. Each group's
 README lists its recipes and any prerequisites.
 
-[`environments/`](environments/) is not a recipe group: it holds environment
-templates that several recipes share. `scripts/setup-local-space.sh` fills one
-from a private site file, whose keys the recipe's `site.example.yaml` lists.
+The SLURM recipes run on the templated `skypilot-slurm` environment, rendered
+once from your own parameter file with `make templated-envs` (see
+[Environment templates](../configurations/templates/environments/README.md)). A
+recipe's `site.example.yaml` lists only its own site keys.
 
 ## Placeholders
 

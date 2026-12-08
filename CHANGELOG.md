@@ -152,6 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `setup-local-space.sh` render of the site file. An existing site file still works, but its
   environment keys are no longer read: drop them, and point `ENVIRONMENT_URI` at the space
   variable.
+- **The distill recipes run on the templated environment (#899)**: `recipes/distill/site.example.yaml`
+  drops the 15 environment-only keys (`ENV_NAME`, `GPU_CONSTRAINT`, `SLURM_ACCOUNT`,
+  `SLURM_QOS`, `CPU_QOS`, `EVAL_QOS`, the shared paths, mounts and caches, `LOGIN_HOSTS`,
+  `SSH_USER`, `SSH_KEY_SECRET`) and keeps the recipes' own, with `ENVIRONMENT_URI` set to the
+  `SKYPILOT_SLURM_ENVIRONMENT_URI` space variable. `CLUSTER`, `GPU_PARTITION`,
+  `CPU_PARTITION` and `EVAL_PARTITION` stay, and must match your `skypilot-slurm` parameter
+  file. The README's setup uses `make templated-envs`, and `recipes/README.md` no longer
+  points to the removed `recipes/environments/`.
 
 - **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
   step build tests and recipes now use `space://home/environments/skypilot-slurm` and
