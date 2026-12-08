@@ -328,17 +328,26 @@ and checks one.
 #### Step metadata: training health
 
 After the trainer exits 0, rank 0 reads the final `trainer_state.json` (the highest
-`checkpoint-<N>/` one, with the output dir's root as the fallback) and records five step
-metadata keys from its `log_history` — the training-step entries, i.e. those carrying both
-`loss` and `grad_norm`:
+`checkpoint-<N>/` one, with the output dir's root as the fallback) and records up to five
+step metadata keys from its `log_history` — the training-step entries, i.e. the rows
+carrying a `loss`:
 
 | Key | Value |
 |---|---|
-| `train_steps` | count of logged training steps (`0` and nothing else when the log is empty) |
-| `train_grad_norm_max` | max `grad_norm` over those steps, `%.6g`; `nan` if any is NaN, `inf` if any is infinite |
-| `train_grad_norm_last` | the last step's `grad_norm`, `%.6g` (`nan`/`inf` as above) |
+| `train_steps` | count of logged training steps (`0` and nothing else when the log holds no training-step rows) |
+| `train_grad_norm_max` | max measured `grad_norm` over those steps, `%.6g`; `nan` if any is NaN, `inf` if any is infinite. Omitted when no step has a measured norm. |
+| `train_grad_norm_last` | the last measured `grad_norm`, `%.6g` (`nan`/`inf` as above). Omitted when no step has a measured norm. |
 | `train_loss_last` | the last step's `loss`, `%.6g` |
-| `train_nonfinite_steps` | count of steps whose `loss` or `grad_norm` is NaN or ±inf |
+| `train_nonfinite_steps` | count of steps whose `loss` is non-finite, or whose measured `grad_norm` is non-finite |
+
+`train_steps` and `train_nonfinite_steps` count **logged** training steps — `log_history`
+rows — not optimizer steps: with `logging_steps` > 1 the count is roughly
+`global_step / logging_steps`. A `grad_norm` is optional on a step: HF stops logging it
+entirely under `max_grad_norm: 0`, and DeepSpeed logs it as `None` when its engine never
+measured one. An unmeasured norm is *not measured*, not non-finite — it contributes nothing
+to `train_grad_norm_max`/`train_grad_norm_last` and never counts in
+`train_nonfinite_steps` — and when no step has one, both norm keys are omitted entirely (a
+build test asserting on them fails on their absence, like a missing `trainer_state.json`).
 
 This exists because of #869: several build tests PASSED over a ruined model — from step 2
 on, loss exactly 0 and grad_norm √2, the signature of an infinite step-1 gradient turned

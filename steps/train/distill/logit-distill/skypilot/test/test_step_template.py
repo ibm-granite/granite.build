@@ -2151,7 +2151,7 @@ class TestTrainingHealthMetadata:
     exactly 0 and grad_norm sqrt(2), the signature of an infinite step-1 gradient
     turned into NaN weights — because they checked only that the pipeline
     completed. Rank 0 now reads the final trainer_state.json's log_history and
-    records five GB_STEP_METADATA keys the build tests assert on.
+    records the GB_STEP_METADATA keys the build tests assert on.
 
     The block is EXECUTED against synthetic trainer_state.json files, not matched
     as text: what matters is which lines come out for a clean, a NaN-ruined and
@@ -2319,6 +2319,68 @@ class TestTrainingHealthMetadata:
             "train_grad_norm_last": "inf",
             "train_loss_last": "0.185",
             "train_nonfinite_steps": "1",
+        }
+
+    def test_a_none_grad_norm_is_not_measured_not_nonfinite(self, tmp_path):
+        """DeepSpeed's get_global_grad_norm() can return None, and HF logs it
+        verbatim: a healthy run must not report nan or count non-finite steps
+        because the norm was never measured. A None norm contributes no value,
+        so the max and the last come from the steps that did measure one."""
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339},
+            {"loss": 0.1504, "grad_norm": None},
+            {"loss": 0.1482, "grad_norm": None},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "3",
+            "train_grad_norm_max": "6.339",
+            "train_grad_norm_last": "6.339",
+            "train_loss_last": "0.1482",
+            "train_nonfinite_steps": "0",
+        }
+
+    def test_steps_with_no_grad_norm_at_all_omit_both_norm_keys(self, tmp_path):
+        """max_grad_norm 0: HF stops logging grad_norm, so a run that trained
+        reports its steps and loss but no norms. Both norm keys are omitted
+        rather than emitted empty — what asserts on them fails on their
+        absence, the same way a missing trainer_state.json does."""
+        entries = [{"loss": 0.2, "epoch": 0.02}, {"loss": 0.19, "epoch": 0.04}]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "2",
+            "train_loss_last": "0.19",
+            "train_nonfinite_steps": "0",
+        }
+
+    def test_a_missing_grad_norm_key_mixes_with_measured_ones(self, tmp_path):
+        """Rows with and without the key in one log: each step counts, the
+        norms come only from the rows that carry one, and the loss from the
+        last row whatever it carries."""
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339},
+            {"loss": 0.1504},
+            {"loss": 0.1482, "grad_norm": 5.0},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "3",
+            "train_grad_norm_max": "6.339",
+            "train_grad_norm_last": "5",
+            "train_loss_last": "0.1482",
+            "train_nonfinite_steps": "0",
         }
 
     def test_an_empty_log_history_records_zero_steps_and_stops(self, tmp_path):

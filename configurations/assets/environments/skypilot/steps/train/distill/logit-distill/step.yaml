@@ -1292,11 +1292,16 @@ environment_configs:
                 print('logit-distill: cannot read ' + state_path + '; not recording training-health metadata', file=sys.stderr)
                 sys.exit(0)
             # The training-step entries alone: log_history also carries eval rows
-            # and the final train_runtime summary, which hold neither key.
+            # and the final train_runtime summary, which hold no loss. grad_norm
+            # is optional on a step: HF stops logging it under max_grad_norm 0,
+            # and DeepSpeed logs it as None when it never measured one — an
+            # unmeasured norm, neither finite nor non-finite.
             steps = [e for e in entries
-                     if isinstance(e, dict) and 'loss' in e and 'grad_norm' in e]
+                     if isinstance(e, dict) and 'loss' in e]
 
             def as_number(value):
+                if value is None:
+                    return None
                 try:
                     return float(value)
                 except (TypeError, ValueError):
@@ -1308,18 +1313,28 @@ environment_configs:
             emit('train_steps', str(len(steps)))
             if not steps:
                 sys.exit(0)
-            norms = [as_number(e['grad_norm']) for e in steps]
+            norms = [as_number(e.get('grad_norm')) for e in steps]
             losses = [as_number(e['loss']) for e in steps]
-            if any(math.isnan(n) for n in norms):
-                grad_max = 'nan'
-            else:
-                grad_max = '%.6g' % max(norms)
-            emit('train_grad_norm_max', grad_max)
-            emit('train_grad_norm_last', '%.6g' % norms[-1])
+            # A None loss is not something the trainer writes (a row without a
+            # loss is not a training step); a corrupt file carrying one reads as
+            # non-finite, the way an unparsable number does.
+            losses = [float('nan') if lo is None else lo for lo in losses]
+            # Only the measured norms: a None or absent grad_norm contributes
+            # no norm and never counts as non-finite. With none measured at
+            # all, both norm keys are omitted rather than emitted empty — their
+            # absence fails whatever asserts on them.
+            measured = [n for n in norms if n is not None]
+            if measured:
+                if any(math.isnan(n) for n in measured):
+                    grad_max = 'nan'
+                else:
+                    grad_max = '%.6g' % max(measured)
+                emit('train_grad_norm_max', grad_max)
+                emit('train_grad_norm_last', '%.6g' % measured[-1])
             emit('train_loss_last', '%.6g' % losses[-1])
             emit('train_nonfinite_steps', str(sum(
                 1 for n, lo in zip(norms, losses)
-                if not (math.isfinite(n) and math.isfinite(lo)))))
+                if not math.isfinite(lo) or (n is not None and not math.isfinite(n)))))
             " "$CKPT_DIR" || true
             fi
 
