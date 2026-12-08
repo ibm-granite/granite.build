@@ -3,6 +3,8 @@
 import logging
 import os
 import sys
+import tempfile
+from contextlib import contextmanager, suppress
 
 import toml
 from toml import TomlDecodeError
@@ -31,36 +33,104 @@ class ConfigLockException(Exception):
 class GBTomlConfig:
     """
     The utility class that supports read/write of a config file in TOML format.
-    It can be a base class for any config file in this format
+    It can be a base class for any config file in this format.
+
+    Writes are safe against concurrent gb processes. ``save()`` re-reads the file
+    under a lock and replays only this instance's ``set``/``unset`` calls, so
+    another process's changes to other keys survive. The file is replaced
+    atomically, so a reader (readers never lock) sees the old or the new content,
+    never an empty or partial file.
     """
 
     def __init__(self, config_path):
         self._config = {}
         self._config_path = config_path
         self._config_dir = os.path.dirname(config_path)
+        # (op, section, key, value) from set/unset, replayed by save().
+        self._pending = []
         self.load()
 
     def load(self):
         if os.path.isfile(self._config_path):
             self._config = toml.load(self._config_path)
+        else:
+            self._config = {}
 
-    def save(self):
+    @contextmanager
+    def _locked(self):
         import portalocker  # pulls in redis; only needed on write
 
         os.makedirs(self._config_dir, exist_ok=True)
+        # Sidecar lock: the file itself is replaced on every write, so a lock on
+        # its inode would not exclude the next writer.
         try:
-            with portalocker.Lock(self._config_path, "w", timeout=3) as configfile:
-                toml.dump(self._config, configfile)
-
-                if self._config_path.endswith("credentials"):
-                    os.chmod(
-                        self._config_path, 0o600
-                    )  # setting permission to -rw------ for only credentials
-
-        except portalocker.AlreadyLocked as e:
+            with portalocker.Lock(f"{self._config_path}.lock", "a", timeout=3):
+                yield
+        except portalocker.LockException as e:
             raise ConfigLockException(
                 f"Error: {self._config_path} is being modified by another process: {str(e)}"
             )
+
+    def _write_atomic(self):
+        if self._config_path.endswith("credentials"):
+            mode = 0o600  # -rw------- for credentials only
+        elif os.path.isfile(self._config_path):
+            mode = os.stat(self._config_path).st_mode & 0o777
+        else:
+            mode = 0o644
+        fd, tmp_path = tempfile.mkstemp(
+            dir=self._config_dir, prefix=f".{os.path.basename(self._config_path)}."
+        )
+        try:
+            with os.fdopen(fd, "w") as tmp:
+                os.fchmod(tmp.fileno(), mode)
+                toml.dump(self._config, tmp)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp_path, self._config_path)
+        except BaseException:
+            with suppress(FileNotFoundError):
+                os.unlink(tmp_path)
+            raise
+
+    def save(self):
+        """Write this instance's ``set``/``unset`` calls onto the file's current content."""
+        with self._locked():
+            pending, self._pending = self._pending, []
+            self.load()
+            for op, section, key, value in pending:
+                self._apply(op, section, key, value)
+            self._write_atomic()
+
+    def update(self, fn):
+        """Run ``fn(self)`` on freshly read content under the lock, then write it.
+
+        For read-modify-write changes that must not interleave with another
+        process; ``save()`` alone is last-writer-wins per key.
+        """
+        with self._locked():
+            self._pending = []
+            self.load()
+            result = fn(self)
+            self._pending = []
+            self._write_atomic()
+        return result
+
+    def _apply(self, op, section, key, value):
+        s = self._config
+        parts = section.split(".")
+        if op == "unset":
+            for x in parts:
+                s = s.get(x)
+                if not isinstance(s, dict):
+                    return
+            s.pop(key, None)
+            return
+        for x in parts:
+            if not isinstance(s.get(x), dict):
+                s[x] = {}
+            s = s[x]
+        s[key] = value
 
     def get(self, key, section="default"):
         # TODO: replace with more advanced toml parser to handle nested section names
@@ -87,12 +157,13 @@ class GBTomlConfig:
 
     def set(self, key, value, section="default"):
         # TODO: replace with more advanced toml parser to handle nested section names
-        s = self._config
-        for x in section.split("."):
-            if not x in s.keys():
-                s[x] = {}
-            s = s[x]
-        s[key] = value
+        self._apply("set", section, key, value)
+        self._pending.append(("set", section, key, value))
+
+    def unset(self, key, section="default"):
+        """Remove ``key`` from ``section`` (no-op if absent)."""
+        self._apply("unset", section, key, None)
+        self._pending.append(("unset", section, key, None))
 
 
 class GBCredentials(GBTomlConfig):

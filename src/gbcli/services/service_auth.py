@@ -135,8 +135,8 @@ def sso_login(
     if result.refresh_token:
         credentials.set("refresh_token", result.refresh_token, section=SSO_SECTION)
     else:
-        sso_section = credentials.get_section(SSO_SECTION) or {}
-        sso_section.pop("refresh_token", None)  # don't keep a previous login's
+        # Drop a previous login's refresh token.
+        credentials.unset("refresh_token", SSO_SECTION)
     # The server's username; older servers don't send it, so guess.
     login_name = (
         result.username

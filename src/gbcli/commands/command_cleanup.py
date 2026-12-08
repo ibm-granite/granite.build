@@ -70,7 +70,9 @@ def cli(
             pass  # Ignore unknown events
 
     try:
-        cleanup_client = GBClient.Cleanup(get_user_token())
+        # Only --space-repo-fork talks to GitHub. Removing local files must work
+        # logged out, e.g. after the "can't be parsed" error points here.
+        cleanup_client = GBClient.Cleanup(get_user_token() if space_repo_fork else "")
 
         if (
             not all
