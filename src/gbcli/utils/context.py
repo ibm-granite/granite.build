@@ -19,7 +19,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
@@ -38,9 +38,10 @@ LOCAL_CONTEXT = "local"
 CONFIG_VERSION = 2
 ENV_VAR_CONTEXT = "GB_CONTEXT"
 
-KIND_SAVED = "saved"
-KIND_IMPLICIT = "implicit"  # `local`, never written until logged in to
-KIND_EPHEMERAL = "ephemeral"  # GBSERVER_HOST / GB_ENVIRONMENT, never written
+# Where a context comes from (internal to this module).
+_FROM_CONFIG = "config"  # saved in ~/.gbcli/config
+_BUILTIN = "builtin"  # `local`, written only once logged in to
+_FROM_HOST_ENV = "env"  # GBSERVER_HOST, never written
 
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -221,19 +222,21 @@ def _dump_config(config: DeploymentConfig, source: str = "server") -> Dict[str, 
 class Context:
     name: str
     server: str
-    kind: str
+    origin: str
     legacy_env: Optional[str] = None
     """The pre-context env this context was migrated from (for ``cleanup --legacy``)."""
     _config: Optional[DeploymentConfig] = field(default=None, repr=False)
     config_source: Optional[str] = None
-    """``server`` when ``config`` came from the server, ``legacy`` for a fallback."""
+    """``server`` when ``config`` came from the server, else a fallback."""
+    pending: bool = False
+    """Not saved yet: a login saves it on success (see ``login_target``)."""
 
     def api(self, path: str) -> str:
         return f"{self.server}/api/v1/{path}/"
 
     @property
-    def is_persisted(self) -> bool:
-        return self.kind == KIND_SAVED
+    def is_saved(self) -> bool:
+        return self.origin == _FROM_CONFIG and not self.pending
 
     @property
     def raw_config(self) -> DeploymentConfig:
@@ -248,7 +251,7 @@ class Context:
         return _with_client_overrides(self.raw_config)
 
     def _resolve_config(self) -> DeploymentConfig:
-        if self.is_persisted:
+        if self.is_saved:
             cached = saved_contexts().get(self.name, {}).get("deployment_config")
             if isinstance(cached, dict) and cached.get("schema_version", 0) <= (
                 SCHEMA_VERSION
@@ -259,7 +262,7 @@ class Context:
                     return config
                 except ValueError:
                     pass  # unreadable cache: refetch
-        return self.refresh(persist=self.is_persisted)
+        return self.refresh(persist=self.is_saved)
 
     def refresh(self, persist: bool = True) -> DeploymentConfig:
         """Fetch the server's deployment config, falling back where allowed."""
@@ -267,11 +270,11 @@ class Context:
         try:
             config = fetch_deployment_config(self.server)
         except ContextError:
-            if self.kind != KIND_IMPLICIT:
+            if self.origin != _BUILTIN:
                 raise
             # No local server running: behave as standalone.
             config, source = standalone_fallback_config(), "fallback"
-        if persist and self.is_persisted:
+        if persist and self.is_saved:
             name = self.name
 
             def apply(cfg):
@@ -384,13 +387,11 @@ def _named(name: str, cfg) -> Context:
         return Context(
             name=name,
             server=entry["server"],
-            kind=KIND_SAVED,
+            origin=_FROM_CONFIG,
             legacy_env=entry.get("legacy_env"),
         )
     if name == LOCAL_CONTEXT:
-        return Context(
-            name=LOCAL_CONTEXT, server=local_server_url(), kind=KIND_IMPLICIT
-        )
+        return Context(name=LOCAL_CONTEXT, server=local_server_url(), origin=_BUILTIN)
     known = sorted({LOCAL_CONTEXT, *saved_contexts(cfg)})
     raise ContextError(
         f"No context named '{name}'. Known: {', '.join(known)}. "
@@ -403,7 +404,7 @@ def _for_server(server: str, cfg) -> Context:
         if entry.get("server") == server:
             return _named(name, cfg)
     return Context(
-        name=urlparse(server).hostname or server, server=server, kind=KIND_EPHEMERAL
+        name=urlparse(server).hostname or server, server=server, origin=_FROM_HOST_ENV
     )
 
 
@@ -511,7 +512,7 @@ def credential_sections(ctx: Optional[Context] = None) -> CredentialSections:
         ctx = ctx or active_context()
     except ContextError:
         return LEGACY_CREDENTIAL_SECTIONS
-    if ctx.kind == KIND_SAVED:
+    if ctx.origin == _FROM_CONFIG:
         base = f"contexts.{ctx.name}"
         return CredentialSections(
             provider_section=base,
@@ -531,9 +532,9 @@ def cli_config() -> DeploymentConfig:
 def spaces_section(ctx: Optional[Context] = None) -> str:
     """The ``config`` section caching the context's spaces; "" for none."""
     ctx = ctx or active_context_or_exit()
-    if ctx.kind == KIND_SAVED:
+    if ctx.origin == _FROM_CONFIG:
         return f"contexts.{ctx.name}.spaces"
-    if ctx.kind == KIND_EPHEMERAL:  # GBSERVER_HOST: cached per host
+    if ctx.origin == _FROM_HOST_ENV:  # GBSERVER_HOST: cached per host
         return f"ephemeral.{re.sub(r'[^a-z0-9_-]+', '-', ctx.name.lower())}.spaces"
     return ""
 
@@ -563,3 +564,158 @@ def server_url() -> str:
 def server_api(name: str) -> str:
     """``<server>/api/v1/<name>/``, e.g. ``server_api("builds")``."""
     return active_context_or_exit().api(name)
+
+
+# --- managing contexts (used by services/service_context.py) --------------------
+
+
+def login_target(server: Optional[str] = None, name: Optional[str] = None) -> Context:
+    """The context a login authenticates.
+
+    With ``server``, a new context for it (``pending`` until the login saves it).
+    Without, the active one; the built-in ``local`` comes back ``pending`` too,
+    since logging in to it saves it.
+    """
+    if not server:
+        if name:
+            set_cli_context(name)
+        current = active_context()
+        if current.origin != _BUILTIN:
+            return current
+        local = Context(
+            LOCAL_CONTEXT, current.server, _FROM_CONFIG, _config=current.raw_config
+        )
+        local.config_source, local.pending = current.config_source, True
+        return local
+
+    server = normalize_server_url(server)
+    config = fetch_deployment_config(server)
+    name = name or _default_name(config.deployment.name, server)
+    validate_context_name(name)
+    existing = saved_contexts().get(name)
+    if existing and existing.get("server") != server:
+        raise ContextError(
+            f"Context '{name}' already points at {existing.get('server')}; "
+            "choose another name with --context."
+        )
+    ctx = Context(name, server, _FROM_CONFIG, _config=config)
+    ctx.config_source, ctx.pending = "server", True
+    return ctx
+
+
+def _default_name(deployment_name: Optional[str], server: str) -> str:
+    raw = (deployment_name or urlparse(server).hostname or "").lower()
+    return re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-") or "default"
+
+
+def save_pending(ctx: Context) -> None:
+    """Save a ``pending`` context (after a successful login)."""
+    save_context(
+        ctx.name,
+        ctx.server,
+        ctx.raw_config,
+        legacy_env=ctx.legacy_env,
+        source=ctx.config_source or "server",
+    )
+    ctx.pending = False
+    reset_cache()
+
+
+def _credentials_file():
+    from gbcli.utils.cli_config import get_local_gb_config
+    from gbcli.utils.gbcredentials import GBTomlConfig
+
+    # GBTomlConfig: rewrites whole context entries, independent of the active one.
+    return GBTomlConfig(os.path.join(get_local_gb_config(), "credentials"))
+
+
+def list_contexts() -> List[Dict[str, Any]]:
+    """One row per context, the built-in local one included."""
+    contexts = saved_contexts()
+    current = current_context_name() or LOCAL_CONTEXT
+    creds = _credentials_file().data.get("contexts", {})
+    names = sorted(contexts)
+    if LOCAL_CONTEXT not in contexts:
+        names.insert(0, LOCAL_CONTEXT)
+    rows = []
+    for name in names:
+        entry = contexts.get(name, {})
+        deployment = (entry.get("deployment_config") or {}).get("deployment", {})
+        rows.append(
+            {
+                "current": name == current,
+                "name": name,
+                "server": entry.get("server"),
+                "deployment": deployment.get("name", ""),
+                "provider": (creds.get(name) or {}).get("provider", ""),
+            }
+        )
+    return rows
+
+
+def rename_context(old: str, new: str) -> None:
+    """Rename a saved context; its credentials and space cache move with it."""
+    validate_context_name(new)
+    contexts = saved_contexts()
+    if old not in contexts:
+        raise ContextError(f"No saved context named '{old}'.")
+    if new in contexts:
+        raise ContextError(f"A context named '{new}' already exists.")
+
+    def move(c):
+        entries = c.data.get("contexts", {})
+        if old in entries:
+            entries[new] = entries.pop(old)
+        if c.data.get("current-context") == old:
+            c.data["current-context"] = new
+
+    _config().update(move)
+    _credentials_file().update(move)
+    reset_cache()
+
+
+def delete_context(name: str) -> None:
+    """Remove a saved context, its credentials and its space cache."""
+    if name not in saved_contexts():
+        raise ContextError(f"No saved context named '{name}'.")
+
+    def drop(c):
+        c.data.get("contexts", {}).pop(name, None)
+        if c.data.get("current-context") == name:
+            c.data.pop("current-context")
+
+    _config().update(drop)
+    _credentials_file().update(drop)
+    reset_cache()
+
+
+def _named_or_active(name: Optional[str]) -> Context:
+    if name:
+        if name != LOCAL_CONTEXT and name not in saved_contexts():
+            raise ContextError(f"No context named '{name}'.")
+        set_cli_context(name)
+    return active_context()
+
+
+def describe_context(name: Optional[str] = None) -> Dict[str, Any]:
+    """The context's server and cached deployment config."""
+    ctx = _named_or_active(name)
+    entry = saved_contexts().get(ctx.name, {})
+    doc: Dict[str, Any] = {
+        "name": ctx.name,
+        "server": ctx.server,
+        "deployment_config": ctx.raw_config.model_dump(exclude_none=True),
+    }
+    for key in ("fetched_at", "source"):
+        if key in (entry.get("deployment_config") or {}):
+            doc[key] = entry["deployment_config"][key]
+    return doc
+
+
+def refresh_context(name: Optional[str] = None) -> Optional[Context]:
+    """Fetch the context's deployment config again; None if it isn't cached."""
+    ctx = _named_or_active(name)
+    if not ctx.is_saved:
+        return None
+    ctx.refresh(persist=True)
+    return ctx

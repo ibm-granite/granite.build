@@ -125,7 +125,7 @@ def test_migrated_context_is_selected_and_reads_the_copied_cache(gbdir):
     _write(gbdir, LEGACY_PROD_STAGING, SSO_CREDENTIALS)
     ctxmod.reset_cache()
     ctx = ctxmod.active_context()
-    assert (ctx.name, ctx.kind) == ("prod", ctxmod.KIND_SAVED)
+    assert (ctx.name, ctx.is_saved) == ("prod", True)
     assert ctxmod.spaces_section() == "contexts.prod.spaces"
     assert GBConfig().get("spaces", ctxmod.spaces_section()) == [{"name": "public"}]
 

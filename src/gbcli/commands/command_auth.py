@@ -173,7 +173,7 @@ def login(
     with service_context.logging_in(target):
         ok = _login_flow(ctx, token, use_api_key, sso, remote, redirect_port)
     if ok:
-        for message in service_context.finish_login(target):
+        for message in service_context.finish_login(target, switch=bool(server)):
             click.echo(message)
 
 

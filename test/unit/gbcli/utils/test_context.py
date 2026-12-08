@@ -11,9 +11,6 @@ import toml
 
 from gbcli.utils import context as ctxmod
 from gbcli.utils.context import (
-    KIND_EPHEMERAL,
-    KIND_IMPLICIT,
-    KIND_SAVED,
     ContextError,
     active_context,
     credential_sections,
@@ -80,7 +77,7 @@ class TestNormalizeServerUrl:
 class TestSelection:
     def test_fresh_install_is_implicit_local(self, env):
         ctx = _select()
-        assert (ctx.name, ctx.kind) == ("local", KIND_IMPLICIT)
+        assert (ctx.name, ctx.is_saved) == ("local", False)
         assert ctx.is_standalone  # no server running: standalone fallback
         assert not (env / "config").exists()  # nothing written
 
@@ -105,7 +102,7 @@ class TestSelection:
     def test_unknown_host_is_ephemeral(self, monkeypatch):
         monkeypatch.setenv("GBSERVER_HOST", "https://other.example.com")
         ctx = _select()
-        assert (ctx.kind, ctx.server) == (KIND_EPHEMERAL, "https://other.example.com")
+        assert (ctx.is_saved, ctx.server) == (False, "https://other.example.com")
 
     def test_unknown_name_fails(self):
         set_cli_context("nope")
