@@ -114,7 +114,7 @@ endef
 # label is a mismatch. The image is pulled first when it is not in local storage
 # (a digest reference has no tag to have built locally).
 define check-eval-base
-	@$(DOCKER) image inspect "$(1)" >/dev/null 2>&1 || $(DOCKER) pull "$(1)" \
+	@$(DOCKER) image inspect "$(1)" >/dev/null 2>&1 || $(DOCKER) pull --platform $(PLATFORM) "$(1)" \
 		|| { echo "make $@: cannot find or pull the base image $(1)" >&2; exit 1; }; \
 	label=$$($(DOCKER) image inspect --format '{{ index .Config.Labels "org.granitebuild.eval-lock-sha256" }}' "$(1)" 2>/dev/null); \
 	if [ "$$label" != "$(4)" ]; then \
@@ -192,7 +192,12 @@ define scan-image
 	echo "[scan] saving $(1)"; \
 	$(DOCKER) save -o "$$tar" $(1) || { rm -f "$$tar"; exit 1; }; \
 	echo "[scan] overlay whiteout gate for $(1)"; \
-	sh "$(WHITEOUT_CHECK)" "$$tar" || { rm -f "$$tar"; echo "[scan] FAILED: $(1) has overlay whiteout entries (above); an unprivileged unsquashfs (Pyxis) cannot apply them, so the container would not start on SLURM. A family layer may only ADD to its base." >&2; exit 1; }; \
+	sh "$(WHITEOUT_CHECK)" "$$tar"; wrc=$$?; \
+	case $$wrc in \
+		0) ;; \
+		1) rm -f "$$tar"; echo "[scan] FAILED: $(1) has overlay whiteout entries (above); an unprivileged unsquashfs (Pyxis) cannot apply them, so the container would not start on SLURM. A family layer may only ADD to its base." >&2; exit 1 ;; \
+		*) rm -f "$$tar"; echo "[scan] FAILED: the whiteout gate could not read $(1)'s layers (exit $$wrc, above)" >&2; exit 1 ;; \
+	esac; \
 	t() { $(DOCKER) run --rm -v "$$tar:/scan/image.tar:ro,Z" -v "$(SCAN_CACHE)/trivy:/root/.cache/trivy:Z" \
 		$${ign:+-v "$$ign:/scan/ignore.yaml:ro,Z"} $(TRIVY_IMAGE) image --quiet --input /scan/image.tar --scanners vuln --timeout $(TRIVY_TIMEOUT) \
 		$${ign:+--ignorefile /scan/ignore.yaml} "$$@"; }; \

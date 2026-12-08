@@ -143,8 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a build with an empty lock hash is refused. `test/unit/asset/test_eval_base_shared_set.py`
   compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
   and checks the vLLM lock against the version label and the distill stack; CI installs
-  a pinned uv to run it. Not yet used by the families: they move onto the bases with
-  the vLLM raise (#768).
+  a pinned uv to run it. The families build on the bases from the vLLM raise (#768)
+  onward.
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's

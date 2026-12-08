@@ -42,8 +42,10 @@
 #     torch           BSD-3-Clause
 #     transformers    Apache-2.0
 #     tokenizers      Apache-2.0
+#   the GPU base's vLLM venv (/opt/vllm/.venv):
+#     vllm            Apache-2.0
 # (transitives as resolved by src/core/uv.lock, the same set every family image
-# ships).
+# ships, and by images/base/vllm/uv.lock for the vLLM venv).
 #
 # The image builds FROM the shared GPU base (images/base/README.md), which the Makefile passes as
 # the EVAL_BASE build arg and which carries the system layer (the enroot CLI included), the harness
