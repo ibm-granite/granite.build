@@ -49,7 +49,6 @@ MAX_MODEL_LEN: ""
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-CLUSTER: "bluevela"
 QUEUE: "gpu-mid"
 # Above the filesystem service: the restored category DBs live in the cluster's
 # data dir on node-local scratch alongside vLLM's memory.

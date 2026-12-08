@@ -1,32 +1,20 @@
 # SkyPilot-on-SLURM environment TEMPLATE. It is not an environment and is in no
 # space: every site-specific value is a placeholder filled from a private parameter
 # file that never enters this repo. example-parameters.yaml beside it lists every key
-# with a fake value. It is rendered in two ways:
+# with a fake value. It is rendered, with every other template that has a
+# parameter file, into the developer's home space:
 #
-# - As a templated environment, with every other template that has a parameter
-#   file, into the developer's home space:
+#   make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
 #
-#     make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
-#
-#   which writes $GB_HOME/local-space/overlay/home/environments/skypilot-slurm/.
-#   Build tests and recipes reference it as space://home/environments/skypilot-slurm.
-#   See README.md in this directory.
-#
-# - By a recipe that runs from a site file (recipes/distill/,
-#   recipes/granite-switch/skypilot/slurm/<recipe>/, each with a site.example.yaml):
-#
-#     scripts/setup-local-space.sh \
-#       --template configurations/templates/environments/skypilot-slurm/environment.yaml \
-#       --site <site.yaml> --name <env-name>
-#
-#   which writes the rendered environment into a standalone space (or, with
-#   --out DIR, a private repo backing a shared gbserver) and sets ENVIRONMENT_URI
-#   in the site file to it. Pass the same site file to the recipe:
-#
-#     gb build start -f <recipe>/build.yaml --param-file <site.yaml>
+# which writes $GB_HOME/local-space/overlay/home/environments/skypilot-slurm/.
+# Build tests and recipes reference it as space://home/environments/skypilot-slurm,
+# the recipes through the SKYPILOT_SLURM_ENVIRONMENT_URI space variable. A recipe's
+# own site file (recipes/distill/, recipes/granite-switch/skypilot/slurm/<recipe>/)
+# holds only that recipe's keys and does not feed this template. See README.md in
+# this directory.
 #
 # Syntax: the gb CLI's build.yaml parameter syntax, rendered under
-# StrictUndefined, so a key missing from the site file is an error. A value is
+# StrictUndefined, so a key missing from the parameter file is an error. A value is
 # two dollar signs and the key in braces; a block (a loop over a site list, an
 # if) is a Jinja statement between less-than-percent and percent-greater-than.
 # Values are substituted as plain YAML scalars. gbserver's own Jinja templates
@@ -34,7 +22,7 @@
 #
 # Everything SLURM-specific (partitions, account, QOS, constraint, sbatch
 # options) lives here, so the recipes use the generic SkyPilot launcher keys
-# (cluster, zone, accelerators, memory). A CPU-only target may also clear the
+# (zone, accelerators, memory) and take the cluster from config.cluster. A CPU-only target may also clear the
 # GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush/dpk
 # defaults below do.
 name: $${ENV_NAME}
@@ -91,7 +79,7 @@ config:
   # --constraint=...). A step requesting GPUs must then ask for the matching
   # model (gpu_model), or clear this per build with
   # config.launcher_config.sbatch_options.constraint: null. Set GPU_CONSTRAINT
-  # to "" in the site file to leave the directive out entirely. See
+  # to "" in the parameter file to leave the directive out entirely. See
   # docs/environments/skypilot-slurm.md#sbatch_options--slurm-sbatch-directives.
   sbatch_options:
     constraint: $${GPU_CONSTRAINT}
@@ -133,7 +121,7 @@ config:
   # only login nodes that share the scheduler and the SLURM client install, so
   # any of them can drive the control plane.
   #
-  # The login nodes and the user come from the private site file, so the
+  # The login nodes and the user come from the private parameter file, so the
   # rendered environment holds them in the clear. The SSH private key is real
   # auth material and stays a secret: define the secret SSH_KEY_SECRET names in
   # the space that runs this environment (see

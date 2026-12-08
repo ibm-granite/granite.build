@@ -137,6 +137,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
+  eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
+  parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
+  build tests no longer set `cluster: "bluevela"`. The environment's own `config.cluster` (from
+  its parameter file's `CLUSTER`) applies instead, so on another site they run on that site's
+  cluster. A `--param CLUSTER=` passed to an eval recipe is now ignored: set the cluster in the
+  environment's parameter file. Only the cluster moved: the eval recipes still default their
+  partitions to BlueVela's (`QUEUE: "gpu-mid"`, `CPU_QUEUE: "cpu"`), so on another site pass
+  `--param QUEUE=<gpu partition> --param CPU_QUEUE=<cpu partition>`, and the step build tests
+  keep their `zone` settings for now. The LSF tests and recipes are unchanged: the
+  `skypilot-lsf` template sets no `config.cluster`.
+- **granite-switch `answerability-lora` (SLURM) runs on the templated environment (#899)**:
+  its `site.example.yaml` holds only the recipe's own keys (`ENVIRONMENT_URI`,
+  `CPU_PARTITION`, `SOURCE_DATA_URI`, `DATA_ROOT`, `ADAPTER_ROOT`, `GPU_ACCELERATOR`), with
+  `ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"`. The cluster's keys
+  come from your `skypilot-slurm` parameter file (`make templated-envs`) instead of a
+  `setup-local-space.sh` render of the site file. An existing site file still works, but its
+  environment keys are no longer read: drop them, and point `ENVIRONMENT_URI` at the space
+  variable.
+- **The distill recipes run on the templated environment (#899)**: `recipes/distill/site.example.yaml`
+  drops the 15 environment-only keys (`ENV_NAME`, `GPU_CONSTRAINT`, `SLURM_ACCOUNT`,
+  `SLURM_QOS`, `CPU_QOS`, `EVAL_QOS`, the shared paths, mounts and caches, `LOGIN_HOSTS`,
+  `SSH_USER`, `SSH_KEY_SECRET`) and `CLUSTER`, and keeps the recipes' own, with
+  `ENVIRONMENT_URI` set to the `SKYPILOT_SLURM_ENVIRONMENT_URI` space variable. The distill
+  targets no longer set `cluster:`: the environment's `config.cluster` applies, as for the
+  eval recipes, and a `CLUSTER` left in an existing site file is ignored. `GPU_PARTITION`
+  and `CPU_PARTITION` stay, and should match your `skypilot-slurm` parameter file. The README's setup uses `make templated-envs`, and `recipes/README.md` no longer
+  points to the removed `recipes/environments/`.
+
 - **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
   step build tests and recipes now use `space://home/environments/skypilot-slurm` and
   `space://home/environments/skypilot-lsf`, in place of the committed

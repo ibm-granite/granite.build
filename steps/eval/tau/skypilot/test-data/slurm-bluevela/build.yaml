@@ -37,7 +37,6 @@ granite.build:
             # GPU image) runs on the cpu partition.
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8
@@ -73,7 +72,6 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8

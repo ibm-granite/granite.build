@@ -3,11 +3,13 @@
 """The shared SkyPilot-on-SLURM environment template, for the recipe site tests.
 
 configurations/templates/environments/skypilot-slurm/environment.yaml is rendered from a private
-site file by scripts/setup-local-space.sh. Each recipe that uses it ships a
-site.example.yaml with fake values and a test that renders the template from
-that example and scans the recipe for site-specific tokens. These helpers are
-what those tests share: the paths, the renderer run as setup-local-space.sh
-runs it, the template's keys and the leak guard.
+parameter file by make templated-envs (scripts/setup-templated-envs.sh, which runs
+scripts/setup-local-space.sh per template). example-parameters.yaml beside it has a
+fake value for every key. Each recipe that runs on it ships a site.example.yaml
+holding only the recipe's own keys, and a test that renders the template from its
+example parameters and scans the recipe for site-specific tokens. These helpers are
+what those tests share: the paths, the renderer run as setup-local-space.sh runs
+it, the template's keys and the leak guard.
 """
 
 import os
@@ -50,7 +52,7 @@ LEAK = re.compile(
     re.IGNORECASE,
 )
 
-# Keys a site file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
+# Keys a parameter file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
 # is read only when EVAL_QOS is set. A recipe with no eval lane omits both.
 OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION"})
 
