@@ -345,6 +345,13 @@ def test_push_evals_publishes_the_roll_up(tmp_path):
     assert f"GB_ARTIFACT_ID:hub_results GB_ARTIFACT_PATH:{path}" in command
 
 
+def test_push_evals_is_pinned_to_the_resource_group(tmp_path):
+    rg = "0123456789abcdef01234567"
+    rendered = _render(tmp_path, HF_PUSH_ORG="example-org", HF_RESOURCE_GROUP_ID=rg)
+    out = _targets(rendered)["push-evals"]["outputs"]["hub_results"]
+    assert out["store_push"] == {"config": {"hf": {"resource_group_id": rg}}}
+
+
 def test_hf_push_repo_overrides_the_repo_name(tmp_path):
     rendered = _render(tmp_path, HF_PUSH_ORG="example-org", HF_PUSH_REPO="my-model")
     assert _targets(rendered)["push-evals"]["outputs"]["hub_results"]["uri"] == (

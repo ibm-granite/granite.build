@@ -110,6 +110,8 @@ _SITE_KEYS = {
     # The Hugging Face org the exports and the roll-up are pushed to. Empty pushes
     # nothing, which is what every test that does not name one renders.
     "HF_PUSH_ORG": "",
+    # The Enterprise resource group the repos are created in. Empty pins none.
+    "HF_RESOURCE_GROUP_ID": "",
 }
 
 # The knobs the site file sets, so parameters.yaml carries no path at all.
@@ -1818,6 +1820,57 @@ def test_a_bad_hub_name_fails_the_render(tmp_path, params, message):
         _render_text(tmp_path, EXPORT_RUNGS="10000", **params)
 
 
+_RG = "0123456789abcdef01234567"
+
+
+def _hub_outputs(rendered):
+    return {
+        name: out
+        for name, target in _pushes(rendered).items()
+        for out in target["outputs"].values()
+    }
+
+
+def test_no_resource_group_is_pinned_by_default(tmp_path):
+    """Empty leaves the group to gbserver: no push output carries store_push."""
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="10000", HF_PUSH_ORG=_ORG
+    )
+    outs = _hub_outputs(rendered)
+    assert set(outs) == {"push-10000", "push-evals"}
+    assert all("store_push" not in out for out in outs.values())
+
+
+def test_every_push_is_pinned_to_the_resource_group(tmp_path):
+    """An Enterprise org gates repo creation on the group, so a push left unpinned
+    would be refused: both the model pushes and the roll-up carry it."""
+    rendered = _render(
+        tmp_path,
+        EXPORT_RUNGS="10000,20000",
+        EVAL_RUNGS="10000",
+        HF_PUSH_ORG=_ORG,
+        HF_RESOURCE_GROUP_ID=_RG,
+    )
+    outs = _hub_outputs(rendered)
+    assert set(outs) == {"push-10000", "push-20000", "push-evals"}
+    for name, out in outs.items():
+        assert out["store_push"] == {"config": {"hf": {"resource_group_id": _RG}}}, name
+
+
+@pytest.mark.parametrize("value", ["gbspace-example", "0123 4567", "rg/1"])
+def test_a_resource_group_name_fails_the_render(tmp_path, value):
+    """The pin is the group's id; a name (or a typo) would fail in hfpush instead."""
+    with pytest.raises(Exception, match="HF_RESOURCE_GROUP_ID_must_be_"):
+        _render_text(
+            tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG, HF_RESOURCE_GROUP_ID=value
+        )
+
+
+def test_a_resource_group_is_ignored_when_nothing_is_pushed(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_RESOURCE_GROUP_ID="not-an-id")
+    assert _pushes(rendered) == {}
+
+
 def test_a_bad_repo_name_is_fine_when_nothing_is_pushed(tmp_path):
     """The checks guard a push; with HF_PUSH_ORG empty the names are never used."""
     _render_text(tmp_path, EXPORT_RUNGS="10000", RUN_NAME="run:1")
@@ -1829,3 +1882,5 @@ def test_hf_push_org_is_a_site_key_and_hf_push_repo_a_parameter():
     assert params["HF_PUSH_REPO"] == ""
     site = _yaml(_PRETRAIN / "site.example.yaml")
     assert site["HF_PUSH_ORG"] == ""
+    assert "HF_RESOURCE_GROUP_ID" not in params
+    assert site["HF_RESOURCE_GROUP_ID"] == ""

@@ -169,3 +169,7 @@ COS_CACHE_DIR: "/local-scratch/example-cos-cache"
 # to, as private repos (HF_PUSH_REPO, a recipe parameter, names them). Empty
 # pushes nothing. The space's HF_TOKEN must be able to write to it.
 HF_PUSH_ORG: ""
+# For an HF Enterprise org: the id (not the name) of the resource group the repos
+# are created in, the one the token's account may write to. Empty leaves it to
+# gbserver. A pin needs the org in the space's hf store enterprise_organizations.
+HF_RESOURCE_GROUP_ID: ""

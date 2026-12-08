@@ -7,6 +7,7 @@
 #
 #   scripts/setup-local-space.sh --template T --site S --name NAME
 #                                [--space-dir DIR] [--out DIR] [--env-key KEY]
+#                                [--hf-enterprise-org ORG]...
 #
 #   --template T   the environment template; $${KEY} values and <% %> blocks,
 #                  the gb CLI's build.yaml parameter syntax. gbserver's own
@@ -22,12 +23,21 @@
 #                  and space.yaml are not touched
 #   --env-key KEY  the site file key set to the environment's URI; default
 #                  ENVIRONMENT_URI
+#   --hf-enterprise-org ORG
+#                  a Hugging Face Enterprise org this space pushes to, added to
+#                  the enterprise_organizations of a copy of this checkout's hf
+#                  store, so gbserver creates repos there in a resource group;
+#                  repeatable. The copy sits next to the environment (the
+#                  overlay, or --out), so it applies to that space alone and the
+#                  org is never named in the public store.yaml.
 #
 # Without --out it writes:
 #
 #   <space-dir>/overlay/environments/skypilot-local/NAME/environment.yaml
 #       T rendered with S, under a skypilot-local/ name so it never shadows a
 #       shipped environment
+#   <space-dir>/overlay/assetstores/hf/store.yaml
+#       only with --hf-enterprise-org: the hf store with those orgs added
 #   <space-dir>/space.yaml
 #       a standalone space: that overlay first, then this checkout's
 #       configurations/assets (an existing one that lists the overlay is kept)
@@ -53,6 +63,7 @@ warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
   cat >&2 <<EOF
 usage: $0 --template T --site S --name NAME [--space-dir DIR] [--out DIR] [--env-key KEY]
+         [--hf-enterprise-org ORG]...
 EOF
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
@@ -60,11 +71,13 @@ EOF
 
 TEMPLATE="" SITE="" NAME="" SPACE_DIR="" OUT="" ENV_KEY="ENVIRONMENT_URI"
 HAVE_NAME=0
+HF_ORGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --template | --site | --name | --space-dir | --out | --env-key)
+    --template | --site | --name | --space-dir | --out | --env-key | --hf-enterprise-org)
       [ $# -ge 2 ] || usage "$1 needs a value"
       case "$1" in
+        --hf-enterprise-org) HF_ORGS+=("$2") ;;
         --template) TEMPLATE="$2" ;;
         --site) SITE="$2" ;;
         --name) NAME="$2" HAVE_NAME=1 ;;
@@ -86,6 +99,11 @@ done
 [[ "$ENV_KEY" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
   die "--env-key '$ENV_KEY' is not a valid key: use [A-Za-z_][A-Za-z0-9_]*"
 [ -z "$OUT" ] || [ -z "$SPACE_DIR" ] || die "--out and --space-dir exclude each other"
+for ORG in ${HF_ORGS[@]+"${HF_ORGS[@]}"}; do
+  # The Hub's namespace characters, not starting with a separator.
+  [[ "$ORG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+    die "--hf-enterprise-org '$ORG' is not a Hugging Face org name"
+done
 [ -f "$TEMPLATE" ] || die "$TEMPLATE: no such template"
 [ -f "$SITE" ] || die "$SITE: no such site file"
 [ -w "$SITE" ] || die "$SITE: not writable"
@@ -126,6 +144,34 @@ RC=0
 "$PY" "$HERE/render_env_template.py" "$TEMPLATE" "$SITE" "$SCRATCH/rendered.yaml" || RC=$?
 [ "$RC" -eq 0 ] || die "could not render $TEMPLATE from $SITE; nothing written"
 
+# 1b. The hf store, only with --hf-enterprise-org: this checkout's store.yaml with
+#     the orgs added to enterprise_organizations (case-insensitively, as gbserver
+#     matches them), also rendered into the scratch dir first.
+HF_STORE="$REPO/configurations/assets/assetstores/hf/store.yaml"
+if [ ${#HF_ORGS[@]} -gt 0 ]; then
+  RC=0
+  "$PY" - "$HF_STORE" "$SCRATCH/hf-store.yaml" "${HF_ORGS[@]}" <<'PYEOF' || RC=$?
+import sys
+import yaml
+
+src, dest, *orgs = sys.argv[1:]
+with open(src, encoding="utf-8") as f:
+    store = yaml.safe_load(f)
+config = store.get("config") or {}
+if "enterprise_organizations" not in config:
+    sys.exit(f"{src} has no enterprise_organizations, so every org is already Enterprise")
+listed = list(config["enterprise_organizations"] or [])
+for org in orgs:
+    if org.lower() not in {o.lower() for o in listed}:
+        listed.append(org)
+config["enterprise_organizations"] = listed
+store["config"] = config
+with open(dest, "w", encoding="utf-8") as f:
+    yaml.safe_dump(store, f, sort_keys=False)
+PYEOF
+  [ "$RC" -eq 0 ] || die "could not extend $HF_STORE for --hf-enterprise-org; nothing written"
+fi
+
 if [ -n "$OUT" ]; then
   mkdir -p "$OUT"
   OUT="$(cd "$OUT" && pwd)"
@@ -148,6 +194,19 @@ TMP="$(mktemp "$DEST_DIR/.environment.yaml.XXXXXX")"
 } >"$TMP"
 chmod 600 "$TMP"
 mv -f "$TMP" "$DEST"
+
+if [ ${#HF_ORGS[@]} -gt 0 ]; then
+  HF_DEST_DIR="${OUT:-$S/overlay}/assetstores/hf"
+  mkdir -p "$HF_DEST_DIR"
+  TMP="$(mktemp "$HF_DEST_DIR/.store.yaml.XXXXXX")"
+  {
+    echo "# Written by scripts/setup-local-space.sh from $HF_STORE,"
+    echo "# with --hf-enterprise-org ${HF_ORGS[*]}; names site orgs, keep it out of git."
+    cat "$SCRATCH/hf-store.yaml"
+  } >"$TMP"
+  chmod 600 "$TMP"
+  mv -f "$TMP" "$HF_DEST_DIR/store.yaml"
+fi
 
 # 2. The space: the overlay first, so its environments win.
 if [ -z "$OUT" ]; then
@@ -191,6 +250,7 @@ RC=0
 
 echo "Set up environment $NAME from $TEMPLATE:"
 echo "  environment  $DEST"
+[ ${#HF_ORGS[@]} -eq 0 ] || echo "  hf store     $HF_DEST_DIR/store.yaml: Enterprise ${HF_ORGS[*]}"
 [ -n "$OUT" ] || echo "  space        $S/space.yaml: $SPACE_NOTE"
 echo "  site         $SITE: $ENV_KEY=$URI"
 echo

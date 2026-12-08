@@ -166,6 +166,22 @@ secret that can write there. With it set, each run publishes to private repos:
   this one too, under its own `RUN_NAME` unless `HF_PUSH_REPO` names the
   training run's repo.
 
+In a Hugging Face Enterprise org, your account may be able to write only inside
+a resource group, so the repos have to be created in it. Two settings do that:
+
+- `HF_RESOURCE_GROUP_ID` in the recipe layer: the group's id, not its name (the
+  Hub has no lookup by name for a non-admin token). Every push output then
+  carries it as `store_push.config.hf.resource_group_id`.
+- The org in the space's hf store `enterprise_organizations`, or gbserver
+  refuses the pin. To mark it in your space alone, without naming it in the
+  public `store.yaml`, render the space with
+  `scripts/setup-local-space.sh ... --hf-enterprise-org <org>`. That writes an
+  extended copy of the store to the space's overlay.
+
+To check a token before a run, `https://huggingface.co/api/whoami-v2` shows its
+role (`write`, or fine-grained scopes). The org role it lists can stay `read`,
+because resource-group roles are not listed there.
+
 A rung is pushed as soon as its export is done, while training continues.
 `push-N` checks that the export is complete (a `config.json` and at least one
 `.safetensors` file) and hands the directory to gbserver's `hfpush` step, which

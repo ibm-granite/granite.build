@@ -110,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the accelerators are held. Defaults are the granite-4 350M muP model; `pretrain/smoke.yaml`
   runs the whole graph in GPU-minutes on one 2-GPU node, and `pretrain-eval/` scores exports a
   previous run wrote. With `HF_PUSH_ORG` set, each export and the eval roll-up are also pushed to
-  private Hugging Face repos as they finish. The cluster side is the shared SkyPilot/SLURM template, rendered from a
+  private Hugging Face repos as they finish (in the `HF_RESOURCE_GROUP_ID` resource group, for an
+  Enterprise org that `setup-local-space.sh --hf-enterprise-org` marks in the space). The cluster side is the shared SkyPilot/SLURM template, rendered from a
   site file kept as two private layers, cluster and recipe (`site.example.yaml` lists both, with
   fake values), and a test holds the site keys and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`

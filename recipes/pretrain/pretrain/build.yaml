@@ -174,6 +174,11 @@ $${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
 # allows) and its 96-character limit, less the "-evals" of the results repo.
 <%- set HF_ORG = (HF_PUSH_ORG | default("") | string | trim) if (HF_PUSH_ORG | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
 <%- set HF_REPO = (HF_PUSH_REPO | string | trim) if (HF_PUSH_REPO | string | trim | lower) not in ("", "null", "none") else (EXP ~ "-" ~ RUN_NAME) %>
+# HF_RESOURCE_GROUP_ID is the site's too: in an Enterprise org, the resource
+# group each repo is created in, by id (the Hub has no non-admin lookup by name).
+# Empty leaves the choice to gbserver. The org must also be listed in the space's
+# hf store enterprise_organizations, or gbserver refuses the pin.
+<%- set HF_RG = (HF_RESOURCE_GROUP_ID | default("") | string | trim) if (HF_RESOURCE_GROUP_ID | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
 <%- set HUB_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %>
 <%- if HF_ORG %>
 <%- for ch in HF_ORG if ch not in HUB_CHARS %>
@@ -185,6 +190,9 @@ $${ HF_PUSH_REPO_must_be_letters_digits_dots_underscores_or_dashes }
 <%- if HF_REPO | length > 90 %>
 $${ HF_PUSH_REPO_must_be_at_most_90_characters }
 <%- endif %>
+<%- for ch in HF_RG if ch not in "0123456789abcdefABCDEF" %>
+$${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
+<%- endfor %>
 <%- endif %>
 # ─── end hf push ───
 # ── The export architecture, resolved once ─────────────────────────────────
@@ -691,6 +699,12 @@ $${ wandb_block() }
         hub_model:
           uri: "hf://huggingface.co/$${HF_ORG}/$${HF_REPO}/main/ckpt_$${N}"
           type: model
+<%- if HF_RG %>
+          store_push:
+            config:
+              hf:
+                resource_group_id: "$${HF_RG}"
+<%- endif %>
       steps:
         - step_uri: space://steps/command
           config:
@@ -1174,6 +1188,12 @@ $${ wandb_block() }
         hub_results:
           uri: "hf://huggingface.co/datasets/$${HF_ORG}/$${HF_REPO}-evals/main"
           type: dataset
+<%- if HF_RG %>
+          store_push:
+            config:
+              hf:
+                resource_group_id: "$${HF_RG}"
+<%- endif %>
       steps:
         - step_uri: space://steps/command
           config:

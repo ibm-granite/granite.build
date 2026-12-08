@@ -393,3 +393,79 @@ def test_an_edit_that_does_not_parse_back_is_refused(tmp_path):
     assert "ENVIRONMENT_URI" in proc.stderr
     assert s.read_text() == site
     assert not (tmp_path / "gbhome").exists()
+
+
+# ─── --hf-enterprise-org ──────────────────────────────────────────────────────
+
+_HF_STORE = _REPO / "configurations/assets/assetstores/hf/store.yaml"
+
+
+def _store(root):
+    return yaml.safe_load((root / "assetstores/hf/store.yaml").read_text())
+
+
+def test_no_hf_store_without_the_flag(tmp_path):
+    t, s = _files(tmp_path)
+    assert _setup(tmp_path, t, s).returncode == 0
+    assert not (_space(tmp_path) / "overlay/assetstores").exists()
+
+
+def test_hf_enterprise_org_extends_the_shipped_store_in_the_overlay(tmp_path):
+    """The overlay copy wins over the checkout's for this space alone, so the org
+    is marked Enterprise without naming it in the public store.yaml."""
+    t, s = _files(tmp_path)
+    r = _setup(
+        tmp_path,
+        t,
+        s,
+        "--hf-enterprise-org",
+        "my-org",
+        "--hf-enterprise-org",
+        "Other.Org",
+    )
+    assert r.returncode == 0, r.stderr
+    shipped = yaml.safe_load(_HF_STORE.read_text())
+    store = _store(_space(tmp_path) / "overlay")
+    orgs = shipped["config"]["enterprise_organizations"]
+    assert store["config"]["enterprise_organizations"] == orgs + ["my-org", "Other.Org"]
+    # Everything else is the shipped store's.
+    store["config"].pop("enterprise_organizations")
+    shipped["config"].pop("enterprise_organizations")
+    assert store == shipped
+    path = _space(tmp_path) / "overlay/assetstores/hf/store.yaml"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert "setup-local-space.sh" in path.read_text().splitlines()[0]
+    assert "assetstores/hf/store.yaml" in r.stdout
+
+
+def test_hf_enterprise_org_already_shipped_is_not_repeated(tmp_path):
+    shipped = yaml.safe_load(_HF_STORE.read_text())["config"][
+        "enterprise_organizations"
+    ]
+    t, s = _files(tmp_path)
+    r = _setup(tmp_path, t, s, "--hf-enterprise-org", shipped[0].upper())
+    assert r.returncode == 0, r.stderr
+    assert (
+        _store(_space(tmp_path) / "overlay")["config"]["enterprise_organizations"]
+        == shipped
+    )
+
+
+def test_hf_enterprise_org_with_out_writes_under_dir(tmp_path):
+    t, s = _files(tmp_path)
+    out = tmp_path / "private-repo"
+    r = _setup(tmp_path, t, s, "--out", out, "--hf-enterprise-org", "my-org")
+    assert r.returncode == 0, r.stderr
+    assert "my-org" in _store(out)["config"]["enterprise_organizations"]
+    assert not (tmp_path / "gbhome").exists()
+
+
+@pytest.mark.parametrize("org", ["", "my org", "my/org", "-"])
+def test_bad_hf_enterprise_org_is_refused_and_nothing_written(tmp_path, org):
+    t, s = _files(tmp_path)
+    before = s.read_text()
+    r = _setup(tmp_path, t, s, "--hf-enterprise-org", org)
+    assert r.returncode != 0
+    assert "--hf-enterprise-org" in r.stderr
+    assert not (tmp_path / "gbhome").exists()
+    assert s.read_text() == before
