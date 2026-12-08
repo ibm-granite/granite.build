@@ -24,6 +24,18 @@ _CONFIG_DEFAULTS = {
     "image": "",
     "phase": "train",
     "train_dir": "",
+    "manifest": {
+        "bucket": "",
+        "cos_root": "",
+        "datasets": "",
+        "out_dir": "",
+        "workers": 32,
+        "limit": 0,
+        "tokens_proxy": "documents",
+        "data_subdir": "data",
+        "append": False,
+        "allow_mixed_roots": False,
+    },
     "lme": {},
     "ckpt_rungs": "",
     "emit_checkpoint_artifacts": False,
@@ -72,12 +84,14 @@ def test_each_config_key_has_its_documented_default(key):
 def test_every_config_key_is_documented_in_usage():
     """A recipe author reads USAGE.md, not the template."""
     usage = (_STEP_DIR / "USAGE.md").read_text()
+    nested = ("wandb", "manifest")  # documented one leaf per row, `<key>.<leaf>`
     for key in _CONFIG_DEFAULTS:
-        if key == "wandb":  # documented one leaf per row, as `wandb.<leaf>`
+        if key in nested:
             continue
         assert f"`{key}`" in usage, key
-    for leaf in _CONFIG_DEFAULTS["wandb"]:
-        assert f"`wandb.{leaf}`" in usage, leaf
+    for key in nested:
+        for leaf in _CONFIG_DEFAULTS[key]:
+            assert f"`{key}.{leaf}`" in usage, (key, leaf)
 
 
 def test_the_environment_config_validates_as_gbserver_reads_it():

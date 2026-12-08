@@ -15,7 +15,8 @@ version: 0.1.0
 # src/run_pretrain.sh, which renders lm-engine's config.yml (src/render_config.py)
 # from the resume decision (src/resume.py), launches torchrun, and on rank 0 runs
 # the checkpoint watcher (src/ckpt_watch.py) that emits the mid-run checkpoint
-# artifacts. The `data-check` phase runs src/data_check.py instead and exits.
+# artifacts. The `data-check` phase runs src/data_check.py instead and exits; the
+# `manifest` phase runs src/cos_manifest.py (config.manifest) and exits.
 #
 type: training
 config:
@@ -23,13 +24,39 @@ config:
   # Recipes set it once, as the LME_IMAGE parameter. Required.
   image: ""
   # What the job does: "train" runs pretraining; "data-check" only validates and
-  # summarises the tokenized corpus and exits (no optimizer, no checkpoints).
+  # summarises the tokenized corpus and exits (no optimizer, no checkpoints);
+  # "manifest" builds a COS-streaming manifest (config.manifest) and exits.
   phase: "train"
   # The run's stable training directory, identical across every attempt of a build
   # (the recipe sets it to $RUN_DIR/train on the shared filesystem) so a relaunch
   # resumes from the checkpoints the previous attempt wrote. A per-run workdir path
-  # would be deleted at target teardown. Required.
+  # would be deleted at target teardown. Required, except by the manifest phase.
   train_dir: ""
+  # The manifest phase only: what src/cos_manifest.py lists and where it writes the
+  # manifest (meta/counts.csv, meta/manifest.json and one empty folder per
+  # dataset) that a COS-streaming run's lme.dataset_path names. Handed to the
+  # script as one JSON value. bucket, cos_root, datasets and out_dir are required
+  # in that phase, as is cos_endpoint; the keys arrive as declared secrets.
+  manifest:
+    bucket: ""
+    # The COS prefix above each dataset folder (the run's lme.cos_root).
+    cos_root: ""
+    # Sub-dataset folder names: a list, or a comma-separated string.
+    datasets: ""
+    # The manifest directory, on the shared filesystem.
+    out_dir: ""
+    # Parallel footer reads.
+    workers: 32
+    # Only the first N shards per dataset (a probe); 0 = every shard.
+    limit: 0
+    # What the counts.csv `tokens` column holds: "documents" or "size" (bytes).
+    tokens_proxy: "documents"
+    # The folder under <cos_root>/<dataset> that holds the parquet.
+    data_subdir: "data"
+    # Merge into an existing manifest in out_dir instead of refusing.
+    append: false
+    # Accept a dataset given as NAME:COS_ROOT with a root other than cos_root.
+    allow_mixed_roots: false
   # Every lm-engine knob, as the nested mapping lm-engine's config.yml expects.
   # src/render_config.py renders it; its DEFAULT_KNOBS table is the authority on which
   # keys are accepted.
@@ -131,8 +158,8 @@ environment_configs:
                 spelling. gbserver's Jinja has no `bool` filter; a YAML null is off. -#}
             {%- set _on = ["true", "yes", "on", "1", "y"] -%}
             {%- macro on(v) -%}{{ "1" if (v is not none and (v | string | trim | lower) in _on) else "" }}{%- endmacro -%}
-            {%- if not config.train_dir %}{{ raise_error("lm-engine-pretrain: config.train_dir is required; set it to a path on the cluster's shared filesystem that is stable across attempts of this build.") }}{% endif %}
-            {%- if config.phase not in ["train", "data-check"] %}{{ raise_error("lm-engine-pretrain: config.phase must be 'train' or 'data-check', got '" ~ config.phase ~ "'.") }}{% endif %}
+            {%- if config.phase not in ["train", "data-check", "manifest"] %}{{ raise_error("lm-engine-pretrain: config.phase must be 'train', 'data-check' or 'manifest', got '" ~ config.phase ~ "'.") }}{% endif %}
+            {%- if config.phase != "manifest" and not config.train_dir %}{{ raise_error("lm-engine-pretrain: config.train_dir is required; set it to a path on the cluster's shared filesystem that is stable across attempts of this build.") }}{% endif %}
             {#- COS streaming: the corpus is read from object storage, not the shared filesystem. -#}
             {%- set cos = on((config.lme or {}).get("cos_stream")) == "1" -%}
             {%- if cos and not (("" if config.cos_endpoint is none else config.cos_endpoint) | string | trim) %}{{ raise_error("lm-engine-pretrain: lme.cos_stream is on, so config.cos_endpoint is required (the COS endpoint URL).") }}{% endif %}
@@ -142,6 +169,26 @@ environment_configs:
             {%- if config.compute_config is defined and config.compute_config is not none and config.compute_config is not mapping %}{{ raise_error("lm-engine-pretrain: config.compute_config must be a mapping, got '" ~ config.compute_config ~ "'.") }}{% endif %}
             {%- set compute = config.compute_config if (config.compute_config is defined and config.compute_config) else {} %}
             {%- set num_nodes = (compute.get("num_nodes") or 1) | int -%}
+            {%- if config.phase == "manifest" -%}
+            {#- The manifest phase reads COS footers and writes a directory: none of
+                train's knobs, handshakes, NCCL or W&B settings apply, so none is
+                exported, and train_dir is not required. -#}
+            {%- set m = config.manifest if config.manifest is mapping else {} -%}
+            {%- for key in ["bucket", "cos_root", "out_dir"] %}
+            {%- if not (("" if m.get(key) is none else m.get(key)) | string | trim) %}{{ raise_error("lm-engine-pretrain: phase is manifest, so config.manifest." ~ key ~ " is required.") }}{% endif %}
+            {%- endfor %}
+            {%- set ds = m.get("datasets") -%}
+            {%- if ds is none or (ds is string and not (ds | trim)) or (ds is not string and (ds | length) == 0) %}{{ raise_error("lm-engine-pretrain: phase is manifest, so config.manifest.datasets is required (a list, or a comma-separated string).") }}{% endif %}
+            {%- if not (("" if config.cos_endpoint is none else config.cos_endpoint) | string | trim) %}{{ raise_error("lm-engine-pretrain: phase is manifest, so config.cos_endpoint is required (the COS endpoint URL).") }}{% endif -%}
+            # ── what the job is: build a COS manifest (src/cos_manifest.py) ──
+            export LME_PHASE='manifest'
+            export LME_MANIFEST_JSON={{ q(m | json_dumps) }}
+            # ── COS: endpoint and region; the keys arrive as declared secrets ──
+            export AWS_ENDPOINT_URL={{ q(config.cos_endpoint | string | trim) }}
+            export AWS_REGION={{ q(config.cos_region) }}
+            export HOME=/tmp
+            bash ./src/run_pretrain.sh
+            {%- else -%}
             # ── what the job is ──
             export TRAIN_DIR={{ q(config.train_dir) }}
             export LME_PHASE={{ q(config.phase) }}
@@ -204,6 +251,7 @@ environment_configs:
             {%- endif %}
             {%- endif %}
             bash ./src/run_pretrain.sh
+            {%- endif %}
     monitors:
       skypilot_monitor:
         # Artifact/binding convention from the shipped library, with `periodic` log

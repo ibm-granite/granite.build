@@ -78,6 +78,21 @@ _CASES = {
     },
 }
 
+# The manifest phase: no train_dir, only what cos_manifest.py needs.
+_CASES["manifest"] = {
+    "image": "quay.io/granitebuild/gb-step-lm-engine:v0.1.0",
+    "phase": "manifest",
+    "cos_endpoint": "https://s3.example.invalid",
+    "cos_region": "example-region",
+    "manifest": {
+        "bucket": "example-bucket",
+        "cos_root": "tables/example",
+        "datasets": ["sub_a", "sub_b"],
+        "out_dir": "/shared/manifests/example",
+        "limit": 50,
+    },
+}
+
 # COS streaming on, with fake site facts. _with_cos merges the lme knobs into the
 # case's own, since a plain dict(case, **_COS) would replace the case's lme whole.
 _COS = {
@@ -330,6 +345,106 @@ def test_a_non_mapping_compute_config_is_refused():
 def test_cos_streaming_without_an_endpoint_is_refused(endpoint):
     msg = _render_error(_with_cos("single_node_train", cos_endpoint=endpoint))
     assert "cos_endpoint" in msg
+
+
+# ── the manifest phase ─────────────────────────────────────────────────────────
+
+
+def _manifest(**over) -> dict:
+    case = json.loads(json.dumps(_CASES["manifest"]))
+    case["manifest"].update(over.pop("manifest", {}))
+    case.update(over)
+    return case
+
+
+def test_the_manifest_phase_exports_only_what_the_builder_needs():
+    run = _render(_CASES["manifest"])
+    exports = sorted(
+        line.split("=", 1)[0].removeprefix("export ")
+        for line in run.splitlines()
+        if line.startswith("export ")
+    )
+    assert exports == [
+        "AWS_ENDPOINT_URL",
+        "AWS_REGION",
+        "HOME",
+        "LME_MANIFEST_JSON",
+        "LME_PHASE",
+    ]
+    assert "export AWS_ENDPOINT_URL='https://s3.example.invalid'" in run
+    assert "export AWS_REGION='example-region'" in run
+    assert run.endswith("bash ./src/run_pretrain.sh")
+
+
+def test_the_manifest_phase_needs_no_train_dir():
+    assert "TRAIN_DIR" not in _render(_manifest(train_dir=""))
+
+
+def test_the_manifest_phase_never_sets_a_credential():
+    run = _render(_CASES["manifest"])
+    assert "AWS_ACCESS_KEY_ID" not in run and "AWS_SECRET_ACCESS_KEY" not in run
+
+
+def test_the_manifest_datasets_may_be_a_comma_string():
+    run = _render(_manifest(manifest={"datasets": "sub_a,sub_b"}))
+    assert '"datasets": "sub_a,sub_b"' in run
+
+
+@pytest.mark.parametrize("key", ["bucket", "cos_root", "out_dir"])
+@pytest.mark.parametrize("value", ["", "  ", None])
+def test_the_manifest_phase_refuses_a_missing_key(key, value):
+    msg = _render_error(_manifest(manifest={key: value}))
+    assert f"config.manifest.{key} is required" in msg
+
+
+@pytest.mark.parametrize("datasets", ["", "  ", None, []])
+def test_the_manifest_phase_refuses_no_datasets(datasets):
+    msg = _render_error(_manifest(manifest={"datasets": datasets}))
+    assert "config.manifest.datasets is required" in msg
+
+
+@pytest.mark.parametrize("endpoint", ["", "  ", None])
+def test_the_manifest_phase_refuses_no_endpoint(endpoint):
+    msg = _render_error(_manifest(cos_endpoint=endpoint))
+    assert "phase is manifest, so config.cos_endpoint is required" in msg
+
+
+def test_the_manifest_json_survives_the_shell(tmp_path):
+    over = _manifest(
+        manifest={
+            "out_dir": "/shared/it's/manifest",
+            "datasets": ["a'b", 'say "hi" $HOME `x`'],
+            "append": True,
+        }
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "run_pretrain.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        "python3 -c 'import json,os; print(json.dumps({k: os.environ[k] for k in "
+        '("LME_PHASE", "LME_MANIFEST_JSON", "AWS_ENDPOINT_URL", "AWS_REGION")}))\'\n'
+    )
+    proc = subprocess.run(
+        ["bash", "-c", "set -eu\n" + _render(over)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    env = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert env["LME_PHASE"] == "manifest"
+    assert json.loads(env["LME_MANIFEST_JSON"]) == dict(
+        _TEMPLATE["config"]["manifest"], **over["manifest"]
+    )
+    assert env["AWS_ENDPOINT_URL"] == "https://s3.example.invalid"
+
+
+def test_the_manifest_config_is_what_cos_manifest_accepts():
+    """Every key the template's config.manifest holds is a --config key."""
+    import cos_manifest  # conftest.py puts src/ on sys.path
+
+    assert set(_TEMPLATE["config"]["manifest"]) == set(cos_manifest._CONFIG_KEYS)
 
 
 # ── what bash actually receives ────────────────────────────────────────────────

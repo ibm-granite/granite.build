@@ -5,13 +5,15 @@
 #
 # Every input arrives as an environment variable, exported by the step template's
 # `run:` block from `config` (see step-template.yaml); nothing is parsed from argv,
-# so the same script serves the data-check phase, a single-node run and a
-# multi-node torchrun. SkyPilot runs it once per node, with its own
+# so the same script serves the manifest and data-check phases, a single-node
+# run and a multi-node torchrun. SkyPilot runs it once per node, with its own
 # SKYPILOT_NODE_RANK.
 #
 # Read from the template:
 #   TRAIN_DIR             the build-stable training directory (config.train_dir)
-#   LME_PHASE             "train" | "data-check"
+#   LME_PHASE             "train" | "data-check" | "manifest"
+#   LME_MANIFEST_JSON     config.manifest, as JSON (the manifest phase only,
+#                         which reads nothing else below but AWS_*)
 #   LME_KNOBS_JSON        config.lme, as JSON
 #   LME_RUNGS             config.ckpt_rungs, comma-separated
 #   LME_EMIT              "true" to run the rank-0 checkpoint watcher
@@ -20,8 +22,9 @@
 #   LME_REQUIRE_PROGRESS  "true" to fail an attempt that trained nothing
 #   GB_ATTEMPT_TOKEN      a token that CHANGES on every attempt of the build
 #   LME_COS_STREAM        "1" when config.lme.cos_stream is on (unset otherwise)
-#   AWS_ENDPOINT_URL      config.cos_endpoint, when COS streaming is on
-#   AWS_REGION            config.cos_region, when COS streaming is on
+#   AWS_ENDPOINT_URL      config.cos_endpoint, when COS streaming is on, and
+#                         always in the manifest phase
+#   AWS_REGION            config.cos_region, likewise
 #   (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY come from the build's declared
 #   secrets, never from the template.)
 #
@@ -60,10 +63,26 @@ GPUS="${SKYPILOT_NUM_GPUS_PER_NODE:-1}"
 # SKYPILOT_NODE_IPS is newline-joined and rank-ordered, so its first line is
 # rank 0's address, already an IP.
 MADDR="$(printf '%s\n' "${SKYPILOT_NODE_IPS:-127.0.0.1}" | head -n1)"
-TOKEN="${GB_ATTEMPT_TOKEN:?GB_ATTEMPT_TOKEN is exported by the step template}"
 
 echo "lm-engine: node_rank=$RANK nnodes=$NNODES gpus=$GPUS master=$MADDR node=${NODE_NAME:-$(hostname)}"
 
+if [ "$LME_PHASE" = manifest ]; then
+  # Before everything train needs (TRAIN_DIR, the attempt token, the knobs):
+  # the template exports none of it for this phase. The output is the manifest
+  # directory itself, registered only once cos_manifest.py has written it (its
+  # manifest.json last), as data-check registers its own below. A failing build
+  # exits here with the builder's status, under set -e, and registers nothing.
+  OUT="$("${PY[@]}" -c 'import json,os; v=json.loads(os.environ["LME_MANIFEST_JSON"]).get("out_dir"); v=str("" if v is None else v).strip(); print(v.rstrip("/") or v)')"
+  if [ -z "$OUT" ]; then
+    echo "lm-engine: the manifest phase needs config.manifest.out_dir" >&2
+    exit 1
+  fi
+  "${PY[@]}" "$HERE/cos_manifest.py" --config "$LME_MANIFEST_JSON"
+  echo "GB_ARTIFACT_ID:manifest GB_ARTIFACT_PATH:$OUT"
+  exit 0
+fi
+
+TOKEN="${GB_ATTEMPT_TOKEN:?GB_ATTEMPT_TOKEN is exported by the step template}"
 mkdir -p "$TRAIN_DIR/logs"
 
 if [ "$LME_PHASE" = data-check ]; then

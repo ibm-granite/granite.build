@@ -116,6 +116,16 @@
     "export NCCL_IB_DISABLE=1",
     "bash ./src/run_pretrain.sh"
   ],
+  "manifest": [
+    "# \u2500\u2500 what the job is: build a COS manifest (src/cos_manifest.py) \u2500\u2500",
+    "export LME_PHASE='manifest'",
+    "export LME_MANIFEST_JSON='{\"bucket\": \"example-bucket\", \"cos_root\": \"tables/example\", \"datasets\": [\"sub_a\", \"sub_b\"], \"out_dir\": \"/shared/manifests/example\", \"workers\": 32, \"limit\": 50, \"tokens_proxy\": \"documents\", \"data_subdir\": \"data\", \"append\": false, \"allow_mixed_roots\": false}'",
+    "# \u2500\u2500 COS: endpoint and region; the keys arrive as declared secrets \u2500\u2500",
+    "export AWS_ENDPOINT_URL='https://s3.example.invalid'",
+    "export AWS_REGION='example-region'",
+    "export HOME=/tmp",
+    "bash ./src/run_pretrain.sh"
+  ],
   "cos_train": [
     "# \u2500\u2500 what the job is \u2500\u2500",
     "export TRAIN_DIR='/shared/runs/g4-350m/train'",

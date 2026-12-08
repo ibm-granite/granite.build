@@ -61,9 +61,9 @@ the step's ``config.manifest`` mapping as ``--config JSON``: its keys are the
 long options below with ``_`` for ``-`` (``datasets`` is a list or a comma
 string; ``append`` and ``allow_mixed_roots`` are flags).
 
-Run once per corpus, outside the recipe, where the ``AWS_ENDPOINT_URL``,
-``AWS_ACCESS_KEY_ID`` and ``AWS_SECRET_ACCESS_KEY`` (optionally ``AWS_REGION``)
-variables are set, ``pyarrow`` is installed and ``--out-dir`` is writable::
+To run it by hand instead, once per corpus, set ``AWS_ENDPOINT_URL``,
+``AWS_ACCESS_KEY_ID`` and ``AWS_SECRET_ACCESS_KEY`` (optionally ``AWS_REGION``),
+with ``pyarrow`` installed and ``--out-dir`` writable::
 
   python -I src/cos_manifest.py --bucket example-bucket \\
       --cos-root tables/example --dataset sub_a \\

@@ -45,6 +45,14 @@ value_of() {
 }
 echo "stub-python: $mod ${rest[*]}"
 case "$mod" in
+  cos_manifest.py)
+    printf '%s' "$(value_of --config)" > "$STUB_DIR/manifest.config"
+    if [ -n "${STUB_MANIFEST_RC:-}" ] && [ "${STUB_MANIFEST_RC}" != 0 ]; then
+      echo "error: dataset sub_typo lists no *.parquet shard; nothing written" >&2
+      exit "$STUB_MANIFEST_RC"
+    fi
+    echo "wrote counts.csv and manifest.json"
+    ;;
   data_check.py)
     if [ -n "${STUB_DATA_CHECK_RC:-}" ] && [ "${STUB_DATA_CHECK_RC}" != 0 ]; then
       echo "error: dataset_path is empty" >&2
@@ -131,7 +139,9 @@ def _world(tmp_path):
         script.write_text(body)
         script.chmod(0o755)
 
-    def environment(*, rank="0", emit="false", phase="train", nnodes="1", **extra):
+    def environment(
+        *, rank="0", emit="false", phase="train", nnodes="1", drop=(), **extra
+    ):
         env = {
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "STUB_DIR": str(stub_dir),
@@ -154,6 +164,8 @@ def _world(tmp_path):
             "LME_SRC_DIR": str(src_dir),
         }
         env.update(extra)
+        for key in drop:
+            env.pop(key, None)
         return env
 
     def run(**kwargs):
@@ -415,6 +427,74 @@ def test_a_failing_data_check_emits_no_artifact(world):
     """A failed check must not publish an output a downstream target can bind."""
     proc = world.run(phase="data-check", STUB_DATA_CHECK_RC="1")
     assert proc.returncode == 1
+    assert "GB_ARTIFACT_ID:" not in proc.stdout
+
+
+# ── the manifest phase ─────────────────────────────────────────────────────────
+
+_MANIFEST_JSON = json.dumps(
+    {
+        "bucket": "example-bucket",
+        "cos_root": "tables/example",
+        "datasets": ["sub_a"],
+        "out_dir": "/shared/manifests/example/",
+        "limit": 50,
+    }
+)
+#: What the template does not export for this phase.
+_TRAIN_ONLY = (
+    "TRAIN_DIR",
+    "LME_KNOBS_JSON",
+    "LME_RUNGS",
+    "LME_EMIT",
+    "LME_WATCH_INTERVAL",
+    "LME_RESUME_SRC",
+    "LME_REQUIRE_PROGRESS",
+    "GB_ATTEMPT_TOKEN",
+)
+
+
+def test_the_manifest_phase_builds_and_registers_the_manifest(world):
+    proc = world.run(phase="manifest", LME_MANIFEST_JSON=_MANIFEST_JSON)
+    assert proc.returncode == 0, proc.stderr
+    # The step's config.manifest reaches the builder unchanged, as one argument.
+    assert (world.stub_dir / "manifest.config").read_text() == _MANIFEST_JSON
+    lines = [ln for ln in proc.stdout.splitlines() if "GB_ARTIFACT_ID:" in ln]
+    # At line start, as the monitor parses it; the trailing "/" dropped.
+    assert lines == [
+        "GB_ARTIFACT_ID:manifest GB_ARTIFACT_PATH:/shared/manifests/example"
+    ]
+    assert proc.stdout.index("wrote counts.csv") < proc.stdout.index(lines[0])
+
+
+def test_the_manifest_phase_needs_none_of_trains_environment(world):
+    proc = world.run(
+        phase="manifest", LME_MANIFEST_JSON=_MANIFEST_JSON, drop=_TRAIN_ONLY
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "GB_ARTIFACT_ID:manifest " in proc.stdout
+    for ran in ("torchrun.ran", "resume.ran", "watch.ran", "ldconfig.ran"):
+        assert not (world.stub_dir / ran).exists(), ran
+    assert not (world.train_dir / "logs").exists()
+
+
+@pytest.mark.parametrize("rc", ["1", "2"])
+def test_a_failing_manifest_build_propagates_and_registers_nothing(world, rc):
+    proc = world.run(
+        phase="manifest", LME_MANIFEST_JSON=_MANIFEST_JSON, STUB_MANIFEST_RC=rc
+    )
+    assert proc.returncode == int(rc)
+    assert "GB_ARTIFACT_ID:" not in proc.stdout
+    assert "sub_typo" in proc.stderr
+
+
+@pytest.mark.parametrize("out_dir", ["", "  ", None])
+def test_the_manifest_phase_without_an_out_dir_fails_before_the_build(world, out_dir):
+    cfg = json.dumps({"bucket": "example-bucket", "out_dir": out_dir})
+    proc = world.run(phase="manifest", LME_MANIFEST_JSON=cfg)
+    assert proc.returncode == 1
+    assert "out_dir" in proc.stderr
+    assert not (world.stub_dir / "manifest.config").exists()
     assert "GB_ARTIFACT_ID:" not in proc.stdout
 
 
