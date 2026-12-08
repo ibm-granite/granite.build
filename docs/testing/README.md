@@ -95,7 +95,8 @@ Tests are tagged with markers (declared in `pyproject.toml`); suites select test
 The two you'll reach for most:
 
 - **`ibm`** — requires **IBM infrastructure**: IBM's network, clusters or accounts. Here that is
-  only the step build tests that run on BlueVela.
+  only the build tests that run on BlueVela: the integration tests under
+  `test/integration/ibm/` and the step tests.
   Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
   [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
 - **`ibm_extra(<module>, ...)`** — needs a package from the optional `ibm` extra (e.g.
@@ -201,6 +202,7 @@ test/
 ├── unit/                  # unit tests
 ├── integration/
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
+│   ├── ibm/               # @pytest.mark.ibm — the BlueVela build tests (buildrunner/skypilot/)
 │   ├── messaging/         # NATS / RabbitMQ messaging
 │   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials)
 └── e2e/                   # end-to-end
@@ -296,8 +298,11 @@ make stop-rabbitmq
 Some build tests run on a real cluster through a **templated environment**: one each developer
 renders from their own parameter file, because the repo ships only its template (see
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
-are the BlueVela step tests under `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and
-nemo-rl's `test/slurm-sft/`, plus their published copies under `test/steps/`.
+are the BlueVela tests:
+
+- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_bluevela,lsf_bluevela}/`
+- the step tests under `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's
+  `test/slurm-sft/`, plus their published copies under `test/steps/`
 
 To run them, render the environments once (and again after editing a parameter file or pulling a
 template change), define the secrets the parameter files name, and then run the tests as usual:
@@ -308,9 +313,11 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, <dir>/
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
 
-# its published copy, by path: no make test target selects `ibm` tests. Like the step's own
-# test, it needs GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests check the secrets it loads)
+# its published copy, or an integration test, by path: no make test target selects `ibm`
+# tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
+# check the secrets it loads)
 GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
+GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
