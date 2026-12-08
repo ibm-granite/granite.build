@@ -3,7 +3,7 @@
 import logging
 from typing import Literal, Optional
 
-from gbcli.utils.gbconstants import GBSERVER_ARTIFACT_API, GBSERVER_BUILD_API
+from gbcli.utils.gbconstants import gbserver_artifact_api, gbserver_build_api
 from gbcli.utils.gbserver import gb_server_request
 from gbcli.utils.spaceutil import resolve_space
 
@@ -46,9 +46,9 @@ def get_tags(
 
     # Select the appropriate API endpoint based on resource type
     if resource_type == "artifacts":
-        api_url = f"{GBSERVER_ARTIFACT_API}tags"
+        api_url = f"{gbserver_artifact_api()}tags"
     elif resource_type == "builds":
-        api_url = f"{GBSERVER_BUILD_API}tags"
+        api_url = f"{gbserver_build_api()}tags"
     else:
         raise ValueError(
             f"Invalid resource_type: {resource_type}. Must be 'artifacts' or 'builds'"

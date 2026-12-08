@@ -7,6 +7,7 @@ from typing import Any, List, Optional
 from requests import HTTPError
 
 from gbcli.services.service_build import describe_build_yaml
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_URL,
     BUILD_FILENAME,
@@ -16,7 +17,6 @@ from gbcli.utils.gh_clone import download_repo_file, list_repo_tree
 from gbcli.utils.spaceutil import resolve_space
 from gbcli.utils.utils import remove_suffix
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
-from gbcommon.types.gbenvconfig import gb_environment_config
 
 logger = logging.getLogger(__name__)
 
@@ -40,9 +40,9 @@ def list_templates(
                 )
             return None
         template_repo = global_space.get("git_repo_uri")
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
     elif template_repo != None:
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
         if "@" in template_repo:
             template_repo_split = template_repo.split("@", 1)
             template_repo = template_repo_split[0]
@@ -50,7 +50,7 @@ def list_templates(
                 branch_name = template_repo_split[1]
     else:
         template_repo = ASSETS_REPO_URL
-        branch_name = gb_environment_config().branch_assets
+        branch_name = cli_config().spaces.assets_branch or ""
 
     if callback is not None:
         callback(
@@ -114,9 +114,9 @@ def describe_template(
                 )
             return None
         template_repo = global_space.get("git_repo_uri")
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
     elif template_repo != None:
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
         if "@" in template_repo:
             template_repo_split = template_repo.split("@", 1)
             template_repo = template_repo_split[0]
@@ -124,7 +124,7 @@ def describe_template(
                 branch_name = template_repo_split[1]
     else:
         template_repo = ASSETS_REPO_URL
-        branch_name = gb_environment_config().branch_assets
+        branch_name = cli_config().spaces.assets_branch or ""
 
     assets_org, assets_name = template_repo.split("/")[3:]
     assets_name = remove_suffix(assets_name, ".git")

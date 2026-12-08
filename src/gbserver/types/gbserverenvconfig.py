@@ -41,7 +41,8 @@ def load_extra_server_runtime_configs() -> Optional[GBEnvConfig]:
         return None
     _LOADED_EXTRA_SERVER_RUNTIME_CONFIGS = True
 
-    parser = argparse.ArgumentParser(add_help=False)
+    # No abbreviations: this scans any process's argv (gb's --server included).
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument(
         "--server-runtime-config",
         dest="server_runtime_config",

@@ -5,8 +5,8 @@ from functools import wraps
 
 import click
 
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.versionutil import VersionStatus, evaluate_version_status
-from gbcommon.types.gbenvconfig import is_standalone
 
 
 def enforce_version_check(ctx: click.Context, skip_version_check: bool) -> None:
@@ -35,14 +35,13 @@ def exit_if_standalone(command_name: str) -> None:
     """Warn and exit non-zero if an unsupported command is run in standalone mode.
 
     Commands that depend on cloud-only services (Lakehouse, GitHub Enterprise, the
-    gbserver secret/admin backends) cannot work when GB_ENVIRONMENT=STANDALONE. Calling
+    gbserver secret/admin backends) cannot work against a standalone server. Calling
     this at the start of such a command surfaces a clear warning instead of letting it
     fail later with a confusing auth/network error.
     """
-    if is_standalone():
+    if is_standalone_context():
         click.echo(
-            f"❌ Error: '{command_name}' is currently not supported in standalone mode "
-            f"(GB_ENVIRONMENT=STANDALONE).",
+            f"❌ Error: '{command_name}' is currently not supported in standalone mode.",
             err=True,
         )
         sys.exit(1)
@@ -167,8 +166,31 @@ def pass_context_and_reject_standalone(command_name=None):
     return decorator
 
 
+def _set_context(ctx, param, value):
+    from gbcli.utils.context import ContextError, set_cli_context
+
+    try:
+        set_cli_context(value)
+    except ContextError as e:
+        raise click.BadParameter(str(e), ctx=ctx, param=param)
+    return value
+
+
+# The context to use for this command only (see `gb config get-contexts`).
+context_option = click.option(
+    "--context",
+    default=None,
+    expose_value=False,
+    is_eager=True,
+    allow_from_autoenv=False,  # GB_CONTEXT is the documented variable
+    callback=_set_context,
+    help="The context (gbserver) to use for this command.",
+)
+
+
 def common_options(f):
     @wraps(f)
+    @context_option
     @click.option(
         "--skip-version-check",
         is_flag=True,

@@ -3,6 +3,7 @@
 import importlib
 import os
 import re
+import tempfile
 from typing import Optional
 
 import pytest
@@ -388,6 +389,11 @@ def pytest_sessionstart(session):
     # would otherwise aim a live push at the production group. setdefault, so an
     # explicit value from the caller's environment still wins.
     os.environ.setdefault(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, "STAGING")
+
+    # Isolate gbcli's ~/.gbcli: a developer's saved contexts (current-context
+    # pointing at a deployed server) must never leak into tests. Forced, not
+    # setdefault; tests needing their own dir monkeypatch it.
+    os.environ["GB_CONFIG"] = tempfile.mkdtemp(prefix="gbtest-gbcli-")
     logger.info(
         "%s=%s",
         ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT,

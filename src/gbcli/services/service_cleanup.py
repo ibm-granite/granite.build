@@ -42,6 +42,58 @@ def remove_credentials():
         return str(credentials_path)
 
 
+def remove_legacy() -> list:
+    """Drop pre-context sections that a context has already copied.
+
+    Keeps ``user.github*``: GitHub tokens are still read from there. Returns the
+    removed section names; raises ValueError when migration hasn't run.
+    """
+    from gbcli.utils.config_migration import LEGACY_SPACE_SECTIONS
+    from gbcli.utils.gbcredentials import GBConfig, GBTomlConfig
+
+    removed = []
+    cfg = GBConfig()
+    if not cfg.data.get("config_version"):
+        raise ValueError(
+            "this config has not been migrated to contexts yet; run any gb command first"
+        )
+    contexts = cfg.data.get("contexts", {})
+    copied = {e.get("legacy_env") for e in contexts.values() if e.get("spaces")}
+
+    def drop_spaces(c):
+        for env, path in LEGACY_SPACE_SECTIONS.items():
+            if env not in copied:
+                continue
+            parent = c.data
+            for key in path[:-1]:
+                parent = parent.get(key) if isinstance(parent, dict) else None
+            if isinstance(parent, dict) and parent.pop(path[-1], None) is not None:
+                removed.append(".".join(path))
+        for root in ("gb", "staging", "dev"):  # prune emptied parents
+            node = c.data.get(root)
+            if isinstance(node, dict) and not any(node.values()):
+                c.data.pop(root)
+
+    cfg.update(drop_spaces)
+
+    def drop_credentials(c):
+        user = c.data.get("user")
+        has_contexts = any(
+            isinstance(v, dict) and v.get("provider")
+            for v in c.data.get("contexts", {}).values()
+        )
+        if not isinstance(user, dict) or not has_contexts:
+            return
+        for key in ("sso", "gbserver", "default_provider"):
+            if user.pop(key, None) is not None:
+                removed.append(f"user.{key}")
+
+    credentials_path = os.path.join(get_local_gb_config(), "credentials")
+    if os.path.isfile(credentials_path):
+        GBTomlConfig(credentials_path).update(drop_credentials)
+    return removed
+
+
 def remove_local_cache():
     """
     locate local cache - remove if it exists

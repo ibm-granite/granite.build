@@ -20,7 +20,7 @@ from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
 
-# These tests exercise a @reject_standalone command; patch is_standalone -> False.
+# These tests exercise a @reject_standalone command; patch is_standalone_context -> False.
 
 
 @pytest.fixture
@@ -31,7 +31,9 @@ def push_env():
     assert on the arguments the command derived (esp. `push.call_args`).
     """
     with (
-        patch("gbcli.commands.common_options.is_standalone", return_value=False),
+        patch(
+            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
             return_value=None,
@@ -243,16 +245,16 @@ def test_hf_space_uri_rejected(push_env, tmp_path):
 # --- lh:// paths --------------------------------------------------------------
 #
 # Pass real, valid lh:// URIs so the shared URI class does the parsing; patch
-# `gb_environment_config` to control the CLI-side environment comparison.
+# `lakehouse_environment` to control the CLI-side environment comparison.
 # Valid lh layout: lh://<env>/<ns>/<models|datasets|filesets>/<table>/...
 
 
 def test_lh_uri_model_forwarded_to_push(push_env, tmp_path):
     """`--uri lh://...` for a model forwards decoded type/label/table to push()."""
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             tmp_path,
             [
@@ -273,9 +275,9 @@ def test_lh_uri_model_forwarded_to_push(push_env, tmp_path):
 
 def test_lh_uri_fileset_forwarded_to_push(push_env, tmp_path):
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             tmp_path,
             [
@@ -296,9 +298,9 @@ def test_lh_uri_fileset_forwarded_to_push(push_env, tmp_path):
 def test_lh_uri_dataset_rejected(push_env, tmp_path):
     """An lh:// dataset URI is rejected: push cannot push lh dataset content."""
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             tmp_path,
             [
@@ -320,9 +322,9 @@ def test_lh_uri_env_mismatch_rejected(push_env, tmp_path):
     and neither is the prod override case.
     """
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "dev"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="dev",
+    ):
         result = _invoke(
             tmp_path,
             [
@@ -340,9 +342,9 @@ def test_lh_uri_env_mismatch_rejected(push_env, tmp_path):
 def test_lh_uri_conflict_flag_rejected(push_env, tmp_path):
     """`--uri lh://... --table t` is rejected by the lh conflict guard."""
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             tmp_path,
             [

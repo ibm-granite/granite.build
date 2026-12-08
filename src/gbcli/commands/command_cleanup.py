@@ -12,6 +12,7 @@ from gbcli.commands.common_options import (
     common_options,
     enforce_version_check,
 )
+from gbcli.utils.context import saved_contexts
 from gbcli.utils.gbconstants import CLIPBOARD_CHAR
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.utils import check_runnable_browser
@@ -36,6 +37,17 @@ from gbcommon.types.constants import DEFAULT_GH_DOMAIN
     help="Cleanup credentials. Set by env var GB_CONFIG. If not set, defaults to: (~/.gbcli/credentials).",
 )
 @click.option(
+    "--legacy",
+    is_flag=True,
+    help="Remove pre-context entries from config/credentials once migrated to contexts.",
+)
+@click.option(
+    "--yes",
+    "-y",
+    is_flag=True,
+    help="Don't ask before removing contexts (with --config).",
+)
+@click.option(
     "--local-cache",
     is_flag=True,
     help="Cleanup local cache (~/.gbcli/workdir or a location specified by GB_CACHE).",
@@ -51,6 +63,8 @@ def cli(
     all,
     config,
     credentials,
+    legacy,
+    yes,
     local_cache,
     space_repo_fork,
     skip_version_check,
@@ -78,6 +92,7 @@ def cli(
             not all
             and not config
             and not credentials
+            and not legacy
             and not local_cache
             and not space_repo_fork
         ):
@@ -85,7 +100,27 @@ def cli(
             click.echo(ctx.get_help(), err=True)
             return
 
+        if legacy and not (config or all):
+            click.echo(f"{CLIPBOARD_CHAR}Cleanup legacy config entries")
+            try:
+                removed = cleanup_client.remove_legacy()
+            except ValueError as e:
+                click.echo(f"❌ Error: {e}", err=True)
+                ctx.exit(1)
+            click.echo(
+                f"✅ Removed: {', '.join(removed)}" if removed else "Nothing to remove."
+            )
+
         if config or all:
+            try:
+                contexts = sorted(saved_contexts())
+            except SystemExit:  # unparsable config: nothing to confirm
+                contexts = []
+            if contexts and not yes:
+                click.confirm(
+                    f"This also deletes contexts: {', '.join(contexts)}. Continue?",
+                    abort=True,
+                )
             click.echo(f"{CLIPBOARD_CHAR}Cleanup config")
             config_output = cleanup_client.remove_config()
             if "Error" not in config_output:

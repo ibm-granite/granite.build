@@ -59,6 +59,7 @@ from gbcli.services.service_build import (
 from gbcli.services.service_cleanup import (
     remove_config,
     remove_credentials,
+    remove_legacy,
     remove_local_cache,
     remove_user_fork_from_default,
 )
@@ -87,13 +88,13 @@ from gbcli.services.service_step import describe_step, list_steps
 from gbcli.services.service_tag import artifact_tag_list, build_tag_list
 from gbcli.services.service_template import describe_template, list_templates
 from gbcli.services.service_version import get_gbserver_version
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import (
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     hf_token,
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gh_auth import get_user
-from gbcommon.types.gbenvconfig import is_standalone
 
 
 class GBClient:
@@ -936,6 +937,9 @@ class GBClient:
 
         def remove_credentials(self):
             return remove_credentials()
+
+        def remove_legacy(self):
+            return remove_legacy()
 
         def remove_local_cache(self):
             return remove_local_cache()

@@ -21,7 +21,9 @@ from gbcli.commands.command_artifact import cli
 def download_env():
     """Patch out infra collaborators and yield the mocked Artifact client."""
     with (
-        patch("gbcli.commands.common_options.is_standalone", return_value=False),
+        patch(
+            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
             return_value=None,

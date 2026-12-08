@@ -21,6 +21,7 @@ from gbcli.commands.common_options import (
     pass_context_and_reject_standalone,
 )
 from gbcli.utils.click_utils import validation_formatting
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_NAME,
     BUILD_DESCRIBE_ARTIFACTS_HEADERS,
@@ -37,7 +38,7 @@ from gbcli.utils.gbconstants import (
     BUILD_STATUS_STEPS_HEADERS,
     CLIPBOARD_CHAR,
     PROJECT_NAME,
-    WEB_UI_URL,
+    web_ui_url,
 )
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.lh_auth import AuthException
@@ -58,7 +59,6 @@ from gbcli.utils.utils import (
     render_pretty,
     validate_tags,
 )
-from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def execution_status_plain_output(
 - **Status**: {get_status_emoji(details['status'])} {str(details['status']).upper()}
 - **Started**: {datetime_to_string(details['started_at'])}
 - **Updated**: {datetime_to_string(details['updated_at'])}
-- **Status page**: <{WEB_UI_URL}/builds/{details['build_id']}>
+- **Status page**: <{web_ui_url()}/builds/{details['build_id']}>
 - **Build PR**: {source_pr}
 - **Targets**
 {"".join(targets_overview)}
@@ -314,7 +314,7 @@ def init(
         )
         ctx.exit(1)  # Exit with a non-zero status
 
-    if from_template and is_standalone():
+    if from_template and is_standalone_context():
         # --from-template clones the template from GitHub Enterprise, which is
         # unavailable in standalone mode. Use --from-build instead.
         click.echo(
@@ -601,7 +601,7 @@ def start(
             click.echo(resolved, nl=False)
         return
 
-    if not is_standalone():
+    if not is_standalone_context():
         enforce_version_check(ctx, skip_version_check)
 
     if not quiet:
@@ -764,7 +764,7 @@ def start(
                 if parse_build_identifier(requested_build_url) == "uuid"
                 else "BUILD_ID"
             )
-            details_page = f"{WEB_UI_URL}/builds/{requested_build_url}"
+            details_page = f"{web_ui_url()}/builds/{requested_build_url}"
             if not quiet:
                 click.echo(
                     f"✅ Requested build: {details_page if show_build_id != 'BUILD_ID' else requested_build_url}"
@@ -1197,7 +1197,7 @@ def restart_build_cmd(ctx, build_id, format, skip_version_check, quiet):
             # Restart reuses the same build id, so the server returns the same
             # uuid that was restarted.
             restarted_build_id = result["build_id"]
-            details_page = f"{WEB_UI_URL}/builds/{restarted_build_id}"
+            details_page = f"{web_ui_url()}/builds/{restarted_build_id}"
             if not quiet:
                 click.echo(f"✅ Restarting build {restarted_build_id}: {details_page}")
                 markdown_str = f"""To get the build status:

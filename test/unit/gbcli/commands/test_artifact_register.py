@@ -20,7 +20,7 @@ from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
 
-# These tests exercise a @reject_standalone command; patch is_standalone -> False.
+# These tests exercise a @reject_standalone command; patch is_standalone_context -> False.
 
 
 @pytest.fixture
@@ -31,7 +31,9 @@ def register_env():
     so tests can assert on the arguments the command derived.
     """
     with (
-        patch("gbcli.commands.common_options.is_standalone", return_value=False),
+        patch(
+            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
             return_value=None,
@@ -456,7 +458,7 @@ def test_hf_uri_rejects_lakehouse_table_flag(register_env):
 #
 # The lh:// branch decodes the URI through the shared URI layer (URI.get_uri +
 # get_metadata in _resolve_uri). These tests pass real, valid lh:// URIs so the
-# URI class does the parsing, and patch `gb_environment_config` so the CLI env
+# URI class does the parsing, and patch `lakehouse_environment` so the CLI env
 # matches the URI's environment and the cross-env mismatch branch is skipped.
 # Valid lh layout: lh://<env>/<ns>/<models|datasets|filesets>/<table>/...
 
@@ -464,9 +466,9 @@ def test_hf_uri_rejects_lakehouse_table_flag(register_env):
 def test_lh_uri_model_decodes_through_to_register(register_env):
     """`--uri lh://...` for a model forwards the decoded type/namespace/table/label/revision."""
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             [
                 "--uri",
@@ -493,9 +495,9 @@ def test_lh_uri_model_decodes_through_to_register(register_env):
 def test_lh_uri_dataset_decodes_through_to_register(register_env):
     """`--uri lh://...` for a dataset forwards the decoded dataset/table and nulls model fields."""
     with patch(
-        "gbcli.commands.command_artifact.gb_environment_config",
-    ) as gb_env:
-        gb_env.return_value.lakehouse_environment = "prod"
+        "gbcli.commands.command_artifact.lakehouse_environment",
+        return_value="prod",
+    ):
         result = _invoke(
             [
                 "--uri",

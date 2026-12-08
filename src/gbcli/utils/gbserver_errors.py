@@ -13,7 +13,7 @@ from typing import Any
 _RELOGIN_COMMANDS = {
     "github": "gb auth login",
     "sso": "gb auth login --sso",
-    "apikey": "gb auth login --gbserver",
+    "apikey": "gb auth login --api-key",
 }
 
 
@@ -24,17 +24,22 @@ def relogin_hint() -> str:
     SSO or API-key user must be pointed at their own flow instead.
     """
     from gbcli.utils.cli_config import get_local_gb_config
+    from gbcli.utils.context import credential_sections, is_standalone_context
     from gbcli.utils.gbcredentials import GBTomlConfig
-    from gbcommon.types.gbenvconfig import is_standalone
 
-    if is_standalone():
+    # Never exits: this runs while an error is being reported (e.g. in gbmcp).
+    try:
+        standalone = is_standalone_context()
+    except (SystemExit, OSError, ValueError):  # no usable context
+        standalone = False
+    if standalone:
         provider = "apikey"
     else:
-        # GBTomlConfig, not GBCredentials: the latter sys.exit()s on a corrupt file,
-        # which must not happen while merely building an error (e.g. in gbmcp).
+        # GBTomlConfig, not GBCredentials: the latter sys.exit()s on a corrupt file.
         try:
             creds = GBTomlConfig(os.path.join(get_local_gb_config(), "credentials"))
-            provider = creds.get("default_provider", section="user") or "github"
+            s = credential_sections()
+            provider = creds.get(s.provider_key, section=s.provider_section) or "github"
         except (KeyError, OSError, ValueError):  # no GB_CONFIG, unreadable, bad TOML
             provider = "github"
     command = _RELOGIN_COMMANDS.get(provider, _RELOGIN_COMMANDS["github"])

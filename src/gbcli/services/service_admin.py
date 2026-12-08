@@ -4,12 +4,13 @@ import logging
 import time
 from typing import Optional
 
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     BUILD_LOG_FOLLOW_SLEEP_TIME,
     BUILD_LOGALL_PAGE_SIZE,
-    GBSERVER_BUILD_API,
     PROJECT_NAME,
+    gbserver_build_api,
 )
 from gbcli.utils.gbserver import get_builds, make_gbserver_call
 from gbcli.utils.log_query import run_logquery
@@ -20,7 +21,6 @@ from gbcli.utils.utils import (
     convert_milliseconds_to_seconds,
     get_current_epoch,
 )
-from gbcommon.types.gbenvconfig import gb_environment_config
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ def server_log(
             },
         )
 
-    application_name = gb_environment_config().server_log_application_name
+    application_name = cli_config().logging.application_name or ""
 
     if not all or follow:
         if all:
@@ -215,7 +215,7 @@ def get_build_id_from_url(user_token: str, build_url: str, callback=None) -> lis
         )
 
     build_from_url = make_gbserver_call(
-        lambda: get_builds(user_token, GBSERVER_BUILD_API, source_uri=build_url)[
+        lambda: get_builds(user_token, gbserver_build_api(), source_uri=build_url)[
             "builds"
         ],
         callback,

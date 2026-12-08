@@ -24,8 +24,8 @@ def _run_upload(tmp_path, org, resource_group_id=None, artifact_type="model"):
     src.write_bytes(b"weights")
     with (
         patch(
-            "gbcli.services.service_artifact.HF_ENTERPRISE_ORGANIZATIONS",
-            _ENTERPRISE,
+            "gbcli.services.service_artifact.hf_enterprise_organizations",
+            return_value=_ENTERPRISE,
         ),
         patch("gbcli.services.service_artifact.HFRegistry") as registry_cls,
     ):

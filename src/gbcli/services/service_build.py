@@ -31,6 +31,11 @@ from gbcli.utils.buildutil import (
     process_build_validation_response,
 )
 from gbcli.utils.cli_config import get_local_build_cache
+from gbcli.utils.context import (
+    active_context_or_exit,
+    cli_config,
+    is_standalone_context,
+)
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_URL,
     BUILD_FILENAME,
@@ -42,13 +47,12 @@ from gbcli.utils.gbconstants import (
     BUILD_RUN_YAML_KEY,
     CURRENT_BUILD_YAML_VERSION,
     CURRENT_BUILD_YAML_VERSION_KEY,
-    GBSERVER_BUILD_API,
-    GBSERVER_LINEAGE_API,
     SPACE_REPO_BUILD_FOLDER,
     TEMPLATES_REPO_FOLDER,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     VPN_CONNECTION_ERROR_MESSAGE,
-    gb_environment,
+    gbserver_build_api,
+    gbserver_lineage_api,
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gbserver import (
@@ -92,7 +96,6 @@ from gbcli.utils.utils import (
 )
 from gbcommon.types.buildconfig import BuildConfig
 from gbcommon.types.constants import BUILD_YAML_BASE_KEYS, DEFAULT_GH_DOMAIN
-from gbcommon.types.gbenvconfig import gb_environment_config, is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +213,7 @@ def build_init(
 
     else:
         # from a template
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
         if space:
             template_repo = resolved_space.get("git_repo_uri")
         elif template_repo != None:
@@ -230,7 +233,7 @@ def build_init(
                     branch_name = template_repo_split[1]
         else:
             template_repo = ASSETS_REPO_URL
-            branch_name = gb_environment_config().branch_assets
+            branch_name = cli_config().spaces.assets_branch or ""
 
         if callback:
             time.sleep(1)
@@ -286,9 +289,7 @@ def build_start(
     save_build_file: Optional[str] = None,
 ) -> str:
 
-    gbserver_build_update = gb_environment_config().feature_flags[
-        "gbserver_build_update"
-    ]
+    gbserver_build_update = bool(cli_config().capabilities.build_update)
     if gbserver_build_update == False:
         description = None
         if len(tags) > 0:
@@ -361,9 +362,9 @@ def build_start(
             Path(save_build_file).write_text(resolved_text, encoding="utf-8")
         return resolved_text
 
-    if is_standalone():
+    if is_standalone_context():
         creds = GBCredentials()
-        user_name = creds.get("login", section="user.gbserver") or os.environ.get(
+        user_name = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"
         )
     else:
@@ -371,7 +372,7 @@ def build_start(
     build_archive = None
 
     if not space:
-        if is_standalone():
+        if is_standalone_context():
             space = "standalone"
         else:
             space = "default"
@@ -480,7 +481,7 @@ def build_start(
     gbserver_build = make_gbserver_call(
         lambda: submit_build(
             github_token,
-            GBSERVER_BUILD_API,
+            gbserver_build_api(),
             build_name,
             build_archive,
             global_space.get("name"),
@@ -544,7 +545,7 @@ def build_restart(
         )
 
     gbserver_build = make_gbserver_call(
-        lambda: restart_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: restart_build(build_id, github_token, gbserver_build_api()),
         callback,
     )
 
@@ -656,7 +657,7 @@ def build_cancel(
         )
 
     build_info = make_gbserver_call(
-        lambda: get_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: get_build(build_id, github_token, gbserver_build_api()),
         callback,
     )
 
@@ -698,7 +699,7 @@ def build_cancel(
         )
 
     canceled_build = make_gbserver_call(
-        lambda: cancel_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: cancel_build(build_id, github_token, gbserver_build_api()),
         callback,
     )
 
@@ -727,7 +728,7 @@ def build_lineage_gbserver(
 
     # Get build status
     build_obj = make_gbserver_call(
-        lambda: get_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: get_build(build_id, github_token, gbserver_build_api()),
         callback,
     )["build"]
 
@@ -745,7 +746,7 @@ def build_lineage_gbserver(
         lambda: get_build_lineage(
             build_id,
             github_token,
-            GBSERVER_LINEAGE_API,
+            gbserver_lineage_api(),
         ),
         callback,
     )
@@ -906,9 +907,7 @@ def build_list(
 
     gbserver_username = None if list_all else username
 
-    gbserver_build_update = gb_environment_config().feature_flags[
-        "gbserver_build_update"
-    ]
+    gbserver_build_update = bool(cli_config().capabilities.build_update)
     if gbserver_build_update == False:
         if len(tags) > 0:
             if callback is not None:
@@ -926,7 +925,7 @@ def build_list(
     gbserver_builds = make_gbserver_call(
         lambda: get_builds(
             github_token,
-            GBSERVER_BUILD_API,
+            gbserver_build_api(),
             gbserver_username,
             space_name=space_default_name,
             tag=tags,
@@ -940,7 +939,7 @@ def build_list(
     gbserver_builds_count = make_gbserver_call(
         lambda: get_builds_count(
             github_token,
-            GBSERVER_BUILD_API,
+            gbserver_build_api(),
             gbserver_username,
             space_name=space_default_name,
             tag=tags,
@@ -1102,7 +1101,7 @@ def build_log(
     # In standalone mode an empty token is legitimate: the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured. Only require a non-empty
     # token outside standalone mode.
-    if not github_token and not is_standalone():
+    if not github_token and not is_standalone_context():
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     resolved_space = (
@@ -1115,7 +1114,7 @@ def build_log(
         build_id = build_id_from_url[0]["uuid"]
     elif not skip_id_check:
         try:
-            id_check = get_build(build_id, github_token, GBSERVER_BUILD_API)
+            id_check = get_build(build_id, github_token, gbserver_build_api())
         except GBServerHTTPError as e:
             if e.status_code == 404:
                 id_check = None
@@ -1195,9 +1194,7 @@ def build_log(
             },
         )
 
-    application_name = (
-        gb_environment_config().server_log_application_name if runner else None
-    )
+    application_name = (cli_config().logging.application_name or "") if runner else None
 
     if not all or follow:
         if all:
@@ -1316,9 +1313,7 @@ def build_status(
     result_format: str,
     callback=None,
 ) -> List[Any]:
-    gbserver_build_events = gb_environment_config().feature_flags[
-        "gbserver_build_events"
-    ]
+    gbserver_build_events = bool(cli_config().capabilities.build_events)
 
     global_space = resolve_space(github_token, "default", callback)
     space_default = global_space.get("git_repo_uri")
@@ -1361,7 +1356,7 @@ def build_status(
     # TODO: use global_space to properly scope the build ID
     status_response = make_gbserver_call(
         lambda: get_build_status_with_targets_runs(
-            github_token, build_id, GBSERVER_BUILD_API
+            github_token, build_id, gbserver_build_api()
         ),
         callback,
         stop_spinner,
@@ -1710,9 +1705,7 @@ def build_monitor(
     id_format: Optional[str] = None,
     callback=None,
 ) -> Tuple[Any, List[Any], List[Any], List[Any]]:
-    gbserver_build_events = gb_environment_config().feature_flags[
-        "gbserver_build_events"
-    ]
+    gbserver_build_events = bool(cli_config().capabilities.build_events)
 
     resolved_space = resolve_space(github_token, "default", callback)
 
@@ -1723,7 +1716,7 @@ def build_monitor(
         build_id = build_id_from_url[0]["uuid"]
     else:
         try:
-            id_check = get_build(build_id, github_token, GBSERVER_BUILD_API)
+            id_check = get_build(build_id, github_token, gbserver_build_api())
         except GBServerHTTPError as e:
             if callback is not None:
                 callback(
@@ -1776,7 +1769,7 @@ def build_monitor(
         # TODO: use global_space to properly scope the build ID
         status_obj = make_gbserver_call(
             lambda: get_build_status_with_targets_runs(
-                github_token, build_id, GBSERVER_BUILD_API
+                github_token, build_id, gbserver_build_api()
             )["status"],
             callback,
             stop_spinner,
@@ -2150,7 +2143,7 @@ def get_remote_build_file_contents(
     spinner_thread.start()
 
     try:
-        build_details = get_build(build_id, github_token, GBSERVER_BUILD_API)
+        build_details = get_build(build_id, github_token, gbserver_build_api())
     except Exception as e:
         if callback is not None:
             callback(
@@ -2506,7 +2499,7 @@ def get_build_id_from_url(
             callback(
                 callback_event="warning",
                 callback_args={
-                    "reason": f"The build URL pattern doesn't match any space repo. Make sure that your GB_ENVIRONMENT value ({gb_environment()}) is correct to look up the right space."
+                    "reason": f"The build URL pattern doesn't match any space repo. Make sure that your context ({active_context_or_exit().name}; see 'gb config current-context') is correct to look up the right space."
                 },
             )
 
@@ -2516,7 +2509,7 @@ def get_build_id_from_url(
             callback_args={"steps": 1, "source_uri": build_url},
         )
     build_from_url = make_gbserver_call(
-        lambda: get_builds(github_token, GBSERVER_BUILD_API, source_uri=build_url)[
+        lambda: get_builds(github_token, gbserver_build_api(), source_uri=build_url)[
             "builds"
         ],
         callback,
@@ -2554,7 +2547,7 @@ def get_build_url_from_build_id(user_token: str, build_id: str, callback=None) -
             callback_args={"steps": 1, "build_id": build_id},
         )
     build_url = make_gbserver_call(
-        lambda: get_build(build_id, user_token, GBSERVER_BUILD_API)["build"][
+        lambda: get_build(build_id, user_token, gbserver_build_api())["build"][
             "source_uri"
         ],
         callback,
@@ -2613,7 +2606,9 @@ def get_gbserver_build_events(
         callback(callback_event="fetching_additional_info", callback_args={"steps": 1})
 
     build_events = make_gbserver_call(
-        lambda: get_build_events(build_id, github_token, GBSERVER_BUILD_API)["events"],
+        lambda: get_build_events(build_id, github_token, gbserver_build_api())[
+            "events"
+        ],
         callback,
     )
 
@@ -2795,7 +2790,7 @@ def validate_helper(
     try:
         validate_response = validate_build(
             github_token,
-            GBSERVER_BUILD_API,
+            gbserver_build_api(),
             build_archive,
             global_space.get("name"),
             user_name,
@@ -2897,7 +2892,7 @@ def get_build_from_remote(
         )
         build_id = build_id_from_url[0]["uuid"]
     response = make_gbserver_call(
-        lambda: get_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: get_build(build_id, github_token, gbserver_build_api()),
         callback,
     )
 
@@ -2978,9 +2973,7 @@ def update_build(
     if append and tags is not None and len(tags) == 0:
         raise ValueError("--append cannot be used with empty tags")
 
-    gbserver_build_update = gb_environment_config().feature_flags[
-        "gbserver_build_update"
-    ]
+    gbserver_build_update = bool(cli_config().capabilities.build_update)
     if gbserver_build_update == False:
         if callback is not None:
             callback(
@@ -2994,12 +2987,12 @@ def update_build(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured), so only require a
     # non-empty token outside standalone mode.
-    if not username or (not github_token and not is_standalone()):
+    if not username or (not github_token and not is_standalone_context()):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     gbserver_artifact = update_build_gserver(
         build_id=build_id,
-        server_api=GBSERVER_BUILD_API,
+        server_api=gbserver_build_api(),
         user_token=github_token,
         description=description,
         tags=tags,
@@ -3022,7 +3015,7 @@ def fetch_build(
         build_id_from_url = get_build_id_from_url(github_token, build_id, callback)
         build_id = build_id_from_url[0]["uuid"]
     response = make_gbserver_call(
-        lambda: get_build(build_id, github_token, GBSERVER_BUILD_API),
+        lambda: get_build(build_id, github_token, gbserver_build_api()),
         callback,
     )
 

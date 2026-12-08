@@ -1,26 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# NOTE: load_dotenv() MUST run before importing gbcli/gbmcp modules. gbcli's
-# gbconstants resolves GBSERVER_INSTANCE/GB_ENVIRONMENT at import time, so any
-# gbcli import that lands before .env is loaded freezes the PROD defaults for
-# the process's lifetime — silently routing STANDALONE traffic to PROD.
+# NOTE: load_dotenv() MUST run before importing gbcli/gbmcp modules, so .env
+# values are in place before anything reads the environment.
 from dotenv import load_dotenv
 
 load_dotenv()
 
-# gbmcp is standalone-only, so set up its environment here — BEFORE the gbcli
-# import below freezes GB_ENVIRONMENT / GBSERVER_INSTANCE at import time. Pin
-# STANDALONE so gbmcp never silently routes to the PROD server (the default when
-# GB_ENVIRONMENT is unset). GBSERVER_PORT is the single source of truth for the
-# port; GBSERVER_HOST is derived from it, so a lone GBSERVER_PORT override
-# retargets both the build tools (client) and the gbserver we launch.
+# gbmcp is standalone-only: pin the local context so a user's current-context
+# (or GB_ENVIRONMENT) never routes MCP traffic to a deployed server. An explicit
+# GBSERVER_HOST still retargets the build tools. GBSERVER_PORT is the port of
+# the local gbserver, for both the build tools and the server we launch.
 import os
 
-os.environ["GB_ENVIRONMENT"] = "STANDALONE"
 os.environ.setdefault("GBSERVER_PORT", "8080")
-os.environ.setdefault(
-    "GBSERVER_HOST", f"http://127.0.0.1:{os.environ['GBSERVER_PORT']}"
-)
+if os.environ.get("GBSERVER_HOST"):
+    os.environ.pop("GB_CONTEXT", None)
+    # Transitional: standalone fallback if that server predates /deployment-config.
+    os.environ["GB_ENVIRONMENT"] = "STANDALONE"
+else:
+    os.environ["GB_CONTEXT"] = "local"
 
 from pathlib import Path
 

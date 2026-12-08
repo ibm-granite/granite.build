@@ -15,11 +15,11 @@ from gbcli.commands.common_options import (
     enforce_version_check,
     pass_context_and_reject_standalone,
 )
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import CLIPBOARD_CHAR, PROJECT_NAME, SPACE_LIST_HEADERS
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.spaceutil import get_spaces
 from gbcli.utils.utils import render_plain, render_pretty
-from gbcommon.types.gbenvconfig import is_standalone
 
 
 @click.group("space")
@@ -59,7 +59,7 @@ def list(
         )
         ctx.exit(1)  # Exit with a non-zero status
 
-    if refresh and is_standalone():
+    if refresh and is_standalone_context():
         # In standalone mode spaces are always fetched fresh from the local gbserver,
         # and the local cache/profile that --refresh repopulates is never used (it would
         # also corrupt ~/.gbcli/config because the standalone config has no spaces

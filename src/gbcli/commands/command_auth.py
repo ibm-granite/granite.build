@@ -1,21 +1,44 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import itertools
+import re
 import threading
 import time
 import webbrowser
+from urllib.parse import urlparse
 
 import click
 from requests.exceptions import ConnectionError
 
 from gbcli.client import GBClient
+from gbcli.commands.common_options import context_option
 from gbcli.utils.click_utils import FileOrStringParamType
+from gbcli.utils.context import (
+    KIND_IMPLICIT,
+    KIND_SAVED,
+    LOCAL_CONTEXT,
+    Context,
+    ContextError,
+    active_context,
+    config_from_legacy,
+    current_context_name,
+    is_standalone_context,
+    legacy_env_for_server,
+    normalize_server_url,
+    reset_cache,
+    reset_context_object,
+    save_context,
+    saved_contexts,
+    set_cli_context,
+    set_current_context,
+    use_context_object,
+    validate_context_name,
+)
 from gbcli.utils.gbconstants import PROJECT_NAME, SSO_REDIRECT_PORT
-from gbcli.utils.gbcredentials import SSO_PROVIDER, SSO_SECTION, GBCredentials
+from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver_errors import GBServerHTTPError
 from gbcli.utils.utils import check_runnable_browser, local_browser_unavailable_reason
 from gbcommon.types.constants import get_gh_credentials_section
-from gbcommon.types.gbenvconfig import is_standalone
 
 # Maps user-facing provider names to internal credential keys.
 # Multiple synonyms may map to the same internal value.
@@ -87,11 +110,13 @@ def cli(ctx):
     type=FileOrStringParamType(),
 )
 @click.option(
-    "--gbserver",
+    "--api-key",
+    "use_api_key",
     is_flag=True,
     default=False,
-    help="Login to a standalone gbserver using API credentials (GBSERVER_API_USER / GBSERVER_API_KEY).",
+    help="Login with gbserver API credentials (GBSERVER_API_USER / GBSERVER_API_KEY).",
 )
+@click.option("--gbserver", "gbserver_alias", is_flag=True, hidden=True)
 @click.option(
     "--sso",
     is_flag=True,
@@ -112,14 +137,40 @@ def cli(ctx):
     help=f"With --sso: local port for the browser redirect (default: {SSO_REDIRECT_PORT}); "
     "must match the SSO provider's registration.",
 )
+@click.option(
+    "--server",
+    default=None,
+    help="The gbserver to log in to (https://...). Saves it as a context and "
+    "switches to it.",
+)
+@click.option(
+    "--context",
+    "context_name",
+    default=None,
+    help="With --server: the context name (default: the server's deployment name). "
+    "Without: the existing context to log in to again.",
+)
 @click.pass_context
-def login(ctx, token, gbserver, sso, remote, redirect_port):
-    """Login"""
+def login(
+    ctx,
+    token,
+    use_api_key,
+    gbserver_alias,
+    sso,
+    remote,
+    redirect_port,
+    server,
+    context_name,
+):
+    """Login, optionally to a new server (--server)."""
+    if gbserver_alias:
+        click.echo("Warning: --gbserver is deprecated; use --api-key.", err=True)
+        use_api_key = True
     # Validate mutually exclusive options
-    selected = sum([bool(token), gbserver, sso])
+    selected = sum([bool(token), use_api_key, sso])
     if selected > 1:
         click.echo(
-            "Error: --token, --gbserver, and --sso are mutually exclusive.",
+            "Error: --token, --api-key, and --sso are mutually exclusive.",
             err=True,
         )
         ctx.exit(1)
@@ -133,6 +184,94 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
         ctx.exit(1)
         return
 
+    try:
+        target, save = _login_target(server, context_name)
+        if not selected:  # the server's preferred flow
+            default = target.config.auth.default_provider
+            sso, use_api_key = default == "sso", default == "apikey"
+        chosen = "sso" if sso else "apikey" if use_api_key else "github"
+        # Only a server-provided list is authoritative (fallbacks are guesses).
+        offered = target.config.auth.providers
+        if target.config_source == "server" and offered and chosen not in offered:
+            raise ContextError(
+                f"{target.server} does not accept '{chosen}' login; it offers: "
+                f"{', '.join(offered)}."
+            )
+    except ContextError as e:
+        click.echo(f"❌ Error: {e}", err=True)
+        ctx.exit(1)
+        return
+
+    reset = use_context_object(target)
+    try:
+        ok = _login_flow(ctx, token, use_api_key, sso, remote, redirect_port)
+    finally:
+        reset_context_object(reset)
+    if ok and save:
+        _save_login_context(target, switch=bool(server))
+
+
+def _login_target(server, context_name):
+    """The context a login authenticates, and whether to save it afterwards."""
+    if not server:
+        if context_name:
+            set_cli_context(context_name)
+        current = active_context()
+        if current.kind != KIND_IMPLICIT:
+            return current, False
+        # Logging in to the implicit local context saves it.
+        local = Context(
+            LOCAL_CONTEXT, current.server, KIND_SAVED, _config=current.config
+        )
+        local.config_source = current.config_source
+        return local, True
+    from gbcli.utils import context  # resolved per call (patchable)
+
+    server = normalize_server_url(server)
+    legacy_env = None
+    try:
+        config = context.fetch_deployment_config(server)
+    except ContextError:
+        # Transitional: a server predating /deployment-config.
+        legacy_env = legacy_env_for_server(server)
+        if not legacy_env:
+            raise
+        config = config_from_legacy(legacy_env)
+    name = context_name or _default_context_name(config, server)
+    validate_context_name(name)
+    existing = saved_contexts().get(name)
+    if existing and existing.get("server") != server:
+        raise ContextError(
+            f"Context '{name}' already points at {existing.get('server')}; "
+            "choose another name with --context."
+        )
+    source = "legacy" if legacy_env else "server"
+    target = Context(name, server, KIND_SAVED, legacy_env=legacy_env, _config=config)
+    target.config_source = source
+    return target, True
+
+
+def _default_context_name(config, server: str) -> str:
+    raw = (config.deployment.name or urlparse(server).hostname or "").lower()
+    return re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-") or "default"
+
+
+def _save_login_context(target, switch: bool) -> None:
+    save_context(
+        target.name,
+        target.server,
+        target.config,
+        legacy_env=target.legacy_env,
+        source=target.config_source or "server",
+    )
+    if switch or current_context_name() is None:
+        set_current_context(target.name)
+        click.echo(f'Switched to context "{target.name}".')
+    reset_cache()
+
+
+def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
+    """Run one provider's login against the active context; True on success."""
     auth_client = GBClient.Auth()
 
     # ---- SSO flow ----
@@ -148,7 +287,7 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
                     err=True,
                 )
                 ctx.exit(1)
-                return
+                return False
         try:
             if remote:
 
@@ -190,10 +329,10 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
             click.echo(f"\n{str_exc_chain(e)}", err=True)
             click.echo("❌ SSO authentication failed!", err=True)
             ctx.exit(1)
-        return
+        return True
 
     # ---- gbserver API key flow ----
-    if gbserver:
+    if use_api_key:
         click.echo(f"🔒 {PROJECT_NAME} gbserver login")
         try:
             api_user = click.prompt("GBSERVER_API_USER", type=str)
@@ -207,7 +346,7 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
             click.echo(f"\n{str_exc_chain(e)}", err=True)
             click.echo("❌ gbserver authentication failed!", err=True)
             ctx.exit(1)
-        return
+        return True
 
     # ---- GitHub flow (default) ----
     click.echo(f"🔒 {PROJECT_NAME} login")
@@ -257,6 +396,7 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
             click.echo(f"(2/2) Logged in as " + click.style(user_login, bold=True))
 
         click.echo("✅ IBM GitHub authentication is successful!")
+        return True
     except GBServerHTTPError as e:
         click.echo(f"\n❌ github returned '{e.status_code} {e.detail}'", err=True)
     except ConnectionError:
@@ -268,9 +408,11 @@ def login(ctx, token, gbserver, sso, remote, redirect_port):
         click.echo(f"\n{str_exc_chain(e)}", err=True)
         click.echo("❌ IBM GitHub authentication failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
+    return False
 
 
 @cli.command("provider")
+@context_option
 @click.option(
     "--set",
     "set_provider",
@@ -285,10 +427,10 @@ def provider(ctx, set_provider):
 
     if set_provider is None:
         # Show current provider
-        if is_standalone():
+        if is_standalone_context():
             raw = "apikey"
         else:
-            raw = creds.get("default_provider", section="user") or "github"
+            raw = creds.provider or "github"
         display_name = _INTERNAL_TO_DISPLAY.get(raw, raw)
         login = _get_provider_login(creds, raw)
         click.echo(f"Provider: {display_name}")
@@ -316,13 +458,13 @@ def provider(ctx, set_provider):
         return
     if internal == "apikey" and not creds.check_gbserver_values():
         click.echo(
-            "Error: No gbserver credentials found. Run 'auth login --gbserver' first.",
+            "Error: No gbserver credentials found. Run 'auth login --api-key' first.",
             err=True,
         )
         ctx.exit(1)
         return
 
-    creds.set("default_provider", internal, section="user")
+    creds.set_provider(internal)
     creds.save()
     display_name = _INTERNAL_TO_DISPLAY.get(internal, internal)
     click.echo(f"Default provider set to: {display_name}")
@@ -331,11 +473,11 @@ def provider(ctx, set_provider):
 def _get_provider_login(creds: GBCredentials, internal_provider: str) -> str:
     """Return the login name for the given internal provider, or empty string."""
     if internal_provider == SSO_PROVIDER:
-        return creds.get("login", section=SSO_SECTION) or ""
+        return creds.get("login", section=creds.sso_section) or ""
     if internal_provider == "github":
         return creds.get("login", section=get_gh_credentials_section()) or ""
     if internal_provider == "apikey":
-        return creds.get("login", section="user.gbserver") or ""
+        return creds.get("login", section=creds.apikey_section) or ""
     return ""
 
 

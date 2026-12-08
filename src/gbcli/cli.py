@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, Union
 
 import click
 
-from gbcli.utils.gbconstants import GB_ENVIRONMENT_DEFAULT, gb_environment
+from gbcli.commands.common_options import context_option
 from gbserver.utils.logger import configure_logging
 
 CONTEXT_SETTINGS = dict(auto_envvar_prefix="GBCLI")
@@ -55,25 +55,6 @@ def _intree_command_loader(name: str) -> Callable[[], click.Command]:
     return load
 
 
-_gb_environment_warned = False
-
-
-def _warn_gb_environment_once() -> None:
-    """Warn (at most once per process) when GB_ENVIRONMENT is non-default.
-
-    click calls ``get_command`` repeatedly while rendering a single invocation
-    (once per listed command for ``--help``), so warning inline there would
-    print the same line a dozen times; gate it on a module-level flag.
-    """
-    global _gb_environment_warned
-    if _gb_environment_warned:
-        return
-    env = gb_environment()
-    if env != GB_ENVIRONMENT_DEFAULT:
-        click.echo(f"Warning: GB_ENVIRONMENT is set to {env}", err=True)
-    _gb_environment_warned = True
-
-
 def _resolve_command(value: "CommandSource") -> click.Command:
     """Return the click command for a registry value.
 
@@ -101,6 +82,12 @@ class GraniteBuildCLI(click.Group):
     ):
         super().__init__(**attrs)
         self._set_configs()
+
+    def make_context(self, info_name, args, parent=None, **extra):
+        from gbcli.utils.context import reset_cli_context
+
+        reset_cli_context()
+        return super().make_context(info_name, args, parent=parent, **extra)
 
     def _set_configs(self):
         from gbcli.utils.cli_config import configureGBWorkingEnv
@@ -177,7 +164,6 @@ class GraniteBuildCLI(click.Group):
         loader = self.command_types.get(name)
         if loader is None:
             return None
-        _warn_gb_environment_once()
         try:
             return _resolve_command(loader)
         except ImportError as e:
@@ -190,6 +176,7 @@ class GraniteBuildCLI(click.Group):
 
 
 @click.command(cls=GraniteBuildCLI, context_settings=CONTEXT_SETTINGS)
+@context_option
 @click.option(
     "--loglevel",
     default=None,

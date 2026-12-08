@@ -28,17 +28,10 @@ from typing import Callable, Optional
 import requests
 from pydantic import BaseModel
 
-from gbcli.utils.gbconstants import GBSERVER_INSTANCE, SSO_REDIRECT_PORT
+from gbcli.utils.gbconstants import SSO_REDIRECT_PORT, gbserver_instance
 from gbcli.utils.gbserver import _response_detail
 
 logger = logging.getLogger(__name__)
-
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
-GBSERVER_AUTH_BASE = f"{GBSERVER_INSTANCE}/api/v1/auth"
-
 
 # ---------------------------------------------------------------------------
 # Models
@@ -196,7 +189,9 @@ class SSOLoginClient:
     """Drives SSO (OIDC) login via gbserver proxy."""
 
     def __init__(self, gbserver_auth_base: str = ""):
-        self.gbserver_auth_base = gbserver_auth_base or GBSERVER_AUTH_BASE
+        self.gbserver_auth_base = (
+            gbserver_auth_base or f"{gbserver_instance()}/api/v1/auth"
+        )
 
     def login_loopback(
         self,

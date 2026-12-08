@@ -380,7 +380,9 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch(
+                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -399,7 +401,9 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch(
+                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 with pytest.raises(SystemExit) as exc_info:
@@ -474,7 +478,9 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch(
+                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
+            ):
                 with patch(
                     "requests.get", side_effect=AssertionError("unexpected network")
                 ):
@@ -521,7 +527,9 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch(
+                "gbcli.utils.gbcredentials.is_standalone_context", return_value=False
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -738,11 +746,13 @@ class TestAuthProviderCommand:
         )
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.is_standalone", return_value=False):
+        with patch(
+            "gbcli.commands.command_auth.is_standalone_context", return_value=False
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
+                instance.provider = "github"
                 instance.get.side_effect = lambda key, section="default": {
-                    ("default_provider", "user"): "github",
                     ("login", "user.github"): "testuser",
                 }.get((key, section))
                 result = runner.invoke(provider)
@@ -758,11 +768,14 @@ class TestAuthProviderCommand:
         from gbcli.commands.command_auth import provider
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.is_standalone", return_value=False):
+        with patch(
+            "gbcli.commands.command_auth.is_standalone_context", return_value=False
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
+                instance.provider = "sso"
+                instance.sso_section = "user.sso"
                 instance.get.side_effect = lambda key, section="default": {
-                    ("default_provider", "user"): "sso",
                     ("login", "user.sso"): "user@example.com",
                 }.get((key, section))
                 result = runner.invoke(provider)
@@ -784,7 +797,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "sso"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "sso", section="user")
+        instance.set_provider.assert_called_with("sso")
         instance.save.assert_called_once()
         assert "sso" in result.output
 
@@ -805,7 +818,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "github"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "github", section="user")
+        instance.set_provider.assert_called_with("github")
         instance.save.assert_called_once()
 
     def test_provider_set_gbserver(self):
@@ -821,7 +834,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "gbserver"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "apikey", section="user")
+        instance.set_provider.assert_called_with("apikey")
         instance.save.assert_called_once()
 
     def test_provider_set_apikey(self):
@@ -837,7 +850,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "apikey"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "apikey", section="user")
+        instance.set_provider.assert_called_with("apikey")
         instance.save.assert_called_once()
 
     def test_provider_set_sso_missing_credentials(self):

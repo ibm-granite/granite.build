@@ -125,12 +125,12 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     """Identity for ``token``. ``verify=True`` always asks GitHub (used at login)."""
     import os
 
-    from gbcli.utils.gbcredentials import SSO_PROVIDER, SSO_SECTION, GBCredentials
-    from gbcommon.types.gbenvconfig import is_standalone
+    from gbcli.utils.context import is_standalone_context
+    from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 
-    if is_standalone():
+    if is_standalone_context():
         creds = GBCredentials()
-        login = creds.get("login", section="user.gbserver") or os.environ.get(
+        login = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"
         )
         return UserInfoResponse(
@@ -138,18 +138,18 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
         )
 
     creds = GBCredentials()
-    default_provider = creds.get("default_provider", section="user")
+    default_provider = creds.provider
 
     if default_provider == SSO_PROVIDER:
-        login = creds.get("login", section=SSO_SECTION) or ""
-        name = creds.get("name", section=SSO_SECTION) or login
-        email = creds.get("email", section=SSO_SECTION) or ""
+        login = creds.get("login", section=creds.sso_section) or ""
+        name = creds.get("name", section=creds.sso_section) or login
+        email = creds.get("email", section=creds.sso_section) or ""
         return UserInfoResponse(
             login=login, id=0, url="", html_url="", name=name, email=email
         )
 
     if default_provider == "apikey":
-        login = creds.get("login", section="user.gbserver") or os.environ.get(
+        login = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", ""
         )
         return UserInfoResponse(

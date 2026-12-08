@@ -2,21 +2,15 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for the gbcli host / web-UI-URL environment overrides.
+"""gbcli server URLs: resolved per call from the active context.
 
-``GBSERVER_HOST`` and ``GB_WEB_UI_URL`` retarget the client at an external
-deployment regardless of ``GB_ENVIRONMENT``. Both are resolved at import time, so
-each test sets the env var and then reloads ``gbconstants``, reloading again in a
-``finally`` so the module-level constants don't leak into other tests sharing the
-xdist worker (same idiom as test/unit/gb_ui_backend/test_analytics_gating.py).
+``GBSERVER_HOST`` and ``GB_WEB_UI_URL`` still retarget the client (CLI and
+GBClient) at an external deployment; no module reload is needed any more.
 """
-
-import importlib
 
 import pytest
 
-from gbcli.utils import gbconstants
-from gbcommon.types.gbenvconfig import gb_environment_config
+from gbcli.utils import context, gbconstants
 
 pytestmark = pytest.mark.standalone
 
@@ -24,99 +18,61 @@ EXTERNAL_HOST = "https://gbserver.external.example.com"
 EXTERNAL_WEB_UI = "https://dashboard.external.example.com"
 
 
-def _reload(monkeypatch, **env):
-    """Apply env vars, reload gbconstants, and restore it afterwards."""
-    for name, value in env.items():
-        if value is None:
-            monkeypatch.delenv(name, raising=False)
-        else:
-            monkeypatch.setenv(name, value)
-    importlib.reload(gbconstants)
-    return gbconstants
-
-
-class TestWebUiUrlOverride:
-    """GB_WEB_UI_URL overrides the env config's web_ui_url."""
-
-    def test_override_wins_when_set(self, monkeypatch):
-        try:
-            mod = _reload(monkeypatch, GB_WEB_UI_URL=EXTERNAL_WEB_UI)
-            assert mod.WEB_UI_URL == EXTERNAL_WEB_UI
-        finally:
-            importlib.reload(gbconstants)
-
-    def test_falls_back_to_env_config_when_unset(self, monkeypatch):
-        try:
-            mod = _reload(monkeypatch, GB_WEB_UI_URL=None, GB_ENVIRONMENT="PROD")
-            assert mod.WEB_UI_URL == gb_environment_config("PROD").web_ui_url
-        finally:
-            importlib.reload(gbconstants)
-
-    def test_build_links_use_the_override(self, monkeypatch):
-        """The link builders bind WEB_UI_URL by value at their own import time, so
-        the consumer module is reloaded too — a reload of gbconstants alone would
-        leave the stale URL behind."""
-        from gbcli.utils import utils
-
-        try:
-            _reload(monkeypatch, GB_WEB_UI_URL=EXTERNAL_WEB_UI)
-            importlib.reload(utils)
-            assert utils.get_build_lineage_url("b-123") == (
-                f"{EXTERNAL_WEB_UI}/builds/b-123"
-            )
-        finally:
-            importlib.reload(gbconstants)
-            importlib.reload(utils)
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    for name in ("GBSERVER_HOST", "GB_WEB_UI_URL", "GB_CONTEXT", "GB_ENVIRONMENT"):
+        monkeypatch.delenv(name, raising=False)
 
 
 class TestGbserverHostOverride:
-    """Regression guard for the pre-existing GBSERVER_HOST override, now one of a
-    symmetric pair with GB_WEB_UI_URL."""
-
     def test_override_wins_when_set(self, monkeypatch):
-        try:
-            mod = _reload(monkeypatch, GBSERVER_HOST=EXTERNAL_HOST)
-            assert mod.GBSERVER_INSTANCE == EXTERNAL_HOST
-        finally:
-            importlib.reload(gbconstants)
-
-    def test_falls_back_to_env_config_when_unset(self, monkeypatch):
-        try:
-            mod = _reload(monkeypatch, GBSERVER_HOST=None, GB_ENVIRONMENT="PROD")
-            assert mod.GBSERVER_INSTANCE == gb_environment_config("PROD").gbserver_host
-        finally:
-            importlib.reload(gbconstants)
+        monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
+        assert gbconstants.gbserver_instance() == EXTERNAL_HOST
 
     def test_derived_api_urls_use_the_override(self, monkeypatch):
-        """The service modules reach the external host through these derived
-        constants, which is what makes GBClient honor the override too."""
-        try:
-            mod = _reload(monkeypatch, GBSERVER_HOST=EXTERNAL_HOST)
-            assert mod.GBSERVER_BUILD_API == f"{EXTERNAL_HOST}/api/v1/builds/"
-            assert mod.GBSERVER_ARTIFACT_API == f"{EXTERNAL_HOST}/api/v1/artifacts/"
-            assert mod.GBSERVER_SECRETS_API == f"{EXTERNAL_HOST}/api/v1/secrets/"
-            assert mod.GBSERVER_SPACES_API == f"{EXTERNAL_HOST}/api/v1/spaces/"
-            assert mod.GBSERVER_LINEAGE_API == f"{EXTERNAL_HOST}/api/v1/lineage/"
-            assert mod.GBSERVER_LOGS_API == f"{EXTERNAL_HOST}/api/v1/logs/"
-        finally:
-            importlib.reload(gbconstants)
+        monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST + "/api/v1/")
+        assert gbconstants.gbserver_build_api() == f"{EXTERNAL_HOST}/api/v1/builds/"
+        assert (
+            gbconstants.gbserver_artifact_api() == f"{EXTERNAL_HOST}/api/v1/artifacts/"
+        )
+        assert gbconstants.gbserver_secrets_api() == f"{EXTERNAL_HOST}/api/v1/secrets/"
+        assert gbconstants.gbserver_spaces_api() == f"{EXTERNAL_HOST}/api/v1/spaces/"
+        assert gbconstants.gbserver_lineage_api() == f"{EXTERNAL_HOST}/api/v1/lineage/"
+        assert gbconstants.gbserver_logs_api() == f"{EXTERNAL_HOST}/api/v1/logs/"
 
-
-class TestOverrideIsEnvironmentIndependent:
-    """The point of the feature: an external host/web UI wins no matter which
-    GB_ENVIRONMENT is set, not just in STANDALONE."""
+    def test_unset_means_the_implicit_local_server(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_PORT", "18080")
+        assert gbconstants.gbserver_instance() == "http://127.0.0.1:18080"
 
     @pytest.mark.parametrize("gb_env", ["PROD", "STAGING", "DEV", "STANDALONE"])
     def test_override_wins_in_every_environment(self, monkeypatch, gb_env):
-        try:
-            mod = _reload(
-                monkeypatch,
-                GB_ENVIRONMENT=gb_env,
-                GBSERVER_HOST=EXTERNAL_HOST,
-                GB_WEB_UI_URL=EXTERNAL_WEB_UI,
-            )
-            assert mod.GBSERVER_INSTANCE == EXTERNAL_HOST
-            assert mod.WEB_UI_URL == EXTERNAL_WEB_UI
-            assert mod.GBSERVER_BUILD_API == f"{EXTERNAL_HOST}/api/v1/builds/"
-        finally:
-            importlib.reload(gbconstants)
+        monkeypatch.setenv("GB_ENVIRONMENT", gb_env)
+        monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
+        monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
+        assert gbconstants.gbserver_instance() == EXTERNAL_HOST
+        assert gbconstants.web_ui_url() == EXTERNAL_WEB_UI
+
+
+class TestWebUiUrl:
+    def test_override_wins_when_set(self, monkeypatch):
+        monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
+        assert gbconstants.web_ui_url() == EXTERNAL_WEB_UI
+
+    def test_falls_back_to_the_deployment_config(self, monkeypatch):
+        monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
+        expected = context.config_from_legacy("STAGING").web_ui_url
+        assert expected and gbconstants.web_ui_url() == expected
+
+    def test_build_links_follow_the_active_context(self, monkeypatch):
+        from gbcli.utils import utils
+
+        monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
+        assert utils.get_build_lineage_url("b-123") == f"{EXTERNAL_WEB_UI}/builds/b-123"
+
+
+def test_old_constant_names_still_resolve_with_a_warning(monkeypatch):
+    monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
+    with pytest.warns(DeprecationWarning, match="gbserver_build_api"):
+        assert gbconstants.GBSERVER_BUILD_API == f"{EXTERNAL_HOST}/api/v1/builds/"
+    with pytest.raises(AttributeError):
+        gbconstants.NOT_A_CONSTANT

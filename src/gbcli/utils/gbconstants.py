@@ -12,7 +12,6 @@ from sys import platform
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
 from gbcommon.types.gbenvconfig import (
     gb_env_normalize,
-    gb_environment_config,
     getenv_boolean,
 )
 
@@ -49,14 +48,6 @@ def hf_token() -> str:
 
     return HF_TOKEN
 
-
-# HuggingFace defaults
-HF_ORGANIZATION_DEFAULT = gb_environment_config().hf_organization or "ibm-research"
-# HF orgs that use Enterprise resource groups. None means every org is treated as
-# Enterprise (the behavior from before the Enterprise/non-Enterprise split). Keep
-# in sync with config.enterprise_organizations in the hf asset store's store.yaml,
-# which the server-side push path reads (the CLI cannot read that file).
-HF_ENTERPRISE_ORGANIZATIONS = gb_environment_config().hf_enterprise_organizations
 
 # gbcli
 _GBCLI_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
@@ -122,7 +113,6 @@ RITS_TEMP = 1.0
 RITS_TOP_P = 0.7
 
 # Lakehouse
-LAKEHOUSE_ENVIRONMENT = gb_environment_config().lakehouse_environment
 LAKEHOUSE_NAMESPACE = "granite_dot_build.public"
 LAKEHOUSE_MODEL_SHARED_TABLE = "model_shared"
 LAKEHOUSE_MODEL_TABLE = "model"
@@ -136,17 +126,93 @@ GB_DMF_USE_CLASSIC_LOADER = getenv_boolean(
 GB_DMF_LOADER_BATCH_SIZE = 50000000
 GB_DMF_LOADER_SIZE_LIMIT = 1073741824  # 1GB limit
 
-# GBServer
-GBSERVER_INSTANCE = os.environ.get(
-    "GBSERVER_HOST", gb_environment_config().gbserver_host
-)
-GBSERVER_BUILD_API = f"{GBSERVER_INSTANCE}/api/v1/builds/"
-GBSERVER_ARTIFACT_API = f"{GBSERVER_INSTANCE}/api/v1/artifacts/"
-GBSERVER_SECRETS_API = f"{GBSERVER_INSTANCE}/api/v1/secrets/"
-GBSERVER_SPACES_API = f"{GBSERVER_INSTANCE}/api/v1/spaces/"
-GBSERVER_LINEAGE_API = f"{GBSERVER_INSTANCE}/api/v1/lineage/"
+# GBServer: per active context, so resolved per call (``--context`` is parsed
+# after import).
 
-GBSERVER_LOGS_API = f"{GBSERVER_INSTANCE}/api/v1/logs/"
+
+def _ctx():
+    from gbcli.utils.context import active_context_or_exit
+
+    return active_context_or_exit()
+
+
+def gbserver_instance() -> str:
+    return _ctx().server
+
+
+def gbserver_build_api() -> str:
+    return _ctx().api("builds")
+
+
+def gbserver_artifact_api() -> str:
+    return _ctx().api("artifacts")
+
+
+def gbserver_secrets_api() -> str:
+    return _ctx().api("secrets")
+
+
+def gbserver_spaces_api() -> str:
+    return _ctx().api("spaces")
+
+
+def gbserver_lineage_api() -> str:
+    return _ctx().api("lineage")
+
+
+def gbserver_logs_api() -> str:
+    return _ctx().api("logs")
+
+
+def web_ui_url() -> str:
+    """The web UI base URL; ``GB_WEB_UI_URL`` overrides the server's."""
+    return _ctx().web_ui_url
+
+
+def lakehouse_environment() -> str:
+    """Transitional: removed with Lakehouse support."""
+    lakehouse = _ctx().config.lakehouse
+    return (lakehouse.environment if lakehouse else None) or ""
+
+
+def hf_organization_default() -> str:
+    return _ctx().config.huggingface.organization or "ibm-research"
+
+
+def hf_enterprise_organizations():
+    """HF orgs using Enterprise resource groups; None means every org."""
+    return _ctx().config.huggingface.enterprise_organizations
+
+
+# Old import-time names, kept importable for one release (plugins).
+_DEPRECATED_CONSTANTS = {
+    "GBSERVER_INSTANCE": gbserver_instance,
+    "GBSERVER_BUILD_API": gbserver_build_api,
+    "GBSERVER_ARTIFACT_API": gbserver_artifact_api,
+    "GBSERVER_SECRETS_API": gbserver_secrets_api,
+    "GBSERVER_SPACES_API": gbserver_spaces_api,
+    "GBSERVER_LINEAGE_API": gbserver_lineage_api,
+    "GBSERVER_LOGS_API": gbserver_logs_api,
+    "WEB_UI_URL": web_ui_url,
+    "LAKEHOUSE_ENVIRONMENT": lakehouse_environment,
+    "HF_ORGANIZATION_DEFAULT": hf_organization_default,
+    "HF_ENTERPRISE_ORGANIZATIONS": hf_enterprise_organizations,
+}
+
+
+def __getattr__(name):
+    accessor = _DEPRECATED_CONSTANTS.get(name)
+    if accessor is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import warnings
+
+    warnings.warn(
+        f"gbconstants.{name} is deprecated; call gbconstants.{accessor.__name__}()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return accessor()
+
 
 # Checksum
 DEFAULT_CHECKSUM_CONCURRENCY = 8
@@ -169,11 +235,6 @@ ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from model
 View the list of both unrestricted use and restricted-use models in the project documentation.
 For any help on how to use each option in more details see `gb artifact push --help`. For more information, ask a question in the `#llm-dot-build-users` channel."""
 
-
-# Paired with GBSERVER_HOST above: together they retarget the client (both the CLI
-# and GBClient) at an external deployment regardless of GB_ENVIRONMENT. Read at
-# import, so export before the first gbcli import — not just before the call.
-WEB_UI_URL = os.environ.get("GB_WEB_UI_URL", gb_environment_config().web_ui_url)
 
 ARTIFACT_LIST_HEADERS = [
     "UUID",

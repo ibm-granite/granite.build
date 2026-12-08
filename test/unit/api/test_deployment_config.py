@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+
+# SPDX-License-Identifier: Apache-2.0
+
+"""GET /api/v1/deployment-config: unauthenticated, built from settings + auth mode."""
+
+import pytest
+
+from gbcommon.types.deploymentconfig import DeploymentConfig
+from gbserver.api.auth import _is_public_path
+from gbserver.api.deployment_config import build_deployment_config
+from gbserver.types.deployment import load_deployment_settings
+
+pytestmark = pytest.mark.standalone
+
+
+@pytest.mark.parametrize(
+    "auth_mode,providers",
+    [
+        ("apikey", ["apikey"]),
+        ("github", ["github"]),
+        ("oidc", ["sso"]),
+        ("multi", ["sso", "github"]),
+    ],
+)
+def test_providers_follow_the_auth_mode(auth_mode, providers):
+    cfg = build_deployment_config(
+        load_deployment_settings(None, environ={}),
+        auth_mode=auth_mode,
+        standalone=False,
+        lakehouse_environment=None,
+    )
+    assert cfg.auth.providers == providers
+    assert cfg.auth.default_provider == providers[0]
+
+
+def test_deployed_document():
+    settings = load_deployment_settings(
+        None,
+        environ={
+            "GBSERVER_DEPLOYMENT_NAME": "team-a",
+            "GBSERVER_MODE": "deployed",
+            "GBSERVER_WEB_UI_URL": "https://ui.example.com",
+            "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "org-a",
+            "GBSERVER_ARTIFACT_FILTER": "true",
+        },
+    )
+    cfg = build_deployment_config(
+        settings, auth_mode="github", standalone=False, lakehouse_environment="PROD"
+    )
+    assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "deployed")
+    assert cfg.auth.requires_github_token and cfg.auth.github_domain
+    assert cfg.spaces.source == "github"
+    assert cfg.web_ui_url == "https://ui.example.com"
+    assert cfg.huggingface.enterprise_organizations == ["org-a"]
+    assert cfg.capabilities.artifact_filter is True
+    assert cfg.lakehouse.environment == "PROD"
+
+
+def test_standalone_document():
+    cfg = build_deployment_config(
+        load_deployment_settings(None, environ={}),
+        auth_mode="apikey",
+        standalone=True,
+        lakehouse_environment="",
+    )
+    assert cfg.is_standalone and cfg.lakehouse is None
+    assert cfg.auth.requires_github_token is False and cfg.auth.github_domain is None
+    assert cfg.spaces.source == "server"
+
+
+def test_route_is_public_and_round_trips():
+    from fastapi.testclient import TestClient
+
+    from gbserver.api.root_api import root_api
+
+    assert _is_public_path("/api/v1/deployment-config")
+    response = TestClient(root_api).get("/api/v1/deployment-config")
+    assert response.status_code == 200
+    assert DeploymentConfig.model_validate(response.json()).schema_version == 1

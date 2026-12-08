@@ -85,6 +85,11 @@ class GBServerDeploymentSettings(BaseModel):
     require_prod_safe_artifacts: bool = False
     """Reject artifact registrations whose URI is not production-safe."""
 
+    # Capabilities advertised to clients (they gate which APIs the CLI uses).
+    build_update: bool = True
+    build_events: bool = True
+    artifact_filter: bool = False
+
 
 # Field -> env var. Existing variable names are kept where one already existed.
 ENV_VARS: Dict[str, str] = {
@@ -105,6 +110,16 @@ ENV_VARS: Dict[str, str] = {
     "image_repository": "GBSERVER_IMAGE_REPOSITORY",
     "user_secret_group": "GBSERVER_USER_SECRET_GROUP",
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
+    "build_update": "GBSERVER_BUILD_UPDATE",
+    "build_events": "GBSERVER_BUILD_EVENTS",
+    "artifact_filter": "GBSERVER_ARTIFACT_FILTER",
+}
+
+_BOOL_FIELDS = {
+    "require_prod_safe_artifacts",
+    "build_update",
+    "build_events",
+    "artifact_filter",
 }
 
 
@@ -143,6 +158,9 @@ def legacy_defaults(legacy: GBEnvConfig) -> Dict[str, Any]:
         "require_prod_safe_artifacts": env == "PROD",
         "image_repository": f"us.icr.io/cil15-shared-registry/gb-{env.lower()}/gbserver",
     }
+    for cap in ("build_update", "build_events", "artifact_filter"):
+        if f"gbserver_{cap}" in legacy.feature_flags:
+            values[cap] = legacy.feature_flags[f"gbserver_{cap}"]
     for field in GBServerDeploymentSettings.model_fields:
         if field in GBEnvConfig.model_fields:
             values[field] = getattr(legacy, field)
@@ -157,7 +175,7 @@ def _env_values(environ) -> Dict[str, Any]:
             continue
         if field == "mode":
             values[field] = _parse_mode(raw, name)
-        elif field == "require_prod_safe_artifacts":
+        elif field in _BOOL_FIELDS:
             values[field] = parse_boolean(raw)
         elif field == "hf_enterprise_organizations":
             raw = raw.strip()

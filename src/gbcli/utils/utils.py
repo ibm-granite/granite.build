@@ -39,10 +39,10 @@ from tabulate import tabulate
 from gbcli.utils.cli_config import get_local_build_cache
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
-    GBSERVER_ARTIFACT_API,
     SPACE_REPO_NAME,
     SPACE_REPO_ORG,
-    WEB_UI_URL,
+    gbserver_artifact_api,
+    web_ui_url,
 )
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
@@ -498,7 +498,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
     gbserver_artifacts = make_gbserver_call(
         lambda: get_artifacts(
-            github_token, GBSERVER_ARTIFACT_API, username, None, None
+            github_token, gbserver_artifact_api(), username, None, None
         )["artifacts"],
         callback,
     )
@@ -528,7 +528,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
 
 def get_build_lineage_url(build_id: str):
-    return f"{WEB_UI_URL}/builds/{build_id}"
+    return f"{web_ui_url()}/builds/{build_id}"
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:

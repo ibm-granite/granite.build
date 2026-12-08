@@ -367,17 +367,17 @@ class TestEnterpriseOrgListParity:
 
     def test_cli_constant_matches_the_shipped_store_yaml(self):
         """The value gbcli actually reads, not just the config it comes from."""
-        from gbcli.utils.gbconstants import HF_ENTERPRISE_ORGANIZATIONS
+        from gbcli.utils.gbconstants import hf_enterprise_organizations
 
-        assert HF_ENTERPRISE_ORGANIZATIONS == self._shipped_store_orgs()
+        assert hf_enterprise_organizations() == self._shipped_store_orgs()
 
     def test_both_sides_classify_the_same_orgs(self):
         """Parity where it matters: the classifier agrees for either source."""
-        from gbcli.utils.gbconstants import HF_ENTERPRISE_ORGANIZATIONS
+        from gbcli.utils.gbconstants import hf_enterprise_organizations
         from gbcommon.utils.hf_utils import is_enterprise_hf_org
 
         store_orgs = self._shipped_store_orgs()
         for org in (*store_orgs, "my-user", "some-community-org", ""):
-            assert is_enterprise_hf_org(org, HF_ENTERPRISE_ORGANIZATIONS) == (
+            assert is_enterprise_hf_org(org, hf_enterprise_organizations()) == (
                 is_enterprise_hf_org(org, store_orgs)
             ), f"CLI and server disagree on '{org}'"

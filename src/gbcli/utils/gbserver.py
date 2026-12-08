@@ -6,16 +6,16 @@ from typing import Any, List, Optional
 import requests
 from requests.exceptions import ConnectionError
 
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import (
-    GBSERVER_SPACES_API,
     VPN_CONNECTION_ERROR_MESSAGE,
+    gbserver_spaces_api,
 )
 from gbcli.utils.gbserver_errors import (
     GBServerAuthError,
     GBServerHTTPError,
     gbserver_http_error,
 )
-from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -423,7 +423,7 @@ def get_remote_spaces(token: str, callback=None):
     if callback:
         callback(callback_event="fetching_spaces", callback_args={"steps": 1})
 
-    url = f"{GBSERVER_SPACES_API}spaces_for_user"
+    url = f"{gbserver_spaces_api()}spaces_for_user"
     response = make_gbserver_call(lambda: gbserver_get(token, url), callback)
 
     if not response or "spaces" not in response:
@@ -433,7 +433,7 @@ def get_remote_spaces(token: str, callback=None):
 
 
 def get_space_members(token: str, space_name: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members"
+    url = f"{gbserver_spaces_api()}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -444,7 +444,7 @@ def get_space_members(token: str, space_name: str) -> Any:
 
 
 def add_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members"
+    url = f"{gbserver_spaces_api()}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -455,7 +455,7 @@ def add_space_member(token: str, space_name: str, username: str, role: str) -> A
 
 
 def update_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members/{username}"
+    url = f"{gbserver_spaces_api()}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -466,7 +466,7 @@ def update_space_member(token: str, space_name: str, username: str, role: str) -
 
 
 def delete_space_member(token: str, space_name: str, username: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members/{username}"
+    url = f"{gbserver_spaces_api()}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -791,7 +791,7 @@ def update_build_gserver(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured). Without this, an empty
     # token would silently skip the update and the change would never be sent.
-    if server_api and (user_token or is_standalone()):
+    if server_api and (user_token or is_standalone_context()):
         put_url = f"{server_api}{build_id}/update"
         try:
 

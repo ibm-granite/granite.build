@@ -186,7 +186,7 @@ gbcli auth login --sso
 gbcli auth login --sso --remote # CLI can't receive the browser redirect (e.g. over SSH)
 
 # Standalone gbserver (static API key)
-gbcli auth login --gbserver
+gbcli auth login --api-key
 ```
 
 The `--token`, `--gbserver`, and `--sso` options are mutually exclusive. `--remote` and `--redirect-port` require `--sso` and exclude each other.

@@ -10,9 +10,9 @@ import toml
 from toml import TomlDecodeError
 
 from gbcli.utils.cli_config import get_local_gb_config
+from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
 from gbcommon.types.constants import get_gh_credentials_section
-from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,11 @@ class GBTomlConfig:
             s = s[x]
         s[key] = value
 
+    @property
+    def data(self) -> dict:
+        """The parsed document; mutate it only inside ``update()``."""
+        return self._config
+
     def get(self, key, section="default"):
         # TODO: replace with more advanced toml parser to handle nested section names
         s = self._config
@@ -171,7 +176,9 @@ class GBCredentials(GBTomlConfig):
     The utility class that supports read/write of the per-user GB_CONFIG credential config file (default i.e. ~/.gbcli/credentials).
     """
 
-    def __init__(self):
+    def __init__(self, sections=None):
+        from gbcli.utils.context import credential_sections
+
         credential_path = os.path.abspath(
             os.path.join(get_local_gb_config(), "credentials")
         )
@@ -181,6 +188,19 @@ class GBCredentials(GBTomlConfig):
             sys.exit(
                 f"❌ Error: {credential_path} can't be parsed: {str(e)}\nPlease run 'gb cleanup --credentials' and try again."
             )
+        # The active context's sections (GitHub tokens stay keyed by domain).
+        s = sections or credential_sections()
+        self.provider_section = s.provider_section
+        self.provider_key = s.provider_key
+        self.sso_section = s.sso
+        self.apikey_section = s.apikey
+
+    @property
+    def provider(self):
+        return self.get(self.provider_key, section=self.provider_section)
+
+    def set_provider(self, provider):
+        self.set(self.provider_key, provider, section=self.provider_section)
 
     def check_permissions(self):
         if sys.platform.startswith("linux"):
@@ -194,8 +214,8 @@ class GBCredentials(GBTomlConfig):
 
     def check_gbserver_values(self):
         credentials = [
-            self.get("api_key", section="user.gbserver"),
-            self.get("login", section="user.gbserver"),
+            self.get("api_key", section=self.apikey_section),
+            self.get("login", section=self.apikey_section),
         ]
         return all(val is not None for val in credentials)
 
@@ -205,9 +225,9 @@ class GBCredentials(GBTomlConfig):
         Local only: gbserver checks the id_token's expiry.
         """
         credentials = [
-            self.get("id_token", section=SSO_SECTION),
-            self.get("login", section=SSO_SECTION),
-            self.get("email", section=SSO_SECTION),
+            self.get("id_token", section=self.sso_section),
+            self.get("login", section=self.sso_section),
+            self.get("email", section=self.sso_section),
         ]
         return all(val is not None for val in credentials)
 
@@ -230,20 +250,18 @@ class GBCredentials(GBTomlConfig):
 def get_user_token() -> str:
     """Get the user token for API authentication.
 
-    In standalone mode (GB_ENVIRONMENT=STANDALONE), checks [user.gbserver] api_key
-    in credentials first, then falls back to GBSERVER_API_KEY env var.
-    Otherwise, checks the ``default_provider`` setting to return the
-    appropriate token (SSO or GitHub).
+    Uses the active context's credentials. A standalone server takes the stored
+    API key, else ``GBSERVER_API_KEY``; otherwise the context's provider picks the
+    token (SSO, API key or GitHub).
     """
-    if is_standalone():
-        creds = GBCredentials()
-        api_key = creds.get("api_key", section="user.gbserver")
+    creds = GBCredentials()
+    if is_standalone_context():
+        api_key = creds.get("api_key", section=creds.apikey_section)
         if api_key:
             return api_key
         return os.environ.get("GBSERVER_API_KEY", "")
 
-    creds = GBCredentials()
-    default_provider = creds.get("default_provider", section="user")
+    default_provider = creds.provider
 
     if default_provider is not None and default_provider not in _KNOWN_PROVIDERS:
         # E.g. from an older gbcli. Don't fall back to another provider's token.
@@ -256,13 +274,13 @@ def get_user_token() -> str:
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():
             creds.check_permissions()
-            token = creds.get("id_token", section=SSO_SECTION)
+            token = creds.get("id_token", section=creds.sso_section)
             return token or ""
 
     if default_provider == "apikey":
         if creds.check_gbserver_values():
             creds.check_permissions()
-            token = creds.get("api_key", section="user.gbserver")
+            token = creds.get("api_key", section=creds.apikey_section)
             return token or ""
 
     # Default: GitHub

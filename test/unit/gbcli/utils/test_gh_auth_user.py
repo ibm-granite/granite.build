@@ -39,7 +39,7 @@ def github_creds(tmp_path):
         patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ),
-        patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+        patch("gbcli.utils.context.is_standalone_context", return_value=False),
         patch(
             "gbcli.utils.gh_auth.get_gh_credentials_section",
             return_value="user.github",
@@ -113,7 +113,7 @@ class TestReloginHint:
             (None, "'gb auth login'"),
             ("github", "'gb auth login'"),
             ("sso", "'gb auth login --sso'"),
-            ("apikey", "'gb auth login --gbserver'"),
+            ("apikey", "'gb auth login --api-key'"),
         ],
     )
     def test_hint_follows_default_provider(self, tmp_path, provider, command):
@@ -124,14 +124,14 @@ class TestReloginHint:
                 "gbcli.utils.cli_config.get_local_gb_config",
                 return_value=str(tmp_path),
             ),
-            patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+            patch("gbcli.utils.context.is_standalone_context", return_value=False),
         ):
             assert command in gbserver_errors.relogin_hint()
             assert command in GBServerAuthError("Invalid token").detail
 
     def test_standalone_points_at_gbserver_login(self):
-        with patch("gbcommon.types.gbenvconfig.is_standalone", return_value=True):
-            assert "'gb auth login --gbserver'" in gbserver_errors.relogin_hint()
+        with patch("gbcli.utils.context.is_standalone_context", return_value=True):
+            assert "'gb auth login --api-key'" in gbserver_errors.relogin_hint()
 
     def test_corrupt_credentials_fall_back_without_exiting(self, tmp_path):
         """GBCredentials() would sys.exit() on bad TOML; building an error must not."""
@@ -140,7 +140,7 @@ class TestReloginHint:
             patch(
                 "gbcli.utils.cli_config.get_local_gb_config", return_value=str(tmp_path)
             ),
-            patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+            patch("gbcli.utils.context.is_standalone_context", return_value=False),
         ):
             assert "'gb auth login'" in gbserver_errors.relogin_hint()
 
