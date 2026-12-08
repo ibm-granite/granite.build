@@ -78,7 +78,7 @@ class TestSelection:
     def test_fresh_install_is_implicit_local(self, env):
         ctx = _select()
         assert (ctx.name, ctx.is_saved) == ("local", False)
-        assert ctx.is_standalone  # no server running: standalone fallback
+        assert ctx.config.is_standalone  # no server running: standalone fallback
         assert not (env / "config").exists()  # nothing written
 
     def test_precedence(self, monkeypatch):
@@ -103,6 +103,11 @@ class TestSelection:
         monkeypatch.setenv("GBSERVER_HOST", "https://other.example.com")
         ctx = _select()
         assert (ctx.is_saved, ctx.server) == (False, "https://other.example.com")
+
+    def test_host_env_accepts_plain_http(self, monkeypatch):
+        """GBSERVER_HOST is taken as given (e.g. a server on a container network)."""
+        monkeypatch.setenv("GBSERVER_HOST", "http://gbserver:8080")
+        assert _select().server == "http://gbserver:8080"
 
     def test_unknown_name_fails(self):
         set_cli_context("nope")

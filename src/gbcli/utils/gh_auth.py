@@ -22,10 +22,11 @@ from gbcommon.types.constants import (
 oauthClientID = "178c6fc778ccc68e1d6a"
 ContentTypeAppFormUrlEncoded = "application/x-www-form-urlencoded"
 DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
-MyBaseURL = get_gh_web_base()
-DeviceCodeURL = MyBaseURL + "/login/device/code"
-AuthorizeURL = MyBaseURL + "/login/oauth/authorize"
-TokenURL = MyBaseURL + "/login/oauth/access_token"
+
+
+def _login_url(path: str) -> str:
+    """``https://<the context's GitHub host>/login/<path>``, resolved per call."""
+    return f"{get_gh_web_base(github_domain())}/login/{path}"
 
 
 class DeviceCodeURLResponse(BaseModel):
@@ -78,7 +79,7 @@ def get_device_code() -> DeviceCodeURLResponse:
     minimumScopes = ["repo", "read:org", "notifications"]
     data = {"client_id": oauthClientID, "scope": " ".join(minimumScopes)}
     headers = {"Content-Type": ContentTypeAppFormUrlEncoded}
-    response = requests.post(DeviceCodeURL, headers=headers, data=data)
+    response = requests.post(_login_url("device/code"), headers=headers, data=data)
     response.raise_for_status()
     data = response.text
     data_obj = parse_qs(data)
@@ -95,7 +96,9 @@ def get_token_using_device_code(
         "grant_type": DeviceGrantType,
     }
     headers = {"Content-Type": ContentTypeAppFormUrlEncoded}
-    response = requests.post(TokenURL, headers=headers, data=data)
+    response = requests.post(
+        _login_url("oauth/access_token"), headers=headers, data=data
+    )
     response.raise_for_status()
     data = response.text
     data_obj = parse_qs(data)

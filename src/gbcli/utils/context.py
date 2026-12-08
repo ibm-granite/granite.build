@@ -64,10 +64,10 @@ def validate_context_name(name: str) -> str:
     return name
 
 
-def normalize_server_url(url: str) -> str:
+def normalize_server_url(url: str, allow_http: bool = False) -> str:
     """``https://host[:port]`` without a trailing ``/`` or ``/api/v1``.
 
-    Plain ``http`` is accepted only for loopback hosts.
+    Plain ``http`` is accepted only for loopback hosts, unless ``allow_http``.
     """
     url = (url or "").strip().rstrip("/")
     if url.endswith("/api/v1"):
@@ -75,7 +75,11 @@ def normalize_server_url(url: str) -> str:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ContextError(f"Invalid server URL '{url}': expected https://<host>.")
-    if parsed.scheme == "http" and parsed.hostname not in _LOOPBACK_HOSTS:
+    if (
+        parsed.scheme == "http"
+        and not allow_http
+        and parsed.hostname not in _LOOPBACK_HOSTS
+    ):
         raise ContextError(
             f"Refusing plain http for '{parsed.hostname}': use https:// "
             "(http is allowed only for localhost)."
@@ -211,7 +215,7 @@ def _now() -> str:
 def _dump_config(config: DeploymentConfig, source: str = "server") -> Dict[str, Any]:
     data = config.model_dump(exclude_none=True)
     data["fetched_at"] = _now()
-    data["source"] = source  # "legacy" when derived from the table
+    data["source"] = source
     return data
 
 
@@ -423,7 +427,8 @@ def _select() -> Context:
 
     host = os.environ.get("GBSERVER_HOST")
     if host:
-        return _for_server(normalize_server_url(host), cfg)
+        # Taken as given, as before contexts: nothing is saved for it.
+        return _for_server(normalize_server_url(host, allow_http=True), cfg)
 
     legacy = _legacy_env_name(os.environ.get("GB_ENVIRONMENT"))
     if legacy == "STANDALONE":

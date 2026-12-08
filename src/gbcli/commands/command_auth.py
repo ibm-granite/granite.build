@@ -266,7 +266,7 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
                 hide_input=True,
                 confirmation_prompt=True,
             )
-            click.echo("Initiating IBM GitHub Token verification")
+            click.echo("Initiating GitHub Token verification")
             user_login = auth_client.login_github_with_token(new_token)
 
             click.echo(f"Logged in as " + click.style(user_login, bold=True))
@@ -275,7 +275,7 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
 
             click.echo(f"Logged in as " + click.style(user_login, bold=True))
         else:
-            click.echo("(1/2) Initiating IBM GitHub authorization")
+            click.echo("(1/2) Initiating GitHub authorization")
             user_token = auth_client.github_token()
 
             runnable_browser = check_runnable_browser()
@@ -302,7 +302,7 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
 
             click.echo(f"(2/2) Logged in as " + click.style(user_login, bold=True))
 
-        click.echo("✅ IBM GitHub authentication is successful!")
+        click.echo("✅ GitHub authentication is successful!")
         return True
     except GBServerHTTPError as e:
         click.echo(f"\n❌ github returned '{e.status_code} {e.detail}'", err=True)
@@ -313,7 +313,7 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
         )
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
-        click.echo("❌ IBM GitHub authentication failed!", err=True)
+        click.echo("❌ GitHub authentication failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
     return False
 
