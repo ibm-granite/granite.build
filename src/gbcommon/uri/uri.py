@@ -5,13 +5,13 @@
 import hashlib
 import importlib
 import os
-import re
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Self, Tuple, Type, Union
 from urllib.parse import ParseResult, urlparse
 
+from gbcommon.utils.template_refs import missing_variables
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.spaceconfig import SpaceConfig
 from gbserver.utils.logger import get_logger
@@ -244,12 +244,6 @@ class UndefinedSpaceVariable(ValueError):
     """A URI references a space variable that the build's space does not define."""
 
 
-# `space.variables.NAME` or `space.variables['NAME']` inside a URI's Jinja.
-_SPACE_VARIABLE_REF = re.compile(
-    r"space\.variables(?:\.([A-Za-z_]\w*)|\[\s*['\"]([^'\"]+)['\"]\s*\])"
-)
-
-
 def missing_space_variables(text: str, space_config: dict) -> List[str]:
     """The space variables ``text`` references that ``space_config`` doesn't define.
 
@@ -262,11 +256,10 @@ def missing_space_variables(text: str, space_config: dict) -> List[str]:
     Returns:
         The missing variable names, sorted and without duplicates.
     """
-    if not space_config or "{" not in text:
+    if not space_config:
         return []
     defined = (space_config.get("space") or {}).get("variables") or {}
-    names = {a or b for a, b in _SPACE_VARIABLE_REF.findall(text)}
-    return sorted(name for name in names if name not in defined)
+    return missing_variables([text], "space", defined)
 
 
 def check_space_variables(uri: str, space_config: dict) -> None:

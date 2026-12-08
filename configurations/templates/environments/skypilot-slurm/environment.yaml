@@ -28,6 +28,16 @@
 name: $${ENV_NAME}
 type: Skypilot
 subtype: slurm
+# Site values that build files reference as {{ environment.variables.NAME }}, so a
+# build test or recipe names no partition or GPU model of its own and runs on any
+# site's rendering of this template (see docs/environments/README.md#environment-variables):
+#   zone: "{{ environment.variables.CPU_PARTITION }}"          # a CPU-only target
+#   accelerators: "{{ environment.variables.GPU_TYPE }}:2"     # a GPU target
+# A GPU target needs no zone: config.zone below is already GPU_PARTITION.
+variables:
+  GPU_PARTITION: "$${GPU_PARTITION}"
+  CPU_PARTITION: "$${CPU_PARTITION}"
+  GPU_TYPE: "$${GPU_TYPE}"
 config:
   default_cloud: slurm
   # SLURM has no cluster autostop; gbserver forces idle_minutes_to_autostop=None

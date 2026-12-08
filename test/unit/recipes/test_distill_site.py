@@ -155,6 +155,9 @@ def test_rendered_env_shape(rendered_example):
     assert env["name"] == site["ENV_NAME"]
     assert env["type"] == "Skypilot"
     assert env["subtype"] == "slurm"
+    # The values build files reference as {{ environment.variables.NAME }}.
+    names = ("GPU_PARTITION", "CPU_PARTITION", "GPU_TYPE")
+    assert env["variables"] == {name: site[name] for name in names}
     cfg = env["config"]
     assert cfg["default_cloud"] == "slurm"
     assert list(cfg["cloud_config"]["slurm"]["cluster_configs"]) == [cfg["cluster"]]
@@ -181,12 +184,13 @@ def test_gbserver_templates_pass_through(rendered_example):
 
 
 def test_every_template_key_is_in_the_example_parameters():
-    site = _env_params()
+    """Every required key; the optional eval-lane ones are commented out there."""
+    site = set(_env_params()) | OPTIONAL_KEYS
     values = value_keys()
     assert values, "the template uses no site values"
-    assert values <= set(site), sorted(values - set(site))
+    assert values <= site, sorted(values - site)
     undeclared = undeclared_keys()
-    assert undeclared <= set(site), sorted(undeclared - set(site))
+    assert undeclared <= site, sorted(undeclared - site)
 
 
 def test_example_site_holds_only_the_recipes_own_keys():
@@ -308,9 +312,12 @@ def _site_from_real_env(env):
         "SSH_USER": ssh["User"],
         "SSH_KEY_SECRET": ssh["IdentityKey"],
         "HF_CACHE_PATH": hf_pull["pull"][0]["config"]["cache_path"],
+        "GPU_TYPE": env["variables"]["GPU_TYPE"],
     }
     # Values the template derives from one key rather than repeating it.
     assert cluster == cfg["cluster"] == ssh["Host"]
+    assert env["variables"]["GPU_PARTITION"] == cfg["zone"]
+    assert env["variables"]["CPU_PARTITION"] == cpu_partition
     assert cache["partition"] == cpu_partition
     assert cfg["steps"]["hfpull"]["zone"] == cpu_partition
     assert cfg["steps"]["hfpush"]["zone"] == cpu_partition
@@ -371,8 +378,8 @@ def test_eval_qos_adds_nothing_when_not_needed(tmp_path, partition, qos):
 
 def test_the_eval_lane_keys_may_be_left_out(tmp_path):
     site = _env_params()
-    for key in OPTIONAL_KEYS:
-        del site[key]
+    # The example leaves them out (commented), as most sites do.
+    assert not OPTIONAL_KEYS & set(site), sorted(OPTIONAL_KEYS & set(site))
     _, parts = _partition_configs(site, tmp_path)
     assert set(parts) == {site["CPU_PARTITION"]}
 
@@ -380,7 +387,7 @@ def test_the_eval_lane_keys_may_be_left_out(tmp_path):
 def test_an_eval_qos_needs_an_eval_partition(tmp_path):
     site = _env_params()
     site["EVAL_QOS"] = "burst"
-    del site["EVAL_PARTITION"]
+    site.pop("EVAL_PARTITION", None)
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(site), encoding="utf-8")
     proc = render(site_path, tmp_path / "rendered.yaml")

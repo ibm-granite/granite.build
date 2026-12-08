@@ -36,7 +36,7 @@ granite.build:
             # GPU image) runs on the cpu partition.
             launcher_config:
               resources:
-                zone: "cpu"
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
               sbatch_options:
@@ -70,7 +70,7 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                zone: "cpu"
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
               sbatch_options:

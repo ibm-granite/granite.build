@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-bluevela-unitxt-gpu-test
-  # eval/unitxt on an internal GPU SLURM cluster (via SkyPilot), on one H200.
+  # eval/unitxt on an internal GPU SLURM cluster (via SkyPilot), on one GPU.
   #
   # The GPU counterpart of ../slurm-cpu: the same card, but a real granite model
   # (granite-4.2-3b, ~7 GB of safetensors, no ONNX copies) that unitxt's hf mode
@@ -42,12 +42,12 @@ granite.build:
         - step_uri: space://steps/eval/unitxt
           config:
             poll_interval_seconds: 15
-            # The env's default partition (gpu-mid) and h200 constraint apply: the
-            # step requests one H200 below.
+            # The env's default (GPU) partition and GPU constraint apply: the step
+            # requests one of the env's GPU_TYPE below.
             launcher_config:
               resources:
-                # A typed GPU: the env pins jobs to H200 nodes.
-                accelerators: "H200:1"
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
                 # Memory must be explicit on slurm (compute_config's is dropped).
                 cpus: 8
                 memory: 64
