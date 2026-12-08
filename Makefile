@@ -181,7 +181,7 @@ start-nats: start-docker ## Start the NATS (JetStream) container the messaging t
 	@# can still read its logs. Cleanup is handled by the rm -f above on the next run
 	@# and by the stop-nats target.
 	@${DOCKER} run -d --name ${NATS_TEST_CONTAINER} \
-		-p ${NATS_TEST_PORT}:4222 nats:latest -js >/dev/null
+		-p 127.0.0.1:${NATS_TEST_PORT}:4222 nats:latest -js >/dev/null
 	@echo "Waiting for NATS on localhost:${NATS_TEST_PORT}..."
 	@for i in $$(seq 1 30); do \
 		if $(PYTHON) -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(('localhost', ${NATS_TEST_PORT})))" 2>/dev/null; then \
@@ -219,8 +219,10 @@ start-rabbitmq: start-docker ## Start the RabbitMQ container the event-subscript
 			exit 1; \
 		fi; \
 	done
+	@# Published on loopback only: guest/guest with loopback_users [] is an admin login
+	@# from anywhere that reaches the ports.
 	@${DOCKER} run -d --name ${RABBITMQ_TEST_CONTAINER} \
-		-p 5672:5672 -p 15672:15672 \
+		-p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 \
 		-e RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS="-rabbit loopback_users []" \
 		${RABBITMQ_TEST_IMAGE} >/dev/null
 	@echo "Waiting for RabbitMQ (AMQP on localhost:5672, management API on :15672)..."

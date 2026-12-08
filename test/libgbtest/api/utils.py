@@ -406,8 +406,7 @@ class AbstractMockedGitHubAPITest(AbstractStandaloneAPITest):
     """
 
     auth_mode: ClassVar[str] = "github"
-    _TOKEN_PREFIX: ClassVar[str] = f"gbtest-mock-gh-{secrets.token_hex(4)}"
-    """Per-process prefix, so the middleware's token cache never holds a stale user."""
+    _TOKEN_PREFIX: ClassVar[str] = "gbtest-mock-gh"
 
     _LOGINS: ClassVar[dict[str, str]] = {
         "default": "gbtest-user",

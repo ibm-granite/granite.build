@@ -16,11 +16,14 @@ aio_pika (the ``thirdparty`` extra), the tests skip and say why.
 """
 
 import asyncio
+import base64
 import json
 import socket
 import time
+import urllib.error
+import urllib.request
 import uuid
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import pytest
 from libgbtest.api.utils import AbstractMockedGitHubAPITest
@@ -97,6 +100,33 @@ class TestSubscribeAPIRabbitMQ(AbstractMockedGitHubAPITest):
         """
         asyncio.run(_declare_exchange(GBSERVER_BUILD_EVENTS_EXCHANGE))
 
+    @pytest.fixture
+    def scoped_users(self):
+        """The scoped users a test's subscriptions provision, deleted after the test.
+
+        Against the throwaway ``make start-rabbitmq`` broker they would go with the
+        container, but a long-lived local broker would keep them until their TTL.
+        """
+        usernames: list[str] = []
+        yield usernames
+        for username in usernames:
+            _delete_user(username)
+
+    def _subscribe(self, build_id: str, scoped_users: list[str]):
+        """POST the subscribe endpoint as the default caller; record the user it provisions.
+
+        Args:
+            build_id: The build to subscribe to.
+            scoped_users: The ``scoped_users`` fixture, which deletes them afterwards.
+
+        Returns:
+            The response.
+        """
+        resp = self.get_test_client().post(_SUBSCRIBE_URL.format(build_id=build_id))
+        if resp.status_code == 200:
+            scoped_users.append(resp.json()["username"])
+        return resp
+
     def _server_env(self) -> dict[str, str]:
         """Take the RabbitMQ path: in STANDALONE the server picks NATS unless RABBITMQ_HOST is set.
 
@@ -126,10 +156,10 @@ class TestSubscribeAPIRabbitMQ(AbstractMockedGitHubAPITest):
         )
         return build_id
 
-    def test_subscribe_returns_credentials(self):
+    def test_subscribe_returns_credentials(self, scoped_users):
         build_id = self._add_running_build()
 
-        resp = self.get_test_client().post(_SUBSCRIBE_URL.format(build_id=build_id))
+        resp = self._subscribe(build_id, scoped_users)
 
         assert resp.status_code == 200, resp.text
         data = resp.json()
@@ -142,10 +172,10 @@ class TestSubscribeAPIRabbitMQ(AbstractMockedGitHubAPITest):
         assert data["routing_key"] == f"build.{build_id}.#"
         assert data["expires_at"] > int(time.time())
 
-    def test_subscribe_and_receive_events(self):
+    def test_subscribe_and_receive_events(self, scoped_users):
         build_id = self._add_running_build()
 
-        resp = self.get_test_client().post(_SUBSCRIBE_URL.format(build_id=build_id))
+        resp = self._subscribe(build_id, scoped_users)
         assert resp.status_code == 200, resp.text
 
         received = asyncio.run(_consume_one_published_event(build_id, resp.json()))
@@ -174,6 +204,27 @@ class TestSubscribeAPIRabbitMQ(AbstractMockedGitHubAPITest):
         client.headers.pop("authorization")
         resp = client.post(_SUBSCRIBE_URL.format(build_id="dummy-build-id-12345"))
         assert resp.status_code == 401
+
+
+def _delete_user(username: str) -> None:
+    """Delete broker user ``username`` through the management API; gone already is fine.
+
+    Args:
+        username: The RabbitMQ user to delete.
+    """
+    auth = base64.b64encode(
+        f"{GBSERVER_RABBITMQ_MGMT_USER}:{GBSERVER_RABBITMQ_MGMT_PASSWORD}".encode()
+    ).decode()
+    req = urllib.request.Request(
+        f"{GBSERVER_RABBITMQ_MGMT_URL.rstrip('/')}/api/users/{quote(username, safe='')}",
+        method="DELETE",
+        headers={"Authorization": f"Basic {auth}"},
+    )
+    try:
+        urllib.request.urlopen(req, timeout=5).close()
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
 
 
 async def _admin_connect():

@@ -284,12 +284,13 @@ has its own tests in `test/unit/storage/sqlite/`. Both kinds get the SQL storage
 `test/integration/messaging/test_subscribe_api_rabbitmq.py` runs the build event subscription API
 in-process against a local RabbitMQ: it subscribes, connects with the scoped credentials the server
 provisions, and receives an event. It is `extended` and `docker_required`, needs `aio_pika` (the
-`thirdparty` extra), and skips, saying why, without the broker or the package. `make extended-tests-setup` starts the broker (best effort) and `make extended-tests` runs
-it; to run it alone:
+`thirdparty` extra), and skips, saying why, without the broker or the package. `make
+extended-tests-setup` starts the broker (best effort) and `make extended-tests` runs it. To run it
+alone, call pytest directly (`make extended-tests` also refuses a dirty tree's image tag):
 
 ```bash
 make start-rabbitmq      # localhost:5672 (AMQP) and :15672 (management), guest/guest
-make extended-tests PYTEST_TEST_TARGETS=test/integration/messaging/test_subscribe_api_rabbitmq.py
+GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
 make stop-rabbitmq
 ```
 
