@@ -14,9 +14,9 @@ divergence reads and optional benchmark evals.
 | [`skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | The SkyPilot-on-SLURM environment template the recipes run on, rendered by `make templated-envs` from your own parameter file. Shared with the other SLURM recipes. |
 
 The recipes need a SkyPilot environment, and are tested against SkyPilot on SLURM (render
-tests only; see the last section). They are scheduler-neutral: every launcher uses only SkyPilot's generic keys (`cluster`, `zone`,
-`accelerators`, `memory`). Everything SLURM-specific (partitions, account, QOS,
-constraint, sbatch options) lives in the environment template.
+tests only; see the last section). They are scheduler-neutral: every launcher uses only SkyPilot's generic keys (`zone`,
+`accelerators`, `memory`), and the cluster comes from the environment. Everything
+SLURM-specific (account, QOS, constraint, sbatch options) lives in the environment template.
 
 ### The `distill` targets
 
@@ -100,10 +100,10 @@ It holds only the recipes' own site values: the keys their build files read that
 | Group | Keys describe |
 |---|---|
 | Where they run | `ENVIRONMENT_URI`, `WORKDIR_ROOT` (the shared root of every output, under one of the environment's container mounts) |
-| The cluster's names | `CLUSTER`, `GPU_PARTITION`, `CPU_PARTITION`: the same values as in your parameter file |
+| The cluster's partitions | `GPU_PARTITION`, `CPU_PARTITION`: the same values as in your parameter file. The cluster itself comes from the environment. |
 | Models and data | teacher, student, dataset and its splits, smoke dataset, chat template |
 | Compute | training and eval accelerator models, `NCCL_IB_HCA` |
-| Evaluation | eval and export partitions, eval image registry, sage and BFCL output roots, the BigCodeBench server URL |
+| Evaluation | eval and export partitions, eval image registry, sage and BFCL output roots, the BigCodeBench server URL. An eval partition with its own QOS also needs `EVAL_PARTITION` and `EVAL_QOS` in your parameter file. |
 
 Leave `ENVIRONMENT_URI` as `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`: the
 space supplies the environment (`configurations/spaces/local` sets it to your templated

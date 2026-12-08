@@ -26,11 +26,10 @@ ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
 # containers.
 WORKDIR_ROOT: "/shared/distill"
 
-# ─── Recipes: the cluster's names ────────────────────────────────────
-# The recipes name these on their targets, so they must be the same values as in
-# your skypilot-slurm parameter file.
-# SkyPilot cluster name (infra=slurm/<CLUSTER>).
-CLUSTER: "example-cluster"
+# ─── Recipes: the cluster's partitions ───────────────────────────────
+# The recipes name these on their targets (the cluster itself comes from the
+# environment), so use the same values as in your skypilot-slurm parameter file:
+# the environment holds the per-partition sbatch options, such as the CPU QOS.
 # The GPU partition training targets run on.
 GPU_PARTITION: "gpu"
 # The CPU-only partition for CPU-only targets.
@@ -66,8 +65,8 @@ NCCL_IB_HCA: "^=ib-storage0"
 
 # ─── Recipes: evaluation ─────────────────────────────────────────────
 # Partition for eval targets (short, idempotent, retryable: a preemptible one suits).
-# If it needs its own QOS, set EVAL_PARTITION and EVAL_QOS in your skypilot-slurm
-# parameter file too, to the same partition.
+# Any partition on the cluster. If it needs its own QOS, also set EVAL_PARTITION
+# (to this same partition) and EVAL_QOS in your skypilot-slurm parameter file.
 EVAL_PARTITION: "gpu-preemptible"
 # Partition for the CPU-only result exporters.
 EXPORT_PARTITION: "cpu"

@@ -387,7 +387,6 @@ granite.build:
               num_cpus_per_node: $${SOURCES_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 # Holds the sampled rows in memory while it shuffles them.
                 memory: $${SOURCES_MEMORY}
@@ -442,7 +441,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             align_config:
@@ -480,7 +478,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             corpus_config:
@@ -533,7 +530,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             pin_check_config:
@@ -572,7 +568,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${GPU_ACCELERATOR}:$${SFT_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
             workload:
@@ -660,7 +655,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${GPU_ACCELERATOR}:$${VLLM_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
             vllm_config:
@@ -777,7 +771,6 @@ $${ corpus_inputs() }
                 # and a host-memory kill presents as a cross-node NCCL hang.
                 accelerators: "$${GPU_ACCELERATOR}:$${GOLD_NUM_GPUS}"
                 memory: $${GPU_MEMORY}
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
             gold_config:
               run_name: "$${RUN_NAME}"
@@ -913,7 +906,6 @@ $${ corpus_inputs() }
               num_cpus_per_node: $${EXPORT_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${EXPORT_MEMORY}
             export_config:
@@ -968,7 +960,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${EVAL_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${GPU_MEMORY}
             eval_config:
@@ -1016,7 +1007,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:1"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${GPU_MEMORY}
             gen_smoke_config:
@@ -1081,7 +1071,6 @@ $${ model_input(N) }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${SAGE_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endif %>
@@ -1122,7 +1111,6 @@ $${ model_input(N) }
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${BFCL_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endfor %>
@@ -1158,7 +1146,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -1185,7 +1172,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -1223,7 +1209,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endif %>

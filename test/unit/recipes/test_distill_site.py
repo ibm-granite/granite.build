@@ -38,6 +38,15 @@ _SITE = _DISTILL / "site.example.yaml"
 _ENV_EXAMPLE = SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE
 _LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local" / "space.yaml"
 _SPACE_VARIABLE = "SKYPILOT_SLURM_ENVIRONMENT_URI"
+_BUILDS = [_DISTILL / recipe / "build.yaml" for recipe in ("distill", "distill-eval")]
+# Site paths the containerized targets write under, so must be visible inside them.
+_OUTPUT_ROOTS = (
+    "WORKDIR_ROOT",
+    "SAGE_OUTPUT_DIR",
+    "SAGE_RESULTS_DIR",
+    "BFCL_OUTPUT_DIR",
+    "BFCL_RESULTS_DIR",
+)
 
 
 # The developer's rendered skypilot-slurm environment (make templated-envs), when
@@ -63,7 +72,6 @@ _GBSERVER_TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}")
 # The keys the distill recipes' build files read that their parameters.yaml don't
 # default: exactly what the example site file holds.
 _RECIPE_KEYS = {
-    "CLUSTER",
     "ENVIRONMENT_URI",
     "WORKDIR_ROOT",
     "TEACHER_MODEL_URI",
@@ -87,8 +95,10 @@ _RECIPE_KEYS = {
     "OE_EVAL_BCB_API_URL",
 }
 
-# Recipe keys that name the cluster, so must equal the environment's parameter file.
-_SHARED_KEYS = {"CLUSTER", "GPU_PARTITION", "CPU_PARTITION", "EVAL_PARTITION"}
+# Recipe keys that name the environment's partitions, so must equal its parameter
+# file's. EVAL_PARTITION is not one: it may be any partition, and the template only
+# reads it (optionally) for an eval lane with its own QOS.
+_SHARED_KEYS = {"GPU_PARTITION", "CPU_PARTITION"}
 
 
 def _load(path: pathlib.Path) -> dict:
@@ -194,6 +204,43 @@ def test_example_site_agrees_with_the_example_environment():
     site, env = _site(), _env_params()
     for key in _SHARED_KEYS:
         assert site[key] == env[key], key
+
+
+def _keys_the_builds_need() -> set:
+    """The keys the distill builds read that their parameters.yaml don't default.
+
+    The builds' guards name deliberately undefined, mixed-case keys (for example
+    ``RUN_NAME_must_be_set_per_run_...``) so that a bad value fails the render with
+    a readable message. They are not site keys, so only all-uppercase names count.
+
+    Returns:
+        The union, over distill and distill-eval, of the keys a site file supplies.
+    """
+    need = set()
+    for build in _BUILDS:
+        defaults = set(_load(build.parent / "parameters.yaml"))
+        need |= {k for k in undeclared_keys(build) - defaults if k.isupper()}
+    return need
+
+
+def test_recipe_keys_are_what_the_builds_need():
+    need = _keys_the_builds_need()
+    assert need == _RECIPE_KEYS, (
+        f"builds need but not listed: {sorted(need - _RECIPE_KEYS)}; "
+        f"listed but not needed: {sorted(_RECIPE_KEYS - need)}"
+    )
+
+
+def test_output_roots_are_visible_in_the_container():
+    """The targets run in containers, which see only the environment's mounts and
+    cluster workdir: the example's output roots are under one of the example
+    environment's."""
+    site, env = _site(), _env_params()
+    roots = [m["container_path"] for m in env["CONTAINER_MOUNTS"]]
+    roots.append(env["CLUSTER_WORKDIR"])
+    for key in _OUTPUT_ROOTS:
+        path = pathlib.PurePosixPath(site[key])
+        assert any(path.is_relative_to(r) for r in roots), (key, site[key])
 
 
 def test_example_site_uris_are_full_uris():
