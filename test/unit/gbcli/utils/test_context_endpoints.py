@@ -44,6 +44,11 @@ class TestGbserverHostOverride:
 
     @pytest.mark.parametrize("gb_env", ["PROD", "STANDALONE"])
     def test_host_override_ignores_gb_environment(self, monkeypatch, gb_env):
+        from gbcommon.types.deploymentconfig import DeploymentConfig
+
+        monkeypatch.setattr(
+            context, "fetch_deployment_config", lambda server: DeploymentConfig()
+        )
         monkeypatch.setenv("GB_ENVIRONMENT", gb_env)
         monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)

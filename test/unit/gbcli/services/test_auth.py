@@ -67,6 +67,8 @@ class TestAuth:
         self, mock_get, _standalone, isolated_gb_config
     ):
         """A prior SSO login must not leak its identity into the GitHub section."""
+        # Already migrated: the legacy [user] sections are the local context's.
+        (isolated_gb_config / "config").write_text("config_version = 2\n")
         (isolated_gb_config / "credentials").write_text(
             '[user]\ndefault_provider = "sso"\n'
             '[user.sso]\nid_token = "i"\n'
