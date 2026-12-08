@@ -124,14 +124,24 @@ variables:
 ```
 
 ```yaml
-# build.yaml, a target on that environment
-steps:
-  - step_uri: space://steps/command
-    config:
-      launcher_config:
-        resources:
-          zone: "{{ environment.variables.CPU_PARTITION }}"
-          accelerators: "{{ environment.variables.GPU_TYPE }}:2"
+# build.yaml: two targets on that environment
+targets:
+  prepare:                  # CPU-only: the environment's CPU partition
+    environment_uri: space://home/environments/skypilot-slurm
+    steps:
+      - step_uri: space://steps/command
+        config:
+          launcher_config:
+            resources:
+              zone: "{{ environment.variables.CPU_PARTITION }}"
+  train:                    # GPU: no zone, so the environment's default (GPU) partition
+    environment_uri: space://home/environments/skypilot-slurm
+    steps:
+      - step_uri: space://steps/command
+        config:
+          launcher_config:
+            resources:
+              accelerators: "{{ environment.variables.GPU_TYPE }}:2"
 ```
 
 - **Where they apply:** string values in a step's `config` (build.yaml and step.yaml), rendered
