@@ -191,8 +191,8 @@ def _env_values(environ) -> Dict[str, Any]:
     values: Dict[str, Any] = {}
     for field, name in ENV_VARS.items():
         raw = environ.get(name)
-        if raw is None:
-            continue
+        if raw is None or not raw.strip():
+            continue  # blank counts as unset (e.g. an empty placeholder in a secret)
         if field == "mode":
             values[field] = _parse_mode(raw, name)
         elif field in _BOOL_FIELDS:

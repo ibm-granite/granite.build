@@ -57,6 +57,11 @@ helm delete --namespace $LLMB_NAMESPACE $LLMB_RELEASE_NAME
 ### Instance-specific settings
 helm allows multiple `--values` parameters. Using this mechanism, the instance-specific configurations are defined in a separate file, such as `values-dev.yaml`.
 
+`values.yaml` holds no deployment's values: empty strings are placeholders for that file to fill in
+(the image, hosts, storage classes, the main secret's connection settings). The server's
+[deployment settings](../../docs/configuration/deployment.md) go under `deploymentSettings:`, which
+every gbserver component receives as env (a component's own `env` wins; empty values are skipped).
+
 ### Use of `.Release.Name`
 
 The above command sets `$LLMB_RELEASE_NAME` as the name of the helm "release". In the template definitions, this value is accessed as `.Release.Name`, which we're using within various resource names.

@@ -14,7 +14,9 @@ metadata:
 spec:
   volumeMode: Filesystem
   # volumeName: pvc-07d048f3-33ac-497a-87ab-fca736420529
-  storageClassName: '{{ .Values.pvcs.workloadReadOnly.storageClassName }}'
+  {{- with .Values.pvcs.workloadReadOnly.storageClassName }}
+  storageClassName: '{{ . }}'
+  {{- end }}
   accessModes:
   - ReadOnlyMany
   resources:

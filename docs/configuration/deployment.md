@@ -38,6 +38,9 @@ Nothing deployment-specific is built into the code: a deployed server sets its o
 | `build_update` / `build_events` / `artifact_filter` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` / `GBSERVER_ARTIFACT_FILTER` | `true` / `true` / `false` | Capabilities advertised to clients. |
 | `public_space_lh_subnamespace` | (YAML only) | `public` | Lakehouse namespace of the public space (removed with Lakehouse). |
 
+With the Helm chart, set these under `deploymentSettings:` in your values file
+(see [`k8s/chart/values.yaml`](../../k8s/chart/values.yaml)). A blank env var counts as unset.
+
 A deployed server that leaves `GBSERVER_SQL_SCHEMA` unset refuses to start, rather than use the
 standalone schema. `--server-runtime-config <file>` is an alias for `GBSERVER_DEPLOYMENT_CONFIG`.
 

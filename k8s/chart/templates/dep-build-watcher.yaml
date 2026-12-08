@@ -46,7 +46,15 @@ spec:
         {{- end }}
         - name: GBSERVER_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME
           value: '{{ $buildWsPvcName }}'
+        {{- /* Shared deploymentSettings (empty ones skipped), then this component's env. */}}
+        {{- $env := dict }}
+        {{- range $key, $value := .Values.deploymentSettings }}
+        {{- if $value }}{{- $_ := set $env $key $value }}{{- end }}
+        {{- end }}
         {{- range $key, $value := .Values.deployments.buildWatcher.env }}
+        {{- $_ := set $env $key $value }}
+        {{- end }}
+        {{- range $key, $value := $env }}
         - name: {{ $key | quote }}
           value: {{ $value | quote }}
         {{- end }}
