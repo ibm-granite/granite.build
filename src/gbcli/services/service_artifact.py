@@ -318,7 +318,7 @@ def upload_to_hf(
     org = hf_organization or hf_organization_default()
     if not org:
         raise Exception(
-            "Error: No HuggingFace organization configured. Use --hf-organization or set hf_organization in the environment config."
+            "Error: No HuggingFace organization configured. Use --hf-organization (the server advertises none)."
         )
     # Resource groups exist only in HF Enterprise organizations. For a
     # non-Enterprise org (an individual user namespace or a plain community org)

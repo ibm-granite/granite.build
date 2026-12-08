@@ -11,7 +11,8 @@ API_BASE_PATH = f"/api/{API_VERSION}"
 ENV_VAR_PREFIX = "GB"
 ENV_VAR_PREFIX_SERVER = "GBSERVER"
 ENV_VAR_GH_DOMAIN = ENV_VAR_PREFIX + "_GH_DOMAIN"
-DEFAULT_GH_DOMAIN = os.getenv(ENV_VAR_GH_DOMAIN, "github.ibm.com")
+# A deployment on GitHub Enterprise sets its host here; the CLI takes it from the server.
+DEFAULT_GH_DOMAIN = os.getenv(ENV_VAR_GH_DOMAIN, "github.com")
 
 # Single base directory for per-user, server-side state (the standalone sqlite db,
 # user secrets, etc.); replaces the older ~/.llmb location with a clearer,

@@ -7,7 +7,6 @@
 # - main_secret_name
 # - build_workspace_pvc_name
 # - configmap_name
-# - dev_staging_prod_env
 # - build_runner_labels
 # - build_runner_annotations
 # - termination_grace_period_seconds
@@ -66,8 +65,6 @@ spec:
         - name: '{{ k }}'
           value: '{{ v }}'
         {%- endfor %}
-        - name: GB_ENVIRONMENT
-          value: '{{ dev_staging_prod_env }}'
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
         - name: DMF_CACHE

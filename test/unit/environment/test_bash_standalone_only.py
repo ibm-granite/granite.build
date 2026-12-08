@@ -21,7 +21,7 @@ BASH_ENV_URI = "file:configurations/assets/environments/bash"
 
 def test_bash_rejected_outside_standalone():
     with patch.object(bash_module, "is_standalone_server", return_value=False):
-        with pytest.raises(BashEnvironmentNotAllowed, match="STANDALONE"):
+        with pytest.raises(BashEnvironmentNotAllowed, match="standalone server"):
             Bash(event_q=asyncio.Queue())
 
 

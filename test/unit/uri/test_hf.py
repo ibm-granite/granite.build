@@ -1039,30 +1039,28 @@ class TestHfURIBucketDeleteUnit:
 
 
 class TestSpaceNameToResourceGroupName:
-    def test_prod_no_suffix(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
-        assert HfURI.space_name_to_resource_group_name("public") == "gbspace-public"
-
-    def test_empty_env_no_suffix(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "")
+    def test_no_suffix(self, monkeypatch):
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert HfURI.space_name_to_resource_group_name("public") == "gbspace-public"
 
     def test_staging_suffix(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
         assert (
             HfURI.space_name_to_resource_group_name("public")
             == "gbspace-public-staging"
         )
 
     def test_dev_suffix(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "DEV")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "DEV")
         assert HfURI.space_name_to_resource_group_name("public") == "gbspace-public-dev"
 
     def test_standalone_uses_write_rg_suffix(self, monkeypatch):
         # STANDALONE test mode targets the configured write resource group
         # (GBTEST_STANDALONE_ENVIRONMENT) so test
         # artifacts have a real RG to push to.
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, "STAGING")
         assert (
             HfURI.space_name_to_resource_group_name("public")
@@ -1073,7 +1071,7 @@ class TestSpaceNameToResourceGroupName:
     def test_standalone_space_resolves_to_gbspace_public(self, monkeypatch, alias):
         """The behavior real standalone users get: "gbspace-public", no suffix.
 
-        Under GB_ENVIRONMENT=STANDALONE the three space names `gbserver
+        On a standalone server the three space names `gbserver
         standalone --space-dir` registers ("public", "standalone", "local") are
         one space sharing one resource group, and the group provisioned for it is
         the production `gbspace-public`. Community and internal users have no
@@ -1085,7 +1083,8 @@ class TestSpaceNameToResourceGroupName:
         test_standalone_default_is_production_group); setting it makes the test
         independent of the default.
         """
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, "")
         assert HfURI.space_name_to_resource_group_name(alias) == "gbspace-public"
 
@@ -1113,7 +1112,8 @@ class TestSpaceNameToResourceGroupName:
         gbspace-public-staging, which they cannot write. Deleting the var rather
         than setting it empty is the point of this test.
         """
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.delenv(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, raising=False)
         assert standalone_rg_environment() == ""
         assert HfURI.space_name_to_resource_group_name("public") == "gbspace-public"
@@ -1134,7 +1134,8 @@ class TestSpaceNameToResourceGroupName:
         non-production group instead of the real one. Alias folding happens first,
         so "standalone" redirects to that environment's *public* group.
         """
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, redirect)
         assert HfURI.space_name_to_resource_group_name("standalone") == expected
 
@@ -1147,17 +1148,19 @@ class TestSpaceNameToResourceGroupName:
         deriving "gbspace-standalone"/"gbspace-local" would name a group that
         does not exist on the Hub.
         """
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert HfURI.space_name_to_resource_group_name(alias) == "gbspace-public"
 
     @pytest.mark.parametrize("alias", ["STANDALONE", "Local", "  local  "])
     def test_alias_match_is_case_and_whitespace_insensitive(self, monkeypatch, alias):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert HfURI.space_name_to_resource_group_name(alias) == "gbspace-public"
 
     def test_alias_folding_still_gets_the_env_suffix(self, monkeypatch):
         """Folding happens before the suffix, so the two compose."""
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "DEV")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "DEV")
         assert (
             HfURI.space_name_to_resource_group_name("standalone")
             == "gbspace-public-dev"
@@ -1165,27 +1168,31 @@ class TestSpaceNameToResourceGroupName:
 
     def test_non_alias_space_name_is_not_rewritten(self, monkeypatch):
         """Only the standalone aliases fold; a real space keeps its own group."""
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert (
             HfURI.space_name_to_resource_group_name("my-team-space")
             == "gbspace-my-team-space"
         )
 
     def test_empty_space_name_returns_empty(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert HfURI.space_name_to_resource_group_name("") == ""
 
     def test_none_space_name_returns_empty(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "DEV")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "DEV")
         assert HfURI.space_name_to_resource_group_name(None) == ""
 
     def test_custom_space_name(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert (
             HfURI.space_name_to_resource_group_name("my-team")
             == "gbspace-my-team-staging"
         )
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         assert HfURI.space_name_to_resource_group_name("my-team") == "gbspace-my-team"
 
 
@@ -1208,7 +1215,8 @@ class TestResolveResourceGroupIdWithEnvironment:
 
     def test_staging_env_resolves_suffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public-staging", "id": "staging-id-123"}]
 
@@ -1227,7 +1235,8 @@ class TestResolveResourceGroupIdWithEnvironment:
 
     def test_prod_env_resolves_unsuffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public", "id": "prod-id-456"}]
 
@@ -1246,7 +1255,8 @@ class TestResolveResourceGroupIdWithEnvironment:
 
     def test_dev_env_resolves_suffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "DEV")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "dev")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public-dev", "id": "dev-id-789"}]
 
@@ -1265,7 +1275,8 @@ class TestResolveResourceGroupIdWithEnvironment:
 
     def test_explicit_name_ignores_environment(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "my-custom-group", "id": "custom-id"}]
 
@@ -1284,7 +1295,8 @@ class TestResolveResourceGroupIdWithEnvironment:
 
     def test_raises_when_group_not_found(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-other", "id": "other-id"}]
 
@@ -1493,7 +1505,8 @@ class TestResolveResourceGroupIdErrorVisibility:
         # hardening is that the 429 is now visible in the log rather than hidden
         # behind a generic "could not list" warning.
         monkeypatch.delenv("HF_TOKEN", raising=False)
-        monkeypatch.setattr("gbcommon.uri.hf.GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
 
         mock_session = MagicMock()

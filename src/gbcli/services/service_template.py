@@ -7,7 +7,7 @@ from typing import Any, List, Optional
 from requests import HTTPError
 
 from gbcli.services.service_build import describe_build_yaml
-from gbcli.utils.context import cli_config
+from gbcli.utils.context import cli_config, github_domain
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_URL,
     BUILD_FILENAME,
@@ -16,7 +16,6 @@ from gbcli.utils.gbconstants import (
 from gbcli.utils.gh_clone import download_repo_file, list_repo_tree
 from gbcli.utils.spaceutil import resolve_space
 from gbcli.utils.utils import remove_suffix
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +79,7 @@ def list_templates(
             templates.append(
                 {
                     "template_name": file_path[1],
-                    "description": f"https://{DEFAULT_GH_DOMAIN}/{assets_org}/{assets_name}/tree/{branch_name}/{file['path']}",
+                    "description": f"https://{github_domain()}/{assets_org}/{assets_name}/tree/{branch_name}/{file['path']}",
                 }
             )
 

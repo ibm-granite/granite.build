@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, get_gb_home_dir, get_gh_api_base
 from gbserver.types.constants_base import ENV_VAR_PREFIX, getenv_boolean
 from gbserver.types.deployment import is_standalone_server, load_deployment_settings
-from gbserver.types.gbserverenvconfig import gb_environment_config
+from gbserver.types.gbserverenvconfig import load_extra_server_runtime_configs
 
 load_dotenv(override=False)
 
@@ -1008,13 +1008,14 @@ GBSERVER_SIDECAR_MONITORING_IMAGE_TAG = os.getenv(
 GBSERVER_DEFAULT_BUILDRUNNER_TYPE = os.getenv(
     ENV_VAR_DEFAULT_BUILDRUNNER_TYPE, "job"
 )  # One of job, process or thread.
-GB_ENVIRONMENT_FROM_ENV = os.getenv("GB_ENVIRONMENT", "").upper()
-GB_ENVIRONMENT_CONFIG = gb_environment_config(GB_ENVIRONMENT_FROM_ENV)
-GB_ENVIRONMENT = GB_ENVIRONMENT_CONFIG.env
-# The deployment's settings. The legacy GB_ENVIRONMENT entry supplies only what
-# GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_* leave unset.
-DEPLOYMENT_SETTINGS = load_deployment_settings(GB_ENVIRONMENT_CONFIG)
+# The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
+load_extra_server_runtime_configs()
+DEPLOYMENT_SETTINGS = load_deployment_settings()
+# The deployment name, upper-cased: the `gb_environment` step variable and the
+# name-keyed Lakehouse checks (transitional).
+GB_ENVIRONMENT = DEPLOYMENT_SETTINGS.deployment_name.upper()
 REQUIRE_PROD_SAFE_ARTIFACTS = DEPLOYMENT_SETTINGS.require_prod_safe_artifacts
+HF_RESOURCE_GROUP_SUFFIX = DEPLOYMENT_SETTINGS.hf_resource_group_suffix
 _default_gbserver_image_tag = (
     GBSERVER_GBSERVER_IMAGE_TAG if GBSERVER_GBSERVER_IMAGE_TAG else "latest"
 )
@@ -1029,9 +1030,7 @@ BUILDRUNNERJOB_IMAGE_OVERRIDE = os.getenv(ENV_VAR_BUILDRUNNERJOB_IMAGE, GBSERVER
 GBSERVER_BUILTIN_STEP_IMAGE = os.getenv(ENV_VAR_BUILTIN_STEP_IMAGE, GBSERVER_IMAGE)
 
 BUILDRUNNERJOB_NAMESPACE = DEPLOYMENT_SETTINGS.default_pod_namespace
-LAKEHOUSE_ENVIRONMENT = os.getenv(
-    "LAKEHOUSE_ENVIRONMENT", GB_ENVIRONMENT_CONFIG.lakehouse_environment
-)
+LAKEHOUSE_ENVIRONMENT = os.getenv("LAKEHOUSE_ENVIRONMENT", "")  # transitional
 
 # SQL ------------------------------
 GB_METADATA_STORAGE = os.getenv(ENV_VAR_METADATA_STORAGE, "sql").lower()
@@ -1064,16 +1063,12 @@ GBSERVER_WANDB_LOG_LEVEL = os.getenv(ENV_VAR_PREFIX + "_WANDB_LOG_LEVEL", "warni
 
 # Explicit driver, not SQLAlchemy's default for bare postgresql.
 GBSERVER_SQL_SCHEME = os.getenv(ENV_VAR_GBSERVER_SQL_SCHEME, "postgresql+psycopg")
-GBSERVER_SQL_HOST = os.getenv(
-    ENV_VAR_GBSERVER_SQL_HOST,
-    "05ed7d0c-3027-412e-bc75-23351a34b8fa.blrrvkdw0thh68l98t20.databases.appdomain.cloud",
-)
-GBSERVER_SQL_PORT = os.getenv(ENV_VAR_GBSERVER_SQL_PORT, "31842")
-GBSERVER_SQL_DBNAME = os.getenv(ENV_VAR_GBSERVER_SQL_DBNAME, "ibmclouddb")
+# Defaults suit a local PostgreSQL; a deployment sets its own.
+GBSERVER_SQL_HOST = os.getenv(ENV_VAR_GBSERVER_SQL_HOST, "localhost")
+GBSERVER_SQL_PORT = os.getenv(ENV_VAR_GBSERVER_SQL_PORT, "5432")
+GBSERVER_SQL_DBNAME = os.getenv(ENV_VAR_GBSERVER_SQL_DBNAME, "postgres")
 GBSERVER_SQL_SCHEMA = DEPLOYMENT_SETTINGS.default_sql_schema
-GBSERVER_SQL_USER = os.getenv(
-    ENV_VAR_GBSERVER_SQL_USER, "ibm_cloud_60dd7591_25f4_48a5_840d_4239660d304c"
-)
+GBSERVER_SQL_USER = os.getenv(ENV_VAR_GBSERVER_SQL_USER, "postgres")
 GBSERVER_SQL_PASSWD = os.getenv(ENV_VAR_GBSERVER_SQL_PASSWD, "")
 GBSERVER_SQL_SSLROOT_CERT_FILE = os.getenv(
     ENV_VAR_GBSERVER_SQL_SSLROOT_CERT_FILE,
@@ -1192,11 +1187,7 @@ PUBLIC_SPACE_NAME = "public"
 SPACE_REPO_CONFIG_BRANCH_NAME = DEPLOYMENT_SETTINGS.space_config_branch_name
 SPACE_REPO_BUILD_BRANCH_NAME = "main"  # tentative- may move to a different branch name
 PUBLIC_SPACE_GIT_URI = DEPLOYMENT_SETTINGS.public_space_git_uri
-PUBLIC_SPACE_LH_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.{GB_ENVIRONMENT_CONFIG.public_space_lh_subnamespace}"
-
-# Leaving the below contants for now as they seem to be used by tests
-PUBLIC_STAGING_SPACE_GIT_URI = gb_environment_config("STAGING").public_space_git_uri
-PUBLIC_PROD_SPACE_GIT_URI = gb_environment_config("PROD").public_space_git_uri
+PUBLIC_SPACE_LH_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.{DEPLOYMENT_SETTINGS.public_space_lh_subnamespace}"
 
 
 def truncate(s: str, l: int = GBSERVER_TRUNCATE_LENGTH) -> str:

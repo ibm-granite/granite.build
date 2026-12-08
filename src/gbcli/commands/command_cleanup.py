@@ -12,11 +12,10 @@ from gbcli.commands.common_options import (
     common_options,
     enforce_version_check,
 )
-from gbcli.utils.context import saved_contexts
+from gbcli.utils.context import github_domain, saved_contexts
 from gbcli.utils.gbconstants import CLIPBOARD_CHAR
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.utils import check_runnable_browser
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
 
 @click.command()
@@ -160,7 +159,7 @@ def cli(
                 callback=echo_callback
             )
             if "Error" not in remove_fork_output:
-                settings_url = f"https://{DEFAULT_GH_DOMAIN}/{remove_fork_output}/settings#danger-zone"
+                settings_url = f"https://{github_domain()}/{remove_fork_output}/settings#danger-zone"
                 click.echo(
                     f"Navigate to {settings_url}, scroll to the bottom 'Danger Zone' section, and select 'Delete this repository'"
                 )

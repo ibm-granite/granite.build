@@ -127,7 +127,7 @@ def _project(monkeypatch):
 @pytest.mark.parametrize("standalone", [True, False])
 def test_source_follows_provider_in_every_mode(standalone, provider, expected):
     with (
-        patch("gbcommon.types.gbenvconfig.is_standalone", return_value=standalone),
+        patch.object(idx, "is_standalone_server", return_value=standalone),
         patch.object(idx, "_resolve_lineage_provider", return_value=provider),
     ):
         assert idx.resolve_indexer_source() == expected

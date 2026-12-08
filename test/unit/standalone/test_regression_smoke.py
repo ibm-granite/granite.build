@@ -31,8 +31,8 @@ class TestModuleImports:
             GBSERVER_GITHUB_TOKEN,
         )
 
-    def test_import_env_config(self):
-        from gbserver.types.gbserverenvconfig import gb_environment_config
+    def test_import_deployment_settings(self):
+        from gbserver.types.deployment import load_deployment_settings  # noqa: F401
 
     def test_import_singleton_storage(self):
         from gbserver.storage.singleton_storage import (
@@ -359,36 +359,17 @@ class TestConstants:
 # ---------------------------------------------------------------------------
 
 
-class TestEnvironmentConfig:
-    """Verify all environment configs load without error."""
+class TestDeploymentSettings:
+    """The standalone defaults the regression smoke relies on."""
 
-    def test_dev_config(self):
-        from gbserver.types.gbserverenvconfig import gb_environment_config
+    def test_standalone_defaults(self):
+        from gbserver.types.deployment import load_deployment_settings
 
-        config = gb_environment_config("DEV")
-        assert config.env == "DEV"
-
-    def test_staging_config(self):
-        from gbserver.types.gbserverenvconfig import gb_environment_config
-
-        config = gb_environment_config("STAGING")
-        assert config.env == "STAGING"
-
-    def test_prod_config(self):
-        from gbserver.types.gbserverenvconfig import gb_environment_config
-
-        config = gb_environment_config("PROD")
-        assert config.env == "PROD"
-
-    def test_standalone_config(self):
-        from gbserver.types.gbserverenvconfig import gb_environment_config
-
-        config = gb_environment_config("STANDALONE")
-        assert config.env == "STANDALONE"
-        assert config.default_sql_schema == "standalone"
-        assert config.default_pod_namespace == "default"
-        assert config.lakehouse_environment == ""
-        assert config.web_ui_url == "http://localhost:8080/dashboard"
+        s = load_deployment_settings(environ={})
+        assert s.mode == "standalone"
+        assert s.default_sql_schema == "standalone"
+        assert s.default_pod_namespace == "default"
+        assert s.web_ui_url == "http://localhost:8080/dashboard"
 
 
 # ---------------------------------------------------------------------------

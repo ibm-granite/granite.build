@@ -15,8 +15,6 @@ import os
 os.environ.setdefault("GBSERVER_PORT", "8080")
 if os.environ.get("GBSERVER_HOST"):
     os.environ.pop("GB_CONTEXT", None)
-    # Transitional: standalone fallback if that server predates /deployment-config.
-    os.environ["GB_ENVIRONMENT"] = "STANDALONE"
 else:
     os.environ["GB_CONTEXT"] = "local"
 

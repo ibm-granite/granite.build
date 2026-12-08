@@ -25,7 +25,7 @@ pytestmark = pytest.mark.standalone
 )
 def test_providers_follow_the_auth_mode(auth_mode, providers):
     cfg = build_deployment_config(
-        load_deployment_settings(None, environ={}),
+        load_deployment_settings(environ={}),
         auth_mode=auth_mode,
         standalone=False,
         lakehouse_environment=None,
@@ -36,7 +36,6 @@ def test_providers_follow_the_auth_mode(auth_mode, providers):
 
 def test_deployed_document():
     settings = load_deployment_settings(
-        None,
         environ={
             "GBSERVER_DEPLOYMENT_NAME": "team-a",
             "GBSERVER_MODE": "deployed",
@@ -59,7 +58,7 @@ def test_deployed_document():
 
 def test_standalone_document():
     cfg = build_deployment_config(
-        load_deployment_settings(None, environ={}),
+        load_deployment_settings(environ={}),
         auth_mode="apikey",
         standalone=True,
         lakehouse_environment="",

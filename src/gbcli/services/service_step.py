@@ -7,7 +7,7 @@ from typing import Any, List, Optional
 
 from requests import HTTPError
 
-from gbcli.utils.context import cli_config
+from gbcli.utils.context import cli_config, github_domain
 from gbcli.utils.gbconstants import (
     ASSETS_REPO_URL,
     STEP_FILENAME,
@@ -17,7 +17,6 @@ from gbcli.utils.gbconstants import (
 from gbcli.utils.gh_clone import download_repo_file, list_repo_tree
 from gbcli.utils.spaceutil import resolve_space
 from gbcli.utils.utils import parse_markdown_str, remove_suffix
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbcommon.types.stepconfig import (
     StepConfig,
     StepEnvironmentTypeConfig,
@@ -124,7 +123,7 @@ def list_steps(
             steps.append(
                 {
                     "step_name": file_path[1],
-                    "description": f"https://{DEFAULT_GH_DOMAIN}/{steps_org}/{steps_name}/tree/{branch_name}/{file['path']}",
+                    "description": f"https://{github_domain()}/{steps_org}/{steps_name}/tree/{branch_name}/{file['path']}",
                 }
             )
 

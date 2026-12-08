@@ -38,7 +38,6 @@ from gbserver.types.constants import (
     DEPLOYMENT_SETTINGS,
     ENV_VAR_GBSERVER_K8S_USE_ASPERA,
     ENV_VAR_GBSERVER_LSF_USE_ASPERA,
-    GB_ENVIRONMENT_CONFIG,
     GBSERVER_GBSERVER_IMAGE_TAG,
     GBSERVER_GITHUB_TOKEN,
     GBSERVER_METRICS_AUTH_TOKEN,
@@ -46,6 +45,7 @@ from gbserver.types.constants import (
     K8S_USE_ASPERA,
     LSF_USE_ASPERA,
 )
+from gbserver.types.deployment import forwarded_settings_env
 from gbserver.types.status import Status
 from gbserver.utils.logger import get_logger
 from gbserver.utils.template import fill_template
@@ -92,12 +92,12 @@ class BuildRunnerJob(AbstractBuildRunner):
         # it (and its build) running, since the runner pod outlives the watcher.
         self.is_detach_requested = False
         self.is_running = False
-        curr_env = GB_ENVIRONMENT_CONFIG
         # The exact image tag with commit will be specified in env var in the container
         self.override_image = BUILDRUNNERJOB_IMAGE_OVERRIDE
-        assert self.override_image != "", "invalid build-runner image"
-        image_namespace = f"/gb-{curr_env.env.lower()}/"
-        self.override_image = self.override_image.replace("/gb-prod/", image_namespace)
+        assert self.override_image, (
+            "no build-runner image: set GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE "
+            "or GBSERVER_IMAGE_REPOSITORY"
+        )
         if GBSERVER_GBSERVER_IMAGE_TAG is not None:
             image_without_tag, _ = self.override_image.split(":")
             self.override_image = image_without_tag + ":" + GBSERVER_GBSERVER_IMAGE_TAG
@@ -114,6 +114,8 @@ class BuildRunnerJob(AbstractBuildRunner):
         build_runner_extra_env_vars: dict[str, Any] = {
             ENV_VAR_GBSERVER_K8S_USE_ASPERA: K8S_USE_ASPERA,
             ENV_VAR_GBSERVER_LSF_USE_ASPERA: LSF_USE_ASPERA,
+            # The runner resolves the same deployment settings as this server.
+            **forwarded_settings_env(DEPLOYMENT_SETTINGS),
         }
 
         # Make sure the test env vars are copied to the buildrunner for testing.
@@ -132,7 +134,6 @@ class BuildRunnerJob(AbstractBuildRunner):
             "build_workspace_pvc_name": BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
             "configmap_name": BUILDRUNNERJOB_CONFIGMAP_NAME,
             "termination_grace_period_seconds": BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
-            "dev_staging_prod_env": curr_env.env,
             "build_runner_extra_env_vars": build_runner_extra_env_vars,
         }
         logger.info("self.build_runner_data: %s", self.build_runner_data)

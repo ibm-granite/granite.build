@@ -11,9 +11,8 @@ these need no credentials and no live server.
 Ported from gbcli-upstream test/integration/test_help_text.py. The original drove
 the installed ``llmb`` entry point via subprocess; here we exercise the same
 ``gbcli`` group in-process with Click's CliRunner so the tests run with zero
-infrastructure. The runner pins ``GB_ENVIRONMENT=DEV`` so the standalone-mode guards
-(which would short-circuit guarded subcommands like ``secret list`` before Click can
-print help) do not interfere.
+infrastructure. The standalone-mode guards (which would short-circuit guarded subcommands like
+``secret list`` before Click can print help) are patched off.
 """
 
 import pytest
@@ -23,8 +22,19 @@ from gbcli.cli import gbcli
 
 pytestmark = pytest.mark.standalone
 
-# Pin a non-standalone environment so guarded subcommands still render --help.
-_HELP_ENV = {"GB_ENVIRONMENT": "DEV"}
+_HELP_ENV: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _deployed_server():
+    """Guarded (cloud-only) groups check the server before click prints help."""
+    from unittest.mock import patch
+
+    with patch(
+        "gbcli.commands.common_options.is_standalone_context", return_value=False
+    ):
+        yield
+
 
 # All top-level command groups
 _COMMAND_GROUPS = [

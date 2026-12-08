@@ -144,7 +144,7 @@ def check_and_init_for_standalone(space_dir: Optional[str] = None) -> None:
     """Initialize the process for standalone mode; no-op outside standalone.
 
     Safe to call near the top of every gbserver command: it returns immediately
-    unless ``GB_ENVIRONMENT=STANDALONE``, so non-standalone (cloud) runs are
+    unless the server is standalone, so non-standalone (cloud) runs are
     unaffected. In standalone mode it performs the one-time process setup the
     command needs before doing any storage work:
 
@@ -178,13 +178,13 @@ def check_and_init_for_standalone(space_dir: Optional[str] = None) -> None:
 
     # 1. Apply the shared standalone env-var defaults (single source of truth in
     #    constants.STANDALONE_ENV_DEFAULTS), only where not already set so the
-    #    user can override. GB_ENVIRONMENT is not in that dict — it's the trigger
+    #    user can override. The mode is not in that dict — it's the trigger
     #    (the is_standalone_server() guard above), already set by the time we get here.
     for key, value in STANDALONE_ENV_DEFAULTS.items():
         os.environ.setdefault(key, value)
 
     # 2. Re-evaluate constants captured at import time before our env-var
-    #    defaults were applied (e.g. GB_METADATA_STORAGE, GB_ENVIRONMENT).
+    #    defaults were applied (e.g. GB_METADATA_STORAGE, the deployment settings).
     import importlib
 
     import gbserver.types.constants

@@ -44,8 +44,8 @@ class TestGbserverHostOverride:
         monkeypatch.setenv("GBSERVER_PORT", "18080")
         assert gbconstants.gbserver_instance() == "http://127.0.0.1:18080"
 
-    @pytest.mark.parametrize("gb_env", ["PROD", "STAGING", "DEV", "STANDALONE"])
-    def test_override_wins_in_every_environment(self, monkeypatch, gb_env):
+    @pytest.mark.parametrize("gb_env", ["PROD", "STANDALONE"])
+    def test_host_override_ignores_gb_environment(self, monkeypatch, gb_env):
         monkeypatch.setenv("GB_ENVIRONMENT", gb_env)
         monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
@@ -58,10 +58,14 @@ class TestWebUiUrl:
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
         assert gbconstants.web_ui_url() == EXTERNAL_WEB_UI
 
-    def test_falls_back_to_the_deployment_config(self, monkeypatch):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
-        expected = context.config_from_legacy("STAGING").web_ui_url
-        assert expected and gbconstants.web_ui_url() == expected
+    def test_falls_back_to_the_deployment_config(self):
+        from gbcommon.types.deploymentconfig import DeploymentConfig
+
+        cfg = DeploymentConfig(web_ui_url="https://ui.example.com")
+        context.save_context("a", "https://a.example.com", cfg)
+        context.set_current_context("a")
+        context.reset_cache()
+        assert gbconstants.web_ui_url() == "https://ui.example.com"
 
     def test_build_links_follow_the_active_context(self, monkeypatch):
         from gbcli.utils import utils

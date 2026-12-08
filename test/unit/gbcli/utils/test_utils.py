@@ -9,6 +9,7 @@ no mocks and no IBM infrastructure required.
 """
 
 import unittest
+from unittest.mock import patch
 
 import pytest
 
@@ -42,29 +43,30 @@ class TestUtils(unittest.TestCase):
         x = generate_unique_id()
         assert len(x) == 8
 
-    def test_resolve_canonical_expression_to_url(self):
+    @patch("gbcli.utils.utils.github_domain", return_value="ghe.example.com")
+    def test_resolve_canonical_expression_to_url(self, _domain):
         """test resolve_canonical_expression_to_url with multiple cases"""
 
         test_cases = [
             {
                 "expression": "space-abc",
-                "expected": "https://github.ibm.com/granite-dot-build/space-abc",
+                "expected": "https://ghe.example.com/granite-dot-build/space-abc",
             },
             {
                 "expression": "granite-dot-build/space-abc",
-                "expected": "https://github.ibm.com/granite-dot-build/space-abc",
+                "expected": "https://ghe.example.com/granite-dot-build/space-abc",
             },
             {
-                "expression": "github.ibm.com/granite-dot-build/space-abc",
-                "expected": "https://github.ibm.com/granite-dot-build/space-abc",
+                "expression": "ghe.example.com/granite-dot-build/space-abc",
+                "expected": "https://ghe.example.com/granite-dot-build/space-abc",
             },
             {
-                "expression": "https://github.ibm.com/granite-dot-build/space-abc",
-                "expected": "https://github.ibm.com/granite-dot-build/space-abc",
+                "expression": "https://ghe.example.com/granite-dot-build/space-abc",
+                "expected": "https://ghe.example.com/granite-dot-build/space-abc",
             },
             {
                 "expression": "/space-abc",
-                "expected": "https://github.ibm.com/granite-dot-build/space-abc",
+                "expected": "https://ghe.example.com/granite-dot-build/space-abc",
             },
         ]
 
@@ -75,16 +77,17 @@ class TestUtils(unittest.TestCase):
                 )
                 self.assertEqual(result, case["expected"])
 
-    def test_resolve_url_to_canonical_expression(self):
+    @patch("gbcli.utils.utils.github_domain", return_value="ghe.example.com")
+    def test_resolve_url_to_canonical_expression(self, _domain):
         """test resolve_url_to_canonical_expression"""
 
         test_cases = [
             {
-                "url": "https://github.ibm.com/granite-dot-build/space-abc",
+                "url": "https://ghe.example.com/granite-dot-build/space-abc",
                 "expected": "space-abc",
             },
             {
-                "url": "https://github.ibm.com/project-org/space-abc",
+                "url": "https://ghe.example.com/project-org/space-abc",
                 "expected": "project-org/space-abc",
             },
         ]

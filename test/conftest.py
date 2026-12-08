@@ -94,7 +94,6 @@ SECRET_MANAGER_ENDPOINT = "https://c78b6ab2-edd0-407e-afac-5892d6017045.us-south
 
 TEST_REQUIRED_ENV_VARS = [
     # GB Server Configuration
-    "GB_ENVIRONMENT",
     "GBSERVER_RAISE_BUILD_EXCEPTIONS",  # Have build tests fail on buildrunner exceptions
     # GB Test Configuration
     "GBTEST_HAS_COMPUTE_CLUSTER_ACCESS",
@@ -115,7 +114,6 @@ TEST_REQUIRED_ENV_VARS = [
 ]
 
 DEFAULT_NON_SECRET_ENV_VAR_VALUES = {}
-DEFAULT_NON_SECRET_ENV_VAR_VALUES["GB_ENVIRONMENT"] = "DEV"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_COMPUTE_CLUSTER_ACCESS"] = "True"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_GB_CLUSTER_ACCESS"] = "True"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBSERVER_RAISE_BUILD_EXCEPTIONS"] = "True"
@@ -356,7 +354,7 @@ def _default_mock_in_mock_mode(mock_var: str, live_var: str) -> None:
         mock_var: the mock flag, e.g. GBTEST_MOCK_HF or GBTEST_MOCK_COS.
         live_var: the whole-run live opt-in, e.g. GBTEST_LIVE_HF.
     """
-    from gbcommon.types.gbenvconfig import getenv_boolean
+    from gbcommon.utils.env import getenv_boolean
 
     mocked = True
     if os.environ.get(mock_var, "").strip():
@@ -364,6 +362,16 @@ def _default_mock_in_mock_mode(mock_var: str, live_var: str) -> None:
     if os.environ.get(live_var, "").lower() == "true":
         mocked = False
     os.environ[mock_var] = "true" if mocked else "false"
+
+
+def _default_deployment() -> None:
+    """With no GB_ENVIRONMENT/GBSERVER_MODE, test a deployed server named DEV.
+
+    What GB_ENVIRONMENT=DEV used to give; a suite that sets either keeps its own.
+    """
+    if not (os.getenv("GB_ENVIRONMENT") or os.getenv("GBSERVER_MODE")):
+        os.environ["GBSERVER_MODE"] = "deployed"
+        os.environ.setdefault("GBSERVER_DEPLOYMENT_NAME", "DEV")
 
 
 def pytest_sessionstart(session):
@@ -399,6 +407,8 @@ def pytest_sessionstart(session):
         ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT,
         os.environ[ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT],
     )
+
+    _default_deployment()
 
     if test_mode != "live":
         # Mock mode: apply placeholder env vars so modules can import safely
@@ -467,33 +477,10 @@ def pytest_sessionstart(session):
         enable_env_var_override = value == "true"
         set_test_env(sps_api_key, enable_env_var_override)
 
-        # If GBTEST_GB_CLUSTER_PROJECT is set, also set the backend namespace and buildrunnerjob namespace
-        # so that runtime code uses the same namespace as the test cluster login
+        # If GBTEST_GB_CLUSTER_PROJECT is set, run buildrunner jobs in that namespace
+        # so runtime code uses the same namespace as the test cluster login.
         gbtest_cluster_project = os.getenv("GBTEST_GB_CLUSTER_PROJECT")
         if gbtest_cluster_project:
-            gb_env = os.getenv("GB_ENVIRONMENT", "STAGING").upper()
-            if gb_env == "STAGING":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            elif gb_env == "DEV":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_DEV"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_DEV={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            elif gb_env == "PROD":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_PROD"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_PROD={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            # Also set BUILDRUNNERJOB_NAMESPACE directly
             os.environ["GBSERVER_BUILDRUNNERJOB_NAMESPACE"] = gbtest_cluster_project
             logger.info(
                 f"Setting GBSERVER_BUILDRUNNERJOB_NAMESPACE={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
@@ -922,7 +909,7 @@ def allow_bash_environment():
     """Allow constructing the Bash environment in a non-STANDALONE test run.
 
     Bash refuses to run outside a STANDALONE server (it executes step commands
-    on the server host). Tests run as GB_ENVIRONMENT=DEV, so a test that builds
+    on the server host). Tests run as deployment DEV, so a test that builds
     a Bash instance directly opts in with
     ``pytestmark = pytest.mark.usefixtures("allow_bash_environment")``.
     """

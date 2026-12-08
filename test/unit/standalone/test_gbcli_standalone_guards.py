@@ -15,6 +15,7 @@ default), so ``secret`` subcommands must reach the server rather than being reje
 """
 
 import importlib
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
@@ -128,7 +129,10 @@ class TestGbcliStandaloneGuards:
         runner = CliRunner()
         # Force a non-standalone environment so the guard is a no-op. The command may
         # still fail later (no credentials), but it must not emit the standalone warning.
-        result = runner.invoke(cli, subcommand, env={"GB_ENVIRONMENT": "PROD"})
+        with patch(
+            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        ):
+            result = runner.invoke(cli, subcommand)
 
         assert WARNING_FRAGMENT not in result.output, (
             f"standalone warning should not appear for '{group_name}' outside "

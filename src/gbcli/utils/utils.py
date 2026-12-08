@@ -37,6 +37,7 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
+from gbcli.utils.context import github_domain
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     SPACE_REPO_NAME,
@@ -47,11 +48,10 @@ from gbcli.utils.gbconstants import (
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.spaceutil import resolve_space
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
-_KNOWN_GH_DOMAINS = list(
-    dict.fromkeys([DEFAULT_GH_DOMAIN, "github.ibm.com", "github.com"])
-)
+
+def _known_gh_domains() -> list:
+    return list(dict.fromkeys([github_domain(), "github.com"]))
 
 
 def normalize_to_filename(value: str, allow_unicode: bool = False) -> str:
@@ -231,7 +231,7 @@ def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
         expression = expression[:-1]
 
     # Strip any known GitHub URL prefix
-    for domain in _KNOWN_GH_DOMAINS:
+    for domain in _known_gh_domains():
         if expression.startswith(f"https://{domain}/"):
             expression = expression[len(f"https://{domain}/") :]
             break
@@ -255,7 +255,7 @@ def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
     if addSuffix:
         suffix = ".git"
 
-    return f"https://{DEFAULT_GH_DOMAIN}/{space_org}/{space_repo_name}{suffix}"
+    return f"https://{github_domain()}/{space_org}/{space_repo_name}{suffix}"
 
 
 def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
@@ -265,7 +265,7 @@ def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
     """
 
     expression = url
-    for domain in _KNOWN_GH_DOMAINS:
+    for domain in _known_gh_domains():
         prefix = f"https://{domain}/"
         if expression.startswith(prefix):
             expression = expression[len(prefix) :]

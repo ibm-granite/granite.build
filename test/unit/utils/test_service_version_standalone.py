@@ -44,7 +44,9 @@ class TestGetGbserverVersionStandaloneToken:
 
     def test_empty_token_rejected_outside_standalone(self, monkeypatch, captured_call):
         """An empty token must still raise 'not logged in' outside standalone mode."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr(
+            "gbcli.services.service_version.requires_token", lambda: True
+        )
 
         with pytest.raises(Exception) as exc_info:
             service_version.get_gbserver_version("", quiet=True, callback=None)
@@ -54,7 +56,9 @@ class TestGetGbserverVersionStandaloneToken:
 
     def test_nonempty_token_works_outside_standalone(self, monkeypatch, captured_call):
         """A normal (non-empty) token still works outside standalone mode."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr(
+            "gbcli.services.service_version.requires_token", lambda: True
+        )
 
         result = service_version.get_gbserver_version(
             "some-token", quiet=True, callback=None

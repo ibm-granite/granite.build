@@ -10,6 +10,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from gbcommon.types.constants import get_gh_credentials_section
+
+# The section the CLI uses for the default GitHub host.
+GH_SECTION = get_gh_credentials_section()
+
 # ---------------------------------------------------------------------------
 # PKCE helper tests
 # ---------------------------------------------------------------------------
@@ -393,7 +398,7 @@ class TestCredentialStorage:
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
             '[user]\ndefault_provider = "other"\n\n'
-            '[user.github]\ntoken = "ghp_x"\nlogin = "u"\nemail = "u@example.com"\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_x"\nlogin = "u"\nemail = "u@example.com"\n'
         )
 
         with patch(
@@ -467,7 +472,7 @@ class TestCredentialStorage:
         """
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user.github]\ntoken = "ghp_test_token"\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_test_token"\n'
             'login = "testuser"\nemail = "test@example.com"\n'
         )
 
@@ -734,7 +739,7 @@ class TestAuthProviderCommand:
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
             '[user]\ndefault_provider = "github"\n\n'
-            '[user.github]\ntoken = "ghp_x"\nlogin = "testuser"\nemail = "t@example.com"\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_x"\nlogin = "testuser"\nemail = "t@example.com"\n'
         )
 
         runner = CliRunner()
@@ -743,7 +748,7 @@ class TestAuthProviderCommand:
                 instance = MockCreds.return_value
                 instance.provider = "github"
                 instance.get.side_effect = lambda key, section="default": {
-                    ("login", "user.github"): "testuser",
+                    ("login", GH_SECTION): "testuser",
                 }.get((key, section))
                 result = runner.invoke(provider)
 
@@ -799,9 +804,9 @@ class TestAuthProviderCommand:
         with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
             instance = MockCreds.return_value
             instance.get.side_effect = lambda key, section="default": {
-                ("token", "user.github"): "ghp_x",
-                ("login", "user.github"): "testuser",
-                ("email", "user.github"): "t@example.com",
+                ("token", GH_SECTION): "ghp_x",
+                ("login", GH_SECTION): "testuser",
+                ("email", GH_SECTION): "t@example.com",
             }.get((key, section))
             result = runner.invoke(provider, ["--set", "github"])
 

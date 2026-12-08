@@ -35,6 +35,7 @@ from gbcli.utils.context import (
     active_context_or_exit,
     api_key_only,
     cli_config,
+    github_domain,
     requires_token,
     spaces_from_server,
 )
@@ -97,7 +98,7 @@ from gbcli.utils.utils import (
     remove_suffix,
 )
 from gbcommon.types.buildconfig import BuildConfig
-from gbcommon.types.constants import BUILD_YAML_BASE_KEYS, DEFAULT_GH_DOMAIN
+from gbcommon.types.constants import BUILD_YAML_BASE_KEYS
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +220,7 @@ def build_init(
         if space:
             template_repo = resolved_space.get("git_repo_uri")
         elif template_repo != None:
-            if not any(d in template_repo for d in {DEFAULT_GH_DOMAIN, "github.com"}):
+            if not any(d in template_repo for d in {github_domain(), "github.com"}):
                 if callback is not None:
                     callback(
                         callback_event="error",

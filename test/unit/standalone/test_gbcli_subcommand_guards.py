@@ -17,6 +17,7 @@ streams by default on Click 8.1.x, where accessing ``result.stderr`` raises.
 """
 
 import importlib
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
@@ -48,9 +49,14 @@ class TestSubcommandStandaloneGuards:
 
     @pytest.mark.parametrize("module_path,argv", GUARDED_SUBCOMMANDS)
     def test_not_blocked_outside_standalone(self, module_path: str, argv: list):
-        result = CliRunner().invoke(
-            _cli(module_path), argv, env={"GB_ENVIRONMENT": "PROD"}
-        )
+        with (
+            patch(
+                "gbcli.commands.common_options.is_standalone_context",
+                return_value=False,
+            ),
+            patch("gbcli.commands.command_build.has_github", return_value=True),
+        ):
+            result = CliRunner().invoke(_cli(module_path), argv)
         assert WARNING_FRAGMENT not in result.output, (
             f"standalone warning should not appear for {argv} outside standalone, "
             f"got: {result.output!r}"

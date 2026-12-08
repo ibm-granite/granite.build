@@ -10,6 +10,7 @@ cache/profile that ``--refresh`` repopulates is never used (writing it would als
 """
 
 import importlib
+from unittest.mock import patch
 
 from click.testing import CliRunner
 
@@ -46,11 +47,12 @@ class TestSpaceRefreshStandalone:
         runner = CliRunner()
         # The command may fail later (no gbserver/credentials), but it must not emit the
         # standalone --refresh warning.
-        result = runner.invoke(
-            _space_cli(),
-            ["list", "--all", "--refresh", "--skip-version-check"],
-            env={"GB_ENVIRONMENT": "PROD"},
-        )
+        with patch(
+            "gbcli.commands.command_space.spaces_from_server", return_value=False
+        ):
+            result = runner.invoke(
+                _space_cli(), ["list", "--all", "--refresh", "--skip-version-check"]
+            )
 
         assert WARNING_FRAGMENT not in result.output, (
             f"--refresh standalone warning should not appear outside standalone mode, "

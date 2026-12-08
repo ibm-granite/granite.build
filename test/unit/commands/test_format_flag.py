@@ -17,7 +17,7 @@ from gbcli.commands.command_tag import cli as tag_cli
 from gbcli.commands.command_template import cli as template_cli
 from gbcli.commands.command_version import cli as version_cli
 from gbcli.utils.gbconstants import ARTIFACT_LIST_HEADERS
-from gbcommon.types.gbenvconfig import is_standalone
+from gbserver.types.deployment import is_standalone_server
 
 
 class TestFormatFlag:
@@ -43,7 +43,7 @@ class TestFormatFlag:
         Args:
             result: The Click ``Result`` from ``CliRunner.invoke``.
         """
-        if is_standalone():
+        if is_standalone_server():
             assert result.exit_code != 0, (
                 f"Expected non-zero exit in STANDALONE mode, got "
                 f"{result.exit_code}. Output: {result.output}"

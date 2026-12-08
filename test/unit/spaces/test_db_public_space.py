@@ -143,7 +143,7 @@ def test_load_paths_never_reach_git(no_git, monkeypatch):
     assert space.identity_uri.startswith("git+ssh://github.example.com/org/")
     # space.yaml readers (local-secrets isolation, standalone secrets admin).
     assert load_space_config(get_space_config_uri(row)).name == "public"
-    monkeypatch.setattr("gbcommon.types.gbenvconfig.is_standalone", lambda: True)
+    monkeypatch.setattr("gbserver.types.deployment.is_standalone_server", lambda: True)
     secrets_api._space_secret_manager_cache.clear()
     admin = secrets_api._get_space_secret_admin(
         {

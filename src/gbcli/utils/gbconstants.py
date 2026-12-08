@@ -6,41 +6,14 @@ All of the common constants.
 
 import logging
 import os
-import sys
 from sys import platform
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
-from gbcommon.types.gbenvconfig import (
-    gb_env_normalize,
-    getenv_boolean,
-)
+from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
 
 PROJECT_NAME = "LLM.build"
-
-
-# environments
-GB_ENVIRONMENT_DEFAULT = "PROD"
-
-
-def gb_env_formating(value: str, type: str) -> str:
-    """Normalize env name with sys.exit on invalid input (CLI behavior)."""
-    try:
-        return gb_env_normalize(value, type)
-    except ValueError as e:
-        sys.exit(str(e))
-
-
-def gb_environment() -> str:
-    GB_ENVIRONMENT = gb_env_formating(
-        os.environ.get("GB_ENVIRONMENT"), "Environment variable GB_ENVIRONMENT"
-    )
-
-    if GB_ENVIRONMENT is None:
-        GB_ENVIRONMENT = GB_ENVIRONMENT_DEFAULT
-
-    return GB_ENVIRONMENT
 
 
 def hf_token() -> str:
@@ -176,7 +149,7 @@ def lakehouse_environment() -> str:
 
 
 def hf_organization_default() -> str:
-    return _ctx().config.huggingface.organization or "ibm-research"
+    return _ctx().config.huggingface.organization or ""
 
 
 def hf_enterprise_organizations():

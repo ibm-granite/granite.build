@@ -44,7 +44,8 @@ class TestUpdateBuildStandaloneToken:
         assert patched["token"] == ""
 
     def test_empty_token_rejected_outside_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcli.services.service_build.requires_token", lambda: True)
+        monkeypatch.setattr("gbcli.utils.gbserver.requires_token", lambda: True)
 
         with pytest.raises(Exception) as exc_info:
             service_build.update_build("", "bid", description="hi")
@@ -53,7 +54,8 @@ class TestUpdateBuildStandaloneToken:
         assert "token" not in patched  # never reached the gbserver call
 
     def test_nonempty_token_works_outside_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcli.services.service_build.requires_token", lambda: True)
+        monkeypatch.setattr("gbcli.utils.gbserver.requires_token", lambda: True)
 
         result = service_build.update_build("real-token", "bid", description="hi")
 
@@ -102,7 +104,9 @@ class TestUpdateBuildGserverStandaloneGuard:
             sent["url"] = url
             return {"build": {}}
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcli.services.service_build.requires_token", lambda: True)
+
+        monkeypatch.setattr("gbcli.utils.gbserver.requires_token", lambda: True)
         monkeypatch.setattr(gbserver, "gbserver_put", _fake_put)
 
         result = gbserver.update_build_gserver(

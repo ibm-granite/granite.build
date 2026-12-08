@@ -30,7 +30,8 @@ from gbcommon.types.testing import is_hf_mocked, standalone_rg_environment
 from gbcommon.uri.uri import URI
 from gbcommon.utils.fs_lock import SharedFileSystemLock
 from gbserver.types.artifact import ArtifactType
-from gbserver.types.constants import GB_ENVIRONMENT
+from gbserver.types.constants import HF_RESOURCE_GROUP_SUFFIX
+from gbserver.types.deployment import is_standalone_server
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -952,9 +953,9 @@ class HfURI(URI):
         By convention, GB space names are prefixed with ``_GB_RG_SPACE_NAME_PREFIX``
         to form the resource group name used in HuggingFace Enterprise.
 
-        For non-production environments (STAGING, DEV), a lowercase environment
-        suffix is appended to differentiate resource groups within the same HF
-        organization (e.g. ``gbspace-public-staging``).
+        A deployment's ``hf_resource_group_suffix`` setting is appended to keep
+        resource groups apart within one HF organization (e.g.
+        ``gbspace-public-staging``).
 
         Args:
             space_name: The GB space name to convert.
@@ -968,19 +969,16 @@ class HfURI(URI):
             space_name.strip().lower(), space_name
         )
         name = f"{_GB_RG_SPACE_NAME_PREFIX}{canonical}"
-        upper_env = GB_ENVIRONMENT.upper() if GB_ENVIRONMENT else ""
-        if upper_env in ("STAGING", "DEV"):
-            name = f"{name}-{GB_ENVIRONMENT.lower()}"
-        elif upper_env == "STANDALONE" and (rg_env := standalone_rg_environment()):
+        suffix = HF_RESOURCE_GROUP_SUFFIX
+        if not suffix and is_standalone_server():
             # A test run can redirect the standalone group to one it owns; a real
-            # standalone user gets the production group (see
+            # standalone user gets the unsuffixed group (see
             # GBTEST_STANDALONE_ENVIRONMENT).
-            name = f"{name}-{rg_env.lower()}"
+            suffix = standalone_rg_environment()
+        if suffix:
+            name = f"{name}-{suffix.lower()}"
         logger.debug(
-            "Resolved resource group name '%s' from space '%s' (env=%s)",
-            name,
-            space_name,
-            GB_ENVIRONMENT,
+            "Resolved resource group name '%s' from space '%s'", name, space_name
         )
         return name
 

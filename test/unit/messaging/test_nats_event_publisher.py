@@ -52,7 +52,7 @@ class TestBuildEventPublisherBackendSelection:
         os.environ.pop("RABBITMQ_HOST", None)
         assert BuildEventPublisher.is_configured() is True
 
-    @patch.dict(os.environ, {"GB_ENVIRONMENT": "PROD"}, clear=False)
+    @patch.dict(os.environ, {"GBSERVER_MODE": "deployed"}, clear=False)
     @patch("gbserver.messaging.build_event_publisher.HAS_NATS", False)
     def test_is_configured_false_without_nats_or_rabbitmq(self):
         """is_configured() returns False when neither backend is available."""

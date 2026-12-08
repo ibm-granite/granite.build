@@ -139,3 +139,33 @@ def migrate_if_needed() -> List[str]:
         file=sys.stderr,
     )
     return names
+
+
+def adopt_legacy_sections(context_name: str, deployment_name: Optional[str]) -> bool:
+    """Carry the legacy space cache/profiles matching the server's deployment name
+    into ``context_name``, unless another context already took them.
+
+    For a login to a server the one-time migration couldn't place (no URL source).
+    Returns whether anything was adopted.
+    """
+    from gbcli.utils.gbcredentials import GBConfig
+
+    env = (deployment_name or "").upper()
+    if env not in LEGACY_SPACE_SECTIONS:
+        return False
+    adopted = []
+
+    def apply(c):
+        contexts = c.data.get("contexts", {})
+        spaces = _dig(c.data, LEGACY_SPACE_SECTIONS[env])
+        entry = contexts.get(context_name)
+        taken = any(e.get("legacy_env") == env for e in contexts.values())
+        if spaces and entry is not None and not taken and "spaces" not in entry:
+            entry["spaces"] = _normalize_profiles(copy.deepcopy(spaces))
+            entry["legacy_env"] = env
+            adopted.append(env)
+
+    cfg = GBConfig()
+    if _dig(cfg.data, LEGACY_SPACE_SECTIONS[env]):
+        cfg.update(apply)
+    return bool(adopted)

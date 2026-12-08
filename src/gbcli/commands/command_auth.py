@@ -21,9 +21,8 @@ from gbcli.utils.context import (
     ContextError,
     active_context,
     api_key_only,
-    config_from_legacy,
     current_context_name,
-    legacy_env_for_server,
+    github_domain,
     normalize_server_url,
     reset_cache,
     reset_context_object,
@@ -228,15 +227,7 @@ def _login_target(server, context_name):
     from gbcli.utils import context  # resolved per call (patchable)
 
     server = normalize_server_url(server)
-    legacy_env = None
-    try:
-        config = context.fetch_deployment_config(server)
-    except ContextError:
-        # Transitional: a server predating /deployment-config.
-        legacy_env = legacy_env_for_server(server)
-        if not legacy_env:
-            raise
-        config = config_from_legacy(legacy_env)
+    config = context.fetch_deployment_config(server)
     name = context_name or _default_context_name(config, server)
     validate_context_name(name)
     existing = saved_contexts().get(name)
@@ -245,9 +236,8 @@ def _login_target(server, context_name):
             f"Context '{name}' already points at {existing.get('server')}; "
             "choose another name with --context."
         )
-    source = "legacy" if legacy_env else "server"
-    target = Context(name, server, KIND_SAVED, legacy_env=legacy_env, _config=config)
-    target.config_source = source
+    target = Context(name, server, KIND_SAVED, _config=config)
+    target.config_source = "server"
     return target, True
 
 
@@ -257,6 +247,8 @@ def _default_context_name(config, server: str) -> str:
 
 
 def _save_login_context(target, switch: bool) -> None:
+    from gbcli.utils.config_migration import adopt_legacy_sections
+
     save_context(
         target.name,
         target.server,
@@ -264,6 +256,8 @@ def _save_login_context(target, switch: bool) -> None:
         legacy_env=target.legacy_env,
         source=target.config_source or "server",
     )
+    if adopt_legacy_sections(target.name, target.config.deployment.name):
+        click.echo("Carried over your space settings from the previous gb setup.")
     if switch or current_context_name() is None:
         set_current_context(target.name)
         click.echo(f'Switched to context "{target.name}".')
@@ -475,7 +469,10 @@ def _get_provider_login(creds: GBCredentials, internal_provider: str) -> str:
     if internal_provider == SSO_PROVIDER:
         return creds.get("login", section=creds.sso_section) or ""
     if internal_provider == "github":
-        return creds.get("login", section=get_gh_credentials_section()) or ""
+        return (
+            creds.get("login", section=get_gh_credentials_section(github_domain()))
+            or ""
+        )
     if internal_provider == "apikey":
         return creds.get("login", section=creds.apikey_section) or ""
     return ""
@@ -483,7 +480,7 @@ def _get_provider_login(creds: GBCredentials, internal_provider: str) -> str:
 
 def _has_github_credentials(creds: GBCredentials) -> bool:
     """Check if GitHub credentials exist (without network validation)."""
-    gh_section = get_gh_credentials_section()
+    gh_section = get_gh_credentials_section(github_domain())
     fields = [
         creds.get("token", section=gh_section),
         creds.get("login", section=gh_section),

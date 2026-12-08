@@ -7,15 +7,16 @@
 Resolved, lowest to highest precedence, from:
 
 1. built-in standalone-safe defaults (``GBServerDeploymentSettings`` field defaults);
-2. the legacy ``GB_ENVIRONMENT`` table entry (transitional, see ``legacy_defaults``);
-3. a YAML file named by ``GBSERVER_DEPLOYMENT_CONFIG`` (keys are field names);
+2. a YAML file named by ``GBSERVER_DEPLOYMENT_CONFIG`` (keys are field names);
+3. ``GBSERVER_DEPLOYMENT_CONFIG_JSON``: settings forwarded to build runner pods;
 4. the ``GBSERVER_*`` env vars in ``ENV_VARS``.
 
-Field names match the legacy ``GBEnvConfig`` ones where both exist, so a
-``--server-runtime-config`` file is also a valid deployment config file.
+The deprecated ``GB_ENVIRONMENT`` only supplies the deployment name and mode,
+when those are unset.
 """
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
@@ -23,10 +24,12 @@ from typing import Any, Dict, List, Literal, Optional
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from gbcommon.types import gbenvconfig
-from gbcommon.types.gbenvconfig import GBEnvConfig, parse_boolean
+from gbcommon.utils.env import parse_boolean
+
+logger = logging.getLogger(__name__)
 
 ENV_VAR_DEPLOYMENT_CONFIG = "GBSERVER_DEPLOYMENT_CONFIG"
+ENV_VAR_DEPLOYMENT_CONFIG_JSON = "GBSERVER_DEPLOYMENT_CONFIG_JSON"
 ENV_VAR_MODE = "GBSERVER_MODE"
 
 MODE_STANDALONE = "standalone"
@@ -42,7 +45,7 @@ class GBServerDeploymentSettings(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     deployment_name: str = "standalone"
-    """A label for this deployment (display, ``{{ gb_environment }}``); drives no behavior."""
+    """A label for this deployment (display, ``{{ gb_environment }}``)."""
 
     mode: ServerMode = "standalone"
 
@@ -55,11 +58,14 @@ class GBServerDeploymentSettings(BaseModel):
     default_space: str = "standalone"
 
     web_ui_url: str = ""
-    """The web UI base URL used in build links; empty when there is none."""
+    """The web UI base URL used in build links; standalone defaults to its own."""
 
     dashboard_instance: str = ""
 
     public_space_git_uri: str = ""
+
+    public_space_lh_subnamespace: str = "public"
+    """Transitional (YAML only): removed with Lakehouse support."""
 
     buildwatcher_deployment_yaml: str = ""
     """The runner job template, for the k8s job build runner."""
@@ -76,11 +82,14 @@ class GBServerDeploymentSettings(BaseModel):
     hf_enterprise_organizations: Optional[List[str]] = None
     """HF organizations that use Enterprise resource groups; None means all."""
 
+    hf_resource_group_suffix: str = ""
+    """Appended to space resource-group names (``gbspace-<space>-<suffix>``)."""
+
     image_repository: str = ""
     """The gbserver image without tag, for runner jobs and built-in steps."""
 
-    user_secret_group: str = "_gbuser-STANDALONE"
-    """The secret-manager group holding per-user secrets."""
+    user_secret_group: str = ""
+    """The secret-manager group holding per-user secrets (default from the name)."""
 
     require_prod_safe_artifacts: bool = False
     """Reject artifact registrations whose URI is not production-safe."""
@@ -107,6 +116,7 @@ ENV_VARS: Dict[str, str] = {
     "server_log_application_name": "GBSERVER_LOG_APPLICATION_NAME",
     "hf_organization": "GBSERVER_HF_ORGANIZATION",
     "hf_enterprise_organizations": "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS",
+    "hf_resource_group_suffix": "GBSERVER_HF_RESOURCE_GROUP_SUFFIX",
     "image_repository": "GBSERVER_IMAGE_REPOSITORY",
     "user_secret_group": "GBSERVER_USER_SECRET_GROUP",
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
@@ -114,6 +124,7 @@ ENV_VARS: Dict[str, str] = {
     "build_events": "GBSERVER_BUILD_EVENTS",
     "artifact_filter": "GBSERVER_ARTIFACT_FILTER",
 }
+YAML_ONLY_FIELDS = {"public_space_lh_subnamespace"}
 
 _BOOL_FIELDS = {
     "require_prod_safe_artifacts",
@@ -121,6 +132,11 @@ _BOOL_FIELDS = {
     "build_events",
     "artifact_filter",
 }
+
+# A deployed server must not silently use these standalone defaults.
+REQUIRED_WHEN_DEPLOYED = ("default_sql_schema",)
+
+_warned_gb_environment = False
 
 
 def _parse_mode(value: str, source: str) -> str:
@@ -130,41 +146,40 @@ def _parse_mode(value: str, source: str) -> str:
     return mode
 
 
+def legacy_gb_environment(environ=None) -> Optional[str]:
+    """The deprecated ``GB_ENVIRONMENT``, upper-cased (``LOCAL`` -> ``STANDALONE``)."""
+    raw = (os.environ if environ is None else environ).get("GB_ENVIRONMENT")
+    if not raw:
+        return None
+    value = raw.strip().upper()
+    aliases = {"LOCAL": "STANDALONE", "PRODUCTION": "PROD", "DEVELOPMENT": "DEV"}
+    return aliases.get(value, value)
+
+
+def _warn_gb_environment(value: str) -> None:
+    global _warned_gb_environment
+    if not _warned_gb_environment:
+        _warned_gb_environment = True
+        logger.warning(
+            "GB_ENVIRONMENT=%s is deprecated; set %s / %s (or the deployment config "
+            "file) instead.",
+            value,
+            ENV_VAR_MODE,
+            ENV_VARS["deployment_name"],
+        )
+
+
 def is_standalone_server() -> bool:
     """True when this gbserver process runs in standalone mode.
 
     Read live (not cached) because ``gbserver standalone`` establishes the mode
-    after import. ``GBSERVER_MODE`` wins; without it, the legacy
-    ``GB_ENVIRONMENT=STANDALONE`` still selects standalone.
+    after import. ``GBSERVER_MODE`` wins, else the deprecated
+    ``GB_ENVIRONMENT=STANDALONE``.
     """
     raw = os.environ.get(ENV_VAR_MODE)
     if raw:
         return _parse_mode(raw, ENV_VAR_MODE) == MODE_STANDALONE
-    return gbenvconfig.is_standalone()
-
-
-def legacy_defaults(legacy: GBEnvConfig) -> Dict[str, Any]:
-    """Settings values implied by a legacy ``GB_ENVIRONMENT`` table entry.
-
-    Transitional: lets deployments that only set ``GB_ENVIRONMENT`` keep their
-    values until each one is configured explicitly.
-    """
-    env = legacy.env
-    standalone = env == "STANDALONE"
-    values: Dict[str, Any] = {
-        "deployment_name": env,
-        "mode": MODE_STANDALONE if standalone else MODE_DEPLOYED,
-        "user_secret_group": f"_gbuser-{env}",
-        "require_prod_safe_artifacts": env == "PROD",
-        "image_repository": f"us.icr.io/cil15-shared-registry/gb-{env.lower()}/gbserver",
-    }
-    for cap in ("build_update", "build_events", "artifact_filter"):
-        if f"gbserver_{cap}" in legacy.feature_flags:
-            values[cap] = legacy.feature_flags[f"gbserver_{cap}"]
-    for field in GBServerDeploymentSettings.model_fields:
-        if field in GBEnvConfig.model_fields:
-            values[field] = getattr(legacy, field)
-    return values
+    return legacy_gb_environment() == "STANDALONE"
 
 
 def _env_values(environ) -> Dict[str, Any]:
@@ -200,16 +215,49 @@ def _yaml_values(path: Path) -> Dict[str, Any]:
     return data
 
 
-def load_deployment_settings(
-    legacy: Optional[GBEnvConfig] = None, environ=None
-) -> GBServerDeploymentSettings:
-    """Resolve the settings from defaults, the legacy entry, the YAML file and env."""
+def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
+    """Resolve the settings from defaults, the YAML file and env."""
     environ = os.environ if environ is None else environ
     values: Dict[str, Any] = {}
-    if legacy is not None:
-        values.update(legacy_defaults(legacy))
     config_path = environ.get(ENV_VAR_DEPLOYMENT_CONFIG)
     if config_path:
         values.update(_yaml_values(Path(config_path)))
+    forwarded = environ.get(ENV_VAR_DEPLOYMENT_CONFIG_JSON)
+    if forwarded:
+        values.update(json.loads(forwarded))
     values.update(_env_values(environ))
+
+    legacy = legacy_gb_environment(environ)
+    if legacy and ("deployment_name" not in values or "mode" not in values):
+        _warn_gb_environment(legacy)
+        values.setdefault("deployment_name", legacy)
+        values.setdefault(
+            "mode", MODE_STANDALONE if legacy == "STANDALONE" else MODE_DEPLOYED
+        )
+
+    # Defaults that follow from other settings.
+    name = values.get("deployment_name", "standalone")
+    values.setdefault("user_secret_group", f"_gbuser-{name.upper()}")
+    if values.get("mode", MODE_STANDALONE) == MODE_STANDALONE:
+        port = environ.get("GBSERVER_PORT", "8080")
+        values.setdefault("web_ui_url", f"http://localhost:{port}/dashboard")
     return GBServerDeploymentSettings.model_validate(values)
+
+
+def forwarded_settings_env(settings: GBServerDeploymentSettings) -> Dict[str, str]:
+    """The env var that carries ``settings`` to a build runner pod."""
+    data = settings.model_dump(include=settings.model_fields_set)
+    # The runner template quotes values with '...'; keep them free of quotes.
+    text = json.dumps(data, sort_keys=True).replace("'", "\\u0027")
+    return {ENV_VAR_DEPLOYMENT_CONFIG_JSON: text}
+
+
+def missing_deployed_settings(settings: GBServerDeploymentSettings) -> List[str]:
+    """Env vars a deployed server must set but didn't (empty when standalone)."""
+    if settings.mode != MODE_DEPLOYED:
+        return []
+    return [
+        ENV_VARS[f]
+        for f in REQUIRED_WHEN_DEPLOYED
+        if f not in settings.model_fields_set
+    ]

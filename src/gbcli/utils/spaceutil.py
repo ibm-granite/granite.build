@@ -9,10 +9,7 @@ from gbcli.utils.context import (
     spaces_from_server,
     spaces_section,
 )
-from gbcli.utils.gbconstants import (
-    SPACE_TIMESTAMP_DELTA_HOURS,
-    gb_environment,
-)
+from gbcli.utils.gbconstants import SPACE_TIMESTAMP_DELTA_HOURS
 from gbcli.utils.gbcredentials import (
     ConfigLockException,
     GBConfig,

@@ -36,7 +36,7 @@ class TestDefaults:
         assert _resolve_lineage_provider() == "none"
 
     def test_non_standalone_defaults_to_wandb(self, monkeypatch):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
         assert _resolve_lineage_provider() == "wandb"
 

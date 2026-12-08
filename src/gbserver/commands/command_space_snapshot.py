@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Tuple, cast
 import click
 import yaml
 
-from gbcommon.types.gbenvconfig import DEFAULT_GH_DOMAIN
+from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbserver.build.space import GB_HOME_TOKEN, is_gb_home_base_uri
 from gbserver.spaces.db_space import (
     SNAPSHOT_MAX_ENTRIES,

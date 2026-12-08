@@ -8,8 +8,8 @@ at the top level); their credentials live under ``[contexts.<name>]`` in
 ``credentials``.
 
 Selection, highest first: ``--context``, ``GB_CONTEXT``, ``GBSERVER_HOST``
-(ephemeral), deprecated ``GB_ENVIRONMENT``, ``current-context``, implicit
-``local``.
+(ephemeral), ``current-context``, implicit ``local``. ``GB_ENVIRONMENT`` is no
+longer supported (``STANDALONE`` is still tolerated, with a warning).
 """
 
 import contextvars
@@ -27,12 +27,8 @@ from gbcommon.types.deploymentconfig import (
     DEPLOYMENT_CONFIG_PATH,
     SCHEMA_VERSION,
     AuthInfo,
-    Capabilities,
     DeploymentConfig,
     DeploymentInfo,
-    HuggingFaceInfo,
-    LakehouseInfo,
-    LoggingInfo,
     SpacesInfo,
 )
 
@@ -86,79 +82,46 @@ def normalize_server_url(url: str) -> str:
     return url
 
 
-# --- legacy GB_ENVIRONMENT table (transitional: removed with the tables) -----
+# --- legacy ~/.gbcli and GB_ENVIRONMENT ----------------------------------------
+
+_LEGACY_ENV_ALIASES = {
+    "LOCAL": "STANDALONE",
+    "PRODUCTION": "PROD",
+    "DEVELOPMENT": "DEV",
+}
 
 
 def _legacy_env_name(raw: Optional[str]) -> Optional[str]:
-    from gbcommon.types.gbenvconfig import gb_env_normalize
+    """The deprecated ``GB_ENVIRONMENT`` value, upper-cased with aliases resolved."""
+    if not raw:
+        return None
+    value = raw.strip().upper()
+    return _LEGACY_ENV_ALIASES.get(value, value)
 
-    try:
-        return gb_env_normalize(raw, "Environment variable GB_ENVIRONMENT")
-    except ValueError as e:
-        raise ContextError(str(e))
 
-
-def config_from_legacy(env: str) -> DeploymentConfig:
-    """The deployment config the legacy table implies for ``env``."""
-    from gbcommon.types.gbenvconfig import gb_environment_config
-
-    legacy = gb_environment_config(env)
-    standalone = env == "STANDALONE"
-    flags = legacy.feature_flags
+def standalone_fallback_config() -> DeploymentConfig:
+    """What the implicit local context assumes while no local server answers."""
     return DeploymentConfig(
-        deployment=DeploymentInfo(
-            name=env.lower(), mode="standalone" if standalone else "deployed"
-        ),
+        deployment=DeploymentInfo(name="standalone", mode="standalone"),
         auth=AuthInfo(
-            providers=["apikey"] if standalone else ["github", "sso"],
-            default_provider="apikey" if standalone else "github",
-            github_domain=None if standalone else DEFAULT_GH_DOMAIN,
-            requires_token=not standalone,
+            providers=["apikey"], default_provider="apikey", requires_token=False
         ),
-        web_ui_url=legacy.web_ui_url or None,
-        default_space=legacy.default_space or None,
-        spaces=SpacesInfo(
-            config_branch=legacy.space_config_branch_name or None,
-            assets_branch=legacy.branch_assets or None,
-            source="server" if standalone else "github",
-        ),
-        lakehouse=(
-            LakehouseInfo(environment=legacy.lakehouse_environment)
-            if legacy.lakehouse_environment
-            else None
-        ),
-        huggingface=HuggingFaceInfo(
-            organization=legacy.hf_organization or None,
-            enterprise_organizations=legacy.hf_enterprise_organizations,
-        ),
-        logging=LoggingInfo(application_name=legacy.server_log_application_name),
-        capabilities=Capabilities(
-            build_update=flags.get("gbserver_build_update"),
-            build_events=flags.get("gbserver_build_events"),
-            artifact_filter=flags.get("gbserver_artifact_filter"),
-        ),
+        default_space="standalone",
+        spaces=SpacesInfo(source="server"),
     )
 
 
 def legacy_server_url(env: str) -> Optional[str]:
-    """The server URL for a legacy env: a preset of that name, else the table."""
+    """The server URL a legacy env name stood for: a ``gbcli.context_presets`` entry."""
     preset = load_context_presets().get(env.lower())
-    if preset:
-        return normalize_server_url(preset)
-    from gbcommon.types.gbenvconfig import gb_environment_config
-
-    try:
-        host = gb_environment_config(env).gbserver_host
-    except ValueError:
-        return None
-    return normalize_server_url(host) if host else None
+    return normalize_server_url(preset) if preset else None
 
 
 def legacy_env_for_server(server: str) -> Optional[str]:
-    """The legacy env whose server URL is ``server``, if any."""
-    for env in ("PROD", "STAGING", "DEV"):
-        if legacy_server_url(env) == server:
-            return env
+    """The preset name whose server URL is ``server``, upper-cased, if any."""
+    for name, url in load_context_presets().items():
+        if normalize_server_url(url) == server:
+            return name.upper()
     return None
 
 
@@ -260,7 +223,7 @@ class Context:
     server: str
     kind: str
     legacy_env: Optional[str] = None
-    """Transitional: the table entry used when the server has no deployment-config."""
+    """The pre-context env this context was migrated from (for ``cleanup --legacy``)."""
     _config: Optional[DeploymentConfig] = field(default=None, repr=False)
     config_source: Optional[str] = None
     """``server`` when ``config`` came from the server, ``legacy`` for a fallback."""
@@ -306,13 +269,10 @@ class Context:
         try:
             config = fetch_deployment_config(self.server)
         except ContextError:
-            if self.legacy_env:
-                config, source = config_from_legacy(self.legacy_env), "legacy"
-            elif self.kind == KIND_IMPLICIT:
-                # No local server running: behave as standalone.
-                config, source = config_from_legacy("STANDALONE"), "legacy"
-            else:
+            if self.kind != KIND_IMPLICIT:
                 raise
+            # No local server running: behave as standalone.
+            config, source = standalone_fallback_config(), "fallback"
         if persist and self.is_persisted:
             name = self.name
 
@@ -388,16 +348,15 @@ def reset_cache() -> None:
 
 
 def _warn_gb_environment(legacy: str) -> None:
+    """Only ``STANDALONE`` reaches here; other values are rejected."""
     global _warned_gb_environment
-    if _warned_gb_environment:
-        return
-    _warned_gb_environment = True
-    if legacy == "STANDALONE":
-        hint = "it is no longer needed (standalone is the default); unset it."
-    else:
-        name = legacy.lower()
-        hint = f"use --context {name} or GB_CONTEXT={name} instead."
-    print(f"Warning: GB_ENVIRONMENT is deprecated; {hint}", file=sys.stderr)
+    if not _warned_gb_environment:
+        _warned_gb_environment = True
+        print(
+            f"Warning: GB_ENVIRONMENT={legacy} is no longer needed (standalone is "
+            "the default); unset it.",
+            file=sys.stderr,
+        )
 
 
 def _named(name: str, cfg) -> Context:
@@ -420,15 +379,12 @@ def _named(name: str, cfg) -> Context:
     )
 
 
-def _for_server(server: str, legacy_env: Optional[str], cfg) -> Context:
+def _for_server(server: str, cfg) -> Context:
     for name, entry in saved_contexts(cfg).items():
         if entry.get("server") == server:
             return _named(name, cfg)
     return Context(
-        name=urlparse(server).hostname or server,
-        server=server,
-        kind=KIND_EPHEMERAL,
-        legacy_env=legacy_env,
+        name=urlparse(server).hostname or server, server=server, kind=KIND_EPHEMERAL
     )
 
 
@@ -445,27 +401,24 @@ def _select() -> Context:
     if name:
         return _named(name, cfg)
 
-    raw_legacy = os.environ.get("GB_ENVIRONMENT")
-    legacy = _legacy_env_name(raw_legacy) if raw_legacy else None
-
     host = os.environ.get("GBSERVER_HOST")
     if host:
-        return _for_server(normalize_server_url(host), legacy or "PROD", cfg)
+        return _for_server(normalize_server_url(host), cfg)
 
-    if legacy:
+    legacy = _legacy_env_name(os.environ.get("GB_ENVIRONMENT"))
+    if legacy == "STANDALONE":
         _warn_gb_environment(legacy)
-        if legacy == "STANDALONE":
-            return _named(LOCAL_CONTEXT, cfg)
-        if legacy.lower() in saved_contexts(cfg):
-            return _named(legacy.lower(), cfg)
-        server = legacy_server_url(legacy)
-        if not server:
-            raise ContextError(
-                f"GB_ENVIRONMENT={raw_legacy} no longer selects a server. Run "
-                f"'gb auth login --server=<url> --context {legacy.lower()}'."
-            )
-        return Context(
-            name=legacy.lower(), server=server, kind=KIND_EPHEMERAL, legacy_env=legacy
+        return _named(LOCAL_CONTEXT, cfg)
+    if legacy:
+        name = legacy.lower()
+        hint = (
+            f"--context {name} or GB_CONTEXT={name}"
+            if name in saved_contexts(cfg)
+            else f"'gb auth login --server=<url> --context {name}'"
+        )
+        raise ContextError(
+            f"GB_ENVIRONMENT={os.environ['GB_ENVIRONMENT']} is no longer supported; "
+            f"unset it and use {hint}."
         )
 
     current = current_context_name(cfg)
@@ -589,13 +542,20 @@ def spaces_section(ctx: Optional[Context] = None) -> str:
     ctx = ctx or active_context_or_exit()
     if ctx.kind == KIND_SAVED:
         return f"contexts.{ctx.name}.spaces"
-    if ctx.legacy_env:  # transitional: the legacy per-env section
-        from gbcommon.types.gbenvconfig import gb_environment_config
-
-        return gb_environment_config(ctx.legacy_env).config_spaces
+    if ctx.kind == KIND_EPHEMERAL:  # GBSERVER_HOST: cached per host
+        return f"ephemeral.{re.sub(r'[^a-z0-9_-]+', '-', ctx.name.lower())}.spaces"
     return ""
 
 
 def profiles_section(ctx: Optional[Context] = None) -> str:
     section = spaces_section(ctx)
     return f"{section}.profiles" if section else ""
+
+
+def github_domain() -> str:
+    """The deployment's GitHub host, else ``DEFAULT_GH_DOMAIN``. Never exits."""
+    try:
+        domain = active_context().config.auth.github_domain
+    except ContextError:
+        domain = None
+    return domain or DEFAULT_GH_DOMAIN

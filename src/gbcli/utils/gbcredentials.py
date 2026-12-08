@@ -10,7 +10,7 @@ import toml
 from toml import TomlDecodeError
 
 from gbcli.utils.cli_config import get_local_gb_config
-from gbcli.utils.context import api_key_only
+from gbcli.utils.context import api_key_only, github_domain
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
 from gbcommon.types.constants import get_gh_credentials_section
 
@@ -238,7 +238,7 @@ class GBCredentials(GBTomlConfig):
         a round-trip on every command. gbserver authenticates it on each request and
         an invalid or revoked token surfaces as ``GBServerAuthError``.
         """
-        gh_section = get_gh_credentials_section()
+        gh_section = get_gh_credentials_section(github_domain())
         credentials = [
             self.get("token", section=gh_section),
             self.get("login", section=gh_section),
@@ -289,7 +289,7 @@ def get_user_token() -> str:
 
     creds.check_permissions()
 
-    token = creds.get("token", section=get_gh_credentials_section())
+    token = creds.get("token", section=get_gh_credentials_section(github_domain()))
     return token or ""
 
 

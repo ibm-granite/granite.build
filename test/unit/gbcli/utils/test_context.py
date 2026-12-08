@@ -117,17 +117,24 @@ class TestSelection:
         with pytest.raises(ContextError, match="Conflicting"):
             set_cli_context("b")
 
-    def test_gb_environment_maps_to_a_saved_context(self, monkeypatch):
-        save_context("staging", SERVER_A)
-        monkeypatch.setenv("GB_ENVIRONMENT", "staging")
-        assert _select().server == SERVER_A
-
-    def test_gb_environment_without_context_uses_the_table(self, monkeypatch, capsys):
-        monkeypatch.setattr(ctxmod, "_warned_gb_environment", False)
+    def test_gb_environment_is_rejected(self, monkeypatch):
         monkeypatch.setenv("GB_ENVIRONMENT", "DEV")
-        ctx = _select()
-        assert (ctx.kind, ctx.legacy_env) == (KIND_EPHEMERAL, "DEV")
-        assert "GB_CONTEXT=dev" in capsys.readouterr().err
+        with pytest.raises(ContextError, match="gb auth login --server"):
+            _select()
+        save_context("dev", SERVER_A)
+        with pytest.raises(ContextError, match="GB_CONTEXT=dev"):
+            _select()  # the hint names the existing context
+
+    def test_gb_environment_standalone_is_tolerated(self, monkeypatch, capsys):
+        monkeypatch.setattr(ctxmod, "_warned_gb_environment", False)
+        monkeypatch.setenv("GB_ENVIRONMENT", "local")
+        assert _select().name == "local"
+        assert "no longer needed" in capsys.readouterr().err
+
+    def test_ephemeral_context_caches_spaces_per_host(self, monkeypatch):
+        monkeypatch.setenv("GBSERVER_HOST", "https://Other.example.com")
+        ctxmod.reset_cache()
+        assert ctxmod.spaces_section() == "ephemeral.other-example-com.spaces"
 
     def test_legacy_deployed_user_without_url_source_fails_closed(self, env):
         (env / "config").write_text("[gb.spaces]\nexpiration_timestamp = 1.0\n")

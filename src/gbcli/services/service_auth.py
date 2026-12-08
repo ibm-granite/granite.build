@@ -5,6 +5,7 @@ from typing import Optional
 
 from requests.exceptions import ConnectionError
 
+from gbcli.utils.context import github_domain
 from gbcli.utils.gbconstants import (
     RITS_LIST_URL,
     VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE,
@@ -47,7 +48,7 @@ def gh_login(gh_access_token: str):
         user_obj = get_user(token=gh_access_token)
     else:
         user_obj = _request_github_user(gh_access_token)
-    gh_section = get_gh_credentials_section()
+    gh_section = get_gh_credentials_section(github_domain())
     credentials = GBCredentials()
     credentials.set("token", gh_access_token, section=gh_section)
     credentials.set("login", user_obj.login, section=gh_section)

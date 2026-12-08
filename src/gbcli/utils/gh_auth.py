@@ -9,6 +9,7 @@ from urllib.parse import parse_qs
 import requests
 from pydantic import BaseModel, field_validator
 
+from gbcli.utils.context import github_domain
 from gbcommon.types.constants import (
     get_gh_api_base,
     get_gh_credentials_section,
@@ -25,8 +26,6 @@ MyBaseURL = get_gh_web_base()
 DeviceCodeURL = MyBaseURL + "/login/device/code"
 AuthorizeURL = MyBaseURL + "/login/oauth/authorize"
 TokenURL = MyBaseURL + "/login/oauth/access_token"
-UserInfoURL = f"{get_gh_api_base()}/user"
-UserReposURL = f"{get_gh_api_base()}/users/{{username}}/repos"
 
 
 class DeviceCodeURLResponse(BaseModel):
@@ -162,7 +161,7 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     # The stored token's identity was recorded by `gb auth login`; reuse it instead
     # of a GitHub round-trip on every command. gbserver still authenticates the
     # token itself (a bad one surfaces as GBServerAuthError).
-    gh_section = get_gh_credentials_section()
+    gh_section = get_gh_credentials_section(github_domain())
     if token and token == creds.get("token", section=gh_section):
         login = creds.get("login", section=gh_section)
         if login:
@@ -180,7 +179,7 @@ def _request_github_user(token: str) -> UserInfoResponse:
         "Authorization": f"Bearer {token}",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    response = requests.get(UserInfoURL, headers=headers)
+    response = requests.get(f"{get_gh_api_base(github_domain())}/user", headers=headers)
     response.raise_for_status()
     data_obj = response.json()
     data_obj_parsed = UserInfoResponse.model_validate(data_obj)

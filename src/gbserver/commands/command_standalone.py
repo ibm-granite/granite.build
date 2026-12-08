@@ -137,10 +137,9 @@ def _run_standalone(
             later set ``server.should_exit = True`` for a graceful shutdown, which
             lets the ``finally`` below stop the BuildWatcher instead of leaking it.
     """
-    # 1. Force standalone mode (and the legacy GB_ENVIRONMENT=STANDALONE) — this
-    #    is not optional when running the standalone command.
-    os.environ["GB_ENVIRONMENT"] = "STANDALONE"
+    # 1. Force standalone mode; not optional when running the standalone command.
     os.environ["GBSERVER_MODE"] = "standalone"
+    os.environ.setdefault("GBSERVER_DEPLOYMENT_NAME", "STANDALONE")
 
     logger.info(
         "Starting gbserver standalone on %s:%d with space-dir %s", host, port, space_dir

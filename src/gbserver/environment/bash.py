@@ -82,7 +82,7 @@ class Bash(Environment):
         if not is_standalone_server():
             raise BashEnvironmentNotAllowed(
                 "The Bash environment runs commands on the gbserver host and is"
-                " only available on a standalone server (GB_ENVIRONMENT=STANDALONE)"
+                " only available on a standalone server (gbserver standalone)"
             )
         self._launched_processes = {}
         self._env = {}

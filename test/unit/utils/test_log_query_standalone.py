@@ -60,7 +60,7 @@ class TestRunLogqueryStandaloneToken:
         self, monkeypatch, fake_user, captured_post
     ):
         """An empty token must still raise 'not logged in' outside standalone mode."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcli.utils.log_query.requires_token", lambda: True)
 
         with pytest.raises(Exception) as exc_info:
             log_query.run_logquery(
@@ -77,7 +77,7 @@ class TestRunLogqueryStandaloneToken:
         self, monkeypatch, fake_user, captured_post
     ):
         """A normal (non-empty) token still works outside standalone mode."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr("gbcli.utils.log_query.requires_token", lambda: True)
 
         result = log_query.run_logquery(
             github_token="some-token",

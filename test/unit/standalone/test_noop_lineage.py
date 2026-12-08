@@ -40,7 +40,7 @@ class TestStandaloneLineageProviderDefault:
     def test_non_standalone_defaults_lineage_provider_wandb(self, monkeypatch):
         from gbserver.lineage.jobstats import _resolve_lineage_provider
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setenv("GBSERVER_MODE", "deployed")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
 
         assert _resolve_lineage_provider() == "wandb"

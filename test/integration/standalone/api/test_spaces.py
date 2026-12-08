@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from unittest.mock import patch
 
 import pytest
 
@@ -115,195 +114,151 @@ class SpaceMembersAPITests(AbstractAPITest):
         return email
 
     def test_list_members_empty(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            client = self.get_test_client()
-            response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
-            assert response.status_code == 200
-            data = response.json()
-            assert data["members"] == []
+        self._setup_storage_mode()
+        client = self.get_test_client()
+        response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["members"] == []
 
     def test_list_members_with_data(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            self.storage.space_user_storage.add(
-                [
-                    StoredSpaceUser(
-                        space_name=_TEST_SPACE.name,
-                        username="alice@example.com",
-                        role="admin",
-                    ),
-                    StoredSpaceUser(
-                        space_name=_TEST_SPACE.name,
-                        username="bob@example.com",
-                        role="member",
-                    ),
-                ]
-            )
-            client = self.get_test_client()
-            response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
-            assert response.status_code == 200
-            data = response.json()
-            assert len(data["members"]) == 2
-            usernames = {m["username"] for m in data["members"]}
-            assert usernames == {"alice@example.com", "bob@example.com"}
+        self._setup_storage_mode()
+        self.storage.space_user_storage.add(
+            [
+                StoredSpaceUser(
+                    space_name=_TEST_SPACE.name,
+                    username="alice@example.com",
+                    role="admin",
+                ),
+                StoredSpaceUser(
+                    space_name=_TEST_SPACE.name,
+                    username="bob@example.com",
+                    role="member",
+                ),
+            ]
+        )
+        client = self.get_test_client()
+        response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["members"]) == 2
+        usernames = {m["username"] for m in data["members"]}
+        assert usernames == {"alice@example.com", "bob@example.com"}
 
     def test_add_member(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            client = self.get_test_client()
-            response = client.post(
-                f"{base_url}/{_TEST_SPACE.name}/members",
-                json={"username": "newuser@example.com", "role": "member"},
-            )
-            assert response.status_code == 201
-            data = response.json()
-            assert data["member"]["username"] == "newuser@example.com"
-            assert data["member"]["role"] == "member"
-            assert data["member"]["space_name"] == _TEST_SPACE.name
+        self._setup_storage_mode()
+        client = self.get_test_client()
+        response = client.post(
+            f"{base_url}/{_TEST_SPACE.name}/members",
+            json={"username": "newuser@example.com", "role": "member"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["member"]["username"] == "newuser@example.com"
+        assert data["member"]["role"] == "member"
+        assert data["member"]["space_name"] == _TEST_SPACE.name
 
     def test_add_member_admin_role(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            client = self.get_test_client()
-            response = client.post(
-                f"{base_url}/{_TEST_SPACE.name}/members",
-                json={"username": "admin@example.com", "role": "admin"},
-            )
-            assert response.status_code == 201
-            data = response.json()
-            assert data["member"]["role"] == "admin"
+        self._setup_storage_mode()
+        client = self.get_test_client()
+        response = client.post(
+            f"{base_url}/{_TEST_SPACE.name}/members",
+            json={"username": "admin@example.com", "role": "admin"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["member"]["role"] == "admin"
 
     def test_add_member_conflict(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            self.storage.space_user_storage.add(
-                StoredSpaceUser(
-                    space_name=_TEST_SPACE.name,
-                    username="existing@example.com",
-                    role="member",
-                )
+        self._setup_storage_mode()
+        self.storage.space_user_storage.add(
+            StoredSpaceUser(
+                space_name=_TEST_SPACE.name,
+                username="existing@example.com",
+                role="member",
             )
-            client = self.get_test_client()
-            response = client.post(
-                f"{base_url}/{_TEST_SPACE.name}/members",
-                json={"username": "existing@example.com", "role": "admin"},
-            )
-            assert response.status_code == 409
+        )
+        client = self.get_test_client()
+        response = client.post(
+            f"{base_url}/{_TEST_SPACE.name}/members",
+            json={"username": "existing@example.com", "role": "admin"},
+        )
+        assert response.status_code == 409
 
     def test_delete_member(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            self.storage.space_user_storage.add(
-                StoredSpaceUser(
-                    space_name=_TEST_SPACE.name,
-                    username="toremove@example.com",
-                    role="member",
-                )
+        self._setup_storage_mode()
+        self.storage.space_user_storage.add(
+            StoredSpaceUser(
+                space_name=_TEST_SPACE.name,
+                username="toremove@example.com",
+                role="member",
             )
-            client = self.get_test_client()
-            response = client.delete(
-                f"{base_url}/{_TEST_SPACE.name}/members/toremove@example.com"
-            )
-            assert response.status_code == 200
-            assert response.json() == {"result": "success"}
-            # Verify the member is gone
-            response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
-            assert response.status_code == 200
-            assert len(response.json()["members"]) == 0
+        )
+        client = self.get_test_client()
+        response = client.delete(
+            f"{base_url}/{_TEST_SPACE.name}/members/toremove@example.com"
+        )
+        assert response.status_code == 200
+        assert response.json() == {"result": "success"}
+        # Verify the member is gone
+        response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
+        assert response.status_code == 200
+        assert len(response.json()["members"]) == 0
 
     def test_delete_member_not_found(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            client = self.get_test_client()
-            response = client.delete(
-                f"{base_url}/{_TEST_SPACE.name}/members/nonexistent@example.com"
-            )
-            assert response.status_code == 404
+        self._setup_storage_mode()
+        client = self.get_test_client()
+        response = client.delete(
+            f"{base_url}/{_TEST_SPACE.name}/members/nonexistent@example.com"
+        )
+        assert response.status_code == 404
 
     def test_update_member_role(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            self.storage.space_user_storage.add(
-                StoredSpaceUser(
-                    space_name=_TEST_SPACE.name,
-                    username="user@example.com",
-                    role="member",
-                )
+        self._setup_storage_mode()
+        self.storage.space_user_storage.add(
+            StoredSpaceUser(
+                space_name=_TEST_SPACE.name,
+                username="user@example.com",
+                role="member",
             )
-            client = self.get_test_client()
-            response = client.patch(
-                f"{base_url}/{_TEST_SPACE.name}/members/user@example.com",
-                json={"role": "admin"},
-            )
-            assert response.status_code == 200
-            data = response.json()
-            assert data["member"]["username"] == "user@example.com"
-            assert data["member"]["role"] == "admin"
+        )
+        client = self.get_test_client()
+        response = client.patch(
+            f"{base_url}/{_TEST_SPACE.name}/members/user@example.com",
+            json={"role": "admin"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["member"]["username"] == "user@example.com"
+        assert data["member"]["role"] == "admin"
 
     def test_update_member_not_found(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            self._setup_storage_mode()
-            client = self.get_test_client()
-            response = client.patch(
-                f"{base_url}/{_TEST_SPACE.name}/members/nonexistent@example.com",
-                json={"role": "admin"},
-            )
-            assert response.status_code == 404
+        self._setup_storage_mode()
+        client = self.get_test_client()
+        response = client.patch(
+            f"{base_url}/{_TEST_SPACE.name}/members/nonexistent@example.com",
+            json={"role": "admin"},
+        )
+        assert response.status_code == 404
 
     def test_space_not_found(self):
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            set_space_access_manager(StorageSpaceAccessManager())
-            email = self._get_test_user_email()
-            self.storage.space_user_storage.add(
-                StoredSpaceUser(space_name="public", username=email, role="admin")
-            )
-            client = self.get_test_client()
-            response = client.get(f"{base_url}/nonexistent/members")
-            assert response.status_code == 404
+        set_space_access_manager(StorageSpaceAccessManager())
+        email = self._get_test_user_email()
+        self.storage.space_user_storage.add(
+            StoredSpaceUser(space_name="public", username=email, role="admin")
+        )
+        client = self.get_test_client()
+        response = client.get(f"{base_url}/nonexistent/members")
+        assert response.status_code == 404
 
     def test_unauthorized_user(self):
         """Endpoints return 401 when user is not a space admin or super-admin."""
-        with patch.dict(
-            "gbserver.types.constants.GB_ENVIRONMENT_CONFIG.feature_flags",
-            {"lakehouse_space_membership": False},
-        ):
-            set_space_access_manager(StorageSpaceAccessManager())
-            self.storage.space_storage.add([_TEST_SPACE])
-            # Do NOT add the test user as admin of testspace or public
-            client = self.get_test_client()
-            response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
-            assert response.status_code == 401
+        set_space_access_manager(StorageSpaceAccessManager())
+        self.storage.space_storage.add([_TEST_SPACE])
+        # Do NOT add the test user as admin of testspace or public
+        client = self.get_test_client()
+        response = client.get(f"{base_url}/{_TEST_SPACE.name}/members")
+        assert response.status_code == 401
 
 
 class TestSpacesAPI(SpacesAPITests, AbstractStandaloneAPITest):
