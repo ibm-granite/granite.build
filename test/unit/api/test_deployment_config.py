@@ -34,11 +34,11 @@ def test_providers_follow_the_auth_mode(auth_mode, providers):
     assert cfg.auth.default_provider == providers[0]
 
 
-def test_deployed_document():
+def test_shared_document():
     settings = load_deployment_settings(
         environ={
             "GBSERVER_DEPLOYMENT_NAME": "team-a",
-            "GBSERVER_MODE": "deployed",
+            "GBSERVER_MODE": "shared",
             "GBSERVER_WEB_UI_URL": "https://ui.example.com",
             "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "org-a",
             "GBSERVER_ARTIFACT_FILTER": "true",
@@ -48,7 +48,7 @@ def test_deployed_document():
     cfg = build_deployment_config(
         settings, auth_mode="github", standalone=False, lakehouse_environment="PROD"
     )
-    assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "deployed")
+    assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "shared")
     assert cfg.auth.requires_token and cfg.auth.github_domain
     assert cfg.spaces.source == "github"
     assert cfg.spaces.assets_repo == "https://git.example.com/org/assets.git"

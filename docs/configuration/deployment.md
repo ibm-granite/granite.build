@@ -1,6 +1,6 @@
 # Deployment settings
 
-> **Audience:** operators configuring what one gbserver installation is (standalone or deployed, its
+> **Audience:** operators configuring what one gbserver installation is (standalone or shared, its
 > name, database schema, public space, images, …). For the full env-var list see
 > [environment-variables.md](environment-variables.md).
 
@@ -12,13 +12,13 @@ precedence first:
 2. a YAML file named by `GBSERVER_DEPLOYMENT_CONFIG` (keys are the field names below);
 3. the `GBSERVER_*` environment variables.
 
-Nothing deployment-specific is built into the code: a deployed server sets its own values.
+Nothing deployment-specific is built into the code: a shared server sets its own values.
 
 | Field (YAML key) | Env var | Default | Purpose |
 |------------------|---------|---------|---------|
-| `mode` | `GBSERVER_MODE` | `standalone` | `standalone` or `deployed`. |
+| `mode` | `GBSERVER_MODE` | `standalone` | `standalone` or `shared`. |
 | `deployment_name` | `GBSERVER_DEPLOYMENT_NAME` | `standalone` | A label (display, the `gb_environment` step variable). |
-| `default_sql_schema` | `GBSERVER_SQL_SCHEMA` | `standalone` | PostgreSQL schema. **Required in deployed mode.** |
+| `default_sql_schema` | `GBSERVER_SQL_SCHEMA` | `standalone` | PostgreSQL schema. **Required in shared mode.** |
 | `default_pod_namespace` | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | `default` | Namespace for build-runner jobs. |
 | `image_repository` | `GBSERVER_IMAGE_REPOSITORY` | — | gbserver image (no tag) for runner jobs and built-in steps. |
 | `buildwatcher_deployment_yaml` | `GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML` | — | Runner job template (k8s job runner). |
@@ -41,7 +41,7 @@ Nothing deployment-specific is built into the code: a deployed server sets its o
 With the Helm chart, set these under `deploymentSettings:` in your values file
 (see [`k8s/chart/values.yaml`](../../k8s/chart/values.yaml)). A blank env var counts as unset.
 
-A deployed server that leaves `GBSERVER_SQL_SCHEMA` unset refuses to start, rather than use the
+A shared server that leaves `GBSERVER_SQL_SCHEMA` unset refuses to start, rather than use the
 standalone schema. `--server-runtime-config <file>` is an alias for `GBSERVER_DEPLOYMENT_CONFIG`.
 
 gbserver uses the space-config branch only once it has confirmed the branch exists in the space repo.
@@ -63,7 +63,7 @@ CLI caches it per [context](../cli/gb-cli-reference.md#contexts).
 
 `GB_ENVIRONMENT` used to select a built-in per-environment config. Those built-ins are gone. On the
 server it now only supplies the deployment name and mode when `GBSERVER_DEPLOYMENT_NAME` /
-`GBSERVER_MODE` are unset (`STANDALONE` means standalone, anything else deployed), and logs a warning.
+`GBSERVER_MODE` are unset (`STANDALONE` means standalone, anything else shared), and logs a warning.
 The CLI rejects `GB_ENVIRONMENT=PROD|STAGING|DEV` in favor of contexts, and ignores `STANDALONE` with a
 warning.
 

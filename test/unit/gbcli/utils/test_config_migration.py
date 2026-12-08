@@ -10,7 +10,7 @@ import pytest
 import toml
 
 from gbcli.utils import context as ctxmod
-from gbcli.utils.config_migration import legacy_deployed_user, migrate_if_needed
+from gbcli.utils.config_migration import legacy_shared_server_user, migrate_if_needed
 from gbcli.utils.gbcredentials import GBConfig
 
 pytestmark = pytest.mark.standalone
@@ -102,7 +102,7 @@ def test_credentials_only_user_gets_prod(gbdir):
 )
 def test_standalone_or_new_user_is_left_alone(gbdir, credentials):
     _write(gbdir, credentials=credentials)
-    assert not legacy_deployed_user()
+    assert not legacy_shared_server_user()
     assert migrate_if_needed() == []
     assert not (gbdir / "config").exists()
 
@@ -111,7 +111,7 @@ def test_runs_once(gbdir):
     _write(gbdir, LEGACY_PROD_STAGING, SSO_CREDENTIALS)
     migrate_if_needed()
     assert migrate_if_needed() == []
-    assert not legacy_deployed_user()  # migrated: never fails closed afterwards
+    assert not legacy_shared_server_user()  # migrated: never fails closed afterwards
 
 
 def test_no_url_source_writes_nothing(gbdir):

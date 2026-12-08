@@ -16,7 +16,7 @@ generateResourcesForLLMBBackendCluster: true
 # component's own `env` wins on a clash. Empty values are not set, so the
 # server's default applies. Build-runner pods get them from the server.
 deploymentSettings:
-  GBSERVER_MODE: deployed
+  GBSERVER_MODE: shared
   GBSERVER_DEPLOYMENT_NAME: ""             # REQUIRED: a label, e.g. "prod"
   GBSERVER_IMAGE_REPOSITORY: ""            # REQUIRED for the k8s job runner: the gbserver image, no tag
   GBSERVER_BUILDRUNNERJOB_NAMESPACE: ""    # namespace for build-runner jobs
@@ -34,7 +34,7 @@ deploymentSettings:
   GBSERVER_HF_RESOURCE_GROUP_SUFFIX: ""
   GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS: ""
   GB_GH_DOMAIN: ""                         # GitHub host of the space repos (default github.com)
-  # Lineage (W&B): the provider defaults to wandb on a deployed server.
+  # Lineage (W&B): the provider defaults to wandb on a shared server.
   GBSERVER_LINEAGE_PROVIDER: ""
   GBSERVER_WANDB_BASE_URL: ""
   GBSERVER_WANDB_PROJECT: lineage-tracking
@@ -272,7 +272,7 @@ secrets:
       GBSERVER_METADATA_STORAGE: sql
       GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_NAME: Granitebuild
       GBSERVER_GITHUB_TOKEN: xxxx
-      GBSERVER_SQL_SCHEMA: ""    # REQUIRED in deployed mode
+      GBSERVER_SQL_SCHEMA: ""    # REQUIRED in shared mode
       GBSERVER_SQL_PORT: "5432"
       GBSERVER_SQL_ECHO: ''
       GBSERVER_SQL_HOST: ""

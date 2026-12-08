@@ -24,7 +24,7 @@ class _Section(BaseModel):
 class DeploymentInfo(_Section):
     name: Optional[str] = None
     mode: Optional[str] = None
-    """``standalone`` or ``deployed``."""
+    """``standalone`` or ``shared``."""
 
 
 class ServerInfo(_Section):

@@ -153,7 +153,7 @@ def _hosted_postgres_skip_reason() -> Optional[str]:
         return (
             'standalone mode: its SQL schema ("standalone") doesn\'t exist '
             "in the hosted database, and the local test PostgreSQL's settings may be "
-            "loaded; run these against a deployed server (GBSERVER_MODE=deployed)"
+            "loaded; run these against a shared server (GBSERVER_MODE=shared)"
         )
     if not is_live("storage"):
         return (

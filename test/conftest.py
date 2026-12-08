@@ -389,7 +389,7 @@ def pytest_sessionstart(session):
     os.environ.setdefault(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, "STAGING")
 
     # Isolate gbcli's ~/.gbcli: a developer's saved contexts (current-context
-    # pointing at a deployed server) must never leak into tests. Forced, not
+    # pointing at a shared server) must never leak into tests. Forced, not
     # setdefault; tests needing their own dir monkeypatch it.
     os.environ["GB_CONFIG"] = tempfile.mkdtemp(prefix="gbtest-gbcli-")
     logger.info(
@@ -897,7 +897,7 @@ def allow_bash_environment():
     """Allow constructing the Bash environment in a non-STANDALONE test run.
 
     Bash refuses to run outside a STANDALONE server (it executes step commands
-    on the server host). Tests may run as a deployed server, so a test that builds
+    on the server host). Tests may run as a shared server, so a test that builds
     a Bash instance directly opts in with
     ``pytestmark = pytest.mark.usefixtures("allow_bash_environment")``.
     """

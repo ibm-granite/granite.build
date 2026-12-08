@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # gbmcp is standalone-only: pin the local context so a user's current-context
-# never routes MCP traffic to a deployed server. An explicit
+# never routes MCP traffic to a shared server. An explicit
 # GBSERVER_HOST still retargets the build tools. GBSERVER_PORT is the port of
 # the local gbserver, for both the build tools and the server we launch.
 import os

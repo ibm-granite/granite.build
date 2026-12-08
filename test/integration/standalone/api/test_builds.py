@@ -715,7 +715,7 @@ class BuildAPITests(AbstractAPITest):
 
 
 # The validation fixtures use the Bash environment, which refuses to start
-# outside STANDALONE; the test suite may run as a deployed server.
+# outside STANDALONE; the test suite may run as a shared server.
 @pytest.mark.usefixtures("allow_bash_environment")
 class TestBuildAPI(BuildAPITests, AbstractStandaloneAPITest):
     """Build API tests on apikey auth."""

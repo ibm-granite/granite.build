@@ -15,7 +15,7 @@ from gbserver.types.deployment import (
     forwarded_settings_env,
     is_standalone_server,
     load_deployment_settings,
-    missing_deployed_settings,
+    missing_shared_settings,
 )
 
 pytestmark = pytest.mark.standalone
@@ -29,7 +29,7 @@ def test_defaults_are_standalone():
     assert s.user_secret_group == "_gbuser-STANDALONE"
     assert s.image_repository == "" and s.hf_organization == ""
     assert s.require_prod_safe_artifacts is False
-    assert missing_deployed_settings(s) == []
+    assert missing_shared_settings(s) == []
 
 
 def test_every_field_has_an_env_var_or_is_yaml_only():
@@ -89,9 +89,9 @@ class TestLegacyGbEnvironment:
     @pytest.mark.parametrize(
         "raw,name,mode",
         [
-            ("PROD", "PROD", "deployed"),
-            ("production", "PROD", "deployed"),
-            ("dev", "DEV", "deployed"),
+            ("PROD", "PROD", "shared"),
+            ("production", "PROD", "shared"),
+            ("dev", "DEV", "shared"),
             ("local", "STANDALONE", "standalone"),
         ],
     )
@@ -110,17 +110,17 @@ class TestLegacyGbEnvironment:
         )
         assert (s.deployment_name, s.mode) == ("team-a", "standalone")
 
-    def test_deployed_without_schema_is_reported(self):
+    def test_shared_without_schema_is_reported(self):
         s = load_deployment_settings(environ={"GB_ENVIRONMENT": "PROD"})
-        assert missing_deployed_settings(s) == ["GBSERVER_SQL_SCHEMA"]
+        assert missing_shared_settings(s) == ["GBSERVER_SQL_SCHEMA"]
         ok = load_deployment_settings(
             environ={"GB_ENVIRONMENT": "PROD", "GBSERVER_SQL_SCHEMA": "s"}
         )
-        assert missing_deployed_settings(ok) == []
+        assert missing_shared_settings(ok) == []
 
 
 def test_is_standalone_server(monkeypatch):
-    monkeypatch.setenv("GBSERVER_MODE", "Deployed")
+    monkeypatch.setenv("GBSERVER_MODE", "Shared")
     monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
     assert is_standalone_server() is False  # GBSERVER_MODE wins
     monkeypatch.setenv("GBSERVER_MODE", "standalone")
@@ -138,7 +138,7 @@ def test_forwarded_settings_round_trip():
     """A runner pod given the forwarded env resolves the same explicit settings."""
     server = load_deployment_settings(
         environ={
-            "GBSERVER_MODE": "deployed",
+            "GBSERVER_MODE": "shared",
             "GBSERVER_DEPLOYMENT_NAME": "it's-a-name",  # quote is escaped
             "GBSERVER_SQL_SCHEMA": "s",
             "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "a,b",

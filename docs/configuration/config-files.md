@@ -15,7 +15,7 @@ names a YAML file with the deployment's settings; keys are the field names in
 [deployment.md](deployment.md). Unknown keys are ignored.
 
 ```yaml
-mode: deployed
+mode: shared
 deployment_name: team-a
 default_sql_schema: my_schema
 default_pod_namespace: my-namespace

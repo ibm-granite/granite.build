@@ -90,7 +90,7 @@ can succeed (see the last bullet). To run it:
   space**: `~/.granite.build/space_secrets/public/` (`make space` names it `public`,
   common.mk's `SPACE_NAME` default). Files placed directly in `space_secrets/` are
   ignored. Runbook: `docs/environments/skypilot-aws.md`.
-- A standalone server (the default, as `make extended-tests` runs). A deployed
+- A standalone server (the default, as `make extended-tests` runs). A shared
   server records lineage to WandB, which is not configured here, and the test fails
   with "created 0 JobStats".
 - For the Hub push: a write-capable `HF_TOKEN` plus

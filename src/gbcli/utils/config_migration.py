@@ -40,8 +40,8 @@ def legacy_space_envs(cfg_data: dict) -> List[str]:
     return [env for env, path in LEGACY_SPACE_SECTIONS.items() if _dig(cfg_data, path)]
 
 
-def legacy_deployed_user(cfg=None) -> bool:
-    """Whether a pre-context gb used a deployed (non-standalone) server here."""
+def legacy_shared_server_user(cfg=None) -> bool:
+    """Whether a pre-context gb used a shared (non-standalone) server here."""
     from gbcli.utils.gbcredentials import GBConfig
 
     cfg = cfg if cfg is not None else GBConfig()
@@ -79,7 +79,7 @@ def migrate_if_needed() -> List[str]:
     from gbcli.utils.gbcredentials import GBConfig
 
     cfg = GBConfig()
-    if cfg.data.get("config_version") or not legacy_deployed_user(cfg):
+    if cfg.data.get("config_version") or not legacy_shared_server_user(cfg):
         return []
 
     try:

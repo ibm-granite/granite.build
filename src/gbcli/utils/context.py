@@ -410,7 +410,7 @@ def _for_server(server: str, cfg) -> Context:
 
 def _select() -> Context:
     from gbcli.utils.config_migration import (
-        legacy_deployed_user,
+        legacy_shared_server_user,
         migrate_if_needed,
     )
 
@@ -444,7 +444,7 @@ def _select() -> Context:
     current = current_context_name(cfg)
     if current:
         return _named(current, cfg)
-    if legacy_deployed_user(cfg):
+    if legacy_shared_server_user(cfg):
         raise ContextError(
             "This ~/.gbcli was set up by an older gb for a server whose address this "
             "version doesn't know.\n"

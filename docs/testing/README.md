@@ -126,7 +126,7 @@ The run-relevant environment variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `GBSERVER_MODE` | `standalone` (default) or `deployed`. Suites run standalone unless set; the `ibm` targets set `deployed` and need that deployment's [settings](../configuration/deployment.md). |
+| `GBSERVER_MODE` | `standalone` (default) or `shared`. Suites run standalone unless set; the `ibm` targets set `shared` and need that deployment's [settings](../configuration/deployment.md). |
 | `GBTEST_MODE` | `mock` (quick suite) or `live` (extended/CI). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread`. Use `thread` for local test runs. |
 | `GBTEST_SPS_IBMCLOUD_API_KEY` | Loads test secrets from IBM Cloud Secrets Manager (SPS). |
@@ -273,7 +273,7 @@ file, which holds the password, is readable by group or others, loading it warns
 Tests marked for a hosted database skip in every STANDALONE run
 (`requires_hosted_postgres`), whether or not the local server is set up: the STANDALONE schema
 (`standalone`) doesn't exist in the hosted database, and with the env file loaded `GBSERVER_SQL_*` point
-at localhost. Run them against a deployed server (`GBSERVER_MODE=deployed` with its settings). They also skip when storage is mocked
+at localhost. Run them against a shared server (`GBSERVER_MODE=shared` with its settings). They also skip when storage is mocked
 (`GBTEST_MODE=mock`, unless `GBTEST_LIVE_STORAGE=true`), where they would otherwise run on SQLite; SQLite
 has its own tests in `test/unit/storage/sqlite/`. Both kinds get the SQL storage factory from
 `PostgresStorageTestMixin` (`test/libgbtest/storage/postgres_storage.py`).

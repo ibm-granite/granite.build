@@ -33,10 +33,10 @@ ENV_VAR_DEPLOYMENT_CONFIG_JSON = "GBSERVER_DEPLOYMENT_CONFIG_JSON"
 ENV_VAR_MODE = "GBSERVER_MODE"
 
 MODE_STANDALONE = "standalone"
-MODE_DEPLOYED = "deployed"
-_MODES = (MODE_STANDALONE, MODE_DEPLOYED)
+MODE_SHARED = "shared"
+_MODES = (MODE_STANDALONE, MODE_SHARED)
 
-ServerMode = Literal["standalone", "deployed"]
+ServerMode = Literal["standalone", "shared"]
 
 
 class GBServerDeploymentSettings(BaseModel):
@@ -137,8 +137,8 @@ _BOOL_FIELDS = {
     "artifact_filter",
 }
 
-# A deployed server must not silently use these standalone defaults.
-REQUIRED_WHEN_DEPLOYED = ("default_sql_schema",)
+# A shared server must not silently use these standalone defaults.
+REQUIRED_WHEN_SHARED = ("default_sql_schema",)
 
 _warned_gb_environment = False
 
@@ -237,7 +237,7 @@ def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
         _warn_gb_environment(legacy)
         values.setdefault("deployment_name", legacy)
         values.setdefault(
-            "mode", MODE_STANDALONE if legacy == "STANDALONE" else MODE_DEPLOYED
+            "mode", MODE_STANDALONE if legacy == "STANDALONE" else MODE_SHARED
         )
 
     # Defaults that follow from other settings.
@@ -257,12 +257,10 @@ def forwarded_settings_env(settings: GBServerDeploymentSettings) -> Dict[str, st
     return {ENV_VAR_DEPLOYMENT_CONFIG_JSON: text}
 
 
-def missing_deployed_settings(settings: GBServerDeploymentSettings) -> List[str]:
-    """Env vars a deployed server must set but didn't (empty when standalone)."""
-    if settings.mode != MODE_DEPLOYED:
+def missing_shared_settings(settings: GBServerDeploymentSettings) -> List[str]:
+    """Env vars a shared server must set but didn't (empty when standalone)."""
+    if settings.mode != MODE_SHARED:
         return []
     return [
-        ENV_VARS[f]
-        for f in REQUIRED_WHEN_DEPLOYED
-        if f not in settings.model_fields_set
+        ENV_VARS[f] for f in REQUIRED_WHEN_SHARED if f not in settings.model_fields_set
     ]

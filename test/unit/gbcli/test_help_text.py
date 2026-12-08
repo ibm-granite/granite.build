@@ -29,7 +29,7 @@ _HELP_ENV: dict = {}
 
 
 @pytest.fixture(autouse=True)
-def _deployed_server():
+def _shared_server():
     """Guarded (cloud-only) groups check the server before click prints help."""
     from unittest.mock import patch
 

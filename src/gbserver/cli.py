@@ -64,17 +64,17 @@ class GraniteBuildServerCLI(click.Group):
         return mod.cli
 
 
-def _require_deployed_settings() -> None:
-    """Refuse to run a deployed server on standalone defaults (e.g. the SQL schema)."""
+def _require_shared_settings() -> None:
+    """Refuse to run a shared server on standalone defaults (e.g. the SQL schema)."""
     if click.get_current_context().invoked_subcommand == "standalone":
         return  # it forces standalone mode itself
     from gbserver.types import constants
-    from gbserver.types.deployment import missing_deployed_settings
+    from gbserver.types.deployment import missing_shared_settings
 
-    missing = missing_deployed_settings(constants.DEPLOYMENT_SETTINGS)
+    missing = missing_shared_settings(constants.DEPLOYMENT_SETTINGS)
     if missing:
         raise click.UsageError(
-            f"Deployed mode requires {', '.join(missing)} (env var, or a "
+            f"Shared mode requires {', '.join(missing)} (env var, or a "
             "GBSERVER_DEPLOYMENT_CONFIG file)."
         )
 
@@ -139,7 +139,7 @@ def gbserver(
     from gbserver.commands.utils import check_and_init_for_standalone
 
     check_and_init_for_standalone()
-    _require_deployed_settings()
+    _require_shared_settings()
 
     if gb_admin_table_prefix is not None:
         logger.warning(

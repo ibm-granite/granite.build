@@ -41,9 +41,9 @@ def env(monkeypatch, tmp_path):
     ctxmod.reset_cli_context()
 
 
-def _deployed(name="a"):
+def _shared(name="a"):
     return DeploymentConfig(
-        deployment=DeploymentInfo(name=name, mode="deployed"),
+        deployment=DeploymentInfo(name=name, mode="shared"),
         auth=AuthInfo(providers=["sso"], default_provider="sso"),
     )
 
@@ -133,7 +133,7 @@ class TestSelection:
         ctxmod.reset_cache()
         assert ctxmod.spaces_section() == "ephemeral.other-example-com.spaces"
 
-    def test_legacy_deployed_user_without_url_source_fails_closed(self, env):
+    def test_legacy_shared_server_user_without_url_source_fails_closed(self, env):
         (env / "config").write_text("[gb.spaces]\nexpiration_timestamp = 1.0\n")
         with patch.object(ctxmod, "legacy_server_url", return_value=None):
             with pytest.raises(ContextError, match="gb auth login --server"):
@@ -142,7 +142,7 @@ class TestSelection:
 
 class TestConfig:
     def test_saved_context_uses_its_cache(self):
-        save_context("a", SERVER_A, _deployed())
+        save_context("a", SERVER_A, _shared())
         set_current_context("a")
         with patch.object(ctxmod, "fetch_deployment_config") as fetch:
             assert _select().config.deployment.name == "a"
@@ -151,9 +151,7 @@ class TestConfig:
     def test_refresh_persists(self, env):
         save_context("a", SERVER_A)
         set_current_context("a")
-        with patch.object(
-            ctxmod, "fetch_deployment_config", return_value=_deployed("x")
-        ):
+        with patch.object(ctxmod, "fetch_deployment_config", return_value=_shared("x")):
             assert _select().config.deployment.name == "x"
         cached = toml.load(env / "config")["contexts"]["a"]["deployment_config"]
         assert cached["source"] == "server" and cached["deployment"]["name"] == "x"
@@ -169,7 +167,7 @@ class TestConfig:
             {
                 "schema_version": 1,
                 "future": {"x": 1},
-                "deployment": {"mode": "deployed"},
+                "deployment": {"mode": "shared"},
             }
         )
         assert cfg.auth.providers == [] and not cfg.is_standalone
@@ -196,7 +194,7 @@ class TestCredentialSections:
     def test_get_user_token_reads_the_context(self, env):
         from gbcli.utils.gbcredentials import get_user_token
 
-        save_context("a", SERVER_A, _deployed())
+        save_context("a", SERVER_A, _shared())
         set_current_context("a")
         (env / "credentials").write_text(
             '[user.sso]\nid_token = "legacy"\nlogin = "l"\nemail = "e"\n'
@@ -223,7 +221,7 @@ class TestCapabilities:
         from gbcommon.types.deploymentconfig import SpacesInfo
 
         cfg = DeploymentConfig(
-            deployment=DeploymentInfo(mode=sections.pop("mode", "deployed")),
+            deployment=DeploymentInfo(mode=sections.pop("mode", "shared")),
             auth=AuthInfo(**sections.pop("auth", {})),
             spaces=SpacesInfo(**sections.pop("spaces", {})),
         )
@@ -238,7 +236,7 @@ class TestCapabilities:
         assert not ctxmod.cli_config().api_key_only
         assert not ctxmod.cli_config().has_github
 
-    def test_deployed_api_key_server_without_github(self):
+    def test_shared_api_key_server_without_github(self):
         self._use(auth={"providers": ["apikey"], "requires_token": True})
         assert not ctxmod.cli_config().is_standalone
         assert ctxmod.cli_config().api_key_only and ctxmod.cli_config().requires_token

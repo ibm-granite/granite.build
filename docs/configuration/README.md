@@ -22,7 +22,7 @@ The variables an operator most often sets. (Full grouped list in [environment-va
 
 | Variable | Purpose |
 |----------|---------|
-| `GBSERVER_MODE` | `standalone` (default) or `deployed`. A deployed server sets its own [deployment settings](deployment.md) (name, SQL schema, images, public space, …). |
+| `GBSERVER_MODE` | `standalone` (default) or `shared`. A shared server sets its own [deployment settings](deployment.md) (name, SQL schema, images, public space, …). |
 | `GBSERVER_DEPLOYMENT_CONFIG` | Path to a YAML file with the deployment settings (alternative to the env vars). |
 | `GBSERVER_METADATA_STORAGE` | `sql` (PostgreSQL, default) or `sqlite` (standalone/local). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | How builds run: `job` (Kubernetes), `process`, or `thread` (use `thread` for local). |

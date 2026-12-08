@@ -1041,7 +1041,7 @@ class TestHfURIBucketDeleteUnit:
 class TestSpaceNameToResourceGroupName:
     def test_no_suffix(self, monkeypatch):
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert HfURI.space_name_to_resource_group_name("public") == "gbspace-public"
 
     def test_staging_suffix(self, monkeypatch):
@@ -1149,13 +1149,13 @@ class TestSpaceNameToResourceGroupName:
         does not exist on the Hub.
         """
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert HfURI.space_name_to_resource_group_name(alias) == "gbspace-public"
 
     @pytest.mark.parametrize("alias", ["STANDALONE", "Local", "  local  "])
     def test_alias_match_is_case_and_whitespace_insensitive(self, monkeypatch, alias):
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert HfURI.space_name_to_resource_group_name(alias) == "gbspace-public"
 
     def test_alias_folding_still_gets_the_env_suffix(self, monkeypatch):
@@ -1169,7 +1169,7 @@ class TestSpaceNameToResourceGroupName:
     def test_non_alias_space_name_is_not_rewritten(self, monkeypatch):
         """Only the standalone aliases fold; a real space keeps its own group."""
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert (
             HfURI.space_name_to_resource_group_name("my-team-space")
             == "gbspace-my-team-space"
@@ -1177,7 +1177,7 @@ class TestSpaceNameToResourceGroupName:
 
     def test_empty_space_name_returns_empty(self, monkeypatch):
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert HfURI.space_name_to_resource_group_name("") == ""
 
     def test_none_space_name_returns_empty(self, monkeypatch):
@@ -1186,13 +1186,13 @@ class TestSpaceNameToResourceGroupName:
 
     def test_custom_space_name(self, monkeypatch):
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert (
             HfURI.space_name_to_resource_group_name("my-team")
             == "gbspace-my-team-staging"
         )
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         assert HfURI.space_name_to_resource_group_name("my-team") == "gbspace-my-team"
 
 
@@ -1216,7 +1216,7 @@ class TestResolveResourceGroupIdWithEnvironment:
     def test_staging_env_resolves_suffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public-staging", "id": "staging-id-123"}]
 
@@ -1236,7 +1236,7 @@ class TestResolveResourceGroupIdWithEnvironment:
     def test_prod_env_resolves_unsuffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public", "id": "prod-id-456"}]
 
@@ -1256,7 +1256,7 @@ class TestResolveResourceGroupIdWithEnvironment:
     def test_dev_env_resolves_suffixed_name(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "dev")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-public-dev", "id": "dev-id-789"}]
 
@@ -1276,7 +1276,7 @@ class TestResolveResourceGroupIdWithEnvironment:
     def test_explicit_name_ignores_environment(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "my-custom-group", "id": "custom-id"}]
 
@@ -1296,7 +1296,7 @@ class TestResolveResourceGroupIdWithEnvironment:
     def test_raises_when_group_not_found(self, monkeypatch):
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
         groups = [{"name": "gbspace-other", "id": "other-id"}]
 
@@ -1506,7 +1506,7 @@ class TestResolveResourceGroupIdErrorVisibility:
         # behind a generic "could not list" warning.
         monkeypatch.delenv("HF_TOKEN", raising=False)
         monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
-        monkeypatch.setenv("GBSERVER_MODE", "deployed")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         uri = HfURI.from_parts(owner="ibm-research", repo="dummy")
 
         mock_session = MagicMock()

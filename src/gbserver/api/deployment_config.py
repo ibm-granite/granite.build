@@ -24,7 +24,7 @@ from gbcommon.types.deploymentconfig import (
 )
 from gbserver.api.auth_providers import get_auth_mode
 from gbserver.types.deployment import (
-    MODE_DEPLOYED,
+    MODE_SHARED,
     MODE_STANDALONE,
     GBServerDeploymentSettings,
     is_standalone_server,
@@ -51,7 +51,7 @@ def build_deployment_config(
     return DeploymentConfig(
         deployment=DeploymentInfo(
             name=settings.deployment_name,
-            mode=MODE_STANDALONE if standalone else MODE_DEPLOYED,
+            mode=MODE_STANDALONE if standalone else MODE_SHARED,
         ),
         server=ServerInfo(version=version, git_commit=git_commit or None),
         auth=AuthInfo(
