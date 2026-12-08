@@ -334,6 +334,9 @@ class TargetStep(BuildEntity):
     validator_map: Dict[str, GBValidator]
     parent_target_config: Optional[BuildTargetConfig] = None
     target_step_index: int = -1
+    # The environment variables the step's build.yaml and step.yaml configs
+    # reference, set when the configs are merged (_check_environment_variables).
+    environment_variable_refs: frozenset = frozenset()
 
     def __init__(
         self: Self,
@@ -816,7 +819,12 @@ class TargetStep(BuildEntity):
             raise
 
     def _check_environment_variables(self: Self, *configs: Any) -> None:
-        """Fail the target clearly when its step config uses an undefined environment variable.
+        """Record the environment variables the step config uses, and fail the target
+        clearly when one is undefined.
+
+        The names are kept as ``environment_variable_refs``: the target's reuse hash
+        includes their values (see ``BuildRun``), so a step.yaml reference counts
+        as well as a build.yaml one.
 
         Args:
             configs: The unrendered configs that are rendered with the
@@ -827,7 +835,10 @@ class TargetStep(BuildEntity):
                 ``environment.variables.NAME`` and the environment defines no ``NAME``.
         """
         variables = self._environment_variables()
-        missing = missing_environment_variables(list(configs), variables)
+        self.environment_variable_refs = frozenset(
+            referenced_environment_variables(list(configs))
+        )
+        missing = sorted(self.environment_variable_refs - set(variables))
         if not missing:
             return
         env_config = self.environment.config

@@ -285,14 +285,17 @@ class BuildRun(Run):
 
         Returns:
             ``{name: value}`` for each ``{{ environment.variables.NAME }}`` the target's
-            build.yaml step configs use; a name the environment lacks maps to None
-            (that target fails before it runs). Empty when none are referenced.
+            steps use, in build.yaml or step.yaml; a name the environment lacks maps
+            to None (that target fails before it runs). Empty when none are referenced.
         """
         target_config = target.config
         assert isinstance(target_config, BuildTargetConfig)
         names = set()
         for step in target_config.steps:
             names |= referenced_environment_variables(step.config or {})
+        # step.yaml references, collected when each step's configs were merged.
+        for targetstep in getattr(target, "targetsteps", None) or []:
+            names |= set(getattr(targetstep, "environment_variable_refs", ()))
         if not names:
             return {}
         environment = getattr(target, "environment", None)

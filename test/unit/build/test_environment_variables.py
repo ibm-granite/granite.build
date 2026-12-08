@@ -99,10 +99,22 @@ class TestMissingEnvironmentVariables:
         assert missing_environment_variables(config, None) == []
 
 
-def _hash_target(zone_ref: bool, variables) -> MagicMock:
-    """A target whose one step uses (or not) an environment variable, for the hash."""
+def _hash_target(zone_ref: bool, variables, step_yaml_ref: bool = False) -> MagicMock:
+    """A target whose one step uses (or not) an environment variable, for the hash.
+
+    Args:
+        zone_ref: Whether the build.yaml step config references CPU_PARTITION.
+        variables: The environment's variables.
+        step_yaml_ref: Whether the step's step.yaml config references it, as
+            recorded when the step's configs are merged.
+    """
     config = {"zone": _ZONE_REF} if zone_ref else {"zone": "cpu"}
     target = MagicMock()
+    targetstep = _bare_targetstep(variables)
+    targetstep._check_environment_variables(
+        config, {"zone": _ZONE_REF} if step_yaml_ref else {}
+    )
+    target.targetsteps = [targetstep]
     target.config = BuildTargetConfig.model_validate(
         {
             "environment_uri": "space://home/environments/x",
@@ -129,6 +141,13 @@ class TestTargetHashVariables:
 
     def test_a_target_without_references_adds_nothing(self):
         assert self._values(_hash_target(False, {"CPU_PARTITION": "cpu"})) == {}
+
+    def test_a_step_yaml_reference_is_included(self):
+        """A reference only in step.yaml counts: changing its value changes the hash."""
+        before = _hash_target(False, {"CPU_PARTITION": "cpu"}, step_yaml_ref=True)
+        after = _hash_target(False, {"CPU_PARTITION": "cpu-big"}, step_yaml_ref=True)
+        assert self._values(before) == {"CPU_PARTITION": "cpu"}
+        assert self._values(after) == {"CPU_PARTITION": "cpu-big"}
 
 
 def _bare_targetstep(variables) -> TargetStep:
@@ -159,6 +178,14 @@ class TestTargetStepCheck:
         ts = _bare_targetstep(None)
         with pytest.raises(UndefinedEnvironmentVariable, match="defines: none"):
             ts._check_environment_variables({}, {"zone": _ZONE_REF})
+
+    def test_the_check_records_the_references(self):
+        ts = _bare_targetstep(_VARIABLES)
+        ts._check_environment_variables(
+            {"zone": _ZONE_REF},
+            {"accelerators": "{{ environment.variables.GPU_TYPE }}:1"},
+        )
+        assert ts.environment_variable_refs == {"CPU_PARTITION", "GPU_TYPE"}
 
     def test_defined_variables_pass(self):
         _bare_targetstep(_VARIABLES)._check_environment_variables(

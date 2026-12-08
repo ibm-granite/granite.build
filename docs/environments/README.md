@@ -139,6 +139,9 @@ steps:
   outputs), and not the environment's own `config:` block.
 - **Values are strings.** A value is substituted into the string that references it, so
   `"{{ environment.variables.GPU_TYPE }}:2"` becomes `"A100:2"`.
+- **Their values count toward reuse.** A target's reuse hash includes the value of every
+  environment variable its steps reference, in build.yaml or step.yaml. Changing one in the
+  environment re-runs those targets instead of reusing a result made with the old value.
 - **An undefined name is an error.** A step config that references a name the target's
   environment doesn't define fails the target before it launches, naming the variable, the
   environment and the names it does define. References in `{% … %}` tags count too: a

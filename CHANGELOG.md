@@ -19,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `config:`. A reference to a name the environment doesn't define fails the target before launch,
   naming the variable and the environment. References in `{{ … }}` and in `{% … %}` tags (such as
   `{% if %}`) are checked; one guarded by a `| default(...)` fallback or an `is defined` test is
-  not. The values of the variables a target references are part of its reuse hash, so changing
-  one in the environment re-runs the target rather than reusing an earlier result. See
+  not. The values of the variables a target's steps reference, in build.yaml or step.yaml, are
+  part of its reuse hash, so changing one in the environment re-runs the target rather than
+  reusing an earlier result. See
   [Environment variables](docs/environments/README.md#environment-variables).
 - **The undefined-space-variable check accepts guarded references (#905)**: it shares the
   environment check's scanner, so a URI's `{{ space.variables.X | default('y') }}`, or a
