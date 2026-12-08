@@ -87,10 +87,6 @@ class TestLoginServer:
         assert result.exit_code != 0
         assert not (gbdir / "config").exists()
 
-    def test_gbserver_flag_is_a_deprecated_alias(self):
-        result = _login("--gbserver")
-        assert result.exit_code == 0 and "--gbserver is deprecated" in result.output
-
 
 class TestConfigCommands:
     def test_fresh_install_lists_local(self):

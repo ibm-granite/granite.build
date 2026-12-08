@@ -73,7 +73,7 @@ def render(site_path, out_path, template=SLURM_TEMPLATE) -> subprocess.Completed
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "GB_ENVIRONMENT": "STANDALONE"},
+        env={**os.environ, "GBSERVER_MODE": "standalone"},
     )
 
 

@@ -44,7 +44,7 @@ class TestRunLogqueryStandaloneToken:
         self, monkeypatch, fake_user, captured_post
     ):
         """An empty token must NOT raise in standalone mode; the query proceeds."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
         result = log_query.run_logquery(
             github_token="",

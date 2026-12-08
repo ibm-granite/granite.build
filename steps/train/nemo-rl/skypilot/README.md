@@ -90,9 +90,9 @@ can succeed (see the last bullet). To run it:
   space**: `~/.granite.build/space_secrets/public/` (`make space` names it `public`,
   common.mk's `SPACE_NAME` default). Files placed directly in `space_secrets/` are
   ignored. Runbook: `docs/environments/skypilot-aws.md`.
-- `GB_ENVIRONMENT=STANDALONE`, as `make extended-tests` sets. Under the default
-  `DEV`, gbserver records lineage to WandB, which is not configured here, and the
-  test fails with "created 0 JobStats".
+- A standalone server (the default, as `make extended-tests` runs). A deployed
+  server records lineage to WandB, which is not configured here, and the test fails
+  with "created 0 JobStats".
 - For the Hub push: a write-capable `HF_TOKEN` plus
   `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true`. Without both the test skips: the test
   setup would replace the token with a read-only one, and the push would fail with
@@ -109,7 +109,7 @@ runs against `space://home/environments/skypilot-slurm` and needs:
   (`/proj/granite-build/g4os/enroot/`, see "SLURM launches from a cached image"
   below). A cold cache adds a ~72 min import that the 90-minute timeout does not
   cover; warm it with one longer run.
-- `GB_ENVIRONMENT=STANDALONE`, for the same lineage reason as aws-sft.
+- A standalone server, for the same lineage reason as aws-sft.
 
 ## Why the step looks the way it does
 

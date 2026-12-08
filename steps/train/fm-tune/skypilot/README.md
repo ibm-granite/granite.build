@@ -59,7 +59,7 @@ USAGE.md             user docs; published as the released step's README.md
   them by file:
 
   ```
-  GB_ENVIRONMENT=STANDALONE .venv/bin/python -m pytest steps/train/fm-tune/skypilot/test/test_fm_tune_script_copies_match.py
+  .venv/bin/python -m pytest steps/train/fm-tune/skypilot/test/test_fm_tune_script_copies_match.py
   ```
 
 - **Build test:** `test/slurm/test_skypilot_slurm_train_fm_tune.py`, a real 1-epoch LoRA run on

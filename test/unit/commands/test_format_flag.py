@@ -35,7 +35,7 @@ class TestFormatFlag:
         """Assert the expected outcome for a cloud-only command.
 
         These commands (template/step) are intentionally rejected by
-        ``exit_if_standalone()`` when ``GB_ENVIRONMENT=STANDALONE`` and should
+        ``exit_if_standalone()`` on a standalone server and should
         succeed otherwise, so the expected behavior depends on the environment
         the suite runs under. (``secret`` is no longer rejected in standalone —
         it asserts success directly.)

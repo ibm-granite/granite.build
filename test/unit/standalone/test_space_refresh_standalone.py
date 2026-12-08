@@ -31,7 +31,7 @@ class TestSpaceRefreshStandalone:
         result = runner.invoke(
             _space_cli(),
             ["list", "--all", "--refresh", "--skip-version-check"],
-            env={"GB_ENVIRONMENT": "STANDALONE"},
+            env={"GBSERVER_MODE": "standalone"},
         )
 
         assert result.exit_code != 0, (

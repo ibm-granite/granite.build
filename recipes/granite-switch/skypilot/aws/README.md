@@ -97,7 +97,7 @@ which puts them, base64-encoded, in
 **Hugging Face token**, under the name `HF_TOKEN`, with gbserver running (step 5):
 
 ```bash
-export GB_ENVIRONMENT=STANDALONE GBSERVER_HOST=http://127.0.0.1:8080
+export GBSERVER_HOST=http://127.0.0.1:8080
 gb secret create HF_TOKEN --personal --value "$HF_TOKEN" --skip-version-check
 gb secret list --personal --skip-version-check       # -> HF_TOKEN
 ```

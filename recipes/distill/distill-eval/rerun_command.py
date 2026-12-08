@@ -103,8 +103,6 @@ class RerunError(Exception):
 
 def _gb(*args):
     env = dict(os.environ)
-    # Unset means PROD, where every server round-trip hangs.
-    env.setdefault("GB_ENVIRONMENT", "STANDALONE")
     proc = subprocess.run(
         ["gb", *args],
         capture_output=True,

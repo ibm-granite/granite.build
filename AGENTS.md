@@ -85,7 +85,7 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 
 The central registry is `src/gbserver/types/constants.py`. All gbserver env vars use the `GBSERVER_` prefix. Key ones for development:
 
-- `GB_ENVIRONMENT` — DEV, STAGING, PROD, or STANDALONE (controls cluster, namespace, Lakehouse config, and standalone-mode defaults)
+- `GBSERVER_MODE` — `standalone` (default) or `deployed`; a deployed server sets its own settings (`GBSERVER_DEPLOYMENT_CONFIG` / `GBSERVER_*`, see docs/configuration/deployment.md). The `gb` CLI picks its server by context (`gb config use-context`, `--context`, `GB_CONTEXT`).
 - `GBSERVER_GITHUB_TOKEN` — GitHub Enterprise access token
 - `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` — `job` (k8s), `process`, or `thread` (useful for local dev: set to `thread` to avoid needing a cluster)
 - `GBSERVER_METADATA_STORAGE` — Storage backend selection (default: `sql`)

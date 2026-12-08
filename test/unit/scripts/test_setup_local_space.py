@@ -62,7 +62,7 @@ def _run(tmp_path, *args):
             "HOME": str(tmp_path),
             "GB_HOME_DIR": str(home),
             "GB_PYTHON": sys.executable,
-            "GB_ENVIRONMENT": "STANDALONE",
+            "GBSERVER_MODE": "standalone",
         },
         capture_output=True,
         text=True,

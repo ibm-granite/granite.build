@@ -157,36 +157,6 @@ def hf_enterprise_organizations():
     return _ctx().config.huggingface.enterprise_organizations
 
 
-# Old import-time names, kept importable for one release (plugins).
-_DEPRECATED_CONSTANTS = {
-    "GBSERVER_INSTANCE": gbserver_instance,
-    "GBSERVER_BUILD_API": gbserver_build_api,
-    "GBSERVER_ARTIFACT_API": gbserver_artifact_api,
-    "GBSERVER_SECRETS_API": gbserver_secrets_api,
-    "GBSERVER_SPACES_API": gbserver_spaces_api,
-    "GBSERVER_LINEAGE_API": gbserver_lineage_api,
-    "GBSERVER_LOGS_API": gbserver_logs_api,
-    "WEB_UI_URL": web_ui_url,
-    "LAKEHOUSE_ENVIRONMENT": lakehouse_environment,
-    "HF_ORGANIZATION_DEFAULT": hf_organization_default,
-    "HF_ENTERPRISE_ORGANIZATIONS": hf_enterprise_organizations,
-}
-
-
-def __getattr__(name):
-    accessor = _DEPRECATED_CONSTANTS.get(name)
-    if accessor is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    import warnings
-
-    warnings.warn(
-        f"gbconstants.{name} is deprecated; call gbconstants.{accessor.__name__}()",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return accessor()
-
-
 # Checksum
 DEFAULT_CHECKSUM_CONCURRENCY = 8
 

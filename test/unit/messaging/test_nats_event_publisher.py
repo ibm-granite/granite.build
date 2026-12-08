@@ -13,7 +13,7 @@ from gbserver.messaging.build_event_publisher import BuildEventPublisher
 class TestBuildEventPublisherBackendSelection:
     """Tests for from_env() backend selection logic."""
 
-    @patch.dict(os.environ, {"GB_ENVIRONMENT": "STANDALONE"}, clear=False)
+    @patch.dict(os.environ, {"GBSERVER_MODE": "standalone"}, clear=False)
     @patch("gbserver.messaging.build_event_publisher.HAS_NATS", True)
     @patch(
         "gbserver.messaging.build_event_publisher._is_nats_reachable", return_value=True
@@ -42,7 +42,7 @@ class TestBuildEventPublisherBackendSelection:
         mock_from_env.assert_called_once()
         assert publisher._backend is mock_rmq_instance
 
-    @patch.dict(os.environ, {"GB_ENVIRONMENT": "STANDALONE"}, clear=False)
+    @patch.dict(os.environ, {"GBSERVER_MODE": "standalone"}, clear=False)
     @patch("gbserver.messaging.build_event_publisher.HAS_NATS", True)
     @patch(
         "gbserver.messaging.build_event_publisher._is_nats_reachable", return_value=True

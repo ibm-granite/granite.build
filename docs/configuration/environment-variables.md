@@ -6,14 +6,16 @@
 gbserver reads its configuration from `GBSERVER_*` / `GB_*` environment variables. The authoritative,
 exhaustive list — with exact defaults — is the central registry
 [`src/gbserver/types/constants.py`](../../src/gbserver/types/constants.py); the tables below group the
-important ones by concern. Defaults shown are the built-in values (before any `GB_ENVIRONMENT` or
-`--server-runtime-config` overrides).
+important ones by concern. Defaults shown are the built-in values (before any
+`GBSERVER_DEPLOYMENT_CONFIG` file). The deployment settings are listed in [deployment.md](deployment.md).
 
 ## Core
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GB_ENVIRONMENT` | `PROD` | Deployment environment: `DEV` / `STAGING` / `PROD` / `STANDALONE`. See [gb-environment.md](gb-environment.md). |
+| `GBSERVER_MODE` | `standalone` | `standalone` or `deployed`. See [deployment.md](deployment.md). |
+| `GBSERVER_DEPLOYMENT_CONFIG` | — | YAML file with the deployment settings. |
+| `GB_ENVIRONMENT` | — | Deprecated; only supplies the deployment name and mode. See [deployment.md](deployment.md#gb_environment-deprecated). |
 | `GBSERVER_METADATA_STORAGE` | `sql` | Metadata backend: `sql` (PostgreSQL) or `sqlite`. |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` | `job` (k8s), `process`, or `thread`. |
 | `GBSERVER_DEFAULT_LOG_LEVEL` | `info` | `debug`/`info`/`warning`/`error`/`critical`. |

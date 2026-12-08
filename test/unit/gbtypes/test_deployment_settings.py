@@ -128,6 +128,8 @@ def test_is_standalone_server(monkeypatch):
     assert is_standalone_server() is True
     monkeypatch.delenv("GBSERVER_MODE")
     assert is_standalone_server() is False  # legacy fallback
+    monkeypatch.delenv("GB_ENVIRONMENT")
+    assert is_standalone_server() is True  # the default
     monkeypatch.setenv("GB_ENVIRONMENT", "local")
     assert is_standalone_server() is True
 

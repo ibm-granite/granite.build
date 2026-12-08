@@ -72,11 +72,3 @@ class TestWebUiUrl:
 
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
         assert utils.get_build_lineage_url("b-123") == f"{EXTERNAL_WEB_UI}/builds/b-123"
-
-
-def test_old_constant_names_still_resolve_with_a_warning(monkeypatch):
-    monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
-    with pytest.warns(DeprecationWarning, match="gbserver_build_api"):
-        assert gbconstants.GBSERVER_BUILD_API == f"{EXTERNAL_HOST}/api/v1/builds/"
-    with pytest.raises(AttributeError):
-        gbconstants.NOT_A_CONSTANT

@@ -5,7 +5,7 @@
 """Verify that cloud-only gbcli commands are guarded in standalone mode.
 
 The ``admin`` command group depends on cloud-only backends and cannot work when
-``GB_ENVIRONMENT=STANDALONE``. Invoking any of its subcommands in standalone mode should
+a standalone server. Invoking any of its subcommands in standalone mode should
 warn and exit non-zero *before* hitting an auth/network error, while plain ``--help``
 should still work.
 
@@ -20,7 +20,7 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 
-STANDALONE_ENV = {"GB_ENVIRONMENT": "STANDALONE"}
+STANDALONE_ENV = {"GBSERVER_MODE": "standalone"}
 WARNING_FRAGMENT = "not supported in standalone mode"
 
 # (module path, group name, a representative subcommand invocation)

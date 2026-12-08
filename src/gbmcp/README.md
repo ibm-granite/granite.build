@@ -56,20 +56,18 @@ In a repo checkout the root [`.mcp.json`](../../.mcp.json) registers `gbmcp` (st
 
 To register manually elsewhere:
 ```bash
-claude mcp add gbmcp \
-  --env GB_ENVIRONMENT=STANDALONE --env GBSERVER_HOST=http://127.0.0.1:8080 \
-  -- gbmcp
+claude mcp add gbmcp --env GBSERVER_PORT=8080 -- gbmcp
 ```
-`GB_ENVIRONMENT=STANDALONE` is required (else gbcli freezes PROD defaults at import); `GBSERVER_HOST` / `GBSERVER_PORT` point the tools at the gbserver they drive.
+gbmcp pins the CLI's `local` context, so the tools drive the local gbserver on `GBSERVER_PORT`; set `GBSERVER_HOST` to drive another one.
 
 ## Test
 
 ```bash
 # import smoke test (stdout must stay clean for stdio)
-GB_ENVIRONMENT=STANDALONE python -c "import gbmcp.server; print('ok', hasattr(gbmcp.server, 'mcp'))"
+python -c "import gbmcp.server; print('ok', hasattr(gbmcp.server, 'mcp'))"
 
 # stdio handshake: initialize -> tools/list
-GB_ENVIRONMENT=STANDALONE python - <<'EOF'
+python - <<'EOF'
 import json, subprocess
 p = subprocess.Popen(["gbmcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                      stderr=subprocess.DEVNULL, text=True, bufsize=1)

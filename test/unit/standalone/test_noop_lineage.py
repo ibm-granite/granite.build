@@ -22,7 +22,7 @@ class TestStandaloneLineageProviderDefault:
         # written to os.environ, to avoid leaking into other tests/components).
         from gbserver.lineage.jobstats import _resolve_lineage_provider
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
 
         assert _resolve_lineage_provider() == "none"
@@ -32,7 +32,7 @@ class TestStandaloneLineageProviderDefault:
     def test_standalone_preserves_explicit_lineage_provider(self, monkeypatch):
         from gbserver.lineage.jobstats import _resolve_lineage_provider
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv("GBSERVER_LINEAGE_PROVIDER", "wandb")
 
         assert _resolve_lineage_provider() == "wandb"

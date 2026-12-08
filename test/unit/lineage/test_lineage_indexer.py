@@ -22,7 +22,7 @@ _NO_ARTIFACTS = SimpleNamespace(get_by_uuid=lambda uuid: None)
 def _standalone_by_default():
     """Most tests here exercise scanning, which only runs unseeded in standalone.
 
-    Pinned so the suite means the same under any GB_ENVIRONMENT; the tests about
+    Pinned so the suite means the same in any server mode; the tests about
     the non-standalone rule patch ``is_standalone`` themselves, inside this.
     """
     with patch.object(idx, "is_standalone_server", return_value=True):

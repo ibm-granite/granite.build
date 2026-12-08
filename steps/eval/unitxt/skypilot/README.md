@@ -36,12 +36,12 @@ provides everything. It is generated from the sources here by the shared Makefil
   checks the push landed, and deletes it, so the queued hfpush needs an `HF_TOKEN`
   that can write (and delete in) that org; the nightly extended suite has one. It skips itself unless
   `make slurm-setup` has brought the cluster up. Like other build tests it needs
-  `GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live` (which `make extended-tests` sets; the
-  step's own `make test` doesn't, so the storage fixtures refuse to run):
+  `GBTEST_MODE=live` (which `make extended-tests` sets; the step's own `make test`
+  doesn't):
 
   ```sh
   cd steps/eval/unitxt/skypilot
-  GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live PYTHONPATH=src \
+  GBTEST_MODE=live PYTHONPATH=src \
     ../../../../.venv/bin/python -m pytest -v test/slurm-cpu
   ```
 
@@ -62,7 +62,7 @@ provides everything. It is generated from the sources here by the shared Makefil
   ```sh
   make -C steps/eval/unitxt/skypilot space
   cd steps/eval/unitxt/skypilot
-  GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \
+  GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \
     PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-bluevela
   ```
 

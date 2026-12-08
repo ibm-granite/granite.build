@@ -379,7 +379,7 @@ Run them with `-m "not extended"` and AWS credentials unset:
 ```bash
 cd steps/train/fms-hf-tuning/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE PYTHONPATH=src ../../../../.venv/bin/python -m pytest test -m "not extended"
+  PYTHONPATH=src ../../../../.venv/bin/python -m pytest test -m "not extended"
 ```
 
 ### The CPU venv

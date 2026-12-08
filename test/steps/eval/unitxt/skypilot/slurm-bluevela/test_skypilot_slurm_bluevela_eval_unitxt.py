@@ -34,7 +34,7 @@ authenticates with it, not with the key file), and in SPS CI/CD. Run it by hand 
 
     make -C steps/eval/unitxt/skypilot space
     cd steps/eval/unitxt/skypilot
-    GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \\
+    GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \\
       PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-bluevela
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by

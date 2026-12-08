@@ -115,7 +115,6 @@ def cli(ctx):
     default=False,
     help="Login with gbserver API credentials (GBSERVER_API_USER / GBSERVER_API_KEY).",
 )
-@click.option("--gbserver", "gbserver_alias", is_flag=True, hidden=True)
 @click.option(
     "--sso",
     is_flag=True,
@@ -154,7 +153,6 @@ def login(
     ctx,
     token,
     use_api_key,
-    gbserver_alias,
     sso,
     remote,
     redirect_port,
@@ -162,9 +160,6 @@ def login(
     context_name,
 ):
     """Login, optionally to a new server (--server)."""
-    if gbserver_alias:
-        click.echo("Warning: --gbserver is deprecated; use --api-key.", err=True)
-        use_api_key = True
     # Validate mutually exclusive options
     selected = sum([bool(token), use_api_key, sso])
     if selected > 1:

@@ -93,16 +93,8 @@ standalone space step 1 wrote (`--space-dir ~/.granite.build/local-space`).
 gbserver standalone --space-dir configurations/spaces/local
 ```
 
-`gbserver standalone` sets `GB_ENVIRONMENT=STANDALONE` for itself only. Export
-it in the shell you run `gb` from too (as in
-[Getting started](../../../../../docs/getting-started.md#submit-a-build)):
-
-```bash
-export GB_ENVIRONMENT=STANDALONE
-```
-
-Without it, `gb` does not talk to the server as a standalone client, and the
-server can reject the build with a 401 that suggests `gb auth login`.
+`gb` talks to this local server by default (its `local` context); see
+[Getting started](../../../../../docs/getting-started.md#submit-a-build).
 
 **4. Secrets**, with gbserver running. Both local spaces are named `public`, and
 keep their secrets under `$GB_HOME/space_secrets/public/`. The space needs the secret

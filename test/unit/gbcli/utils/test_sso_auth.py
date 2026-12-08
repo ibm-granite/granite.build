@@ -615,13 +615,13 @@ class TestAuthLoginCommand:
         assert "mutually exclusive" in result.output.lower() or result.exit_code == 1
 
     def test_sso_and_gbserver_mutually_exclusive(self):
-        """--sso and --gbserver should not be used together."""
+        """--sso and --api-key should not be used together."""
         from click.testing import CliRunner
 
         from gbcli.commands.command_auth import login
 
         runner = CliRunner()
-        result = runner.invoke(login, ["--sso", "--gbserver"])
+        result = runner.invoke(login, ["--sso", "--api-key"])
         assert result.exit_code != 0
 
     def test_sso_ibm_invokes_sso_login(self):
@@ -707,7 +707,7 @@ class TestAuthLoginCommand:
         [
             ["--remote"],
             ["--redirect-port", "50123"],
-            ["--gbserver", "--remote"],
+            ["--api-key", "--remote"],
             ["--sso", "--remote", "--redirect-port", "50123"],
         ],
     )

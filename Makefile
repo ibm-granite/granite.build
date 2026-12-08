@@ -369,7 +369,6 @@ quick-tests-setup: ## Build the standalone venv for quick-tests
 # CI flaking on HF rate limits. A test needing real HF opts in via @pytest.mark.live("hf").
 .PHONY: quick-tests
 quick-tests: ## Fast suite: mock mode, not ibm, not extended (narrow with PYTEST_TEST_TARGETS)
-	export GB_ENVIRONMENT=STANDALONE &&			\
 	$(MAKE) GBTEST_MODE=mock				\
 		PYTEST_MARKERS="not ibm and not extended and not browser" \
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
@@ -407,7 +406,6 @@ extended-tests-teardown: ## Stop what extended-tests-setup started
 # environment to override that default.
 .PHONY: extended-tests
 extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, extended tests included
-	export GB_ENVIRONMENT=STANDALONE &&			\
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="not ibm and not browser" 	\
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
@@ -450,10 +448,10 @@ check_hf_token:
 	then									\
 	    mode_mocks_hf=true;							\
 	fi;									\
-	if [ "$$GB_ENVIRONMENT" = "STANDALONE" ] && [ -z "$$HF_TOKEN" ]		\
+	if [ "$${GBSERVER_MODE:-standalone}" = "standalone" ] && [ -z "$$HF_TOKEN" ]	\
 	    && [ "$$mode_mocks_hf" != "true" ] && [ "$$mock_hf" != "true" ];	\
 	then									\
-	    echo "HF_TOKEN env var required in GB_ENVIRONMENT=STANDALONE live mode (use GBTEST_MODE=mock, or set GBTEST_MOCK_HF=true, to mock HF)";	\
+	    echo "HF_TOKEN env var required in standalone live mode (use GBTEST_MODE=mock, or set GBTEST_MOCK_HF=true, to mock HF)";	\
 	    exit 1;								\
 	fi
 
@@ -540,7 +538,7 @@ templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into you
 # Local TLS-enabled PostgreSQL for the standalone SQL storage tests
 # (test/unit/storage/postgres). Setup writes the GBSERVER_SQL_* connection env to
 # .cache/gbtest-postgres/postgres.env, which libgbtest/local_postgres.py loads in
-# GB_ENVIRONMENT=STANDALONE test runs (extended-tests sets that).
+# standalone test runs (e.g. extended-tests).
 
 ##@ Local test infrastructure
 .PHONY: postgres-setup

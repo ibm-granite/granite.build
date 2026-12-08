@@ -173,13 +173,14 @@ def is_standalone_server() -> bool:
     """True when this gbserver process runs in standalone mode.
 
     Read live (not cached) because ``gbserver standalone`` establishes the mode
-    after import. ``GBSERVER_MODE`` wins, else the deprecated
-    ``GB_ENVIRONMENT=STANDALONE``.
+    after import. ``GBSERVER_MODE`` wins, else the deprecated ``GB_ENVIRONMENT``;
+    with neither, standalone (the settings' default).
     """
     raw = os.environ.get(ENV_VAR_MODE)
     if raw:
         return _parse_mode(raw, ENV_VAR_MODE) == MODE_STANDALONE
-    return legacy_gb_environment() == "STANDALONE"
+    legacy = legacy_gb_environment()
+    return legacy is None or legacy == "STANDALONE"
 
 
 def _env_values(environ) -> Dict[str, Any]:

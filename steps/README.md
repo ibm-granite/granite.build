@@ -399,11 +399,11 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   Their published copies under `test/steps/` are: they run under `test/conftest.py`'s
   own check, which needs `IBM_CLOUD_API_KEY` and a GitHub token for `ibm` tests.
   `GBTEST_SPS_IBMCLOUD_API_KEY` supplies both.
-  `make test` also defaults `GB_ENVIRONMENT=STANDALONE` (unset, gbserver defaults to
-  PROD and the build-test base refuses to run) and `GBTEST_STANDALONE_ENVIRONMENT=STAGING`
-  (sends an `hf://` push to the staging resource group), each only if you haven't set
-  it. A `GB_ENVIRONMENT=STAGING` left in your shell sends the test to the hosted staging
-  database instead, so unset it for step tests.
+  `make test` also defaults `GBTEST_STANDALONE_ENVIRONMENT=STAGING` (sends an `hf://`
+  push to the staging resource group) if you haven't set it. Step tests run as a
+  standalone server by default; a `GBSERVER_MODE=deployed` (or an old `GB_ENVIRONMENT`)
+  left in your shell points them at a deployed server's settings instead, so unset it
+  for step tests.
 * **`test-setup`** — optional per-step hook that stands up the infrastructure a
   step's tests need (e.g. a local Docker SLURM cluster). It is a **separate
   target, deliberately not a prerequisite of `test`**, so the (often slow) infra

@@ -36,7 +36,7 @@ def patched(monkeypatch):
 
 class TestUpdateBuildStandaloneToken:
     def test_empty_token_allowed_in_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
         result = service_build.update_build("", "bid", description="hi")
 
@@ -81,7 +81,7 @@ class TestUpdateBuildGserverStandaloneGuard:
             sent["body"] = body
             return {"build": {"build_id": "bid", "tags": body.get("tags")}}
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setattr(gbserver, "gbserver_put", _fake_put)
 
         result = gbserver.update_build_gserver(

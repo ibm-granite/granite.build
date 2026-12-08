@@ -378,10 +378,10 @@ class TestDeploymentSettings:
 
 
 class TestStandaloneEnvironmentDefaults:
-    """Verify GB_ENVIRONMENT=STANDALONE sets expected env-var defaults."""
+    """Verify standalone mode sets expected env-var defaults."""
 
     def test_standalone_env_sets_defaults(self, monkeypatch):
-        """When GB_ENVIRONMENT=STANDALONE, env defaults are applied."""
+        """In standalone mode, env defaults are applied."""
         import importlib
 
         from gbserver.types import constants
@@ -394,7 +394,7 @@ class TestStandaloneEnvironmentDefaults:
         ]:
             monkeypatch.delenv(key, raising=False)
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         importlib.reload(constants)
 
         try:
@@ -413,7 +413,7 @@ class TestStandaloneEnvironmentDefaults:
 
         from gbserver.types import constants
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv("GBSERVER_METADATA_STORAGE", "sql")
 
         # Clear others so setdefault takes effect on them

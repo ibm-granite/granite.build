@@ -176,7 +176,7 @@ There are 193 tests in all:
   - **Timing:** green on 2026-10-21, 4m39s with a cold cache and 3m04s warm. No Ollama
     process was left on any node afterwards.
 
-  Run with `GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live make test TEST_DIR=test/slurm-ollama`.
+  Run with `GBTEST_MODE=live make test TEST_DIR=test/slurm-ollama`.
 
 - **kube-ollama**: the same fixture in a pod on `skypilot/kubernetes/local`, the local
   kind cluster (`make test-setup-kube`, once). It self-skips unless that cluster and its
@@ -189,7 +189,7 @@ There are 193 tests in all:
   - **Timing:** green on 2026-10-21 in 3m53s with a cold cache. The workdir-teardown pod
     (`-td-`) removed itself about 50s later, leaving no data-designer pods behind.
 
-  Run with `GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live make test TEST_DIR=test/kube-ollama`.
+  Run with `GBTEST_MODE=live make test TEST_DIR=test/kube-ollama`.
 
 ### Resume history
 

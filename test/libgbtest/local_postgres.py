@@ -7,7 +7,7 @@
 ``make postgres-setup`` (scripts/postgres/setup-postgres.sh) starts a local server
 and writes its GBSERVER_SQL_* settings, plus GBTEST_LOCAL_POSTGRES=true, to
 ``$GBTEST_POSTGRES_DIR/postgres.env`` (default <repo>/.cache/gbtest-postgres/).
-Importing this module loads that file in GB_ENVIRONMENT=STANDALONE runs.
+Importing this module loads that file in standalone runs.
 
 gbserver.types.constants reads GBSERVER_SQL_* once, at import, so this module must
 be imported before gbserver is: test/conftest.py imports it first. It deliberately
@@ -106,7 +106,7 @@ def _local_postgres_skip_reason() -> Optional[str]:
     if not GBTEST_LOCAL_POSTGRES:
         return (
             "local test PostgreSQL not configured: run `make postgres-setup` and run "
-            "with GB_ENVIRONMENT=STANDALONE (e.g. `make extended-tests`)"
+            "in standalone runs (e.g. `make extended-tests`)"
         )
     if not HAS_PSYCOPG:
         return (
@@ -151,9 +151,9 @@ def _hosted_postgres_skip_reason() -> Optional[str]:
     """
     if is_standalone_server():
         return (
-            'GB_ENVIRONMENT=STANDALONE: its SQL schema ("standalone") doesn\'t exist '
+            'standalone mode: its SQL schema ("standalone") doesn\'t exist '
             "in the hosted database, and the local test PostgreSQL's settings may be "
-            "loaded; run these with GB_ENVIRONMENT=STAGING or DEV"
+            "loaded; run these against a deployed server (GBSERVER_MODE=deployed)"
         )
     if not is_live("storage"):
         return (

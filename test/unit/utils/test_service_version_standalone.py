@@ -35,7 +35,7 @@ def captured_call(monkeypatch):
 class TestGetGbserverVersionStandaloneToken:
     def test_empty_token_allowed_in_standalone(self, monkeypatch, captured_call):
         """An empty token must NOT raise in standalone mode; the query proceeds."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
         result = service_version.get_gbserver_version("", quiet=True, callback=None)
 
