@@ -5,11 +5,13 @@ from typing import Optional
 
 from requests.exceptions import ConnectionError
 
-from gbcli.utils.context import github_domain
+from gbcli.utils.context import (
+    github_domain,
+    server_api,
+)
 from gbcli.utils.gbconstants import (
     RITS_LIST_URL,
     VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE,
-    gbserver_secrets_api,
 )
 from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver import gbserver_get, make_gbserver_call
@@ -60,7 +62,7 @@ def gh_login(gh_access_token: str):
 
 
 def lh_artifact_token(github_token: str, callback=None) -> str:
-    url = f"{gbserver_secrets_api()}lakehouse/artifact_token"
+    url = f"{server_api("secrets")}lakehouse/artifact_token"
     token = make_gbserver_call(
         lambda: gbserver_get(github_token, url),
         callback,
@@ -76,7 +78,7 @@ def lh_artifact_token(github_token: str, callback=None) -> str:
 
 
 def lh_user_token(github_token: str, callback=None) -> str:
-    url = f"{gbserver_secrets_api()}lakehouse/user_token"
+    url = f"{server_api("secrets")}lakehouse/user_token"
     token = make_gbserver_call(
         lambda: gbserver_get(github_token, url),
         callback,

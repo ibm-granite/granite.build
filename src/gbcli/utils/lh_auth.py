@@ -3,7 +3,7 @@
 import logging
 import os
 
-from gbcli.utils.gbconstants import lakehouse_environment
+from gbcli.utils.context import lakehouse_environment
 
 
 class AuthException(Exception):

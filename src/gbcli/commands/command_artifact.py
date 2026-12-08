@@ -23,6 +23,7 @@ from gbcli.services.service_artifact import (
     lookup_hf_resource_group_id,
 )
 from gbcli.utils.checksum import calculate_checksum_
+from gbcli.utils.context import cli_config, lakehouse_environment
 from gbcli.utils.gbconstants import (
     ARTIFACT_LIST_HEADERS,
     CLIPBOARD_CHAR,
@@ -33,10 +34,7 @@ from gbcli.utils.gbconstants import (
     LAKEHOUSE_MODEL_TABLE,
     ORIGIN_CERTIFY_MESSAGE,
     PROJECT_NAME,
-    hf_enterprise_organizations,
-    hf_organization_default,
     hf_token,
-    lakehouse_environment,
 )
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.lh_auth import AuthException
@@ -754,8 +752,10 @@ def push(
             # non-Enterprise org (an individual user namespace or a plain
             # community org) skips resolution entirely — and rejects a pinned id,
             # which cannot mean anything there.
-            org = hf_organization or hf_organization_default()
-            hf_is_enterprise = is_enterprise_hf_org(org, hf_enterprise_organizations())
+            org = hf_organization or (cli_config().huggingface.organization or "")
+            hf_is_enterprise = is_enterprise_hf_org(
+                org, cli_config().huggingface.enterprise_organizations
+            )
             if resource_group_id and not hf_is_enterprise:
                 _reject_resource_group_for_non_enterprise(sys.exit, org)
 

@@ -34,13 +34,14 @@ from gbcli.utils.cli_config import get_local_build_cache
 from gbcli.utils.context import (
     active_context_or_exit,
     api_key_only,
+    assets_repo_url,
     cli_config,
     github_domain,
     requires_token,
+    server_api,
     spaces_from_server,
 )
 from gbcli.utils.gbconstants import (
-    ASSETS_REPO_URL,
     BUILD_FILENAME,
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     BUILD_LOG_FOLLOW_SLEEP_TIME,
@@ -54,8 +55,6 @@ from gbcli.utils.gbconstants import (
     TEMPLATES_REPO_FOLDER,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     VPN_CONNECTION_ERROR_MESSAGE,
-    gbserver_build_api,
-    gbserver_lineage_api,
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gbserver import (
@@ -235,7 +234,7 @@ def build_init(
                 if template_repo_split[1] != "":
                     branch_name = template_repo_split[1]
         else:
-            template_repo = ASSETS_REPO_URL
+            template_repo = assets_repo_url()
             branch_name = cli_config().spaces.assets_branch or ""
 
         if callback:
@@ -486,7 +485,7 @@ def build_start(
     gbserver_build = make_gbserver_call(
         lambda: submit_build(
             github_token,
-            gbserver_build_api(),
+            server_api("builds"),
             build_name,
             build_archive,
             global_space.get("name"),
@@ -550,7 +549,7 @@ def build_restart(
         )
 
     gbserver_build = make_gbserver_call(
-        lambda: restart_build(build_id, github_token, gbserver_build_api()),
+        lambda: restart_build(build_id, github_token, server_api("builds")),
         callback,
     )
 
@@ -662,7 +661,7 @@ def build_cancel(
         )
 
     build_info = make_gbserver_call(
-        lambda: get_build(build_id, github_token, gbserver_build_api()),
+        lambda: get_build(build_id, github_token, server_api("builds")),
         callback,
     )
 
@@ -704,7 +703,7 @@ def build_cancel(
         )
 
     canceled_build = make_gbserver_call(
-        lambda: cancel_build(build_id, github_token, gbserver_build_api()),
+        lambda: cancel_build(build_id, github_token, server_api("builds")),
         callback,
     )
 
@@ -733,7 +732,7 @@ def build_lineage_gbserver(
 
     # Get build status
     build_obj = make_gbserver_call(
-        lambda: get_build(build_id, github_token, gbserver_build_api()),
+        lambda: get_build(build_id, github_token, server_api("builds")),
         callback,
     )["build"]
 
@@ -751,7 +750,7 @@ def build_lineage_gbserver(
         lambda: get_build_lineage(
             build_id,
             github_token,
-            gbserver_lineage_api(),
+            server_api("lineage"),
         ),
         callback,
     )
@@ -930,7 +929,7 @@ def build_list(
     gbserver_builds = make_gbserver_call(
         lambda: get_builds(
             github_token,
-            gbserver_build_api(),
+            server_api("builds"),
             gbserver_username,
             space_name=space_default_name,
             tag=tags,
@@ -944,7 +943,7 @@ def build_list(
     gbserver_builds_count = make_gbserver_call(
         lambda: get_builds_count(
             github_token,
-            gbserver_build_api(),
+            server_api("builds"),
             gbserver_username,
             space_name=space_default_name,
             tag=tags,
@@ -1119,7 +1118,7 @@ def build_log(
         build_id = build_id_from_url[0]["uuid"]
     elif not skip_id_check:
         try:
-            id_check = get_build(build_id, github_token, gbserver_build_api())
+            id_check = get_build(build_id, github_token, server_api("builds"))
         except GBServerHTTPError as e:
             if e.status_code == 404:
                 id_check = None
@@ -1361,7 +1360,7 @@ def build_status(
     # TODO: use global_space to properly scope the build ID
     status_response = make_gbserver_call(
         lambda: get_build_status_with_targets_runs(
-            github_token, build_id, gbserver_build_api()
+            github_token, build_id, server_api("builds")
         ),
         callback,
         stop_spinner,
@@ -1721,7 +1720,7 @@ def build_monitor(
         build_id = build_id_from_url[0]["uuid"]
     else:
         try:
-            id_check = get_build(build_id, github_token, gbserver_build_api())
+            id_check = get_build(build_id, github_token, server_api("builds"))
         except GBServerHTTPError as e:
             if callback is not None:
                 callback(
@@ -1774,7 +1773,7 @@ def build_monitor(
         # TODO: use global_space to properly scope the build ID
         status_obj = make_gbserver_call(
             lambda: get_build_status_with_targets_runs(
-                github_token, build_id, gbserver_build_api()
+                github_token, build_id, server_api("builds")
             )["status"],
             callback,
             stop_spinner,
@@ -2148,7 +2147,7 @@ def get_remote_build_file_contents(
     spinner_thread.start()
 
     try:
-        build_details = get_build(build_id, github_token, gbserver_build_api())
+        build_details = get_build(build_id, github_token, server_api("builds"))
     except Exception as e:
         if callback is not None:
             callback(
@@ -2514,7 +2513,7 @@ def get_build_id_from_url(
             callback_args={"steps": 1, "source_uri": build_url},
         )
     build_from_url = make_gbserver_call(
-        lambda: get_builds(github_token, gbserver_build_api(), source_uri=build_url)[
+        lambda: get_builds(github_token, server_api("builds"), source_uri=build_url)[
             "builds"
         ],
         callback,
@@ -2552,7 +2551,7 @@ def get_build_url_from_build_id(user_token: str, build_id: str, callback=None) -
             callback_args={"steps": 1, "build_id": build_id},
         )
     build_url = make_gbserver_call(
-        lambda: get_build(build_id, user_token, gbserver_build_api())["build"][
+        lambda: get_build(build_id, user_token, server_api("builds"))["build"][
             "source_uri"
         ],
         callback,
@@ -2611,7 +2610,7 @@ def get_gbserver_build_events(
         callback(callback_event="fetching_additional_info", callback_args={"steps": 1})
 
     build_events = make_gbserver_call(
-        lambda: get_build_events(build_id, github_token, gbserver_build_api())[
+        lambda: get_build_events(build_id, github_token, server_api("builds"))[
             "events"
         ],
         callback,
@@ -2795,7 +2794,7 @@ def validate_helper(
     try:
         validate_response = validate_build(
             github_token,
-            gbserver_build_api(),
+            server_api("builds"),
             build_archive,
             global_space.get("name"),
             user_name,
@@ -2897,7 +2896,7 @@ def get_build_from_remote(
         )
         build_id = build_id_from_url[0]["uuid"]
     response = make_gbserver_call(
-        lambda: get_build(build_id, github_token, gbserver_build_api()),
+        lambda: get_build(build_id, github_token, server_api("builds")),
         callback,
     )
 
@@ -2997,7 +2996,7 @@ def update_build(
 
     gbserver_artifact = update_build_gserver(
         build_id=build_id,
-        server_api=gbserver_build_api(),
+        server_api=server_api("builds"),
         user_token=github_token,
         description=description,
         tags=tags,
@@ -3020,7 +3019,7 @@ def fetch_build(
         build_id_from_url = get_build_id_from_url(github_token, build_id, callback)
         build_id = build_id_from_url[0]["uuid"]
     response = make_gbserver_call(
-        lambda: get_build(build_id, github_token, gbserver_build_api()),
+        lambda: get_build(build_id, github_token, server_api("builds")),
         callback,
     )
 

@@ -65,6 +65,7 @@ def build_deployment_config(
         spaces=SpacesInfo(
             config_branch=settings.space_config_branch_name or None,
             assets_branch=settings.branch_assets or None,
+            assets_repo=settings.assets_repo_url or None,
             source="server" if standalone else "github",
         ),
         lakehouse=(

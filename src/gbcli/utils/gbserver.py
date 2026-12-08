@@ -6,10 +6,12 @@ from typing import Any, List, Optional
 import requests
 from requests.exceptions import ConnectionError
 
-from gbcli.utils.context import requires_token
+from gbcli.utils.context import (
+    requires_token,
+    server_api,
+)
 from gbcli.utils.gbconstants import (
     VPN_CONNECTION_ERROR_MESSAGE,
-    gbserver_spaces_api,
 )
 from gbcli.utils.gbserver_errors import (
     GBServerAuthError,
@@ -423,7 +425,7 @@ def get_remote_spaces(token: str, callback=None):
     if callback:
         callback(callback_event="fetching_spaces", callback_args={"steps": 1})
 
-    url = f"{gbserver_spaces_api()}spaces_for_user"
+    url = f"{server_api("spaces")}spaces_for_user"
     response = make_gbserver_call(lambda: gbserver_get(token, url), callback)
 
     if not response or "spaces" not in response:
@@ -433,7 +435,7 @@ def get_remote_spaces(token: str, callback=None):
 
 
 def get_space_members(token: str, space_name: str) -> Any:
-    url = f"{gbserver_spaces_api()}{space_name}/members"
+    url = f"{server_api("spaces")}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -444,7 +446,7 @@ def get_space_members(token: str, space_name: str) -> Any:
 
 
 def add_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{gbserver_spaces_api()}{space_name}/members"
+    url = f"{server_api("spaces")}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -455,7 +457,7 @@ def add_space_member(token: str, space_name: str, username: str, role: str) -> A
 
 
 def update_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{gbserver_spaces_api()}{space_name}/members/{username}"
+    url = f"{server_api("spaces")}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -466,7 +468,7 @@ def update_space_member(token: str, space_name: str, username: str, role: str) -
 
 
 def delete_space_member(token: str, space_name: str, username: str) -> Any:
-    url = f"{gbserver_spaces_api()}{space_name}/members/{username}"
+    url = f"{server_api("spaces")}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,

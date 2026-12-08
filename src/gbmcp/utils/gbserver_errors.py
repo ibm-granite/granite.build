@@ -26,12 +26,14 @@ import functools
 import httpx
 from fastmcp.exceptions import ToolError
 
-from gbcli.utils.context import is_standalone_context
-from gbcli.utils.gbconstants import gbserver_instance
+from gbcli.utils.context import (
+    is_standalone_context,
+    server_url,
+)
 
 
 class GBServerUnreachableError(ToolError):
-    """Raised when gbserver itself is unreachable at gbserver_instance().
+    """Raised when gbserver itself is unreachable at server_url().
 
     Subclasses ToolError so the message always reaches the client (regardless
     of FastMCP's mask_error_details setting) instead of a generic gbcli
@@ -40,14 +42,14 @@ class GBServerUnreachableError(ToolError):
 
 
 def is_gbserver_reachable(timeout: float = 2.0) -> bool:
-    """Probe whether gbserver_instance() (the URL gbcli/GBClient calls) is up.
+    """Probe whether server_url() (the URL gbcli/GBClient calls) is up.
 
     Any HTTP response (even a 404/401) counts as reachable -- this checks
     connectivity, not application-level success. Only a transport-level
     failure (connection refused, DNS failure, timeout, ...) counts as down.
     """
     try:
-        httpx.get(gbserver_instance(), timeout=timeout)
+        httpx.get(server_url(), timeout=timeout)
         return True
     except httpx.RequestError:
         return False
@@ -65,7 +67,7 @@ def _actionable_message() -> str:
             "this looks like a transient backend connectivity issue -- retry "
             "shortly, or call info_gb_version to re-check."
         )
-    return f"gbserver is not reachable at {gbserver_instance()} — {hint}"
+    return f"gbserver is not reachable at {server_url()} — {hint}"
 
 
 def actionable_gbserver_errors(func):

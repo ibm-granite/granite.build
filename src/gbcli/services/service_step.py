@@ -7,9 +7,12 @@ from typing import Any, List, Optional
 
 from requests import HTTPError
 
-from gbcli.utils.context import cli_config, github_domain
+from gbcli.utils.context import (
+    assets_repo_url,
+    cli_config,
+    github_domain,
+)
 from gbcli.utils.gbconstants import (
-    ASSETS_REPO_URL,
     STEP_FILENAME,
     STEP_README_FILENAME,
     STEPS_REPO_FOLDER,
@@ -55,7 +58,7 @@ def list_steps(
             if step_repo_split[1] != "":
                 branch_name = step_repo_split[1]
     else:
-        step_repo = ASSETS_REPO_URL
+        step_repo = assets_repo_url()
         branch_name = cli_config().spaces.assets_branch or ""
 
     if callback is not None:
@@ -168,7 +171,7 @@ def describe_step(
             if step_repo_split[1] != "":
                 branch_name = step_repo_split[1]
     else:
-        step_repo = ASSETS_REPO_URL
+        step_repo = assets_repo_url()
         branch_name = cli_config().spaces.assets_branch or ""
 
     steps_org, steps_name = step_repo.split("/")[3:]

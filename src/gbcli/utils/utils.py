@@ -37,13 +37,15 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
-from gbcli.utils.context import github_domain
+from gbcli.utils.context import (
+    github_domain,
+    server_api,
+    web_ui_url,
+)
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     SPACE_REPO_NAME,
     SPACE_REPO_ORG,
-    gbserver_artifact_api,
-    web_ui_url,
 )
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
@@ -498,7 +500,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
     gbserver_artifacts = make_gbserver_call(
         lambda: get_artifacts(
-            github_token, gbserver_artifact_api(), username, None, None
+            github_token, server_api("artifacts"), username, None, None
         )["artifacts"],
         callback,
     )

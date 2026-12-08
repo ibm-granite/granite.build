@@ -55,6 +55,9 @@ class GBServerDeploymentSettings(BaseModel):
     branch_assets: str = ""
     """The branch the CLI reads step/template assets from."""
 
+    assets_repo_url: str = ""
+    """The repo the CLI lists templates and steps from."""
+
     default_space: str = "standalone"
 
     web_ui_url: str = ""
@@ -106,6 +109,7 @@ ENV_VARS: Dict[str, str] = {
     "mode": ENV_VAR_MODE,
     "space_config_branch_name": "GBSERVER_SPACE_CONFIG_BRANCH_NAME",
     "branch_assets": "GBSERVER_BRANCH_ASSETS",
+    "assets_repo_url": "GBSERVER_ASSETS_REPO_URL",
     "default_space": "GBSERVER_DEFAULT_SPACE",
     "web_ui_url": "GBSERVER_WEB_UI_URL",
     "dashboard_instance": "GBSERVER_DASHBOARD_INSTANCE",

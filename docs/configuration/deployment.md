@@ -25,6 +25,7 @@ Nothing deployment-specific is built into the code: a deployed server sets its o
 | `public_space_git_uri` | `GBSERVER_PUBLIC_SPACE_GIT_URI` | — | The public space's repo. |
 | `space_config_branch_name` | `GBSERVER_SPACE_CONFIG_BRANCH_NAME` | `main` | Branch in a space repo holding steps, assetstores, etc. |
 | `branch_assets` | `GBSERVER_BRANCH_ASSETS` | — | Branch the CLI reads step/template assets from. |
+| `assets_repo_url` | `GBSERVER_ASSETS_REPO_URL` | — | Repo the CLI lists templates and steps from. |
 | `default_space` | `GBSERVER_DEFAULT_SPACE` | `standalone` | The space `default` resolves to. |
 | `web_ui_url` | `GBSERVER_WEB_UI_URL` | standalone: `http://localhost:<port>/dashboard` | Web UI base URL in build links. |
 | `dashboard_instance` | `GBSERVER_DASHBOARD_INSTANCE` | — | Dashboard URL in build links. |

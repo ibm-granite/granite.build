@@ -559,3 +559,34 @@ def github_domain() -> str:
     except ContextError:
         domain = None
     return domain or DEFAULT_GH_DOMAIN
+
+
+# Server endpoints and advertised values of the active context. Command and
+# service code reads deployment-dependent values only through this module.
+
+
+def server_url() -> str:
+    return active_context_or_exit().server
+
+
+def server_api(name: str) -> str:
+    """``<server>/api/v1/<name>/``, e.g. ``server_api("builds")``."""
+    return active_context_or_exit().api(name)
+
+
+def web_ui_url() -> str:
+    """The web UI base URL; ``GB_WEB_UI_URL`` overrides the server's."""
+    return active_context_or_exit().web_ui_url
+
+
+def assets_repo_url() -> str:
+    """The templates/steps repo; ``GBCLI_ASSETS_REPO_URL`` overrides the server's."""
+    return (
+        os.environ.get("GBCLI_ASSETS_REPO_URL") or cli_config().spaces.assets_repo or ""
+    )
+
+
+def lakehouse_environment() -> str:
+    """Transitional: removed with Lakehouse support."""
+    lakehouse = cli_config().lakehouse
+    return (lakehouse.environment if lakehouse else None) or ""

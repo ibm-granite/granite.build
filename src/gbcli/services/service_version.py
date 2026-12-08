@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-from gbcli.utils.context import requires_token
-from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE, gbserver_instance
+from gbcli.utils.context import (
+    requires_token,
+    server_url,
+)
+from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
 from gbcli.utils.gbserver import get_server_version, make_gbserver_call
 
 
@@ -16,7 +19,7 @@ def get_gbserver_version(github_token: str, quiet: bool, callback=None) -> str:
         callback(callback_event="fetching_server_version", callback_args={})
 
     version_commit = make_gbserver_call(
-        lambda: get_server_version(github_token, gbserver_instance())["git_commit"],
+        lambda: get_server_version(github_token, server_url())["git_commit"],
         callback,
     )
 

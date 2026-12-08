@@ -44,6 +44,8 @@ class AuthInfo(_Section):
 class SpacesInfo(_Section):
     config_branch: Optional[str] = None
     assets_branch: Optional[str] = None
+    assets_repo: Optional[str] = None
+    """The repo the CLI lists templates and steps from."""
     source: Optional[str] = None
     """``github`` (cached from the space repos) or ``server`` (always fetched)."""
 

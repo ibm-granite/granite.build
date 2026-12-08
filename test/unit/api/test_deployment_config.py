@@ -42,6 +42,7 @@ def test_deployed_document():
             "GBSERVER_WEB_UI_URL": "https://ui.example.com",
             "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "org-a",
             "GBSERVER_ARTIFACT_FILTER": "true",
+            "GBSERVER_ASSETS_REPO_URL": "https://git.example.com/org/assets.git",
         },
     )
     cfg = build_deployment_config(
@@ -50,6 +51,7 @@ def test_deployed_document():
     assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "deployed")
     assert cfg.auth.requires_token and cfg.auth.github_domain
     assert cfg.spaces.source == "github"
+    assert cfg.spaces.assets_repo == "https://git.example.com/org/assets.git"
     assert cfg.web_ui_url == "https://ui.example.com"
     assert cfg.huggingface.enterprise_organizations == ["org-a"]
     assert cfg.capabilities.artifact_filter is True

@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any, Optional, TypedDict
 import yaml
 
 from gbcli.services.service_build import get_build_id_from_url
-from gbcli.utils.context import cli_config
+from gbcli.utils.context import (
+    cli_config,
+    lakehouse_environment,
+    server_api,
+)
 from gbcli.utils.gbconstants import (
     GB_DMF_LOADER_SIZE_LIMIT,
     GB_DMF_USE_CLASSIC_LOADER,
@@ -22,10 +26,6 @@ from gbcli.utils.gbconstants import (
     REVISION_DEFAULT,
     SPACE_DEFAULT_NAME,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
-    gbserver_artifact_api,
-    hf_enterprise_organizations,
-    hf_organization_default,
-    lakehouse_environment,
 )
 from gbcli.utils.gbserver import (
     archive_artifact,
@@ -315,7 +315,7 @@ def upload_to_hf(
     private: bool = False,
     callback=None,
 ):
-    org = hf_organization or hf_organization_default()
+    org = hf_organization or (cli_config().huggingface.organization or "")
     if not org:
         raise Exception(
             "Error: No HuggingFace organization configured. Use --hf-organization (the server advertises none)."
@@ -325,7 +325,7 @@ def upload_to_hf(
     # there is no group to attach, and HFRegistry passes resource_group_id=None
     # straight through to create_repo/create_bucket, which is valid.
     if not resource_group_id and is_enterprise_hf_org(
-        org, hf_enterprise_organizations()
+        org, cli_config().huggingface.enterprise_organizations
     ):
         raise Exception(
             "Error: No HuggingFace resource group id provided. Pass resource_group_id explicitly or resolve it via lookup_hf_resource_group_id."
@@ -353,7 +353,7 @@ def upload_to_hf(
 
 def get_artifact(github_token: str, artifact_id: str, callback=None):
     try:
-        server_api = gbserver_artifact_api()
+        server_api = server_api("artifacts")
         url = f"{server_api}{artifact_id}"
         response = make_gbserver_call(
             lambda: gbserver_get(github_token, url),
@@ -367,7 +367,7 @@ def get_artifact(github_token: str, artifact_id: str, callback=None):
 
 def get_artifact_uri(github_token: str, artifact_uri: str, callback=None):
     try:
-        server_api = gbserver_artifact_api()
+        server_api = server_api("artifacts")
         url = f"{server_api}?uri={artifact_uri}"
         response = make_gbserver_call(
             lambda: gbserver_get(github_token, url),
@@ -392,7 +392,7 @@ def lookup_hf_resource_group_id(
     """Resolve an HF Enterprise resource group id via gbserver."""
     if not space_name or not organization:
         return None
-    url = f"{gbserver_artifact_api()}hf/resource-group"
+    url = f"{server_api("artifacts")}hf/resource-group"
     try:
         response = gb_server_request(
             user_token=github_token,
@@ -764,7 +764,7 @@ def register_artifact_hf(
         space_name = "public"
 
     if hf_organization is None:
-        hf_organization = hf_organization_default()
+        hf_organization = cli_config().huggingface.organization or ""
 
     # The HF repo id (the "repo" in organization/repo) identifies the model,
     # dataset or bucket on HuggingFace. It is carried by --label/--repo; when
@@ -846,7 +846,7 @@ def register_artifact_gbserver_hf(
     if revision is None:
         revision = HF_REVISION_DEFAULT
 
-    server_api = gbserver_artifact_api()
+    server_api = server_api("artifacts")
 
     return register_artifact_hf(
         github_token=github_token,
@@ -920,7 +920,7 @@ def register_artifact_gbserver(
     if revision is None:
         revision = REVISION_DEFAULT
 
-    server_api = gbserver_artifact_api()
+    server_api = server_api("artifacts")
 
     artifact_obj = register_artifact(
         namespace,
@@ -1029,7 +1029,7 @@ def artifact_list(
         user_artifacts = make_gbserver_call(
             lambda: get_artifacts(
                 github_token,
-                gbserver_artifact_api(),
+                server_api("artifacts"),
                 gbserver_username,
                 build_id,
                 space_name=space_default_name,
@@ -1049,7 +1049,7 @@ def artifact_list(
             gbserver_artifacts = make_gbserver_call(
                 lambda: get_artifacts(
                     github_token,
-                    gbserver_artifact_api(),
+                    server_api("artifacts"),
                     None,
                     build_id,
                     space_name=space_default_name,
@@ -1082,7 +1082,7 @@ def artifact_list(
         gbserver_artifacts = make_gbserver_call(
             lambda: get_artifacts(
                 github_token,
-                gbserver_artifact_api(),
+                server_api("artifacts"),
                 None,
                 build_id,
                 space_name=space_default_name,
@@ -1147,7 +1147,7 @@ def artifact_archive(
     if not username or not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    server_api = gbserver_artifact_api()
+    server_api = server_api("artifacts")
 
     def get_resp():
         if archive:
@@ -1346,7 +1346,7 @@ def update_artifact(
 
     gbserver_artifact = update_artifact_gserver(
         artifact_id=artifact_id,
-        server_api=gbserver_artifact_api(),
+        server_api=server_api("artifacts"),
         user_token=github_token,
         description=description,
         tags=tags,

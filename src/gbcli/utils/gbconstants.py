@@ -29,14 +29,6 @@ GBCLI_REPO_URL = os.environ.get(
     f"https://{DEFAULT_GH_DOMAIN}/{_GBCLI_REPO_ORG}/granite.build",
 )
 
-# assets
-ASSETS_REPO_ORG = os.environ.get("GBCLI_ASSETS_REPO_ORG", "granite-dot-build")
-ASSETS_REPO_NAME = os.environ.get("GBCLI_ASSETS_REPO_NAME", "assets")
-ASSETS_REPO_URL = os.environ.get(
-    "GBCLI_ASSETS_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{ASSETS_REPO_ORG}/{ASSETS_REPO_NAME}.git",
-)
-
 # templates
 TEMPLATES_REPO_BRANCH = "main"
 TEMPLATES_REPO_FOLDER = "templates"
@@ -98,64 +90,6 @@ GB_DMF_USE_CLASSIC_LOADER = getenv_boolean(
 )  # True to turn off aspera use
 GB_DMF_LOADER_BATCH_SIZE = 50000000
 GB_DMF_LOADER_SIZE_LIMIT = 1073741824  # 1GB limit
-
-# GBServer: per active context, so resolved per call (``--context`` is parsed
-# after import).
-
-
-def _ctx():
-    from gbcli.utils.context import active_context_or_exit
-
-    return active_context_or_exit()
-
-
-def gbserver_instance() -> str:
-    return _ctx().server
-
-
-def gbserver_build_api() -> str:
-    return _ctx().api("builds")
-
-
-def gbserver_artifact_api() -> str:
-    return _ctx().api("artifacts")
-
-
-def gbserver_secrets_api() -> str:
-    return _ctx().api("secrets")
-
-
-def gbserver_spaces_api() -> str:
-    return _ctx().api("spaces")
-
-
-def gbserver_lineage_api() -> str:
-    return _ctx().api("lineage")
-
-
-def gbserver_logs_api() -> str:
-    return _ctx().api("logs")
-
-
-def web_ui_url() -> str:
-    """The web UI base URL; ``GB_WEB_UI_URL`` overrides the server's."""
-    return _ctx().web_ui_url
-
-
-def lakehouse_environment() -> str:
-    """Transitional: removed with Lakehouse support."""
-    lakehouse = _ctx().config.lakehouse
-    return (lakehouse.environment if lakehouse else None) or ""
-
-
-def hf_organization_default() -> str:
-    return _ctx().config.huggingface.organization or ""
-
-
-def hf_enterprise_organizations():
-    """HF orgs using Enterprise resource groups; None means every org."""
-    return _ctx().config.huggingface.enterprise_organizations
-
 
 # Checksum
 DEFAULT_CHECKSUM_CONCURRENCY = 8

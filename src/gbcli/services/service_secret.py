@@ -6,9 +6,9 @@ import threading
 import time
 from typing import Any, Optional, Tuple
 
+from gbcli.utils.context import server_api
 from gbcli.utils.gbconstants import (
     SECRET_SPACE_ADMIN_ERROR,
-    gbserver_secrets_api,
 )
 from gbcli.utils.gbserver import (
     create_space_secret,
@@ -79,7 +79,7 @@ def list_secrets(
 
     secrets = make_gbserver_call(
         lambda: get_secrets(
-            github_token, gbserver_secrets_api(), personal, space_default_name
+            github_token, server_api("secrets"), personal, space_default_name
         ),
         callback,
         stop_spinner,
@@ -159,7 +159,7 @@ def get_secret(
     secret = make_gbserver_call(
         lambda: get_secrets(
             github_token,
-            gbserver_secrets_api(),
+            server_api("secrets"),
             personal,
             space_default_name,
             secret_name,
@@ -260,7 +260,7 @@ def create_secret(
     secret = make_gbserver_call(
         lambda: create_space_secret(
             github_token,
-            gbserver_secrets_api(),
+            server_api("secrets"),
             personal,
             space_default_name,
             secret_name,
@@ -351,7 +351,7 @@ def update_secret(
     secret = make_gbserver_call(
         lambda: update_space_secret(
             github_token,
-            gbserver_secrets_api(),
+            server_api("secrets"),
             personal,
             space_default_name,
             secret_name,
@@ -423,7 +423,7 @@ def delete_secret(
     secret = make_gbserver_call(
         lambda: delete_space_secret(
             github_token,
-            gbserver_secrets_api(),
+            server_api("secrets"),
             personal,
             space_default_name,
             secret_name,

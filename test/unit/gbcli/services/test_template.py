@@ -20,10 +20,6 @@ import pytest
 
 from gbcli.services.service_template import list_templates
 from gbcli.utils.context import cli_config
-from gbcli.utils.gbconstants import (
-    ASSETS_REPO_NAME,
-    ASSETS_REPO_ORG,
-)
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
 pytestmark = pytest.mark.standalone
@@ -68,8 +64,11 @@ class TestTemplate:
         assert actual_output == expected_output
 
     @patch("gbcli.services.service_template.list_repo_tree")
-    def test_list_templates(self, mock_list_repo_tree):
-        """List templates from the default assets repo (no callback)."""
+    def test_list_templates(self, mock_list_repo_tree, monkeypatch):
+        """List templates from the deployment's assets repo (no callback)."""
+        monkeypatch.setenv(
+            "GBCLI_ASSETS_REPO_URL", f"https://{DEFAULT_GH_DOMAIN}/my-org/my-assets.git"
+        )
         branch_name = cli_config().spaces.assets_branch or ""
 
         mock_list_repo_tree.return_value = {
@@ -89,7 +88,7 @@ class TestTemplate:
             {
                 "template_name": "python-flask-template",
                 "description": (
-                    f"https://{DEFAULT_GH_DOMAIN}/{ASSETS_REPO_ORG}/{ASSETS_REPO_NAME}"
+                    f"https://{DEFAULT_GH_DOMAIN}/my-org/my-assets"
                     f"/tree/{branch_name}/templates/python-flask-template"
                 ),
             }

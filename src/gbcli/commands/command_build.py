@@ -21,9 +21,12 @@ from gbcli.commands.common_options import (
     pass_context_and_reject_standalone,
 )
 from gbcli.utils.click_utils import validation_formatting
-from gbcli.utils.context import has_github
+from gbcli.utils.context import (
+    assets_repo_url,
+    has_github,
+    web_ui_url,
+)
 from gbcli.utils.gbconstants import (
-    ASSETS_REPO_NAME,
     BUILD_DESCRIBE_ARTIFACTS_HEADERS,
     BUILD_DESCRIBE_STEPS_HEADERS,
     BUILD_LINEAGE_DEFAULT_HEADERS,
@@ -38,7 +41,6 @@ from gbcli.utils.gbconstants import (
     BUILD_STATUS_STEPS_HEADERS,
     CLIPBOARD_CHAR,
     PROJECT_NAME,
-    web_ui_url,
 )
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.lh_auth import AuthException
@@ -361,7 +363,7 @@ def init(
             progress_bar_description = f"Cloning build from existing build {from_build}"
         else:
             progress_bar_description = (
-                f"Cloning template from {template_repo.split('/')[-1] if template_repo else ASSETS_REPO_NAME} repository"
+                f"Cloning template from {(template_repo or assets_repo_url()).rstrip('/').split('/')[-1]} repository"
                 if not space
                 else f"Cloning template from the space '{space}' repository"
             )

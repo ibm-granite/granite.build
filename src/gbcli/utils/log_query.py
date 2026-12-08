@@ -6,11 +6,13 @@ from typing import Optional
 import requests
 from requests.exceptions import ConnectionError
 
-from gbcli.utils.context import requires_token
+from gbcli.utils.context import (
+    requires_token,
+    server_api,
+)
 from gbcli.utils.gbconstants import (
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     VPN_CONNECTION_ERROR_MESSAGE,
-    gbserver_logs_api,
 )
 from gbcli.utils.gbserver import gbserver_post
 from gbcli.utils.gh_auth import get_user
@@ -124,7 +126,7 @@ def run_logquery(
     if not username or (not github_token and requires_token()):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    url = f"{gbserver_logs_api()}logquery"
+    url = f"{server_api("logs")}logquery"
     if query_server:
         url += "/server/admin" if is_admin else "/server/" + build_id
 
