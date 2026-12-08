@@ -325,6 +325,30 @@ always describes the run that produced it. The trainer's ZeRO-3 config saves 16-
 so a checkpoint is HF-native; downstream, the `space://steps/aux/hf-export` step selects
 and checks one.
 
+#### Step metadata: training health
+
+After the trainer exits 0, rank 0 reads the final `trainer_state.json` (the highest
+`checkpoint-<N>/` one, with the output dir's root as the fallback) and records five step
+metadata keys from its `log_history` — the training-step entries, i.e. those carrying both
+`loss` and `grad_norm`:
+
+| Key | Value |
+|---|---|
+| `train_steps` | count of logged training steps (`0` and nothing else when the log is empty) |
+| `train_grad_norm_max` | max `grad_norm` over those steps, `%.6g`; `nan` if any is NaN, `inf` if any is infinite |
+| `train_grad_norm_last` | the last step's `grad_norm`, `%.6g` (`nan`/`inf` as above) |
+| `train_loss_last` | the last step's `loss`, `%.6g` |
+| `train_nonfinite_steps` | count of steps whose `loss` or `grad_norm` is NaN or ±inf |
+
+This exists because of #869: several build tests PASSED over a ruined model — from step 2
+on, loss exactly 0 and grad_norm √2, the signature of an infinite step-1 gradient turned
+into NaN weights — since they checked only that the pipeline completed. A missing or
+unreadable `trainer_state.json` emits nothing and never fails the step; assert on these keys
+(`metadata_matches` in a build test) so their *absence* fails the check instead. A healthy
+run of the build-test fixture holds `train_loss_last` nonzero and below 1, `train_grad_norm_max`
+finite and below 1000, and `train_nonfinite_steps` exactly 0. The keys are also the run's
+post-mortem: a real run's values are on the step's metadata record in the UI/API.
+
 ## Working directory and paths
 
 `run` executes on **every** node with that node's own rank, read from SkyPilot's own

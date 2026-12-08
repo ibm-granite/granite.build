@@ -1222,6 +1222,107 @@ environment_configs:
             fi
             {% endif %}
 
+            # ── Training health metadata (ibm-granite/granite.build#869) ──────
+            # Several #869 build tests PASSED over a ruined model: from step 2 on,
+            # loss exactly 0 and grad_norm sqrt(2) — an infinite step-1 gradient
+            # turned into NaN weights by the optimizer — because they checked only
+            # that the pipeline completed and that its config matched. So rank 0
+            # also records what the trainer's own final log says about the run, as
+            # GB_STEP_METADATA the build tests assert on: train_loss_last exactly 0
+            # was the silent-ruin signature, and a non-finite or runaway
+            # grad_norm is the same failure one step earlier. Asserted in
+            # test-data/*/buildtest.yaml; see USAGE.md (Outputs).
+            #
+            # Rank 0 only, like every marker below: NODE_RANK 0 is always a
+            # trainer node (the vLLM servers are the LAST nodes), and the executor
+            # streams every node's stdout into one driver log, so an unguarded
+            # echo would register the same key once per node. Unconditional Jinja —
+            # no variant gates it — so it runs on the off-policy, on-policy,
+            # resume, train_dir and emit paths alike (and on a done-resume, where
+            # it reports the state of the checkpoint the run resumed from). It
+            # sits after accelerate has exited 0 — a failed trainer takes the
+            # script with it under set -e, so a run that gets here trained — and
+            # after the last checkpoint is saved, but before the final artifact
+            # marker, so a metadata failure can never cost a registered
+            # checkpoint.
+            #
+            # The FINAL trainer_state.json is the highest checkpoint-<N>/ one
+            # (save_total_limit rotates from the bottom, never the top), with the
+            # output dir's root as the fallback. A missing or unreadable file
+            # emits nothing and never fails the step: the health signal is
+            # asserted downstream, where its ABSENCE fails the build test, rather
+            # than turning a run whose trainer exited 0 into a failed one here.
+            # The -c body sits at this block's base column on purpose (the
+            # health-probe convention, see student-rollout-generator): YAML keeps
+            # everything past the literal block's own indent, so the Python's
+            # relative indentation survives verbatim, and the shell's double
+            # quotes mean the body must avoid ", $, ` and \ — it does.
+            if [ "$NODE_RANK" = "0" ]; then
+              "$PYBIN" -c "
+            import json, math, os, sys
+
+            root = sys.argv[1]
+            try:
+                names = os.listdir(root)
+            except OSError:
+                names = []
+            state_path = None
+            state_step = -1
+            for name in names:
+                if not name.startswith('checkpoint-'):
+                    continue
+                num = name[len('checkpoint-'):]
+                if not num.isdigit() or int(num) <= state_step:
+                    continue
+                path = os.path.join(root, name, 'trainer_state.json')
+                if os.path.isfile(path):
+                    state_step = int(num)
+                    state_path = path
+            if state_path is None:
+                root_state = os.path.join(root, 'trainer_state.json')
+                if os.path.isfile(root_state):
+                    state_path = root_state
+            if state_path is None:
+                print('logit-distill: no trainer_state.json under ' + root + '; not recording training-health metadata', file=sys.stderr)
+                sys.exit(0)
+            try:
+                with open(state_path) as handle:
+                    entries = json.load(handle).get('log_history') or []
+            except (OSError, ValueError):
+                print('logit-distill: cannot read ' + state_path + '; not recording training-health metadata', file=sys.stderr)
+                sys.exit(0)
+            # The training-step entries alone: log_history also carries eval rows
+            # and the final train_runtime summary, which hold neither key.
+            steps = [e for e in entries
+                     if isinstance(e, dict) and 'loss' in e and 'grad_norm' in e]
+
+            def as_number(value):
+                try:
+                    return float(value)
+                except (TypeError, ValueError):
+                    return float('nan')
+
+            def emit(key, value):
+                print('GB_STEP_METADATA_KEY:' + key + ' GB_STEP_METADATA_VALUE:' + value)
+
+            emit('train_steps', str(len(steps)))
+            if not steps:
+                sys.exit(0)
+            norms = [as_number(e['grad_norm']) for e in steps]
+            losses = [as_number(e['loss']) for e in steps]
+            if any(math.isnan(n) for n in norms):
+                grad_max = 'nan'
+            else:
+                grad_max = '%.6g' % max(norms)
+            emit('train_grad_norm_max', grad_max)
+            emit('train_grad_norm_last', '%.6g' % norms[-1])
+            emit('train_loss_last', '%.6g' % losses[-1])
+            emit('train_nonfinite_steps', str(sum(
+                1 for n, lo in zip(norms, losses)
+                if not (math.isfinite(n) and math.isfinite(lo)))))
+            " "$CKPT_DIR" || true
+            fi
+
             # Rank 0 only: the executor streams every node's output into one
             # driver log, so an unguarded marker would register N artifacts.
             if [ "$NODE_RANK" = "0" ]; then

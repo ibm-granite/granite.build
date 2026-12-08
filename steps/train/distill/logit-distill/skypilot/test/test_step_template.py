@@ -2142,3 +2142,261 @@ class TestTrainingAlreadyDone:
             ["bash", "-n"], input=rendered, capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, result.stderr
+
+
+class TestTrainingHealthMetadata:
+    """The training-health metadata block (ibm-granite/granite.build#869).
+
+    Several #869 build tests PASSED over a ruined model — from step 2 on, loss
+    exactly 0 and grad_norm sqrt(2), the signature of an infinite step-1 gradient
+    turned into NaN weights — because they checked only that the pipeline
+    completed. Rank 0 now reads the final trainer_state.json's log_history and
+    records five GB_STEP_METADATA keys the build tests assert on.
+
+    The block is EXECUTED against synthetic trainer_state.json files, not matched
+    as text: what matters is which lines come out for a clean, a NaN-ruined and
+    an inf-ruined log, and that nothing comes out (and nothing fails) when there
+    is nothing to read.
+    """
+
+    @staticmethod
+    def _render():
+        from jinja2 import Template
+
+        step = yaml.safe_load(_STEP.read_text())
+        script = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"][
+            "run"
+        ]
+        config = dict(step["config"])
+        return Template(script).render(config=config, bindings=_bindings())
+
+    @classmethod
+    def _block(cls):
+        """The rendered health block alone: its comment through the rank-0 guard,
+        stopping before the final artifact marker's own comment."""
+        rendered = cls._render()
+        start = rendered.index("# ── Training health metadata")
+        end = rendered.index("# Rank 0 only: the executor", start)
+        return rendered[start:end]
+
+    def _run(self, tmp_path, rank="0", ckpt_dir=None):
+        ckpt_dir = ckpt_dir or tmp_path / "ckpts"
+        result = subprocess.run(
+            ["bash", "-c", "set -eu\n" + self._block()],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "NODE_RANK": rank,
+                "PYBIN": sys.executable,
+                "CKPT_DIR": str(ckpt_dir),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        metadata = dict(
+            re.findall(
+                r"GB_STEP_METADATA_KEY:(\S+) GB_STEP_METADATA_VALUE:(\S+)",
+                result.stdout,
+            )
+        )
+        return result, metadata
+
+    @staticmethod
+    def _state(ckpt_dir, name, entries):
+        """A checkpoint-<name> dir under ckpt_dir holding a trainer_state.json
+        whose log_history is `entries` (NaN/Infinity allowed: json writes them as
+        the NaN/Infinity literals HF's own json dump does)."""
+        ckpt = ckpt_dir / name
+        ckpt.mkdir(parents=True, exist_ok=True)
+        write_trainer_state(
+            ckpt, step=0, save_steps=5, logging_steps=5, log_history=entries
+        )
+        return ckpt
+
+    # ── text contracts ───────────────────────────────────────────────────────
+
+    def test_the_block_is_unconditional_and_rank_zero(self):
+        """No variant gates it (the default render carries it), and it sits inside
+        a NODE_RANK 0 guard like every marker: the executor streams every node's
+        stdout into one driver log, so an unguarded echo would register the same
+        key once per node."""
+        rendered = self._render()
+        assert "# ── Training health metadata" in rendered
+        block = self._block()
+        guard = block.index('if [ "$NODE_RANK" = "0" ]; then')
+        assert block.index('"$PYBIN" -c "') > guard
+        assert block.index('"$CKPT_DIR"') > guard
+
+    def test_it_runs_after_the_trainer_and_before_the_final_artifact(self):
+        """After accelerate (a failed trainer takes the script with it under set
+        -e, so reaching the block means the trainer exited 0 and the last
+        checkpoint is on disk) and before the final artifact marker, so a
+        metadata problem can never cost a registered checkpoint."""
+        rendered = self._render()
+        assert rendered.index("accelerate launch") < rendered.index(
+            "# ── Training health metadata"
+        )
+        assert rendered.index("# ── Training health metadata") < rendered.index(
+            "GB_ARTIFACT_ID:checkpoint GB_ARTIFACT_PATH:"
+        )
+
+    # ── executed ─────────────────────────────────────────────────────────────
+
+    def test_a_clean_run_records_all_five_keys(self, tmp_path):
+        """The training-step rows alone are counted — log_history also carries
+        eval rows and the final train_runtime summary, which hold neither loss
+        nor grad_norm."""
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339, "epoch": 0.02},
+            {"loss": 0.1504, "grad_norm": 8.586, "epoch": 0.04},
+            {"eval_loss": 0.21, "epoch": 0.04},
+            {"train_runtime": 61.2, "train_loss": 0.1697, "epoch": 0.04},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "2",
+            "train_grad_norm_max": "8.586",
+            "train_grad_norm_last": "8.586",
+            "train_loss_last": "0.1504",
+            "train_nonfinite_steps": "0",
+        }
+
+    def test_the_869_signature_loss_exactly_zero_is_recorded_as_zero(self, tmp_path):
+        """What the build-test regex exists to catch: loss exactly 0 with
+        grad_norm sqrt(2) from step 2 on. The block must report it, not judge it
+        — the regex in test-data/*/buildtest.yaml does the judging."""
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339},
+            {"loss": 0.0, "grad_norm": 1.4142135623730951},
+            {"loss": 0.0, "grad_norm": 1.4142135623730951},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-15", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata["train_loss_last"] == "0"
+        assert metadata["train_grad_norm_last"] == "1.41421"
+        assert metadata["train_grad_norm_max"] == "6.339"
+        assert metadata["train_nonfinite_steps"] == "0"
+
+    def test_a_nan_step_is_counted_and_reported(self, tmp_path):
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339},
+            {"loss": float("nan"), "grad_norm": float("nan")},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "2",
+            "train_grad_norm_max": "nan",
+            "train_grad_norm_last": "nan",
+            "train_loss_last": "nan",
+            "train_nonfinite_steps": "1",
+        }
+
+    def test_an_inf_step_is_counted_and_reported(self, tmp_path):
+        entries = [
+            {"loss": 0.189, "grad_norm": 6.339},
+            {"loss": 0.185, "grad_norm": float("inf")},
+        ]
+        self._state(tmp_path / "ckpts", "checkpoint-10", entries)
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {
+            "train_steps": "2",
+            "train_grad_norm_max": "inf",
+            "train_grad_norm_last": "inf",
+            "train_loss_last": "0.185",
+            "train_nonfinite_steps": "1",
+        }
+
+    def test_an_empty_log_history_records_zero_steps_and_stops(self, tmp_path):
+        """The zero-step contract: train_steps 0, and none of the other four —
+        there is no last step or max norm to report."""
+        self._state(tmp_path / "ckpts", "checkpoint-10", [])
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {"train_steps": "0"}
+
+    def test_a_missing_trainer_state_emits_nothing_and_exits_zero(self, tmp_path):
+        """Never fails the step: the health signal is asserted downstream, where
+        the keys' ABSENCE fails the build test, rather than turning a run whose
+        trainer exited 0 into a failed one here."""
+        (tmp_path / "ckpts").mkdir()
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {}
+        assert "no trainer_state.json" in result.stderr
+
+    def test_an_unreadable_trainer_state_emits_nothing_and_exits_zero(self, tmp_path):
+        ckpt = tmp_path / "ckpts" / "checkpoint-10"
+        ckpt.mkdir(parents=True)
+        (ckpt / "trainer_state.json").write_text("{not json")
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {}
+        assert "cannot read" in result.stderr
+
+    def test_the_highest_checkpoint_is_read_numerically(self, tmp_path):
+        """HF's get_last_checkpoint rule (^checkpoint-[0-9]+$), numeric not
+        lexical: checkpoint-1500 wins over checkpoint-500, and names HF never
+        loads (checkpoint-final) are ignored."""
+        ckpts = tmp_path / "ckpts"
+        self._state(ckpts, "checkpoint-500", [{"loss": 0.5, "grad_norm": 1.0}])
+        self._state(ckpts, "checkpoint-1500", [{"loss": 0.2, "grad_norm": 2.0}])
+        self._state(ckpts, "checkpoint-final", [{"loss": 0.1, "grad_norm": 0.1}])
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata["train_loss_last"] == "0.2"
+
+    def test_the_output_dir_root_is_the_fallback(self, tmp_path):
+        """A run whose save grid never fired (or a trainer that writes its state
+        at the output dir root) still reports, from the root file."""
+        ckpts = tmp_path / "ckpts"
+        ckpts.mkdir()
+        write_trainer_state(
+            ckpts,
+            step=3,
+            save_steps=5,
+            logging_steps=5,
+            log_history=[{"loss": 0.3, "grad_norm": 3.0}],
+        )
+
+        result, metadata = self._run(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert metadata["train_steps"] == "1"
+        assert metadata["train_loss_last"] == "0.3"
+
+    def test_a_worker_rank_emits_nothing(self, tmp_path):
+        """Rank 0 is always a trainer node (the vLLM servers are the LAST
+        nodes), so the guard is on NODE_RANK alone — and a worker must stay
+        silent or the same key registers once per node."""
+        self._state(
+            tmp_path / "ckpts", "checkpoint-10", [{"loss": 0.2, "grad_norm": 2.0}]
+        )
+
+        result, metadata = self._run(tmp_path, rank="1")
+
+        assert result.returncode == 0, result.stderr
+        assert metadata == {}
+        assert result.stdout == ""

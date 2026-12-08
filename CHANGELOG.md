@@ -226,6 +226,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
   `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
   at render; choose the tool with `tracking.tool` instead.
+- **logit-distill records its training health as step metadata (#869).** After the trainer exits 0, rank 0
+  reads the final `trainer_state.json` (the highest `checkpoint-<N>/` one, the output dir's root as the
+  fallback) and emits five `GB_STEP_METADATA` keys from its `log_history` — `train_steps`,
+  `train_grad_norm_max`, `train_grad_norm_last`, `train_loss_last`, `train_nonfinite_steps` — so a build
+  test can assert the model actually trained rather than only that the pipeline completed: several #869
+  builds passed over a ruined model (loss exactly 0, grad_norm √2 from step 2 on). A missing or unreadable
+  `trainer_state.json` emits nothing and never fails the step; the keys' absence fails whatever asserts on
+  them. The LSF build-test fixture now asserts the keys (nonzero `train_loss_last`, finite
+  `train_grad_norm_max` below 1000, `train_nonfinite_steps` 0) and its stale `kd_sandbox_commit`
+  expectation — a key the step stopped emitting when the trainer source moved into the image — is
+  corrected to `distill_code_commit`, matching every other distill fixture. Template-only: no image
+  rebuild; the step republishes with `make publish-step`. Refs #869.
 - **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
   `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
   keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without

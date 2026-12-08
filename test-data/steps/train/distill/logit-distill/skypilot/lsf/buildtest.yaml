@@ -16,10 +16,22 @@ target_expectations:
     input_artifact_count: 3
     output_artifact_count: 1
     expected_steps:
-      # The trainer comes from a mutable /proj checkout, so the step records which
-      # commit ran. Asserting it here is what keeps that lineage hook honest.
+      # The trainer source is baked into the shared image, and the step records
+      # the commit it was baked from. Asserting it here is what keeps that
+      # lineage hook honest.
       - metadata_matches:
-          kd_sandbox_commit: "^[0-9a-f]{40}$"
+          distill_code_commit: "^[0-9a-f]{40}$"
+          # Training health (#869): builds PASSED over a ruined model (loss
+          # exactly 0, grad_norm sqrt(2)) because nothing looked at the trainer's
+          # own log. The step records it from the final trainer_state.json; these
+          # hold it to what a healthy run of this fixture looks like. A key that
+          # never arrived fails the fullmatch too, so a step that stopped
+          # emitting any one of them fails here rather than passing silently.
+          train_steps: "^[1-9][0-9]*$"
+          train_grad_norm_max: "^[0-9]{1,3}(\\.[0-9]+)?$"
+          # Not exactly 0: loss 0 from step 2 on was #869's silent-ruin signature.
+          train_loss_last: "^(?!0(\\.0+)?$)[0-9]+(\\.[0-9]+)?(e-?[0-9]+)?$"
+          train_nonfinite_steps: "^0$"
         config:
           gold_config:
             run_name: "gold-smoke"
