@@ -1,5 +1,3 @@
-import logging
-
 #!/usr/bin/env python3
 
 # SPDX-License-Identifier: Apache-2.0
@@ -10,6 +8,8 @@ Exercises the pure helpers in ``_skypilot_metadata`` that turn a step's
 ``run_metadata`` into (a) ``sky.Resources`` labels and (b) a single-line SLURM
 ``--comment`` string. No cluster required.
 """
+
+import logging
 
 from gbserver.environment._skypilot_metadata import (
     _MAX_COMMENT_VALUE_LEN,

@@ -641,7 +641,9 @@ async def get_environment_history(
     window (each job clipped to it, so a long job counts only its in-window time). Same
     visibility and 404s as ``…/queue``. ``totals`` cover every job that matches,
     before the ``GBSERVER_ENV_QUEUE_MAX_JOBS`` cap on ``jobs`` (``truncated``).
-    ``comments_recorded`` is null when the window has no jobs."""
+    ``comments_recorded`` is null when the window has no jobs. ``start_time`` and
+    ``end_time`` are clipped to the window too (``sacct --truncate``), so a job that
+    began before it shows the window start, not its real start."""
     record, spaces = await authorize(request, space_name, env_path)
     environment = record.key
     if days not in HISTORY_DAYS:
