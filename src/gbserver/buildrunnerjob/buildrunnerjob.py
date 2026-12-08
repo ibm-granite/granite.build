@@ -19,6 +19,7 @@ import yaml
 from kubernetes_asyncio import client
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from gbcommon.types.constants import DEFAULT_GH_DOMAIN, ENV_VAR_GH_DOMAIN
 from gbcommon.types.testing import get_exported_gbtest_env_vars
 from gbserver.buildrunner.abstractbuildrunner import AbstractBuildRunner
 from gbserver.buildrunner.build_utils import finalize_build_status
@@ -114,6 +115,8 @@ class BuildRunnerJob(AbstractBuildRunner):
         build_runner_extra_env_vars: dict[str, Any] = {
             ENV_VAR_GBSERVER_K8S_USE_ASPERA: K8S_USE_ASPERA,
             ENV_VAR_GBSERVER_LSF_USE_ASPERA: LSF_USE_ASPERA,
+            # Not a deployment setting, but the runner talks to the same GitHub host.
+            ENV_VAR_GH_DOMAIN: DEFAULT_GH_DOMAIN,
             # The runner resolves the same deployment settings as this server.
             **forwarded_settings_env(DEPLOYMENT_SETTINGS),
         }
