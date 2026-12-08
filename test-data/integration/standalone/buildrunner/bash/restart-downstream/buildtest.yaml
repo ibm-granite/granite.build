@@ -1,0 +1,17 @@
+# Fixture for test_buildrunner_restart_downstream.py (build_yaml defaults to the
+# sibling ./build.yaml). The first run ends FAILED (prepare SUCCESS, train FAILED);
+# the test then restarts it in a fresh runner and expects SUCCESS.
+expected_status: failed
+simulate_step_failure: false
+# The shared standalone space, so space:// URIs resolve without GitHub.
+space_uri: ../../../../../../configurations/spaces/local
+target_expectations:
+  - target_name: prepare
+    step_count: 1
+    input_artifact_count: 0
+    output_artifact_count: 1
+  - target_name: train
+    step_count: 1
+    input_artifact_count: 1
+    output_artifact_count: 0
+timeout_minutes: 10

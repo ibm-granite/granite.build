@@ -1611,6 +1611,24 @@ class Environment(ABC):
                 type(self).__name__,
             )
 
+    @classmethod
+    def mark_asset_available(cls, uristr: str) -> None:
+        """Record that the asset at ``uristr`` exists, so a pull of it need not wait.
+
+        A pull waits for the URI's event in this thread's ``asset_events``, which a
+        push creates and sets. An asset no push in this run will produce (a literal
+        input URI, or the output of a target reused from an earlier run) gets an
+        already-set event here instead.
+
+        Args:
+            uristr: The normalised URI (``URI.get_uristr``).
+        """
+        if not hasattr(cls._thread_local, "asset_events"):
+            cls._thread_local.asset_events = {}  # URI to event map
+        event = asyncio.Event()
+        event.set()
+        cls._thread_local.asset_events[uristr] = event
+
     @staticmethod
     def _is_cached_uri(uristr: str) -> bool:
         """Whether ``asset_bindings`` caches pushes and pulls of *uristr*.
@@ -1674,7 +1692,18 @@ class Environment(ABC):
             uristr = URI.get_uristr(uri)
             if self._caches_pulled_binding(uristr) and uristr in self.asset_bindings:
                 return self.asset_bindings[uristr], None
-            await Environment._thread_local.asset_events[uristr].wait()
+            asset_event = getattr(Environment._thread_local, "asset_events", {}).get(
+                uristr
+            )
+            if asset_event is None:
+                # Nothing in this run pushed the asset or marked it available
+                # (mark_asset_available): a bare KeyError here named only the URI.
+                raise RuntimeError(
+                    f"cannot pull {uristr}: no target in this run produced it and it "
+                    "was not marked available (an upstream output reused from an "
+                    "earlier run must be)"
+                )
+            await asset_event.wait()
             assetstore, assetstoreenv_config = self._get_storeconfig(
                 uri, raise_exceptions=True
             )

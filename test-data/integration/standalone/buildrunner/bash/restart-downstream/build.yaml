@@ -1,0 +1,46 @@
+granite.build:
+  name: bash-restart-downstream-test
+  # Build restart where a REUSED upstream target feeds a downstream target that
+  # runs again (gb build restart after a downstream failure).
+  #
+  #   - `prepare` emits an env:// output and succeeds. env:// push/pull are shared-FS
+  #     no-ops, so no file is needed; the output only has to register.
+  #   - `train` binds prepare's output and FAILS on its first run, SUCCEEDS when run
+  #     again. Its command keys a /tmp marker off GB_BUILD_ID, which a restart keeps
+  #     (the same build is re-opened): absent -> touch it and fail; present -> remove
+  #     it and succeed.
+  #
+  # So the first run ends FAILED with prepare SUCCESS and train FAILED. The restart,
+  # in a fresh runner, must reuse prepare (not re-run it) and hand its output to the
+  # re-run of train, which must then pull it and succeed.
+  #
+  # max_retries is 0: the first run must stop at the failure, not retry in place.
+  targets:
+    prepare:
+      allow_unknown: true
+      environment_uri: space://environments/bash
+      outputs:
+        prepared:
+          uri: "env:///tmp/gb-restart-downstream-prepared.txt"
+          type: fileset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            command_config:
+              command: 'echo "GB_ARTIFACT_ID:prepared GB_ARTIFACT_PATH:/tmp/gb-restart-downstream-prepared.txt"'
+            compute_config:
+              num_nodes: 1
+    train:
+      allow_unknown: true
+      environment_uri: space://environments/bash
+      inputs:
+        data:
+          binding: prepare.prepared
+      steps:
+        # POSIX sh only. Single-quoted scalar: keep `#` out of the command line.
+        - step_uri: space://steps/command
+          config:
+            command_config:
+              command: 'echo "train got {{ bindings.data.binding.path }}"; m=/tmp/gb_restart_downstream_marker_$GB_BUILD_ID; if [ -f "$m" ]; then echo rerun-succeeding; rm -f "$m"; exit 0; else echo first-run-failing; touch "$m"; exit 1; fi'
+            compute_config:
+              num_nodes: 1
