@@ -107,6 +107,62 @@ assetstores:            # Asset stores accessible from this environment (see bel
 `config:` is a free-form dict interpreted by the environment class. The per-type pages document each
 type's `config:` block.
 
+An environment's identity is its **path** in the space,
+`environments/<path>/environment.yaml`, referenced as
+`environment_uri: space://environments/<path>`; `name:` is informational.
+A space also inherits the environments of its `space.yaml` `base_uris`: the
+first base that has `environments/<path>` wins.
+
+### Creating environments (`gb environment`)
+
+An environment that holds your own resource ids (a file-system id, a region, an
+AMI) is best written from a **template**: an `environment.yaml` whose values
+are parameters in the build.yaml syntax (`$${NAME}`, see
+[Layering parameter files](../builds/build-yaml-reference.md#layering-parameter-files)).
+`gb environment generate` fills them in, with `environment-parameters.yaml`
+next to the template as the base layer, then each `--param-file`, then
+`--param`. It runs locally, refuses a parameter without a value, and validates
+the result:
+
+```bash
+gb environment generate -f my-template.yaml --param FS_ID=fs-0123 -o my-env.yaml
+gb environment create -f my-env.yaml --path skypilot-local/my-env   # space admin
+gb environment list --all
+gb environment describe --path skypilot-local/my-env
+gb environment remove --path skypilot-local/my-env
+```
+
+Templating works as in a build.yaml: list and map values, `<% for %>` and
+`<% if %>` blocks, and `| default(...)`. A parameter is missing only if the
+render needs it, so one under `| default(...)` or in a false `<% if %>` is
+optional. Keys a parameters file holds that the template does not use are
+ignored, so one site file can feed both `gb environment generate` and
+`gb build start --param-file`. A later layer replaces a top-level key whole:
+lists and maps are not merged.
+
+Parameters are filled in comments too, so a template's comments must not use
+the `$${...}` syntax, and values in `{ ... }` flow mappings must not hold a
+parameter (its `}` would end the mapping).
+
+`create`, `remove`, `list` and `describe` go through gbserver and edit the
+space itself, never its `base_uris`:
+
+* **`file://` spaces** (e.g. `gbserver standalone --space-dir <dir>`): the file
+  is written under the directory, mode 600.
+* **`db://spaces/<name>` spaces** (the space stored in the gb_spaces table):
+  the stored snapshot is edited and marked as edited in place. Re-taking it
+  with `gbserver space-snapshot` drops those edits (it warns), so commit an
+  environment you want to keep to the space repository.
+* **Git-backed spaces** are not supported: commit the environment to the
+  space repository.
+
+`create` refuses a path already in use in the space (unless `--force`), a
+`name:` another environment of the space has, a path nested in or around
+another environment of the space (resolution would become ambiguous), and a
+path inside an inherited environment (it would hide it). Overriding an
+inherited environment at the very same path is allowed, with a warning. See the
+[`gb` CLI reference](../cli/gb-cli-reference.md#environment--compute-environments).
+
 ### Per-step-type config defaults (`config.steps.<type>`)
 
 `config:` may carry an optional `steps:` map that sets **per-step-type defaults** for top-level step

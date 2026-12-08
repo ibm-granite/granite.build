@@ -488,7 +488,25 @@ def _load_row(
         check_own_space_uri(row)
     except ValueError as e:
         raise click.ClickException(str(e)) from e
+    _warn_if_edited_in_place(row)
     return row, is_new
+
+
+def _warn_if_edited_in_place(row: StoredSpace) -> None:
+    """Warn that re-snapshotting drops edits made to the stored snapshot.
+
+    ``gb environment create/remove`` edit a db-backed space's snapshot in
+    place (marked by ``modified_time``); a new snapshot is taken from the
+    repo, so those environments are lost unless committed there first.
+    """
+    if row.space is not None and row.space.modified_time is not None:
+        click.echo(
+            f"warning: space {row.name!r}'s stored snapshot was edited in place on"
+            f" {row.space.modified_time.isoformat()} (e.g. gb environment"
+            " create/remove); this new snapshot from the repo drops those edits"
+            " unless they were committed there",
+            err=True,
+        )
 
 
 def _snapshot_space(

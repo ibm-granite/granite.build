@@ -26,6 +26,7 @@ from gbserver.api.logs import logs_api
 from gbserver.api.node_health import node_health_api
 from gbserver.api.openapi_security import enable_api
 from gbserver.api.secrets import secrets_api
+from gbserver.api.space_environments import router as space_environments_router
 from gbserver.api.spaces import spaces_api
 from gbserver.types.constants import (
     API_BASE_PATH,
@@ -79,6 +80,8 @@ enable_api(root_api, f"{API_BASE_PATH}/lineage", lineage_api)
 enable_api(root_api, f"{API_BASE_PATH}/logs", logs_api)
 enable_api(root_api, f"{API_BASE_PATH}/node-health", node_health_api)
 enable_api(root_api, f"{API_BASE_PATH}/secrets", secrets_api)
+# /spaces/{space}/environments routes (gb environment).
+spaces_api.include_router(space_environments_router)
 enable_api(root_api, f"{API_BASE_PATH}/spaces", spaces_api)
 
 # root_api is the top-level app (never mounted), so advertise the scheme on it

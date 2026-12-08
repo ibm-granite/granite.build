@@ -43,12 +43,20 @@ class ListMembersResponse(BaseModel):
     members: list[StoredSpaceUser]
 
 
-def _require_member_management_access(request: Request, space_name: str) -> None:
-    """Verify that the caller can manage members of the given space.
+def require_space_admin(request: Request, space_name: str, action: str) -> StoredSpace:
+    """Verify that the caller is an admin of the given space (or super-admin).
 
-    Raises HTTPException with:
-    - 404 if the named space does not exist
-    - 401 if the requesting user is neither admin of the space nor super-admin
+    Args:
+        request: The request.
+        space_name: The space.
+        action: What admin access is needed for, e.g. "manage space members".
+
+    Returns:
+        The space's row.
+
+    Raises:
+        HTTPException: 404 if the named space does not exist; 401 if the
+            requesting user is neither admin of the space nor super-admin.
     """
     storage = get_admin_storage()
     space = storage.space_storage.get_by_name(space_name)
@@ -60,8 +68,38 @@ def _require_member_management_access(request: Request, space_name: str) -> None
     if not (is_space_admin(request, space_name) or is_super_admin(request)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Admin access required to manage space members",
+            detail=f"Admin access required to {action}",
         )
+    return space
+
+
+def require_space_visible(request: Request, space_name: str) -> StoredSpace:
+    """The space's row, if the caller may see it (as GET /{space_name}).
+
+    Raises:
+        HTTPException: 404 if the space does not exist or is not visible to
+            the caller (the same answer, so existence is not disclosed).
+    """
+    not_found = HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Space '{space_name}' not found",
+    )
+    if scope_space_name_filter(request, space_name) is NO_ACCESSIBLE_SPACE:
+        raise not_found
+    space = get_admin_storage().space_storage.get_by_name(space_name)
+    if space is None:
+        raise not_found
+    return space
+
+
+def _require_member_management_access(request: Request, space_name: str) -> None:
+    """Verify that the caller can manage members of the given space.
+
+    Raises HTTPException with:
+    - 404 if the named space does not exist
+    - 401 if the requesting user is neither admin of the space nor super-admin
+    """
+    require_space_admin(request, space_name, "manage space members")
 
 
 @spaces_api.get("/")
@@ -101,16 +139,7 @@ def get_space(request: Request, space_name: str) -> StoredSpace:
     Visible to the same callers as GET / lists it to; anyone else gets the
     same 404 as a missing space.
     """
-    not_found = HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail=f"Space '{space_name}' not found",
-    )
-    if scope_space_name_filter(request, space_name) is NO_ACCESSIBLE_SPACE:
-        raise not_found
-    space = get_admin_storage().space_storage.get_by_name(space_name)
-    if space is None:
-        raise not_found
-    return space
+    return require_space_visible(request, space_name)
 
 
 @spaces_api.get("/{space_name}/members")
