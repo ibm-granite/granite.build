@@ -12,11 +12,16 @@ it, rather than with a generic template error or, in a lenient render, a literal
 
 Only references a render would evaluate count:
 
-- inside a ``{{ ... }}`` expression, not in plain text, a ``{% raw %}`` block or a
+- inside a ``{{ ... }}`` expression or a ``{% ... %}`` statement (such as
+  ``{% if space.variables.NAME %}``), not in plain text, a ``{% raw %}`` block or a
   ``{# ... #}`` comment;
-- not in an expression with a ``default`` filter, which supplies a value when the
-  variable is missing;
+- not in an expression or statement with a ``default`` filter, which supplies a
+  value when the variable is missing, nor in one that tests ``is defined`` /
+  ``is not defined``, which guards against it;
 - not a method call such as ``.get('NAME')``, which handles a missing name itself.
+
+A lenient render turns an undefined name in a ``{% if %}`` into false, so missing
+such a reference would silently take the other branch.
 """
 
 import re
@@ -24,8 +29,10 @@ from typing import Iterable, List, Set
 
 _RAW_BLOCK = re.compile(r"{%-?\s*raw\s*-?%}.*?{%-?\s*endraw\s*-?%}", re.S)
 _COMMENT = re.compile(r"{#.*?#}", re.S)
-_EXPRESSION = re.compile(r"{{(.*?)}}", re.S)
-_DEFAULT_FILTER = re.compile(r"\|\s*(?:default|d)\b")
+# A {{ expression }} (group 1) or a {% statement %} (group 2).
+_TEMPLATE_CODE = re.compile(r"{{(.*?)}}|{%(.*?)%}", re.S)
+# Code that handles a missing variable itself: a default filter or a defined test.
+_GUARDED = re.compile(r"\|\s*(?:default|d)\b|\bis\s+(?:not\s+)?defined\b")
 
 
 def _reference_pattern(namespace: str) -> "re.Pattern[str]":
@@ -58,13 +65,14 @@ def referenced_variables(texts: Iterable[str], namespace: str) -> Set[str]:
     pattern = _reference_pattern(namespace)
     names: Set[str] = set()
     for text in texts:
-        if "{{" not in text:
+        if "{{" not in text and "{%" not in text:
             continue
         text = _COMMENT.sub("", _RAW_BLOCK.sub("", text))
-        for expression in _EXPRESSION.findall(text):
-            if _DEFAULT_FILTER.search(expression):
+        for expression, statement in _TEMPLATE_CODE.findall(text):
+            code = expression or statement
+            if _GUARDED.search(code):
                 continue
-            names.update(a or b for a, b in pattern.findall(expression))
+            names.update(a or b for a, b in pattern.findall(code))
     return names
 
 

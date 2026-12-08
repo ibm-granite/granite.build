@@ -17,10 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values without hard-coding them, so it runs on any environment that defines the same names.
   They are rendered with the rest of the step config, not in URIs or the environment's own
   `config:`. A reference to a name the environment doesn't define fails the target before launch,
-  naming the variable and the environment (one with a `| default(...)` fallback is not checked).
-  The values of the variables a target references are part of its reuse hash, so changing one in
-  the environment re-runs the target rather than reusing an earlier result. See
+  naming the variable and the environment. References in `{{ … }}` and in `{% … %}` tags (such as
+  `{% if %}`) are checked; one guarded by a `| default(...)` fallback or an `is defined` test is
+  not. The values of the variables a target references are part of its reuse hash, so changing
+  one in the environment re-runs the target rather than reusing an earlier result. See
   [Environment variables](docs/environments/README.md#environment-variables).
+- **The undefined-space-variable check accepts guarded references (#905)**: it shares the
+  environment check's scanner, so a URI's `{{ space.variables.X | default('y') }}`, or a
+  reference tested with `is defined`, is no longer reported when the space lacks `X`: the render
+  uses the fallback. References in `{% … %}` tags are still reported, as before.
 - **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
   `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required
   parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).

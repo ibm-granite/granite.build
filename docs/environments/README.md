@@ -141,9 +141,11 @@ steps:
   `"{{ environment.variables.GPU_TYPE }}:2"` becomes `"A100:2"`.
 - **An undefined name is an error.** A step config that references a name the target's
   environment doesn't define fails the target before it launches, naming the variable, the
-  environment and the names it does define. A reference with its own fallback,
-  `{{ environment.variables.ZONE | default('cpu') }}`, is not checked: an environment
-  without `ZONE` gets `cpu`. (Other unknown names in step `config` are left as
+  environment and the names it does define. References in `{% … %}` tags count too: a
+  lenient render would read an undefined name in `{% if environment.variables.X %}` as
+  false and silently take the other branch. A reference with its own fallback,
+  `{{ environment.variables.ZONE | default('cpu') }}`, or one tested with `is defined`, is
+  not checked: an environment without `ZONE` gets `cpu`. (Other unknown names in step `config` are left as
   written; see the
   [build.yaml specification](../builds/build-yaml-specification.md#jinja-templates---).)
 
