@@ -136,7 +136,7 @@ granite.build:
     # align, corpus, train, export: elided.
 
     eval-transfer-baseline:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: align.retagged_student
@@ -167,7 +167,7 @@ granite.build:
               max_length: 4096          # same budget as corpus prep and training
 
     eval-transfer:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: export.hf_model

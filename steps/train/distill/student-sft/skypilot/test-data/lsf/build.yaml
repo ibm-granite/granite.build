@@ -17,7 +17,7 @@ granite.build:
   # by hand.
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         teacher:
           uri: "env:///proj/granite-build/g4os/models/granite-4.2-3b-nothink"
@@ -70,7 +70,7 @@ granite.build:
               out_dir: "align"
 
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         tokenizer:
           binding: align.retagged_student
@@ -117,7 +117,7 @@ granite.build:
               eval_fraction: 0.0
 
     train-sft:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: align.retagged_student

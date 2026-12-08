@@ -5,7 +5,7 @@ granite.build:
   # both images.
   targets:
     nemoskills-generate:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         granite_generation:
           uri: "env://{{ binding.path }}"
@@ -36,14 +36,13 @@ granite.build:
             # GPU image) runs on the cpu partition.
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8
               sbatch_options:
                 constraint: null
     nemoskills-score:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         generation:
           binding: nemoskills-generate.granite_generation
@@ -71,7 +70,6 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8

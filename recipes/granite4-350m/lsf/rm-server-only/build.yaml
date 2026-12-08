@@ -8,7 +8,7 @@ granite.build:
   name: rm-server-only
   targets:
     rm-server:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         rm_server_url:
           uri: "env://{{ binding.path }}"

@@ -16,7 +16,6 @@ The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -25,6 +24,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -35,16 +35,10 @@ pytestmark = pytest.mark.ibm
 # _slurm_cluster_supports_containers): enroot is declared enabled: true on the
 # bluevela environment, so the cluster is expected to support containers.
 #
-# For this test to run in IBM SPS build tests, it needs to
-# 1) have a environments/skypilot/lsf/bluevela/environment.yaml referencing BV_SSH_PRIVATE_KEY secret
-#     IdentityKey: BV_SSH_PRIVATE_KEY
-# 2) Change the test to use the public IBM space, which uses the ibm secret manager
-# Without these changes, the test uses the local space and expects a local ~/.ssh/ibm-bluevela.key
-# This allows it to be run locally.
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/lsf/bluevela/environment.yaml with key reference in gb-test and other space repos",
-)
+# Runs on space://home/environments/skypilot-lsf, rendered into the home space by
+# `make templated-envs` from the developer's skypilot-lsf.yaml parameter file;
+# skipped until then, and on SPS CI/CD hosts (requires_templated_env).
+@requires_templated_env("skypilot-lsf")
 class TestSkypilotBlueVela1StepImage(AbstractYamlBuildRunnerTest):
     """Single command step running inside a container (enroot) on BlueVela LSF."""
 

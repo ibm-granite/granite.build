@@ -5,7 +5,7 @@ granite.build:
   # both images.
   targets:
     bird-generate:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # The model checkpoint as a real HF artifact: the launcher queues an
         # hfpull step for it (public model, no token) and stages the download;
@@ -44,12 +44,11 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "gpu-mid"
                 accelerators: "H200:1"
                 memory: 256
     bird-score:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         # The same model artifact the generate target declares: a target only
         # resolves bindings for inputs it declares itself (the granite4-350m
@@ -92,7 +91,6 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8

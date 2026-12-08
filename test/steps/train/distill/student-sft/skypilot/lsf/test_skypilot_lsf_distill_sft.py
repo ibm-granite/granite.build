@@ -33,11 +33,12 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
 # Environment defaults, mirroring
-# configurations/assets/environments/skypilot/lsf/ibm-bluevela/environment.yaml.
+# configurations/templates/environments/skypilot-lsf/environment.yaml.
 _BV_HOST = os.environ.get("BV_SSH_HOST", "login4.bluevela.rmf.ibm.com")
 _BV_USER = os.environ.get("BV_SSH_USER", "granitebuild")
 _BV_KEY = os.environ.get("BV_SSH_KEY", "~/.ssh/ibm-bluevela.key")
@@ -113,12 +114,7 @@ def _bluevela_reachable() -> bool:
 # login node, and a shared account's concurrent submissions are the thing most likely
 # to make a run look like an outage.
 @pytest.mark.xdist_group(name="buildtest_bv")
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Needs environments/skypilot/lsf/bluevela/environment.yaml with a "
-    "BV_SSH_PRIVATE_KEY reference in the space repos; locally this uses the "
-    "local space and ~/.ssh/ibm-bluevela.key",
-)
+@requires_templated_env("skypilot-lsf")
 # Never submit a cluster job as a side effect of running the step's tests.
 @pytest.mark.skipif(
     not _opted_in(),

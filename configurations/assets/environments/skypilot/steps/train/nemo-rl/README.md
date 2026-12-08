@@ -144,7 +144,7 @@ so a multi-GPU node is actually used (the shipped configs default it to 1). Set
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
-`space://environments/skypilot/slurm/bluevela`). Three things differ from a
+`space://home/environments/skypilot-slurm`). Three things differ from a
 cloud endpoint:
 
 - **Launch from a squashfs, not the registry.** On SLURM the image runs as a

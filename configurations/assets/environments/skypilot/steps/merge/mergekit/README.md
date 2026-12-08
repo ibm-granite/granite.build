@@ -239,7 +239,7 @@ Two measurements with mergekit 0.1.5 on a CPU: a peak of 1.25 GB for the example
 
 ## Running on BlueVela
 
-The step runs on the CPU by default. BlueVela's environment sends jobs to the `gpu-mid` partition with an `h200` constraint, and that partition's submit filter rejects a job with no GPUs. For a CPU merge, send the step to the `cpu` partition and clear the constraint, as the environment does for its own hfpull and hfpush steps (`configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml`):
+The step runs on the CPU by default. BlueVela's environment sends jobs to the `gpu-mid` partition with an `h200` constraint, and that partition's submit filter rejects a job with no GPUs. For a CPU merge, send the step to the `cpu` partition and clear the constraint, as the environment does for its own hfpull and hfpush steps (`configurations/templates/environments/skypilot-slurm/environment.yaml`):
 
 ```yaml
 - step_uri: space://steps/merge/mergekit

@@ -425,7 +425,7 @@ click's captured file descriptors.
 
 | | aws | slurm-bluevela |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | base model | `hf:///HuggingFaceTB/SmolLM2-135M-Instruct` | `hf:///HuggingFaceTB/SmolLM2-135M` with `args.chat_template_path: HuggingFaceTB/SmolLM2-135M-Instruct`. The Instruct repo also ships 1.7 GB of onnx exports, and BlueVela's hfpull (1 GiB cpu-partition cgroup, whole-repo parallel download) is OOM-killed on it; the base repo is 272 MB with the same vocab |
 | target 1 | `qlora`, `ddp`, `A10G:1` | `lora`, `fsdp`, `H200:2`, `memory: "128"` |

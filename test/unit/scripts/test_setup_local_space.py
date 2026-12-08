@@ -159,6 +159,37 @@ def test_space_yaml_written_then_kept(tmp_path):
     assert f"--param-file {s}" in proc.stdout
 
 
+def test_space_yaml_defines_the_eval_recipes_variable(tmp_path):
+    """The written space sets SKYPILOT_SLURM_ENVIRONMENT_URI as the in-repo local space does."""
+    t, s = _files(tmp_path)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    written = yaml.safe_load((_space(tmp_path) / "space.yaml").read_text())
+    local = yaml.safe_load(
+        (_REPO / "configurations" / "spaces" / "local" / "space.yaml").read_text()
+    )
+    var = "SKYPILOT_SLURM_ENVIRONMENT_URI"
+    assert written["variables"][var] == local["variables"][var]
+
+
+def test_kept_space_yaml_without_the_variable_warns(tmp_path):
+    """An existing space that lists the overlay but lacks the variable is kept, with a
+    warning saying what to add."""
+    t, s = _files(tmp_path)
+    _space(tmp_path).mkdir(parents=True)
+    old = (
+        "name: public\nbase_uris:\n"
+        f"  - file://{_space(tmp_path)}/overlay\n"
+        f"  - file://{_REPO}/configurations/assets\n"
+    )
+    (_space(tmp_path) / "space.yaml").write_text(old)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert (_space(tmp_path) / "space.yaml").read_text() == old
+    assert "kept" in proc.stdout
+    assert "SKYPILOT_SLURM_ENVIRONMENT_URI" in proc.stderr
+
+
 def test_space_yaml_without_overlay_is_not_changed(tmp_path):
     t, s = _files(tmp_path)
     _space(tmp_path).mkdir(parents=True)

@@ -5,7 +5,7 @@
 """Integration test: the lmeval eval step runs end to end on BlueVela SLURM (Skypilot).
 
 Runs the model-free ``answers=gold`` mode of mmlu-prox-lite on the shared
-``space://environments/skypilot/slurm/bluevela``: the GoldLM answers every
+``space://home/environments/skypilot-slurm``: the GoldLM answers every
 question with its reference letter, so the run serves no model and needs no
 GPU, no LLM keys and no secrets. What it proves end to end: the step
 dispatch, the family image (pinned tag from the shared registry), the pinned
@@ -24,7 +24,6 @@ BlueVela key for the ``granitebuild`` functional ID is at the path the
 environment names. Also skipped in SPS CI, which has no key on the host.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -33,24 +32,15 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
-
-# The key the shared environment reads (cluster_ssh_configs IdentityFile).
-_BLUEVELA_KEY = Path("~/.ssh/ibm-bluevela.key").expanduser()
 
 
 @extended_testing_only
 # No xdist_group: skypilot_integration already puts it in the serialized
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
-@pytest.mark.skipif(
-    not _BLUEVELA_KEY.is_file(),
-    reason=f"BlueVela granitebuild SSH key not found at {_BLUEVELA_KEY}",
-)
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="No BlueVela SSH key on SPS CI/CD hosts",
-)
+@requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmBlueVelaEvalLmeval(AbstractYamlBuildRunnerTest):
     """lmeval's gold mode runs mmlu-prox-lite end to end on BlueVela SLURM."""
 

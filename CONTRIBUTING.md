@@ -10,6 +10,9 @@ Thank you for your interest in contributing to Granite.Build! This guide covers 
 
 ## Development Setup
 
+Run `make help` (or plain `make`) to list the Makefile's targets, each with a short
+description.
+
 1. Fork and clone the repository:
 
    ```bash
@@ -47,6 +50,11 @@ To run a specific test file or method directly:
 pytest -s test/unit/space/test_space_config.py
 pytest -s test/unit/space/test_space_config.py::TestSpaceConfig::test_load
 ```
+
+Build tests that run on a real SLURM or LSF cluster use a templated environment, which you
+render from your own parameter file with `make templated-envs ENV_PARAMS_DIR=<dir>`. Until then
+they skip. See
+[Tests on templated environments](docs/testing/README.md#tests-on-templated-environments).
 
 ## Project Structure
 

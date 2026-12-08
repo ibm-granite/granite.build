@@ -56,7 +56,10 @@ _JOB_DETAIL_KEYS = (
 class WandBLineageService(LineageService):
 
     def __init__(self):
-        wandb.login(key=GBSERVER_WANDB_API_KEY, host=GBSERVER_WANDB_BASE_URL)
+        # verify=False: newer wandb verifies by default and raises when the server is unreachable
+        wandb.login(
+            key=GBSERVER_WANDB_API_KEY, host=GBSERVER_WANDB_BASE_URL, verify=False
+        )
         # Route wandb's Python-logger messages through gbserver's root handler
         # (CustomFormatter) so any that surface match the gbserver log format,
         # instead of wandb's own handler printing them raw. See issue #181 Task 1.

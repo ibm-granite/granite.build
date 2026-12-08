@@ -28,9 +28,10 @@ granite.build:
   targets:
 
     tokenize:
-      # BlueVela SLURM, resolved from the gb-test space. The step sets `zone: cpu`
-      # (CPU-only), overriding the environment's default `zone: gpu-mid`.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      # The templated skypilot-slurm environment (BlueVela SLURM). The environment
+      # runs dpk, a CPU-only step, on its CPU_PARTITION (`config.steps.dpk`),
+      # not its default GPU partition.
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         docs:
           # Public dataset: DPK's own tokenization test fixture (5 parquet, 2
@@ -46,7 +47,7 @@ granite.build:
           uri: "env:///tokens"
           type: dataset
       steps:
-        - step_uri: space://steps/dpk
+        - step_uri: space://steps/data/dpk
           config:
             # Fast completion detection (the skypilot monitor default is 300s, which
             # would dominate wall-clock for this quick job).
@@ -116,13 +117,9 @@ granite.build:
                 # cores. The step injects no default, so a pool appears only because a
                 # build asked for one.
                 runtime_num_processors: 2
-            # CPU-only step: bluevela rejects GPU-less jobs on gpu-mid, so run
-            # in the `cpu` partition and drop the env-wide `constraint: h200`, as
-            # the environment does for hfpull/hfpush. See 1step/build.yaml.
-            zone: cpu
-            launcher_config:
-              sbatch_options:
-                constraint: null
+            # CPU-only step: no `zone` or `constraint` here. The environment's
+            # `config.steps.dpk` sends dpk to its CPU_PARTITION and drops the GPU
+            # constraint, as it does for hfpull/hfpush.
             compute_config:
               # Asking for CPUs is what makes SLURM export SLURM_CPUS_PER_TASK and
               # keeps the pool from oversubscribing.

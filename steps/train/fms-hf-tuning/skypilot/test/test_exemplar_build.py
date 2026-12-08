@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 from libgbtest.step_templates import expanded_step_template
+from libgbtest.templated_envs import skip_unless_gpu_fits_env
 
 from gbserver.utils.template import fill_objtemplate, fill_template
 
@@ -174,20 +175,11 @@ def test_bluevela_fixture_stages_a_small_base_model():
 
 
 def test_bluevela_fixture_matches_the_environment():
-    repo = _HERE.parents[4]
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml"
-        ).read_text()
-    )
     for target in _targets("slurm-bluevela/build.yaml"):
-        assert (
-            target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
-        )
+        assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
         acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-        assert (
-            acc.split(":")[0].lower() == env["config"]["sbatch_options"]["constraint"]
+        skip_unless_gpu_fits_env(
+            acc.split(":")[0], "slurm-bluevela/build.yaml", "skypilot-slurm"
         )
 
 

@@ -24,12 +24,16 @@ from gbserver.types.stepconfig import StepConfig
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
+# The templated environments' companion directories carry environment-owned steps
+# (e.g. skypilot-lsf/steps/), copied beside the rendered environment.yaml.
+TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 
 _SKY = "environments/skypilot/steps"
-_LSF = "environments/skypilot/lsf/ibm-bluevela/steps"
+_LSF = "templates/skypilot-lsf/steps"
 _AWS = "environments/skypilot/aws/steps"
 
-# step dir (relative to configurations/assets) -> (required, optional). Empty sets are
+# step dir (relative to configurations/assets, or templates/<rel> for one under
+# TEMPLATES_DIR) -> (required, optional). Empty sets are
 # the listed exceptions: each such step.yaml says why in a comment above `inputs:`.
 EXPECTED = {
     # Distillation: not in any tag yet, so the inputs are required outright.
@@ -145,10 +149,15 @@ EXPECTED = {
     f"{_AWS}/hello": (set(), set()),
 }
 
-STEP_YAMLS = sorted(ASSETS_DIR.glob("**/step.yaml"))
+STEP_YAMLS = sorted(
+    [*ASSETS_DIR.glob("**/step.yaml"), *TEMPLATES_DIR.glob("*/steps/**/step.yaml")]
+)
 
 
 def _rel(step_yaml: pathlib.Path) -> str:
+    """The step dir, relative to ASSETS_DIR, or templates/<rel> under TEMPLATES_DIR."""
+    if step_yaml.is_relative_to(TEMPLATES_DIR):
+        return "templates/" + step_yaml.parent.relative_to(TEMPLATES_DIR).as_posix()
     return step_yaml.parent.relative_to(ASSETS_DIR).as_posix()
 
 

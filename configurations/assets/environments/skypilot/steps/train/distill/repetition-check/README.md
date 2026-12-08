@@ -99,7 +99,7 @@ granite.build:
     # train, export-500, export-1000: elided.
 
     repetition-check:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         export_500:  {binding: export-500.hf_model}
         export_1000: {binding: export-1000.hf_model}

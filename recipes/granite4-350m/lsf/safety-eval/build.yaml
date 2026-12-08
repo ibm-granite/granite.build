@@ -8,7 +8,7 @@ granite.build:
     max_retries: 5
   targets:
     attaq:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"
@@ -37,7 +37,7 @@ granite.build:
                 memory: "$${MEMORY}"
 
     salad-bench:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env://$${MODEL_PATH}"

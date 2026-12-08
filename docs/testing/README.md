@@ -263,6 +263,39 @@ at localhost. Run them with `GB_ENVIRONMENT=STAGING` or `DEV`. They also skip wh
 has its own tests in `test/unit/storage/sqlite/`. Both copies get the SQL storage factory from
 `PostgresStorageTestMixin` (`test/libgbtest/storage/postgres_storage.py`).
 
+### Tests on templated environments
+
+Some build tests run on a real cluster through a **templated environment**: one each developer
+renders from their own parameter file, because the repo ships only its template (see
+[Environment templates](../../configurations/templates/environments/README.md)). Today these
+are the BlueVela tests:
+
+- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_bluevela,lsf_bluevela}/`
+- the step tests under `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's
+  `test/slurm-sft/`, plus their published copies under `test/steps/`
+
+To run them, render the environments once (and again after editing a parameter file or pulling a
+template change), define the secrets the parameter files name, and then run the tests as usual:
+
+```bash
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, <dir>/skypilot-lsf.yaml
+
+# an integration test: marked `ibm`, so it runs in the IBM extended suite (IBM venv, SPS key)
+make ibm-extended-tests PYTEST_TEST_TARGETS=test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
+
+# a step's own build test, from its local source
+make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
+```
+
+Without a rendered environment they **skip**, not fail, with a message naming the missing file
+and the `make templated-envs` command (`requires_templated_env` in
+`test/libgbtest/templated_envs.py`). The check runs at test setup, against the `GB_HOME_DIR` the
+build will use, so a test that points `GB_HOME_DIR` elsewhere is checked against that home. They
+also skip on the SPS CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster credentials.
+
+Run BlueVela tests from one clone at a time: two runs at once share the per-user
+`~/.sky/config.yaml` (ibm-granite/granite.build#878).
+
 ## Build-level tests: `gbtest`
 
 For asserting on a *build* (expected status, per-target step/artifact counts, cancellation behaviour),

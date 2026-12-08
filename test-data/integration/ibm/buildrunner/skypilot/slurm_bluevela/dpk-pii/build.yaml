@@ -1,11 +1,12 @@
 granite.build:
   name: skypilot-bluevela-slurm-dpk-pii-redactor-test
   # PII redaction through the shared `dpk` step on BlueVela SLURM (via Skypilot),
-  # submitted to the cpu partition. This is the REAL-CLUSTER counterpart of
-  # steps/data/dpk/skypilot/test-data/slurm-pii/build.yaml (local Docker SLURM) and of
-  # test-data/aws-pii (EC2): same step, same transform, same derivations —
-  # only `environment_uri`, the memory hint, and the BlueVela partition override
-  # (`zone: cpu` + cleared `constraint`, see the step config) differ.
+  # submitted to the environment's CPU partition. This is the REAL-CLUSTER
+  # counterpart of steps/data/dpk/skypilot/test-data/slurm-pii/build.yaml (local
+  # Docker SLURM) and of test-data/aws-pii (EC2): same step, same transform, same
+  # derivations — only `environment_uri` and the memory hint differ. The CPU
+  # partition and cleared GPU constraint come from the environment
+  # (`config.steps.dpk`), not this file.
   #
   # From `transform: pii_redactor` the step derives, with no step change:
   #   module -> python -m dpk_pii_redactor.runtime
@@ -35,13 +36,14 @@ granite.build:
   targets:
 
     redact:
-      # The BlueVela SLURM env, resolved from the gb-test space (same space_uri
-      # the sibling 1step/2target fixtures use). The step overrides the
-      # environment's default `zone: gpu-mid` with `zone: cpu`: this transform
-      # asks for zero GPUs, and BlueVela rejects GPU-less jobs on gpu-mid
+      # The templated skypilot-slurm env (BlueVela SLURM when rendered from its
+      # parameters), resolved through this repo's local space and the home overlay
+      # (same space_uri the sibling 1step/2target fixtures use). This transform asks
+      # for zero GPUs, and BlueVela rejects GPU-less jobs on its GPU partition
       # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
-      # runs in the cpu lane"), the same partition the env uses for hfpull/hfpush.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      # runs in the cpu lane"), so the environment's `config.steps.dpk` runs dpk
+      # on its CPU_PARTITION, the partition it uses for hfpull/hfpush.
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         docs:
           # DPK's own pii_redactor test fixture (Apache-2.0), sanitized: the
@@ -63,11 +65,10 @@ granite.build:
           uri: "env:///tmp/dpk-pii-output"
           type: dataset
       steps:
-        # Resolves through gb-test's own base_uri (the assets repo, at
-        # steps/skypilot/dpk) — see the note in buildtest.yaml. The step's
+        # This repo's published dpk step — see the note in buildtest.yaml. The step's
         # environment_configs admit Skypilot with no subtype restriction, which is
         # what makes the same step usable on slurm as on aws/lsf/kubernetes.
-        - step_uri: space://steps/dpk
+        - step_uri: space://steps/data/dpk
           config:
             # Fast completion detection for the test (base skypilot default 300s),
             # matching the sibling bluevela fixtures.
@@ -97,13 +98,10 @@ granite.build:
                 # the column the redacted text is written to.
                 pii_redactor_transformed_contents: new_contents
                 pii_redactor_score_threshold: 0.6
-            # CPU-only step: bluevela rejects GPU-less jobs on gpu-mid, so run
-            # in the `cpu` partition and drop the env-wide `constraint: h200`, as
-            # the environment does for hfpull/hfpush. See 1step/build.yaml.
-            zone: cpu
+            # CPU-only step: no `zone` or `constraint` here. The environment's
+            # `config.steps.dpk` sends dpk to its CPU_PARTITION and drops the GPU
+            # constraint, as it does for hfpull/hfpush.
             launcher_config:
-              sbatch_options:
-                constraint: null
               resources:
                 # The explicit memory request. BlueVela enforces memory per job
                 # (cgroups). Before #657, gbserver dropped compute_config's memory

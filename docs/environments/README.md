@@ -56,6 +56,34 @@ A step runs through a small lifecycle the environment implements as suffixed met
 `step.yaml` `environment_configs` section (below) selects which launcher and monitors to use per
 environment type.
 
+## Templated environments
+
+Some environments are site-specific: they name a cluster's hosts, partitions, accounts and
+paths. Instead of committing them, the repo ships **templates** in
+[`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
+Each developer renders their own environments from **parameter files they provide**, into their
+home space:
+
+```bash
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/
+```
+
+| Template | URI | What it describes |
+|---|---|---|
+| [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
+| [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+
+The rendered environments go into `$GB_HOME/local-space/overlay/`, which the in-repo spaces reach
+through a `file://$GB_HOME/local-space/overlay` base (see
+[The `$GB_HOME` token in `base_uris`](../spaces/README.md#the-gb_home-token-in-base_uris)). Until
+an environment is rendered its URI is unresolvable, and the build tests on it skip.
+
+**How to set them up, how builds find them, and how the tests use them:** see
+[Environment templates](../../configurations/templates/environments/README.md), the one place
+this is described. Recipes that run on these environments take any remaining BlueVela values
+from their `parameters.yaml`, so you can override them with `--param-file`
+(ibm-granite/granite.build#876).
+
 ## `environment.yaml` — common top-level structure
 
 ```yaml

@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""recipes/distill/: the shared SLURM environment template and the example site file.
+"""recipes/distill/: the SLURM environment template the recipes run on, and their example site file.
 
-The template (recipes/environments/skypilot-slurm.template.yaml) is rendered the
-way scripts/setup-local-space.sh renders it, by scripts/render_env_template.py
-run as a subprocess, so these tests exercise the real gb CLI parameter syntax
-(dollar-dollar-brace values, <% %> blocks).
+The template (configurations/templates/environments/skypilot-slurm/environment.yaml)
+is rendered from its own example-parameters.yaml, the way make templated-envs
+renders it, by scripts/render_env_template.py run as a subprocess, so these tests
+exercise the real gb CLI parameter syntax (dollar-dollar-brace values, <% %> blocks).
+
+The example site file holds only the recipes' own keys: the environment is the
+space's templated one, named by the SKYPILOT_SLURM_ENVIRONMENT_URI space variable.
 
 The leak guard walks every file under recipes/distill/ and the template: nothing
 site-specific may be committed there, only in a private site file.
@@ -17,35 +20,57 @@ import re
 import pytest
 import yaml
 from libgbtest.site_template import (
+    EXAMPLE_PARAMETERS_FILE,
     LEAK,
     OPTIONAL_KEYS,
+    REPO_ROOT,
     SLURM_TEMPLATE,
     leak_hits,
     render,
     undeclared_keys,
     value_keys,
 )
+from libgbtest.templated_envs import templated_env_dir
 
-_REPO = pathlib.Path(__file__).resolve().parents[3]
-_DISTILL = _REPO / "recipes" / "distill"
+_DISTILL = REPO_ROOT / "recipes" / "distill"
 _TEMPLATE = SLURM_TEMPLATE
 _SITE = _DISTILL / "site.example.yaml"
-# The site-specific environment the template was derived from. It may leave the
-# public repo later; the test comparing against it then skips.
-_REAL_ENV = (
-    _REPO
-    / "configurations"
-    / "assets"
-    / "environments"
-    / "skypilot"
-    / "slurm"
-    / "bluevela"
-    / "environment.yaml"
+_ENV_EXAMPLE = SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE
+_LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local" / "space.yaml"
+_SPACE_VARIABLE = "SKYPILOT_SLURM_ENVIRONMENT_URI"
+_BUILDS = [_DISTILL / recipe / "build.yaml" for recipe in ("distill", "distill-eval")]
+# Site paths the containerized targets write under, so must be visible inside them.
+_OUTPUT_ROOTS = (
+    "WORKDIR_ROOT",
+    "SAGE_OUTPUT_DIR",
+    "SAGE_RESULTS_DIR",
+    "BFCL_OUTPUT_DIR",
+    "BFCL_RESULTS_DIR",
 )
+
+
+# The developer's rendered skypilot-slurm environment (make templated-envs), when
+# they have one: the tests comparing against it skip otherwise, since the site's own
+# environment is no longer in the public repo. Same path as the build tests' gate
+# (``templated_env_dir``). Looked up at import on purpose: test/unit/conftest.py
+# points GB_HOME_DIR at an empty temp dir for every test, so at test time it would
+# never find the developer's environment.
+_REAL_ENV_PATH = templated_env_dir("skypilot-slurm") / "environment.yaml"
+
+
+def _real_env() -> pathlib.Path:
+    """The rendered environment found at import (see ``_REAL_ENV_PATH``).
+
+    Returns:
+        The path to its ``environment.yaml``, which may not exist.
+    """
+    return _REAL_ENV_PATH
+
 
 _GBSERVER_TEMPLATE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}")
 
-# Recipe-level keys the distill recipes read from the same site file.
+# The keys the distill recipes' build files read that their parameters.yaml don't
+# default: exactly what the example site file holds.
 _RECIPE_KEYS = {
     "ENVIRONMENT_URI",
     "WORKDIR_ROOT",
@@ -70,10 +95,33 @@ _RECIPE_KEYS = {
     "OE_EVAL_BCB_API_URL",
 }
 
+# Recipe keys that name the environment's partitions, so must equal its parameter
+# file's. EVAL_PARTITION is not one: it may be any partition, and the template only
+# reads it (optionally) for an eval lane with its own QOS.
+_SHARED_KEYS = {"GPU_PARTITION", "CPU_PARTITION"}
 
-def _site():
-    with open(_SITE, encoding="utf-8") as f:
+
+def _load(path: pathlib.Path) -> dict:
+    """Load a YAML mapping.
+
+    Args:
+        path: The YAML file.
+
+    Returns:
+        Its top-level mapping.
+    """
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def _site() -> dict:
+    """The recipes' example site file, recipes/distill/site.example.yaml."""
+    return _load(_SITE)
+
+
+def _env_params() -> dict:
+    """The skypilot-slurm template's example parameter file."""
+    return _load(_ENV_EXAMPLE)
 
 
 def _render(site_path, tmp_path):
@@ -85,7 +133,7 @@ def _render(site_path, tmp_path):
 
 @pytest.fixture(name="rendered_example")
 def _rendered_example(tmp_path):
-    return _render(_SITE, tmp_path)
+    return _render(_ENV_EXAMPLE, tmp_path)
 
 
 def test_example_site_is_a_flat_mapping():
@@ -102,7 +150,7 @@ def test_template_renders_from_example(rendered_example):
 
 
 def test_rendered_env_shape(rendered_example):
-    site = _site()
+    site = _env_params()
     env = yaml.safe_load(rendered_example)
     assert env["name"] == site["ENV_NAME"]
     assert env["type"] == "Skypilot"
@@ -127,13 +175,13 @@ def test_gbserver_templates_pass_through(rendered_example):
     found = _GBSERVER_TEMPLATE.findall(template)
     for t in found:
         assert t in rendered_example, t
-    if _REAL_ENV.is_file():
-        source = _REAL_ENV.read_text(encoding="utf-8")
+    if _real_env().is_file():
+        source = _real_env().read_text(encoding="utf-8")
         assert sorted(_GBSERVER_TEMPLATE.findall(source)) == sorted(found)
 
 
-def test_every_template_key_is_in_example_site():
-    site = _site()
+def test_every_template_key_is_in_the_example_parameters():
+    site = _env_params()
     values = value_keys()
     assert values, "the template uses no site values"
     assert values <= set(site), sorted(values - set(site))
@@ -141,14 +189,66 @@ def test_every_template_key_is_in_example_site():
     assert undeclared <= set(site), sorted(undeclared - set(site))
 
 
-def test_example_site_has_recipe_keys():
-    missing = _RECIPE_KEYS - set(_site())
-    assert not missing, sorted(missing)
+def test_example_site_holds_only_the_recipes_own_keys():
+    site = set(_site())
+    assert not _RECIPE_KEYS - site, sorted(_RECIPE_KEYS - site)
+    assert not site - _RECIPE_KEYS, sorted(site - _RECIPE_KEYS)
+
+
+def test_environment_is_the_spaces_slurm_environment():
+    assert _site()["ENVIRONMENT_URI"] == f"{{{{ space.variables.{_SPACE_VARIABLE} }}}}"
+    assert _SPACE_VARIABLE in _load(_LOCAL_SPACE)["variables"]
+
+
+def test_example_site_agrees_with_the_example_environment():
+    site, env = _site(), _env_params()
+    for key in _SHARED_KEYS:
+        assert site[key] == env[key], key
+
+
+def _keys_the_builds_need() -> set:
+    """The keys the distill builds read that their parameters.yaml don't default.
+
+    The builds' guards name deliberately undefined, mixed-case keys (for example
+    ``RUN_NAME_must_be_set_per_run_...``) so that a bad value fails the render with
+    a readable message. They are not site keys, so only all-uppercase names count.
+
+    Returns:
+        The union, over distill and distill-eval, of the keys a site file supplies.
+    """
+    need = set()
+    for build in _BUILDS:
+        defaults = set(_load(build.parent / "parameters.yaml"))
+        need |= {k for k in undeclared_keys(build) - defaults if k.isupper()}
+    return need
+
+
+def test_recipe_keys_are_what_the_builds_need():
+    need = _keys_the_builds_need()
+    assert need == _RECIPE_KEYS, (
+        f"builds need but not listed: {sorted(need - _RECIPE_KEYS)}; "
+        f"listed but not needed: {sorted(_RECIPE_KEYS - need)}"
+    )
+
+
+def test_output_roots_are_visible_in_the_container():
+    """The targets run in containers, which see only the environment's mounts and
+    cluster workdir: the example's output roots are under one of the example
+    environment's."""
+    site, env = _site(), _env_params()
+    roots = [m["container_path"] for m in env["CONTAINER_MOUNTS"]]
+    roots.append(env["CLUSTER_WORKDIR"])
+    for key in _OUTPUT_ROOTS:
+        path = pathlib.PurePosixPath(site[key])
+        assert any(path.is_relative_to(r) for r in roots), (key, site[key])
 
 
 def test_example_site_uris_are_full_uris():
     for key, value in _site().items():
-        if key.endswith("_URI") and key != "OE_EVAL_BCB_API_URL":
+        if key.endswith("_URI") and key not in (
+            "OE_EVAL_BCB_API_URL",
+            "ENVIRONMENT_URI",
+        ):
             assert re.match(r"[a-z][a-z0-9+]*://", str(value)), (key, value)
 
 
@@ -161,9 +261,9 @@ def test_no_site_specific_tokens_under_recipes_distill():
 
 def test_leak_guard_matches_the_source_env():
     """The guard would catch the values this template was derived from."""
-    if not _REAL_ENV.is_file():
+    if not _real_env().is_file():
         pytest.skip("source environment not present")
-    with open(_REAL_ENV, encoding="utf-8") as f:
+    with open(_real_env(), encoding="utf-8") as f:
         real = yaml.safe_load(f)
     site = _site_from_real_env(real)
     for key in ("CLUSTER", "SLURM_ACCOUNT", "SHARED_WORKDIR", "SSH_USER"):
@@ -221,9 +321,10 @@ def _site_from_real_env(env):
     return site
 
 
-@pytest.mark.skipif(not _REAL_ENV.is_file(), reason="source environment not present")
 def test_real_values_reproduce_the_source_env(tmp_path):
-    with open(_REAL_ENV, encoding="utf-8") as f:
+    if not _real_env().is_file():
+        pytest.skip("source environment not present")
+    with open(_real_env(), encoding="utf-8") as f:
         real = yaml.safe_load(f)
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(_site_from_real_env(real)), encoding="utf-8")
@@ -242,7 +343,7 @@ def _partition_configs(site, tmp_path):
 
 
 def test_eval_qos_gets_its_own_partition_entry(tmp_path):
-    site = _site()
+    site = _env_params()
     site["EVAL_PARTITION"] = "gpu-preemptible"
     site["EVAL_QOS"] = "burst"
     cfg, parts = _partition_configs(site, tmp_path)
@@ -258,7 +359,7 @@ def test_eval_qos_gets_its_own_partition_entry(tmp_path):
     ids=["empty-qos", "eval-on-gpu-partition", "eval-on-cpu-partition"],
 )
 def test_eval_qos_adds_nothing_when_not_needed(tmp_path, partition, qos):
-    site = _site()
+    site = _env_params()
     site["EVAL_PARTITION"] = {
         "GPU": site["GPU_PARTITION"],
         "CPU": site["CPU_PARTITION"],
@@ -269,7 +370,7 @@ def test_eval_qos_adds_nothing_when_not_needed(tmp_path, partition, qos):
 
 
 def test_the_eval_lane_keys_may_be_left_out(tmp_path):
-    site = _site()
+    site = _env_params()
     for key in OPTIONAL_KEYS:
         del site[key]
     _, parts = _partition_configs(site, tmp_path)
@@ -277,7 +378,7 @@ def test_the_eval_lane_keys_may_be_left_out(tmp_path):
 
 
 def test_an_eval_qos_needs_an_eval_partition(tmp_path):
-    site = _site()
+    site = _env_params()
     site["EVAL_QOS"] = "burst"
     del site["EVAL_PARTITION"]
     site_path = tmp_path / "site.yaml"
@@ -288,7 +389,7 @@ def test_an_eval_qos_needs_an_eval_partition(tmp_path):
 
 
 def test_empty_gpu_constraint_drops_the_directive(tmp_path):
-    site = _site()
+    site = _env_params()
     site["GPU_CONSTRAINT"] = ""
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(site), encoding="utf-8")

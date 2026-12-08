@@ -17,8 +17,8 @@ target_expectations:
     input_artifact_count: 1
     output_artifact_count: 1
 # Co-located test space (space/ next to this file) — carries the custom
-# filemount-check step and chains to the remote gb-test space (for the bluevela
-# SLURM environment + assetstores) via its base_uris.
+# filemount-check step and chains, via its base_uris, to configurations/assets
+# (assetstores) and the home overlay (the templated skypilot-slurm environment).
 space_uri: space
 # Run only the basic build (skip the cancellation variant) — this test verifies
 # file_mounts, not cancel/retry behavior (covered by the sibling 1step test).
@@ -29,4 +29,6 @@ tests:
 simulate_step_failure: false
 # 20 minutes to match the other bluevela build tests — real SLURM job scheduling
 # on BlueVela is slower than the local Docker SLURM cluster (which uses 10).
-timeout_minutes: 20
+# BlueVela's SkyPilot runtime setup for a container step varies by node (about 3 to
+# 10 minutes seen), so this allows for a slow one.
+timeout_minutes: 30

@@ -37,8 +37,10 @@ TENSOR_PARALLEL_SIZE: 1
 SANDBOX_CACHE: ""
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
 QUEUE: "gpu-mid"
 GPU_MEMORY: 256
 CPU_QUEUE: "cpu"

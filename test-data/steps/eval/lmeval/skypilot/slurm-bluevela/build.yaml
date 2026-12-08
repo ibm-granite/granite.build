@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-slurm-bluevela-eval-lmeval-test
   targets:
     lmeval-test:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         granite_results:
           uri: "env://{{ binding.path }}"
@@ -33,7 +33,6 @@ granite.build:
             hf_home: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 # Gold mode is CPU-only: run on the cpu partition and drop the
                 # env-wide h200 constraint (as byoc's BlueVela test does).
                 zone: "cpu"

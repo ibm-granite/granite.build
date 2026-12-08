@@ -2,10 +2,12 @@ granite.build:
   name: skypilot-slurm-bluevela-byoc-test
   targets:
     byoc-run:
-      # The goal is to run with this shared environment.yaml 
-      environment_uri: space://environments/skypilot/slurm/bluevela
-      # But, if you want to test some local environment customizations, then
-      # add your own environment.yaml next to this build.yaml and use this environment_uri
+      # The templated skypilot-slurm environment, rendered by `make templated-envs`.
+      environment_uri: space://home/environments/skypilot-slurm
+      # To test environment changes, copy your rendered one
+      # ($GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml)
+      # next to this build.yaml, edit it, and use the build's own directory instead.
+      # Don't commit the copy: it holds your site's values.
       # environment_uri: file:.   # ./environment.yaml
       inputs:
         # env:// input: a no-op pull; it just flows to the command as a binding.
@@ -23,7 +25,8 @@ granite.build:
             poll_interval_seconds: 5
             # CPU-only, and bluevela rejects GPU-less jobs on the env's gpu-mid
             # zone, so run on the cpu partition and drop the env-wide h200
-            # constraint (as the env does for its hfpull/hfpush steps).
+            # constraint (as the env does for its hfpull/hfpush steps). `cpu` is
+            # BlueVela's CPU partition name: on another site, set yours (#876).
             zone: cpu
             launcher_config:
               sbatch_options:

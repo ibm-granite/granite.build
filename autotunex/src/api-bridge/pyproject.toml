@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "autotunex-api-bridge"
-version = "0.4.0"
+version = "0.4.1"
 description = "AutoTuneX REST API for logging fine-tuning runs"
 requires-python = ">=3.10,<4.0"
 license = "Apache-2.0"
@@ -21,6 +21,10 @@ dependencies = [
   "PyJWT>=2.8.0",
   "requests==2.34.2",
   "pytz==2026.3.post1",
+  # Transitive, pinned directly: fastapi allows opentelemetry-api>=1.44.0, but 1.46 made
+  # get_logger()'s version/schema_url/attributes keyword-only and fastapi 0.144's
+  # telemetry passes them positionally (a TypeError on every request). Bump with fastapi.
+  "opentelemetry-api==1.45.3",
 ]
 
 [project.optional-dependencies]

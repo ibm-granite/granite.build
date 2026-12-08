@@ -11,7 +11,7 @@ granite.build:
   # 1.7 GB of onnx exports get it OOM-killed. TRL clones the Instruct chat template.
   targets:
     lora-fsdp:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
           uri: hf:///HuggingFaceTB/SmolLM2-135M
@@ -54,7 +54,7 @@ granite.build:
                 logging_steps: 1
                 seed: 123
     qlora-deepspeed:
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
           uri: hf:///HuggingFaceTB/SmolLM2-135M

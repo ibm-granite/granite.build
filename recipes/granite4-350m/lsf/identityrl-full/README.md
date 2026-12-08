@@ -11,7 +11,7 @@ model. It typically takes an IFRL output checkpoint as its starting point.
 
 ## What it runs
 
-Three targets on `space://environments/skypilot/lsf`:
+Three targets on `space://home/environments/skypilot-lsf`:
 
 - **rm-server** — reward-model FastAPI service (`phi4-multilingual`); publishes
   its URL as the `rm_server_url` binding.

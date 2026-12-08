@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from libgbtest.templated_envs import load_templated_env, skip_unless_gpu_fits_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -139,37 +140,22 @@ def test_slurm_fixture_uses_the_environment_image_cache():
     # shared .sqsh and launches from it (#560). That only applies to a registry
     # ref: a hardcoded .sqsh path in the fixture is used as is, bypassing the
     # cache. Leave image_id unset so the step's pinned default is cached.
-    repo = _HERE.parents[4]  # steps/train/nemo-rl/skypilot/test -> repo root
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela"
-            / "environment.yaml"
-        ).read_text()
-    )
+    env = load_templated_env("skypilot-slurm")
     assert env["config"].get("slurm_image_cache"), "bluevela lost its image cache"
     nrl = _step(_target(_load("slurm-sft/build.yaml")))["config"]["nemo_rl_config"]
     assert "image_id" not in nrl, "slurm-sft must use the step's registry image"
 
 
 def test_slurm_fixture_matches_the_bluevela_environment_constraints():
-    # bluevela pins every job to H200 (sbatch constraint), so the fixture must
-    # ask for H200, and must target that environment.
-    repo = _HERE.parents[4]  # steps/train/nemo-rl/skypilot/test -> repo root
-    env = yaml.safe_load(
-        (
-            repo
-            / "configurations/assets/environments/skypilot/slurm/bluevela"
-            / "environment.yaml"
-        ).read_text()
-    )
+    # The environment may pin every job to one GPU type (sbatch constraint; H200
+    # on bluevela), so the fixture must ask for that type, and must target that
+    # environment. A developer's environment pinning another GPU skips (#876).
     target = _target(_load("slurm-sft/build.yaml"))
-    assert target["environment_uri"] == "space://environments/skypilot/slurm/bluevela"
-    constraint = env["config"]["sbatch_options"]["constraint"]
+    assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     parsed = _sky_accelerators(_accelerators("slurm-sft/build.yaml"))
     assert parsed, "slurm-sft must request GPUs with accelerators"
     ((gpu_type, _),) = parsed.items()
-    assert gpu_type.lower() == constraint
+    skip_unless_gpu_fits_env(gpu_type, "slurm-sft/build.yaml", "skypilot-slurm")
 
 
 def test_every_referenced_param_is_defined():

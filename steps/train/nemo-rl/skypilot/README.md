@@ -103,7 +103,7 @@ can succeed (see the last bullet). To run it:
 
 Marked `ibm`. Skips unless the BlueVela key for the shared `granitebuild` functional
 ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on SPS CI. It
-runs against `space://environments/skypilot/slurm/bluevela` and needs:
+runs against `space://home/environments/skypilot-slurm` and needs:
 
 - The step's image in bluevela's shared image cache
   (`/proj/granite-build/g4os/enroot/`, see "SLURM launches from a cached image"
@@ -178,7 +178,7 @@ where the cluster forces it:
 
 | | aws-sft | slurm-sft |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | NGC registry ref (pulled at launch) | same ref, launched from the environment's shared `.sqsh` cache |
 | GPU | `A10G:1` | `H200:1` (the environment pins `h200`) |
 | `step_count` | 1 (aws stages `hf://` inline) | 2 (separate hfpull step) |

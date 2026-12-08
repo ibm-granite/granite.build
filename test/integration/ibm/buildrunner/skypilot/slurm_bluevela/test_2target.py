@@ -3,8 +3,8 @@
 """Two bash-step targets on BlueVela SLURM (via Skypilot) with hf:// I/O.
 
 `first` runs the generic `command` step against the BlueVela SLURM
-environment (space://environments/skypilot/slurm/bluevela, provided by the remote
-gb-test space — see the naming note in docs/environments/skypilot-slurm.md): it pulls an hf://
+environment (space://home/environments/skypilot-slurm, resolved through this repo's
+public space — see the naming note in docs/environments/skypilot-slurm.md): it pulls an hf://
 dataset input, writes a real output file on the allocated compute node, and
 registers it as artifact `out1` — which is pushed to an hf:// dataset repo.
 `second` binds `first.out1` as an input (so buildrunner hf-pulls first's output),
@@ -22,7 +22,6 @@ The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -31,6 +30,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
 
@@ -48,16 +48,9 @@ pytestmark = pytest.mark.ibm
 
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
-# For this test to run in IBM SPS build tests, it needs to
-# 1) have an environments/skypilot/slurm/bluevela/environment.yaml referencing
-#    the BV_SSH_PRIVATE_KEY secret (IdentityKey: BV_SSH_PRIVATE_KEY)
-# 2) Change the test to use the public IBM space, which uses the ibm secret manager
-# The fixture resolves the `bluevela` env from the remote gb-test space
-# (buildtest.yaml space_uri: git+ssh://.../gb-test.git@gbspace-config).
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until we have environments/skypilot/slurm/bluevela/environment.yaml with key reference in gb-test and other space repos",
-)
+@requires_templated_env("skypilot-slurm")
+# above buildtest.yaml's timeout_minutes (45); pyproject's global 1200s would kill it first
+@pytest.mark.timeout(3000)
 class TestSkypilotBlueVelaSlurm2Target(AbstractYamlBuildRunnerTest):
     """Two hf:// command targets on BlueVela SLURM; target 2 binds target 1's output."""
 
