@@ -9,6 +9,7 @@ The build run.
 import asyncio
 import fnmatch
 import hashlib
+import json
 import re
 from asyncio import Queue, Task, TaskGroup
 from dataclasses import asdict
@@ -19,6 +20,7 @@ from gbserver.build.build import Build, unanchor_file_uri
 from gbserver.build.run import Run, RunFailed
 from gbserver.build.target import BindingInfo, Target
 from gbserver.build.targetrun import TargetRun
+from gbserver.build.targetstep import referenced_environment_variables
 from gbserver.environment.environment import BINDING_KEY, Environment
 from gbserver.types.buildconfig import (
     BuildConfig,
@@ -235,9 +237,15 @@ class BuildRun(Run):
     def __compute_target_def_hash(self: Self, target: Target) -> str:
         """
         Computes a comprehensive SHA-256 hash of the target's definition:
-        environment URI, step URIs, step configs, and resolved input URIs.
+        environment URI, step URIs, step configs, resolved input URIs, and the
+        values of the environment variables the step configs reference.
         This hash encodes "the exact work this target performs" and is stored
         in gb_targets for skip detection across builds.
+
+        The referenced environment variables are part of it because a step config
+        that says ``{{ environment.variables.GPU_TYPE }}`` does different work when
+        the environment's value changes, though the build.yaml text does not. A
+        target that references none hashes exactly as before.
 
         Env and step URIs found relative to the build.yaml were anchored to the
         build's per-run copy (see ``build._anchor_relative_file_uris``); they are
@@ -263,7 +271,34 @@ class BuildRun(Run):
             + "|"
             + "|".join(input_uris)
         )
+        env_variables = self.__referenced_environment_variable_values(target)
+        if env_variables:
+            hash_input += "|" + json.dumps(env_variables, sort_keys=True)
         return hashlib.sha256(hash_input.encode()).hexdigest()
+
+    @staticmethod
+    def __referenced_environment_variable_values(target: Target) -> dict:
+        """The environment variables a target's step configs reference, with their values.
+
+        Args:
+            target: An assimilated target (its environment is loaded).
+
+        Returns:
+            ``{name: value}`` for each ``{{ environment.variables.NAME }}`` the target's
+            build.yaml step configs use; a name the environment lacks maps to None
+            (that target fails before it runs). Empty when none are referenced.
+        """
+        target_config = target.config
+        assert isinstance(target_config, BuildTargetConfig)
+        names = set()
+        for step in target_config.steps:
+            names |= referenced_environment_variables(step.config or {})
+        if not names:
+            return {}
+        environment = getattr(target, "environment", None)
+        env_config = getattr(environment, "config", None)
+        variables = getattr(env_config, "variables", None) or {}
+        return {name: variables.get(name) for name in sorted(names)}
 
     def __propagate_binding(
         self: Self,

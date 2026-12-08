@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values without hard-coding them, so it runs on any environment that defines the same names.
   They are rendered with the rest of the step config, not in URIs or the environment's own
   `config:`. A reference to a name the environment doesn't define fails the target before launch,
-  naming the variable and the environment. See
+  naming the variable and the environment (one with a `| default(...)` fallback is not checked).
+  The values of the variables a target references are part of its reuse hash, so changing one in
+  the environment re-runs the target rather than reusing an earlier result. See
   [Environment variables](docs/environments/README.md#environment-variables).
 - **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
   `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required

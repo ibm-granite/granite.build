@@ -7,7 +7,6 @@ The step inside a Target.
 """
 
 import os
-import re
 import shutil
 import tempfile
 from asyncio import Queue
@@ -15,12 +14,13 @@ from copy import deepcopy
 from enum import Enum
 from glob import glob
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Self
+from typing import Any, Dict, List, Optional, Self, Set
 
 import yaml
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
+from gbcommon.utils.template_refs import missing_variables, referenced_variables
 from gbserver.build.buildentity import BuildEntity
 from gbserver.build.step import STEP_FILE_NAME, Step
 from gbserver.environment.environment import Environment
@@ -67,33 +67,52 @@ ENVIRONMENT_KEY = "environment"
 
 logger = get_logger(__name__)
 
-# `environment.variables.NAME` or `environment.variables['NAME']` in a template.
-_ENVIRONMENT_VARIABLE_REF = re.compile(
-    r"environment\.variables(?:\.([A-Za-z_]\w*)|\[\s*['\"]([^'\"]+)['\"]\s*\])"
-)
-
 
 class UndefinedEnvironmentVariable(ValueError):
     """A step config references an environment variable its environment doesn't define."""
 
 
+# Step-config values a render does not fill (skip_keys in TargetStepRun).
+_UNRENDERED_KEYS = frozenset({"field_value_template"})
+
+
 def _template_strings(obj: Any) -> List[str]:
-    """Every string value in a nested config: the strings a step-config render fills.
+    """Every string value in a nested config that a step-config render fills.
 
     Args:
         obj: A config value: a mapping, a list or tuple, or a scalar.
 
     Returns:
         The string values found, in no particular order. Mapping keys are not
-        included: the render leaves them as written.
+        included (the render leaves them as written), nor values under a key the
+        render skips (``field_value_template``).
     """
     if isinstance(obj, str):
         return [obj]
     if isinstance(obj, dict):
-        return [s for v in obj.values() for s in _template_strings(v)]
+        return [
+            s
+            for k, v in obj.items()
+            if k not in _UNRENDERED_KEYS
+            for s in _template_strings(v)
+        ]
     if isinstance(obj, (list, tuple)):
         return [s for item in obj for s in _template_strings(item)]
     return []
+
+
+def referenced_environment_variables(config: Any) -> Set[str]:
+    """The environment variables a step config references.
+
+    Args:
+        config: An unrendered step config (build.yaml or step.yaml), as loaded.
+
+    Returns:
+        The names used as ``{{ environment.variables.NAME }}``, excluding
+        references guarded by a ``default`` filter or a method call (see
+        ``gbcommon.utils.template_refs``).
+    """
+    return referenced_variables(_template_strings(config), ENVIRONMENT_KEY)
 
 
 def missing_environment_variables(
@@ -112,14 +131,9 @@ def missing_environment_variables(
     Returns:
         The missing names, sorted and without duplicates.
     """
-    defined = variables or {}
-    names = {
-        a or b
-        for text in _template_strings(config)
-        if "{" in text
-        for a, b in _ENVIRONMENT_VARIABLE_REF.findall(text)
-    }
-    return sorted(name for name in names if name not in defined)
+    return missing_variables(
+        _template_strings(config), ENVIRONMENT_KEY, variables or {}
+    )
 
 
 def _convert_enums_to_values(obj: Any) -> Any:

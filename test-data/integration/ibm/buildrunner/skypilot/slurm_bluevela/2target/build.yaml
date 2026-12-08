@@ -67,7 +67,7 @@ granite.build:
                 file=out1.json; echo '{"artifact": "out1", "produced_by": "first"}' > $file;
                 echo "GB_ARTIFACT_ID:out1 GB_ARTIFACT_PATH:$pwd/$file"
             # The environment's cluster (bluevela) resolves the infra; the
-            # the CPU-partition `zone` above picks the partition.
+            # CPU-partition `zone` above picks the partition.
     second:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:

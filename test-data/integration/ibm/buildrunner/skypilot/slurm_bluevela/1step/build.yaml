@@ -81,4 +81,4 @@ granite.build:
                 echo "GB_ARTIFACT_ID:hf_output GB_ARTIFACT_PATH:$pwd/out";
                 echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:$pwd/out2"
             # The environment's cluster (bluevela) resolves the infra; the
-            # the CPU-partition `zone` above picks the partition.
+            # CPU-partition `zone` above picks the partition.

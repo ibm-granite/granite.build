@@ -65,4 +65,4 @@ granite.build:
               # cluster like BlueVela).
               num_gpus_per_node: 0
             # The environment's cluster (bluevela) resolves the infra; the
-            # the CPU-partition `zone` above picks the partition.
+            # CPU-partition `zone` above picks the partition.

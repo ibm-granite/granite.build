@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from gbserver.build.buildrun import BuildRun
 from gbserver.build.targetstep import (
     ENVIRONMENT_KEY,
     TargetStep,
@@ -21,6 +22,7 @@ from gbserver.build.targetstep import (
     missing_environment_variables,
 )
 from gbserver.build.targetsteprun import TargetStepRun
+from gbserver.types.buildconfig import BuildTargetConfig
 from gbserver.types.buildevent import EntityRunMetadata
 from gbserver.types.environmentconfig import EnvironmentConfig
 from gbserver.types.stepconfig import (
@@ -86,6 +88,47 @@ class TestMissingEnvironmentVariables:
         """A step-config render leaves mapping keys as written, so a key is not a reference."""
         config = {"{{ environment.variables.KEY }}": "value"}
         assert missing_environment_variables(config, None) == []
+
+    def test_field_value_templates_are_not_checked(self):
+        """The step-config render skips field_value_template, so its text is not a reference."""
+        config = {"events": [{"field_value_template": "{{ environment.variables.X }}"}]}
+        assert missing_environment_variables(config, None) == []
+
+    def test_a_default_filter_guards_a_reference(self):
+        config = {"zone": "{{ environment.variables.ZONE | default('cpu') }}"}
+        assert missing_environment_variables(config, None) == []
+
+
+def _hash_target(zone_ref: bool, variables) -> MagicMock:
+    """A target whose one step uses (or not) an environment variable, for the hash."""
+    config = {"zone": _ZONE_REF} if zone_ref else {"zone": "cpu"}
+    target = MagicMock()
+    target.config = BuildTargetConfig.model_validate(
+        {
+            "environment_uri": "space://home/environments/x",
+            "steps": [{"step_uri": "space://steps/command", "config": config}],
+        }
+    )
+    target.environment.config = _env_config(variables)
+    return target
+
+
+class TestTargetHashVariables:
+    """The skip-detection hash includes the values of the referenced variables."""
+
+    _values = staticmethod(BuildRun._BuildRun__referenced_environment_variable_values)
+
+    def test_referenced_values_are_included(self):
+        target = _hash_target(True, {"CPU_PARTITION": "cpu", "GPU_TYPE": "A100"})
+        assert self._values(target) == {"CPU_PARTITION": "cpu"}
+
+    def test_a_changed_value_changes_what_is_hashed(self):
+        before = self._values(_hash_target(True, {"CPU_PARTITION": "cpu"}))
+        after = self._values(_hash_target(True, {"CPU_PARTITION": "cpu-big"}))
+        assert before != after
+
+    def test_a_target_without_references_adds_nothing(self):
+        assert self._values(_hash_target(False, {"CPU_PARTITION": "cpu"})) == {}
 
 
 def _bare_targetstep(variables) -> TargetStep:
