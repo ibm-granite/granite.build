@@ -11,6 +11,7 @@ host and id is invented. SSH, git and the Secret Manager are faked.
 import contextlib
 import logging
 import textwrap
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import unquote
@@ -149,6 +150,14 @@ SINFO = "\n".join(
 )
 
 
+def _epoch_str(iso):
+    if not iso[:1].isdigit():
+        return iso  # "Unknown", "None"
+    return str(
+        int(datetime.fromisoformat(iso).replace(tzinfo=timezone.utc).timestamp())
+    )
+
+
 def sacct_line(
     job_id,
     state,
@@ -159,6 +168,8 @@ def sacct_line(
     start="2026-11-10T09:00:05",
     end="2026-11-10T10:00:05",
 ):
+    """Times are given as ISO (UTC) for readability and printed as sacct does
+    under SLURM_TIME_FORMAT=%s: epoch seconds, or "Unknown"."""
     return "|".join(
         [
             job_id,
@@ -166,9 +177,9 @@ def sacct_line(
             "gpu",
             "normal",
             state,
-            "2026-11-10T09:00:00",
-            start,
-            end,
+            _epoch_str("2026-11-10T09:00:00"),
+            _epoch_str(start),
+            _epoch_str(end),
             elapsed,
             "1",
             tres,
@@ -935,7 +946,7 @@ SACCT = "\n".join(
 def test_history_command_is_fixed_per_window():
     cmd = so.sacct_history_command(SVC, 7)
     assert cmd.startswith(
-        f"sacct -X -n -P --truncate -u {SVC} -S now-7days -E now --format=JobID,"
+        f"SLURM_TIME_FORMAT=%s sacct -X -n -P --truncate -u {SVC} -S now-7days -E now --format=JobID,"
     )
     assert cmd.endswith(",ExitCode,Comment")
     with pytest.raises(AssertionError):
@@ -983,6 +994,25 @@ def test_history_gpu_hours_count_only_time_inside_the_window():
     )
     job = so.parse_history_line(line)
     assert (job.elapsed_s, job.window_s, job.gpu_hours) == (20 * 86400, 86400, 192.0)
+
+
+def test_history_times_are_utc_and_exact_across_a_dst_change():
+    # 2026-11-01 is a US daylight-saving change: an hour is repeated in local
+    # time. Epoch seconds make End - Start exact and the times are UTC.
+    line = sacct_line(
+        "312",
+        "COMPLETED",
+        elapsed="10800",
+        start="2026-11-01T04:00:00",
+        end="2026-11-01T07:00:00",
+        tres="gres/gpu=1",
+    )
+    job = so.parse_history_line(line)
+    assert job.window_s == 3 * 3600 and job.gpu_hours == 3.0
+    assert (job.start_time, job.end_time) == (
+        "2026-11-01T04:00:00+00:00",
+        "2026-11-01T07:00:00+00:00",
+    )
 
 
 def test_history_window_falls_back_to_elapsed_without_times():

@@ -12,7 +12,7 @@ which gbserver writes; see ``environment_queue`` for the trust assumption.
 import re
 import shlex
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
@@ -406,10 +406,12 @@ def sacct_history_command(username: str, days: int) -> str:
     Without ``--state``, ``-S``/``-E`` select every job that was eligible during
     the window, including ones that started long before it. ``--truncate`` clips
     each job's Start and End to the window, so GPU-hours count only time inside it.
+    ``SLURM_TIME_FORMAT=%s`` prints times as epoch seconds, so End - Start is exact
+    across a daylight-saving change and the times can be returned in UTC.
     """
     assert days in HISTORY_DAYS
     return (
-        f"sacct -X -n -P --truncate -u {shlex.quote(username)} "
+        f"SLURM_TIME_FORMAT=%s sacct -X -n -P --truncate -u {shlex.quote(username)} "
         f"-S now-{days}days -E now --format={','.join(HISTORY_FIELDS)}"
     )
 
@@ -425,7 +427,8 @@ class HistoryJob(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     elapsed_s: int = 0
-    # Seconds inside the window: End - Start as --truncate clips them.
+    # Seconds inside the window: End - Start as --truncate clips them. The three
+    # times are UTC ISO 8601 (sacct prints epoch seconds; see the command).
     window_s: int = 0
     nodes: Optional[int] = None
     gpus: Optional[int] = None
@@ -454,16 +457,23 @@ def parse_alloc_gpus(tres: Optional[str]) -> Tuple[Optional[int], Optional[str]]
     return total, model
 
 
-def window_seconds(start: Optional[str], end: Optional[str], elapsed: int) -> int:
-    """End - Start of a truncated sacct row; ``elapsed`` if they don't parse.
+def _epoch(value: Optional[str]) -> Optional[int]:
+    """An sacct time under SLURM_TIME_FORMAT=%s; None for Unknown/None/blank."""
+    return int(value) if value and value.isdigit() else None
 
-    Both times are the cluster's local time, so their difference needs no zone.
-    """
-    try:
-        delta = datetime.fromisoformat(end or "") - datetime.fromisoformat(start or "")
-    except ValueError:
+
+def _utc_iso(epoch: Optional[int]) -> Optional[str]:
+    if epoch is None:
+        return None
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds")
+
+
+def window_seconds(start: Optional[int], end: Optional[int], elapsed: int) -> int:
+    """End - Start of a truncated sacct row (epoch seconds); ``elapsed`` if either
+    is missing."""
+    if start is None or end is None:
         return elapsed
-    return max(0, int(delta.total_seconds()))
+    return max(0, end - start)
 
 
 def parse_history_line(line: str) -> Optional[HistoryJob]:
@@ -480,7 +490,8 @@ def parse_history_line(line: str) -> Optional[HistoryJob]:
         return None
     gpus, model = parse_alloc_gpus(_blank(raw["AllocTRES"]))
     elapsed = int(raw["ElapsedRaw"])
-    window = window_seconds(_blank(raw["Start"]), _blank(raw["End"]), elapsed)
+    submit, start, end = (_epoch(raw[k]) for k in ("Submit", "Start", "End"))
+    window = window_seconds(start, end, elapsed)
     comment = _blank(raw["Comment"])
     return HistoryJob(
         job_id=raw["JobID"],
@@ -489,9 +500,9 @@ def parse_history_line(line: str) -> Optional[HistoryJob]:
         partition=_blank(raw["Partition"]),
         qos=_blank(raw["QOS"]),
         state=state,
-        submit_time=_blank(raw["Submit"]),
-        start_time=_blank(raw["Start"]),
-        end_time=_blank(raw["End"]),
+        submit_time=_utc_iso(submit),
+        start_time=_utc_iso(start),
+        end_time=_utc_iso(end),
         elapsed_s=elapsed,
         window_s=window,
         nodes=int(raw["NNodes"]) if raw["NNodes"].isdigit() else None,
