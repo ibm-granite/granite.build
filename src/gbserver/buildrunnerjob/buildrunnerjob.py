@@ -35,6 +35,7 @@ from gbserver.types.constants import (
     BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     DEFAULT_GH_API_ENDPOINT,
     DEFAULT_ROOT_WORKSPACE_DIR,
+    DEPLOYMENT_SETTINGS,
     ENV_VAR_GBSERVER_K8S_USE_ASPERA,
     ENV_VAR_GBSERVER_LSF_USE_ASPERA,
     GB_ENVIRONMENT_CONFIG,
@@ -102,7 +103,9 @@ class BuildRunnerJob(AbstractBuildRunner):
             self.override_image = image_without_tag + ":" + GBSERVER_GBSERVER_IMAGE_TAG
         logger.info("self.override_image: %s", self.override_image)
         # Load the deployment yaml template
-        deployment_path = Path(curr_env.buildwatcher_deployment_yaml).resolve()
+        deployment_path = Path(
+            DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml
+        ).resolve()
         assert deployment_path.is_file(), f"expected '{deployment_path}' to be a file"
         with open(deployment_path, "r", encoding="utf-8") as f:
             self.deployment_yaml_template = f.read()

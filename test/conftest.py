@@ -901,7 +901,7 @@ def allow_bash_environment():
     a Bash instance directly opts in with
     ``pytestmark = pytest.mark.usefixtures("allow_bash_environment")``.
     """
-    with patch("gbserver.environment.bash.is_standalone", return_value=True):
+    with patch("gbserver.environment.bash.is_standalone_server", return_value=True):
         yield
 
 

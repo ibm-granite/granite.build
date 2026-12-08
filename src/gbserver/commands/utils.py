@@ -6,12 +6,12 @@ from typing import List, Optional, cast
 
 import click
 
-from gbcommon.types.gbenvconfig import is_standalone
 from gbserver.storage import singleton_storage
 from gbserver.storage.stored_build import StoredBuild
 from gbserver.storage.stored_step_run import StoredStepRun
 from gbserver.storage.stored_target_run import StoredTargetRun
 from gbserver.types.constants import STANDALONE_ENV_DEFAULTS
+from gbserver.types.deployment import is_standalone_server
 from gbserver.types.status import Status
 from gbserver.utils.logger import get_logger
 
@@ -173,13 +173,13 @@ def check_and_init_for_standalone(space_dir: Optional[str] = None) -> None:
     """
     # Only the standalone environment needs this setup; everywhere else this is a
     # no-op so the call can sit unconditionally at the top of each command.
-    if not is_standalone():
+    if not is_standalone_server():
         return
 
     # 1. Apply the shared standalone env-var defaults (single source of truth in
     #    constants.STANDALONE_ENV_DEFAULTS), only where not already set so the
     #    user can override. GB_ENVIRONMENT is not in that dict — it's the trigger
-    #    (the is_standalone() guard above), already set by the time we get here.
+    #    (the is_standalone_server() guard above), already set by the time we get here.
     for key, value in STANDALONE_ENV_DEFAULTS.items():
         os.environ.setdefault(key, value)
 

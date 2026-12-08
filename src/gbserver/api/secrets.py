@@ -140,9 +140,9 @@ def _get_space_secret_admin(space: dict):
     standalone mode the pluggable SpaceSecretManager configured in the space's
     space.yaml is used, so space-secret administration needs no IBM dependency.
     """
-    from gbcommon.types.gbenvconfig import is_standalone
+    from gbserver.types.deployment import is_standalone_server
 
-    if not is_standalone():
+    if not is_standalone_server():
         admin = _get_ibm_secret_manager_admin()
         group = admin.get_secret_group_for_space(space)
         if group is None:

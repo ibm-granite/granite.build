@@ -11,7 +11,6 @@ from typing import Optional, Self
 
 import requests
 
-from gbcommon.types.gbenvconfig import is_standalone
 from gbserver.types.constants import (
     FETCH_CLOUD_LOGS_MAX_RETRIES,
     FETCH_CLOUD_LOGS_PR_MAX_CHARS,
@@ -19,6 +18,7 @@ from gbserver.types.constants import (
     GBSERVER_IBM_CLOUD_LOGS_API_KEY,
     GBSERVER_IBM_CLOUD_LOGS_API_URL,
 )
+from gbserver.types.deployment import is_standalone_server
 from gbserver.types.logs import Item, LogqueryResponse
 from gbserver.utils.logger import get_logger
 
@@ -156,7 +156,7 @@ def get_log_manager():
     global _LOG_MANAGER
     if _LOG_MANAGER is not None:
         return _LOG_MANAGER
-    if is_standalone():
+    if is_standalone_server():
         from gbserver.utils.local_logquery import LocalLogQueryAPI
 
         _LOG_MANAGER = LocalLogQueryAPI()

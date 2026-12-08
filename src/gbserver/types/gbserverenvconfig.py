@@ -5,6 +5,7 @@
 """Environment specific config — thin wrapper over gbcommon.types.gbenvconfig."""
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Dict, Optional
@@ -19,6 +20,7 @@ from gbcommon.types.gbenvconfig import (
 from gbcommon.types.gbenvconfig import (
     gb_environment_config as _common_gb_environment_config,
 )
+from gbserver.types.deployment import ENV_VAR_DEPLOYMENT_CONFIG
 
 # Backwards-compatible alias
 GBServerEnvConfig = GBEnvConfig
@@ -69,6 +71,8 @@ def load_extra_server_runtime_configs() -> Optional[GBEnvConfig]:
     ), f"expected server runtime config to be a file: '{server_runtime_config_path}'"
     with open(server_runtime_config_path, "r", encoding="utf-8") as f:
         config_dict = yaml.safe_load(f)
+    # The same file doubles as the deployment config (same field names).
+    os.environ.setdefault(ENV_VAR_DEPLOYMENT_CONFIG, str(server_runtime_config_path))
     config = add_environment_config(config_dict=config_dict)
     return config
 

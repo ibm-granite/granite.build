@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional, Self, Tuple, Union
 from urllib.parse import urlparse
 
 from gbcommon.types.constants import get_gb_home_dir
-from gbcommon.types.gbenvconfig import is_standalone
 from gbcommon.uri.file import FileURI
 from gbcommon.uri.uri import URI
 from gbserver.environment.environment import (
@@ -34,6 +33,7 @@ from gbserver.monitoring.streams.stream_factory import make_stream
 from gbserver.types.buildconfig import BuildTargetStepConfig
 from gbserver.types.buildevent import EntityRunMetadata
 from gbserver.types.constants import FILE_SCHEME
+from gbserver.types.deployment import is_standalone_server
 from gbserver.types.environmentconfig import EnvironmentConfig
 from gbserver.types.errors import LogMonitoringFailedException
 from gbserver.utils import spawned_groups
@@ -79,7 +79,7 @@ class Bash(Environment):
                 build that targets it. A STANDALONE server is the user's own
                 machine, where that is the intended behavior.
         """
-        if not is_standalone():
+        if not is_standalone_server():
             raise BashEnvironmentNotAllowed(
                 "The Bash environment runs commands on the gbserver host and is"
                 " only available on a standalone server (GB_ENVIRONMENT=STANDALONE)"
