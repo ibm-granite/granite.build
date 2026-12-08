@@ -194,6 +194,11 @@ class EnvironmentConfig(Config):
             in it (exact string match).  Any string is accepted — there is no
             predefined set.  When unset, the environment matches only steps that
             declare no ``subtypes`` (steps with an empty list are universal).
+        variables: Optional string values a build's step config can reference as
+            ``{{ environment.variables.NAME }}``, like a space's ``variables``. They
+            let a build name site values (a partition, a GPU type) without hard-coding
+            them. A reference to a name the environment doesn't define fails the
+            target before launch.
     """
 
     name: str
@@ -201,6 +206,7 @@ class EnvironmentConfig(Config):
     config: Dict = Field(default_factory=dict)
     assetstores: List[AssetStoreEnvironmentConfig] = Field(default_factory=list)
     subtype: Optional[str] = None
+    variables: Optional[Dict[str, str]] = Field(default=None)
 
     @model_validator(mode="after")
     def _validate_slurm_image_cache(self) -> "EnvironmentConfig":

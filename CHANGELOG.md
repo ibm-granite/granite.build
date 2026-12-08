@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
+  (string values, like a space's), and a build's step `config` references them as
+  `{{ environment.variables.NAME }}`, for example
+  `zone: "{{ environment.variables.CPU_PARTITION }}"` or
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:2"`. That lets a build file name site
+  values without hard-coding them, so it runs on any environment that defines the same names.
+  They are rendered with the rest of the step config, not in URIs or the environment's own
+  `config:`. A reference to a name the environment doesn't define fails the target before launch,
+  naming the variable and the environment. See
+  [Environment variables](docs/environments/README.md#environment-variables).
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support

@@ -90,6 +90,8 @@ from their `parameters.yaml`, so you can override them with `--param-file`
 name: <string>          # Human-readable name (informational).
 type: <string>          # Environment class to instantiate: Bash, Docker, K8s, Lsf, Runpod, Skypilot.
 subtype: <string>       # Optional: distinguishes envs of the same type (see below).
+variables:              # Optional: string values build files reference (see below).
+  <NAME>: <string>
 config:                 # Environment-type-specific config — see the per-type page.
   ...
 assetstores:            # Asset stores accessible from this environment (see below).
@@ -102,10 +104,46 @@ assetstores:            # Asset stores accessible from this environment (see bel
         config: {}
 ```
 
-`name`, `type`, `subtype`, and `assetstores` are the fields the shared schema
+`name`, `type`, `subtype`, `variables` and `assetstores` are the fields the shared schema
 ([`EnvironmentConfig`](../../src/gbserver/types/environmentconfig.py)) defines; everything under
 `config:` is a free-form dict interpreted by the environment class. The per-type pages document each
 type's `config:` block.
+
+### Environment variables
+
+An environment may define `variables:`, string values that a build's step `config` references
+as `{{ environment.variables.NAME }}`, the way `{{ space.variables.NAME }}` works for a space.
+Use them for site values, such as a partition or a GPU model, so one build file runs on any
+environment that defines the same names:
+
+```yaml
+# environment.yaml
+variables:
+  CPU_PARTITION: "cpu"
+  GPU_TYPE: "A100"
+```
+
+```yaml
+# build.yaml, a target on that environment
+steps:
+  - step_uri: space://steps/command
+    config:
+      launcher_config:
+        resources:
+          zone: "{{ environment.variables.CPU_PARTITION }}"
+          accelerators: "{{ environment.variables.GPU_TYPE }}:2"
+```
+
+- **Where they apply:** string values in a step's `config` (build.yaml and step.yaml), rendered
+  when the step is prepared, including `launcher_config`. Not URIs (`environment_uri`, inputs,
+  outputs), and not the environment's own `config:` block.
+- **Values are strings.** A value is substituted into the string that references it, so
+  `"{{ environment.variables.GPU_TYPE }}:2"` becomes `"A100:2"`.
+- **An undefined name is an error.** A step config that references a name the target's
+  environment doesn't define fails the target before it launches, naming the variable, the
+  environment and the names it does define. (Other unknown names in step `config` are left as
+  written; see the
+  [build.yaml specification](../builds/build-yaml-specification.md#jinja-templates---).)
 
 ### Per-step-type config defaults (`config.steps.<type>`)
 
