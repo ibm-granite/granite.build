@@ -736,6 +736,25 @@ from libgbtest.mode import should_use_live  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _no_real_browser(request, monkeypatch):
+    """Fail, rather than open a browser, unless the test is marked ``browser``.
+
+    CI has no browser, and a local run must not pop up tabs.
+    """
+    if request.node.get_closest_marker("browser") is not None:
+        return
+    import webbrowser
+
+    def refuse(url, *args, **kwargs):
+        pytest.fail(
+            f"test tried to open a browser at {url}; mark it @pytest.mark.browser"
+        )
+
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, refuse)
+
+
+@pytest.fixture(autouse=True)
 def _check_test_env(request):
     """Guard the test environment for every test.
 

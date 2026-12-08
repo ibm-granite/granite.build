@@ -38,8 +38,15 @@ def test_token_only_fetched_for_space_repo_fork(gb_config):
     ) as token:
         CliRunner().invoke(gbcli, ["cleanup", "--config", "--skip-version-check"])
         token.assert_not_called()
-        with patch(
-            "gbcli.client.client.remove_user_fork_from_default", return_value="o/r"
+        with (
+            patch(
+                "gbcli.client.client.remove_user_fork_from_default", return_value="o/r"
+            ),
+            # Keep it off the "Open the browser?" path.
+            patch(
+                "gbcli.commands.command_cleanup.check_runnable_browser",
+                return_value=False,
+            ),
         ):
             CliRunner().invoke(
                 gbcli, ["cleanup", "--space-repo-fork", "--skip-version-check"]

@@ -284,6 +284,7 @@ timeout_method = "thread"
 markers = [
     "standalone: tests requiring only standalone deps (no external services)",
     "live_deployment_config: unit test that lets gbcli fetch /deployment-config for real",
+    "browser: opens a real web browser; excluded from quick/extended/CI runs (no browser there)",
     "thirdparty: tests requiring third-party open-source deps (testable in GH Actions)",
     "ibm: tests requiring IBM infrastructure: IBM's network, clusters or accounts (here only step build tests on BlueVela)",
     "ibm_extra(*modules): tests needing packages from the optional `ibm` extra (e.g. kubernetes_asyncio); skipped, with the reason, when a named module is missing",
