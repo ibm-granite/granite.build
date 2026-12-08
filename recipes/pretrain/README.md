@@ -13,6 +13,7 @@ other parametrization.
 | [`pretrain/smoke.yaml`](pretrain/smoke.yaml) | A layer that shortens a run to 4 optimizer steps on one 2-GPU node. |
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
 | [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
+| [`cos-manifest/`](cos-manifest/) | One CPU job that builds the manifest a COS-streaming run reads as its corpus (see [Streaming from COS](#streaming-from-cos)). |
 | [`site.example.yaml`](site.example.yaml) | The keys of the shared SkyPilot/SLURM template and the recipe's own, all with fake values. Real values live in two private layers, a cluster layer and a recipe layer. |
 | [`report.py`](report.py) | The roll-up: one results table per rung. The `eval-combined` target ships this file inline. |
 
@@ -247,7 +248,7 @@ Each target lands on its own partition:
 
 | Target | Partition | Environment-wide GPU constraint |
 |---|---|---|
-| `data-check`, `export-N`, `eval-combined`, `push-N`, `push-evals` (and `pretrain-eval`'s adopt targets, roll-up and push) | `CPU_PARTITION` | no |
+| `data-check`, `export-N`, `eval-combined`, `push-N`, `push-evals` (and `pretrain-eval`'s adopt targets, roll-up and push, and `cos-manifest`'s `manifest`) | `CPU_PARTITION` | no |
 | `train` | the environment's default (GPU) partition | yes |
 | `eval-<entry>-ckN` | `EVAL_PARTITION` | yes |
 
@@ -269,25 +270,40 @@ from Cloud Object Storage (lm-engine patch 0005) rather than read them from the
 shared filesystem. It needs:
 
 - **A manifest as the corpus.** `DATASET_URI` then names a directory holding
-  `meta/counts.csv` and one empty folder per sub-dataset, not the data. Build it
-  once per corpus, outside the recipe, with the step's
-  [`src/cos_manifest.py`](../../steps/train/lm-engine/pretrain/skypilot/src/cos_manifest.py),
-  where `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are
-  set and `pyarrow` is installed. It lists the objects and reads one parquet
-  footer per shard; no shard body is downloaded:
+  `meta/counts.csv`, `meta/manifest.json` and one empty folder per
+  sub-dataset, not the data. Build it once per corpus with the
+  [`cos-manifest`](cos-manifest/) recipe, from the same layers the COS run
+  takes (the COS corpus layer holds `COS_BUCKET`, `COS_ROOT`, `COS_ENDPOINT`,
+  `COS_REGION`, `DATASET_URI` and `SUB_DATASETS`):
 
   ```bash
-  python -I steps/train/lm-engine/pretrain/skypilot/src/cos_manifest.py \
-    --bucket example-bucket --cos-root tables/example \
-    --dataset sub_a --dataset sub_b \
-    --out-dir /shared/manifests/example-mix
+  gb build start -f recipes/pretrain/cos-manifest/build.yaml \
+    --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+    --param-file <cos-corpus-layer.yaml>
   ```
 
-  then set `DATASET_URI: "env:///shared/manifests/example-mix"`. A footer
-  read that fails is retried with backoff; one that keeps failing, or a
-  dataset that lists no shard, stops the build and writes nothing. All
-  datasets must share `--cos-root` (the loader fetches every shard from the
-  run's one `COS_ROOT`); `--allow-mixed-roots` overrides that check.
+  One CPU job runs the pretraining step's `manifest` phase with the same two
+  space secrets the run uses. It lists `s3://COS_BUCKET/COS_ROOT/<sub-dataset>/data/`
+  (`DATA_SUBDIR`) and reads one parquet footer per shard; no shard body is
+  downloaded. It writes into the path of `DATASET_URI`, which must be
+  `env:///<path>`, and registers that directory as its `manifest` output. A
+  footer read that fails is retried with backoff; one that keeps failing, or a
+  sub-dataset that lists no shard, stops the job and writes nothing. A
+  directory that already holds a manifest is refused, so a rebuild goes to a
+  fresh directory. `SUB_DATASETS` may not be empty: a manifest lists named
+  sub-datasets only.
+- **Probe first.** `--param LIMIT=50 --param MANIFEST_DIR=/shared/manifests/probe`
+  lists only the first 50 shards per sub-dataset, into a directory of its own.
+  Point a smoke run's `DATASET_URI` at it; `data-check` reports it as a probe.
+  Then build the full manifest at `DATASET_URI` with `LIMIT` left at 0.
+- **Where the manifest came from.** `meta/manifest.json` records the bucket,
+  `COS_ROOT`, the data subdir, the tokens proxy, the limit and each
+  sub-dataset's shard, byte and document counts; no endpoint and no
+  credential. The step's
+  [USAGE.md](../../steps/train/lm-engine/pretrain/skypilot/USAGE.md#the-manifest-phase)
+  has the details, and
+  [`src/cos_manifest.py`](../../steps/train/lm-engine/pretrain/skypilot/src/cos_manifest.py)
+  still runs by hand for a mix whose datasets need their own roots.
 - **The mix follows `counts.csv`.** With `WEIGHTS` empty, the loader weights
   each sub-dataset by the sum of its rows' `tokens` column. `cos_manifest.py`
   fills that column with document counts by default (`--tokens-proxy
@@ -316,9 +332,16 @@ shared filesystem. It needs:
 `data-check` then validates the manifest (one counts CSV with the columns the
 loader reads, `tokens` included when `WEIGHTS` is empty, and a row for every
 sub-dataset) and reads one parquet footer per sub-dataset from COS, so a wrong
-key, endpoint, bucket or root fails on the CPU node in seconds. Its log names
-each object it read (`data-check: cos ok s3://...`). It proves COS is reachable
-from that node, not from the GPU nodes.
+key, endpoint, bucket or root fails on the CPU node in seconds. It also holds
+the run to `meta/manifest.json`: a `COS_BUCKET` or `COS_ROOT` other than the
+one the manifest was built from, a sub-dataset it does not list, or an unknown
+format fails the check. Its log says what it verified
+(`data-check: manifest s3://<bucket>/<root> (<N> shards)`, with
+`probe: first <N> per dataset` for a probe) and names each object it read
+(`data-check: cos ok s3://...`). A manifest built before `manifest.json`
+existed only draws a warning (`bucket and root not verified`); rebuild it to
+have them checked. It proves COS is reachable from that node, not from the GPU
+nodes.
 
 Each loader process keeps `COS_KEEP` shards, but it writes a new shard before
 it evicts the oldest, so it briefly holds `COS_KEEP` + 1. One node's cache
