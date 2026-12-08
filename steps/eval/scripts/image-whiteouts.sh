@@ -23,9 +23,11 @@ set -u
 tar=$1
 [ -f "$tar" ] || { echo "$0: $tar: no such file" >&2; exit 2; }
 
-d=$(mktemp -d) || exit 2
+# Extract beside the input tar (under the caller's SCAN_CACHE), not into
+# $TMPDIR or /tmp: the saved images are multi-GB and /tmp is often a small tmpfs.
+d=$(mktemp -d "$(dirname "$tar")/whiteouts.XXXXXX") || exit 2
 trap 'rm -rf "$d"' EXIT INT TERM
-tar -xf "$tar" -C "$d" 2>/dev/null || { echo "$0: $tar: not a tar archive" >&2; exit 2; }
+tar -xf "$tar" -C "$d" || { echo "$0: $tar: could not unpack (not a tar archive, or out of space)" >&2; exit 2; }
 
 status=0
 layers=0

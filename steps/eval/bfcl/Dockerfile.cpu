@@ -26,7 +26,7 @@
 # granite_evals core (src/core) overlaid with this family's benchmark modules (bfcl/src), the v3 and
 # v4 harnesses in their own venvs (/opt/bfcl-v3, /opt/bfcl-v4, bfcl/extras.sh: their pins clash with
 # the shared lock's, so the job venv carries neither; both phases of a v4 run need the side venv,
-# scoring included) Nothing is cloned or mounted at launch; datasets come from the mounted HF cache
+# scoring included). Nothing is cloned or mounted at launch; datasets come from the mounted HF cache
 # (see scripts/prefetch_datasets.py).
 
 # A family layer may only ADD to the base. Replacing or deleting a file the
