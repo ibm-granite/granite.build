@@ -12,7 +12,8 @@ from gbcli.commands.common_options import (
     common_options,
     enforce_version_check,
 )
-from gbcli.utils.context import github_domain, saved_contexts
+from gbcli.services import service_context
+from gbcli.utils.context import github_domain
 from gbcli.utils.gbconstants import CLIPBOARD_CHAR
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.utils import check_runnable_browser
@@ -112,7 +113,7 @@ def cli(
 
         if config or all:
             try:
-                contexts = sorted(saved_contexts())
+                contexts = service_context.saved_context_names()
             except SystemExit:  # unparsable config: nothing to confirm
                 contexts = []
             if contexts and not yes:

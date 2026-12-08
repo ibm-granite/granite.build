@@ -236,16 +236,16 @@ class TestCapabilities:
 
     def test_unknown_values_are_conservative(self):
         self._use()
-        assert ctxmod.requires_token()
-        assert not ctxmod.spaces_from_server()
-        assert not ctxmod.api_key_only()
-        assert not ctxmod.has_github()
+        assert ctxmod.cli_config().requires_token
+        assert not ctxmod.cli_config().spaces_from_server
+        assert not ctxmod.cli_config().api_key_only
+        assert not ctxmod.cli_config().has_github
 
     def test_deployed_api_key_server_without_github(self):
         self._use(auth={"providers": ["apikey"], "requires_token": True})
-        assert not ctxmod.is_standalone_context()
-        assert ctxmod.api_key_only() and ctxmod.requires_token()
-        assert not ctxmod.has_github()
+        assert not ctxmod.cli_config().is_standalone
+        assert ctxmod.cli_config().api_key_only and ctxmod.cli_config().requires_token
+        assert not ctxmod.cli_config().has_github
 
     def test_standalone_server_with_github(self):
         self._use(
@@ -253,10 +253,13 @@ class TestCapabilities:
             auth={"providers": ["apikey", "github"], "requires_token": False},
             spaces={"source": "server"},
         )
-        assert ctxmod.is_standalone_context()
-        assert not ctxmod.api_key_only() and ctxmod.has_github()
-        assert not ctxmod.requires_token() and ctxmod.spaces_from_server()
+        assert ctxmod.cli_config().is_standalone
+        assert not ctxmod.cli_config().api_key_only and ctxmod.cli_config().has_github
+        assert (
+            not ctxmod.cli_config().requires_token
+            and ctxmod.cli_config().spaces_from_server
+        )
 
     def test_github_domain_alone_means_github(self):
         self._use(auth={"providers": ["sso"], "github_domain": "github.example.com"})
-        assert ctxmod.has_github()
+        assert ctxmod.cli_config().has_github

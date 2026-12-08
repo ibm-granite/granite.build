@@ -85,6 +85,35 @@ class DeploymentConfig(_Section):
     logging: LoggingInfo = Field(default_factory=LoggingInfo)
     capabilities: Capabilities = Field(default_factory=Capabilities)
 
+    # Capabilities derived from the fields above; call sites ask these rather
+    # than whether the server is standalone.
+
     @property
     def is_standalone(self) -> bool:
+        """Standalone server: cloud-only features are absent."""
         return self.deployment.mode == "standalone"
+
+    @property
+    def requires_token(self) -> bool:
+        """Requests need a user token; unknown means yes."""
+        return self.auth.requires_token is not False
+
+    @property
+    def spaces_from_server(self) -> bool:
+        """Spaces come from the server on every call (no local cache or profiles)."""
+        return self.spaces.source == "server"
+
+    @property
+    def api_key_only(self) -> bool:
+        """Only API keys are accepted, so there is no GitHub/SSO identity."""
+        return self.auth.providers == ["apikey"]
+
+    @property
+    def has_github(self) -> bool:
+        """The deployment uses GitHub (templates, version tags, space repos)."""
+        return bool(self.auth.github_domain) or "github" in self.auth.providers
+
+    @property
+    def lakehouse_environment(self) -> str:
+        """Transitional: removed with Lakehouse support."""
+        return (self.lakehouse.environment if self.lakehouse else None) or ""

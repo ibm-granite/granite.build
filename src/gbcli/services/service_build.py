@@ -33,13 +33,9 @@ from gbcli.utils.buildutil import (
 from gbcli.utils.cli_config import get_local_build_cache
 from gbcli.utils.context import (
     active_context_or_exit,
-    api_key_only,
-    assets_repo_url,
     cli_config,
     github_domain,
-    requires_token,
     server_api,
-    spaces_from_server,
 )
 from gbcli.utils.gbconstants import (
     BUILD_FILENAME,
@@ -234,7 +230,7 @@ def build_init(
                 if template_repo_split[1] != "":
                     branch_name = template_repo_split[1]
         else:
-            template_repo = assets_repo_url()
+            template_repo = cli_config().spaces.assets_repo or ""
             branch_name = cli_config().spaces.assets_branch or ""
 
         if callback:
@@ -364,7 +360,7 @@ def build_start(
             Path(save_build_file).write_text(resolved_text, encoding="utf-8")
         return resolved_text
 
-    if api_key_only():
+    if cli_config().api_key_only:
         creds = GBCredentials()
         user_name = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"
@@ -377,7 +373,7 @@ def build_start(
         # Server-sourced spaces: name the deployment's default for clearer errors.
         space = (
             (cli_config().default_space or "default")
-            if spaces_from_server()
+            if cli_config().spaces_from_server
             else "default"
         )
     global_space = resolve_space(github_token, space, callback)
@@ -1105,7 +1101,7 @@ def build_log(
     # In standalone mode an empty token is legitimate: the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured. Only require a non-empty
     # token outside standalone mode.
-    if not github_token and requires_token():
+    if not github_token and cli_config().requires_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     resolved_space = (
@@ -2991,7 +2987,7 @@ def update_build(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured), so only require a
     # non-empty token outside standalone mode.
-    if not username or (not github_token and requires_token()):
+    if not username or (not github_token and cli_config().requires_token):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     gbserver_artifact = update_build_gserver(

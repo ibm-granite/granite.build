@@ -17,10 +17,12 @@ streams by default on Click 8.1.x, where accessing ``result.stderr`` raises.
 """
 
 import importlib
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
+
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 WARNING_FRAGMENT = "not supported in standalone mode"
 
@@ -50,11 +52,18 @@ class TestSubcommandStandaloneGuards:
     @pytest.mark.parametrize("module_path,argv", GUARDED_SUBCOMMANDS)
     def test_not_blocked_outside_standalone(self, module_path: str, argv: list):
         with (
-            patch(
-                "gbcli.commands.common_options.is_standalone_context",
+            patch.object(
+                DeploymentConfig,
+                "is_standalone",
+                new_callable=PropertyMock,
                 return_value=False,
             ),
-            patch("gbcli.commands.command_build.has_github", return_value=True),
+            patch.object(
+                DeploymentConfig,
+                "has_github",
+                new_callable=PropertyMock,
+                return_value=True,
+            ),
         ):
             result = CliRunner().invoke(_cli(module_path), argv)
         assert WARNING_FRAGMENT not in result.output, (

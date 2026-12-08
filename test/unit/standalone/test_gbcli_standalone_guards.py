@@ -15,10 +15,12 @@ default), so ``secret`` subcommands must reach the server rather than being reje
 """
 
 import importlib
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
+
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 STANDALONE_ENV = {"GBSERVER_MODE": "standalone"}
 WARNING_FRAGMENT = "not supported in standalone mode"
@@ -129,8 +131,11 @@ class TestGbcliStandaloneGuards:
         runner = CliRunner()
         # Force a non-standalone environment so the guard is a no-op. The command may
         # still fail later (no credentials), but it must not emit the standalone warning.
-        with patch(
-            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        with patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
         ):
             result = runner.invoke(cli, subcommand)
 

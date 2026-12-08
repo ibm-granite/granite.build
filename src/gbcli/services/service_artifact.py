@@ -9,11 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional, TypedDict
 import yaml
 
 from gbcli.services.service_build import get_build_id_from_url
-from gbcli.utils.context import (
-    cli_config,
-    lakehouse_environment,
-    server_api,
-)
+from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
     GB_DMF_LOADER_SIZE_LIMIT,
     GB_DMF_USE_CLASSIC_LOADER,
@@ -841,7 +837,7 @@ def register_artifact_gbserver_hf(
     if not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    env = env if env else lakehouse_environment().lower()
+    env = env if env else cli_config().lakehouse_environment.lower()
 
     if revision is None:
         revision = HF_REVISION_DEFAULT
@@ -900,7 +896,7 @@ def register_artifact_gbserver(
     if not username or not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    lh_env = lh_env if lh_env else lakehouse_environment().lower()
+    lh_env = lh_env if lh_env else cli_config().lakehouse_environment.lower()
 
     if namespace is None:
         namespace = LAKEHOUSE_NAMESPACE

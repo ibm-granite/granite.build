@@ -15,6 +15,7 @@ import pytest
 
 from gbcli.utils import log_query
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 
 @pytest.fixture
@@ -60,7 +61,9 @@ class TestRunLogqueryStandaloneToken:
         self, monkeypatch, fake_user, captured_post
     ):
         """An empty token must still raise 'not logged in' outside standalone mode."""
-        monkeypatch.setattr("gbcli.utils.log_query.requires_token", lambda: True)
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
 
         with pytest.raises(Exception) as exc_info:
             log_query.run_logquery(
@@ -77,7 +80,9 @@ class TestRunLogqueryStandaloneToken:
         self, monkeypatch, fake_user, captured_post
     ):
         """A normal (non-empty) token still works outside standalone mode."""
-        monkeypatch.setattr("gbcli.utils.log_query.requires_token", lambda: True)
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
 
         result = log_query.run_logquery(
             github_token="some-token",

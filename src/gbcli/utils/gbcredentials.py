@@ -10,7 +10,7 @@ import toml
 from toml import TomlDecodeError
 
 from gbcli.utils.cli_config import get_local_gb_config
-from gbcli.utils.context import api_key_only, github_domain
+from gbcli.utils.context import cli_config, github_domain
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
 from gbcommon.types.constants import get_gh_credentials_section
 
@@ -255,7 +255,7 @@ def get_user_token() -> str:
     token (SSO, API key or GitHub).
     """
     creds = GBCredentials()
-    if api_key_only():
+    if cli_config().api_key_only:
         api_key = creds.get("api_key", section=creds.apikey_section)
         if api_key:
             return api_key

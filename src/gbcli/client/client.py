@@ -88,7 +88,6 @@ from gbcli.services.service_step import describe_step, list_steps
 from gbcli.services.service_tag import artifact_tag_list, build_tag_list
 from gbcli.services.service_template import describe_template, list_templates
 from gbcli.services.service_version import get_gbserver_version
-from gbcli.utils.context import is_standalone_context
 from gbcli.utils.gbconstants import (
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     hf_token,

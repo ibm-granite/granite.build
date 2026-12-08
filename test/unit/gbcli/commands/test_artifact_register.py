@@ -13,14 +13,15 @@ isolation.
 """
 
 import logging
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
-# These tests exercise a @reject_standalone command; patch is_standalone_context -> False.
+# These tests exercise a @reject_standalone command; patch is_standalone -> False.
 
 
 @pytest.fixture
@@ -31,8 +32,11 @@ def register_env():
     so tests can assert on the arguments the command derived.
     """
     with (
-        patch(
-            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
         ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
@@ -465,8 +469,10 @@ def test_hf_uri_rejects_lakehouse_table_flag(register_env):
 
 def test_lh_uri_model_decodes_through_to_register(register_env):
     """`--uri lh://...` for a model forwards the decoded type/namespace/table/label/revision."""
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(
@@ -494,8 +500,10 @@ def test_lh_uri_model_decodes_through_to_register(register_env):
 
 def test_lh_uri_dataset_decodes_through_to_register(register_env):
     """`--uri lh://...` for a dataset forwards the decoded dataset/table and nulls model fields."""
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(

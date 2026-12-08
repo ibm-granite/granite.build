@@ -26,10 +26,7 @@ import functools
 import httpx
 from fastmcp.exceptions import ToolError
 
-from gbcli.utils.context import (
-    is_standalone_context,
-    server_url,
-)
+from gbcli.utils.context import cli_config, server_url
 
 
 class GBServerUnreachableError(ToolError):
@@ -56,7 +53,7 @@ def is_gbserver_reachable(timeout: float = 2.0) -> bool:
 
 
 def _actionable_message() -> str:
-    if is_standalone_context():
+    if cli_config().is_standalone:
         hint = (
             "gbmcp runs as a separate process from gbserver, so the backend is "
             "likely just not started — call gbserver_status, then gbserver_start "
@@ -92,7 +89,7 @@ def actionable_gbserver_errors(func):
         except ToolError:
             raise
         except Exception as e:
-            if not is_standalone_context():
+            if not cli_config().is_standalone:
                 raise
             if not is_gbserver_reachable():
                 raise GBServerUnreachableError(_actionable_message()) from e

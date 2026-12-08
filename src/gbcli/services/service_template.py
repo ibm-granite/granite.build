@@ -7,11 +7,7 @@ from typing import Any, List, Optional
 from requests import HTTPError
 
 from gbcli.services.service_build import describe_build_yaml
-from gbcli.utils.context import (
-    assets_repo_url,
-    cli_config,
-    github_domain,
-)
+from gbcli.utils.context import cli_config, github_domain
 from gbcli.utils.gbconstants import (
     BUILD_FILENAME,
     TEMPLATES_REPO_FOLDER,
@@ -51,7 +47,7 @@ def list_templates(
             if template_repo_split[1] != "":
                 branch_name = template_repo_split[1]
     else:
-        template_repo = assets_repo_url()
+        template_repo = cli_config().spaces.assets_repo or ""
         branch_name = cli_config().spaces.assets_branch or ""
 
     if callback is not None:
@@ -125,7 +121,7 @@ def describe_template(
             if template_repo_split[1] != "":
                 branch_name = template_repo_split[1]
     else:
-        template_repo = assets_repo_url()
+        template_repo = cli_config().spaces.assets_repo or ""
         branch_name = cli_config().spaces.assets_branch or ""
 
     assets_org, assets_name = template_repo.split("/")[3:]

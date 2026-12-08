@@ -9,20 +9,24 @@ plain-string `artifact_type` and an `org/repo` repo_id to `download_hf_artifact`
 the LH path routes through the decoded namespace/table/label/revision.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 
 @pytest.fixture
 def download_env():
     """Patch out infra collaborators and yield the mocked Artifact client."""
     with (
-        patch(
-            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
         ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",

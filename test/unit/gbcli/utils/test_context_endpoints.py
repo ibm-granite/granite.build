@@ -48,13 +48,13 @@ class TestGbserverHostOverride:
         monkeypatch.setenv("GBSERVER_HOST", EXTERNAL_HOST)
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
         assert context.server_url() == EXTERNAL_HOST
-        assert context.web_ui_url() == EXTERNAL_WEB_UI
+        assert context.cli_config().web_ui_url == EXTERNAL_WEB_UI
 
 
 class TestWebUiUrl:
     def test_override_wins_when_set(self, monkeypatch):
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
-        assert context.web_ui_url() == EXTERNAL_WEB_UI
+        assert context.cli_config().web_ui_url == EXTERNAL_WEB_UI
 
     def test_falls_back_to_the_deployment_config(self):
         from gbcommon.types.deploymentconfig import DeploymentConfig
@@ -63,7 +63,7 @@ class TestWebUiUrl:
         context.save_context("a", "https://a.example.com", cfg)
         context.set_current_context("a")
         context.reset_cache()
-        assert context.web_ui_url() == "https://ui.example.com"
+        assert context.cli_config().web_ui_url == "https://ui.example.com"
 
     def test_build_links_follow_the_active_context(self, monkeypatch):
         from gbcli.utils import utils
@@ -84,14 +84,19 @@ class TestAssetsRepo:
     def test_advertised_by_the_server(self, monkeypatch):
         monkeypatch.delenv("GBCLI_ASSETS_REPO_URL", raising=False)
         self._deployment("https://git.example.com/org/assets.git")
-        assert context.assets_repo_url() == "https://git.example.com/org/assets.git"
+        assert (
+            context.cli_config().spaces.assets_repo
+            == "https://git.example.com/org/assets.git"
+        )
 
     def test_client_override_wins(self, monkeypatch):
         monkeypatch.setenv("GBCLI_ASSETS_REPO_URL", "https://other.example.com/x.git")
         self._deployment("https://git.example.com/org/assets.git")
-        assert context.assets_repo_url() == "https://other.example.com/x.git"
+        assert (
+            context.cli_config().spaces.assets_repo == "https://other.example.com/x.git"
+        )
 
     def test_none_without_either(self, monkeypatch):
         monkeypatch.delenv("GBCLI_ASSETS_REPO_URL", raising=False)
         self._deployment(None)
-        assert context.assets_repo_url() == ""
+        assert not context.cli_config().spaces.assets_repo

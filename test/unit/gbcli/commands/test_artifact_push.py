@@ -13,14 +13,15 @@ so the command's argument handling is exercised in isolation.
 """
 
 import logging
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
-# These tests exercise a @reject_standalone command; patch is_standalone_context -> False.
+# These tests exercise a @reject_standalone command; patch is_standalone -> False.
 
 
 @pytest.fixture
@@ -31,8 +32,11 @@ def push_env():
     assert on the arguments the command derived (esp. `push.call_args`).
     """
     with (
-        patch(
-            "gbcli.commands.common_options.is_standalone_context", return_value=False
+        patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
         ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
@@ -251,8 +255,10 @@ def test_hf_space_uri_rejected(push_env, tmp_path):
 
 def test_lh_uri_model_forwarded_to_push(push_env, tmp_path):
     """`--uri lh://...` for a model forwards decoded type/label/table to push()."""
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(
@@ -274,8 +280,10 @@ def test_lh_uri_model_forwarded_to_push(push_env, tmp_path):
 
 
 def test_lh_uri_fileset_forwarded_to_push(push_env, tmp_path):
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(
@@ -297,8 +305,10 @@ def test_lh_uri_fileset_forwarded_to_push(push_env, tmp_path):
 
 def test_lh_uri_dataset_rejected(push_env, tmp_path):
     """An lh:// dataset URI is rejected: push cannot push lh dataset content."""
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(
@@ -321,8 +331,10 @@ def test_lh_uri_env_mismatch_rejected(push_env, tmp_path):
     The URI host is 'staging'; the CLI env is 'dev', so the environments differ
     and neither is the prod override case.
     """
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="dev",
     ):
         result = _invoke(
@@ -341,8 +353,10 @@ def test_lh_uri_env_mismatch_rejected(push_env, tmp_path):
 
 def test_lh_uri_conflict_flag_rejected(push_env, tmp_path):
     """`--uri lh://... --table t` is rejected by the lh conflict guard."""
-    with patch(
-        "gbcli.commands.command_artifact.lakehouse_environment",
+    with patch.object(
+        DeploymentConfig,
+        "lakehouse_environment",
+        new_callable=PropertyMock,
         return_value="prod",
     ):
         result = _invoke(

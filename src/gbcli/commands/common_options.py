@@ -5,7 +5,7 @@ from functools import wraps
 
 import click
 
-from gbcli.utils.context import is_standalone_context
+from gbcli.utils.context import cli_config
 from gbcli.utils.versionutil import VersionStatus, evaluate_version_status
 
 
@@ -39,7 +39,7 @@ def exit_if_standalone(command_name: str) -> None:
     this at the start of such a command surfaces a clear warning instead of letting it
     fail later with a confusing auth/network error.
     """
-    if is_standalone_context():
+    if cli_config().is_standalone:
         click.echo(
             f"❌ Error: '{command_name}' is currently not supported in standalone mode.",
             err=True,

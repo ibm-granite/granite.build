@@ -13,6 +13,7 @@ import pytest
 
 from gbcli.services import service_version
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 
 @pytest.fixture
@@ -45,7 +46,7 @@ class TestGetGbserverVersionStandaloneToken:
     def test_empty_token_rejected_outside_standalone(self, monkeypatch, captured_call):
         """An empty token must still raise 'not logged in' outside standalone mode."""
         monkeypatch.setattr(
-            "gbcli.services.service_version.requires_token", lambda: True
+            DeploymentConfig, "requires_token", property(lambda self: True)
         )
 
         with pytest.raises(Exception) as exc_info:
@@ -57,7 +58,7 @@ class TestGetGbserverVersionStandaloneToken:
     def test_nonempty_token_works_outside_standalone(self, monkeypatch, captured_call):
         """A normal (non-empty) token still works outside standalone mode."""
         monkeypatch.setattr(
-            "gbcli.services.service_version.requires_token", lambda: True
+            DeploymentConfig, "requires_token", property(lambda self: True)
         )
 
         result = service_version.get_gbserver_version(

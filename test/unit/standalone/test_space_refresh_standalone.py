@@ -10,9 +10,11 @@ cache/profile that ``--refresh`` repopulates is never used (writing it would als
 """
 
 import importlib
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 from click.testing import CliRunner
+
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 # Assert against result.output (combined stdout+stderr): CliRunner mixes the streams by
 # default on Click 8.1.x, where accessing result.stderr raises.
@@ -47,8 +49,11 @@ class TestSpaceRefreshStandalone:
         runner = CliRunner()
         # The command may fail later (no gbserver/credentials), but it must not emit the
         # standalone --refresh warning.
-        with patch(
-            "gbcli.commands.command_space.spaces_from_server", return_value=False
+        with patch.object(
+            DeploymentConfig,
+            "spaces_from_server",
+            new_callable=PropertyMock,
+            return_value=False,
         ):
             result = runner.invoke(
                 _space_cli(), ["list", "--all", "--refresh", "--skip-version-check"]

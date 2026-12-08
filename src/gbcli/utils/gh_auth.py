@@ -124,10 +124,10 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     """Identity for ``token``. ``verify=True`` always asks GitHub (used at login)."""
     import os
 
-    from gbcli.utils.context import api_key_only
+    from gbcli.utils.context import cli_config
     from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 
-    if api_key_only():
+    if cli_config().api_key_only:
         creds = GBCredentials()
         login = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"

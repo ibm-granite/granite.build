@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+from unittest.mock import PropertyMock
+
 # SPDX-License-Identifier: Apache-2.0
 
 """Help text and CLI documentation tests.
@@ -19,6 +21,7 @@ import pytest
 from click.testing import CliRunner
 
 from gbcli.cli import gbcli
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 pytestmark = pytest.mark.standalone
 
@@ -30,8 +33,8 @@ def _deployed_server():
     """Guarded (cloud-only) groups check the server before click prints help."""
     from unittest.mock import patch
 
-    with patch(
-        "gbcli.commands.common_options.is_standalone_context", return_value=False
+    with patch.object(
+        DeploymentConfig, "is_standalone", new_callable=PropertyMock, return_value=False
     ):
         yield
 

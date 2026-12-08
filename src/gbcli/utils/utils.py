@@ -37,11 +37,7 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
-from gbcli.utils.context import (
-    github_domain,
-    server_api,
-    web_ui_url,
-)
+from gbcli.utils.context import cli_config, github_domain, server_api
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     SPACE_REPO_NAME,
@@ -530,7 +526,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
 
 def get_build_lineage_url(build_id: str):
-    return f"{web_ui_url()}/builds/{build_id}"
+    return f"{(cli_config().web_ui_url or "")}/builds/{build_id}"
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:

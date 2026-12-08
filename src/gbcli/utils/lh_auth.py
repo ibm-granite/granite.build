@@ -3,7 +3,7 @@
 import logging
 import os
 
-from gbcli.utils.context import lakehouse_environment
+from gbcli.utils.context import cli_config
 
 
 class AuthException(Exception):
@@ -27,7 +27,7 @@ def getLH(token):
             config="map",
             conf_map=ConfigMap(
                 token=token,
-                environment=lakehouse_environment(),
+                environment=cli_config().lakehouse_environment,
             ),
         )
 

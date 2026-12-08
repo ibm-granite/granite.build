@@ -23,7 +23,7 @@ from gbcli.services.service_artifact import (
     lookup_hf_resource_group_id,
 )
 from gbcli.utils.checksum import calculate_checksum_
-from gbcli.utils.context import cli_config, lakehouse_environment
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     ARTIFACT_LIST_HEADERS,
     CLIPBOARD_CHAR,
@@ -224,7 +224,7 @@ def _resolve_uri(
         # The Lakehouse environment is the lh://<env> host, normalized to lower
         # case once here and reused (it also flows to register_artifact lh_env).
         uri_env = (uri_obj.uri.hostname or "").lower()
-        cli_env = lakehouse_environment().lower()
+        cli_env = cli_config().lakehouse_environment.lower()
 
         if uri_env == "prod" and cli_env != "prod":
             click.echo(

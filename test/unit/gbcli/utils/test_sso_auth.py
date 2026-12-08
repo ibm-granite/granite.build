@@ -6,11 +6,12 @@ import base64
 import hashlib
 import os
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
 from gbcommon.types.constants import get_gh_credentials_section
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 # The section the CLI uses for the default GitHub host.
 GH_SECTION = get_gh_credentials_section()
@@ -385,7 +386,12 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -404,7 +410,12 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 with pytest.raises(SystemExit) as exc_info:
@@ -479,7 +490,12 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 with patch(
                     "requests.get", side_effect=AssertionError("unexpected network")
                 ):
@@ -526,7 +542,12 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.api_key_only", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -743,7 +764,12 @@ class TestAuthProviderCommand:
         )
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.api_key_only", return_value=False):
+        with patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=False,
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
                 instance.provider = "github"
@@ -763,7 +789,12 @@ class TestAuthProviderCommand:
         from gbcli.commands.command_auth import provider
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.api_key_only", return_value=False):
+        with patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=False,
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
                 instance.provider = "sso"

@@ -1,38 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import itertools
-import re
 import threading
 import time
 import webbrowser
-from urllib.parse import urlparse
 
 import click
 from requests.exceptions import ConnectionError
 
 from gbcli.client import GBClient
 from gbcli.commands.common_options import context_option
+from gbcli.services import service_context
 from gbcli.utils.click_utils import FileOrStringParamType
-from gbcli.utils.context import (
-    KIND_IMPLICIT,
-    KIND_SAVED,
-    LOCAL_CONTEXT,
-    Context,
-    ContextError,
-    active_context,
-    api_key_only,
-    current_context_name,
-    github_domain,
-    normalize_server_url,
-    reset_cache,
-    reset_context_object,
-    save_context,
-    saved_contexts,
-    set_cli_context,
-    set_current_context,
-    use_context_object,
-    validate_context_name,
-)
+from gbcli.utils.context import ContextError, cli_config, github_domain
 from gbcli.utils.gbconstants import PROJECT_NAME, SSO_REDIRECT_PORT
 from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver_errors import GBServerHTTPError
@@ -178,85 +158,23 @@ def login(
         ctx.exit(1)
         return
 
+    requested = (
+        "sso" if sso else "apikey" if use_api_key else "github" if token else None
+    )
     try:
-        target, save = _login_target(server, context_name)
-        if not selected:  # the server's preferred flow
-            default = target.config.auth.default_provider
-            sso, use_api_key = default == "sso", default == "apikey"
-        chosen = "sso" if sso else "apikey" if use_api_key else "github"
-        # Only a server-provided list is authoritative (fallbacks are guesses).
-        offered = target.config.auth.providers
-        if target.config_source == "server" and offered and chosen not in offered:
-            raise ContextError(
-                f"{target.server} does not accept '{chosen}' login; it offers: "
-                f"{', '.join(offered)}."
-            )
+        target = service_context.prepare_login(server, context_name)
+        chosen = service_context.choose_provider(target, requested)
     except ContextError as e:
         click.echo(f"❌ Error: {e}", err=True)
         ctx.exit(1)
         return
+    sso, use_api_key = chosen == "sso", chosen == "apikey"
 
-    reset = use_context_object(target)
-    try:
+    with service_context.logging_in(target):
         ok = _login_flow(ctx, token, use_api_key, sso, remote, redirect_port)
-    finally:
-        reset_context_object(reset)
-    if ok and save:
-        _save_login_context(target, switch=bool(server))
-
-
-def _login_target(server, context_name):
-    """The context a login authenticates, and whether to save it afterwards."""
-    if not server:
-        if context_name:
-            set_cli_context(context_name)
-        current = active_context()
-        if current.kind != KIND_IMPLICIT:
-            return current, False
-        # Logging in to the implicit local context saves it.
-        local = Context(
-            LOCAL_CONTEXT, current.server, KIND_SAVED, _config=current.config
-        )
-        local.config_source = current.config_source
-        return local, True
-    from gbcli.utils import context  # resolved per call (patchable)
-
-    server = normalize_server_url(server)
-    config = context.fetch_deployment_config(server)
-    name = context_name or _default_context_name(config, server)
-    validate_context_name(name)
-    existing = saved_contexts().get(name)
-    if existing and existing.get("server") != server:
-        raise ContextError(
-            f"Context '{name}' already points at {existing.get('server')}; "
-            "choose another name with --context."
-        )
-    target = Context(name, server, KIND_SAVED, _config=config)
-    target.config_source = "server"
-    return target, True
-
-
-def _default_context_name(config, server: str) -> str:
-    raw = (config.deployment.name or urlparse(server).hostname or "").lower()
-    return re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-") or "default"
-
-
-def _save_login_context(target, switch: bool) -> None:
-    from gbcli.utils.config_migration import adopt_legacy_sections
-
-    save_context(
-        target.name,
-        target.server,
-        target.config,
-        legacy_env=target.legacy_env,
-        source=target.config_source or "server",
-    )
-    if adopt_legacy_sections(target.name, target.config.deployment.name):
-        click.echo("Carried over your space settings from the previous gb setup.")
-    if switch or current_context_name() is None:
-        set_current_context(target.name)
-        click.echo(f'Switched to context "{target.name}".')
-    reset_cache()
+    if ok:
+        for message in service_context.finish_login(target):
+            click.echo(message)
 
 
 def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
@@ -416,7 +334,7 @@ def provider(ctx, set_provider):
 
     if set_provider is None:
         # Show current provider
-        if api_key_only():
+        if cli_config().api_key_only:
             raw = "apikey"
         else:
             raw = creds.provider or "github"

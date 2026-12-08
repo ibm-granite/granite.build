@@ -21,11 +21,7 @@ from gbcli.commands.common_options import (
     pass_context_and_reject_standalone,
 )
 from gbcli.utils.click_utils import validation_formatting
-from gbcli.utils.context import (
-    assets_repo_url,
-    has_github,
-    web_ui_url,
-)
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     BUILD_DESCRIBE_ARTIFACTS_HEADERS,
     BUILD_DESCRIBE_STEPS_HEADERS,
@@ -146,7 +142,7 @@ def execution_status_plain_output(
 - **Status**: {get_status_emoji(details['status'])} {str(details['status']).upper()}
 - **Started**: {datetime_to_string(details['started_at'])}
 - **Updated**: {datetime_to_string(details['updated_at'])}
-- **Status page**: <{web_ui_url()}/builds/{details['build_id']}>
+- **Status page**: <{(cli_config().web_ui_url or "")}/builds/{details['build_id']}>
 - **Build PR**: {source_pr}
 - **Targets**
 {"".join(targets_overview)}
@@ -316,7 +312,7 @@ def init(
         )
         ctx.exit(1)  # Exit with a non-zero status
 
-    if from_template and not has_github():
+    if from_template and not cli_config().has_github:
         # --from-template clones the template from GitHub Enterprise, which is
         # unavailable in standalone mode. Use --from-build instead.
         click.echo(
@@ -363,7 +359,7 @@ def init(
             progress_bar_description = f"Cloning build from existing build {from_build}"
         else:
             progress_bar_description = (
-                f"Cloning template from {(template_repo or assets_repo_url()).rstrip('/').split('/')[-1]} repository"
+                f"Cloning template from {(template_repo or (cli_config().spaces.assets_repo or "")).rstrip('/').split('/')[-1]} repository"
                 if not space
                 else f"Cloning template from the space '{space}' repository"
             )
@@ -603,7 +599,7 @@ def start(
             click.echo(resolved, nl=False)
         return
 
-    if has_github():
+    if cli_config().has_github:
         enforce_version_check(ctx, skip_version_check)
 
     if not quiet:
@@ -766,7 +762,9 @@ def start(
                 if parse_build_identifier(requested_build_url) == "uuid"
                 else "BUILD_ID"
             )
-            details_page = f"{web_ui_url()}/builds/{requested_build_url}"
+            details_page = (
+                f"{(cli_config().web_ui_url or "")}/builds/{requested_build_url}"
+            )
             if not quiet:
                 click.echo(
                     f"✅ Requested build: {details_page if show_build_id != 'BUILD_ID' else requested_build_url}"
@@ -1199,7 +1197,9 @@ def restart_build_cmd(ctx, build_id, format, skip_version_check, quiet):
             # Restart reuses the same build id, so the server returns the same
             # uuid that was restarted.
             restarted_build_id = result["build_id"]
-            details_page = f"{web_ui_url()}/builds/{restarted_build_id}"
+            details_page = (
+                f"{(cli_config().web_ui_url or "")}/builds/{restarted_build_id}"
+            )
             if not quiet:
                 click.echo(f"✅ Restarting build {restarted_build_id}: {details_page}")
                 markdown_str = f"""To get the build status:

@@ -236,18 +236,16 @@ class Context:
         return self.kind == KIND_SAVED
 
     @property
-    def config(self) -> DeploymentConfig:
+    def raw_config(self) -> DeploymentConfig:
+        """The server's config as cached (no client overrides)."""
         if self._config is None:
             self._config = self._resolve_config()
         return self._config
 
     @property
-    def is_standalone(self) -> bool:
-        return self.config.is_standalone
-
-    @property
-    def web_ui_url(self) -> str:
-        return os.environ.get("GB_WEB_UI_URL") or self.config.web_ui_url or ""
+    def config(self) -> DeploymentConfig:
+        """The config commands use: the server's, with client overrides applied."""
+        return _with_client_overrides(self.raw_config)
 
     def _resolve_config(self) -> DeploymentConfig:
         if self.is_persisted:
@@ -284,6 +282,27 @@ class Context:
             _config().update(apply)
         self._config, self.config_source = config, source
         return config
+
+
+# Client-side env overrides of advertised values, applied on read, never cached.
+_CLIENT_OVERRIDES = {
+    "GB_WEB_UI_URL": ("web_ui_url",),
+    "GBCLI_ASSETS_REPO_URL": ("spaces", "assets_repo"),
+}
+
+
+def _with_client_overrides(config: DeploymentConfig) -> DeploymentConfig:
+    data = None
+    for env, path in _CLIENT_OVERRIDES.items():
+        value = os.environ.get(env)
+        if not value:
+            continue
+        data = data if data is not None else config.model_dump()
+        node = data
+        for key in path[:-1]:
+            node = node.setdefault(key, {})
+        node[path[-1]] = value
+    return config if data is None else DeploymentConfig.model_validate(data)
 
 
 def fetch_deployment_config(server: str) -> DeploymentConfig:
@@ -503,37 +522,9 @@ def credential_sections(ctx: Optional[Context] = None) -> CredentialSections:
     return LEGACY_CREDENTIAL_SECTIONS
 
 
-# Capabilities of the active context's server. Prefer these over the mode.
-
-
-def is_standalone_context() -> bool:
-    """Whether the server runs in standalone mode (cloud-only features absent)."""
-    return active_context_or_exit().is_standalone
-
-
-def requires_token() -> bool:
-    """Whether requests need a user token; unknown means yes."""
-    return cli_config().auth.requires_token is not False
-
-
-def spaces_from_server() -> bool:
-    """Spaces come from the server on every call (no local cache, no profiles)."""
-    return cli_config().spaces.source == "server"
-
-
-def api_key_only() -> bool:
-    """The server takes only API keys, so there is no GitHub/SSO identity."""
-    return cli_config().auth.providers == ["apikey"]
-
-
-def has_github() -> bool:
-    """The deployment uses GitHub (templates, version tags, space repos)."""
-    auth = cli_config().auth
-    return bool(auth.github_domain) or "github" in auth.providers
-
-
 def cli_config() -> DeploymentConfig:
-    """The active context's deployment config."""
+    """The active context's deployment config: everything deployment-dependent,
+    including capabilities (``requires_token``, ``api_key_only``, ...)."""
     return active_context_or_exit().config
 
 
@@ -561,8 +552,8 @@ def github_domain() -> str:
     return domain or DEFAULT_GH_DOMAIN
 
 
-# Server endpoints and advertised values of the active context. Command and
-# service code reads deployment-dependent values only through this module.
+# Server endpoints of the active context. Deployment-dependent values come from
+# cli_config(); these are the server's own address.
 
 
 def server_url() -> str:
@@ -572,21 +563,3 @@ def server_url() -> str:
 def server_api(name: str) -> str:
     """``<server>/api/v1/<name>/``, e.g. ``server_api("builds")``."""
     return active_context_or_exit().api(name)
-
-
-def web_ui_url() -> str:
-    """The web UI base URL; ``GB_WEB_UI_URL`` overrides the server's."""
-    return active_context_or_exit().web_ui_url
-
-
-def assets_repo_url() -> str:
-    """The templates/steps repo; ``GBCLI_ASSETS_REPO_URL`` overrides the server's."""
-    return (
-        os.environ.get("GBCLI_ASSETS_REPO_URL") or cli_config().spaces.assets_repo or ""
-    )
-
-
-def lakehouse_environment() -> str:
-    """Transitional: removed with Lakehouse support."""
-    lakehouse = cli_config().lakehouse
-    return (lakehouse.environment if lakehouse else None) or ""
