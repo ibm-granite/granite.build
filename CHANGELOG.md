@@ -137,6 +137,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
+  eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
+  parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
+  build tests no longer set `cluster: "bluevela"`. The environment's own `config.cluster` (from
+  its parameter file's `CLUSTER`) applies instead, so on another site they follow that site's
+  environment. The step build tests keep their `zone` settings for now. The LSF tests and
+  recipes are unchanged: the `skypilot-lsf` template sets no `config.cluster`.
+
 - **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
   step build tests and recipes now use `space://home/environments/skypilot-slurm` and
   `space://home/environments/skypilot-lsf`, in place of the committed

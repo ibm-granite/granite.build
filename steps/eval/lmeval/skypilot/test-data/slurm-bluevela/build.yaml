@@ -33,7 +33,6 @@ granite.build:
             hf_home: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 # Gold mode is CPU-only: run on the cpu partition and drop the
                 # env-wide h200 constraint (as byoc's BlueVela test does).
                 zone: "cpu"

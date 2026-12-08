@@ -36,7 +36,6 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
-                cluster: "$${CLUSTER}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}
     flores200:
@@ -73,6 +72,5 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
-                cluster: "$${CLUSTER}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}

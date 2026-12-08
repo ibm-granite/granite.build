@@ -32,7 +32,6 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
-                cluster: "$${CLUSTER}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}
     fortress-benign:
@@ -68,7 +67,6 @@ granite.build:
                   - env_name: EVAL_JUDGE_API_KEY
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_QUEUE}"
                 memory: $${SCORE_MEMORY}
                 cpus: "$${SCORE_CPUS}"

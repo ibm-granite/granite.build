@@ -50,7 +50,6 @@ TENSOR_PARALLEL_SIZE: 1
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-CLUSTER: "bluevela"
 QUEUE: "gpu-mid"
 GPU_MEMORY: 256
 CPU_QUEUE: "cpu"

@@ -43,7 +43,6 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "gpu-mid"
                 accelerators: "H200:1"
                 memory: 256
@@ -90,7 +89,6 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                cluster: "bluevela"
                 zone: "cpu"
                 memory: 32
                 cpus: 8
