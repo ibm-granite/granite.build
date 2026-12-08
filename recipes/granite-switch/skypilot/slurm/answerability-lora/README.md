@@ -5,8 +5,8 @@ regular LoRA (`METHOD=lora`, the default) or an activated LoRA
 (`METHOD=alora`, see [aLoRA](#alora)), with the [`hf-peft-sft`](../../../../../steps/train/hf-peft-sft/skypilot/USAGE.md)
 step, on SkyPilot/SLURM. It registers the **adapter**, not a merged
 model, as the `adapter` artifact. It runs on any SLURM cluster SkyPilot can
-reach: everything site-specific comes from a private site file (see
-[Setup](#setup)).
+reach: the cluster comes from your templated `skypilot-slurm` environment, and
+the recipe's own site values from a private site file (see [Setup](#setup)).
 
 ```bash
 gb build start -f build.yaml --param-file "$SITE" --param RUN_ID=<unique>
@@ -35,9 +35,37 @@ is layered over the recipe's `parameters.yaml`, not in place of it. The setup
 commands run from the repo root; the `gb build start` commands, from this
 directory.
 
-**1. The site file.** Copy the example to a private location outside this repo
-and fill it in. The real one names your hosts, users, accounts, paths and data,
-so never commit it.
+**1. The environment.** The recipe runs on the templated `skypilot-slurm`
+environment, which you render once into your GB home (`$GB_HOME_DIR`, or
+`~/.granite.build`) from your own parameter file:
+
+```bash
+mkdir -p ~/env-params        # anywhere outside this repo, e.g. a private repo
+cp configurations/templates/environments/skypilot-slurm/example-parameters.yaml \
+  ~/env-params/skypilot-slurm.yaml
+# fill in your cluster's values, then:
+make templated-envs ENV_PARAMS_DIR=~/env-params
+```
+
+- **The parameter file** must be named after the template, `skypilot-slurm.yaml`. It
+  holds your cluster's values: the cluster name, GPU and CPU partitions, GPU
+  constraint, account and QOS, shared paths and container mounts, login nodes, the
+  SSH user, and the **name** of the space secret holding the SSH key (step 4). Its
+  comments describe each key. It names your hosts and accounts, so keep it out of this
+  repo.
+- **`make templated-envs`** runs from the repo root with the repo's venv (`make venv`),
+  and renders every template it finds a parameter file for. It writes
+  `$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, which
+  `configurations/spaces/local` resolves as `space://home/environments/skypilot-slurm`,
+  and a standalone space, `$GB_HOME/local-space/space.yaml`, that does too. Run it again
+  after editing the parameter file or pulling a template change: it overwrites the
+  rendered copy, so don't edit that.
+
+One environment serves every recipe on the cluster. See
+[Environment templates](../../../../../configurations/templates/environments/README.md).
+
+**2. The site file.** Copy the example to a private location outside this repo
+and fill it in. The real one names your paths and data, so never commit it.
 
 ```bash
 mkdir -p ~/.granite.build/local-env
@@ -46,34 +74,23 @@ cp recipes/granite-switch/skypilot/slurm/answerability-lora/site.example.yaml \
 SITE=~/.granite.build/local-env/granite-switch-slurm-site.yaml
 ```
 
-Its comments describe each key. The `Environment` keys describe the cluster:
-partitions, GPU constraint, account and QOS, shared paths and container mounts,
-login nodes, and the **name** of the space secret holding the SSH key. The
-`Recipe` keys are what `parameters.yaml` used to default to one cluster's
-values: `ENVIRONMENT_URI`, `SOURCE_DATA_URI`, `DATA_ROOT`, `ADAPTER_ROOT`, and
-`GPU_ACCELERATOR`, the GPU model (the recipe keeps the count, `NUM_GPUS`).
-`prepare` also reads `CPU_PARTITION`. `parameters.yaml` has none
-of these, so a run without a site file fails to render instead of running
+It holds only the recipe's own site values, the keys `build.yaml` reads that
+`parameters.yaml` doesn't default: `SOURCE_DATA_URI`, `DATA_ROOT`, `ADAPTER_ROOT`,
+`GPU_ACCELERATOR` (the GPU model; the recipe keeps the count, `NUM_GPUS`),
+`CPU_PARTITION` (for `prepare`; the same value as in your environment's parameter
+file), and `ENVIRONMENT_URI`. Leave `ENVIRONMENT_URI` as
+`{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`: the space supplies the
+environment (`configurations/spaces/local` sets it to your templated one), and
+`--param ENVIRONMENT_URI=<uri>` overrides it for one build. `parameters.yaml` has
+none of these, so a run without a site file fails to render instead of running
 somewhere else.
 
-**2. The environment.** Render the shared SLURM template with the site file:
+**3. gbserver**, for the standalone case, on a local space that reaches the rendered
+environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`: the in-repo one, or the
+standalone space step 1 wrote (`--space-dir ~/.granite.build/local-space`).
 
 ```bash
-scripts/setup-local-space.sh \
-  --template configurations/templates/environments/skypilot-slurm/environment.yaml \
-  --site "$SITE" --name <env-name>
-```
-
-It writes the environment into the standalone space
-`~/.granite.build/local-space` (or, with `--out DIR`, into a private repo
-backing a shared gbserver) and sets `ENVIRONMENT_URI` in the site file to it.
-[The distill recipes' Setup](../../../../distill/README.md#setup) describes
-what it writes and its options; the same template serves both.
-
-**3. gbserver**, for the standalone case:
-
-```bash
-gbserver standalone --space-dir ~/.granite.build/local-space
+gbserver standalone --space-dir configurations/spaces/local
 ```
 
 `gbserver standalone` sets `GB_ENVIRONMENT=STANDALONE` for itself only. Export
@@ -87,8 +104,16 @@ export GB_ENVIRONMENT=STANDALONE
 Without it, `gb` does not talk to the server as a standalone client, and the
 server can reject the build with a 401 that suggests `gb auth login`.
 
-**4. Secrets**, with gbserver running. The space needs the secret
-`SSH_KEY_SECRET` names, holding the SSH private key (see
+**4. Secrets**, with gbserver running. Both local spaces are named `public`, and
+keep their secrets under `$GB_HOME/space_secrets/public/`. The space needs the secret
+your parameter file's `SSH_KEY_SECRET` names, holding the SSH private key:
+
+```bash
+gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<your key> --space public
+```
+
+Without it, the build fails at launch with "IdentityKey names secret …, which is not
+defined in this space" (see
 [Secrets in `cluster_ssh_configs`](../../../../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs)).
 If the dataset repo is private (the one this recipe was built for is), it
 also needs an `HF_TOKEN`: a read-only token from an account with read access
@@ -154,7 +179,7 @@ Every dropped row is logged and listed, by its row in the source parquet, in
 the dataset's `README.md` (`dropped_rows`, `too_long_rows`).
 
 The output is `$DATA_ROOT/$RUN_ID/data/{train,test}.parquet` on the shared
-filesystem. `DATA_ROOT` must be under one of the site's `CONTAINER_MOUNTS` (or
+filesystem. `DATA_ROOT` must be under one of your environment's `CONTAINER_MOUNTS` (or
 `CLUSTER_WORKDIR`): SkyPilot's SLURM backend bind-mounts only those and home
 into a container, not the whole shared filesystem. The same holds for
 `ADAPTER_ROOT`.
@@ -240,10 +265,10 @@ there.
 | Parameter | Default | Meaning |
 |---|---|---|
 | `RUN_ID` | `it1-r1` | Names the build, the dataset dir (`$DATA_ROOT/$RUN_ID`), the adapter dir (`$ADAPTER_ROOT/answerability-$METHOD/$RUN_ID`) and the ClearML task. Use a new one per run: re-using one replaces that run's outputs. The dataset dir does not include the method, so builds running at the same time (a LoRA and an aLoRA run, say) need different `RUN_ID`s, or their `prepare` targets write the same files. |
-| `ENVIRONMENT_URI` | *site file* | The environment both targets run in; `setup-local-space.sh` sets it. |
+| `ENVIRONMENT_URI` | *site file* | The environment both targets run in: `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`, the space's templated SLURM environment. |
 | `SOURCE_DATA_URI` | *site file* | The source parquet dir, `hf:///datasets/<org>/<dataset>/<revision>/<path>`. The path after the revision limits the pull to it. |
 | `DATA_ROOT` | *site file* | Where `prepare` writes, on the shared filesystem: a plain path, not a URI. |
-| `CPU_PARTITION` | *site file* | The partition `prepare` runs on; the environment sends its HF I/O jobs there too. |
+| `CPU_PARTITION` | *site file* | The partition `prepare` runs on: the same as your environment's `CPU_PARTITION`, where it sends its HF I/O jobs too. |
 | `PREP_IMAGE` / `PREP_CPUS` / `PREP_MEMORY` | the hf-peft-sft image / `2` / `16` | `prepare` runs in the step image (its venv has pyarrow), so the node's image cache serves both targets. If the CPU partition caps memory per CPU (`MaxMemPerCPU`), keep `PREP_MEMORY` ≤ cap × `PREP_CPUS`, or SLURM raises the CPU count and SkyPilot's `srun` aborts. |
 | `BASE_MODEL_URI` | `hf:///ibm-granite/granite-4.2-8b` | Staged by an hfpull job on the CPU partition. If that job fails (it runs in a small cgroup), point this at an existing copy: `env://<shared-fs>/...`. |
 | `DATASET_SPLIT` | `train` | `load_dataset` split; `train[:256]` for a smoke run. |

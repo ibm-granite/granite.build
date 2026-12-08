@@ -3,74 +3,26 @@
 #
 # Copy it to a private location (a private repo, or ~/.granite.build/local-env/),
 # fill in your site's values, and never commit the real one: it names your
-# hosts, users, accounts, paths and data. Secrets are named here, never given.
+# paths and data.
 #
-# One file serves both uses:
-#   scripts/setup-local-space.sh \
-#     --template configurations/templates/environments/skypilot-slurm/environment.yaml \
-#     --site <your-site.yaml> --name <env-name>
-# renders the environment from the "Environment" keys and sets ENVIRONMENT_URI
-# below to it, and
+# It holds only the recipe's own site values: the keys build.yaml reads that
+# parameters.yaml doesn't default. The cluster itself (hosts, partitions,
+# accounts, the SSH key secret) is the templated skypilot-slurm environment,
+# rendered once from your own parameter file:
+#   make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml
+# (see configurations/templates/environments/README.md). Then
 #   gb build start -f build.yaml --param-file <your-site.yaml> --param RUN_ID=<unique>
-# hands every key to the recipe, layered over its parameters.yaml. A
+# hands these keys to the recipe, layered over its parameters.yaml. A
 # --param KEY=VALUE still overrides any of them.
-#
-# The "Environment" keys are the ones recipes/distill/site.example.yaml has
-# too, less the eval lane's EVAL_QOS and EVAL_PARTITION: this recipe has no
-# eval target, and the template treats both as optional. One cluster's keys can
-# live in one file passed to both recipes, with each recipe's own keys in a
-# second --param-file.
-
-# ─── Environment: identity and scheduler ─────────────────────────────
-# The rendered environment's `name`.
-ENV_NAME: "slurm-example"
-# SkyPilot cluster name (infra=slurm/<CLUSTER>); also the SSH Host alias and the cluster_configs key.
-CLUSTER: "example-cluster"
-# The GPU partition: the environment's default zone, where train runs.
-GPU_PARTITION: "gpu"
-# The CPU-only partition: HF I/O steps, the image-cache import job and prepare.
-CPU_PARTITION: "cpu"
-# #SBATCH --constraint pinning jobs to one GPU node type; "" leaves the directive out.
-GPU_CONSTRAINT: "a100"
-# SLURM account (association) the jobs are billed to.
-SLURM_ACCOUNT: "my-account"
-# Env-wide SLURM QOS, accepted on GPU_PARTITION.
-SLURM_QOS: "normal"
-# QOS for jobs on CPU_PARTITION.
-CPU_QOS: "cpu"
-
-# ─── Environment: filesystems ────────────────────────────────────────
-# Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
-SHARED_WORKDIR: "/shared/gb/builds/"
-# SkyPilot's cluster workdir; an ancestor of SHARED_WORKDIR, bind-mounted into containers.
-CLUSTER_WORKDIR: "/shared/gb"
-# SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
-CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
-# Extra identity bind mounts into step containers: container_path, host_path,
-# mode. DATA_ROOT and ADAPTER_ROOT below must be under one of them (or under
-# CLUSTER_WORKDIR): prepare and train run in containers.
-CONTAINER_MOUNTS:
-  - container_path: "/shared"
-    host_path: "/shared"
-    mode: "rw"
-# Shared directory holding the imported .sqsh container images.
-IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
-# Hugging Face cache for hf:// pulls, on shared storage.
-HF_CACHE_PATH: "/shared/gb/hfcache/"
-
-# ─── Environment: SSH to the login nodes ─────────────────────────────
-# Interchangeable login nodes; gbserver picks one per launch and fails over.
-LOGIN_HOSTS:
-  - "login1.example.org"
-  - "login2.example.org"
-# The user the jobs are submitted as.
-SSH_USER: "my-user"
-# NAME of the space secret holding that user's SSH private key (not the key).
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
 
 # ─── Recipe: where it runs ───────────────────────────────────────────
-# The environment both targets run in; setup-local-space.sh rewrites this line.
-ENVIRONMENT_URI: "space://environments/skypilot-local/slurm-example"
+# The environment both targets run in: the space's SkyPilot SLURM environment.
+# configurations/spaces/local sets the variable to your templated environment,
+# space://home/environments/skypilot-slurm; a shared space sets its own.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# The CPU-only partition prepare runs on: the same value as CPU_PARTITION in
+# your skypilot-slurm parameter file.
+CPU_PARTITION: "cpu"
 
 # ─── Recipe: data and outputs ────────────────────────────────────────
 # The answerability parquet dir (train.parquet, test.parquet) in an HF dataset
@@ -79,10 +31,13 @@ ENVIRONMENT_URI: "space://environments/skypilot-local/slurm-example"
 # Replace the revision with a commit hash to pin the data.
 SOURCE_DATA_URI: "hf:///datasets/my-org/answerability/main/training_data/answerability/parquet_granite4.2_8b"
 # prepare writes the converted dataset to $DATA_ROOT/$RUN_ID, where train reads
-# it. A plain path on the shared filesystem, not a URI.
+# it. A plain path on the shared filesystem, not a URI. prepare and train run in
+# containers, so it must be under one of the environment's CONTAINER_MOUNTS (or
+# its CLUSTER_WORKDIR).
 DATA_ROOT: "/shared/granite-switch/data/answerability-lora"
 # Adapters land in $ADAPTER_ROOT/answerability-$METHOD/$RUN_ID, so LoRA and
-# aLoRA runs never share a directory. A plain path, not a URI.
+# aLoRA runs never share a directory. A plain path, not a URI; the same mount
+# rule as DATA_ROOT.
 ADAPTER_ROOT: "/shared/granite-switch/adapters"
 
 # ─── Recipe: compute ─────────────────────────────────────────────────

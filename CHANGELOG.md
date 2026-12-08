@@ -144,6 +144,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its parameter file's `CLUSTER`) applies instead, so on another site they follow that site's
   environment. The step build tests keep their `zone` settings for now. The LSF tests and
   recipes are unchanged: the `skypilot-lsf` template sets no `config.cluster`.
+- **granite-switch `answerability-lora` (SLURM) runs on the templated environment (#899)**:
+  its `site.example.yaml` holds only the recipe's own keys (`ENVIRONMENT_URI`,
+  `CPU_PARTITION`, `SOURCE_DATA_URI`, `DATA_ROOT`, `ADAPTER_ROOT`, `GPU_ACCELERATOR`), with
+  `ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"`. The cluster's keys
+  come from your `skypilot-slurm` parameter file (`make templated-envs`) instead of a
+  `setup-local-space.sh` render of the site file. An existing site file still works, but its
+  environment keys are no longer read: drop them, and point `ENVIRONMENT_URI` at the space
+  variable.
 
 - **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
   step build tests and recipes now use `space://home/environments/skypilot-slurm` and
