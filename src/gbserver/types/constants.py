@@ -20,6 +20,8 @@ from gbserver.types.deployment import is_standalone_server, load_deployment_sett
 from gbserver.types.gbserverenvconfig import load_extra_server_runtime_configs
 
 load_dotenv(override=False)
+# Before any mode check: --server-runtime-config may name the mode.
+load_extra_server_runtime_configs()
 
 API_VERSION = "v1"
 API_BASE_PATH = f"/api/{API_VERSION}"
@@ -1009,7 +1011,6 @@ GBSERVER_DEFAULT_BUILDRUNNER_TYPE = os.getenv(
     ENV_VAR_DEFAULT_BUILDRUNNER_TYPE, "job"
 )  # One of job, process or thread.
 # The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
-load_extra_server_runtime_configs()
 DEPLOYMENT_SETTINGS = load_deployment_settings()
 # The deployment name, upper-cased: the `gb_environment` step variable and the
 # name-keyed Lakehouse checks (transitional).

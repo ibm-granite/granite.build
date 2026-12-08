@@ -134,6 +134,26 @@ def test_is_standalone_server(monkeypatch):
     assert is_standalone_server() is True
 
 
+def test_is_standalone_server_reads_forwarded_and_file_mode(monkeypatch, tmp_path):
+    """A runner pod has only the forwarded JSON; it must not fall back to standalone."""
+    for name in ("GBSERVER_MODE", "GB_ENVIRONMENT", "GBSERVER_DEPLOYMENT_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    env = forwarded_settings_env(
+        load_deployment_settings(
+            environ={"GBSERVER_MODE": "shared", "GBSERVER_SQL_SCHEMA": "s"}
+        )
+    )
+    monkeypatch.setenv(*next(iter(env.items())))
+    assert is_standalone_server() is False
+    monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+    assert is_standalone_server() is False  # file/JSON mode beats GB_ENVIRONMENT
+    monkeypatch.delenv("GBSERVER_DEPLOYMENT_CONFIG_JSON")
+    cfg = tmp_path / "deployment.yaml"
+    cfg.write_text("mode: shared\n")
+    monkeypatch.setenv("GBSERVER_DEPLOYMENT_CONFIG", str(cfg))
+    assert is_standalone_server() is False
+
+
 def test_forwarded_settings_round_trip():
     """A runner pod given the forwarded env resolves the same explicit settings."""
     server = load_deployment_settings(

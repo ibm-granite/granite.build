@@ -15,6 +15,7 @@ The deprecated ``GB_ENVIRONMENT`` only supplies the deployment name and mode,
 when those are unset.
 """
 
+import functools
 import json
 import logging
 import os
@@ -176,15 +177,41 @@ def _warn_gb_environment(value: str) -> None:
 def is_standalone_server() -> bool:
     """True when this gbserver process runs in standalone mode.
 
-    Read live (not cached) because ``gbserver standalone`` establishes the mode
-    after import. ``GBSERVER_MODE`` wins, else the deprecated ``GB_ENVIRONMENT``;
-    with neither, standalone (the settings' default).
+    Same precedence as ``load_deployment_settings``: ``GBSERVER_MODE``, the YAML
+    file or forwarded JSON (a runner pod's only source), the deprecated
+    ``GB_ENVIRONMENT``, else standalone. Env is read live, since ``gbserver
+    standalone`` sets ``GBSERVER_MODE`` after import.
     """
-    raw = os.environ.get(ENV_VAR_MODE)
+    raw = os.environ.get(ENV_VAR_MODE, "").strip()
     if raw:
         return _parse_mode(raw, ENV_VAR_MODE) == MODE_STANDALONE
+    mode = _configured_mode(
+        os.environ.get(ENV_VAR_DEPLOYMENT_CONFIG),
+        os.environ.get(ENV_VAR_DEPLOYMENT_CONFIG_JSON),
+    )
+    if mode:
+        return mode == MODE_STANDALONE
     legacy = legacy_gb_environment()
     return legacy is None or legacy == "STANDALONE"
+
+
+def _file_values(
+    config_path: Optional[str], forwarded: Optional[str]
+) -> Dict[str, Any]:
+    """Settings from the YAML file, then the forwarded JSON over it."""
+    values: Dict[str, Any] = {}
+    if config_path:
+        values.update(_yaml_values(Path(config_path)))
+    if forwarded:
+        values.update(json.loads(forwarded))
+    return values
+
+
+@functools.lru_cache(maxsize=8)
+def _configured_mode(config_path: Optional[str], forwarded: Optional[str]) -> str:
+    """``mode`` from the file or forwarded JSON ("" if unset); cached per source."""
+    mode = _file_values(config_path, forwarded).get("mode")
+    return _parse_mode(str(mode), "mode") if mode else ""
 
 
 def _env_values(environ) -> Dict[str, Any]:
@@ -223,13 +250,10 @@ def _yaml_values(path: Path) -> Dict[str, Any]:
 def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
     """Resolve the settings from defaults, the YAML file and env."""
     environ = os.environ if environ is None else environ
-    values: Dict[str, Any] = {}
-    config_path = environ.get(ENV_VAR_DEPLOYMENT_CONFIG)
-    if config_path:
-        values.update(_yaml_values(Path(config_path)))
-    forwarded = environ.get(ENV_VAR_DEPLOYMENT_CONFIG_JSON)
-    if forwarded:
-        values.update(json.loads(forwarded))
+    values = _file_values(
+        environ.get(ENV_VAR_DEPLOYMENT_CONFIG),
+        environ.get(ENV_VAR_DEPLOYMENT_CONFIG_JSON),
+    )
     values.update(_env_values(environ))
 
     legacy = legacy_gb_environment(environ)
