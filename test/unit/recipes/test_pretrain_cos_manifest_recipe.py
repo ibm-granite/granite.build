@@ -81,7 +81,10 @@ def test_one_cpu_target_running_the_manifest_phase(tmp_path):
     rendered = _render(tmp_path)
     target = _target(rendered)
     site = get_params_from_file(str(_SITE))
-    assert target["environment_uri"] == site["ENVIRONMENT_URI"]
+    # The space's templated environment, through its variable (parameters.yaml).
+    assert target["environment_uri"] == (
+        "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+    )
     (step,) = target["steps"]
     assert step["step_uri"] == "space://steps/train/lm-engine/pretrain"
     config = step["config"]

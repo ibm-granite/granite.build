@@ -3,13 +3,14 @@
 # corpus.
 #
 #   gb build start -f recipes/pretrain/cos-manifest/build.yaml \
-#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
-#     --param-file <cos-corpus-layer.yaml> [--param LIMIT=50 --param MANIFEST_DIR=<dir>]
+#     --param-file <site.yaml> --param-file <cos-corpus-layer.yaml> \
+#     [--param LIMIT=50 --param MANIFEST_DIR=<dir>]
 #
 # Layers: this directory's parameters.yaml, then the SAME site layers a COS run of
-# recipes/pretrain/pretrain is given (the cluster, the recipe layer, and the COS
-# corpus layer with COS_BUCKET, COS_ROOT, COS_ENDPOINT, COS_REGION, DATASET_URI
-# and SUB_DATASETS), then each --param. Later layers win.
+# recipes/pretrain/pretrain is given (the site file, and the COS corpus layer with
+# COS_BUCKET, COS_ROOT, COS_ENDPOINT, COS_REGION, DATASET_URI and SUB_DATASETS),
+# then each --param. Later layers win. It runs in the space's templated
+# skypilot-slurm environment, like the pretraining run.
 #
 # The graph is one target:
 #

@@ -7,6 +7,13 @@
 #
 # Values arrive from --param as STRINGS (the CLI does no YAML parsing of them).
 
+# ─── Environment ──────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm, which
+# `make templated-envs` renders from your own parameter file). The environment, not
+# the recipe, names the cluster. Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+
 # ─── What to list ─────────────────────────────────────────────────────
 # The sub-dataset folders under s3://COS_BUCKET/COS_ROOT/, comma-separated: the
 # same SUB_DATASETS the pretraining run is given, usually from the COS corpus

@@ -3,12 +3,13 @@
 # check ahead of the multi-node allocation.
 #
 #   gb build start -f recipes/pretrain/pretrain/build.yaml \
-#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param-file <site.yaml> \
 #     --param RUN_NAME=<name>
 #
-# Layers: this directory's parameters.yaml (the experiment), then the two site layers
-# (the cluster, the paths, the images, the dataset and the tokenizer), then each --param.
-# Later layers win. NOTHING about a site is spelled in this directory.
+# Layers: this directory's parameters.yaml (the experiment), then the site file or its
+# layers (the partitions, the paths, the images, the dataset and the tokenizer), then
+# each --param. Later layers win. NOTHING about a site is spelled in this directory:
+# the cluster is the space's templated skypilot-slurm environment.
 #
 # The graph:
 #

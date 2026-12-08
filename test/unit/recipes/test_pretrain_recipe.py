@@ -77,7 +77,6 @@ _FREE_FORM_CONFIG = {"lme", "nccl_env", "expected"}
 # a dataset path in this repository is a leak, and a key defined in both layers hides
 # the site's value behind the recipe's default.
 _SITE_KEYS = {
-    "ENVIRONMENT_URI": "space://environments/skypilot-local/example",
     "WORKDIR_ROOT": "/shared/pretrain",
     "LME_IMAGE": "registry.example.org/my-team/lm-engine:0.1.0",
     "DATASET_URI": "env:///shared/data/nemotron-full",

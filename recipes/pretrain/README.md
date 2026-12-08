@@ -14,7 +14,7 @@ other parametrization.
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
 | [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
 | [`cos-manifest/`](cos-manifest/) | One CPU job that builds the manifest a COS-streaming run reads as its corpus (see [Streaming from COS](#streaming-from-cos)). |
-| [`site.example.yaml`](site.example.yaml) | The keys of the shared SkyPilot/SLURM template and the recipe's own, all with fake values. Real values live in two private layers, a cluster layer and a recipe layer. |
+| [`site.example.yaml`](site.example.yaml) | The recipes' own site keys (partitions, images, roots, the corpus, the tokenizer), all with fake values. The cluster itself is the space's templated `skypilot-slurm` environment. |
 | [`report.py`](report.py) | The roll-up: one results table per rung. The `eval-combined` target ships this file inline. |
 
 The steps the recipe runs live in [`steps/train/lm-engine/`](../../steps/train/lm-engine/)
@@ -66,38 +66,39 @@ render rather than becoming a target that never dispatches.
 
 Once per cluster:
 
-1. Real values live outside this repository, in two layers: a **cluster layer**
-   (the keys of the shared SLURM template, plus `GPU_ACCELERATOR` and
-   `ENVIRONMENT_URI`), one file per cluster and shared by every recipe that runs
-   there, and a **recipe layer** (`NCCL_ENV`, `EVAL_ACCELERATORS`, the images,
-   the roots, the corpus with its format, and the tokenizer). Copy the keys of
-   [`site.example.yaml`](site.example.yaml) into the two files and fill in your
-   own values. Keep both out of this repository.
-2. Build the two images and push them to a registry the cluster can pull from.
+1. Render the cluster's environment. The recipes run in the space's templated
+   `skypilot-slurm` environment, which `make templated-envs` renders from your own
+   parameter file (the hosts, the account and QOS, the shared paths, the container
+   mounts, the GPU constraint, the SSH key secret; see
+   [`configurations/templates/environments/`](../../configurations/templates/environments/README.md)):
+
+   ```bash
+   make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml
+   ```
+
+   That writes `space://home/environments/skypilot-slurm` into your home space
+   (`$GB_HOME/local-space`), and every recipe's `parameters.yaml` defaults
+   `ENVIRONMENT_URI` to the space's `SKYPILOT_SLURM_ENVIRONMENT_URI` variable,
+   which points there. The environment names the cluster; the recipe never does.
+   Add `HF_ENTERPRISE_ORGS=<org>` to push to an Enterprise org (see
+   [Publishing to Hugging Face](#publishing-to-hugging-face)). Start gbserver on
+   that space: `gbserver standalone`.
+2. Fill in the recipes' own site values. Copy
+   [`site.example.yaml`](site.example.yaml) to a private place and fill in your
+   own values: the partitions and the cache the targets name (the same values as
+   in your parameter file), the GPU models, `NCCL_ENV`, the images, the roots,
+   the corpus with its format, and the tokenizer. You may split it into layers
+   (for example the cluster's facts, then a corpus layer), passed in order; the
+   layers must not share a key. Keep them out of this repository.
+3. Build the two images and push them to a registry the cluster can pull from.
    The training image: `make -C steps/train/lm-engine image check-image
    publish-image REGISTRY=...`. The lmeval image: `make -C steps/eval
-   image-lmeval publish-image-lmeval REGISTRY=...`. Pin both in the recipe
-   layer by tag or digest, never `latest`.
-3. Render the environment from the shared template
-   [`skypilot-slurm.template.yaml`](../environments/skypilot-slurm.template.yaml)
-   and register it:
-
-```bash
-scripts/setup-local-space.sh \
-  --template recipes/environments/skypilot-slurm.template.yaml \
-  --site <cluster-layer.yaml> \
-  --name <env-name> \
-  --space-dir ~/.granite.build/local-space-slurm
-```
-
-That writes the rendered environment into that standalone space and sets
-`ENVIRONMENT_URI` in the cluster layer to the URI it registered. The recipe
-reads nothing else about the cluster. One gbserver serves one space, so start
-it on this one: `gbserver standalone --space-dir ~/.granite.build/local-space-slurm`.
+   image-lmeval publish-image-lmeval REGISTRY=...`. Pin both in the site file
+   by tag or digest, never `latest`.
 
 ## Running it
 
-The two layers are always the first two `--param-file`s, cluster layer first.
+The site file (or its layers, in order) always comes first among the `--param-file`s.
 Give every run its own
 `RUN_NAME`, with a timestamp: `RUN_DIR` is `WORKDIR_ROOT/EXP/RUN_NAME`, and two
 builds may not register one artifact URI — the second target reports SUCCESS
@@ -107,7 +108,7 @@ with an empty output list, and everything downstream of it waits forever.
 
 ```bash
 gb build start -f recipes/pretrain/pretrain/build.yaml \
-  --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+  --param-file <site.yaml> \
   --param-file recipes/pretrain/pretrain/smoke.yaml \
   --param RUN_NAME=smoke-$(date +%Y%m%d-%H%M)
 ```
@@ -117,7 +118,7 @@ each, the whole catalog on the last:
 
 ```bash
 gb build start -f recipes/pretrain/pretrain/build.yaml \
-  --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+  --param-file <site.yaml> \
   --param RUN_NAME=run-$(date +%Y%m%d-%H%M) \
   --param EXPORT_RUNGS=10000,20000,40000,80000,120000 \
   --param EVAL_RUNGS=20000,40000,80000,120000 \
@@ -130,7 +131,7 @@ run. Use a new `RUN_NAME`: the results of a re-score are new artifacts.
 
 ```bash
 gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
-  --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+  --param-file <site.yaml> \
   --param EXP=<the run's EXP> \
   --param EXPORT_DIR=<WORKDIR_ROOT>/<EXP>/<run>/export \
   --param RUNGS=20000,40000 \
@@ -142,7 +143,7 @@ you want both:
 
 ```bash
 gb build start -f recipes/pretrain/pretrain/build.yaml \
-  --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+  --param-file <site.yaml> \
   --param-file recipes/pretrain/pretrain/models/165m-sp-768x17.yaml \
   --param-file recipes/pretrain/pretrain/smoke.yaml \
   --param RUN_NAME=sp165m-$(date +%Y%m%d-%H%M)
@@ -154,8 +155,8 @@ through as a string, so a list passed that way renders as the text of a list.
 
 ## Publishing to Hugging Face
 
-Pushing is off by default. To turn it on, set `HF_PUSH_ORG` in the recipe
-layer to the Hub org (or user) to publish to, and give the space an `HF_TOKEN`
+Pushing is off by default. To turn it on, set `HF_PUSH_ORG` in the site
+file to the Hub org (or user) to publish to, and give the space an `HF_TOKEN`
 secret that can write there. With it set, each run publishes to private repos:
 
 - **One model repo per run**, `<HF_PUSH_ORG>/<repo>`, with each exported rung
@@ -169,14 +170,15 @@ secret that can write there. With it set, each run publishes to private repos:
 In a Hugging Face Enterprise org, your account may be able to write only inside
 a resource group, so the repos have to be created in it. Two settings do that:
 
-- `HF_RESOURCE_GROUP_ID` in the recipe layer: the group's id, not its name (the
+- `HF_RESOURCE_GROUP_ID` in the site file: the group's id, not its name (the
   Hub has no lookup by name for a non-admin token). Every push output then
   carries it as `store_push.config.hf.resource_group_id`.
 - The org in the space's hf store `enterprise_organizations`, or gbserver
   refuses the pin. To mark it in your space alone, without naming it in the
-  public `store.yaml`, render the space with
-  `scripts/setup-local-space.sh ... --hf-enterprise-org <org>`. That writes an
-  extended copy of the store to the space's overlay.
+  public `store.yaml`, render the environments with
+  `make templated-envs ENV_PARAMS_DIR=<dir> HF_ENTERPRISE_ORGS=<org>` (several orgs
+  space-separated). That writes an extended copy of the store to the home space's
+  overlay, and it stays there until removed by hand.
 
 To check a token before a run, `https://huggingface.co/api/whoami-v2` shows its
 role (`write`, or fine-grained scopes). The org role it lists can stay `read`,
@@ -244,11 +246,12 @@ python report.py <EVAL_ROOT>/<EXP>/<RUN_NAME>
 The recipe's `parameters.yaml` holds no path, registry reference, accelerator
 model or cluster name; a unit test holds the parameter names and the site keys
 disjoint, and a second scans every file here for a real cluster's names. The
-cluster layer supplies the SLURM side: partitions, account and QOS, the shared
-workdir, the container mounts, the image cache, `HF_CACHE_PATH`, the login
-hosts and the GPU model. The recipe layer supplies the fabric, the eval GPU
-model, both images, the two roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and
-the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
+templated environment supplies the SLURM side: the cluster, account and QOS, the
+GPU constraint, the shared workdir, the container mounts, the image cache, the
+Hugging Face cache and the login hosts. The site file supplies what the targets
+name (`CPU_PARTITION`, `EVAL_PARTITION`, `HF_CACHE_PATH`, the same values as the
+environment's parameter file), the GPU models, the fabric, both images, the two
+roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
 `TOKENIZER_URI` (`env:///<path>` on the shared filesystem), because they are
 target inputs: `data-check` and `train` declare both, and every `export-N`
 declares the tokenizer, so a build's lineage records what each checkpoint was
@@ -270,11 +273,13 @@ Each target lands on its own partition:
 
 `EVAL_PARTITION` may be preemptable: the build retries a preempted eval, and
 each entry writes to its own `output_dir`. The evals keep the environment-wide
-GPU constraint (`GPU_CONSTRAINT`), so `EVAL_PARTITION` must have nodes with that
-feature, and `EVAL_ACCELERATORS` must be the GPU model the constraint pins.
+GPU constraint (`GPU_CONSTRAINT` in its parameter file), so `EVAL_PARTITION` must
+have nodes with that feature, and `EVAL_ACCELERATORS` must be the GPU model the
+constraint pins. To give the eval lane its own QOS, set `EVAL_PARTITION` and
+`EVAL_QOS` in the parameter file too.
 
-Steps run in containers (Pyxis) and see only `CONTAINER_MOUNTS` and
-`CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_ROOT`, `HF_CACHE_PATH`,
+Steps run in containers (Pyxis) and see only the environment's `CONTAINER_MOUNTS`
+and `CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_ROOT`, `HF_CACHE_PATH`,
 the paths of an `env://` `DATASET_URI` and `TOKENIZER_URI` — must sit under
 one of them. `NCCL_ENV` holds only the fabric's facts (HCAs, interfaces);
 `NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS` and `NCCL_TIMEOUT` are recipe parameters.
@@ -294,8 +299,7 @@ shared filesystem. It needs:
 
   ```bash
   gb build start -f recipes/pretrain/cos-manifest/build.yaml \
-    --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
-    --param-file <cos-corpus-layer.yaml>
+    --param-file <site.yaml> --param-file <cos-corpus-layer.yaml>
   ```
 
   One CPU job runs the pretraining step's `manifest` phase with the same two
@@ -339,9 +343,10 @@ shared filesystem. It needs:
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. No other target gets them.
 - **A node-local `COS_CACHE_DIR`, mounted into the container.** Each node fetches
   its own shards, so it must be local disk, and the trainer writes it from inside
-  the container, so it must sit under a `CONTAINER_MOUNTS` entry. The example
-  site file ships that mount commented out: Pyxis fails every container job
-  whose host path is missing, so uncomment it only where the disk exists. Each
+  the container, so it must sit under a `CONTAINER_MOUNTS` entry of the
+  environment's parameter file: add a mount of the node-local disk there. Pyxis
+  fails every container job whose host path is missing, so mount only a disk
+  every node has. Each
   job caches under its own subdirectory and removes it on exit (see the step's
   [USAGE.md](../../steps/train/lm-engine/pretrain/skypilot/USAGE.md#cos-streaming)).
 

@@ -111,9 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs the whole graph in GPU-minutes on one 2-GPU node, and `pretrain-eval/` scores exports a
   previous run wrote. With `HF_PUSH_ORG` set, each export and the eval roll-up are also pushed to
   private Hugging Face repos as they finish (in the `HF_RESOURCE_GROUP_ID` resource group, for an
-  Enterprise org that `setup-local-space.sh --hf-enterprise-org` marks in the space). The cluster side is the shared SkyPilot/SLURM template, rendered from a
-  site file kept as two private layers, cluster and recipe (`site.example.yaml` lists both, with
-  fake values), and a test holds the site keys and the recipe parameters disjoint.
+  Enterprise org that `make templated-envs HF_ENTERPRISE_ORGS=<org>` marks in the home space;
+  `setup-templated-envs.sh` and `setup-local-space.sh` take `--hf-enterprise-org`). The recipes
+  run in the space's templated `skypilot-slurm` environment (their `parameters.yaml` default
+  `ENVIRONMENT_URI` to `SKYPILOT_SLURM_ENVIRONMENT_URI`), and a private site file holds only
+  their own keys (`site.example.yaml` lists them, with fake values); a test holds the site keys
+  and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`
   (trivy) gate `publish-image`. The corpus and the tokenizer are target inputs (`DATASET_URI`,
   `TOKENIZER_URI`), so the lineage records them.

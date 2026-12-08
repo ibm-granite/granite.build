@@ -4,34 +4,30 @@
 
 """recipes/pretrain/: the example site file.
 
-The pretrain recipes (pretrain, pretrain-eval, cos-manifest) run in an
-environment rendered from the shared SLURM template
-(recipes/environments/skypilot-slurm.template.yaml) and take their site values
-from the same site file. These tests check that the example renders the
-template (eval lane included), that it and each recipe's parameters.yaml
-together give the recipe every key it reads, that no key is in both, that the
-example's paths are visible inside the containers, and that nothing
-site-specific is committed under recipes/pretrain/, steps/train/lm-engine/ or
-the lm-engine steps' published copies. test_distill_site.py covers the template
-itself.
+The pretrain recipes (pretrain, pretrain-eval, cos-manifest) run in the space's
+templated skypilot-slurm environment (make templated-envs renders
+configurations/templates/environments/skypilot-slurm/ from the developer's own
+parameter file), which their parameters.yaml name through the
+SKYPILOT_SLURM_ENVIRONMENT_URI space variable. The site file holds only the
+recipes' own keys. These tests check that it and each recipe's parameters.yaml
+together give the recipe every key it reads, that no key is in both, that the keys
+it shares with the environment agree with the template's example parameters, that
+the example's paths are visible inside the containers, and that nothing
+site-specific is committed under recipes/pretrain/, steps/train/lm-engine/ or the
+lm-engine steps' published copies. test_distill_site.py covers the template itself.
 """
 
-import os
 import pathlib
 import re
-import subprocess
-import sys
 
 import pytest
 import yaml
 from libgbtest.site_template import (
+    EXAMPLE_PARAMETERS_FILE,
     LEAK,
-    OPTIONAL_KEYS,
     REPO_ROOT,
     SLURM_TEMPLATE,
-    render,
     undeclared_keys,
-    value_keys,
 )
 
 from gbcli.services.service_build import get_params_from_file, load_layered_params
@@ -45,7 +41,15 @@ _EVAL_PARAMS = _PRETRAIN / "pretrain-eval" / "parameters.yaml"
 _MANIFEST_BUILD = _PRETRAIN / "cos-manifest" / "build.yaml"
 _MANIFEST_PARAMS = _PRETRAIN / "cos-manifest" / "parameters.yaml"
 _SITE = _PRETRAIN / "site.example.yaml"
-_SETUP = REPO_ROOT / "scripts" / "setup-local-space.sh"
+_ENV_EXAMPLE = SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE
+_LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local" / "space.yaml"
+_SPACE_VARIABLE = "SKYPILOT_SLURM_ENVIRONMENT_URI"
+_BUILDS = [_BUILD, _EVAL_BUILD, _MANIFEST_BUILD]
+
+# Site keys the recipes read that the environment's parameter file also sets: the
+# partitions their targets name and the cache the evals read. They must agree with
+# it, so the example's must equal the template's example parameters.
+_SHARED_KEYS = {"CPU_PARTITION", "EVAL_PARTITION", "HF_CACHE_PATH"}
 
 # Per-run parameters each build needs to render, as --param would give them.
 _RUN_PARAMS = {
@@ -72,10 +76,19 @@ _NCCL_RUN_KNOBS = {"NCCL_TIMEOUT", "NCCL_DEBUG", "NCCL_DEBUG_SUBSYS"}
 _RETIRED_SITE_KEYS = {"DATASET_PATH", "TOKENIZER_NAME"}
 
 
+def _load(path):
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
 def _site():
     """The example site file, as a dict."""
-    with open(_SITE, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    return _load(_SITE)
+
+
+def _env_params():
+    """The skypilot-slurm template's example parameter file."""
+    return _load(_ENV_EXAMPLE)
 
 
 def test_example_site_is_a_flat_mapping():
@@ -85,48 +98,36 @@ def test_example_site_is_a_flat_mapping():
         assert re.fullmatch(r"[A-Z][A-Z0-9_]*", key), key
 
 
-def test_template_renders_from_example(tmp_path):
-    out = tmp_path / "rendered.yaml"
-    proc = render(_SITE, out)
-    assert proc.returncode == 0, proc.stderr
-    env = yaml.safe_load(out.read_text(encoding="utf-8"))
-    assert env["name"] == _site()["ENV_NAME"]
-    assert env["subtype"] == "slurm"
-    assert env["config"]["steps"]["hfpull"]["zone"] == _site()["CPU_PARTITION"]
+def test_example_site_holds_no_environment_only_key():
+    """The cluster's own keys (hosts, accounts, QOS, mounts, the SSH key secret)
+    belong to the environment's parameter file: a site key that the template also
+    reads is one of the few the recipes read too."""
+    both = set(_site()) & set(_env_params())
+    assert both == _SHARED_KEYS, sorted(both ^ _SHARED_KEYS)
 
 
-def test_the_eval_lane_renders(tmp_path):
-    """The per-rung evals run on EVAL_PARTITION with EVAL_QOS: the example sets
-    both, to a partition the template does not already configure, so the
-    rendered environment carries the eval lane's QOS override."""
-    site = _site()
-    assert site["EVAL_QOS"] and site["EVAL_PARTITION"]
-    assert site["EVAL_PARTITION"] not in (site["GPU_PARTITION"], site["CPU_PARTITION"])
-    out = tmp_path / "rendered.yaml"
-    proc = render(_SITE, out)
-    assert proc.returncode == 0, proc.stderr
-    env = yaml.safe_load(out.read_text(encoding="utf-8"))
-    cluster = env["config"]["cloud_config"]["slurm"]["cluster_configs"][site["CLUSTER"]]
-    lane = cluster["partition_configs"][site["EVAL_PARTITION"]]
-    assert lane["sbatch_options"]["qos"] == site["EVAL_QOS"]
+def test_example_site_agrees_with_the_example_environment():
+    site, env = _site(), _env_params()
+    for key in _SHARED_KEYS:
+        assert site[key] == env[key], key
 
 
-def test_every_required_template_key_is_in_example_site():
-    site = set(_site())
-    required = undeclared_keys() - OPTIONAL_KEYS
-    assert value_keys() - OPTIONAL_KEYS <= site, sorted(value_keys() - site)
-    assert required <= site, sorted(required - site)
+def test_environment_is_the_spaces_slurm_environment():
+    """Every recipe defaults ENVIRONMENT_URI to the space variable, which the
+    shipped local space defines; no site file has to name the environment."""
+    for build in _BUILDS:
+        params = _load(build.parent / "parameters.yaml")
+        assert (
+            params["ENVIRONMENT_URI"] == f"{{{{ space.variables.{_SPACE_VARIABLE} }}}}"
+        ), build
+    assert "ENVIRONMENT_URI" not in _site()
+    assert _SPACE_VARIABLE in _load(_LOCAL_SPACE)["variables"]
 
 
 def test_example_site_has_no_unused_key():
-    """A key neither the template nor either recipe reads is a value a user is
-    asked to find out for nothing."""
-    used = (
-        undeclared_keys(_BUILD)
-        | undeclared_keys(_EVAL_BUILD)
-        | undeclared_keys(_MANIFEST_BUILD)
-        | undeclared_keys()
-    )
+    """A key no recipe reads is a value a user is asked to find out for nothing
+    (the environment's own keys live in its parameter file)."""
+    used = set().union(*(undeclared_keys(b) for b in _BUILDS))
     unused = set(_site()) - used
     assert not unused, sorted(unused)
 
@@ -158,12 +159,13 @@ def test_no_key_is_both_a_site_key_and_a_parameter(params):
 
 def test_example_paths_are_visible_in_the_container():
     """Training, export and eval run in containers, which see only the mounts
-    and the cluster workdir: the example's paths are under one of them. An env://
-    input is read in place, so its path counts; another scheme downloads into the
-    cache (HF_CACHE_PATH or the shared workdir), which is checked already."""
-    site = _site()
-    roots = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
-    roots.append(site["CLUSTER_WORKDIR"])
+    and the cluster workdir of the environment: the example's paths are under one
+    of the example environment's. An env:// input is read in place, so its path
+    counts; another scheme downloads into the cache (HF_CACHE_PATH or the shared
+    workdir), which is checked already."""
+    site, env = _site(), _env_params()
+    roots = [m["container_path"] for m in env["CONTAINER_MOUNTS"]]
+    roots.append(env["CLUSTER_WORKDIR"])
     paths = {key: site[key] for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH")}
     for key in ("DATASET_URI", "TOKENIZER_URI"):
         if site[key].startswith("env://"):
@@ -174,34 +176,19 @@ def test_example_paths_are_visible_in_the_container():
         assert any(path.is_relative_to(r) for r in roots), (key, value)
 
 
-def _commented_mounts(text):
-    """container_path of each CONTAINER_MOUNTS entry the example comments out,
-    with the comment line just above it."""
-    lines = text.splitlines()
-    found = {}
-    for n, line in enumerate(lines):
-        m = re.fullmatch(r'\s*#\s*- container_path: "([^"]+)"', line)
-        if m:
-            found[m.group(1)] = lines[n - 1].strip()
-    return found
-
-
-def test_the_cos_cache_mount_is_documented_but_off():
+def test_the_cos_cache_mount_is_the_environments():
     """COS_CACHE_DIR is node-local, but the trainer writes it from inside the
-    container, so it needs a mount. The example leaves that mount commented out:
-    pyxis fails every container job whose host path is missing, and the example
-    does not stream from COS (COS_STREAM is false by default). So the cache must
-    be under an active mount or under the commented one, whose comment says
-    when to turn it on."""
-    site = _site()
+    container, so it needs a mount, and mounts are the environment's. The example
+    environment has none for it (pyxis fails every container job whose host path
+    is missing, and COS_STREAM is false by default), so the example's comment says
+    where to add one."""
+    site, env = _site(), _env_params()
     cache = pathlib.PurePosixPath(site["COS_CACHE_DIR"])
-    active = [m["container_path"] for m in site["CONTAINER_MOUNTS"]]
-    active.append(site["CLUSTER_WORKDIR"])
-    if any(cache.is_relative_to(r) for r in active):
-        return
-    commented = _commented_mounts(_SITE.read_text(encoding="utf-8"))
-    (root,) = [r for r in commented if cache.is_relative_to(r)]
-    assert "uncomment when COS_STREAM is true" in commented[root], commented[root]
+    roots = [m["container_path"] for m in env["CONTAINER_MOUNTS"]]
+    roots.append(env["CLUSTER_WORKDIR"])
+    assert not any(cache.is_relative_to(r) for r in roots)
+    text = " ".join(_SITE.read_text(encoding="utf-8").split())
+    assert "CONTAINER_MOUNTS entry of your skypilot-slurm parameter file" in text
     params = get_params_from_file(str(_PARAMS))
     assert str(params["COS_STREAM"]).lower() == "false"
 
@@ -217,49 +204,19 @@ def test_nccl_env_is_a_mapping_of_strings():
     assert not _NCCL_RUN_KNOBS & set(nccl), sorted(_NCCL_RUN_KNOBS & set(nccl))
 
 
-def test_setup_script_points_every_recipe_at_the_rendered_environment(tmp_path):
-    """scripts/setup-local-space.sh on a copy of the example: every recipe then
-    render with every target in the environment it wrote."""
-    site = tmp_path / "site.yaml"
-    site.write_text(_SITE.read_text(encoding="utf-8"), encoding="utf-8")
-    space = tmp_path / "space"
-    proc = subprocess.run(
-        [
-            "bash",
-            str(_SETUP),
-            "--template",
-            str(SLURM_TEMPLATE),
-            "--site",
-            str(site),
-            "--name",
-            "pt-test",
-            "--space-dir",
-            str(space),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={
-            **os.environ,
-            "GB_PYTHON": sys.executable,
-            "GB_HOME_DIR": str(tmp_path / "gbhome"),
-            "GB_ENVIRONMENT": "STANDALONE",
-        },
-    )
-    assert proc.returncode == 0, proc.stderr
-    env = space / "overlay/environments/skypilot-local/pt-test/environment.yaml"
-    assert yaml.safe_load(env.read_text(encoding="utf-8"))["type"] == "Skypilot"
-
+def test_every_target_runs_in_the_spaces_environment(tmp_path):
+    """With the example site, every recipe's every target renders on the space
+    variable, which gbserver resolves when the build is submitted."""
     for build, cli in _RUN_PARAMS.items():
         text = apply_parameters(
             build.read_text(encoding="utf-8"),
             cli,
-            load_layered_params(str(build), [str(site)]),
+            load_layered_params(str(build), [str(_SITE)]),
             str(tmp_path),
         )
         targets = yaml.safe_load(text)["granite.build"]["targets"]
         assert {t["environment_uri"] for t in targets.values()} == {
-            "space://environments/skypilot-local/pt-test"
+            f"{{{{ space.variables.{_SPACE_VARIABLE} }}}}"
         }, build
 
 

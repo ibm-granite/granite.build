@@ -2,7 +2,7 @@
 # pretrain-eval -- score Hugging Face exports a previous run already wrote.
 #
 #   gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
-#     --param-file <cluster-layer.yaml> --param-file <recipe-layer.yaml> \
+#     --param-file <site.yaml> \
 #     --param EXPORT_DIR=<run>/export --param RUNGS=10000,20000 \
 #     --param RUN_NAME=<name>
 #

@@ -4,7 +4,7 @@
 
 # Render the templated environments into the developer's home space.
 #
-#   scripts/setup-templated-envs.sh --env-params-dir DIR
+#   scripts/setup-templated-envs.sh --env-params-dir DIR [--hf-enterprise-org ORG]...
 #
 #   --env-params-dir DIR
 #                   a directory of parameter files, paired one to one with the
@@ -14,6 +14,13 @@
 #                   default. Keep it out of this repo (e.g. in a private repo):
 #                   the files name your hosts, users and paths. Secrets are named
 #                   in them, never given.
+#   --hf-enterprise-org ORG
+#                   a Hugging Face Enterprise org the home space pushes to, passed
+#                   on to scripts/setup-local-space.sh: it writes a copy of the hf
+#                   store with ORG added to enterprise_organizations into the home
+#                   space's overlay, so gbserver creates repos there in a resource
+#                   group and the org is never named in the public store.yaml.
+#                   Repeatable.
 #
 # For each template <name>/environment.yaml with a parameter file, it runs
 # scripts/setup-local-space.sh to write
@@ -42,17 +49,23 @@ die() {
 }
 warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
-  echo "usage: $0 --env-params-dir DIR" >&2
+  echo "usage: $0 --env-params-dir DIR [--hf-enterprise-org ORG]..." >&2
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
 }
 
 ENV_PARAMS_DIR=""
+HF_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --env-params-dir)
       [ $# -ge 2 ] || usage "$1 needs a value"
       ENV_PARAMS_DIR="$2"
+      shift 2
+      ;;
+    --hf-enterprise-org)
+      [ $# -ge 2 ] || usage "$1 needs a value"
+      HF_ARGS+=(--hf-enterprise-org "$2")
       shift 2
       ;;
     -h | --help) usage ;;
@@ -85,7 +98,7 @@ for template in "$TEMPLATES"/*/environment.yaml; do
   fi
   "$HERE/setup-local-space.sh" --template "$template" --site "$params" --name "$name" \
     --path "home/environments/$name" --env-key "" --extra-dir "$dir" \
-    --space-dir "$SPACE" >/dev/null ||
+    --space-dir "$SPACE" ${HF_ARGS[@]+"${HF_ARGS[@]}"} >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done
