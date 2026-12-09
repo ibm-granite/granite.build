@@ -505,14 +505,16 @@ Nothing sweeps those yet; remove them by hand.
 
 Everything here is covered by unit tests — the renders, the two shared blocks,
 the lm-engine config against a golden fixture captured from the Ansible role
-this recipe replaces, and the export step's parity check. None of it has run on
-a cluster yet. Specifically:
+this recipe replaces, and the export step's parity check. On a SLURM cluster, the
+single-node smoke (`smoke.yaml`) has run the data check, training, the exports
+and the Hugging Face pushes, reading both a local Arrow corpus and a COS-streamed
+one. Not yet run there:
 
-- **The eval targets cannot run against any published image.** They need an
-  lmeval image carrying the generic `lm-eval` bridge
-  ([`steps/eval/lmeval/src/generic.py`](../../steps/eval/lmeval/src/generic.py)),
-  which this tree has but no published tag does. Build and push the lmeval
-  family image yourself, or run with `EVAL_RUNGS` empty, as `smoke.yaml` does.
+- **The eval targets.** The lmeval image they need, carrying the generic `lm-eval`
+  bridge ([`steps/eval/lmeval/src/generic.py`](../../steps/eval/lmeval/src/generic.py)),
+  is published (`quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b`, the
+  tag `recipes/evals/lmeval/hellaswag` runs), but no eval target of this recipe
+  has run on a cluster yet.
 - **Families other than `lmeval`** render and are unit-tested against each
   family step's schema, but none has run inside this recipe, split or unsplit.
 - The first multi-node run is the test of whether NCCL goes over InfiniBand
