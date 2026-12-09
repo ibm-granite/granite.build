@@ -323,7 +323,7 @@ def is_enterprise_hf_org(
     individual user namespace. The split is therefore configuration-driven: an
     explicit list of org names, supplied by the ``hf`` asset store's
     ``store.yaml`` (``config.enterprise_organizations``) server-side, or by
-    ``GBEnvConfig.hf_enterprise_organizations`` in the CLI.
+    the server's ``/deployment-config`` in the CLI.
 
     Args:
         organization: HF organization (owner) namespace to classify.

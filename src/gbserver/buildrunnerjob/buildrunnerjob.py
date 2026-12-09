@@ -26,6 +26,7 @@ from gbserver.buildrunner.build_utils import finalize_build_status
 from gbserver.environment.k8s import AtomicApiClient
 from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.storage.stored_build import StoredBuild
+from gbserver.types import constants
 from gbserver.types.constants import (
     BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
     BUILDRUNNERJOB_CONFIGMAP_NAME,
@@ -36,7 +37,6 @@ from gbserver.types.constants import (
     BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     DEFAULT_GH_API_ENDPOINT,
     DEFAULT_ROOT_WORKSPACE_DIR,
-    DEPLOYMENT_SETTINGS,
     ENV_VAR_GBSERVER_K8S_USE_ASPERA,
     ENV_VAR_GBSERVER_LSF_USE_ASPERA,
     GBSERVER_GBSERVER_IMAGE_TAG,
@@ -105,7 +105,7 @@ class BuildRunnerJob(AbstractBuildRunner):
         logger.info("self.override_image: %s", self.override_image)
         # Load the deployment yaml template
         deployment_path = Path(
-            DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml
+            constants.DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml
         ).resolve()
         assert deployment_path.is_file(), f"expected '{deployment_path}' to be a file"
         with open(deployment_path, "r", encoding="utf-8") as f:
@@ -118,7 +118,7 @@ class BuildRunnerJob(AbstractBuildRunner):
             # Not a deployment setting, but the runner talks to the same GitHub host.
             ENV_VAR_GH_DOMAIN: DEFAULT_GH_DOMAIN,
             # The runner resolves the same deployment settings as this server.
-            **forwarded_settings_env(DEPLOYMENT_SETTINGS),
+            **forwarded_settings_env(constants.DEPLOYMENT_SETTINGS),
         }
 
         # Make sure the test env vars are copied to the buildrunner for testing.

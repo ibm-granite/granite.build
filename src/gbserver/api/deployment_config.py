@@ -8,7 +8,10 @@ Unauthenticated (a client needs the auth providers before it can log in), so it
 carries nothing secret.
 """
 
+from functools import lru_cache
 from typing import List, Optional
+
+import yaml
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbcommon.types.deploymentconfig import (
@@ -75,15 +78,42 @@ def build_deployment_config(
         ),
         huggingface=HuggingFaceInfo(
             organization=settings.hf_organization or None,
-            enterprise_organizations=settings.hf_enterprise_organizations,
+            enterprise_organizations=_enterprise_organizations(settings, standalone),
         ),
         logging=LoggingInfo(application_name=settings.server_log_application_name),
         capabilities=Capabilities(
             build_update=settings.build_update,
             build_events=settings.build_events,
-            artifact_filter=settings.artifact_filter,
         ),
     )
+
+
+def _enterprise_organizations(
+    settings: GBServerDeploymentSettings, standalone: bool
+) -> Optional[List[str]]:
+    """The HF orgs the CLI treats as Enterprise (None: every org).
+
+    The setting wins. Otherwise a standalone server advertises its bundled hf
+    store's list, the one its own pushes use.
+    """
+    if "hf_enterprise_organizations" in settings.model_fields_set:
+        return settings.hf_enterprise_organizations
+    return _bundled_enterprise_organizations() if standalone else None
+
+
+@lru_cache(maxsize=1)
+def _bundled_enterprise_organizations() -> Optional[List[str]]:
+    """``config.enterprise_organizations`` of the bundled hf asset store."""
+    from gbserver.types.constants import find_configurations_root
+
+    root = find_configurations_root()
+    path = root / "assets" / "assetstores" / "hf" / "store.yaml" if root else None
+    if path is None or not path.is_file():
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        config = (yaml.safe_load(f) or {}).get("config") or {}
+    orgs = config.get("enterprise_organizations")
+    return [str(o) for o in orgs] if isinstance(orgs, list) else None
 
 
 def current_deployment_config() -> DeploymentConfig:

@@ -17,11 +17,11 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | Field (YAML key) | Env var | Default | Purpose |
 |------------------|---------|---------|---------|
 | `mode` | `GBSERVER_MODE` | `standalone` | `standalone` or `shared`; see [Server mode](#server-mode-gbserver_mode). |
-| `deployment_name` | `GBSERVER_DEPLOYMENT_NAME` | `standalone` | A label (display, the `gb_environment` step variable). |
+| `deployment_name` | `GBSERVER_DEPLOYMENT_NAME` | `standalone` | A label (display, the `gb_environment` step variable, the per-user secret group). **Required in shared mode.** |
 | `default_sql_schema` | `GBSERVER_SQL_SCHEMA` | `standalone` | PostgreSQL schema. **Required in shared mode.** |
 | `default_pod_namespace` | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | `default` | Namespace for build-runner jobs. |
 | `image_repository` | `GBSERVER_IMAGE_REPOSITORY` | — | gbserver image (no tag) for runner jobs and built-in steps. |
-| `buildwatcher_deployment_yaml` | `GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML` | — | Runner job template (k8s job runner). |
+| `buildwatcher_deployment_yaml` | `GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML` | `k8s/dep-build-runner.yaml` | Runner job template (k8s job runner); relative to the working directory. |
 | `public_space_git_uri` | `GBSERVER_PUBLIC_SPACE_GIT_URI` | — | The public space's repo. |
 | `space_config_branch_name` | `GBSERVER_SPACE_CONFIG_BRANCH_NAME` | `main` | Branch in a space repo holding steps, assetstores, etc. |
 | `branch_assets` | `GBSERVER_BRANCH_ASSETS` | — | Branch the CLI reads step/template assets from. |
@@ -32,17 +32,21 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `server_log_application_name` | `GBSERVER_LOG_APPLICATION_NAME` | `gbserver-standalone` | Application name in log queries. |
 | `user_secret_group` | `GBSERVER_USER_SECRET_GROUP` | `_gbuser-<NAME>` | Secret-manager group for per-user secrets. |
 | `hf_organization` | `GBSERVER_HF_ORGANIZATION` | — | Default HuggingFace organization for pushes. |
-| `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | all | HF orgs using Enterprise resource groups (JSON list or comma-separated). |
+| `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | all (standalone: the bundled hf store's list) | HF orgs using Enterprise resource groups (JSON list or comma-separated). Advertised to the CLI. |
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
-| `build_update` / `build_events` / `artifact_filter` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` / `GBSERVER_ARTIFACT_FILTER` | `true` / `true` / `false` | Capabilities advertised to clients. |
+| `build_update` / `build_events` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` | `true` / `true` | Capabilities advertised to clients. |
 | `public_space_lh_subnamespace` | (YAML only) | `public` | Lakehouse namespace of the public space (removed with Lakehouse). |
 
 With the Helm chart, set these under `deploymentSettings:` in your values file
 (see [`k8s/chart/values.yaml`](../../k8s/chart/values.yaml)). A blank env var counts as unset.
 
-A shared server that leaves `GBSERVER_SQL_SCHEMA` unset refuses to start, rather than use the
-standalone schema. `--server-runtime-config <file>` is an alias for `GBSERVER_DEPLOYMENT_CONFIG`.
+A shared server that leaves `GBSERVER_DEPLOYMENT_NAME` or `GBSERVER_SQL_SCHEMA` unset refuses to start,
+rather than use the standalone name or schema.
+Its server components also log a warning for each of the runner image, runner namespace, log
+application name, public space repo, web UI URL and dashboard left unset. With job build runners,
+`build-watch` refuses to start without a runner image or a readable runner template.
+`--server-runtime-config <file>` is an alias for `GBSERVER_DEPLOYMENT_CONFIG`.
 
 gbserver uses the space-config branch only once it has confirmed the branch exists in the space repo.
 That check needs the deployment's token for the repo's host: `GBSERVER_GITHUB_TOKEN` for `GB_GH_DOMAIN`
@@ -67,8 +71,13 @@ The mode is resolved, first match wins:
 
 1. `gbserver standalone` always runs standalone (it sets `GBSERVER_MODE=standalone`);
 2. `GBSERVER_MODE` (`standalone` or `shared`; any other value is an error);
-3. the deprecated `GB_ENVIRONMENT` (`STANDALONE` means standalone, anything else shared);
-4. otherwise `standalone`.
+3. `mode` in the deployment config file (or the settings forwarded to build-runner pods);
+4. the deprecated `GB_ENVIRONMENT` (`STANDALONE` means standalone, anything else shared);
+5. otherwise `standalone`.
+
+The server components (`rest-server`, `build-watch`, `build-runner`, `lineage-watch`,
+`lineage-indexer`) don't take that default: run alone, they refuse to start until one of 2–4 names
+the mode. Local tools such as `gbserver build run` still default to standalone.
 
 What the mode changes:
 
@@ -81,7 +90,7 @@ What the mode changes:
 | Per-user secrets (`GBSERVER_USER_SECRET_MANAGER`) | local files | a remote secret manager |
 | Lineage provider (`GBSERVER_LINEAGE_PROVIDER`) | `none` | `wandb` |
 | Build events (`GBSERVER_EVENT_PUBLISHING_ENABLED`) | on, via embedded NATS when `nats-server` is installed | off; RabbitMQ (`RABBITMQ_HOST`) when enabled |
-| Required settings | none | `GBSERVER_SQL_SCHEMA` (the server refuses to start without it) |
+| Required settings | none | `GBSERVER_DEPLOYMENT_NAME`, `GBSERVER_SQL_SCHEMA` (the server refuses to start without them) |
 
 Except for host access and the required settings, these are only defaults: setting the
 variable in the parentheses overrides them in either mode.
@@ -101,6 +110,8 @@ CLI caches it per [context](../cli/gb-cli-reference.md#contexts).
 `GB_ENVIRONMENT` used to select a built-in per-environment config. Those built-ins are gone. On the
 server it now only supplies the deployment name and mode when `GBSERVER_DEPLOYMENT_NAME` /
 `GBSERVER_MODE` are unset (`STANDALONE` means standalone, anything else shared), and logs a warning.
+`PROD` also turns on `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS`, and `STAGING`/`DEV` set
+`GBSERVER_HF_RESOURCE_GROUP_SUFFIX` to `staging`/`dev`, unless those are set.
 The CLI rejects `GB_ENVIRONMENT=PROD|STAGING|DEV` in favor of contexts, and ignores `STANDALONE` with a
 warning.
 

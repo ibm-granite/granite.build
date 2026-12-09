@@ -41,7 +41,6 @@ def test_shared_document():
             "GBSERVER_MODE": "shared",
             "GBSERVER_WEB_UI_URL": "https://ui.example.com",
             "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "org-a",
-            "GBSERVER_ARTIFACT_FILTER": "true",
             "GBSERVER_ASSETS_REPO_URL": "https://git.example.com/org/assets.git",
         },
     )
@@ -54,7 +53,6 @@ def test_shared_document():
     assert cfg.spaces.assets_repo == "https://git.example.com/org/assets.git"
     assert cfg.web_ui_url == "https://ui.example.com"
     assert cfg.huggingface.enterprise_organizations == ["org-a"]
-    assert cfg.capabilities.artifact_filter is True
     assert cfg.lakehouse.environment == "PROD"
 
 
@@ -68,6 +66,41 @@ def test_standalone_document():
     assert cfg.is_standalone and cfg.lakehouse is None
     assert cfg.auth.requires_token is False and cfg.auth.github_domain is None
     assert cfg.spaces.source == "server"
+
+
+class TestEnterpriseOrganizations:
+    """The CLI's Enterprise HF org list comes from the server."""
+
+    def _cfg(self, environ, standalone):
+        return build_deployment_config(
+            load_deployment_settings(environ=environ),
+            auth_mode="apikey",
+            standalone=standalone,
+            lakehouse_environment=None,
+        )
+
+    def test_standalone_advertises_the_bundled_hf_store_list(self):
+        import yaml
+
+        from gbserver.types.constants import find_configurations_root
+
+        store = find_configurations_root() / "assets/assetstores/hf/store.yaml"
+        expected = yaml.safe_load(store.read_text())["config"][
+            "enterprise_organizations"
+        ]
+        cfg = self._cfg({}, standalone=True)
+        assert cfg.huggingface.enterprise_organizations == expected
+
+    def test_setting_wins(self):
+        env = {"GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "[]"}
+        assert (
+            self._cfg(env, standalone=True).huggingface.enterprise_organizations == []
+        )
+
+    def test_shared_unset_means_every_org(self):
+        assert (
+            self._cfg({}, standalone=False).huggingface.enterprise_organizations is None
+        )
 
 
 def test_route_is_public_and_round_trips():

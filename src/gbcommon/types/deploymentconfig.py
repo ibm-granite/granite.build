@@ -69,7 +69,6 @@ class LoggingInfo(_Section):
 class Capabilities(_Section):
     build_update: Optional[bool] = None
     build_events: Optional[bool] = None
-    artifact_filter: Optional[bool] = None
 
 
 class DeploymentConfig(_Section):

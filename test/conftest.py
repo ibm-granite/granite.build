@@ -297,7 +297,7 @@ def _restore_gb_env_vars():
 
     This also subsumes the former test/unit/standalone/conftest.py fixture that
     restored a hand-listed subset of standalone leak keys: it covered fewer keys
-    (only the STANDALONE_ENV_DEFAULTS that is_standalone() setdefault()s) and its
+    (only the STANDALONE_ENV_DEFAULTS that standalone mode setdefault()s) and its
     constants reload / lineage-store reset are redundant — every standalone test
     that mutates constants self-restores via monkeypatch + a finally-reload, and
     the lineage singleton is already reset by _reset_lineage_store above.

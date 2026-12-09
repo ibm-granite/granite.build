@@ -120,7 +120,9 @@ class TestHFResourceGroupEndpoint:
         assert "not configured" in resp.json()["detail"].lower()
 
     def test_staging_env_uses_suffixed_name(self, monkeypatch):
-        monkeypatch.setattr("gbcommon.uri.hf.HF_RESOURCE_GROUP_SUFFIX", "staging")
+        monkeypatch.setattr(
+            "gbserver.types.constants.HF_RESOURCE_GROUP_SUFFIX", "staging"
+        )
         monkeypatch.setenv("GBSERVER_MODE", "shared")
         with (
             patch("gbserver.api.artifacts.get_hf_token", return_value="fake-token"),

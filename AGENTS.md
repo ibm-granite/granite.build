@@ -57,8 +57,8 @@ make imagex     # cross-platform (for Mac ARM → linux/x86_64)
 ```shell
 gbserver --help
 gbserver rest-server --help
-gbserver build-watch --build-dir <dir>
-gbserver build-runner ...
+GBSERVER_MODE=standalone gbserver build-watch --build-dir <dir>   # server components need a mode
+GBSERVER_MODE=standalone gbserver build-runner ...
 ```
 
 ## Architecture

@@ -29,8 +29,8 @@ from huggingface_hub import (
 from gbcommon.types.testing import is_hf_mocked, standalone_rg_environment
 from gbcommon.uri.uri import URI
 from gbcommon.utils.fs_lock import SharedFileSystemLock
+from gbserver.types import constants as gbserver_constants
 from gbserver.types.artifact import ArtifactType
-from gbserver.types.constants import HF_RESOURCE_GROUP_SUFFIX
 from gbserver.types.deployment import is_standalone_server
 from gbserver.utils.logger import get_logger
 
@@ -969,7 +969,7 @@ class HfURI(URI):
             space_name.strip().lower(), space_name
         )
         name = f"{_GB_RG_SPACE_NAME_PREFIX}{canonical}"
-        suffix = HF_RESOURCE_GROUP_SUFFIX
+        suffix = gbserver_constants.HF_RESOURCE_GROUP_SUFFIX
         if not suffix and is_standalone_server():
             # A test run can redirect the standalone group to one it owns; a real
             # standalone user gets the unsuffixed group (see

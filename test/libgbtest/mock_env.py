@@ -32,7 +32,7 @@ MOCK_ENV_FORCED = {
 
 # Set only if not already present — safe placeholder values.
 MOCK_ENV_DEFAULTS = {
-    # Server config (mode/name: see _default_deployment() in test/conftest.py).
+    # Server config (no mode set: tests run standalone, the default).
     "GBSERVER_SQL_SCHEMA": "gbtest",
     "GBSERVER_RAISE_BUILD_EXCEPTIONS": "True",
     # Tokens — non-empty placeholders so import-time reads in constants.py work

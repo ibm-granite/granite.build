@@ -1025,8 +1025,7 @@ GBSERVER_IMAGE = (
     if DEPLOYMENT_SETTINGS.image_repository
     else ""
 )
-# Override the image for the BuildRunnerProcess to use when running BuildRunner CLI.
-# If not set, then the image from the buildwatcher deployment yaml is used
+# The image of job build runners; GBSERVER_IMAGE_REPOSITORY (+ tag) by default.
 BUILDRUNNERJOB_IMAGE_OVERRIDE = os.getenv(ENV_VAR_BUILDRUNNERJOB_IMAGE, GBSERVER_IMAGE)
 GBSERVER_BUILTIN_STEP_IMAGE = os.getenv(ENV_VAR_BUILTIN_STEP_IMAGE, GBSERVER_IMAGE)
 

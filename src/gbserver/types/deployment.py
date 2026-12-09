@@ -12,7 +12,8 @@ Resolved, lowest to highest precedence, from:
 4. the ``GBSERVER_*`` env vars in ``ENV_VARS``.
 
 The deprecated ``GB_ENVIRONMENT`` only supplies the deployment name and mode,
-when those are unset.
+when those are unset, plus what the old names implied: ``PROD`` requires
+prod-safe artifacts, ``STAGING``/``DEV`` suffix HF resource groups.
 """
 
 import functools
@@ -71,8 +72,9 @@ class GBServerDeploymentSettings(BaseModel):
     public_space_lh_subnamespace: str = "public"
     """Transitional (YAML only): removed with Lakehouse support."""
 
-    buildwatcher_deployment_yaml: str = ""
-    """The runner job template, for the k8s job build runner."""
+    buildwatcher_deployment_yaml: str = "k8s/dep-build-runner.yaml"
+    """The runner job template, for the k8s job build runner (relative paths:
+    the working directory, ``/app`` in the image)."""
 
     default_pod_namespace: str = "default"
     """The k8s namespace build runner jobs go to."""
@@ -84,7 +86,8 @@ class GBServerDeploymentSettings(BaseModel):
     hf_organization: str = ""
 
     hf_enterprise_organizations: Optional[List[str]] = None
-    """HF organizations that use Enterprise resource groups; None means all."""
+    """HF organizations that use Enterprise resource groups; None means all.
+    Unset, a standalone server advertises its bundled hf store's list."""
 
     hf_resource_group_suffix: str = ""
     """Appended to space resource-group names (``gbspace-<space>-<suffix>``)."""
@@ -101,7 +104,6 @@ class GBServerDeploymentSettings(BaseModel):
     # Capabilities advertised to clients (they gate which APIs the CLI uses).
     build_update: bool = True
     build_events: bool = True
-    artifact_filter: bool = False
 
 
 # Field -> env var. Existing variable names are kept where one already existed.
@@ -127,7 +129,6 @@ ENV_VARS: Dict[str, str] = {
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
     "build_update": "GBSERVER_BUILD_UPDATE",
     "build_events": "GBSERVER_BUILD_EVENTS",
-    "artifact_filter": "GBSERVER_ARTIFACT_FILTER",
 }
 YAML_ONLY_FIELDS = {"public_space_lh_subnamespace"}
 
@@ -135,11 +136,19 @@ _BOOL_FIELDS = {
     "require_prod_safe_artifacts",
     "build_update",
     "build_events",
-    "artifact_filter",
 }
 
 # A shared server must not silently use these standalone defaults.
-REQUIRED_WHEN_SHARED = ("default_sql_schema",)
+REQUIRED_WHEN_SHARED = ("deployment_name", "default_sql_schema")
+# A shared server usually sets these too; left unset, it warns.
+EXPECTED_WHEN_SHARED = (
+    "image_repository",
+    "default_pod_namespace",
+    "server_log_application_name",
+    "public_space_git_uri",
+    "web_ui_url",
+    "dashboard_instance",
+)
 
 _warned_gb_environment = False
 
@@ -153,12 +162,21 @@ def _parse_mode(value: str, source: str) -> str:
 
 def legacy_gb_environment(environ=None) -> Optional[str]:
     """The deprecated ``GB_ENVIRONMENT``, upper-cased (``LOCAL`` -> ``STANDALONE``)."""
-    raw = (os.environ if environ is None else environ).get("GB_ENVIRONMENT")
-    if not raw:
+    return _legacy_name(
+        (os.environ if environ is None else environ).get("GB_ENVIRONMENT")
+    )
+
+
+def _legacy_name(raw: Any) -> Optional[str]:
+    if not raw or not str(raw).strip():
         return None
-    value = raw.strip().upper()
+    value = str(raw).strip().upper()
     aliases = {"LOCAL": "STANDALONE", "PRODUCTION": "PROD", "DEVELOPMENT": "DEV"}
     return aliases.get(value, value)
+
+
+def _legacy_mode(legacy: str) -> str:
+    return MODE_STANDALONE if legacy == "STANDALONE" else MODE_SHARED
 
 
 def _warn_gb_environment(value: str) -> None:
@@ -209,9 +227,27 @@ def _file_values(
 
 @functools.lru_cache(maxsize=8)
 def _configured_mode(config_path: Optional[str], forwarded: Optional[str]) -> str:
-    """``mode`` from the file or forwarded JSON ("" if unset); cached per source."""
-    mode = _file_values(config_path, forwarded).get("mode")
-    return _parse_mode(str(mode), "mode") if mode else ""
+    """``mode`` from the file or forwarded JSON ("" if unset); cached per source.
+
+    An old runtime-config file's ``env`` key counts like ``GB_ENVIRONMENT``.
+    """
+    values = _file_values(config_path, forwarded)
+    if values.get("mode"):
+        return _parse_mode(str(values["mode"]), "mode")
+    legacy = _legacy_name(values.get("env"))
+    return _legacy_mode(legacy) if legacy else ""
+
+
+def mode_is_explicit() -> bool:
+    """Whether any source names the mode (else it is standalone by default)."""
+    return bool(
+        os.environ.get(ENV_VAR_MODE, "").strip()
+        or _configured_mode(
+            os.environ.get(ENV_VAR_DEPLOYMENT_CONFIG),
+            os.environ.get(ENV_VAR_DEPLOYMENT_CONFIG_JSON),
+        )
+        or legacy_gb_environment()
+    )
 
 
 def _env_values(environ) -> Dict[str, Any]:
@@ -256,13 +292,16 @@ def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
     )
     values.update(_env_values(environ))
 
-    legacy = legacy_gb_environment(environ)
+    legacy = legacy_gb_environment(environ) or _legacy_name(values.get("env"))
     if legacy and ("deployment_name" not in values or "mode" not in values):
         _warn_gb_environment(legacy)
         values.setdefault("deployment_name", legacy)
-        values.setdefault(
-            "mode", MODE_STANDALONE if legacy == "STANDALONE" else MODE_SHARED
-        )
+        values.setdefault("mode", _legacy_mode(legacy))
+    # What the legacy names implied before these settings existed.
+    if legacy == "PROD":
+        values.setdefault("require_prod_safe_artifacts", True)
+    elif legacy in ("STAGING", "DEV"):
+        values.setdefault("hf_resource_group_suffix", legacy.lower())
 
     # Defaults that follow from other settings.
     name = values.get("deployment_name", "standalone")
@@ -279,6 +318,17 @@ def forwarded_settings_env(settings: GBServerDeploymentSettings) -> Dict[str, st
     # The runner template quotes values with '...'; keep them free of quotes.
     text = json.dumps(data, sort_keys=True).replace("'", "\\u0027")
     return {ENV_VAR_DEPLOYMENT_CONFIG_JSON: text}
+
+
+def defaulted_shared_settings(settings: GBServerDeploymentSettings) -> Dict[str, Any]:
+    """Env var -> standalone default a shared server is left on (empty when standalone)."""
+    if settings.mode != MODE_SHARED:
+        return {}
+    return {
+        ENV_VARS[f]: getattr(settings, f)
+        for f in EXPECTED_WHEN_SHARED
+        if f not in settings.model_fields_set
+    }
 
 
 def missing_shared_settings(settings: GBServerDeploymentSettings) -> List[str]:

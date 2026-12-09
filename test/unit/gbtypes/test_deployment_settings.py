@@ -12,6 +12,7 @@ from gbserver.types.deployment import (
     ENV_VARS,
     YAML_ONLY_FIELDS,
     GBServerDeploymentSettings,
+    defaulted_shared_settings,
     forwarded_settings_env,
     is_standalone_server,
     load_deployment_settings,
@@ -84,7 +85,8 @@ def test_invalid_mode_fails():
 
 
 class TestLegacyGbEnvironment:
-    """GB_ENVIRONMENT now supplies only the name and mode; nothing from a table."""
+    """GB_ENVIRONMENT supplies the name and mode, and what the old names implied
+    (PROD's artifact guard, STAGING/DEV's HF suffix); nothing from a table."""
 
     @pytest.mark.parametrize(
         "raw,name,mode",
@@ -100,6 +102,29 @@ class TestLegacyGbEnvironment:
         assert (s.deployment_name, s.mode) == (name, mode)
         assert s.default_sql_schema == "standalone"  # no table values
 
+    @pytest.mark.parametrize("raw,required", [("PROD", True), ("DEV", False)])
+    def test_prod_requires_prod_safe_artifacts(self, raw, required):
+        s = load_deployment_settings(environ={"GB_ENVIRONMENT": raw})
+        assert s.require_prod_safe_artifacts is required
+        s = load_deployment_settings(
+            environ={
+                "GB_ENVIRONMENT": raw,
+                "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS": "false",
+            }
+        )
+        assert s.require_prod_safe_artifacts is False  # explicit setting wins
+
+    @pytest.mark.parametrize(
+        "raw,suffix", [("STAGING", "staging"), ("dev", "dev"), ("PROD", "")]
+    )
+    def test_staging_and_dev_suffix_hf_resource_groups(self, raw, suffix):
+        s = load_deployment_settings(environ={"GB_ENVIRONMENT": raw})
+        assert s.hf_resource_group_suffix == suffix
+        s = load_deployment_settings(
+            environ={"GB_ENVIRONMENT": raw, "GBSERVER_HF_RESOURCE_GROUP_SUFFIX": "x"}
+        )
+        assert s.hf_resource_group_suffix == "x"  # explicit setting wins
+
     def test_explicit_settings_win(self):
         s = load_deployment_settings(
             environ={
@@ -112,11 +137,28 @@ class TestLegacyGbEnvironment:
 
     def test_shared_without_schema_is_reported(self):
         s = load_deployment_settings(environ={"GB_ENVIRONMENT": "PROD"})
-        assert missing_shared_settings(s) == ["GBSERVER_SQL_SCHEMA"]
+        assert missing_shared_settings(s) == ["GBSERVER_SQL_SCHEMA"]  # name from env
+        s = load_deployment_settings(environ={"GBSERVER_MODE": "shared"})
+        assert missing_shared_settings(s) == [
+            "GBSERVER_DEPLOYMENT_NAME",
+            "GBSERVER_SQL_SCHEMA",
+        ]
         ok = load_deployment_settings(
             environ={"GB_ENVIRONMENT": "PROD", "GBSERVER_SQL_SCHEMA": "s"}
         )
         assert missing_shared_settings(ok) == []
+
+
+def test_shared_reports_expected_settings_left_at_defaults():
+    base = {"GBSERVER_MODE": "shared", "GBSERVER_DEPLOYMENT_NAME": "a"}
+    defaulted = defaulted_shared_settings(load_deployment_settings(environ=base))
+    assert defaulted["GBSERVER_BUILDRUNNERJOB_NAMESPACE"] == "default"
+    assert defaulted["GBSERVER_IMAGE_REPOSITORY"] == ""
+    s = load_deployment_settings(
+        environ={**base, "GBSERVER_BUILDRUNNERJOB_NAMESPACE": "ns"}
+    )
+    assert "GBSERVER_BUILDRUNNERJOB_NAMESPACE" not in defaulted_shared_settings(s)
+    assert defaulted_shared_settings(load_deployment_settings(environ={})) == {}
 
 
 def test_is_standalone_server(monkeypatch):
@@ -180,3 +222,4 @@ def test_runtime_config_file_doubles_as_deployment_config(tmp_path):
     s = load_deployment_settings(environ={"GBSERVER_DEPLOYMENT_CONFIG": str(cfg)})
     assert (s.default_pod_namespace, s.default_sql_schema) == ("ns1", "schema1")
     assert s.space_config_branch_name == "cfg"
+    assert (s.deployment_name, s.mode) == ("CUSTOM", "shared")  # `env` key, as before
