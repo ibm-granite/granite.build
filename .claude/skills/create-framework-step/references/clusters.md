@@ -64,7 +64,7 @@ means the build's own directory, so it resolves in both test modes. Keep
 `space_uri: ../../space`.
 
 For BlueVela SLURM, copy your rendered
-`~/.granite.build/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`
+`~/.granite.build/configurations/assets/home/environments/skypilot-slurm/environment.yaml`
 (written by `make templated-envs` from the template
 `configurations/templates/environments/skypilot-slurm/environment.yaml`), and
 replace its header comment with one saying it's a build-test copy and where it came

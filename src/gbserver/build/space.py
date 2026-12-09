@@ -93,7 +93,7 @@ def _space_dir_from_uri(space_uri: str) -> Optional[Path]:
 GB_HOME_TOKEN = "$GB_HOME"
 """A ``file://`` base_uri may start with this token: ``file://$GB_HOME/...`` names a
 directory under the GB home (``$GB_HOME_DIR``, or ``~/.granite.build``), e.g. the
-developer's templated environments in ``$GB_HOME/local-space/overlay``. It is the
+developer's templated environments in ``$GB_HOME/configurations/assets``. It is the
 only token expanded; nothing else in a base_uri is."""
 
 

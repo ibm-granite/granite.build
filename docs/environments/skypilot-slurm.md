@@ -256,7 +256,7 @@ with BlueVela's parameters, is `gpu-mid`.
 
 > **Those fixtures and the step build tests under `steps/` use the templated `skypilot-slurm`
 > environment.** They resolve `space://home/environments/skypilot-slurm` through this repo's
-> public space (`configurations/spaces/local`), whose `file://$GB_HOME/local-space/overlay` base
+> public space (`configurations/spaces/local`), whose `file://$GB_HOME/configurations/assets` base
 > finds it once `make templated-envs` has rendered it from
 > [`configurations/templates/environments/skypilot-slurm/environment.yaml`](../../configurations/templates/environments/skypilot-slurm/environment.yaml)
 > and the developer's parameter file (see [Templated environments](README.md#templated-environments)).

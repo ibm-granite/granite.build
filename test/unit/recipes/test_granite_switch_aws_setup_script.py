@@ -128,7 +128,7 @@ def _params(home):
 
 def _env(home, name):
     """The environment copy the script writes for environment name."""
-    path = home / "local-space/overlay/environments/skypilot-local" / name
+    path = home / "configurations/assets/environments/skypilot-local" / name
     return path / "environment.yaml"
 
 
@@ -153,10 +153,12 @@ def test_writes_the_environment_space_and_params(tmp_path, region, name):
         assert step["launcher_config"]["resources"]["infra"] == f"aws/{region}"
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
 
-    space = yaml.safe_load((home / "local-space/space.yaml").read_text())
+    space = yaml.safe_load(
+        (home / "configurations/spaces/local/space.yaml").read_text()
+    )
     assert space["name"] == "public"
     assert space["base_uris"] == [
-        f"file://{home}/local-space/overlay",
+        f"file://{home}/configurations/assets",
         f"file://{_REPO}/configurations/assets",
     ]
 
@@ -234,7 +236,7 @@ def test_refuses_when_the_lookup_gives_no_ami(tmp_path, out, rc):
     proc = _run(home, "us-west-2", aws=_aws_stub(tmp_path, out=out, rc=rc))
     assert proc.returncode != 0
     assert "AMI=" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
     assert not (home / "local-env" / "granite-switch.params").exists()
 
 
@@ -255,7 +257,7 @@ def test_refuses_a_pinned_ami_that_is_not_an_ami_id(tmp_path):
     proc = _run(home, "us-west-2")
     assert proc.returncode != 0
     assert "is not an AMI id" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_a_failed_lookup_shows_the_aws_cli_error_and_profile(tmp_path):
@@ -267,7 +269,7 @@ def test_a_failed_lookup_shows_the_aws_cli_error_and_profile(tmp_path):
     assert proc.returncode != 0
     assert "ExpiredTokenException" in proc.stderr
     assert "profile default" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_an_interrupted_lookup_leaves_no_temp_file(tmp_path):
@@ -313,7 +315,7 @@ def test_refuses_without_the_aws_cli_unless_an_ami_is_pinned(tmp_path):
     assert proc.returncode != 0
     assert "no aws CLI" in proc.stderr
     assert "AMI=" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
     pinned = _home(tmp_path / "pinned", "us-west-2", ami="ami-0f9b1a75c4247001e")
     proc = _run(pinned, "us-west-2", aws=_no_aws(tmp_path))
@@ -401,15 +403,28 @@ def test_a_rerun_keeps_other_params_and_moves_the_uri(tmp_path):
     assert _env(home, "aws-gb-shared").is_file()
 
 
-def test_an_existing_space_without_the_overlay_is_left_alone(tmp_path):
+def test_an_existing_space_without_the_assets_is_left_alone(tmp_path):
     home = _home(tmp_path, "us-east-1")
-    space = home / "local-space" / "space.yaml"
+    space = home / "configurations" / "spaces" / "local" / "space.yaml"
     space.parent.mkdir(parents=True)
     space.write_text("name: mine\n")
     proc = _run(home, "us-east-1")
     assert proc.returncode == 0
     assert space.read_text() == "name: mine\n"
-    assert "does not list the overlay" in proc.stderr
+    assert "does not list the assets" in proc.stderr
+
+
+def test_an_old_home_layout_gets_a_notice_and_is_left_alone(tmp_path):
+    """An old $GB_HOME/local-space/ is reported, not moved; the new layout is written."""
+    home = _home(tmp_path, "us-east-1")
+    old = home / "local-space" / "space.yaml"
+    old.parent.mkdir(parents=True)
+    old.write_text("name: public\n")
+    proc = _run(home, "us-east-1")
+    assert proc.returncode == 0, proc.stderr
+    assert "old GB home layout" in proc.stderr
+    assert old.read_text() == "name: public\n"
+    assert _env(home, "aws-gb-shared").is_file()
 
 
 @pytest.mark.parametrize("fs", ["fs-REPLACE-ME", "", "fs-xyz", "sg-0123456789abcdef0"])
@@ -418,7 +433,7 @@ def test_refuses_an_id_that_is_not_an_efs_id(tmp_path, fs):
     proc = _run(home, "us-east-1")
     assert proc.returncode != 0
     assert "is not an EFS file system id" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_refuses_without_an_ids_file(tmp_path):

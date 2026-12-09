@@ -73,8 +73,8 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates
 | [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
 | [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
 
-The rendered environments go into `$GB_HOME/local-space/overlay/`, which the in-repo spaces reach
-through a `file://$GB_HOME/local-space/overlay` base (see
+The rendered environments go into `$GB_HOME/configurations/assets/`, which the in-repo spaces reach
+through a `file://$GB_HOME/configurations/assets` base (see
 [The `$GB_HOME` token in `base_uris`](../spaces/README.md#the-gb_home-token-in-base_uris)). Until
 an environment is rendered its URI is unresolvable, and the build tests on it skip.
 

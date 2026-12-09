@@ -6,7 +6,7 @@ A templated environment (configurations/templates/environments/<name>/) exists
 only once the developer renders it from their own parameter file into the home space
 with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
 ``space://home/environments/<name>``, resolved through the spaces'
-``file://$GB_HOME/local-space/overlay`` base. A test on one skips, saying how to
+``file://$GB_HOME/configurations/assets`` base. A test on one skips, saying how to
 create it, when it has not been rendered (checked at test setup, against the
 ``GB_HOME_DIR`` the build will use), and on SPS CI/CD hosts, which have no cluster
 credentials.
@@ -31,12 +31,12 @@ def templated_env_dir(name: str) -> Path:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
 
     Returns:
-        ``$GB_HOME/local-space/overlay/home/environments/<name>``, with the GB home
+        ``$GB_HOME/configurations/assets/home/environments/<name>``, with the GB home
         made absolute as gbserver expands ``file://$GB_HOME`` (``~`` expanded, a
         relative ``GB_HOME_DIR`` taken against the current directory).
     """
     home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
-    return Path(home) / "local-space" / "overlay" / "home" / "environments" / name
+    return Path(home) / "configurations" / "assets" / "home" / "environments" / name
 
 
 def skip_unless_templated_env(name: str) -> None:

@@ -130,8 +130,8 @@ It reads `FS` from your `.ids` file (step 2), looks up the GPU host image
 
 | File | What |
 |---|---|
-| `~/.granite.build/local-space/overlay/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so it never shadows a shipped environment. |
-| `~/.granite.build/local-space/space.yaml` | A standalone space named `public` (so it reads the `space_secrets/public/` secrets): the overlay first, then this checkout's `configurations/assets`. An existing one that already lists the overlay is kept. |
+| `~/.granite.build/configurations/assets/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so it never shadows a shipped environment. |
+| `~/.granite.build/configurations/spaces/local/space.yaml` | A standalone space named `public` (so it reads the `space_secrets/public/` secrets): the environments above first, then this checkout's `configurations/assets`. An existing one that already lists `~/.granite.build/configurations/assets` is kept. |
 | `~/.granite.build/local-env/granite-switch.params` | `ENVIRONMENT_URI=space://environments/skypilot-local/<name>`. Other lines in the file are kept. |
 
 It reads no secret; it is safe to re-run, and `ENVIRONMENT_URI` points at the
@@ -185,7 +185,7 @@ spaces.
 Then start gbserver on the space, and expand the file into `--param` flags:
 
 ```bash
-gbserver standalone --space-dir ~/.granite.build/local-space   # 127.0.0.1:8080
+gbserver standalone --space-dir ~/.granite.build/configurations/spaces/local   # 127.0.0.1:8080
 
 cd recipes/granite-switch/skypilot/aws/answerability-lora
 gb build start -f build.yaml --skip-version-check \

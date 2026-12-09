@@ -118,8 +118,8 @@ def render_templated_home(gb_home: pathlib.Path) -> pathlib.Path:
     """Render every templated environment into a GB home, as ``make templated-envs``.
 
     Each ``TEMPLATES_DIR/<name>/`` template is rendered with its example parameters into
-    ``gb_home/local-space/overlay/home/environments/<name>/``, where the public
-    space's ``file://$GB_HOME/local-space/overlay`` base finds it as
+    ``gb_home/configurations/assets/home/environments/<name>/``, where the public
+    space's ``file://$GB_HOME/configurations/assets`` base finds it as
     ``space://home/environments/<name>``. Point ``GB_HOME_DIR`` at ``gb_home``.
 
     Args:
@@ -128,7 +128,7 @@ def render_templated_home(gb_home: pathlib.Path) -> pathlib.Path:
     Returns:
         ``gb_home``.
     """
-    envs = gb_home / "local-space" / "overlay" / "home" / "environments"
+    envs = gb_home / "configurations" / "assets" / "home" / "environments"
     for template in sorted(TEMPLATES_DIR.glob(f"*/{TEMPLATE_FILE}")):
         name = template.parent.name
         render_templated_env(name, envs / name)

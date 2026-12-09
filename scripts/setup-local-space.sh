@@ -6,8 +6,8 @@
 # usable environment in a gbserver space.
 #
 #   scripts/setup-local-space.sh --template T --site S --name NAME
-#                                [--space-dir DIR] [--out DIR] [--env-key KEY]
-#                                [--path P] [--extra-dir D]
+#                                [--space-dir DIR] [--assets-dir DIR] [--out DIR]
+#                                [--env-key KEY] [--path P] [--extra-dir D]
 #
 #   --template T   the environment template; $${KEY} values and <% %> blocks,
 #                  the gb CLI's build.yaml parameter syntax. gbserver's own
@@ -17,7 +17,10 @@
 #                  $GB_HOME/local-env/). The same file is later passed to
 #                  `gb build start --param-file S`.
 #   --name NAME    the environment's name, [a-z0-9][a-z0-9-]*
-#   --space-dir D  the standalone space to write to; default $GB_HOME/local-space
+#   --space-dir D  the standalone space to write to; default
+#                  $GB_HOME/configurations/spaces/local
+#   --assets-dir A the assets directory the environment is rendered into, and the
+#                  space's first base; default $GB_HOME/configurations/assets
 #   --out DIR      write DIR/environments/skypilot-local/NAME/environment.yaml
 #                  instead, for a private repo backing a shared gbserver; GB_HOME
 #                  and space.yaml are not touched
@@ -34,14 +37,17 @@
 #
 # Without --out it writes:
 #
-#   <space-dir>/overlay/P/environment.yaml
+#   <assets-dir>/P/environment.yaml
 #       T rendered with S; by default under a skypilot-local/ name so it never
 #       shadows a shipped environment
 #   <space-dir>/space.yaml
-#       a standalone space: that overlay first, then this checkout's
+#       a standalone space: those assets first, then this checkout's
 #       configurations/assets, and the SKYPILOT_SLURM_ENVIRONMENT_URI variable the
-#       eval recipes need (an existing one that lists the overlay is kept, with
+#       eval recipes need (an existing one that lists those assets is kept, with
 #       a warning if it lacks that variable)
+#
+# A GB home still in the old $GB_HOME/local-space/ layout gets a notice saying how
+# to move it (scripts/gb-home.sh); it is left as it is.
 #
 # and in both cases sets KEY in S to space://P,
 # leaving every other line of S as it was (scripts/set_site_key.py). A symlinked
@@ -64,25 +70,27 @@ die() {
 warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
   cat >&2 <<EOF
-usage: $0 --template T --site S --name NAME [--space-dir DIR] [--out DIR] [--env-key KEY]
-       [--path P] [--extra-dir D]
+usage: $0 --template T --site S --name NAME [--space-dir DIR] [--assets-dir DIR]
+       [--out DIR] [--env-key KEY] [--path P] [--extra-dir D]
 EOF
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
 }
 
-TEMPLATE="" SITE="" NAME="" SPACE_DIR="" OUT="" ENV_KEY="ENVIRONMENT_URI"
+TEMPLATE="" SITE="" NAME="" SPACE_DIR="" ASSETS_DIR="" OUT="" ENV_KEY="ENVIRONMENT_URI"
 ENV_PATH="" EXTRA_DIR=""
 HAVE_NAME=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --template | --site | --name | --space-dir | --out | --env-key | --path | --extra-dir)
+    --template | --site | --name | --space-dir | --assets-dir | --out | --env-key | --path | \
+      --extra-dir)
       [ $# -ge 2 ] || usage "$1 needs a value"
       case "$1" in
         --template) TEMPLATE="$2" ;;
         --site) SITE="$2" ;;
         --name) NAME="$2" HAVE_NAME=1 ;;
         --space-dir) SPACE_DIR="$2" ;;
+        --assets-dir) ASSETS_DIR="$2" ;;
         --out) OUT="$2" ;;
         --env-key) ENV_KEY="$2" ;;
         --path) ENV_PATH="$2" ;;
@@ -105,7 +113,7 @@ ENV_PATH="${ENV_PATH:-environments/skypilot-local/$NAME}"
 [[ "$ENV_PATH" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] && [[ "/$ENV_PATH/" != *"/../"* ]] &&
   [[ "/$ENV_PATH/" != *"/./"* ]] || die "--path '$ENV_PATH' is not a plain relative path"
 [ -z "$EXTRA_DIR" ] || [ -d "$EXTRA_DIR" ] || die "$EXTRA_DIR: no such directory"
-[ -z "$OUT" ] || [ -z "$SPACE_DIR" ] || die "--out and --space-dir exclude each other"
+[ -z "$OUT" ] || [ -z "$SPACE_DIR$ASSETS_DIR" ] || die "--out excludes --space-dir and --assets-dir"
 [ -f "$TEMPLATE" ] || die "$TEMPLATE: no such template"
 [ -f "$SITE" ] || die "$SITE: no such site file"
 [ -z "$ENV_KEY" ] || [ -w "$SITE" ] || die "$SITE: not writable"
@@ -156,11 +164,14 @@ if [ -n "$OUT" ]; then
   OUT="$(cd "$OUT" && pwd)"
   DEST_DIR="$OUT/$ENV_PATH"
 else
-  S="${SPACE_DIR:-$GB_HOME/local-space}"
-  mkdir -p "$S"
+  gb_home_legacy_notice "$GB_HOME"
+  S="${SPACE_DIR:-$(gb_home_space_dir "$GB_HOME")}"
+  A="${ASSETS_DIR:-$(gb_home_assets_dir "$GB_HOME")}"
+  mkdir -p "$S" "$A"
   S="$(cd "$S" && pwd)"
-  chmod 700 "$S"
-  DEST_DIR="$S/overlay/$ENV_PATH"
+  A="$(cd "$A" && pwd)"
+  chmod 700 "$S" "$A"
+  DEST_DIR="$A/$ENV_PATH"
 fi
 DEST="$DEST_DIR/environment.yaml"
 mkdir -p "$DEST_DIR"
@@ -189,9 +200,9 @@ if [ -n "$EXTRA_DIR" ]; then
   done
 fi
 
-# 2. The space: the overlay first, so its environments win.
+# 2. The space: the GB home's assets first, so its environments win.
 if [ -z "$OUT" ]; then
-  OVERLAY="file://$S/overlay"
+  HOME_ASSETS="file://$A"
   ASSETS="file://$REPO/configurations/assets"
   # The space variable the eval recipes take their environment from.
   SKYPILOT_SLURM_VAR=SKYPILOT_SLURM_ENVIRONMENT_URI
@@ -200,7 +211,7 @@ if [ -z "$OUT" ]; then
     TMP="$(mktemp "$S/.space.yaml.XXXXXX")"
     cat >"$TMP" <<EOF
 # Written by scripts/setup-local-space.sh. A standalone space: the environments
-# in the overlay, which hold your site values, win over the checkout's
+# in your GB home's assets, which hold your site values, win over the checkout's
 # configurations/assets. Named public so it reads the space_secrets/public/
 # secrets of the default standalone space.
 name: public
@@ -208,7 +219,7 @@ secret_manager:
   type: local
   config: {}
 base_uris:
-  - $OVERLAY
+  - $HOME_ASSETS
   - $ASSETS
 variables:
   # The eval recipes' environment, as in configurations/spaces/local.
@@ -217,8 +228,8 @@ EOF
     chmod 600 "$TMP"
     mv -f "$TMP" "$S/space.yaml"
     SPACE_NOTE="written"
-  elif grep -qF -- "- $OVERLAY" "$S/space.yaml"; then
-    SPACE_NOTE="kept (it already lists the overlay)"
+  elif grep -qF -- "- $HOME_ASSETS" "$S/space.yaml"; then
+    SPACE_NOTE="kept (it already lists the assets)"
     grep -qF -- "- $ASSETS" "$S/space.yaml" ||
       warn "$S/space.yaml does not list this checkout's assets, $ASSETS"
     grep -qE "^[[:space:]]+$SKYPILOT_SLURM_VAR:" "$S/space.yaml" ||
@@ -226,8 +237,8 @@ EOF
         "add '$SKYPILOT_SLURM_VAR: $SKYPILOT_SLURM_URI' under its variables:"
   else
     SPACE_NOTE="NOT changed"
-    warn "$S/space.yaml exists but does not list the overlay; left as is." \
-      "Add '- $OVERLAY' as the first entry of its base_uris."
+    warn "$S/space.yaml exists but does not list the assets $HOME_ASSETS; left as is." \
+      "Add '- $HOME_ASSETS' as the first entry of its base_uris."
   fi
 fi
 

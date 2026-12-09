@@ -32,7 +32,7 @@ Each template directory holds:
    ```
 
    For each template with a parameter file, this writes
-   `$GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml` (plus the template
+   `$GB_HOME/configurations/assets/home/environments/<name>/environment.yaml` (plus the template
    directory's other contents beside it, but not `example-parameters.yaml`). `$GB_HOME` is
    `$GB_HOME_DIR`, or `~/.granite.build`, made absolute the way gbserver does: a leading `~` is
    expanded, and a relative `GB_HOME_DIR` is taken against the current directory. A template
@@ -45,18 +45,18 @@ Each template directory holds:
 
 ## How builds find them
 
-A space reaches the rendered environments through the base `file://$GB_HOME/local-space/overlay`.
+A space reaches the rendered environments through the base `file://$GB_HOME/configurations/assets`.
 gbserver expands the `$GB_HOME` token, and only that token, and skips the base while its
 directory doesn't exist (see
 [The `$GB_HOME` token in `base_uris`](../../../docs/spaces/README.md#the-gb_home-token-in-base_uris)).
 Where the base sits in a space's list decides whether a rendered environment can shadow a
 committed one:
 
-| Space | Overlay position | Effect |
+| Space | `$GB_HOME` base position | Effect |
 |---|---|---|
 | `configurations/spaces/local` (build tests, recipes) | last, after `configurations/assets` | adds URIs, never shadows a committed environment |
 | the space `make space` renders for a step's own build tests | last | the same |
-| the standalone space `scripts/setup-local-space.sh` writes (`$GB_HOME/local-space/space.yaml`) | first | your environments win |
+| the standalone space `scripts/setup-local-space.sh` writes (`$GB_HOME/configurations/spaces/local/space.yaml`) | first | your environments win |
 
 So `space://home/environments/<name>` resolves to your rendered environment from build tests,
 recipes and `gbserver standalone` alike. The token works only in a local (`file://`) space:
@@ -68,6 +68,23 @@ standalone space `scripts/setup-local-space.sh` writes both set it to
 `space://home/environments/skypilot-slurm`, so you don't change anything. A shared space sets
 the variable to its own environment, and `--param ENVIRONMENT_URI=<uri>` overrides it for one
 build.
+
+## Moving an existing home
+
+Before #886 the GB home kept the rendered environments in `$GB_HOME/local-space/overlay/` and
+the standalone space in `$GB_HOME/local-space/space.yaml`. Nothing reads that directory now,
+and the setup scripts print a notice while it exists. To move it:
+
+```bash
+mkdir -p ~/.granite.build/configurations/assets
+mv ~/.granite.build/local-space/overlay/* ~/.granite.build/configurations/assets/
+rm -r ~/.granite.build/local-space
+```
+
+Then re-run `make templated-envs` (or the recipe's setup script). It writes a new standalone space
+at `$GB_HOME/configurations/spaces/local/space.yaml`. The old one isn't worth moving, because its
+first base names the old overlay path. Use `$GB_HOME_DIR` in place of `~/.granite.build` if you
+set it.
 
 ## Running the build tests on them
 

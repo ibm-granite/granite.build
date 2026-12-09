@@ -8,7 +8,7 @@
 #
 #   make templated-envs ENV_PARAMS_DIR=<dir>      # <dir>/skypilot-lsf.yaml pairs with this file
 #
-# which writes $GB_HOME/local-space/overlay/home/environments/skypilot-lsf/, copying
+# which writes $GB_HOME/configurations/assets/home/environments/skypilot-lsf/, copying
 # the companion directory skypilot-lsf/ (this environment's own steps/) beside the
 # rendered environment.yaml. Builds reference it as
 # space://home/environments/skypilot-lsf. See README.md in this directory.

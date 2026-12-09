@@ -6,13 +6,13 @@
 # Reads FS, your EFS file system id, from $GB_HOME/local-env/gb-shared-<region>.ids
 # (README.md, step 2), looks up the GPU host AMI, and writes, all outside the repo:
 #
-#   $GB_HOME/local-space/overlay/environments/skypilot-local/<name>/environment.yaml
+#   $GB_HOME/configurations/assets/environments/skypilot-local/<name>/environment.yaml
 #       environment-template.yaml (next to this script) with your EFS id, region
 #       and host AMI; <name> is aws-gb-shared for us-east-1, aws-gb-shared-usw2
 #       for us-west-2, aws-gb-shared-<region> otherwise
-#   $GB_HOME/local-space/space.yaml
-#       a standalone space: that overlay first, then this checkout's
-#       configurations/assets (an existing one that lists the overlay is kept)
+#   $GB_HOME/configurations/spaces/local/space.yaml
+#       a standalone space: those assets first, then this checkout's
+#       configurations/assets (an existing one that lists them is kept)
 #   $GB_HOME/local-env/granite-switch.params
 #       ENVIRONMENT_URI for `gb build start`; its other lines are kept
 #
@@ -23,8 +23,10 @@
 # otherwise one AWS call reads the latest from AWS's public SSM parameter, with
 # the AWS CLI and $AWS_PROFILE (README.md, steps 1-2).
 #
-# GB_HOME is $GB_HOME_DIR, or ~/.granite.build. The script reads no secret. It is
-# safe to re-run; ENVIRONMENT_URI points at the region set up last.
+# GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute as gbserver does
+# (scripts/gb-home.sh). A GB home still in the old $GB_HOME/local-space/ layout
+# gets a notice saying how to move it; it is left as it is. The script reads no
+# secret. It is safe to re-run; ENVIRONMENT_URI points at the region set up last.
 set -euo pipefail
 umask 077
 
@@ -55,7 +57,9 @@ REGION="$1"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
-GB_HOME="${GB_HOME_DIR:-$HOME/.granite.build}"
+# shellcheck source=scripts/gb-home.sh
+. "$REPO/scripts/gb-home.sh"
+GB_HOME="$(gb_home_dir)"
 
 # The ids file: gb-shared-<region>.ids, else the one *.ids file whose REGION= is
 # <region>, whatever its name; the value may be quoted, as FS's may.
@@ -115,11 +119,13 @@ grep -q 'host_image_id: AMI-REPLACE-ME' "$SRC" || die "$SRC has no AMI-REPLACE-M
 
 # 1. The environment, with the EFS id, under a skypilot-local/ name so it never
 #    shadows a shipped environment.
-S="$GB_HOME/local-space"
-DEST_DIR="$S/overlay/environments/skypilot-local/$NAME"
+gb_home_legacy_notice "$GB_HOME"
+S="$(gb_home_space_dir "$GB_HOME")"
+A="$(gb_home_assets_dir "$GB_HOME")"
+DEST_DIR="$A/environments/skypilot-local/$NAME"
 DEST="$DEST_DIR/environment.yaml"
-mkdir -p "$DEST_DIR"
-chmod 700 "$GB_HOME/local-env" "$S"
+mkdir -p "$DEST_DIR" "$S"
+chmod 700 "$GB_HOME/local-env" "$S" "$A"
 TMP="$(mktemp "$DEST_DIR/.environment.yaml.XXXXXX")"
 CLEANUP+=("$TMP")
 {
@@ -137,32 +143,32 @@ grep -q "file_system_id: $FS\$" "$TMP" && grep -q "host_image_id: $AMI" "$TMP" &
 chmod 600 "$TMP"
 mv "$TMP" "$DEST"
 
-# 2. The space: the overlay first, so its environments win.
-OVERLAY="file://$S/overlay"
+# 2. The space: the GB home's assets first, so its environments win.
+HOME_ASSETS="file://$A"
 ASSETS="file://$REPO/configurations/assets"
 if [ ! -f "$S/space.yaml" ]; then
   cat >"$S/space.yaml" <<EOF
 # Written by recipes/granite-switch/skypilot/aws/setup-local-space.sh. A
-# standalone space: the environments in the overlay, which hold your resource
-# ids, win over the checkout's configurations/assets. Named public so it reads
-# the space_secrets/public/ secrets of the default standalone space.
+# standalone space: the environments in your GB home's assets, which hold your
+# resource ids, win over the checkout's configurations/assets. Named public so it
+# reads the space_secrets/public/ secrets of the default standalone space.
 name: public
 secret_manager:
   type: local
   config: {}
 base_uris:
-  - $OVERLAY
+  - $HOME_ASSETS
   - $ASSETS
 EOF
   SPACE_NOTE="written"
-elif grep -qF -- "- $OVERLAY" "$S/space.yaml"; then
-  SPACE_NOTE="kept (it already lists the overlay)"
+elif grep -qF -- "- $HOME_ASSETS" "$S/space.yaml"; then
+  SPACE_NOTE="kept (it already lists the assets)"
   grep -qF -- "- $ASSETS" "$S/space.yaml" ||
     warn "$S/space.yaml does not list this checkout's assets, $ASSETS"
 else
   SPACE_NOTE="NOT changed"
-  warn "$S/space.yaml exists but does not list the overlay; left as is." \
-    "Add '- $OVERLAY' as the first entry of its base_uris."
+  warn "$S/space.yaml exists but does not list the assets $HOME_ASSETS; left as is." \
+    "Add '- $HOME_ASSETS' as the first entry of its base_uris."
 fi
 
 # 3. The parameters file: ENVIRONMENT_URI replaced, other lines kept.
@@ -178,7 +184,7 @@ mv "$TMP" "$PARAMS"
 
 # 4. Environments written before the host AMI (no `host_image_id:`) still run the
 #    GPU steps on SkyPilot's default AMI, where an 8-GPU H200 sees no GPUs.
-for env_file in "$S"/overlay/environments/skypilot-local/aws-gb-shared*/environment.yaml; do
+for env_file in "$A"/environments/skypilot-local/aws-gb-shared*/environment.yaml; do
   [ -f "$env_file" ] && ! grep -q 'host_image_id: ami-' "$env_file" || continue
   env_name="$(basename "$(dirname "$env_file")")"
   env_region="$(sed -n 's/^ *region: *\([a-z0-9-]*\) *$/\1/p' "$env_file" | head -n 1)"

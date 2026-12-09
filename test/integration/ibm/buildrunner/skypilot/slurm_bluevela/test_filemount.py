@@ -16,7 +16,7 @@ the per-run workdir on the BlueVela SLURM path.
 
 The co-located test space chains to ``configurations/assets`` for
 ``assetstores/hf`` and to the developer's home overlay
-(``file://$GB_HOME/local-space/overlay``) for the templated
+(``file://$GB_HOME/configurations/assets``) for the templated
 ``space://home/environments/skypilot-slurm`` environment; the builtin
 ``monitors/skypilot`` is auto-resolved. It uses the ``local`` secret manager, so
 the SSH key secret the environment's ``IdentityKey`` names (the parameter file's

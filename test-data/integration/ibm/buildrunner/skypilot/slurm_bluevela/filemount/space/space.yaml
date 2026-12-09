@@ -26,4 +26,4 @@ base_uris:
   # the sibling lsf_bluevela/filemount space (same depth).
   - file://../../../../../../../../configurations/assets
   # The developer's templated environments (make templated-envs).
-  - file://$GB_HOME/local-space/overlay
+  - file://$GB_HOME/configurations/assets

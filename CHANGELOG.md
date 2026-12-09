@@ -167,6 +167,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The GB home is laid out like `configurations/` (#886)**: the rendered environments move
+  from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`, and the standalone
+  space the setup scripts write moves from `$GB_HOME/local-space/space.yaml` to
+  `$GB_HOME/configurations/spaces/local/space.yaml`. The in-repo spaces, the `make space` render
+  and the BlueVela fixture spaces read the new base, `file://$GB_HOME/configurations/assets`.
+  URIs don't change (`space://home/environments/<name>`,
+  `space://environments/skypilot-local/<name>`), so builds and parameter files need no edits.
+  Start gbserver with `gbserver standalone --space-dir ~/.granite.build/configurations/spaces/local`.
+  `scripts/setup-local-space.sh` has a new `--assets-dir` option (default
+  `$GB_HOME/configurations/assets`), and `--space-dir` now sets only where the `space.yaml` goes.
+  An existing `$GB_HOME/local-space/` is no longer read, and there is no fallback. The setup
+  scripts (`make templated-envs`, `scripts/setup-local-space.sh`, the granite-switch AWS
+  `setup-local-space.sh`) print a notice while it exists and leave it in place. To move it, put
+  the contents of its `overlay/` in `$GB_HOME/configurations/assets/`, remove it, and re-run your
+  setup script, which writes a new `space.yaml`. See
+  [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
   parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step

@@ -3,7 +3,8 @@
 """scripts/setup-local-space.sh, run against a throwaway GB_HOME_DIR.
 
 The script renders a $${KEY}-templated environment from a private site file,
-writes it to a standalone space's overlay (or a private repo with --out), and
+writes it to the GB home's configurations/assets beside a standalone space in
+configurations/spaces/local (or to a private repo with --out), and
 points the site file's ENVIRONMENT_URI at it.
 """
 
@@ -71,16 +72,17 @@ def _run(tmp_path, *args):
 
 
 def _space(tmp_path):
-    return tmp_path / "gbhome" / "local-space"
+    """The default standalone space dir under the throwaway GB home."""
+    return tmp_path / "gbhome" / "configurations" / "spaces" / "local"
+
+
+def _assets(tmp_path):
+    """The default assets dir under the throwaway GB home."""
+    return tmp_path / "gbhome" / "configurations" / "assets"
 
 
 def _env_file(tmp_path, name="demo"):
-    return (
-        _space(tmp_path)
-        / "overlay/environments/skypilot-local"
-        / name
-        / "environment.yaml"
-    )
+    return _assets(tmp_path) / "environments/skypilot-local" / name / "environment.yaml"
 
 
 def _setup(tmp_path, t, s, *extra, name="demo"):
@@ -147,7 +149,7 @@ def test_space_yaml_written_then_kept(tmp_path):
     assert space["name"] == "public"
     assert space["secret_manager"]["type"] == "local"
     assert space["base_uris"] == [
-        f"file://{_space(tmp_path)}/overlay",
+        f"file://{_assets(tmp_path)}",
         f"file://{_REPO}/configurations/assets",
     ]
     before = (_space(tmp_path) / "space.yaml").read_text()
@@ -173,13 +175,13 @@ def test_space_yaml_defines_the_eval_recipes_variable(tmp_path):
 
 
 def test_kept_space_yaml_without_the_variable_warns(tmp_path):
-    """An existing space that lists the overlay but lacks the variable is kept, with a
+    """An existing space that lists the assets but lacks the variable is kept, with a
     warning saying what to add."""
     t, s = _files(tmp_path)
     _space(tmp_path).mkdir(parents=True)
     old = (
         "name: public\nbase_uris:\n"
-        f"  - file://{_space(tmp_path)}/overlay\n"
+        f"  - file://{_assets(tmp_path)}\n"
         f"  - file://{_REPO}/configurations/assets\n"
     )
     (_space(tmp_path) / "space.yaml").write_text(old)
@@ -190,7 +192,7 @@ def test_kept_space_yaml_without_the_variable_warns(tmp_path):
     assert "SKYPILOT_SLURM_ENVIRONMENT_URI" in proc.stderr
 
 
-def test_space_yaml_without_overlay_is_not_changed(tmp_path):
+def test_space_yaml_without_assets_is_not_changed(tmp_path):
     t, s = _files(tmp_path)
     _space(tmp_path).mkdir(parents=True)
     other = "name: public\nbase_uris:\n  - file:///elsewhere\n"
@@ -199,17 +201,51 @@ def test_space_yaml_without_overlay_is_not_changed(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert (_space(tmp_path) / "space.yaml").read_text() == other
     assert "NOT changed" in proc.stdout
-    assert "warning" in proc.stderr and "overlay" in proc.stderr
+    assert "warning" in proc.stderr and f"file://{_assets(tmp_path)}" in proc.stderr
 
 
 def test_space_dir_flag(tmp_path):
+    """--space-dir moves only the space.yaml; the environment stays in the GB home's assets."""
     t, s = _files(tmp_path)
     sd = tmp_path / "myspace"
     proc = _setup(tmp_path, t, s, "--space-dir", sd)
     assert proc.returncode == 0, proc.stderr
-    assert (sd / "overlay/environments/skypilot-local/demo/environment.yaml").is_file()
+    assert _env_file(tmp_path).is_file()
     assert (sd / "space.yaml").is_file()
+    assert not _space(tmp_path).exists()
+
+
+def test_assets_dir_flag(tmp_path):
+    """--assets-dir and --space-dir together leave the GB home untouched."""
+    t, s = _files(tmp_path)
+    sd, ad = tmp_path / "myspace", tmp_path / "myassets"
+    proc = _setup(tmp_path, t, s, "--space-dir", sd, "--assets-dir", ad)
+    assert proc.returncode == 0, proc.stderr
+    assert (ad / "environments/skypilot-local/demo/environment.yaml").is_file()
+    space = yaml.safe_load((sd / "space.yaml").read_text())
+    assert space["base_uris"][0] == f"file://{ad}"
     assert not (tmp_path / "gbhome").exists()
+
+
+def test_old_home_layout_gets_a_notice_and_is_left_alone(tmp_path):
+    """An old $GB_HOME/local-space/ is reported once and not moved or read."""
+    t, s = _files(tmp_path)
+    old = tmp_path / "gbhome" / "local-space" / "overlay" / "keep.txt"
+    old.parent.mkdir(parents=True)
+    old.write_text("x")
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr.count("old GB home layout") == 1
+    assert str(_assets(tmp_path)) in proc.stderr
+    assert old.read_text() == "x"
+    assert _env_file(tmp_path).is_file()
+
+
+def test_no_notice_without_an_old_home(tmp_path):
+    t, s = _files(tmp_path)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert "old GB home layout" not in proc.stderr
 
 
 def test_site_env_uri_replaced_in_place(tmp_path):

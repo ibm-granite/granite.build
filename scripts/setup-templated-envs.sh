@@ -18,7 +18,7 @@
 # For each template <name>/environment.yaml with a parameter file, it runs
 # scripts/setup-local-space.sh to write
 #
-#   $GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml
+#   $GB_HOME/configurations/assets/home/environments/<name>/environment.yaml
 #
 # plus the rest of the template's directory (for example the environment's own
 # steps/; not environment.yaml or example-parameters.yaml) beside it. Builds reference
@@ -30,7 +30,7 @@
 # configurations/templates/environments/README.md.
 #
 # The location is fixed, not an option: the spaces reach it through their
-# file://$GB_HOME/local-space/overlay base, and the build tests' skip gate
+# file://$GB_HOME/configurations/assets base, and the build tests' skip gate
 # (test/libgbtest/templated_envs.py) checks the same path. To render somewhere
 # else, set GB_HOME_DIR, which gbserver and the tests honor too.
 set -euo pipefail
@@ -71,7 +71,9 @@ TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 # shellcheck source=scripts/gb-home.sh
 . "$HERE/gb-home.sh"
 GB_HOME="$(gb_home_dir)"
-SPACE="$GB_HOME/local-space"
+SPACE="$(gb_home_space_dir "$GB_HOME")"
+ASSETS="$(gb_home_assets_dir "$GB_HOME")"
+gb_home_legacy_notice "$GB_HOME"
 
 rendered=() skipped=()
 for template in "$TEMPLATES"/*/environment.yaml; do
@@ -85,7 +87,7 @@ for template in "$TEMPLATES"/*/environment.yaml; do
   fi
   "$HERE/setup-local-space.sh" --template "$template" --site "$params" --name "$name" \
     --path "home/environments/$name" --env-key "" --extra-dir "$dir" \
-    --space-dir "$SPACE" >/dev/null ||
+    --space-dir "$SPACE" --assets-dir "$ASSETS" >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done
@@ -100,7 +102,7 @@ done
 if [ ${#rendered[@]} -eq 0 ]; then
   die "no parameter file in $ENV_PARAMS_DIR matches a template in $TEMPLATES"
 fi
-echo "Rendered into $SPACE/overlay:"
+echo "Rendered into $ASSETS:"
 for name in "${rendered[@]}"; do
   echo "  space://home/environments/$name"
 done

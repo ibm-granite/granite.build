@@ -55,9 +55,9 @@ make templated-envs ENV_PARAMS_DIR=~/env-params
   repo.
 - **`make templated-envs`** runs from the repo root with the repo's venv (`make venv`),
   and renders every template it finds a parameter file for. It writes
-  `$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, which
+  `$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, which
   `configurations/spaces/local` resolves as `space://home/environments/skypilot-slurm`,
-  and a standalone space, `$GB_HOME/local-space/space.yaml`, that does too. Run it again
+  and a standalone space, `$GB_HOME/configurations/spaces/local/space.yaml`, that does too. Run it again
   after editing the parameter file or pulling a template change: it overwrites the
   rendered copy, so don't edit that.
 
@@ -87,7 +87,7 @@ somewhere else.
 
 **3. gbserver**, for the standalone case, on a local space that reaches the rendered
 environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`: the in-repo one, or the
-standalone space step 1 wrote (`--space-dir ~/.granite.build/local-space`).
+standalone space step 1 wrote (`--space-dir ~/.granite.build/configurations/spaces/local`).
 
 ```bash
 gbserver standalone --space-dir configurations/spaces/local

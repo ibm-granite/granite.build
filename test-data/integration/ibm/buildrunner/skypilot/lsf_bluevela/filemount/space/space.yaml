@@ -19,4 +19,4 @@ base_uris:
   # level deeper than the slurm tree.
   - file://../../../../../../../../configurations/assets
   # The developer's templated environments (make templated-envs).
-  - file://$GB_HOME/local-space/overlay
+  - file://$GB_HOME/configurations/assets
