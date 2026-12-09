@@ -19,7 +19,8 @@ other parametrization.
 
 The steps the recipe runs live in [`steps/train/lm-engine/`](../../steps/train/lm-engine/)
 (the image, the pretraining step and the export step) and
-[`steps/eval/lmeval/`](../../steps/eval/lmeval/) (the benchmarks).
+[`steps/eval/<family>/`](../../steps/eval/) (the benchmarks: one step per
+granite-evals family, `lmeval` by default; see [Choosing the evals](#choosing-the-evals)).
 
 ## The graph
 
@@ -52,6 +53,7 @@ gbserver dispatches work on rung N while training continues.
 | `train` | always |
 | `export-N` | N is in `EXPORT_RUNGS` **or** `EVAL_RUNGS` |
 | `eval-<entry>-ckN` | N is in `EVAL_RUNGS`, and `<entry>` is in `SCREEN_EVALS` — or N is in `FULL_EVAL_RUNGS`, which runs the whole `EVAL_CATALOG` |
+| `gen-<entry>-ckN` | as `eval-<entry>-ckN`, for an entry with `split: true`: the GPU half, which `eval-<entry>-ckN` then scores on a CPU |
 | `eval-combined` | any `eval-` target exists |
 | `push-N` | `export-N` exists and `HF_PUSH_ORG` is set |
 | `push-evals` | `eval-combined` exists and `HF_PUSH_ORG` is set |
@@ -60,7 +62,9 @@ The two rung lists are a **union**, not a subset: an eval rung implies an export
 rung, because an eval scores a Hugging Face directory. Naming a rung in both
 lists still produces one checkpoint and one export. Every rung must sit on the
 save grid (`SAVE_INTERVAL`) and inside the run; a rung that does not fails the
-render rather than becoming a target that never dispatches.
+render rather than becoming a target that never dispatches. Either list may
+instead be `every`, on its own: each multiple of `SAVE_INTERVAL` up to
+`NUM_TRAINING_STEPS`, the final step included only when it is on the grid.
 
 ## Setup
 
@@ -96,11 +100,14 @@ Once per cluster:
    the corpus with its format, and the tokenizer. You may split it into layers
    (for example the cluster's facts, then a corpus layer), passed in order; the
    layers must not share a key. Keep them out of this repository.
-3. Build the two images and push them to a registry the cluster can pull from.
+3. Build the images and push them to a registry the cluster can pull from.
    The training image: `make -C steps/train/lm-engine image check-image
-   publish-image REGISTRY=...`. The lmeval image: `make -C steps/eval
-   image-lmeval publish-image-lmeval REGISTRY=...`. Pin both in the site file
-   by tag or digest, never `latest`.
+   publish-image REGISTRY=...`, pinned as `LME_IMAGE`. The eval images are one
+   per granite-evals family the catalog uses, pinned under `EVAL_IMAGES` (see
+   [Choosing the evals](#choosing-the-evals)); the published ones are on
+   `quay.io/granitebuild`, and `make -C steps/eval image-lmeval
+   publish-image-lmeval REGISTRY=...` builds the lmeval one yourself. Pin every
+   image by tag or digest, never `latest`.
 
 ## Running it
 
@@ -131,6 +138,10 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
   --param FULL_EVAL_RUNGS=120000
 ```
 
+`--param EVAL_RUNGS=every` screens every checkpoint the run saves instead. Mind
+the cost: it launches rungs x screened entries eval jobs (a split entry is two),
+which at the defaults is twelve rungs' worth.
+
 **Score exports that already exist.** No training, no export; one CPU job per
 rung adopts the existing directory, then the same evals and the same roll-up
 run. Use a new `RUN_NAME`: the results of a re-score are new artifacts.
@@ -143,6 +154,13 @@ gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
   --param RUNGS=20000,40000 \
   --param RUN_NAME=rescore-$(date +%Y%m%d-%H%M)
 ```
+
+`RUNGS=every` scores the whole ladder, but it needs `--param SAVE_INTERVAL=...`
+and `--param LAST_RUNG=...` too: the render runs on your machine and cannot list
+`EXPORT_DIR` on the cluster, so the series is `SAVE_INTERVAL`, 2 x
+`SAVE_INTERVAL`, ..., `LAST_RUNG`, and `LAST_RUNG` must be a multiple of
+`SAVE_INTERVAL`. A rung of the series that was never exported fails its own
+`export-N` adopt target, which names it.
 
 **A different architecture.** Layer a model file, and put `smoke.yaml` last if
 you want both:
@@ -158,6 +176,105 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
 A list or a mapping — `EVAL_CATALOG`, `KERNELS`, `NCCL_ENV` —
 can only arrive in a `--param-file`. `--param KEY=VALUE` hands every value
 through as a string, so a list passed that way renders as the text of a list.
+
+## Choosing the evals
+
+`EVAL_CATALOG` is the one statement of what a rung is scored on, and the two
+recipes hold it equal. Each entry runs through one granite-evals family's step,
+`space://steps/eval/<family>`; `SCREEN_EVALS` names the entries every evaluated
+rung gets, and a `FULL_EVAL_RUNGS` rung gets the whole catalog. An entry is a
+mapping:
+
+| Key | Default | What it sets |
+|---|---|---|
+| `name` | required | The target names (`eval-<name>-ckN`) and the results directory. Lower-case letters, digits and `-`; unique. |
+| `benchmark` | required | The benchmark id the family's step runs. |
+| `options` | required | The benchmark's own space-separated `key=value` options, verbatim. An `lm-eval` entry must set `tasks=` and `mode=`, and may not use `mode=auto`. |
+| `family` | `lmeval` | The step, and the `EVAL_IMAGES` pins: one of `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`, `nemoskills`, `officeqa`, `swebench`, `tau`, `tbench`. |
+| `split` | off | `true` generates on a GPU (`gen-<name>-ckN`) and scores on `CPU_PARTITION` (`eval-<name>-ckN`, sized by `EVAL_SCORE_CPUS` and `EVAL_SCORE_MEMORY`). Needs a `cpu` image. |
+| `image`, `image_cpu` | the family's pins | This entry's own GPU and CPU images. |
+| `dataset`, `dataset_revision` | the step's | The dataset the benchmark reads, and its pinned revision. |
+| `workers` | the step's | The benchmark's concurrency. |
+| `tool_call_parser` | the step's | vLLM's tool-call parser. |
+| `sandbox` | off | `true` gives the job an enroot cache under the run's eval directory, for families that run each task in a container. |
+| `secrets` | none | Space secret names, each handed to every target of the entry as an environment variable of the same name. |
+
+A knob left unset leaves the family step's default alone; the recipe emits
+only the keys an entry sets.
+
+The families differ in what they need:
+
+| Family | `split` | Secrets | `sandbox` | `tool_call_parser` |
+|---|---|---|---|---|
+| `lmeval`, `mcpmark` | no CPU image | | | |
+| `tbench` | no CPU image | | yes | |
+| `bird`, `ifbench`, `nemoskills`, `officeqa` | yes | | | |
+| `bfcl` | yes | | | yes |
+| `judged` | yes | `EVAL_JUDGE_API_KEY`, and `judge_base_url=` in `options` | | |
+| `tau` | yes | `EVAL_USER_API_KEY` (and `EVAL_JUDGE_API_KEY`), with `user_base_url=` and `judge_base_url=` in `options` | | yes |
+| `swebench` | yes | | yes | |
+
+The judge and user-simulator endpoints are paid APIs: those secrets must exist
+in the space before the run. The standalone recipes under
+[`recipes/evals/<family>/`](../../recipes/evals/) show each benchmark's options,
+dataset and worker count. Four worked entries:
+
+```yaml
+EVAL_CATALOG:
+  # lm-eval, unsplit: likelihood scoring on one GPU.
+  - name: base-core
+    benchmark: lm-eval
+    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base"
+  # nemoskills, split: the GPU generates, a CPU grades.
+  - name: math-500
+    family: nemoskills
+    benchmark: math-500
+    options: ""
+    split: true
+  # judged: a paid judge grades the answers.
+  - name: multi-challenge
+    family: judged
+    benchmark: multi-challenge
+    options: "judge_base_url=https://judge.example.invalid/v1"
+    split: true
+    secrets: [EVAL_JUDGE_API_KEY]
+  # swebench: each task runs in an enroot sandbox.
+  - name: swebench-verified
+    family: swebench
+    benchmark: swebench-verified
+    options: ""
+    split: true
+    sandbox: true
+    workers: 8
+```
+
+Every family the catalog names needs a `gpu` pin in the site's `EVAL_IMAGES`,
+and a `cpu` pin too if any of its entries split:
+
+```yaml
+EVAL_IMAGES:
+  lmeval:
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
+  nemoskills:
+    gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
+    cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
+```
+
+The render checks the whole catalog, not only the screened entries, so a rung
+added to `FULL_EVAL_RUNGS` later cannot be what discovers a gap. It fails on a
+family outside the list
+(`EVAL_CATALOG_family_must_be_a_granite_evals_family`), a family with no `gpu`
+pin and no `image` (`EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses`),
+and a split entry with no `cpu` pin and no `image_cpu`
+(`EVAL_CATALOG_split_entries_must_have_a_cpu_image`).
+
+**Keep chat and agentic families off a base model's screen.** `bfcl`, `tau`,
+`mcpmark`, `swebench`, `tbench`, `officeqa`, `judged` and most `nemoskills`
+benchmarks prompt in chat or call tools, which a from-scratch checkpoint has no
+template for: they score near zero, and look like a result. Their prompts are
+also long, and can exceed a short `SEQ_LEN`. Keep them out of `SCREEN_EVALS`
+and put them on the rungs of an instruction-tuned continuation, or on a final
+checkpoint, through `FULL_EVAL_RUNGS` or `pretrain-eval`.
 
 ## Publishing to Hugging Face
 
@@ -258,7 +375,7 @@ templated environment supplies the SLURM side: the cluster, account and QOS, the
 GPU constraint, the shared workdir, the container mounts, the image cache, the
 Hugging Face cache and the login hosts. The site file supplies what the targets
 name (`CPU_PARTITION`, `EVAL_PARTITION`, `HF_CACHE_PATH`, the same values as the
-environment's parameter file), the GPU models, the fabric, both images, the two
+environment's parameter file), the GPU models, the fabric, the images, the two
 roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
 `TOKENIZER_URI` (`env:///<path>` on the shared filesystem), because they are
 target inputs: `data-check` and `train` declare both, and every `export-N`
@@ -277,7 +394,8 @@ Each target lands on its own partition:
 |---|---|---|
 | `data-check`, `export-N`, `eval-combined`, `push-N`, `push-evals` (and `pretrain-eval`'s adopt targets, roll-up and push, and `cos-manifest`'s `manifest`) | `CPU_PARTITION` | no |
 | `train` | the environment's default (GPU) partition | yes |
-| `eval-<entry>-ckN` | `EVAL_PARTITION` | yes |
+| `eval-<entry>-ckN` of an unsplit entry, `gen-<entry>-ckN` | `EVAL_PARTITION` | yes |
+| `eval-<entry>-ckN` of a `split` entry (the scoring half) | `CPU_PARTITION` | no |
 
 `EVAL_PARTITION` may be preemptable: the build retries a preempted eval, and
 each entry writes to its own `output_dir`. The evals keep the environment-wide
@@ -395,6 +513,8 @@ a cluster yet. Specifically:
   ([`steps/eval/lmeval/src/generic.py`](../../steps/eval/lmeval/src/generic.py)),
   which this tree has but no published tag does. Build and push the lmeval
   family image yourself, or run with `EVAL_RUNGS` empty, as `smoke.yaml` does.
+- **Families other than `lmeval`** render and are unit-tested against each
+  family step's schema, but none has run inside this recipe, split or unsplit.
 - The first multi-node run is the test of whether NCCL goes over InfiniBand
   or falls back to sockets: run with `NCCL_DEBUG=INFO` and check that it
   reports `NET/IB` rather than `NET/Socket`.

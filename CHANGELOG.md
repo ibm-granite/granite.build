@@ -119,7 +119,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`
   (trivy) gate `publish-image`. The corpus and the tokenizer are target inputs (`DATASET_URI`,
-  `TOKENIZER_URI`), so the lineage records them.
+  `TOKENIZER_URI`), so the lineage records them. An `EVAL_CATALOG` entry may name any
+  granite-evals `family`, pinned per family in the site's `EVAL_IMAGES` (which replaces
+  `LMEVAL_IMAGE`), split into a GPU generate and a CPU score target with `split: true`, and
+  `EVAL_RUNGS=every` (`RUNGS=every` in `pretrain-eval`) scores each saved checkpoint.
 
 - **`lm-eval` generic benchmark bridge (#745)** — `benchmark: lm-eval` in the `lmeval` family
   runs any task or group the pinned lm-evaluation-harness knows, chosen by the recipe's

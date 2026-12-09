@@ -53,6 +53,12 @@ SEQ_LEN: 8192
 # why each entry is spelled the way it is. A list, so it can only be replaced from
 # a --param-file, never from --param.
 #
+# Optional per entry: `family` (default lmeval), `split` (generate on a GPU, score on
+# a CPU), `image`/`image_cpu`, `dataset`/`dataset_revision`, `workers`,
+# `tool_call_parser`, `sandbox` and `secrets`. Unset knobs keep the step's defaults;
+# each family needs an EVAL_IMAGES pin in the site file. ../README.md ("Choosing the
+# evals") has the table, the families and worked entries.
+#
 # `mode` is spelled out on every lm-eval entry because a BASE model is being
 # scored: `mode=auto` would hand a model with no chat template to the chat protocol
 # and produce numbers that look valid and mean nothing. The render refuses an

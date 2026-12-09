@@ -81,6 +81,10 @@ LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
 EVAL_IMAGES:
   lmeval:
     gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
+  # A catalog entry with `family: nemoskills` (and `split: true`) would need:
+  # nemoskills:
+  #   gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
+  #   cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
 
 # ─── Recipe: paths on the shared filesystem ──────────────────────────
 # Where runs are written, and where evals are written.
