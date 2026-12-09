@@ -311,6 +311,10 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
                 ln -sfn "$SRC" "$DST"
                 echo "pretrain-eval: ckpt_$${N} -> $SRC"
                 ls -l "$DST"
+                # The SkyPilot monitor registers an output only from this marker;
+                # without it the target succeeds with no hf_model and no eval of
+                # this rung is ever dispatched.
+                echo "GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:$DST"
             # SLURM: the CPU partition, without the environment-wide GPU
             # constraint (as the environment does for hfpull/hfpush).
             zone: "$${CPU_PARTITION}"
@@ -865,6 +869,9 @@ $${ eval_gpu() }
                 GB_REPORT_PY
                 python -I report.py "$ROOT" --out "$OUT"
                 ls -l "$OUT"
+                # Registers the report output (the SkyPilot monitor reads only this
+                # marker); without it push-evals is never dispatched.
+                echo "GB_ARTIFACT_ID:report GB_ARTIFACT_PATH:$OUT"
             # One CPU job: a few hundred small JSON files, read once.
             # SLURM: the CPU partition, without the environment-wide GPU
             # constraint (as the environment does for hfpull/hfpush).

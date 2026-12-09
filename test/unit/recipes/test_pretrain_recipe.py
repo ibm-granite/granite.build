@@ -2075,3 +2075,29 @@ def test_hf_push_org_is_a_site_key_and_hf_push_repo_a_parameter():
     assert site["HF_PUSH_ORG"] == ""
     assert "HF_RESOURCE_GROUP_ID" not in params
     assert site["HF_RESOURCE_GROUP_ID"] == ""
+
+
+# ─── Output registration ──────────────────────────────────────────────────────
+
+
+def _unregistered_outputs(rendered):
+    """(target, output) pairs a command target declares but never prints.
+
+    The SkyPilot monitor registers an output only from a
+    GB_ARTIFACT_ID:<name> GB_ARTIFACT_PATH:<path> line in the job's log. A command
+    target without it still reports SUCCESS, with no output, and every target bound
+    to that output is silently never dispatched."""
+    missing = []
+    for name, target in rendered["granite.build"]["targets"].items():
+        for step in target["steps"]:
+            if not step["step_uri"].endswith("/command"):
+                continue
+            command = step["config"]["command_config"]["command"]
+            for output in target.get("outputs") or {}:
+                if f"GB_ARTIFACT_ID:{output} GB_ARTIFACT_PATH:" not in command:
+                    missing.append((name, output))
+    return missing
+
+
+def test_every_command_output_is_registered(tmp_path):
+    assert _unregistered_outputs(_render(tmp_path, **_EVERY_TARGET)) == []

@@ -858,3 +858,32 @@ def test_split_placement_is_cpu_for_score_and_eval_for_generate(tmp_path):
     assert _placement(_config(rendered, "eval-ns-ck2")) == "cpu"
     assert _placement(_config(rendered, "gen-ns-ck2")) == "eval"
     _assert_one_placement_each(rendered)
+
+
+# ─── Output registration ──────────────────────────────────────────────────────
+
+
+def test_every_command_output_is_registered(tmp_path):
+    """The adopt targets and the roll-up are command targets: the SkyPilot monitor
+    registers their outputs only from a GB_ARTIFACT_ID line, and without one each
+    reports SUCCESS with no output while every eval bound to it never dispatches
+    (the first cluster run of this recipe ran export-2 and export-4 and stopped)."""
+    rendered = _render(tmp_path, HF_PUSH_ORG="example-org")
+    missing = []
+    for name, target in _targets(rendered).items():
+        (step,) = target["steps"]
+        if not step["step_uri"].endswith("/command"):
+            continue
+        command = step["config"]["command_config"]["command"]
+        for output in target.get("outputs") or {}:
+            if f"GB_ARTIFACT_ID:{output} GB_ARTIFACT_PATH:" not in command:
+                missing.append((name, output))
+    assert missing == []
+
+
+def test_the_adopt_target_registers_its_run_scoped_link(tmp_path):
+    command = _config(_render(tmp_path), "export-10000")["command_config"]["command"]
+    assert 'GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:$DST' in command
+    assert 'DST="/' in command and command.index("ln -sfn") < command.index(
+        "GB_ARTIFACT_ID:hf_model"
+    )
