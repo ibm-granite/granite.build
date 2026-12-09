@@ -268,7 +268,7 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
             # benchmark's own options, from the catalog entry verbatim.
             benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
             options: "$${ (e.get('options') or '') | string }"
-            image: "$${LMEVAL_IMAGE}"
+            image: "$${ EVAL_IMAGES['lmeval']['gpu'] }"
             # Resolved by gbserver from the binding above: the exported Hugging Face
             # directory of THIS rung.
             model_path: "{{ bindings.hf_model.binding.path }}"

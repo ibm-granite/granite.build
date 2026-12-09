@@ -93,10 +93,12 @@ _SITE_KEYS = {
     "COS_REGION": "example-region",
     "GPU_ACCELERATOR": "H100",
     "NCCL_ENV": {"NCCL_IB_HCA": "example_hca0,example_hca1"},
-    # The eval fan-out's site facts: a registry ref, two filesystem roots and the
-    # accelerator model one eval GPU is asked for. None of them is an experiment
-    # knob, so none of them may sit in parameters.yaml.
-    "LMEVAL_IMAGE": "registry.example.org/my-team/granite-evals-lmeval:0.1.0",
+    # The eval fan-out's site facts: one image pin per eval family, two filesystem
+    # roots and the accelerator model one eval GPU is asked for. None of them is an
+    # experiment knob, so none of them may sit in parameters.yaml.
+    "EVAL_IMAGES": {
+        "lmeval": {"gpu": "registry.example.org/my-team/granite-evals-lmeval:0.1.0"},
+    },
     "EVAL_ROOT": "/shared/evals",
     "HF_CACHE_PATH": "/shared/hf-cache",
     "EVAL_ACCELERATORS": "H100",
@@ -1357,7 +1359,7 @@ def test_eval_serves_one_gpu_with_the_runs_own_context_length(tmp_path):
     config = _config(_render(tmp_path, EVAL_RUNGS="10000"), "eval-base-core-ck10000")
     assert config["served_model_name"] == f"{params['EXP']}-ckpt_10000"
     assert int(config["max_model_len"]) == int(params["SEQ_LEN"])
-    assert config["image"] == _SITE_KEYS["LMEVAL_IMAGE"]
+    assert config["image"] == _SITE_KEYS["EVAL_IMAGES"]["lmeval"]["gpu"]
     assert config["hf_home"] == _SITE_KEYS["HF_CACHE_PATH"]
     assert str(config["limit"]) == str(params["EVAL_LIMIT"])
     assert config["phase"] == "all"
@@ -1366,6 +1368,17 @@ def test_eval_serves_one_gpu_with_the_runs_own_context_length(tmp_path):
     resources = config["launcher_config"]["resources"]
     assert resources["accelerators"] == f"{_SITE_KEYS['EVAL_ACCELERATORS']}:1"
     assert int(resources["memory"]) == int(params["EVAL_MEMORY"])
+
+
+def test_lmeval_image_is_retired():
+    """EVAL_IMAGES pins one image per eval family; the single-family LMEVAL_IMAGE
+    is dropped, not kept as an alias, so no recipe or example site names it."""
+    for path in (
+        _BUILD,
+        _PRETRAIN / "pretrain-eval" / "build.yaml",
+        _PRETRAIN / "site.example.yaml",
+    ):
+        assert "LMEVAL_IMAGE" not in path.read_text(encoding="utf-8"), path
 
 
 def test_each_eval_declares_the_results_output(tmp_path):

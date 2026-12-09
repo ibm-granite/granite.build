@@ -70,11 +70,17 @@ EVAL_ACCELERATORS: "A100"
 
 # ─── Recipe: images ──────────────────────────────────────────────────
 # The lm-engine pretraining image (steps/train/lm-engine/Dockerfile.gpu, built and
-# pushed to a registry this cluster can pull from) and the granite-evals lmeval
-# image the eval fan-out runs. Pin both by tag or digest, never `latest`: a build
-# that resumes weeks later must run the same code.
+# pushed to a registry this cluster can pull from) and the granite-evals images the
+# eval fan-out runs. Pin every image by tag or digest, never `latest`: a build that
+# resumes weeks later must run the same code.
 LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
-LMEVAL_IMAGE: "registry.example.org/example/granite-evals-lmeval:0.1.0"
+# One pin per granite-evals family the catalog uses: `gpu` for every family, plus
+# `cpu` for a family whose entries split generate and score. A map, so it can only
+# come from a --param-file. The public pins live on quay.io/granitebuild; see each
+# recipes/evals/<family>/*/skypilot/parameters.yaml.
+EVAL_IMAGES:
+  lmeval:
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
 
 # ─── Recipe: paths on the shared filesystem ──────────────────────────
 # Where runs are written, and where evals are written.
