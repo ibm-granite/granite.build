@@ -56,8 +56,10 @@ LEAK = re.compile(
 # Keys a parameter file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
 # is read only when EVAL_QOS is set. A recipe with no eval lane omits both.
 # IO_TIME_LIMIT defaults to "00:45:00" (the I/O steps' SLURM time limit).
-# UV_CACHE_DIR defaults to "", which keeps SkyPilot's node-local uv cache.
-OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION", "IO_TIME_LIMIT", "UV_CACHE_DIR"})
+# UV_CACHE_DIR defaults to "", which keeps gbserver's <workdir>/.sky_uv default.
+OPTIONAL_KEYS = frozenset(
+    {"EVAL_QOS", "EVAL_PARTITION", "IO_TIME_LIMIT", "UV_CACHE_DIR"}
+)
 
 _VALUE = re.compile(r"\$\$\{\s*([A-Za-z_][A-Za-z0-9_]*)")
 _LOOP_VAR = re.compile(r"<%-?\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b")

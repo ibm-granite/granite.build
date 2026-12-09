@@ -9,11 +9,12 @@ on a real ClusterInfo. The login-node lookups it makes over SSH (SlurmClient, th
 runtime and base dirs) are replaced, so the tests run offline.
 """
 
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -56,8 +57,9 @@ _SKYPILOT_DEFAULT = _env_setup(command_runner.SlurmCommandRunner)
 
 def _runners(
     monkeypatch: pytest.MonkeyPatch,
-    cluster_config: Dict[str, str],
+    cluster_config: Dict[str, Any],
     slurm_user: Optional[str] = None,
+    sky_base_dir: str = "/shared",
 ) -> List[command_runner.SlurmCommandRunner]:
     """The runners get_command_runners builds with ``cluster_config`` set.
 
@@ -68,6 +70,8 @@ def _runners(
             config lookup returns, e.g. ``{"uv_cache_dir": "/shared/.sky_uv"}``.
         slurm_user: SkyPilot's submit user (``submit_as_user``), or None to run
             as the login user, ``granitebuild``.
+        sky_base_dir: What SkyPilot resolves the cluster's base dir to: the
+            ``workdir`` with its ``$VAR``s expanded, when one is set.
 
     Returns:
         The runners, one per node of a one-node cluster.
@@ -94,7 +98,9 @@ def _runners(
     monkeypatch.setattr(
         slurm_instance, "_resolve_skypilot_runtime_dir", lambda *a: "/tmp/c"
     )
-    monkeypatch.setattr(slurm_instance, "_resolve_sky_base_dir", lambda *a: "/shared")
+    monkeypatch.setattr(
+        slurm_instance, "_resolve_sky_base_dir", lambda *a: sky_base_dir
+    )
     instance = common.InstanceInfo(
         instance_id="job2-c1-0",
         internal_ip="c1",
@@ -142,6 +148,81 @@ def test_the_folders_are_named_after_the_submit_user_when_there_is_one(monkeypat
     )
     assert "/shared/.sky_uv/uv_cache_alice" in _env_setup(runner)
     assert "/shared/.sky_uv/uv_python_alice" in _env_setup(runner)
+
+
+def test_a_workdir_defaults_the_cache_to_its_sky_uv_folder(monkeypatch):
+    (runner,) = _runners(
+        monkeypatch, {"workdir": "/shared/gb"}, sky_base_dir="/shared/gb"
+    )
+    assert _env_setup(runner) == sky_patches.uv_env_setup(
+        "/shared/gb/.sky_uv", "granitebuild", _SKYPILOT_DEFAULT
+    )
+
+
+def test_the_default_uses_the_resolved_workdir(monkeypatch):
+    # SkyPilot expands the workdir's $VARs on the login node; the default
+    # follows the expanded path.
+    (runner,) = _runners(
+        monkeypatch, {"workdir": "$HOME/sky"}, sky_base_dir="/home/granitebuild/sky/"
+    )
+    assert "gb_uv_base=/home/granitebuild/sky/.sky_uv;" in _env_setup(runner)
+
+
+def test_the_default_folders_are_named_after_the_submit_user(monkeypatch):
+    (runner,) = _runners(
+        monkeypatch,
+        {"workdir": "/shared/gb"},
+        slurm_user="alice",
+        sky_base_dir="/shared/gb",
+    )
+    assert "gb_uv_cache=/shared/gb/.sky_uv/uv_cache_alice;" in _env_setup(runner)
+    assert "gb_uv_python=/shared/gb/.sky_uv/uv_python_alice;" in _env_setup(runner)
+
+
+def test_an_explicit_uv_cache_dir_wins_over_the_default(monkeypatch):
+    (runner,) = _runners(
+        monkeypatch,
+        {"workdir": "/shared/gb", "uv_cache_dir": "/proj/uv"},
+        sky_base_dir="/shared/gb",
+    )
+    assert _env_setup(runner) == sky_patches.uv_env_setup(
+        "/proj/uv", "granitebuild", _SKYPILOT_DEFAULT
+    )
+
+
+def test_false_keeps_the_node_local_cache_with_a_workdir(monkeypatch):
+    (runner,) = _runners(
+        monkeypatch,
+        {"workdir": "/shared/gb", "uv_cache_dir": False},
+        sky_base_dir="/shared/gb",
+    )
+    assert _env_setup(runner) == _SKYPILOT_DEFAULT
+
+
+def test_an_invalid_default_is_skipped(monkeypatch, caplog):
+    # The launch goes on with SkyPilot's node-local cache.
+    caplog.set_level(logging.DEBUG, logger=sky_patches.__name__)
+    (runner,) = _runners(monkeypatch, {"workdir": "/a/.."}, sky_base_dir="/a/..")
+    assert _env_setup(runner) == _SKYPILOT_DEFAULT
+    assert "keeping the node-local uv cache" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("uv_cache_dir", "workdir", "expected"),
+    [
+        (None, None, None),
+        (None, "/shared/gb", "/shared/gb/.sky_uv"),
+        (None, "/shared/gb/", "/shared/gb/.sky_uv"),
+        (None, "/", "/.sky_uv"),
+        (None, "/a/../b", None),
+        ("/proj/uv", "/shared/gb", "/proj/uv"),
+        ("/proj/uv", None, "/proj/uv"),
+        (False, "/shared/gb", None),
+        (False, None, None),
+    ],
+)
+def test_uv_cache_dir_for(uv_cache_dir, workdir, expected):
+    assert sky_patches.uv_cache_dir_for(uv_cache_dir, workdir) == expected
 
 
 def test_the_runner_reads_the_export_from_the_instance():
@@ -341,7 +422,7 @@ def test_the_shell_falls_back_when_it_cannot_create_the_folders(tmp_path, shell_
 _BAD_PATHS = ["~/.sky_uv", "relative/uv", "/", "//", "/a/../b", "/a/..", "/.."]
 
 
-def _validate(value: str) -> None:
+def _validate(value: Any) -> None:
     """Validate a config that sets ``uv_cache_dir`` to ``value``.
 
     Args:
@@ -359,6 +440,16 @@ def _validate(value: str) -> None:
 @pytest.mark.parametrize("path", ["/proj/llmb/.sky_uv", "/a/b..c/", "/a/.uv"])
 def test_the_schema_accepts_an_absolute_path(path):
     _validate(path)
+
+
+def test_the_schema_accepts_false():
+    _validate(False)
+
+
+@pytest.mark.parametrize("value", [True, "", 0])
+def test_the_schema_rejects_other_non_paths(value):
+    with pytest.raises(ValueError, match="uv_cache_dir"):
+        _validate(value)
 
 
 @pytest.mark.parametrize("path", _BAD_PATHS)
