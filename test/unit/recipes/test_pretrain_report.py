@@ -176,6 +176,43 @@ def test_missing_results_is_a_blank_cell(tmp_path):
     assert "no results.json" in (root / "summary.md").read_text()
 
 
+def test_a_headline_only_family_gives_a_summary_and_a_headline_row(tmp_path):
+    """Any granite-evals family's record rolls up beside lm-eval's: the script
+    reads the shared results.json schema, never a family's own fields."""
+    root = tmp_path / "run"
+    _write(
+        root,
+        "ckpt_2",
+        "base-core",
+        _record(
+            "base-core",
+            "accuracy",
+            0.25,
+            400,
+            details={"per_task": {"arc_easy": {"accuracy": 0.3, "n": 200}}},
+        ),
+    )
+    _write(
+        root,
+        "ckpt_2",
+        "ns",
+        {
+            "benchmark": "nemoskills",
+            "metric": "symbolic_correct",
+            "value": 0.0,
+            "n": 20,
+            "details": {},
+        },
+    )
+    _run(root)
+    rows = _csv(root / "summary.csv")
+    assert rows[0] == ["rung", "base-core", "ns"]
+    assert rows[1:] == [["2", "0.25", "0.0"]]
+    body = _csv(root / "per_task.csv")[1:]
+    assert ["2", "ns", "(headline)", "symbolic_correct", "0.0", "20"] in body
+    assert "symbolic_correct" in (root / "summary.md").read_text()
+
+
 # --- tolerated oddities ----------------------------------------------------
 
 
