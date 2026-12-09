@@ -23,18 +23,33 @@ ran `tar -xOf` per layer, N+1 scans). python3 is already a dependency of the
 gate (the Makefile's recipes run it on the build host: PYTHON3 ?= python3;
 scripts/trivy-ignore.py at scan time).
 
+The legacy `docker save` layout (moby `tarexport`) writes a layer that
+duplicates one already saved (the same diffID, e.g. repeated empty layers)
+not as a second copy but as a LINK: a symlink `<id>/layer.tar ->
+../<other>/layer.tar`, or a hardlink whose linkname is the first copy's
+archive path. manifest.json still lists the linked path, so the pass also
+records link members with their targets -- a symlink resolves against its
+own member's directory, a hardlink's linkname is an archive path, and a
+target that escapes the archive root is unreadable -- and every listed
+layer is mapped through them afterwards, chains followed up to
+MAX_LINK_DEPTH hops (a loop never ends, so it counts as too deep). A
+whiteout found in the target counts for the linking layer too, reported
+under the listed name with an "(→ target)" suffix.
+
 Exit codes: 0 = no whiteouts, 1 = whiteouts found, 2 = could not read. Fails
 closed: any read error -- a truncated archive, an I/O or compression error --
 is exit 2, never a silently skipped layer, and every layer manifest.json
-lists must have been seen in the archive AND parsed as a tar; a listed layer
-that is absent or unreadable is exit 2. A member that is not a listed layer
-and does not parse as a tar is fine (docker archives carry non-layer members,
-e.g. the config JSON). The outer stream is sequential, so each nested layer
-is fully consumed before the pass moves on (tarfile's stream mode skips what
-a nested stream left unread).
+lists must have been seen in the archive AND parsed as a tar -- directly or
+through its link chain; a listed layer that is absent or unreadable is
+exit 2. A member that is not a listed layer and does not parse as a tar is
+fine (docker archives carry non-layer members, e.g. the config JSON). The
+outer stream is sequential, so each nested layer is fully consumed before
+the pass moves on (tarfile's stream mode skips what a nested stream left
+unread).
 """
 
 import json
+import posixpath
 import sys
 import tarfile
 import zlib
@@ -42,6 +57,11 @@ import zlib
 EXIT_NO_WHITEOUTS = 0
 EXIT_WHITEOUTS = 1
 EXIT_UNREADABLE = 2
+
+# How many link members a listed layer may be mapped through before the
+# chain counts as unreadable (a symlink loop never terminates, so it hits
+# this too).
+MAX_LINK_DEPTH = 8
 
 # The exception faces of "could not read": tarfile's own errors (ReadError for
 # a truncated or non-tar stream, CompressionError, StreamError), I/O and EOF,
@@ -59,24 +79,48 @@ def has_whiteout_component(name):
     return any(part.startswith(".wh.") for part in name.split("/"))
 
 
+def link_target(member):
+    """The archive path a symlink/hardlink member points at, or None.
+
+    A symlink resolves relative to the directory of its own member name; a
+    hardlink's linkname is an archive path. Both are normalised, and a
+    target that escapes the archive root (absolute, or above it via `..`)
+    is unreadable: None.
+    """
+    if member.islnk():
+        target = posixpath.normpath(member.linkname)
+    else:
+        target = posixpath.normpath(
+            posixpath.join(posixpath.dirname(member.name), member.linkname)
+        )
+    if target.startswith("/") or target == ".." or target.startswith("../"):
+        return None
+    return target
+
+
 def scan_archive(prog, tar):
     """One streaming pass over `tar`.
 
-    Returns (manifest_bytes, layer_state): manifest.json's content (None when
-    the archive has no such member) and, per regular-file member, either the
-    list of whiteout entries it carries (it parsed as a tar) or False (it did
-    not). Any error reading the OUTER archive is exit 2; a member that does
-    not parse as a nested tar only fails the gate later, if the manifest
-    lists it as a layer.
+    Returns (manifest_bytes, layer_state, links): manifest.json's content
+    (None when the archive has no such member); per regular-file member,
+    either the list of whiteout entries it carries (it parsed as a tar) or
+    False (it did not); and per symlink/hardlink member, the archive path it
+    points at (None when it escapes the archive root). Any error reading the
+    OUTER archive is exit 2; a member that does not parse as a nested tar
+    only fails the gate later, if the manifest lists it as a layer.
     """
     manifest = None
     layer_state = {}
+    links = {}
     try:
         with tarfile.open(tar, mode="r|*") as archive:
             for member in archive:
                 if member.name == "manifest.json":
                     if member.isreg():
                         manifest = archive.extractfile(member).read()
+                    continue
+                if member.issym() or member.islnk():
+                    links[member.name] = link_target(member)
                     continue
                 if not member.isreg():
                     continue
@@ -93,7 +137,7 @@ def scan_archive(prog, tar):
                     layer_state[member.name] = entries
     except READ_ERRORS as e:
         fail(prog, "%s: could not read the archive (%s)" % (tar, e))
-    return manifest, layer_state
+    return manifest, layer_state, links
 
 
 def manifest_layers(prog, tar, manifest):
@@ -124,6 +168,50 @@ def manifest_layers(prog, tar, manifest):
     return layers
 
 
+def resolve_layer(prog, tar, layer, layer_state, links):
+    """Map a manifest-listed layer to its recorded state, following links.
+
+    Returns (entries, target): the whiteout list of the regular member the
+    layer resolves to (False when that member did not parse as a tar), and
+    that member's name when `layer` is itself a link (None when it is a
+    regular member, so callers can name it as-is). Exit 2 when the layer is
+    absent, when a link chain is longer than MAX_LINK_DEPTH hops (a loop
+    never ends, so it counts as too deep) or escapes the archive root, or
+    when the final target is absent.
+    """
+    if layer not in links:
+        if layer not in layer_state:
+            fail(
+                prog,
+                "%s: layer %s is listed in manifest.json but absent from the "
+                "archive; refusing to pass it" % (tar, layer),
+            )
+        return layer_state[layer], None
+    current = layer
+    for _ in range(MAX_LINK_DEPTH):
+        target = links[current]
+        if target is None:
+            fail(
+                prog,
+                "%s: layer %s is a link escaping the archive root; refusing "
+                "to pass it" % (tar, layer),
+            )
+        if target in layer_state:
+            return layer_state[target], target
+        if target not in links:
+            fail(
+                prog,
+                "%s: layer %s links to %s, which is absent from the archive; "
+                "refusing to pass it" % (tar, layer, target),
+            )
+        current = target
+    fail(
+        prog,
+        "%s: layer %s is a link chain longer than %d hops (or a loop); "
+        "refusing to pass it" % (tar, layer, MAX_LINK_DEPTH),
+    )
+
+
 def main(argv):
     prog = argv[0]
     if len(argv) != 2:
@@ -131,26 +219,21 @@ def main(argv):
         return EXIT_UNREADABLE
     tar = argv[1]
 
-    manifest, layer_state = scan_archive(prog, tar)
+    manifest, layer_state, links = scan_archive(prog, tar)
     layers = manifest_layers(prog, tar, manifest)
 
     offending = []
     for layer in layers:
-        if layer not in layer_state:
-            fail(
-                prog,
-                "%s: layer %s is listed in manifest.json but absent from the "
-                "archive; refusing to pass it" % (tar, layer),
-            )
-        entries = layer_state[layer]
+        entries, target = resolve_layer(prog, tar, layer, layer_state, links)
+        where = layer if target is None else "%s (→ %s)" % (layer, target)
         if entries is False:
             fail(
                 prog,
                 "%s: %s: not readable as a tar layer; refusing to pass it"
-                % (tar, layer),
+                % (tar, where),
             )
         if entries:
-            offending.append((layer, entries))
+            offending.append((where, entries))
 
     if offending:
         for layer, entries in offending:

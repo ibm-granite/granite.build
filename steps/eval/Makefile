@@ -192,7 +192,7 @@ define scan-image
 	echo "[scan] saving $(1)"; \
 	$(DOCKER) save -o "$$tar" $(1) || { rm -f "$$tar"; exit 1; }; \
 	echo "[scan] overlay whiteout gate for $(1)"; \
-	sh "$(WHITEOUT_CHECK)" "$$tar"; wrc=$$?; \
+	PYTHON3="$(PYTHON3)" sh "$(WHITEOUT_CHECK)" "$$tar"; wrc=$$?; \
 	case $$wrc in \
 		0) ;; \
 		1) rm -f "$$tar"; echo "[scan] FAILED: $(1) has overlay whiteout entries (above); an unprivileged unsquashfs (Pyxis) cannot apply them, so the container would not start on SLURM. A family layer may only ADD to its base." >&2; exit 1 ;; \
