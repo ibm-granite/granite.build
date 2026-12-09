@@ -33,7 +33,13 @@ EXP: "nemotron-g4-350m-fused-500B"
 EXPORT_DIR: ""
 # The rungs to score, by optimizer step. Each must be a ckpt_<N>/hf under
 # EXPORT_DIR; the adopt target fails fast, naming the rung, if one is missing.
+# `every`, on its own, scores SAVE_INTERVAL, 2 x SAVE_INTERVAL, ..., LAST_RUNG.
 RUNGS: ""
+# The series RUNGS=every expands to, used only then: the training run's save
+# interval and the last rung it exported, which must be a multiple of it. The
+# render cannot list EXPORT_DIR (it is on the cluster), so both are spelled here.
+SAVE_INTERVAL: ""
+LAST_RUNG: ""
 # Among RUNGS, the rungs that get the WHOLE catalog instead of the screening
 # subset. A rung here that is not in RUNGS fails the render.
 FULL_EVAL_RUNGS: ""

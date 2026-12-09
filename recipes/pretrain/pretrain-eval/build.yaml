@@ -53,10 +53,35 @@ granite.build:
 # the ones that get the whole catalog instead of the screening subset. A rung named
 # by FULL_EVAL_RUNGS but not by RUNGS is a typo that would otherwise score nothing
 # while the build reports SUCCESS, so it fails the render.
+#
+# RUNGS=every, on its own, stands for SAVE_INTERVAL, 2 x SAVE_INTERVAL, ...,
+# LAST_RUNG. It is expanded from those two numbers rather than by listing
+# EXPORT_DIR, because EXPORT_DIR is on the cluster's shared filesystem and the CLI
+# renders this file locally. A rung of the series that was never exported is
+# caught by its own adopt target, export-<N>, which fails fast naming it.
+<%- set RUNG_LIST = (RUNGS | string | replace(" ", "")).split(",") %>
 <%- set EVALS = [] %>
-<%- for n in (RUNGS | string | replace(" ", "")).split(",") if n %>
+<%- set STEP = (SAVE_INTERVAL | string).strip() %>
+<%- set LAST = (LAST_RUNG | string).strip() %>
+<%- if RUNG_LIST == ["every"] %>
+<%- if not STEP or not LAST %>
+$${ RUNGS_every_must_have_SAVE_INTERVAL_and_LAST_RUNG }
+<%- endif %>
+<%- set STEP = STEP | int %>
+<%- set LAST = LAST | int %>
+<%- if STEP <= 0 or LAST <= 0 or LAST % STEP != 0 %>
+$${ LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL }
+<%- endif %>
+<%- for i in range(1, LAST // STEP + 1) %>
+<%- set _ = EVALS.append(i * STEP) %>
+<%- endfor %>
+<%- elif "every" in RUNG_LIST %>
+$${ RUNGS_every_must_stand_alone }
+<%- else %>
+<%- for n in RUNG_LIST if n %>
 <%- set _ = EVALS.append(n | int) %>
 <%- endfor %>
+<%- endif %>
 <%- set EVALS = EVALS | unique | sort | list %>
 <%- if not EVALS %>
 $${ RUNGS_must_name_at_least_one_exported_rung }

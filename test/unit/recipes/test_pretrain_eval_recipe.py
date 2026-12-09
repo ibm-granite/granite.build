@@ -135,6 +135,48 @@ def test_a_full_rung_outside_rungs_fails_the_render(tmp_path):
         )
 
 
+# RUNGS=every expands from SAVE_INTERVAL and LAST_RUNG, not from EXPORT_DIR: the
+# render runs locally and cannot list the cluster's shared filesystem.
+def test_every_scores_each_rung_of_the_series(tmp_path):
+    rendered = _render(tmp_path, RUNGS="every", SAVE_INTERVAL="2", LAST_RUNG="6")
+    assert set(_targets(rendered)) == {
+        "export-2",
+        "export-4",
+        "export-6",
+        "eval-base-core-ck2",
+        "eval-base-core-ck4",
+        "eval-base-core-ck6",
+        "eval-combined",
+    }
+
+
+@pytest.mark.parametrize(
+    "series", [dict(SAVE_INTERVAL="", LAST_RUNG="6"), dict(SAVE_INTERVAL="2")]
+)
+def test_every_needs_the_series(tmp_path, series):
+    with pytest.raises(
+        Exception, match="RUNGS_every_must_have_SAVE_INTERVAL_and_LAST_RUNG"
+    ):
+        _render_text(tmp_path, **dict(_RENDER, RUNGS="every", **series))
+
+
+def test_last_rung_must_be_on_the_grid(tmp_path):
+    with pytest.raises(
+        Exception, match="LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL"
+    ):
+        _render_text(
+            tmp_path, **dict(_RENDER, RUNGS="every", SAVE_INTERVAL="2", LAST_RUNG="5")
+        )
+
+
+def test_every_must_stand_alone(tmp_path):
+    with pytest.raises(Exception, match="RUNGS_every_must_stand_alone"):
+        _render_text(
+            tmp_path,
+            **dict(_RENDER, RUNGS="every,2", SAVE_INTERVAL="2", LAST_RUNG="6"),
+        )
+
+
 # ─── The adopt targets ────────────────────────────────────────────────────────
 
 
