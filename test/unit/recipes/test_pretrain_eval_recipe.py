@@ -474,3 +474,73 @@ def test_an_entry_image_cpu_satisfies_split(tmp_path):
         {"lmeval": {"gpu": "g"}},
     )
     _render_text(tmp_path, layer, **_RENDER)
+
+
+def _step_of(rendered, target):
+    (step,) = _targets(rendered)[target]["steps"]
+    return step
+
+
+def test_an_unsplit_entry_runs_its_familys_step(tmp_path):
+    ns = {
+        "name": "ns",
+        "family": "nemoskills",
+        "benchmark": "nemoskills",
+        "options": "benchmark=math-500",
+        "dataset": "/d",
+        "dataset_revision": "sha256:ab",
+    }
+    layer = _catalog_layer(tmp_path, [_BASE_CORE, ns], _IMAGES)
+    rendered = yaml.safe_load(_render_text(tmp_path, layer, **_RENDER))
+    step = _step_of(rendered, "eval-ns-ck2")
+    assert step["step_uri"] == "space://steps/eval/nemoskills"
+    config = step["config"]
+    assert config["image"] == "reg/nemoskills-gpu:1"
+    assert config["phase"] == "all"
+    assert config["dataset"] == "/d"
+    assert config["dataset_revision"] == "sha256:ab"
+    step = _step_of(rendered, "eval-base-core-ck2")
+    assert step["step_uri"] == "space://steps/eval/lmeval"
+    assert step["config"]["image"] == "reg/lmeval-gpu:1"
+
+
+def test_an_entry_image_overrides_the_family_pin(tmp_path):
+    layer = _catalog_layer(tmp_path, [dict(_BASE_CORE, image="reg/other:2")], _IMAGES)
+    rendered = yaml.safe_load(_render_text(tmp_path, layer, **_RENDER))
+    assert _config(rendered, "eval-base-core-ck2")["image"] == "reg/other:2"
+
+
+def test_unset_knobs_leave_the_step_defaults(tmp_path):
+    """The family steps' defaults are not empty (workers, tool_call_parser): a key
+    emitted empty would override them, so an unset knob is no key at all."""
+    config = _config(_render(tmp_path, RUNGS="10000"), "eval-base-core-ck10000")
+    for key in (
+        "workers",
+        "tool_call_parser",
+        "dataset",
+        "dataset_revision",
+        "sandbox_cache",
+        "skypilot",
+    ):
+        assert key not in config, key
+
+
+def test_set_knobs_pass_through(tmp_path):
+    entry = dict(
+        _BASE_CORE,
+        workers=8,
+        tool_call_parser="hermes",
+        sandbox=True,
+        secrets=["EVAL_JUDGE_API_KEY"],
+    )
+    layer = _catalog_layer(tmp_path, [entry], _IMAGES)
+    rendered = yaml.safe_load(_render_text(tmp_path, layer, **_RENDER))
+    config = _config(rendered, "eval-base-core-ck2")
+    params = _layered(tmp_path)
+    assert str(config["workers"]) == "8"
+    assert config["tool_call_parser"] == "hermes"
+    root = str(params["EVAL_ROOT"]).rstrip("/")
+    assert config["sandbox_cache"] == f"{root}/{params['EXP']}/e1/enroot-cache"
+    assert config["skypilot"]["secrets"]["secret_names_to_use_as_env_variable"] == [
+        {"env_name": "EVAL_JUDGE_API_KEY"}
+    ]

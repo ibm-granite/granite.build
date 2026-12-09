@@ -40,14 +40,21 @@ _PARAMS = _RECIPE / "parameters.yaml"
 _STEPS = _REPO / "steps"
 _RENDER_CONFIG = _STEPS / "train/lm-engine/pretrain/skypilot/src/render_config.py"
 
-# step_uri -> the file whose `config` is that step's schema. All four are in use;
+# step_uri -> the file whose `config` is that step's schema. All are in use (the
+# eval step is space://steps/eval/<family>, one per family);
 # test_every_step_uri_is_expected holds the set to exactly these.
 _STEP_SCHEMAS = {
     "space://steps/train/lm-engine/pretrain": _STEPS
     / "train/lm-engine/pretrain/skypilot/step-template.yaml",
     "space://steps/train/lm-engine/export": _STEPS
     / "train/lm-engine/export/skypilot/step-template.yaml",
-    "space://steps/eval/lmeval": _STEPS / "eval/lmeval/skypilot/step-template.yaml",
+    # The eval families an EVAL_CATALOG entry can name (its `family`): the steps/eval
+    # steps that share the granite-evals config contract.
+    **{
+        f"space://steps/eval/{t.parts[-3]}": t
+        for t in sorted((_STEPS / "eval").glob("*/skypilot/step-template.yaml"))
+        if "output_dir.j2" in t.read_text(encoding="utf-8")
+    },
     # The roll-up runs the built-in command step, whose schema is gbserver's own.
     "space://steps/command": _REPO
     / "src/gbserver/builtins/steps/skypilot/command/step.yaml",
@@ -834,6 +841,11 @@ def test_every_expected_step_exists():
 def test_every_step_uri_is_expected(tmp_path):
     raw = _BUILD.read_text(encoding="utf-8")
     uris = set(re.findall(r"step_uri:\s*\"?([^\s\"]+)", raw))
+    # The eval targets' step is templated on the entry's family.
+    templated = "space://steps/eval/$${fam}"
+    assert templated in uris
+    uris.discard(templated)
+    uris |= {u for u in _STEP_SCHEMAS if u.startswith("space://steps/eval/")}
     # Equality: every step this recipe runs has its schema listed above, and a step
     # listed above with no target left using it is dead weight.
     assert uris == set(_STEP_SCHEMAS), sorted(uris ^ set(_STEP_SCHEMAS))
@@ -1399,7 +1411,7 @@ def test_the_eval_block_is_self_contained_between_its_markers(tmp_path):
     block = raw.split("─── evals (shared with pretrain-eval) ───", 1)[1].split(
         "─── end evals ───", 1
     )[0]
-    assert "space://steps/eval/lmeval" in block
+    assert "space://steps/eval/$${fam}" in block
     assert "train." not in block
     assert "RUN_DIR" not in block
     assert "EVAL_ROOT" in block

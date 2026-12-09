@@ -254,8 +254,9 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
 <%- endfor %>
 
     # ─── evals (shared with pretrain-eval) ───
-    # One eval-<name>-ck<N> per (evaluated rung, catalog entry), through the generic
-    # lmeval bridge step: every entry of SCREEN_EVALS on every rung in EVAL_RUNGS,
+    # One eval-<name>-ck<N> per (evaluated rung, catalog entry), through the family's
+    # step (space://steps/eval/<family>, pinned by EVAL_IMAGES unless the entry names
+    # its own image): every entry of SCREEN_EVALS on every rung in EVAL_RUNGS,
     # and the WHOLE catalog on a rung in FULL_EVAL_RUNGS. Each target binds
     # export-<N>.hf_model, so it dispatches as soon as THAT rung's Hugging Face
     # export is finished -- mid-run, while training continues -- and scores the
@@ -269,9 +270,43 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
     # output list, its consumers never dispatch, and the results are simply absent
     # while the build reports SUCCESS. So the path is unique per (run, rung, entry).
 <%- set EVAL_DIR = (EVAL_ROOT | string).rstrip("/") ~ "/" ~ EXP ~ "/" ~ RUN_NAME %>
+    #
+    # An entry's optional knobs, as step config keys. Each is emitted ONLY when the
+    # entry sets it: the family steps' defaults are not empty (workers,
+    # tool_call_parser), and a key emitted empty would override them, so an unset
+    # knob leaves the step's default. `sandbox` asks for an enroot cache under the
+    # run's eval directory; `secrets` names space secrets the job reads as
+    # environment variables.
+<%- macro eval_knobs(e) %>
+<%- if e.get("dataset") %>
+            dataset: "$${ e.get('dataset') | string }"
+<%- endif %>
+<%- if e.get("dataset_revision") %>
+            dataset_revision: "$${ e.get('dataset_revision') | string }"
+<%- endif %>
+<%- if e.get("workers") %>
+            workers: "$${ e.get('workers') | string }"
+<%- endif %>
+<%- if e.get("tool_call_parser") %>
+            tool_call_parser: "$${ e.get('tool_call_parser') | string }"
+<%- endif %>
+<%- if e.get("sandbox") %>
+            sandbox_cache: "$${EVAL_DIR}/enroot-cache"
+<%- endif %>
+<%- if e.get("secrets") %>
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+<%- for sec in e.get("secrets") %>
+                  - env_name: "$${ sec | string | trim }"
+<%- endfor %>
+<%- endif %>
+<%- endmacro %>
 <%- for N in EVALS %>
 <%- for e in (CATALOG if N in FULL else SCREENED) %>
 <%- set nm = (e.get("name") or "") | string | trim %>
+<%- set fam = (e.get("family") or "lmeval") | string | trim %>
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
 
     eval-$${nm}-ck$${N}:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -285,7 +320,7 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
           uri: "env://{{ binding.path }}"
           type: dataset
       steps:
-        - step_uri: space://steps/eval/lmeval
+        - step_uri: space://steps/eval/$${fam}
           config:
             poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
             log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
@@ -293,7 +328,8 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
             # benchmark's own options, from the catalog entry verbatim.
             benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
             options: "$${ (e.get('options') or '') | string }"
-            image: "$${ EVAL_IMAGES['lmeval']['gpu'] }"
+            image: "$${ e.get('image') or pins.get('gpu') }"
+$${ eval_knobs(e) }
             # Resolved by gbserver from the binding above: the exported Hugging Face
             # directory of THIS rung.
             model_path: "{{ bindings.hf_model.binding.path }}"
