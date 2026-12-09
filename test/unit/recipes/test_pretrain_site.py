@@ -49,7 +49,11 @@ _BUILDS = [_BUILD, _EVAL_BUILD, _MANIFEST_BUILD]
 # Site keys the recipes read that the environment's parameter file also sets: the
 # partitions their targets name and the cache the evals read. They must agree with
 # it, so the example's must equal the template's example parameters.
-_SHARED_KEYS = {"CPU_PARTITION", "EVAL_PARTITION", "HF_CACHE_PATH"}
+# EVAL_PARTITION is not among them: the environment only reads it (with an
+# EVAL_QOS) to give the eval lane its own sbatch QOS, and its example parameter
+# file deliberately leaves that optional lane commented out. The site still names
+# the partition — the eval targets' zone — but as a key only the recipes read.
+_SHARED_KEYS = {"CPU_PARTITION", "HF_CACHE_PATH"}
 
 # Per-run parameters each build needs to render, as --param would give them.
 _RUN_PARAMS = {

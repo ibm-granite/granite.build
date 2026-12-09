@@ -883,7 +883,7 @@ def test_every_command_output_is_registered(tmp_path):
 
 def test_the_adopt_target_registers_its_run_scoped_link(tmp_path):
     command = _config(_render(tmp_path), "export-10000")["command_config"]["command"]
-    assert 'GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:$DST' in command
+    assert "GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:$DST" in command
     assert 'DST="/' in command and command.index("ln -sfn") < command.index(
         "GB_ARTIFACT_ID:hf_model"
     )

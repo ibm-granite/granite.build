@@ -1624,6 +1624,7 @@ def test_base_core_is_scored_on_accuracy_alone(tmp_path):
     benchmark = _config(rendered, "eval-base-core-ck10000")
     assert "metric=acc" in yaml.safe_dump(benchmark)
 
+
 def test_the_roll_up_is_inside_the_shared_eval_block(tmp_path):
     """Task 20's pretrain-eval reuses the block between the markers; the roll-up
     belongs to it, so an existing-exports run gets the same tables."""
