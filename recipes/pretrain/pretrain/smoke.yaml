@@ -13,11 +13,9 @@
 # watcher sees rungs 2 and 4 WHILE training continues, that the exports unshard and
 # convert, and that the parity check passes on a real checkpoint.
 #
-# It stops at export. The eval fan-out needs an lmeval image carrying the generic
-# `lm-eval` bridge (steps/eval/lmeval/src/generic.py is in this tree, but no
-# published image has it yet), and the alternative -- scoring a 4-step base model on
-# a chat-mode CoT benchmark -- would exercise the plumbing with a number that means
-# nothing. Add `--param EVAL_RUNGS=2,4 --param EVAL_LIMIT=8` once the image exists.
+# It stops at export: a 4-step model's scores mean nothing. To exercise the eval
+# fan-out too, add `--param EVAL_RUNGS=2,4 --param EVAL_LIMIT=8`, or score the
+# exports afterwards with recipes/pretrain/pretrain-eval.
 #
 # LAYER OVER parameters.yaml AND THE TWO SITE LAYERS, in that order: this file overrides
 # only what makes a run short. Everything else -- the architecture, the corpus, the
@@ -28,7 +26,9 @@
 # RUN_NAME is NOT set here. Two builds that share one RUN_NAME collide on every
 # artifact URI: the second target reports SUCCESS with an empty output list and its
 # consumers never dispatch. Pass a timestamped one on the command line.
-EXP: "smoke-165m"
+# The architecture is the recipe's default (the 350M muP model, 1024 x 28): this
+# layer shortens the run, it does not shrink the model.
+EXP: "smoke-350m"
 
 # ─── The schedule ─────────────────────────────────────────────────────
 # 4 steps, a checkpoint every 2: two rungs, and the second lands exactly at the end
