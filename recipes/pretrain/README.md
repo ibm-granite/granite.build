@@ -383,9 +383,13 @@ Each eval target writes one `results.json` under
 
 - `summary.csv` — one row per rung, one column per entry, the cell being that
   run's headline value.
-- `per_task.csv` — long form: rung, entry, task, metric, value, n.
+- `per_task.csv` — long form: rung, entry, task, metric, value, n. An lm-eval
+  task is one row, in the metric it was scored on.
 - `summary.md` — the same headline table, the metric each entry is measured in,
-  and a Notes section listing every gap.
+  and a Notes section listing every gap and oddity. A cell marked `(?)` has a
+  note: the `results.json` names a benchmark other than the one its entry runs
+  (a crashed eval can leave a sibling's file behind), or the headline averages
+  tasks scored on different metrics -- give the entry one `metric=` or split it.
 
 Nothing in the roll-up fails on missing data: a missing or unreadable
 `results.json` is an empty cell and a note. That matters because a failed eval
@@ -393,8 +397,12 @@ target leaves the rest of the ladder worth reading. To run the roll-up by hand
 over a tree of results, use [`report.py`](report.py) directly:
 
 ```bash
-python report.py <EVAL_ROOT>/<EXP>/<RUN_NAME>
+python report.py <EVAL_ROOT>/<EXP>/<RUN_NAME> --benchmark base-core=lm-eval
 ```
+
+`--benchmark ENTRY=BENCHMARK` (repeatable) names what an entry runs when that is
+not the entry's own name; `eval-combined` passes one per catalog entry. Without
+it, a `results.json` is checked against its directory's name.
 
 ## What the cluster owns
 

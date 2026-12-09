@@ -370,3 +370,132 @@ def test_heredoc_safe(tmp_path):
     assert "\t" not in text
     for hazard in ("$", "`", "\\\\"):
         assert hazard not in text, hazard
+
+
+# --- the lm-eval bridge's shape (a real cluster run, ckpt_4) ---------------
+
+# details.per_task as the lm-eval bridge writes it (steps/eval/lmeval/src/generic.py):
+# each task names its own metric, the lm-eval key it was read from, the value, n
+# and how many samples it left out. One task, one row -- not one row per field.
+_BRIDGE_PER_TASK = {
+    "arc_challenge": {
+        "metric": "acc",
+        "key": "acc,none",
+        "value": 0.2,
+        "n": 20,
+        "left_out": 0,
+    },
+    "lambada_openai": {
+        "metric": "perplexity",
+        "key": "perplexity,none",
+        "value": 960202.27,
+        "n": 20,
+        "left_out": 0,
+    },
+    "piqa": {"metric": "acc", "key": "acc,none", "value": 0.5, "n": 20, "left_out": 0},
+}
+
+
+@pytest.fixture
+def bridge_tree(tmp_path):
+    root = tmp_path / "run"
+    _write(
+        root,
+        "ckpt_4",
+        "base-core",
+        _record(
+            "lm-eval",
+            "macro mean over tasks of each task's primary metric",
+            160034.02,
+            120,
+            details={"per_task": _BRIDGE_PER_TASK},
+        ),
+    )
+    _write(
+        root,
+        "ckpt_4",
+        "math-500",
+        _record(
+            "math-500",
+            "pass@1 symbolic correct",
+            0.0,
+            20,
+            details={"symbolic_correct": 0.0},
+        ),
+    )
+    return root
+
+
+def test_a_bridge_task_is_one_row_named_by_its_own_metric(bridge_tree):
+    _run(bridge_tree)
+    body = _csv(bridge_tree / "per_task.csv")[1:]
+    tasks = [r for r in body if r[1] == "base-core" and r[2] != "(headline)"]
+    assert tasks == [
+        ["4", "base-core", "arc_challenge", "acc", "0.2", "20"],
+        ["4", "base-core", "lambada_openai", "perplexity", "960202.27", "20"],
+        ["4", "base-core", "piqa", "acc", "0.5", "20"],
+    ]
+    assert ["4", "math-500", "(headline)", "pass@1 symbolic correct", "0.0", "20"] in (
+        body
+    )
+
+
+def test_a_headline_over_mixed_metrics_is_noted_and_marked(bridge_tree):
+    _run(bridge_tree, "--benchmark", "base-core=lm-eval")
+    # Read, never recomputed: the headline stays what the file says.
+    assert _csv(bridge_tree / "summary.csv")[1:] == [["4", "160034.02", "0.0"]]
+    md = (bridge_tree / "summary.md").read_text()
+    assert (
+        "ckpt_4/base-core: headline averages different metrics (acc, perplexity); "
+        "give the entry one metric= or split it"
+    ) in md
+    assert "| 4 | 160034.02 (?) | 0.0 |" in md
+
+
+def test_a_headline_over_one_metric_is_not_noted(tmp_path):
+    root = tmp_path / "run"
+    per_task = {
+        task: dict(scores, metric="acc", key="acc,none", value=0.25)
+        for task, scores in _BRIDGE_PER_TASK.items()
+    }
+    _write(
+        root,
+        "ckpt_4",
+        "base-core",
+        _record("lm-eval", "macro mean", 0.25, 60, details={"per_task": per_task}),
+    )
+    _run(root, "--benchmark", "base-core=lm-eval")
+    md = (root / "summary.md").read_text()
+    assert "different metrics" not in md
+    assert "| 4 | 0.25 |" in md
+    assert "* none" in md
+
+
+def test_the_benchmark_option_names_what_an_entry_runs(bridge_tree):
+    # base-core runs lm-eval, so lm-eval in its results.json is no surprise.
+    proc = _run(bridge_tree, "--benchmark", "base-core=lm-eval")
+    assert "reports benchmark" not in proc.stderr
+    assert "reports benchmark" not in (bridge_tree / "summary.md").read_text()
+
+
+def test_without_the_benchmark_option_the_entry_name_is_compared(bridge_tree):
+    proc = _run(bridge_tree)
+    assert "reports benchmark lm-eval" in proc.stderr
+
+
+def test_the_benchmark_option_still_catches_a_sibling_record(tmp_path):
+    # The crashed-eval case the check exists for: mmlu's directory holding gsm8k's
+    # results.json is flagged against the benchmark mmlu runs, not its name.
+    root = tmp_path / "run"
+    _write(root, "ckpt_2", "mmlu", _record("gsm8k", "accuracy", 0.9, 8))
+    proc = _run(root, "--benchmark", "mmlu=lm-eval", "--benchmark", "other=x")
+    assert "reports benchmark gsm8k" in proc.stderr
+    assert "| 2 | 0.9 (?) |" in (root / "summary.md").read_text()
+
+
+def test_a_malformed_benchmark_option_is_a_usage_error(tmp_path):
+    root = tmp_path / "run"
+    root.mkdir()
+    proc = _run(root, "--benchmark", "no-equals-sign", expect=2)
+    assert "Traceback" not in proc.stderr
+    assert "ENTRY=BENCHMARK" in proc.stderr

@@ -1597,6 +1597,22 @@ def test_the_inlined_report_script_is_the_file(tmp_path):
     assert body + "\n" == (_PRETRAIN / "report.py").read_text(encoding="utf-8")
 
 
+def test_the_roll_up_names_the_benchmark_each_entry_runs(tmp_path):
+    """An entry name need not be a benchmark id (base-core runs lm-eval), so the
+    roll-up is told each entry's benchmark, once per entry that ran, and checks
+    a results.json against that rather than flagging every bridge entry."""
+    rendered = _render(tmp_path, EVAL_RUNGS="10000,20000", FULL_EVAL_RUNGS="20000")
+    command = _config(rendered, "eval-combined")["command_config"]["command"]
+    (line,) = [
+        ln for ln in command.splitlines() if ln.startswith("python -I report.py")
+    ]
+    expected = 'python -I report.py "$ROOT" --out "$OUT"' + "".join(
+        f" --benchmark '{name}={entry['benchmark']}'"
+        for name, entry in _catalog().items()
+    )
+    assert line == expected
+
+
 def test_the_roll_up_is_inside_the_shared_eval_block(tmp_path):
     """Task 20's pretrain-eval reuses the block between the markers; the roll-up
     belongs to it, so an existing-exports run gets the same tables."""

@@ -4,7 +4,7 @@
 
 Usage:
 
-    report.py <root> [--out DIR]
+    report.py <root> [--out DIR] [--benchmark ENTRY=BENCHMARK ...]
 
 <root> is the directory the eval targets write under -- EVAL_ROOT/EXP/RUN_NAME --
 so the files joined here are:
@@ -43,14 +43,25 @@ so the two cannot be confused. n is copied from the file as it stands and is
 never computed or inferred: in some harnesses it counts batches rather than
 samples, and only the file knows which.
 
+The lm-eval bridge (steps/eval/lmeval/src/generic.py) writes details.per_task in a
+second shape: {"metric": name, "key": lm-eval key, "value": v, "n": n,
+"left_out": k}, the task naming its own metric. Such a task is ONE row, metric
+and value from those two fields. The bridge's headline is the macro mean of each
+task's own metric, so when the tasks of one record name more than one metric
+the headline averages unlike numbers (accuracy with perplexity, say); it is still
+read as written, but marked and noted.
+
 NOTHING HERE FAILS ON MISSING DATA. An eval target can report SUCCESS having
 written no results at all, and a crashed one has been seen to leave another eval's
 results.json behind, so a missing or unreadable file is an empty cell and a note,
-and a record whose benchmark does not match its directory keeps its value (an
-entry name need not be a benchmark id) but is flagged in stderr and in the notes.
-That is also why the only argument is a plain path: when one eval fails the
-combined target never runs, and this script still has to produce the table for the
-rungs that did finish.
+and a record whose benchmark does not match what its directory runs keeps its
+value but is flagged in stderr and in the notes. What a directory runs is the
+entry's own name unless --benchmark ENTRY=BENCHMARK says otherwise: an entry name
+need not be a benchmark id (base-core runs lm-eval), and the eval-combined target
+passes one --benchmark per catalog entry so the check means something there. The
+root is a plain path, and every option is optional: when one eval fails the
+combined target never runs, and this script still has to produce the table for
+the rungs that did finish.
 
 Standard library only, and no import from this repository: this file is shipped
 inline, in a shell heredoc, into a bare python:3.12-slim container.
@@ -142,6 +153,20 @@ def task_rows(rung, entry, record):
                 rows.append([rung, entry, name, metric, cell(scores), ""])
                 continue
             count = cell(scores.get("n"))
+            if isinstance(scores.get("metric"), str) and "value" in scores:
+                # The bridge's shape: the task names its metric; key and left_out
+                # are bookkeeping, not metrics of their own.
+                rows.append(
+                    [
+                        rung,
+                        entry,
+                        name,
+                        scores["metric"],
+                        cell(scores["value"]),
+                        count,
+                    ]
+                )
+                continue
             for inner in sorted(scores):
                 if inner == "n":
                     continue
@@ -151,8 +176,28 @@ def task_rows(rung, entry, record):
     return rows
 
 
-def collect(root):
-    """(rungs, entries, headline, per_task, notes) over every ckpt_<N>/<entry>."""
+def task_metrics(record):
+    """The distinct metrics a record's per-task entries name themselves, sorted."""
+    details = record.get("details")
+    if not isinstance(details, dict):
+        return []
+    names = set()
+    for key, _prefix in SECTIONS:
+        section = details.get(key)
+        if not isinstance(section, dict):
+            continue
+        for scores in section.values():
+            if isinstance(scores, dict) and isinstance(scores.get("metric"), str):
+                names.add(scores["metric"])
+    return sorted(names)
+
+
+def collect(root, benchmarks=None):
+    """(rungs, entries, headline, per_task, notes) over every ckpt_<N>/<entry>.
+
+    benchmarks maps an entry to the benchmark it runs; an entry it does not name is
+    expected to run the benchmark of its own name."""
+    benchmarks = benchmarks or {}
     rungs, entries, headline, rows, notes = [], set(), {}, [], []
     names = sorted((n for n in os.listdir(root) if n.startswith("ckpt_")), key=rung_key)
     for name in names:
@@ -174,8 +219,9 @@ def collect(root):
             if error is not None:
                 notes.append((rung, entry, error))
                 continue
+            flagged = False
             benchmark = record.get("benchmark")
-            if benchmark and str(benchmark) != entry:
+            if benchmark and str(benchmark) != benchmarks.get(entry, entry):
                 notes.append(
                     (
                         rung,
@@ -185,9 +231,20 @@ def collect(root):
                         + "; value kept, check it",
                     )
                 )
-                headline[(rung, entry)] = (cell(record.get("value")), True)
-            else:
-                headline[(rung, entry)] = (cell(record.get("value")), False)
+                flagged = True
+            mixed = task_metrics(record)
+            if len(mixed) > 1:
+                notes.append(
+                    (
+                        rung,
+                        entry,
+                        "headline averages different metrics ("
+                        + ", ".join(mixed)
+                        + "); give the entry one metric= or split it",
+                    )
+                )
+                flagged = True
+            headline[(rung, entry)] = (cell(record.get("value")), flagged)
             if headline[(rung, entry)][0] == "":
                 notes.append((rung, entry, "no value in " + RESULTS))
             rows.extend(task_rows(rung, entry, record))
@@ -248,7 +305,21 @@ def main(argv=None):
     parser.add_argument(
         "--out", default=None, help="where to write the three files (default: <root>)"
     )
+    parser.add_argument(
+        "--benchmark",
+        action="append",
+        default=[],
+        metavar="ENTRY=BENCHMARK",
+        help="the benchmark an entry runs, when it is not the entry's own name"
+        " (repeatable)",
+    )
     args = parser.parse_args(argv)
+    benchmarks = {}
+    for pair in args.benchmark:
+        entry, sep, benchmark = pair.partition("=")
+        if not sep or not entry or not benchmark:
+            parser.error("--benchmark takes ENTRY=BENCHMARK, got " + repr(pair))
+        benchmarks[entry] = benchmark
 
     root = os.path.abspath(args.root)
     if not os.path.isdir(root):
@@ -257,7 +328,7 @@ def main(argv=None):
     out = os.path.abspath(args.out) if args.out else root
     os.makedirs(out, exist_ok=True)
 
-    rungs, entries, headline, rows, notes = collect(root)
+    rungs, entries, headline, rows, notes = collect(root, benchmarks)
     metrics = metric_names(rows)
 
     summary = [["rung"] + entries]
