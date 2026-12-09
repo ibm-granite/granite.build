@@ -31,6 +31,8 @@ from cells import Code, Link, part_text  # pylint: disable=wrong-import-order
 CONFIG_ENV_ROOT = "configurations/assets/environments/"
 CONFIG_STEPS_ROOT = "configurations/assets/steps/"
 ENV_URI_PREFIX = "space://environments/"
+# Templated environments rendered into the home space by `make templated-envs`.
+HOME_ENV_URI_RE = re.compile(r"^space://home/environments/(skypilot)-([^/]+)$")
 BARE = "none (bare node)"
 HELM = "Helm chart"
 CUSTOM = "custom (Dockerfile)"
@@ -213,7 +215,9 @@ def image_for(impl_dir, template):
 def build_env_paths(build_yaml):
     """Return every environment path a test build's targets use, e.g. ('skypilot/slurm',).
 
-    Reads `environment_uri:` lines (quoted or not); only space://environments/ URIs count.
+    Reads `environment_uri:` lines (quoted or not); only space://environments/ URIs and the
+    templated space://home/environments/skypilot-<sub> URIs count. A templated environment
+    is reported as cluster `templated` of its subtype, e.g. 'skypilot/slurm/templated'.
 
     Args:
         build_yaml: Path to a test-data/<case>/build.yaml.
@@ -224,7 +228,12 @@ def build_env_paths(build_yaml):
     with open(build_yaml, encoding="utf-8") as f:
         text = f.read()
     uris = re.findall(r"^\s*environment_uri:\s*[\"']?([^\"'\s#]+)", text, re.M)
-    paths = [u[len(ENV_URI_PREFIX) :] for u in uris if u.startswith(ENV_URI_PREFIX)]
+    paths = []
+    for u in uris:
+        if u.startswith(ENV_URI_PREFIX):
+            paths.append(u[len(ENV_URI_PREFIX) :])
+        elif m := HOME_ENV_URI_RE.match(u):
+            paths.append(f"{m.group(1)}/{m.group(2)}/templated")
     return tuple(dict.fromkeys(paths))
 
 
@@ -260,7 +269,7 @@ def env_label(env_path, multi_cluster):
     subtype environment (e.g. 'skypilot/slurm') is the local cluster, labelled '(local)'.
 
     Args:
-        env_path: e.g. 'skypilot/slurm' or 'skypilot/slurm/bluevela'.
+        env_path: e.g. 'skypilot/slurm' or 'skypilot/slurm/templated'.
         multi_cluster: Subtypes seen with more than one cluster; only these get a '(cluster)'.
 
     Returns:
