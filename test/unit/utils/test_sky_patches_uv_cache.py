@@ -9,7 +9,11 @@ on a real ClusterInfo. The login-node lookups it makes over SSH (SlurmClient, th
 runtime and base dirs) are replaced, so the tests run offline.
 """
 
+import os
 import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional
 
 import pytest
 
@@ -33,9 +37,16 @@ _CLUSTER = "slurm-docker"
 
 
 def _env_setup(runner) -> str:
-    """The export a Slurm runner (or the runner class) puts before each command.
+    """The shell a Slurm runner (or the runner class) puts before each command.
 
     SkyPilot keeps it in the private ``_ENV_SETUP``; read it in one place.
+
+    Args:
+        runner: A ``SlurmCommandRunner``, or the class itself for SkyPilot's
+            default.
+
+    Returns:
+        The runner's ``_ENV_SETUP`` string.
     """
     return getattr(runner, "_ENV_SETUP")
 
@@ -43,14 +54,38 @@ def _env_setup(runner) -> str:
 _SKYPILOT_DEFAULT = _env_setup(command_runner.SlurmCommandRunner)
 
 
-def _runners(monkeypatch, cluster_config, slurm_user=None):
+def _runners(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster_config: Dict[str, str],
+    slurm_user: Optional[str] = None,
+) -> List[command_runner.SlurmCommandRunner]:
     """The runners get_command_runners builds with ``cluster_config`` set.
 
-    The login user is ``granitebuild``; ``slurm_user`` is SkyPilot's submit
-    user (``submit_as_user``), when there is one.
+    Args:
+        monkeypatch: Replaces the SkyPilot config lookup and the login-node
+            calls for the test.
+        cluster_config: The ``slurm.cluster_configs.<cluster>`` settings the
+            config lookup returns, e.g. ``{"uv_cache_dir": "/shared/.sky_uv"}``.
+        slurm_user: SkyPilot's submit user (``submit_as_user``), or None to run
+            as the login user, ``granitebuild``.
+
+    Returns:
+        The runners, one per node of a one-node cluster.
     """
 
     def region_config(*, cloud, region, keys, default_value=None, **_kwargs):
+        """``get_effective_region_config``, reading ``cluster_config``.
+
+        Args:
+            cloud: Must be ``slurm``.
+            region: Must be the test's cluster.
+            keys: The setting path; only its first key is read.
+            default_value: Returned when the setting is not in ``cluster_config``.
+            **_kwargs: Other arguments SkyPilot passes, ignored.
+
+        Returns:
+            The setting's value, or ``default_value``.
+        """
         assert (cloud, region) == ("slurm", _CLUSTER)
         return cluster_config.get(keys[0], default_value)
 
@@ -87,10 +122,14 @@ def test_unset_keeps_skypilots_node_local_cache(monkeypatch):
 
 def test_set_moves_wheels_and_python_under_the_shared_path(monkeypatch):
     (runner,) = _runners(monkeypatch, {"uv_cache_dir": "/shared/.sky_uv/"})
-    assert _env_setup(runner) == (
-        "export UV_CACHE_DIR=/shared/.sky_uv/uv_cache_granitebuild "
-        "UV_PYTHON_INSTALL_DIR=/shared/.sky_uv/uv_python_granitebuild"
+    setup = _env_setup(runner)
+    assert setup == sky_patches.uv_env_setup(
+        "/shared/.sky_uv", "granitebuild", _SKYPILOT_DEFAULT
     )
+    assert "gb_uv_cache=/shared/.sky_uv/uv_cache_granitebuild;" in setup
+    assert "gb_uv_python=/shared/.sky_uv/uv_python_granitebuild;" in setup
+    # SkyPilot's export is what runs when the node-side check fails.
+    assert setup.endswith(f"{_SKYPILOT_DEFAULT}; fi")
     # Only this runner changes; other clusters keep SkyPilot's default.
     assert _env_setup(command_runner.SlurmCommandRunner) == _SKYPILOT_DEFAULT
 
@@ -115,31 +154,222 @@ def test_the_runner_reads_the_export_from_the_instance():
     assert "SlurmCommandRunner._ENV_SETUP" not in src
 
 
-@pytest.mark.parametrize("path", ["/shared/.sky_uv", "/proj/a b/$HOME/uv"])
-def test_the_shell_keeps_the_path_whole_and_literal(path):
-    # The folder names are fixed before the command leaves the API server: no
-    # `$(id -u)`, which is 0 for every account inside a remapped container.
-    export = sky_patches.uv_env_setup(path, "granitebuild")
-    out = subprocess.run(
-        ["bash", "-c", f'{export} && echo "$UV_CACHE_DIR|$UV_PYTHON_INSTALL_DIR"'],
+# --- The shell, run locally -------------------------------------------------
+#
+# The checks call GNU `stat -c`. Where `stat` has no `-c` (macOS), a stand-in
+# with the same two formats goes first on PATH.
+
+_STAT_SHIM = """\
+import os, sys
+fmt, path = sys.argv[2], sys.argv[3]
+st = os.lstat(path)
+print(st.st_uid if fmt == "%u" else format(st.st_mode & 0o7777, "o"))
+"""
+
+
+def _has_gnu_stat() -> bool:
+    """Whether the local ``stat`` takes GNU's ``-c FORMAT``.
+
+    Returns:
+        True when ``stat -c %u /`` succeeds.
+    """
+    try:
+        return (
+            subprocess.run(
+                ["stat", "-c", "%u", "/"], capture_output=True, check=False
+            ).returncode
+            == 0
+        )
+    except FileNotFoundError:
+        return False
+
+
+@pytest.fixture(name="shell_path")
+def _shell_path(tmp_path: Path) -> Path:
+    """A folder first on PATH for :func:`_run`, holding stand-in commands.
+
+    Args:
+        tmp_path: pytest's per-test folder.
+
+    Returns:
+        The folder. It holds a ``stat`` stand-in when the local one is not GNU's.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    if not _has_gnu_stat():
+        shim = bin_dir / "stat"
+        shim.write_text(f"#!{sys.executable}\n{_STAT_SHIM}", encoding="utf-8")
+        shim.chmod(0o755)
+    return bin_dir
+
+
+def _run(setup: str, bin_dir: Path, env: Optional[Dict[str, str]] = None):
+    """Run ``setup`` in bash, then print the two uv variables.
+
+    Args:
+        setup: The shell from ``uv_env_setup``.
+        bin_dir: Put first on PATH (see the ``shell_path`` fixture).
+        env: Extra environment variables for the shell.
+
+    Returns:
+        ``(stdout, stderr)``; stdout is ``"$UV_CACHE_DIR|$UV_PYTHON_INSTALL_DIR"``.
+    """
+    proc = subprocess.run(
+        ["bash", "-c", f'{setup} && echo "$UV_CACHE_DIR|$UV_PYTHON_INSTALL_DIR"'],
         capture_output=True,
         text=True,
         check=True,
-    ).stdout.strip()
-    assert out == f"{path}/uv_cache_granitebuild|{path}/uv_python_granitebuild"
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            **(env or {}),
+        },
+    )
+    return proc.stdout.strip(), proc.stderr
 
 
-def test_the_schema_accepts_an_absolute_path_only():
-    schema = schemas.get_config_schema()
+_FALLBACK = "export UV_CACHE_DIR=/tmp/uv_cache_fallback"
 
-    def validate(value):
-        common_utils.validate_schema(
-            {"slurm": {"cluster_configs": {_CLUSTER: {"uv_cache_dir": value}}}},
-            schema,
-        )
 
-    validate("/proj/data-eng/llmb-read-write/.sky_uv")
+@pytest.mark.parametrize("name", ["sky_uv", "a b", "$HOME", "it's"])
+def test_the_shell_creates_the_folders_and_exports_them(tmp_path, shell_path, name):
+    # The folder names are fixed before the command leaves the API server: no
+    # `$(id -u)`, which is 0 for every account inside a remapped container.
+    base = tmp_path / name
+    base.mkdir(mode=0o755)
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, err = _run(setup, shell_path)
+    cache, python = base / "uv_cache_granitebuild", base / "uv_python_granitebuild"
+    assert out == f"{cache}|{python}"
+    assert not err
+    assert cache.stat().st_mode & 0o777 == 0o700
+    assert python.stat().st_mode & 0o777 == 0o700
+
+
+def test_the_shell_creates_the_parent_too(tmp_path, shell_path):
+    base = tmp_path / "new" / ".sky_uv"
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, _ = _run(setup, shell_path)
+    assert out == f"{base}/uv_cache_granitebuild|{base}/uv_python_granitebuild"
+
+
+def test_the_shell_keeps_an_existing_python_install_dir(tmp_path, shell_path):
+    # An image's `ENV UV_PYTHON_INSTALL_DIR=/python` keeps its Pythons; the
+    # wheel cache still moves, as SkyPilot's own export moves it.
+    base = tmp_path / "uv"
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, _ = _run(setup, shell_path, env={"UV_PYTHON_INSTALL_DIR": "/python"})
+    assert out == f"{base}/uv_cache_granitebuild|/python"
+
+
+def _assert_falls_back(base: Path, bin_dir: Path) -> None:
+    """``uv_env_setup`` for ``base`` warns and runs the fallback export.
+
+    Args:
+        base: The ``uv_cache_dir``, prepared by the test.
+        bin_dir: The ``shell_path`` fixture.
+    """
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, err = _run(setup, bin_dir)
+    assert out == "/tmp/uv_cache_fallback|"
+    assert "using the node-local uv cache" in err
+
+
+@pytest.mark.parametrize("folder", ["uv_cache_granitebuild", "uv_python_granitebuild"])
+def test_the_shell_falls_back_when_others_can_write_a_folder(
+    tmp_path, shell_path, folder
+):
+    base = tmp_path / "uv"
+    base.mkdir()
+    (base / folder).mkdir()
+    (base / folder).chmod(0o775)
+    _assert_falls_back(base, shell_path)
+
+
+def test_the_shell_falls_back_on_a_symlinked_folder(tmp_path, shell_path):
+    # Another account could point the name at a folder it controls.
+    base = tmp_path / "uv"
+    base.mkdir()
+    (tmp_path / "elsewhere").mkdir(mode=0o700)
+    (base / "uv_python_granitebuild").symlink_to(tmp_path / "elsewhere")
+    _assert_falls_back(base, shell_path)
+
+
+def test_the_shell_falls_back_on_a_folder_another_account_owns(tmp_path, shell_path):
+    # The folders exist and are closed, but the command runs as another uid,
+    # as when another account pre-created them.
+    base = tmp_path / "uv"
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    _run(setup, shell_path)
+    fake_id = shell_path / "id"
+    fake_id.write_text("#!/bin/sh\necho 4242\n", encoding="utf-8")
+    fake_id.chmod(0o755)
+    _assert_falls_back(base, shell_path)
+
+
+def test_the_shell_falls_back_when_others_can_rename_the_folders(tmp_path, shell_path):
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o777)
+    _assert_falls_back(base, shell_path)
+
+
+def test_a_sticky_shared_parent_is_accepted(tmp_path, shell_path):
+    # As /tmp: everyone can create a folder, only its owner can rename it.
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o1777)
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, err = _run(setup, shell_path)
+    assert out == f"{base}/uv_cache_granitebuild|{base}/uv_python_granitebuild"
+    assert not err
+
+
+def test_the_shell_falls_back_when_it_cannot_create_the_folders(tmp_path, shell_path):
+    if os.geteuid() == 0:
+        pytest.skip("root can create folders in a read-only parent")
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o555)
+    try:
+        _assert_falls_back(base, shell_path)
+    finally:
+        base.chmod(0o755)
+
+
+# --- The setting's validation ------------------------------------------------
+
+_BAD_PATHS = ["~/.sky_uv", "relative/uv", "/", "//", "/a/../b", "/a/..", "/.."]
+
+
+def _validate(value: str) -> None:
+    """Validate a config that sets ``uv_cache_dir`` to ``value``.
+
+    Args:
+        value: The ``uv_cache_dir`` to check.
+
+    Raises:
+        ValueError: If SkyPilot's config schema rejects it.
+    """
+    common_utils.validate_schema(
+        {"slurm": {"cluster_configs": {_CLUSTER: {"uv_cache_dir": value}}}},
+        schemas.get_config_schema(),
+    )
+
+
+@pytest.mark.parametrize("path", ["/proj/llmb/.sky_uv", "/a/b..c/", "/a/.uv"])
+def test_the_schema_accepts_an_absolute_path(path):
+    _validate(path)
+
+
+@pytest.mark.parametrize("path", _BAD_PATHS)
+def test_the_schema_rejects_root_relative_and_dotdot_paths(path):
     # A relative or `~` path would resolve against the per-cluster $HOME,
-    # which teardown deletes.
-    with pytest.raises(ValueError):
-        validate("~/.sky_uv")
+    # which teardown deletes; `/` and `..` are explained at the pattern.
+    with pytest.raises(ValueError, match="uv_cache_dir"):
+        _validate(path)
+
+
+@pytest.mark.parametrize("path", _BAD_PATHS)
+def test_uv_env_setup_rejects_what_the_schema_rejects(path):
+    with pytest.raises(ValueError, match="no '..' segment"):
+        sky_patches.uv_env_setup(path, "granitebuild", _FALLBACK)
