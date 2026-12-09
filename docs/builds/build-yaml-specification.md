@@ -1000,12 +1000,12 @@ standard assets, each backend is a separate environment with a matching `subtype
 ### III.1 `environment.yaml` configuration
 
 ```yaml
-name: bluevela
+name: my-slurm
 type: Skypilot
 subtype: slurm
 config:
   default_cloud: slurm                 # slurm | kubernetes (k8s, the default) | aws | lsf | …
-  cluster: bluevela                    # SLURM: composes infra=slurm/<cluster>[/<zone>]
+  cluster: example-cluster             # SLURM: composes infra=slurm/<cluster>[/<zone>]
   zone: normal                         # partition (SLURM) / queue (LSF) / zone (cloud)
   shared_workdir: /proj/team/builds/   # shared FS on every worker; per-run workdirs and caches live here
   idle_minutes_to_autostop: 10         # safety-net autostop; autodown on k8s; ignored on slurm/lsf
@@ -1093,7 +1093,7 @@ config:
       disk_size: 200
       # instance_type: p5.48xlarge   # AWS
       # use_spot: true               # cloud-dependent
-      # infra: slurm/bluevela/gpu    # explicit infra string
+      # infra: slurm/example-cluster/gpu  # explicit infra string
 ```
 
 GPUs are requested **only** through `accelerators` or `instance_type`, not `num_gpus_per_node`;
