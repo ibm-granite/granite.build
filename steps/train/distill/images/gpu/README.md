@@ -3,8 +3,8 @@
 Shared, source-controlled GPU image for the distillation steps that load
 models and/or train: `logit-distill`, `student-sft`, `teacher-logits`,
 `teacher-divergence`, `student-rollout-generator`, `repetition-check`,
-`preflight-check`. (The CPU steps' image is [`../cpu`](../cpu).) Replaces the opaque
-`kd-sandbox-distill:0.1.0-uv` image (no accessible Dockerfile/build source
+`preflight-check`. (The CPU steps' image is [`../cpu`](../cpu).) Replaces the
+earlier prebuilt image (no accessible Dockerfile/build source
 anywhere) with one built here, from a public base.
 
 See `Dockerfile`'s own header for why this is ONE image rather than one per
