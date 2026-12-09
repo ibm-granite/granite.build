@@ -75,6 +75,10 @@ EVAL_LIMIT: ""
 # One eval GPU, so host memory per job is the only scale knob here; the accelerator
 # model itself is the site's (EVAL_ACCELERATORS).
 EVAL_MEMORY: 256
+# The CPU scoring half of a split catalog entry (phase score, no GPU): its CPUs and
+# memory in GB, as the standalone eval recipes' SCORE_CPUS and SCORE_MEMORY.
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
 
 # ─── The roll-up ──────────────────────────────────────────────────────
 # The same report.py as the pretraining recipe, in the same bare CPU container,

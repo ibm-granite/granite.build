@@ -812,11 +812,121 @@ $${ wandb_block() }
 <%- endfor %>
 <%- endif %>
 <%- endmacro %>
+    #
+    # The config both halves of a split entry share with an unsplit one. The score
+    # phase grades the generate phase's output_dir and refuses a generation.json
+    # recorded with another model, limit or dataset (read_generation in
+    # steps/eval/src/core/granite_evals/results.py), so every key here is spelled
+    # once, for all three. That includes model_path: score serves nothing, but the
+    # step requires it, results.json records it, and read_generation compares it,
+    # so the score half binds the same export and resolves the same path.
+<%- macro eval_common(e, N, nm) %>
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            # The benchmark id the bridge passes to `granite-evals run`, and that
+            # benchmark's own options, from the catalog entry verbatim.
+            benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
+            options: "$${ (e.get('options') or '') | string }"
+            # Resolved by gbserver from the hf_model binding: the exported Hugging
+            # Face directory of THIS rung.
+            model_path: "{{ bindings.hf_model.binding.path }}"
+            # What results.json records the model as, so a row cannot be read as
+            # another rung's.
+            served_model_name: "$${EXP}-ckpt_$${N}"
+            # Unique per (run, rung, entry) -- see above.
+            output_dir: "$${EVAL_DIR}/ckpt_$${N}/$${nm}"
+            # The context length the model was TRAINED at: a shorter one silently
+            # truncates prompts the model can read.
+            max_model_len: $${SEQ_LEN}
+            hf_home: "$${HF_CACHE_PATH}"
+            limit: "$${EVAL_LIMIT}"
+<%- endmacro %>
+    #
+    # The GPU placement of every job that serves the model.
+<%- macro eval_gpu() %>
+            # ONE GPU. These are small base checkpoints; a ladder's cost is the
+            # number of rungs, not the size of one job.
+            tensor_parallel_size: "1"
+            # SLURM: the eval partition (preemptable by policy); the build's
+            # retries and the per-entry output_dir make a preemption a re-run.
+            zone: "$${EVAL_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_gpus_per_node: 1
+            launcher_config:
+              resources:
+                accelerators: "$${EVAL_ACCELERATORS}:1"
+                memory: $${EVAL_MEMORY}
+<%- endmacro %>
 <%- for N in EVALS %>
 <%- for e in (CATALOG if N in FULL else SCREENED) %>
 <%- set nm = (e.get("name") or "") | string | trim %>
 <%- set fam = (e.get("family") or "lmeval") | string | trim %>
 <%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- if e.get("split") %>
+    #
+    # A split entry is two targets on one output_dir: gen-<name>-ck<N> holds a GPU
+    # only while the model generates (phase generate, generation.json), and
+    # eval-<name>-ck<N> grades that output on a CPU node (phase score, no vLLM),
+    # binding the generate target. The scoring half keeps the eval- name, so the
+    # roll-up and a re-score address every entry alike. The prefix is gen-, not a
+    # -gen suffix: entry foo's foo-gen would collide with an entry named foo-gen.
+
+    gen-$${nm}-ck$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # Rung $${N}'s exported model, and the ordering that waits for it.
+        hf_model:
+          binding: export-$${N}.hf_model
+      outputs:
+        # The generation.json the score half grades.
+        granite_generation:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(e, N, nm) }
+$${ eval_knobs(e) }
+            image: "$${ e.get('image') or pins.get('gpu') }"
+            phase: "generate"
+$${ eval_gpu() }
+
+    eval-$${nm}-ck$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # The same export as the generate half, for the same model_path (see
+        # eval_common); env://, so it is read in place, never copied to this node.
+        hf_model:
+          binding: export-$${N}.hf_model
+        # The ordering: grade only once the generation is written.
+        generation:
+          binding: gen-$${nm}-ck$${N}.granite_generation
+      outputs:
+        # The scored results.json the step prints when it finishes.
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(e, N, nm) }
+$${ eval_knobs(e) }
+            image: "$${ e.get('image_cpu') or pins.get('cpu') }"
+            phase: "score"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${EVAL_SCORE_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${EVAL_SCORE_CPUS}
+                memory: $${EVAL_SCORE_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- else %>
 
     eval-$${nm}-ck$${N}:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -832,43 +942,13 @@ $${ wandb_block() }
       steps:
         - step_uri: space://steps/eval/$${fam}
           config:
-            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
-            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
-            # The benchmark id the bridge passes to `granite-evals run`, and that
-            # benchmark's own options, from the catalog entry verbatim.
-            benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
-            options: "$${ (e.get('options') or '') | string }"
-            image: "$${ e.get('image') or pins.get('gpu') }"
+$${ eval_common(e, N, nm) }
 $${ eval_knobs(e) }
-            # Resolved by gbserver from the binding above: the exported Hugging Face
-            # directory of THIS rung.
-            model_path: "{{ bindings.hf_model.binding.path }}"
-            # What results.json records the model as, so a row cannot be read as
-            # another rung's.
-            served_model_name: "$${EXP}-ckpt_$${N}"
-            # Unique per (run, rung, entry) -- see above.
-            output_dir: "$${EVAL_DIR}/ckpt_$${N}/$${nm}"
-            # The context length the model was TRAINED at: a shorter one silently
-            # truncates prompts the model can read.
-            max_model_len: $${SEQ_LEN}
-            hf_home: "$${HF_CACHE_PATH}"
-            limit: "$${EVAL_LIMIT}"
-            # This family grades inside generation, so there is no CPU score phase
-            # to split off.
+            image: "$${ e.get('image') or pins.get('gpu') }"
+            # Unsplit: generate and score in one GPU job.
             phase: "all"
-            # ONE GPU. These are small base checkpoints; a ladder's cost is the
-            # number of rungs, not the size of one job.
-            tensor_parallel_size: "1"
-            # SLURM: the eval partition (preemptable by policy); the build's
-            # retries and the per-entry output_dir make a preemption a re-run.
-            zone: "$${EVAL_PARTITION}"
-            compute_config:
-              num_nodes: 1
-              num_gpus_per_node: 1
-            launcher_config:
-              resources:
-                accelerators: "$${EVAL_ACCELERATORS}:1"
-                memory: $${EVAL_MEMORY}
+$${ eval_gpu() }
+<%- endif %>
 <%- endfor %>
 <%- endfor %>
     # ── The roll-up ─────────────────────────────────────────────────────────

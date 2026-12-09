@@ -232,6 +232,8 @@ def test_the_shared_eval_knobs_match_the_training_recipe():
         "SCREEN_EVALS",
         "EVAL_LIMIT",
         "EVAL_MEMORY",
+        "EVAL_SCORE_CPUS",
+        "EVAL_SCORE_MEMORY",
         "REPORT_IMAGE",
         "REPORT_CPUS",
         "REPORT_MEMORY",
@@ -257,7 +259,11 @@ def _render_placed(tmp_path):
     return _render(tmp_path, HF_PUSH_ORG="example-org", **_PLACEMENT)
 
 
-def _is_cpu_target(name):
+def _is_cpu_target(name, config=None):
+    """By name, or -- for the score half of a split entry, an eval-* target like
+    any other -- by its phase."""
+    if config is not None and config.get("phase") == "score":
+        return True
     return name.startswith(("export-", "push-")) or name == "eval-combined"
 
 
@@ -300,12 +306,16 @@ def _placement(config):
 
 def test_every_target_has_exactly_one_placement(tmp_path):
     """No train target here: the graph is adopt (CPU), evals and the CPU roll-up."""
-    rendered = _render_placed(tmp_path)
+    _assert_one_placement_each(_render_placed(tmp_path))
+
+
+def _assert_one_placement_each(rendered):
     seen = set()
     for name in _targets(rendered):
-        kind = _placement(_config(rendered, name))
+        config = _config(rendered, name)
+        kind = _placement(config)
         assert kind is not None, f"{name} matches no placement"
-        assert kind == ("cpu" if _is_cpu_target(name) else "eval"), name
+        assert kind == ("cpu" if _is_cpu_target(name, config) else "eval"), name
         seen.add(kind)
     assert seen == {"cpu", "eval"}
 
@@ -544,3 +554,128 @@ def test_set_knobs_pass_through(tmp_path):
     assert config["skypilot"]["secrets"]["secret_names_to_use_as_env_variable"] == [
         {"env_name": "EVAL_JUDGE_API_KEY"}
     ]
+
+
+# ─── Split entries: GPU generate + CPU score ──────────────────────────────────
+
+_NS_SPLIT = {
+    "name": "ns",
+    "family": "nemoskills",
+    "benchmark": "nemoskills",
+    "options": "benchmark=math-500",
+    "dataset": "/d",
+    "dataset_revision": "sha256:ab",
+    "split": True,
+}
+
+
+def _render_split(tmp_path, *entries, **params):
+    layer = _catalog_layer(tmp_path, [_BASE_CORE, *entries], _IMAGES)
+    return yaml.safe_load(
+        _render_text(tmp_path, layer, **dict(_RENDER, **_PLACEMENT, **params))
+    )
+
+
+def _bindings(target):
+    return {k: v["binding"] for k, v in (target.get("inputs") or {}).items()}
+
+
+def test_a_split_entry_is_a_generate_and_a_score_target(tmp_path):
+    rendered = _render_split(tmp_path, _NS_SPLIT)
+    targets = _targets(rendered)
+    params = _layered(tmp_path)
+
+    gen = targets["gen-ns-ck2"]
+    assert _bindings(gen) == {"hf_model": "export-2.hf_model"}
+    assert set(gen["outputs"]) == {"granite_generation"}
+    config = _config(rendered, "gen-ns-ck2")
+    ns_step = "space://steps/eval/nemoskills"
+    assert _step_of(rendered, "gen-ns-ck2")["step_uri"] == ns_step
+    assert config["phase"] == "generate"
+    assert config["image"] == "reg/nemoskills-gpu:1"
+    assert config["zone"] == _site_key("EVAL_PARTITION")
+    assert config["compute_config"] == {"num_nodes": 1, "num_gpus_per_node": 1}
+    resources = config["launcher_config"]["resources"]
+    assert resources["accelerators"] == f"{params['EVAL_ACCELERATORS']}:1"
+    assert int(resources["memory"]) == int(params["EVAL_MEMORY"])
+    assert "sbatch_options" not in config["launcher_config"]
+
+    score = targets["eval-ns-ck2"]
+    assert _bindings(score)["generation"] == "gen-ns-ck2.granite_generation"
+    assert set(score["outputs"]) == {"granite_results"}
+    config = _config(rendered, "eval-ns-ck2")
+    assert _step_of(rendered, "eval-ns-ck2")["step_uri"] == ns_step
+    assert config["phase"] == "score"
+    assert config["image"] == "reg/nemoskills-cpu:1"
+    assert config["zone"] == _site_key("CPU_PARTITION")
+    assert config["launcher_config"]["sbatch_options"] == {"constraint": None}
+
+
+def test_both_halves_share_the_run_dir_and_selection(tmp_path):
+    """The score phase grades the generate phase's output dir and refuses a
+    generation.json recorded with another model, limit or dataset
+    (granite_evals.results.read_generation), so the two halves must agree."""
+    rendered = _render_split(tmp_path, _NS_SPLIT)
+    gen = _config(rendered, "gen-ns-ck2")
+    score = _config(rendered, "eval-ns-ck2")
+    for key in (
+        "output_dir",
+        "limit",
+        "options",
+        "benchmark",
+        "served_model_name",
+        "dataset",
+        "dataset_revision",
+        "model_path",
+    ):
+        assert gen[key] == score[key], key
+    assert gen["output_dir"].endswith("/ckpt_2/ns")
+    # The same model path, resolved from the same export binding.
+    score = _bindings(_targets(rendered)["eval-ns-ck2"])
+    assert score["hf_model"] == "export-2.hf_model"
+
+
+def test_the_score_half_costs_cpus_not_gpus(tmp_path):
+    rendered = _render_split(tmp_path, _NS_SPLIT)
+    params = _layered(tmp_path)
+    config = _config(rendered, "eval-ns-ck2")
+    cpus = int(params["EVAL_SCORE_CPUS"])
+    assert config["compute_config"] == {"num_nodes": 1, "num_cpus_per_node": cpus}
+    resources = config["launcher_config"]["resources"]
+    assert "accelerators" not in resources
+    assert int(resources["cpus"]) == cpus
+    assert int(resources["memory"]) == int(params["EVAL_SCORE_MEMORY"])
+
+
+def test_the_roll_up_binds_only_scoring_targets(tmp_path):
+    rendered = _render_split(tmp_path, _NS_SPLIT)
+    bound = set(_bindings(_targets(rendered)["eval-combined"]).values())
+    assert bound == {
+        "eval-base-core-ck2.granite_results",
+        "eval-ns-ck2.granite_results",
+    }
+
+
+def test_an_image_cpu_overrides_the_family_cpu_pin(tmp_path):
+    rendered = _render_split(tmp_path, dict(_NS_SPLIT, image_cpu="reg/cpu-other:3"))
+    assert _config(rendered, "eval-ns-ck2")["image"] == "reg/cpu-other:3"
+    assert _config(rendered, "gen-ns-ck2")["image"] == "reg/nemoskills-gpu:1"
+
+
+def test_split_knobs_reach_both_halves(tmp_path):
+    entry = dict(_NS_SPLIT, workers=8, sandbox=True, secrets=["EVAL_JUDGE_API_KEY"])
+    rendered = _render_split(tmp_path, entry)
+    for name in ("gen-ns-ck2", "eval-ns-ck2"):
+        config = _config(rendered, name)
+        assert str(config["workers"]) == "8", name
+        assert config["sandbox_cache"].endswith("/e1/enroot-cache"), name
+        assert config["skypilot"]["secrets"]["secret_names_to_use_as_env_variable"] == [
+            {"env_name": "EVAL_JUDGE_API_KEY"}
+        ], name
+
+
+def test_split_placement_is_cpu_for_score_and_eval_for_generate(tmp_path):
+    rendered = _render_split(tmp_path, _NS_SPLIT)
+    assert _placement(_config(rendered, "eval-ns-ck2")) == "cpu"
+    assert _placement(_config(rendered, "gen-ns-ck2")) == "eval"
+    _assert_one_placement_each(rendered)

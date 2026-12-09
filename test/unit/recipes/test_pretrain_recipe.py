@@ -1593,7 +1593,11 @@ def test_the_default_catalog_is_the_designed_one(tmp_path):
 # ─── SLURM placement ──────────────────────────────────────────────────────────
 
 
-def _is_cpu_target(name):
+def _is_cpu_target(name, config=None):
+    """By name, or -- for the score half of a split eval entry, an eval-* target
+    like any other -- by its phase."""
+    if config is not None and config.get("phase") == "score":
+        return True
     return (
         name == "data-check"
         or name.startswith(("export-", "push-"))
@@ -1661,20 +1665,62 @@ def test_every_target_has_exactly_one_placement(tmp_path):
         HF_PUSH_ORG="example-org",
     )
     assert {"push-10000", "push-20000", "push-evals"} <= set(_targets(rendered))
+    _assert_one_placement_each(rendered)
+
+
+def _assert_one_placement_each(rendered):
     seen = {}
     for name in _targets(rendered):
+        config = _config(rendered, name)
         kind = _placement(
-            _config(rendered, name),
-            _SITE_KEYS["CPU_PARTITION"],
-            _SITE_KEYS["EVAL_PARTITION"],
+            config, _SITE_KEYS["CPU_PARTITION"], _SITE_KEYS["EVAL_PARTITION"]
         )
         assert kind is not None, f"{name} matches no placement"
         expected = (
-            "cpu" if _is_cpu_target(name) else ("train" if name == "train" else "eval")
+            "cpu"
+            if _is_cpu_target(name, config)
+            else ("train" if name == "train" else "eval")
         )
         assert kind == expected, name
         seen.setdefault(kind, []).append(name)
     assert set(seen) == {"cpu", "train", "eval"}, seen
+
+
+def test_a_split_eval_entry_is_placed_by_phase(tmp_path):
+    """A split entry's GPU generate half runs on the eval partition; its CPU score
+    half, though named eval-*, on the CPU partition."""
+    entries = [
+        {
+            "name": "base-core",
+            "benchmark": "lm-eval",
+            "options": "tasks=hellaswag mode=base",
+        },
+        {
+            "name": "ns",
+            "family": "nemoskills",
+            "benchmark": "nemoskills",
+            "options": "benchmark=math-500",
+            "split": True,
+        },
+    ]
+    layer = tmp_path / "split.yaml"
+    layer.write_text(
+        yaml.safe_dump(
+            {
+                "EVAL_CATALOG": entries,
+                "SCREEN_EVALS": "base-core,ns",
+                "EVAL_IMAGES": {
+                    "lmeval": {"gpu": "reg/lmeval-gpu:1"},
+                    "nemoskills": {"gpu": "reg/ns-gpu:1", "cpu": "reg/ns-cpu:1"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    rendered = _render(tmp_path, layer, EXPORT_RUNGS="", EVAL_RUNGS="20000")
+    assert {"gen-ns-ck20000", "eval-ns-ck20000"} <= set(_targets(rendered))
+    assert _config(rendered, "eval-ns-ck20000")["phase"] == "score"
+    _assert_one_placement_each(rendered)
 
 
 def test_no_target_names_a_launcher_zone(tmp_path):
