@@ -110,6 +110,7 @@ class BuildRunnerJob(AbstractBuildRunner):
             constants.DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml
         ).resolve()
         assert deployment_path.is_file(), f"expected '{deployment_path}' to be a file"
+        self.deployment_path = deployment_path
         with open(deployment_path, "r", encoding="utf-8") as f:
             self.deployment_yaml_template = f.read()
         logger.info("self.deployment_yaml_template: %s", self.deployment_yaml_template)
@@ -271,7 +272,10 @@ class BuildRunnerJob(AbstractBuildRunner):
         build_runner_data["build_runner_command"] = command
         logger.info("build_runner_data: %s", build_runner_data)
         filled_deployment_yaml = fill_template(
-            templ=self.deployment_yaml_template, data=build_runner_data, strict=True
+            templ=self.deployment_yaml_template,
+            data=build_runner_data,
+            strict=True,
+            source=str(self.deployment_path),
         )
         logger.info("filled_deployment_yaml: %s", filled_deployment_yaml)
         deployment_yaml = yaml.safe_load(filled_deployment_yaml)

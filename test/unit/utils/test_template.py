@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import types
 
 import pytest
 
 from gbcommon.utils import template as gbcommon_template
+from gbserver.build.targetstep import TargetStep
 from gbserver.utils.template import (
     fill_objtemplate,
     fill_template,
@@ -203,6 +205,28 @@ class TestFillTemplateRenderFailureLogging:
         cause = exc_info.value.__cause__
         assert str(cause) == f"the template is invalid:\n<contents of {filepath}>"
         _assert_secret_not_logged(caplog)
+
+    def test_step_default_failure_names_file(self, caplog, tmp_path):
+        caplog.set_level(logging.DEBUG)
+        filepath = tmp_path / "step_default.yaml"
+        # raise_error fails even with strict=False, where a missing variable alone
+        # would be preserved and not fail.
+        filepath.write_text(
+            f"token: {SECRET}\nkey: {{{{ raise_error('key is required') }}}}\n",
+            encoding="utf-8",
+        )
+        # load_step_default_config only sets self.step_default_file_path, so a
+        # plain namespace stands in for a TargetStep instance.
+        with pytest.raises(RuntimeError) as exc_info:
+            TargetStep.load_step_default_config(
+                types.SimpleNamespace(), filepath, _secret_data()
+            )
+        assert str(exc_info.value) == (
+            f"failed to use the data to fill the template:\n<contents of {filepath}>"
+        )
+        assert SECRET not in str(exc_info.value)
+        _assert_secret_not_logged(caplog)
+        assert str(filepath) in caplog.text
 
     @pytest.mark.parametrize(
         "module",
