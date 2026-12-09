@@ -36,10 +36,10 @@ spec:
         - -c
         - gbserver rest-server --port {{ $restServerPort }}
         env:
-        {{- /* Shared deploymentSettings (empty ones skipped), then this component's env. */}}
+        {{- /* Shared deploymentSettings (empty or null skipped; false and 0 kept), then this component's env. */}}
         {{- $env := dict }}
         {{- range $key, $value := .Values.deploymentSettings }}
-        {{- if $value }}{{- $_ := set $env $key $value }}{{- end }}
+        {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") }}{{- $_ := set $env $key $value }}{{- end }}
         {{- end }}
         {{- range $key, $value := .Values.deployments.restServer.env }}
         {{- $_ := set $env $key $value }}

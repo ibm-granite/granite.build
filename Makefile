@@ -21,8 +21,6 @@ ARTIFACTORY_DESTINATION=https://na.artifactory.swg-devops.com/artifactory/api/py
 MIN_COVERAGE?=20
 PYTEST_TEST_TARGETS ?= test
 
-GB_ENVIRONMENT_LOWER ?= dev
-
 GIT_COMMIT ?= $(shell git rev-parse HEAD)
 GIT_DIRTY  = $(shell test -n "`git status --porcelain`" && echo "dirty-" || echo "")
 IMAGE_NAME = gbserver
@@ -38,25 +36,6 @@ SIDECAR_IMAGE_NAME = gb-sidecar-monitoring
 SIDECAR_IMAGE_TAG ?= $(if $(GBSERVER_SIDECAR_MONITORING_IMAGE_TAG),$(GBSERVER_SIDECAR_MONITORING_IMAGE_TAG),${GIT_DIRTY}commit-${GIT_COMMIT})
 SIDECAR_IMAGE_NAME_AND_TAG = ${SIDECAR_IMAGE_NAME}:${SIDECAR_IMAGE_TAG}
 
-DEV_IMAGE_REGISTRY = us.icr.io/cil15-shared-registry/gb-dev
-DEV_IMAGE = ${DEV_IMAGE_REGISTRY}/${IMAGE_NAME_AND_TAG}
-DEV_SIDECAR_IMAGE = ${DEV_IMAGE_REGISTRY}/${SIDECAR_IMAGE_NAME_AND_TAG}
-
-STAGING_IMAGE_REGISTRY = us.icr.io/cil15-shared-registry/gb-staging
-STAGING_IMAGE = ${STAGING_IMAGE_REGISTRY}/${IMAGE_NAME_AND_TAG}
-STAGING_SIDECAR_IMAGE = ${STAGING_IMAGE_REGISTRY}/${SIDECAR_IMAGE_NAME_AND_TAG}
-
-PROD_IMAGE_REGISTRY = us.icr.io/cil15-shared-registry/gb-prod
-PROD_IMAGE = ${PROD_IMAGE_REGISTRY}/${IMAGE_NAME_AND_TAG}
-PROD_IMAGE_TAG_LATEST = ${PROD_IMAGE_REGISTRY}/${IMAGE_NAME}:latest
-PROD_SIDECAR_IMAGE = ${PROD_IMAGE_REGISTRY}/${SIDECAR_IMAGE_NAME_AND_TAG}
-
-_SUCCESS := "\033[32m[%s]\033[0m %s\n" # Green text for "printf"
-_ERROR := "\033[31m[%s]\033[0m %s\n" # Red text for "printf"
-
-# Avoid asking the user for confirmation if we export ASK_USER_TO_CONFIRM=false
-# This is meant for non-interactive usage in scripts.
-ASK_USER_TO_CONFIRM ?= true
 EXTRA_BUILD_PARAM ?=
 PYTEST_NUM_TEST_PROC ?= auto
 #PYTEST_DIST_MODE ?= worksteal 	# 26 min, but faile test_build_watcher_c/gpu
@@ -99,34 +78,13 @@ help: ## List the targets with a short description (the default)
 		for (i = 1; i <= n; i++) if (order[i] in items) printf "\n%s:\n%s", order[i], items[order[i]]; \
 	}' $(firstword $(MAKEFILE_LIST))
 
-.PHONY: ask-user-to-confirm
-ask-user-to-confirm:
-	@if [[ "${ASK_USER_TO_CONFIRM}" == "true" ]] ; then \
-		echo -n "Are you sure? [y/N] " && read ans && if [ $${ans:-'N'} = 'y' ]; then \
-			printf $(_SUCCESS) "OK" "Continuing" ; \
-			exit 0 ; \
-		else \
-			printf $(_ERROR) "NOT OK" "Stopping" ; \
-			exit 1 ; \
-		fi \
-	else \
-		echo 'asking user for confirmation is disabled' ; \
-	fi
-
 ##@ Setup
 .PHONY: info
 info: ## Print the git state and the image names and tags the test and image targets use
-	@echo "GB_ENVIRONMENT_LOWER  : ${GB_ENVIRONMENT_LOWER}"
 	@echo "DOCKER                : ${DOCKER}"
 	@echo "GIT_COMMIT            : ${GIT_COMMIT}"
 	@echo "GIT_DIRTY             : ${GIT_DIRTY}"
 	@echo "IMAGE_NAME_AND_TAG    : ${IMAGE_NAME_AND_TAG}"
-	@echo "DEV_IMAGE             : ${DEV_IMAGE}"
-	@echo "STAGING_IMAGE         : ${STAGING_IMAGE}"
-	@echo "PROD_IMAGE            : ${PROD_IMAGE}"
-	@echo "DEV_SIDECAR_IMAGE     : ${DEV_SIDECAR_IMAGE}"
-	@echo "STAGING_SIDECAR_IMAGE : ${STAGING_SIDECAR_IMAGE}"
-	@echo "PROD_SIDECAR_IMAGE    : ${PROD_SIDECAR_IMAGE}"
 	@echo "export GBSERVER_IMAGE_TAG=${IMAGE_TAG}"
 	@echo "export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG}"
 # Start the container daemon if not already running (macOS).
@@ -263,61 +221,6 @@ check-image-tag-not-dirty:
 			fi ; \
 		done ; \
 	fi
-
-.PHONY: check-container-registry-login
-check-container-registry-login:
-	@echo "Checking if you are logged into ${DEV_IMAGE_REGISTRY}, ${STAGING_IMAGE_REGISTRY} and ${PROD_IMAGE_REGISTRY}"
-	@if [ -z "${IBM_CLOUD_API_KEY}" ]; then																\
-		echo "You can login to IBM Cloud using 'ibmcloud login --sso'";									\
-		echo "set the container registry region 'ibmcloud cr region-set global'";						\
-		echo "and then login to the container registry with 'ibmcloud cr login --client ${DOCKER}'";	\
-		echo "Or set the IBM_CLOUD_API_KEY env var for cil15 account and run this again";				\
-	else														\
-		echo "Logging in to IBMCloud using API key";			\
-		ibmcloud login -q --apikey ${IBM_CLOUD_API_KEY}; 		\
-		ibmcloud target -g granite-build;					\
-		ibmcloud cr region-set us-south;							\
-		ibmcloud cr login --client ${DOCKER};					\
-		ibmcloud cr region-set us-south;							\
-	fi
-
-
-# Find the most recent commit-tagged image for either gb-staging, gb-dev or gb-prod environments
-# We ignore the "latest" tagged images since sidecar does not have that tag.
-# Pass in GB_ENV = one of gb_staging or gb_dev
-.PHONY: .get-commit-env-help 
-.get-commit-env-help: 
-	@$(MAKE) check-container-registry-login
-	@echo Querying the IBM Container registry.  This may take a minute or so.
-	@tmpfile=/tmp/get-commit-$$;						\
-	ibmcloud cr images --no-va | grep $(GB_ENV) | grep $(IMAGE_NAME) > $$tmpfile; 	\
-	for time in minute hour day month; do					\
-	    timez=$$(cat $$tmpfile | grep -i $$time );				\
-	    if [ ! -z "$$timez" ]; then						\
-		echo "Image(s) found within the last N $${time}s...";		\
-	 	cat $$tmpfile | grep -i $$time |  sort -n -k 5;			\
-	 	image=$$(cat $$tmpfile | grep -i $$time |  sort -n -k 5 | grep -v latest | head -n 1);		\
-	 	image_tag=$$(echo $$image | awk '{print $$2}');			\
-		break;								\
-	    fi;									\
-	done;									\
-	rm $$tmpfile;								\
-	echo "export GBSERVER_IMAGE_TAG=$${image_tag}";				\
-	echo "export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=$${image_tag}"
-	
-##@ Images, release and deployment
-.PHONY: get-latest-staging-image-tag
-get-latest-staging-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest staging image
-	$(MAKE) GB_ENV=gb-staging .get-commit-env-help
-
-.PHONY: get-latest-dev-image-tag
-get-latest-dev-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest dev image
-	$(MAKE) GB_ENV=gb-dev .get-commit-env-help
-
-.PHONY: get-latest-prod-image-tag
-get-latest-prod-image-tag: ## Print GBSERVER_*_IMAGE_TAG exports for the newest prod image
-	$(MAKE) GB_ENV=gb-prod .get-commit-env-help
-
 
 .PHONY: check-github-token
 check-github-token:
@@ -845,39 +748,6 @@ imagex: .check-build-env check-git-status-clean ## Build the gbserver image for 
 	--platform linux/x86_64 \
 	--load
 
-# This is the SPS entry point for dev
-.PHONY: imagepush-dev
-imagepush-dev: gbserver-imagepush-dev sidecar-imagepush-dev ## Build and push the gbserver and sidecar images to the dev registry
-# This is the SPS entry point for staging (default)
-.PHONY: imagepush-staging
-imagepush-staging: gbserver-imagepush-staging sidecar-imagepush-staging ## Build and push the gbserver and sidecar images to the staging registry
-# This is the SPS entry point for prod
-.PHONY: imagepush-prod
-imagepush-prod: gbserver-imagepush-prod sidecar-imagepush-prod ## Build and push the gbserver and sidecar images to the prod registry
-
-gbserver-imagepush-dev: imagex check-container-registry-login ## Build and push only the gbserver image to dev
-	@echo "Tagging the dev image: ${IMAGE_NAME_AND_TAG} ${DEV_IMAGE}"
-	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${DEV_IMAGE}
-	@echo "Pushing the dev image ${DEV_IMAGE}"
-	${DOCKER} push ${DEV_IMAGE}
-
-gbserver-imagepush-staging: imagex check-container-registry-login ## Build and push only the gbserver image to staging
-	@echo "Tagging the staging image: ${IMAGE_NAME_AND_TAG} ${STAGING_IMAGE}"
-	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${STAGING_IMAGE}
-	@echo "Pushing the staging image ${STAGING_IMAGE}"
-	${DOCKER} push ${STAGING_IMAGE}
-
-gbserver-imagepush-prod: imagex check-container-registry-login ## Build and push only the gbserver image to prod
-	@echo "Tagging the prod image: ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE}"
-	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE}
-	@echo "Pushing the prod image ${PROD_IMAGE}"
-	${DOCKER} push ${PROD_IMAGE}
-	@echo "Tagging the prod image as latest: ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE_TAG_LATEST}"
-	${DOCKER} tag ${IMAGE_NAME_AND_TAG} ${PROD_IMAGE_TAG_LATEST}
-	# TODO: should we push the untagged image as latest?
-	# @echo "Pushing the prod image as latest ${PROD_IMAGE_TAG_LATEST}"
-	# ${DOCKER} push ${PROD_IMAGE_TAG_LATEST}
-
 .PHONY: sidecar-image
 sidecar-image: check-git-status-clean ## Build the sidecar monitoring image
 	@echo "Using ${DOCKER} to build the sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG}"
@@ -895,41 +765,6 @@ ibmcloud-cr-login:
 	ibmcloud login -q -u "${IBM_CLOUD_USER}" -apikey "${IBM_CLOUD_API_KEY}"
 	ibmcloud cr region-set us-south
 	ibmcloud cr login --client ${DOCKER}
-
-.PHONY: sidecar-imagepush-dev
-sidecar-imagepush-dev: sidecar-image check-container-registry-login ## Build and push only the sidecar image to dev
-	@echo "Tagging the dev sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${DEV_SIDECAR_IMAGE}"
-	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${DEV_SIDECAR_IMAGE}
-	@echo "Pushing the dev sidecar image ${DEV_SIDECAR_IMAGE}"
-	${DOCKER} push ${DEV_SIDECAR_IMAGE}
-
-.PHONY: sidecar-imagepush-staging
-sidecar-imagepush-staging: sidecar-image check-container-registry-login ## Build and push only the sidecar image to staging
-	@echo "Tagging the staging sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${STAGING_SIDECAR_IMAGE}"
-	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${STAGING_SIDECAR_IMAGE}
-	@echo "Pushing the staging sidecar image ${STAGING_SIDECAR_IMAGE}"
-	${DOCKER} push ${STAGING_SIDECAR_IMAGE}
-
-.PHONY: sidecar-imagepush-prod
-sidecar-imagepush-prod: sidecar-image check-container-registry-login ## Build and push only the sidecar image to prod
-	@echo "Tagging the prod sidecar image: ${SIDECAR_IMAGE_NAME_AND_TAG} ${PROD_SIDECAR_IMAGE}"
-	${DOCKER} tag ${SIDECAR_IMAGE_NAME_AND_TAG} ${PROD_SIDECAR_IMAGE}
-	@echo "Pushing the prod sidecar image ${PROD_SIDECAR_IMAGE}"
-	${DOCKER} push ${PROD_SIDECAR_IMAGE}
-
-.PHONY: update-deployment-vpc
-update-deployment-vpc: ## helm upgrade the llm-build-<GB_ENVIRONMENT_LOWER> deployment (asks first)
-	@cat k8s/chart/values-${GB_ENVIRONMENT_LOWER}.yaml | sed "s/gbserver:latest/gbserver:commit-${GIT_COMMIT}/"
-	@echo
-	@echo '-------------------'
-	$(eval VPC_K8S_NAMESPACE := llm-build-${GB_ENVIRONMENT_LOWER})
-	@echo "Deploying to ${VPC_K8S_NAMESPACE}!"
-	@echo 'We will replace the current deployments with the above helm values. Please check and confirm:'
-	@$(MAKE) ask-user-to-confirm
-	oc project ${VPC_K8S_NAMESPACE}
-	$(eval VPC_K8S_NAMESPACE := llm-build-${GB_ENVIRONMENT_LOWER})
-	$(eval LLMB_RELEASE_NAME := ${GB_ENVIRONMENT_LOWER})
-	cd k8s/chart && cat values-${GB_ENVIRONMENT_LOWER}.yaml | sed "s/gbserver:latest/gbserver:commit-${GIT_COMMIT}/" | helm upgrade --namespace ${VPC_K8S_NAMESPACE} --values values.yaml --values - ${LLMB_RELEASE_NAME} .
 
 .PHONY: create-release-branch
 create-release-branch: ## Create a release branch to PR into main
