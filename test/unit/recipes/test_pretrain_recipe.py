@@ -911,14 +911,77 @@ def test_every_step_uri_is_expected(tmp_path):
         assert _step(_render(tmp_path), target)["step_uri"] in _STEP_SCHEMAS
 
 
+_EVAL_FAMILY_NAMES = sorted(
+    u.rsplit("/", 1)[1] for u in _STEP_SCHEMAS if u.startswith("space://steps/eval/")
+)
+
+
+def _every_family_layer(tmp_path):
+    """One catalog entry per eval family, with every optional knob set, split
+    wherever the family has a CPU image: each family's eval (and gen) targets then
+    render every key the evals block can emit, against that family's schema."""
+    entries = []
+    images = {}
+    for fam in _EVAL_FAMILY_NAMES:
+        split = (_STEPS / "eval" / fam / "Dockerfile.cpu").exists()
+        images[fam] = {"gpu": f"reg/{fam}-gpu:1"}
+        if split:
+            images[fam]["cpu"] = f"reg/{fam}-cpu:1"
+        entries.append(
+            {
+                "name": f"x-{fam}",
+                "family": fam,
+                "benchmark": "lm-eval" if fam == "lmeval" else "b",
+                "options": "tasks=hellaswag mode=base",
+                "split": split,
+                "dataset": "/d",
+                "dataset_revision": "r",
+                "workers": 4,
+                "tool_call_parser": "hermes",
+                "sandbox": True,
+                "secrets": ["HF_TOKEN"],
+            }
+        )
+    return _layer(
+        tmp_path,
+        "every-family",
+        {
+            "EVAL_CATALOG": entries,
+            "SCREEN_EVALS": ",".join(e["name"] for e in entries),
+            "EVAL_IMAGES": images,
+        },
+    )
+
+
+def test_the_every_family_layer_renders_each_familys_targets(tmp_path):
+    rendered = _render(tmp_path, _every_family_layer(tmp_path), EVAL_RUNGS="120000")
+    uris = {
+        _step(rendered, t)["step_uri"]
+        for t in _targets(rendered)
+        if t.startswith(("eval-x-", "gen-x-"))
+    }
+    assert uris == {f"space://steps/eval/{f}" for f in _EVAL_FAMILY_NAMES}
+    gens = {t for t in _targets(rendered) if t.startswith("gen-")}
+    assert gens, "no family split: the score-phase keys go unchecked"
+
+
 def test_every_recipe_config_key_is_in_step_schema(tmp_path):
-    for params in (
-        {},
-        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"},
-        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000", "HF_PUSH_ORG": "example-org"},
-        dict(_COS_ON, **_EVERY_TARGET),
+    every_family = _every_family_layer(tmp_path)
+    for layers, params in (
+        ((), {}),
+        ((), {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"}),
+        (
+            (),
+            {
+                "EXPORT_RUNGS": "10000",
+                "EVAL_RUNGS": "120000",
+                "HF_PUSH_ORG": "example-org",
+            },
+        ),
+        ((), dict(_COS_ON, **_EVERY_TARGET)),
+        ((every_family,), {"EVAL_RUNGS": "120000"}),
     ):
-        rendered = _render(tmp_path, **params)
+        rendered = _render(tmp_path, *layers, **params)
         for target in _targets(rendered):
             step = _step(rendered, target)
             schema = _schema(step["step_uri"])
