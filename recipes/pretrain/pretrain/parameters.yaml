@@ -202,6 +202,12 @@ GRADIENT_CHECKPOINTING_NUM_BLOCKS: ""
 # gets an export and the benchmarks; FULL_EVAL_RUNGS, a subset of EVAL_RUNGS, gets
 # the whole battery instead of the screening subset.
 #
+# `every`, on its own, stands for each multiple of SAVE_INTERVAL up to and including
+# NUM_TRAINING_STEPS (the final step only when it is on the grid); EXPORT_RUNGS and
+# EVAL_RUNGS each take it independently. Mind the cost: EVAL_RUNGS=every launches
+# rungs x screened catalog entries eval jobs (a split entry is two jobs), which at
+# 120000 steps and SAVE_INTERVAL 10000 is twelve rungs' worth.
+#
 # FULL_EVAL_RUNGS RUNS THE WHOLE CATALOG, INCLUDING ITS CHAT-PROTOCOL ENTRIES. On a
 # from-scratch pretraining run that means mmlu-prox-lite -- 5-shot CoT in chat mode --
 # is scored against a base model with no chat template, which produces numbers that look

@@ -676,6 +676,52 @@ def test_good_rungs_render(tmp_path):
     )
 
 
+# `every` expands to each multiple of SAVE_INTERVAL up to NUM_TRAINING_STEPS:
+# exactly the rungs the grid check accepts.
+_EVERY_RUN = dict(NUM_TRAINING_STEPS="30000", SAVE_INTERVAL="10000")
+_EVERY_STEPS = (10000, 20000, 30000)
+
+
+def test_every_evaluates_each_saved_checkpoint(tmp_path):
+    targets = _targets(_render(tmp_path, EVAL_RUNGS="every", **_EVERY_RUN))
+    for n in _EVERY_STEPS:
+        assert f"eval-base-core-ck{n}" in targets
+        assert f"export-{n}" in targets
+
+
+def test_every_stops_at_the_last_grid_point(tmp_path):
+    params = dict(_EVERY_RUN, NUM_TRAINING_STEPS="35000")
+    targets = _targets(_render(tmp_path, EVAL_RUNGS="every", **params))
+    exports = {t for t in targets if t.startswith("export-")}
+    assert exports == {f"export-{n}" for n in _EVERY_STEPS}
+    for n in _EVERY_STEPS:
+        assert f"eval-base-core-ck{n}" in targets
+
+
+def test_every_also_works_for_exports(tmp_path):
+    targets = _targets(
+        _render(tmp_path, EXPORT_RUNGS="every", EVAL_RUNGS="", **_EVERY_RUN)
+    )
+    exports = {t for t in targets if t.startswith("export-")}
+    assert exports == {f"export-{n}" for n in _EVERY_STEPS}
+    assert not [t for t in targets if t.startswith("eval-")]
+
+
+@pytest.mark.parametrize("key", ["EVAL_RUNGS", "EXPORT_RUNGS"])
+def test_every_must_stand_alone(tmp_path, key):
+    with pytest.raises(Exception, match=f"{key}_every_must_stand_alone"):
+        _render_text(tmp_path, **{key: "every,10000"}, **_EVERY_RUN)
+
+
+def test_full_rungs_must_be_inside_the_expansion(tmp_path):
+    with pytest.raises(
+        Exception, match="FULL_EVAL_RUNGS_must_be_a_subset_of_EVAL_RUNGS"
+    ):
+        _render_text(
+            tmp_path, EVAL_RUNGS="every", FULL_EVAL_RUNGS="15000", **_EVERY_RUN
+        )
+
+
 # ─── The 88 lm-engine knobs ───────────────────────────────────────────────────
 
 

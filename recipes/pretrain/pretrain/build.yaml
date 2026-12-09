@@ -55,19 +55,6 @@ $${RUN_DIR}/export/ckpt_$${n}/hf
 # dispatches, so each one must sit on the save grid and inside the run. The two
 # lists are merged, de-duplicated and sorted: a rung named by both EXPORT_RUNGS and
 # EVAL_RUNGS is still one checkpoint and one output.
-<%- set EXPORTS = [] %>
-<%- for n in (EXPORT_RUNGS | string | replace(" ", "")).split(",") if n %>
-<%- set _ = EXPORTS.append(n | int) %>
-<%- endfor %>
-<%- set EVALS = [] %>
-<%- for n in (EVAL_RUNGS | string | replace(" ", "")).split(",") if n %>
-<%- set _ = EVALS.append(n | int) %>
-<%- endfor %>
-<%- set FULL = [] %>
-<%- for n in (FULL_EVAL_RUNGS | string | replace(" ", "")).split(",") if n %>
-<%- set _ = FULL.append(n | int) %>
-<%- endfor %>
-<%- set RUNGS = (EXPORTS + EVALS) | unique | sort | list %>
 <%- set END = NUM_TRAINING_STEPS | int %>
 <%- set GRID = SAVE_INTERVAL | int %>
 <%- if END <= 0 %>
@@ -76,6 +63,42 @@ $${ NUM_TRAINING_STEPS_must_be_positive }
 <%- if GRID <= 0 %>
 $${ SAVE_INTERVAL_must_be_positive }
 <%- endif %>
+# `every` stands for each multiple of SAVE_INTERVAL up to NUM_TRAINING_STEPS:
+# exactly the rungs the checks below accept, so the final step is in the series
+# only when it is on the grid.
+<%- set SERIES = [] %>
+<%- if END > 0 and GRID > 0 %>
+<%- for i in range(1, END // GRID + 1) %>
+<%- set _ = SERIES.append(i * GRID) %>
+<%- endfor %>
+<%- endif %>
+<%- set EXPORT_LIST = (EXPORT_RUNGS | string | replace(" ", "")).split(",") %>
+<%- set EXPORTS = [] %>
+<%- if EXPORT_LIST == ["every"] %>
+<%- set EXPORTS = SERIES + [] %>
+<%- elif "every" in EXPORT_LIST %>
+$${ EXPORT_RUNGS_every_must_stand_alone }
+<%- else %>
+<%- for n in EXPORT_LIST if n %>
+<%- set _ = EXPORTS.append(n | int) %>
+<%- endfor %>
+<%- endif %>
+<%- set EVAL_LIST = (EVAL_RUNGS | string | replace(" ", "")).split(",") %>
+<%- set EVALS = [] %>
+<%- if EVAL_LIST == ["every"] %>
+<%- set EVALS = SERIES + [] %>
+<%- elif "every" in EVAL_LIST %>
+$${ EVAL_RUNGS_every_must_stand_alone }
+<%- else %>
+<%- for n in EVAL_LIST if n %>
+<%- set _ = EVALS.append(n | int) %>
+<%- endfor %>
+<%- endif %>
+<%- set FULL = [] %>
+<%- for n in (FULL_EVAL_RUNGS | string | replace(" ", "")).split(",") if n %>
+<%- set _ = FULL.append(n | int) %>
+<%- endfor %>
+<%- set RUNGS = (EXPORTS + EVALS) | unique | sort | list %>
 <%- for n in RUNGS %>
 <%- if n <= 0 %>
 $${ EXPORT_RUNGS_and_EVAL_RUNGS_must_be_positive_optimizer_steps }
