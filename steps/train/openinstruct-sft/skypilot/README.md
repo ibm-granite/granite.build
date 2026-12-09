@@ -312,7 +312,7 @@ reuses the published image.
 ### slurm-templated
 
 Marked `ibm`. Skips unless the BlueVela key for the `granitebuild` functional ID is
-at `~/.ssh/ibm-bluevela.key`, and skips in SPS CI. A cold image cache adds an
+at `~/.ssh/ibm-bluevela.key`, and skips in CI. A cold image cache adds an
 import job before the GPU job (about 10 minutes, plus CPU-partition queueing; see
 [BlueVela image cache](#bluevela-image-cache)).
 

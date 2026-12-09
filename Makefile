@@ -8,14 +8,9 @@ PIP=env -u PIP_USER $(PYTHON) -m pip
 DOCKER ?= podman
 GB_GH_DOMAIN ?= github.ibm.com
 VENVDIR=.venv
-# pip install targets (extras) for the $(VENVDIR) rule. VENV_INSTALL_TARGET is the
-# default, used by `make venv` and by targets that depend on $(VENVDIR) directly
-# (e.g. `make build`); `make ibm-venv` builds with IBM_VENV_INSTALL_TARGET instead.
+# pip install target (extras) for the $(VENVDIR) rule, used by `make venv` and by
+# targets that depend on $(VENVDIR) directly (e.g. `make build`).
 VENV_INSTALL_TARGET ?= .[standalone,thirdparty,dev]
-IBM_VENV_INSTALL_TARGET ?= .[all,dev]
-# The flavor the $(VENVDIR) rule records (ibm or standalone); ibm-venv sets it.
-VENV_FLAVOR ?= standalone
-VENV_FLAVOR_FILE = $(VENVDIR)/.flavor
 # Eventually this number (a percentage over all the code) needs to be bumped up.
 MIN_COVERAGE?=20
 PYTEST_TEST_TARGETS ?= test
@@ -246,17 +241,7 @@ xcheck: ## Run pylint and mypy on the Python files changed vs main
 xformat: ## Format the Python files changed vs main
 	./scripts/limited-format.sh
 
-# Kept for backwards compatibility (for a while, since 10/3/2025)
-.PHONY: cicd-test
-cicd-test: 
-	$(MAKE) cicd-pr-test 
-
 ##@ Test suites
-.PHONY: cicd-pr-test
-cicd-pr-test: ## CI: build the IBM venv, then run test-pr
-	$(MAKE) ibm-venv
-	$(MAKE) test-pr 
-
 .PHONY: quick-tests-setup
 quick-tests-setup: ## Build the standalone venv for quick-tests
 	$(MAKE) venv
@@ -310,25 +295,19 @@ extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, ex
 		.test
 
 .PHONY: test-pr
-test-pr: check-image-tag-not-dirty .check-ibm-venv ## The PR CI selection (unit, e2e; not extended), live
+test-pr: check-image-tag-not-dirty ## The PR CI selection (unit, e2e; not extended), live
 	# NOTE: #92 switched this target to GBTEST_MODE=mock, then it went back to live
 	# because the IBM tests it also ran needed an admin GitHub token and the
 	# IBM-backed secret manager. Those tests are gone from this repo; moving test-pr
 	# back to mock is separate, follow-up work. test/integration is not selected here:
-	# quick-tests runs it on every PR (GitHub Actions). The IBM venv stays so that the
-	# ibm_extra tests, which need kubernetes_asyncio from the ibm extra, run, not skip.
+	# quick-tests runs it on every PR (GitHub Actions).
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(PR_PYTEST_MARKERS)" 		\
 		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
 		.test
 
-.PHONY: cicd-merge-test
-cicd-merge-test: ## CI: build the IBM venv, then run test-merge
-	$(MAKE) ibm-venv
-	$(MAKE) test-merge 
-
 .PHONY: test-merge
-test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection: test-pr plus the extended tests
+test-merge: check-image-tag-not-dirty ## The merge CI selection: test-pr plus the extended tests
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(MERGE_PYTEST_MARKERS)" 	\
 		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
@@ -338,9 +317,15 @@ test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection:
 # default (GBTEST_MODE=mock defaults GBTEST_MOCK_HF=true), so no token is needed
 # unless that default is explicitly overridden with GBTEST_MOCK_HF=false; an
 # explicit GBTEST_MOCK_HF=true also satisfies the check on its own.
+# GBTEST_SKIP_HF_TOKEN_CHECK=true skips the check, for a wrapper whose
+# pytest_gbtest_load_test_env plugin supplies HF_TOKEN (tests that need it and
+# don't get it are skipped: requires_env).
 .PHONY: check_hf_token
 check_hf_token:
-	@mock_hf=$$(echo "$(GBTEST_MOCK_HF)" | tr A-Z a-z);			\
+	@if [ "$$(echo "$(GBTEST_SKIP_HF_TOKEN_CHECK)" | tr A-Z a-z)" = "true" ]; then	\
+	    exit 0;								\
+	fi;									\
+	mock_hf=$$(echo "$(GBTEST_MOCK_HF)" | tr A-Z a-z);			\
 	mode_mocks_hf=false;							\
 	if [ "$(GBTEST_MODE)" = "mock" ] && [ "$$mock_hf" != "false" ];		\
 	then									\
@@ -378,7 +363,6 @@ py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, defau
 	# - Default (all tests): make py-test
 	# - Specific test: make py-test ARGS=test/integration/standalone/api/test_artifacts.py
 	# - Multiple args: make py-test ARGS="test/integration/standalone/api -k test_artifact_get"
-	# $(MAKE) ibm-venv
 	source $(VENVDIR)/bin/activate && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
@@ -606,41 +590,19 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 		source $(VENVDIR)/bin/activate && sky api stop >/dev/null 2>&1 || true;	\
 	fi
 
-# Two venv flavors, both built into the single $(VENVDIR) by the $(VENVDIR) rule
-# below (building one replaces the other):
-#   venv      $(VENV_INSTALL_TARGET) — runs gbserver/gbmcp and the non-ibm
-#             suites (quick/extended tests).
-#   ibm-venv  $(IBM_VENV_INSTALL_TARGET) — adds the IBM-only deps (cloud, async
-#             messaging, etc.) needed by the ibm-marked tests.
-
-# Both force (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
-# (sky-api-stop + rm).
+# `make venv` builds $(VENVDIR) from $(VENV_INSTALL_TARGET), from PyPI only. It
+# forces (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
+# (sky-api-stop + rm). The IBM-only deps are installed by the internal add-on's
+# own `make venv`.
 .PHONY: venv
-venv: ## (Re)build .venv with the standalone extras
+venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B $(VENVDIR)
 
-.PHONY: ibm-venv
-ibm-venv: ## (Re)build .venv with all extras, incl. the IBM-only deps
-	$(MAKE) -B VENV_INSTALL_TARGET='$(IBM_VENV_INSTALL_TARGET)' VENV_FLAVOR=ibm $(VENVDIR)
-
-# Fails if $(VENVDIR) was built as a non-IBM flavor. Guards the targets that run
-# the ibm-marked tests, which otherwise fail or skip far from the cause (missing
-# kubernetes_asyncio etc.) when run in a standalone venv. A venv built before
-# the flavor file existed has none; it only gets a warning, so it keeps working.
-.PHONY: .check-ibm-venv
-.check-ibm-venv:
-	@if [ ! -f $(VENV_FLAVOR_FILE) ]; then						\
-		echo "WARNING: $(VENV_FLAVOR_FILE) not found, assuming an IBM venv; run 'make ibm-venv' if ibm tests fail" >&2; \
-	elif ! grep -qx ibm $(VENV_FLAVOR_FILE); then					\
-		echo "IBM venv required (found: $$(cat $(VENV_FLAVOR_FILE))); run 'make ibm-venv'" >&2; exit 1; \
-	fi
-
-# Deprecated aliases for the targets above; to be removed in a follow-up commit.
-.PHONY: standalone-venv dev-venv cicd-venv demo-venv g4os-skypilot-venv
-dev-venv cicd-venv: ibm-venv
+# Deprecated aliases for `venv`; to be removed in a follow-up commit.
+.PHONY: standalone-venv demo-venv g4os-skypilot-venv
 standalone-venv demo-venv g4os-skypilot-venv: venv
 
-# Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras) and records its flavor.
+# Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras).
 # The install steps are chained with && so any failure fails the target (pip runs
 # with PIP_USER unset; see PIP). The final check catches an install that quietly
 # left no gbserver.
@@ -654,7 +616,6 @@ $(VENVDIR): pyproject.toml
 	${PIP} install -e '$(VENV_INSTALL_TARGET)'
 	@test -x $(VENVDIR)/bin/gbserver ||					\
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
-	echo '$(VENV_FLAVOR)' > $(VENV_FLAVOR_FILE)
 
 gbcli: ## Install gbcli into the venv from its git repo
 	source $(VENVDIR)/bin/activate &&	\

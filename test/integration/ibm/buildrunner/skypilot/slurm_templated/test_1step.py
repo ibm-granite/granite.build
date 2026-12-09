@@ -29,6 +29,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
@@ -48,6 +49,7 @@ pytestmark = pytest.mark.ibm
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")
+@requires_env("HF_TOKEN")
 # above buildtest.yaml's timeout_minutes (30); pyproject's global 1200s would kill it first
 @pytest.mark.timeout(2100)
 class TestSkypilotSlurmTemplated1Step(AbstractYamlBuildRunnerTest):

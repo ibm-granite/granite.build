@@ -9,7 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from libgbtest.constants import HAS_K8S, requires_k8s
 
-if HAS_K8S:  # gbserver.environment.k8s imports kubernetes_asyncio (the ibm extra)
+# gbserver.environment.k8s imports kubernetes_asyncio (the thirdparty extra).
+if HAS_K8S:
     from gbserver.environment.k8s import K8s
 
 # Mocked: no cluster, but the code under test imports kubernetes_asyncio.

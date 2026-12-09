@@ -485,7 +485,7 @@ reuses the published image.
 #### slurm-templated
 
 Marked `ibm`. Skips unless `~/.ssh/ibm-bluevela.key` exists on the host, and skips
-in SPS CI. The `bluevela` environment does not read that path: it authenticates
+in CI. The `bluevela` environment does not read that path: it authenticates
 with the `BV_SSH_PRIVATE_KEY` space secret (`IdentityKey`, #519), so the space the
 test runs in must hold it
 (`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key`). A cold

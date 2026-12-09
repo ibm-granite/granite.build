@@ -9,14 +9,6 @@ from typing import Optional
 import pytest
 from pydantic import BaseModel
 
-try:
-    from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
-    from ibm_secrets_manager_sdk.secrets_manager_v2 import SecretsManagerV2
-
-    _HAS_IBM_SDK = True
-except ImportError:
-    _HAS_IBM_SDK = False
-
 
 def _can_import(*modules: str) -> bool:
     """Return True if all named modules are importable."""
@@ -58,7 +50,7 @@ import libgbtest.local_postgres  # noqa: E402  # isort: skip
 
 import libgbtest
 import libgbtest.constants
-from libgbtest import abort_cleanup, xdist_groups
+from libgbtest import abort_cleanup, live_env, xdist_groups
 from libgbtest.constants import BUILD_ID_PATTERN
 
 import gbserver.types.constants
@@ -72,7 +64,7 @@ from gbserver.utils.logger import get_logger
 logger = get_logger(__name__)
 
 # Authoritative clean snapshot of all GB* environment variables, captured once
-# per xdist worker process at the end of pytest_sessionstart (after set_test_env
+# per xdist worker process at the end of pytest_sessionstart (after load_test_env
 # has loaded secrets/defaults). Standalone tests start a real server in a daemon
 # thread that mutates os.environ (GBSERVER_MODE=standalone, GBSERVER_AUTH_MODE=
 # apikey via setdefault) and never reverts it; the daemon can also write env
@@ -80,147 +72,6 @@ logger = get_logger(__name__)
 # "restore" to already-polluted state, so _restore_gb_env_vars restores to this
 # fixed baseline instead. See https://github.com/ibm-granite/granite.build/issues/142
 _GB_ENV_BASELINE: dict[str, str] = {}
-
-SECRET_TYPE = "arbitrary"
-SPS_SECRET_GROUP_NAME = "SPS-Secret-Group"
-
-ENV_VAR_SPS_IBMCLOUD_API_KEY = "GBTEST_SPS_IBMCLOUD_API_KEY"
-
-# By default, have the don't allow local env vars to override SPS secret values.
-ENV_VAR_SPS_ENABLE_ENV_VAR_OVERRIDE = "GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE"
-ENABLE_ENV_VAR_OVERRIDE_DEFAULT = "False"
-
-SECRET_MANAGER_ENDPOINT = "https://c78b6ab2-edd0-407e-afac-5892d6017045.us-south.secrets-manager.appdomain.cloud"
-
-TEST_REQUIRED_ENV_VARS = [
-    # GB Server Configuration
-    "GBSERVER_RAISE_BUILD_EXCEPTIONS",  # Have build tests fail on buildrunner exceptions
-    # GB Test Configuration
-    "GBTEST_HAS_COMPUTE_CLUSTER_ACCESS",
-    "GBTEST_HAS_GB_CLUSTER_ACCESS",
-    # GB Server Secrets
-    "GBSERVER_GITHUB_TOKEN",
-    "GBSERVER_SQL_PASSWD",
-    "GBSERVER_SQL_SSLROOT_CERT_BASE64",
-    "GITHUB_TOKEN",
-    "IBM_CLOUD_API_KEY",
-    "HF_TOKEN",
-    # GB Test Secrets
-    "GBTEST_GB_CLUSTER_API_KEY",
-    "GBTEST_ADMIN_GITHUB_TOKEN",
-    "GBTEST_NON_ADMIN_GITHUB_TOKEN",
-    "GBSERVER_WANDB_ENTITY",
-    "GBSERVER_WANDB_API_KEY",
-]
-
-DEFAULT_NON_SECRET_ENV_VAR_VALUES = {}
-DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_COMPUTE_CLUSTER_ACCESS"] = "True"
-DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_GB_CLUSTER_ACCESS"] = "True"
-DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBSERVER_RAISE_BUILD_EXCEPTIONS"] = "True"
-
-# SPS id of the secret
-TEST_ENV_VAR_SPS_NAMES = {}
-# GHE token for Granite.Dot.Build.Test
-TEST_ENV_VAR_SPS_NAMES["GBSERVER_GITHUB_TOKEN"] = "github-token"
-TEST_ENV_VAR_SPS_NAMES["GITHUB_TOKEN"] = "github-token"
-TEST_ENV_VAR_SPS_NAMES["GBTEST_NON_ADMIN_GITHUB_TOKEN"] = "github-token"
-# GHE token for Granite.Dot.Build.Test.Admin
-TEST_ENV_VAR_SPS_NAMES["GBTEST_ADMIN_GITHUB_TOKEN"] = "github-admin-token"
-TEST_ENV_VAR_SPS_NAMES["GBSERVER_SQL_PASSWD"] = "gbserver-sql-passwd"
-TEST_ENV_VAR_SPS_NAMES["GBSERVER_SQL_SSLROOT_CERT_BASE64"] = (
-    "gbserver-sql-sslroot-cert-base64"
-)
-# RIS3
-TEST_ENV_VAR_SPS_NAMES["IBM_CLOUD_API_KEY"] = "ris3-api-key"
-
-# Get the cluster API key secret name from environment variable
-gb_api_key_secret_name = os.getenv("GBTEST_GB_API_KEY_SECRET_NAME", "vpc-api-key")
-TEST_ENV_VAR_SPS_NAMES["GBTEST_GB_CLUSTER_API_KEY"] = gb_api_key_secret_name
-TEST_ENV_VAR_SPS_NAMES["HF_TOKEN"] = "hf-token"
-TEST_ENV_VAR_SPS_NAMES["GBSERVER_WANDB_ENTITY"] = "gbserver-wandb-entry"
-TEST_ENV_VAR_SPS_NAMES["GBSERVER_WANDB_API_KEY"] = "gbserver-wandb-api-key"
-
-
-def _local_postgres_owns(env_var: str) -> bool:
-    """Whether a local test PostgreSQL's settings must win over SPS for ``env_var``.
-
-    While the local server's env is in effect (see libgbtest.local_postgres), the
-    SPS SQL secrets (the hosted database's password/cert) must not replace its
-    GBSERVER_SQL_* values.
-
-    Args:
-        env_var: Name of the environment variable being resolved.
-
-    Returns:
-        True if ``env_var`` is a GBSERVER_SQL_* setting and the local server is in use.
-    """
-    return (
-        env_var.startswith("GBSERVER_SQL_")
-        and libgbtest.local_postgres.GBTEST_LOCAL_POSTGRES
-    )
-
-
-# Set each required environment variable, either from value or secret manager
-def set_test_env(sps_api_key: str, enable_env_var_override: bool):
-    """Set up the test env vars using one of 1) local env vars, 2) default values or 3) sps secrets.
-    if enable_env_var_override is True, then let local env vars supersede secret values.
-    Local GBSERVER_SQL_* values always supersede them while a local test PostgreSQL
-    is in use (see _local_postgres_owns).
-
-    Args:
-        sps_api_key (str): _description_
-        enable_env_var_override (bool):  if True, then let local env vars supersede secret values.
-    """
-    if not _HAS_IBM_SDK:
-        logger.info(
-            "IBM SDK not installed — skipping SPS secret loading. Install ibm_cloud_sdk_core for full test env setup."
-        )
-        return
-    authenticator = IAMAuthenticator(sps_api_key)
-    secrets_manager_service = SecretsManagerV2(authenticator=authenticator)
-    secrets_manager_service.set_service_url(SECRET_MANAGER_ENDPOINT)
-    # breakpoint() # Debugging.
-    for env_var in TEST_REQUIRED_ENV_VARS:
-        env_var_value = os.getenv(env_var, None)
-        if env_var in TEST_ENV_VAR_SPS_NAMES:
-            # Handle secrets
-            if env_var_value is not None and (
-                enable_env_var_override or _local_postgres_owns(env_var)
-            ):
-                value = env_var_value
-                value_source = "Local Environment"
-            else:
-                secret_name = TEST_ENV_VAR_SPS_NAMES[env_var]
-                response = secrets_manager_service.get_secret_by_name_type(
-                    secret_type=SECRET_TYPE,
-                    name=secret_name,
-                    secret_group_name=SPS_SECRET_GROUP_NAME,
-                )
-                secret_payload = response.get_result()
-                value = secret_payload["payload"]
-                value_source = "Secret Manager"
-        elif env_var in DEFAULT_NON_SECRET_ENV_VAR_VALUES:
-            # Handle non-secrets with default values.
-            if env_var_value is None:
-                value = DEFAULT_NON_SECRET_ENV_VAR_VALUES[env_var]
-                value_source = "Default Value"
-            else:
-                value = env_var_value
-                value_source = "Local Environment"
-
-        if value is None:
-            logger.warning(f"Potential missing Environment Variable: {env_var}")
-        elif env_var in TEST_ENV_VAR_SPS_NAMES:
-            logger.info(
-                f"Setting Environment Variable from {value_source}: {env_var}=<secret>"
-            )
-            # logger.info(f"Setting Environment Variable from {value_source}: {env_var}={value}")
-            os.environ[env_var] = value
-        else:
-            logger.info(
-                f"Setting Environment Variable from {value_source}: {env_var}={value}"
-            )
-            os.environ[env_var] = value
 
 
 @pytest.fixture(autouse=True)
@@ -291,7 +142,7 @@ def _restore_gb_env_vars():
     runs in apikey mode, resolves every request to user 'standalone', and 401s.
 
     We restore against the once-per-worker baseline (captured in
-    pytest_sessionstart after set_test_env), not a per-test snapshot: the daemon
+    pytest_sessionstart after load_test_env), not a per-test snapshot: the daemon
     thread can write env after a test's teardown but before the next test's
     setup, so a per-test snapshot would capture and re-apply the polluted state.
 
@@ -313,6 +164,17 @@ def _restore_gb_env_vars():
     for key, value in _GB_ENV_BASELINE.items():
         if os.environ.get(key) != value:
             os.environ[key] = value
+
+
+def pytest_addhooks(pluginmanager):
+    """Register the hooks a plugin can implement to extend this test setup.
+
+    See libgbtest.hookspecs: ``pytest_gbtest_load_test_env`` lets a site load the live
+    tests' secrets from its own store.
+    """
+    from libgbtest import hookspecs
+
+    pluginmanager.add_hookspecs(hookspecs)
 
 
 def pytest_addoption(parser):
@@ -398,6 +260,9 @@ def pytest_sessionstart(session):
         os.environ[ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT],
     )
 
+    # The variables the mock placeholders below fill in: the live secrets loaded with
+    # GBTEST_LIVE_SECRETS=true may replace them.
+    mock_placeholders: set[str] = set()
     if test_mode != "live":
         # Mock mode: apply placeholder env vars so modules can import safely
         from libgbtest.mock_env import MOCK_ENV_DEFAULTS, MOCK_ENV_FORCED
@@ -409,6 +274,7 @@ def pytest_sessionstart(session):
 
         for key, value in MOCK_ENV_FORCED.items():
             os.environ[key] = value
+        mock_placeholders = set(MOCK_ENV_DEFAULTS) - set(os.environ)
         for key, value in MOCK_ENV_DEFAULTS.items():
             os.environ.setdefault(key, value)
 
@@ -445,35 +311,19 @@ def pytest_sessionstart(session):
             "Set GBTEST_MODE=live or per-service GBTEST_LIVE_<SERVICE>=true for real connections."
         )
 
-    # In mock mode, skip SPS secret loading unless GBTEST_LIVE_SECRETS=true
+    # In mock mode, skip loading the live secrets unless GBTEST_LIVE_SECRETS=true
     load_secrets = (
         test_mode == "live" or os.getenv("GBTEST_LIVE_SECRETS", "").lower() == "true"
     )
 
-    # Set GBTEST_SPS_IBMCLOUD_API_KEY environment variable by generating an API Key in ibmcloud inside the ETE SPS Account
-    sps_api_key = os.getenv(ENV_VAR_SPS_IBMCLOUD_API_KEY, "")
     if not load_secrets:
-        logger.info("Mock mode: skipping SPS secret loading.")
-    elif sps_api_key == "":
-        logger.info(
-            f"To load test environment variables from SPS, set {ENV_VAR_SPS_IBMCLOUD_API_KEY} environment variable to an IBM Cloud API Key from the SPS ETE Account."
-        )
-    else:
-        value = os.getenv(
-            ENV_VAR_SPS_ENABLE_ENV_VAR_OVERRIDE, ENABLE_ENV_VAR_OVERRIDE_DEFAULT
-        ).lower()
-        enable_env_var_override = value == "true"
-        set_test_env(sps_api_key, enable_env_var_override)
-
-        # If GBTEST_GB_CLUSTER_PROJECT is set, run buildrunner jobs in that namespace
-        # so runtime code uses the same namespace as the test cluster login.
-        gbtest_cluster_project = os.getenv("GBTEST_GB_CLUSTER_PROJECT")
-        if gbtest_cluster_project:
-            os.environ["GBSERVER_BUILDRUNNERJOB_NAMESPACE"] = gbtest_cluster_project
-            logger.info(
-                f"Setting GBSERVER_BUILDRUNNERJOB_NAMESPACE={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-            )
-
+        logger.info("Mock mode: skipping the live test secrets.")
+    # From the environment, the optional .env.test, and any plugin implementing the
+    # pytest_gbtest_load_test_env hook (libgbtest.hookspecs). Reload what read the
+    # environment at import time only if that changed it.
+    elif live_env.load_test_env(
+        session.config.hook, session.config, replaceable=mock_placeholders
+    ):
         importlib.reload(gbserver.types.constants)
         importlib.reload(libgbtest.constants)
 
@@ -501,7 +351,7 @@ def pytest_sessionstart(session):
 
     # Capture the authoritative clean GB* baseline for this worker process.
     # Unconditional (outside the live/mock branches) so it also runs in mock
-    # mode where the SPS block above is skipped. _restore_gb_env_vars resets
+    # mode where the secret loading above is skipped. _restore_gb_env_vars resets
     # os.environ's GB* keys to this baseline after every test, so a standalone
     # test cannot leak GBSERVER_MODE/GBSERVER_AUTH_MODE into later tests on the
     # same worker. See https://github.com/ibm-granite/granite.build/issues/142
@@ -579,7 +429,7 @@ def pytest_unconfigure(config):
 def _skip_missing_ibm_extra(items) -> None:
     """Skip each test marked ``ibm_extra(<module>, ...)`` whose named module is missing.
 
-    The marker names the packages from the optional ``ibm`` extra that the test
+    The marker names the optional packages (e.g. from the ``thirdparty`` extra) the test
     needs (e.g. ``kubernetes_asyncio``), so ``-m "not ibm_extra"``
     selects the tests a venv without the extra can run, and with it the tests
     run like any other. It says nothing about IBM infrastructure; that is the
@@ -597,18 +447,20 @@ def _skip_missing_ibm_extra(items) -> None:
         if missing:
             item.add_marker(
                 pytest.mark.skip(
-                    reason=f"{', '.join(missing)} not installed (optional 'ibm' extra)"
+                    reason=f"{', '.join(missing)} not installed (an optional extra)"
                 )
             )
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """Skip tests missing their ``ibm_extra`` packages, and serialize the SkyPilot tests.
+    """Skip tests missing their ``ibm_extra`` packages or ``requires_env`` variables,
+    and serialize the SkyPilot tests.
 
     tryfirst: xdist reads the groups after.
     """
     _skip_missing_ibm_extra(items)
+    live_env.skip_missing_env(items)
     xdist_groups.group_skypilot_integration_tests(
         items, strict=xdist_groups.is_loadgroup(config)
     )
@@ -706,7 +558,7 @@ from libgbtest.fixture_loader import load_fixture  # noqa: E402
 from libgbtest.mode import should_use_live  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# 0. Test-environment guard — never run against PROD; `ibm` tests need cloud creds
+# 0. Test-environment guard — never run against PROD
 # ---------------------------------------------------------------------------
 
 
@@ -730,22 +582,15 @@ def _no_real_browser(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _check_test_env(request):
-    """Guard the test environment for every test.
+def _check_test_env():
+    """Refuse to run any test as the PROD deployment.
 
-    - Always: refuse to run as the PROD deployment.
-    - For tests marked ``ibm``: assert the IBM/cloud secret bundle is present
-      (no-op in mock mode).  This replaces the old per-class
-      ``_is_cloud_config_required`` gate — the requirement now tracks the
-      ``ibm`` marker, which already designates "needs IBM infrastructure".
+    The secrets a test needs are declared per test with ``requires_env``
+    (libgbtest.live_env), which skips the test when one isn't set.
     """
     from gbserver.types.constants import GB_ENVIRONMENT
 
     assert GB_ENVIRONMENT != "PROD", "Refusing to run tests as the PROD deployment."
-    if request.node.get_closest_marker("ibm"):
-        from libgbtest.utils import check_cloud_config
-
-        check_cloud_config()
     yield
 
 

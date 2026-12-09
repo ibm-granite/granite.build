@@ -21,7 +21,7 @@ Run it with::
 
 **Real cluster.** Extended-suite only, marked ``ibm``, and skipped unless the
 BlueVela key for the ``granitebuild`` functional ID is at the path the
-environment names. Also skipped in SPS CI, which has no key on the host.
+environment names. Also skipped in CI, which has no key on the host.
 """
 
 from pathlib import Path

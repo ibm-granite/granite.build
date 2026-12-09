@@ -111,7 +111,7 @@ def _local_postgres_skip_reason() -> Optional[str]:
     if not HAS_PSYCOPG:
         return (
             "psycopg (PostgreSQL driver) not installed: install the `thirdparty` "
-            "extra, e.g. `make venv` or `make ibm-venv`"
+            "extra, e.g. `make venv`"
         )
     host = os.getenv("GBSERVER_SQL_HOST", "")
     port = os.getenv("GBSERVER_SQL_PORT", "")

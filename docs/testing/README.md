@@ -11,16 +11,13 @@ Tests are driven through the **Makefile** (which wraps `pytest`) and, for build-
 | Target | Use |
 |--------|-----|
 | `make venv` | Standalone venv (`[standalone,thirdparty,dev]`, no IBM Artifactory). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
-| `make ibm-venv` | IBM venv (`[all,dev]`). Used by `cicd-pr-test`/`cicd-merge-test`. |
 
-Both build into the single `.venv`, so building one replaces the other. The build records
-the flavor in `.venv/.flavor`, and the IBM-venv test targets (`test-pr`, `test-merge`) refuse to
-run if it is not `ibm` (a venv built before this file existed
-only gets a warning). The old names
-(`standalone-venv`, `dev-venv`, `cicd-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases.
+The IBM-only dependencies (`dmf-lib`, from IBM Artifactory) are installed by the internal add-on's
+own `make venv`, not by this repo. The old names
+(`standalone-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases of `make venv`.
 
-Then `source .venv/bin/activate`. Loading test secrets from IBM Secrets Manager requires
-`GBTEST_SPS_IBMCLOUD_API_KEY` (see [env vars](#test-modes-and-environment-variables)).
+Then `source .venv/bin/activate`. Live tests take their secrets from the environment or a
+git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 
 ## Run the suites (Makefile)
 
@@ -29,7 +26,7 @@ Then `source .venv/bin/activate`. Loading test secrets from IBM Secrets Manager 
 | `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not ibm and not extended"`, no infrastructure. |
 | `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not ibm"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
 | `make test-standalone` | Open-source CI suite — `test/unit`, no IBM infra. |
-| `make cicd-pr-test` / `make cicd-merge-test` | CI suites (abbreviated / extended), with coverage + parallelism. |
+| `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
 Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n auto --dist=loadgroup`).
@@ -99,9 +96,9 @@ The two you'll reach for most:
   `test/integration/ibm/` and the step tests.
   Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
   [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
-- **`ibm_extra(<module>, ...)`** — needs a package from the optional `ibm` extra (e.g.
-  `kubernetes_asyncio`), not IBM infrastructure. Without the named module the test is
-  skipped with that reason, so a venv without the extra needs no `-m` filter; `-m "not ibm_extra"`
+- **`ibm_extra(<module>, ...)`** — needs an optional package (e.g.
+  `kubernetes_asyncio`, from the `thirdparty` extra), not IBM infrastructure. Without the named module the test is
+  skipped with that reason, so a venv without it needs no `-m` filter; `-m "not ibm_extra"`
   lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `ibm_extra("kubernetes_asyncio")`.
 - **`extended`** — slow / real-infrastructure tests (defined as `extended_testing_only = pytest.mark.extended`
   in [`test/libgbtest/constants.py`](../../test/libgbtest/constants.py)). The fast suites run `-m "not extended"`;
@@ -126,13 +123,13 @@ The run-relevant environment variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `GBSERVER_MODE` | `standalone` (default) or `shared`. Suites run standalone unless set; the `ibm` targets set `shared` and need that deployment's [settings](../configuration/deployment.md). |
+| `GBSERVER_MODE` | `standalone` (default) or `shared`. Suites run standalone unless set; a `shared` run needs that deployment's [settings](../configuration/deployment.md). |
 | `GBTEST_MODE` | `mock` (quick suite) or `live` (extended/CI). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread`. Use `thread` for local test runs. |
-| `GBTEST_SPS_IBMCLOUD_API_KEY` | Loads test secrets from IBM Cloud Secrets Manager (SPS). |
+| `GBTEST_SKIP_HF_TOKEN_CHECK` | `true` skips the `make` targets' check for `HF_TOKEN` in the shell, for a run whose plugin supplies it (see [Live test secrets](#live-test-secrets)). |
+| `GBTEST_ENV_FILE` | The env file to load the live test secrets from, instead of `<repo>/.env.test` (see [Live test secrets](#live-test-secrets)). |
 | `GBTEST_STANDALONE_ENVIRONMENT` | On a standalone server, which environment's HF resource group pushes target. The **source** default is empty, i.e. the production `gbspace-public` a real standalone user must get; `test/conftest.py` defaults it to `STAGING` for any pytest run, so tests push to a group the CI token can write. Set it explicitly (including to empty) to override. |
 | `GBTEST_ENABLE_MANUAL_TESTS` | Set to `1` to run tests marked `@manual_testing_only` (from `libgbtest.constants`) — manual-only tests that depend on external, possibly-unpushed resources (private repos, unpushed assets steps, cluster SSH, real secrets). Skipped otherwise, including in CI. See the test's docstring for its specific prerequisites. |
-| `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE` | When `true`, a locally-set env var supersedes the value `conftest.set_test_env` fetches from SPS (default `false`, so the SPS secret wins). Set it alongside a local write `HF_TOKEN` to push with your own token instead of the shared `hf-token` secret (see the hf:// push note below). |
 | **IBM infrastructure** | For `ibm`-marked / live-cluster tests: |
 | `GBSERVER_IMAGE_TAG` | The gbserver build-runner image tag to run against. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | The monitoring sidecar image tag. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
@@ -142,11 +139,89 @@ For the IBM-infra tags, the Makefile prints ready-to-`source` lines (`export GBS
 run against the image you built.
 
 > **`hf://` push tests need a write token.** Tests that push an `hf://` output (e.g. the gated
-> `test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py`) resolve `HF_TOKEN` through
-> `conftest.set_test_env` — from the shared SPS `hf-token` secret unless overridden. That secret should be a
-> **write**-capable token; otherwise run with `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true` and a local write
-> `HF_TOKEN`. Note that an ambient `HF_TOKEN` env var also takes precedence over the token from
-> `hf auth login`, so a read-only `HF_TOKEN` in your shell will shadow a write token you logged in with.
+> `test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py`) use the `HF_TOKEN` of the
+> [live test secrets](#live-test-secrets), which must then be **write**-capable. Note that an ambient
+> `HF_TOKEN` env var also takes precedence over the token from `hf auth login`, so a read-only `HF_TOKEN`
+> in your shell will shadow a write token you logged in with.
+
+## Live test secrets
+
+In live mode (`GBTEST_MODE=live`, or `GBTEST_LIVE_SECRETS=true` in mock mode), `test/conftest.py`
+fills the test environment at session start, through `libgbtest.live_env.load_test_env`. It
+loads the values in this order:
+
+1. **The environment** pytest runs in.
+2. **`.env.test`** at the repo root, or the file `GBTEST_ENV_FILE` names. It's git-ignored and in
+   [dotenv format](https://github.com/theskumar/python-dotenv#file-format), and it only fills
+   variables the environment doesn't set (a blank value counts as unset; in mock mode with
+   `GBTEST_LIVE_SECRETS=true` it also replaces the mock placeholders):
+
+   ```bash
+   HF_TOKEN=hf_...
+   GITHUB_TOKEN=ghp_...
+   ```
+
+   Values are taken as written: `${VAR}` isn't expanded. Quote a value that contains ` #`
+   (`TOKEN='abc #def'`); unquoted, the rest of the line is a comment. Both `.gitignore` and
+   `.dockerignore` list the file, so it stays out of commits and image build contexts.
+
+3. **Plugins** that implement the `pytest_gbtest_load_test_env` hook (below), which fetch values from a
+   site's own secret store. They run last, and each decides whether its values replace ones
+   already set (from the environment or `.env.test`).
+
+Only pytest reads `.env.test` and plugins. A `make` target that checks a variable before pytest
+starts sees only the shell: `make extended-tests` (live, standalone) needs
+`HF_TOKEN` exported, not just in `.env.test`. A wrapper whose plugin supplies `HF_TOKEN` can pass
+`GBTEST_SKIP_HF_TOKEN_CHECK=true` to skip that check; the tests that need the token and don't get
+it are then skipped.
+
+`libgbtest.live_env.TEST_REQUIRED_ENV_VARS` lists the variables the live tests read. None is
+mandatory: a test declares the ones it needs, and is skipped, naming the missing ones, when any
+is unset:
+
+```python
+from libgbtest.live_env import requires_env
+
+@requires_env("HF_TOKEN")
+class TestPushesToTheHub(AbstractYamlBuildRunnerTest): ...
+```
+
+`@pytest.mark.requires_env(...)` works the same way.
+
+### Loading secrets from a secret store (plugin)
+
+A site that keeps its test secrets in a secret manager loads them with a pytest plugin that
+implements `pytest_gbtest_load_test_env` (specified in
+[`test/libgbtest/hookspecs.py`](../../test/libgbtest/hookspecs.py)), so it needn't patch
+`test/conftest.py`:
+
+```python
+# my_site_gbtest.py
+import os
+
+import pytest
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_gbtest_load_test_env(config, required, placeholders):
+    for name in required:
+        if not os.environ.get(name, "").strip() or name in placeholders:
+            value = fetch_from_my_secret_store(name)  # your site's lookup
+            if value is not None:
+                os.environ[name] = value
+    os.environ.setdefault("GBSERVER_RAISE_BUILD_EXCEPTIONS", "True")  # site defaults, if any
+```
+
+Load it as any pytest plugin: from a `pytest11` entry point of a package installed in the venv
+(found automatically), with `-p my_site_gbtest`, or from a `conftest.py` in the rootdir or in a
+directory you pass to pytest. A conftest pytest only finds while collecting, in a subdirectory,
+comes too late: the hook runs at session start, once per pytest
+process, after the environment and `.env.test` are in `os.environ`. The implementation decides
+whether a value already set wins. `placeholders` names the variables still set to a mock
+placeholder (under `GBTEST_LIVE_SECRETS=true`), which it should replace either way; an
+implementation may leave `placeholders` or `required` out of its signature. Afterwards `test/conftest.py` reloads the modules that read the
+environment at import time and records the GB\* baseline each test is restored to. While a local
+test PostgreSQL is in use, its `GBSERVER_SQL_*` settings win over a plugin's.
 
 ## Running tests in VS Code
 
@@ -265,7 +340,7 @@ covers plain `pytest` and VS Code too. Without the file, or
 outside STANDALONE, the standalone SQL tests skip (`requires_local_postgres`). They also skip when the
 file is loaded but its server isn't reachable (a stopped container, or a reboot), so a stale file can't
 turn into connection failures. If setup fails, it leaves no env file. While it's loaded, its
-`GBSERVER_SQL_*` values take precedence over the SPS secrets and over any you set yourself. That points
+`GBSERVER_SQL_*` values take precedence over any set by a `pytest_gbtest_load_test_env` plugin or by you. That points
 everything using SQL storage in the run, subprocesses included, at the local server. To keep your own
 `GBSERVER_SQL_*` in a STANDALONE run while the file exists, set `GBTEST_LOCAL_POSTGRES=false`. If the
 file, which holds the password, is readable by group or others, loading it warns.
@@ -316,8 +391,7 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypil
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
 # its published copy, or an integration test, by path: no make test target selects `ibm`
-# tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
-# check the secrets it loads)
+# tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-templated/
 GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_templated/test_1step.py
 ```
@@ -326,7 +400,7 @@ Without a rendered environment they **skip**, not fail, with a message naming th
 and the `make templated-envs` command (`requires_templated_env` in
 `test/libgbtest/templated_envs.py`). The check runs at test setup, against the `GB_HOME_DIR` the
 build will use, so a test that points `GB_HOME_DIR` elsewhere is checked against that home. They
-also skip on the SPS CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster credentials.
+also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster credentials.
 
 Run BlueVela tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
