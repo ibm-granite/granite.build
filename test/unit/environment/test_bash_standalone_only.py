@@ -20,19 +20,19 @@ BASH_ENV_URI = "file:configurations/assets/environments/bash"
 
 
 def test_bash_rejected_outside_standalone():
-    with patch.object(bash_module, "is_standalone", return_value=False):
-        with pytest.raises(BashEnvironmentNotAllowed, match="STANDALONE"):
+    with patch.object(bash_module, "is_standalone_server", return_value=False):
+        with pytest.raises(BashEnvironmentNotAllowed, match="standalone server"):
             Bash(event_q=asyncio.Queue())
 
 
 def test_bash_allowed_in_standalone():
-    with patch.object(bash_module, "is_standalone", return_value=True):
+    with patch.object(bash_module, "is_standalone_server", return_value=True):
         assert isinstance(Bash(event_q=asyncio.Queue()), Bash)
 
 
 def test_get_environment_rejects_bash_outside_standalone():
     """The path a build takes: environment.yaml `type: Bash` -> get_environment."""
-    with patch.object(bash_module, "is_standalone", return_value=False):
+    with patch.object(bash_module, "is_standalone_server", return_value=False):
         with pytest.raises(BashEnvironmentNotAllowed):
             Environment.get_environment(BASH_ENV_URI, event_q=asyncio.Queue())
 

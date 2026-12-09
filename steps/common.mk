@@ -810,13 +810,9 @@ endef
 #
 # The step tests get the repo's test/conftest.py (SPS secret loading from
 # GBTEST_SPS_IBMCLOUD_API_KEY, env restore, mock fixtures) via steps/conftest.py.
-# Two variables the repo suites get from their Makefile targets are defaulted here,
-# each only when the caller hasn't set it:
-#   * GB_ENVIRONMENT=STANDALONE: unset, gbserver defaults to PROD and the build-test
-#     base refuses to run ("Refusing to run storage tests with GB_ENVIRONMENT=PROD").
-#   * GBTEST_STANDALONE_ENVIRONMENT=STAGING: sends a STANDALONE hf:// push to the
-#     staging resource group, not the production one (test/conftest.py also
-#     defaults it).
+# GBTEST_STANDALONE_ENVIRONMENT=STAGING is defaulted here (only when the caller
+# hasn't set it): it sends a standalone hf:// push to the staging resource group,
+# not the production one (test/conftest.py also defaults it).
 # GBTEST_MODE is left alone: libgbtest already defaults it to live.
 test: space image
 	@if [ ! -d "$(TEST_DIR)" ] || [ -z "$$(ls -A $(TEST_DIR) 2>/dev/null)" ]; then \
@@ -849,9 +845,8 @@ test: space image
 	fi; \
 	echo "[$(STEP_NAME)] activating venv $(VENV_DIR)"; \
 	. "$(VENV_DIR)/bin/activate"; \
-	export GB_ENVIRONMENT="$${GB_ENVIRONMENT:-STANDALONE}"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
-	echo "[$(STEP_NAME)] GB_ENVIRONMENT=$$GB_ENVIRONMENT GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
+	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
 	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------

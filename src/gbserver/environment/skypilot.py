@@ -52,7 +52,6 @@ from tenacity import (
 )
 
 from gbcommon.types.constants import get_gb_home_dir
-from gbcommon.types.gbenvconfig import is_standalone
 from gbcommon.uri.uri import URI
 from gbserver.environment.environment import Environment, EventLogLineParserConfig
 from gbserver.environment.shared_fs import (
@@ -68,6 +67,7 @@ from gbserver.spaces.hf_push_config import (
 from gbserver.types.buildconfig import BuildTargetStepConfig
 from gbserver.types.buildevent import EntityRunMetadata
 from gbserver.types.constants import FILE_SCHEME, GBSERVER_LOG_RECORD_MAX_CHARS
+from gbserver.types.deployment import is_standalone_server
 from gbserver.types.environment.environment import EnvironmentVariableConfig
 from gbserver.types.environment.skypilot import StepSkypilotConfig
 from gbserver.types.environmentconfig import EnvironmentConfig
@@ -1932,7 +1932,7 @@ def _reject_host_mount_source(source: str) -> None:
     :param source: an absolute path or ``file://`` URI from a ``file_mounts`` entry.
     :raises ValueError: if the server is not STANDALONE.
     """
-    if not is_standalone():
+    if not is_standalone_server():
         raise ValueError(
             f"file_mounts source {source!r} names a path on the gbserver host; "
             "only paths inside the step directory (or remote URIs such as "
@@ -1950,7 +1950,7 @@ def _require_inside_step_dir(source: str, base: Path) -> None:
     :param base: the step's asset dir.
     :raises ValueError: if not STANDALONE and the resolved source leaves ``base``.
     """
-    if is_standalone():
+    if is_standalone_server():
         return
     if not (base / source).resolve().is_relative_to(base.resolve()):
         raise ValueError(
@@ -2000,7 +2000,7 @@ def _resolve_local_mount_source(source: str, asset_dir: Union[Path, str, None]) 
             f"source"
         )
     if asset_dir is None:
-        if not is_standalone():
+        if not is_standalone_server():
             raise ValueError(
                 f"file_mounts source {source!r} is relative but there is no step "
                 "directory to resolve it against"

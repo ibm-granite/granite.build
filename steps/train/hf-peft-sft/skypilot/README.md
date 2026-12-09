@@ -388,7 +388,7 @@ credentials or the BlueVela key present they provision real clusters:
 ```bash
 cd steps/train/hf-peft-sft/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE PYTHONPATH=src pytest test -m "not extended"
+  PYTHONPATH=src pytest test -m "not extended"
 ```
 
 ### The CPU smoke test
@@ -475,7 +475,7 @@ generated space's secrets, per `docs/environments/skypilot-aws.md`.
 ```bash
 export AWS_PROFILE=gb-skypilot
 make -C steps/train/hf-peft-sft/skypilot space
-cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s PYTHONPATH=src \
   python -m pytest test/aws -k test_runner    # with the repo .venv active
 ```
 
@@ -494,7 +494,7 @@ image cache adds an import job before the GPU jobs (see
 
 ```bash
 make -C steps/train/hf-peft-sft/skypilot space
-cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s PYTHONPATH=src \
   python -m pytest test/slurm-bluevela -k test_runner    # with the repo .venv active
 ```
 

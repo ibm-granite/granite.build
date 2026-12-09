@@ -7,7 +7,7 @@
 ``make postgres-setup`` (scripts/postgres/setup-postgres.sh) starts a local server
 and writes its GBSERVER_SQL_* settings, plus GBTEST_LOCAL_POSTGRES=true, to
 ``$GBTEST_POSTGRES_DIR/postgres.env`` (default <repo>/.cache/gbtest-postgres/).
-Importing this module loads that file in GB_ENVIRONMENT=STANDALONE runs.
+Importing this module loads that file in standalone runs.
 
 gbserver.types.constants reads GBSERVER_SQL_* once, at import, so this module must
 be imported before gbserver is: test/conftest.py imports it first. It deliberately
@@ -31,7 +31,7 @@ import pytest
 from libgbtest.mode import is_live  # imports only os
 
 # gbcommon only: it doesn't import gbserver, so GBSERVER_SQL_* aren't read yet.
-from gbcommon.types.gbenvconfig import is_standalone
+from gbserver.types.deployment import is_standalone_server
 
 _DEFAULT_POSTGRES_DIR = (
     Path(__file__).resolve().parents[2] / ".cache" / "gbtest-postgres"
@@ -55,7 +55,7 @@ def load_local_postgres_env() -> Optional[Path]:
         UserWarning: if the file, which holds the password, is readable or
             writable by group or others (setup writes it 0600).
     """
-    if not is_standalone():
+    if not is_standalone_server():
         return None
     if os.getenv("GBTEST_LOCAL_POSTGRES", "").lower() == "false":
         return None
@@ -106,7 +106,7 @@ def _local_postgres_skip_reason() -> Optional[str]:
     if not GBTEST_LOCAL_POSTGRES:
         return (
             "local test PostgreSQL not configured: run `make postgres-setup` and run "
-            "with GB_ENVIRONMENT=STANDALONE (e.g. `make extended-tests`)"
+            "in standalone runs (e.g. `make extended-tests`)"
         )
     if not HAS_PSYCOPG:
         return (
@@ -149,11 +149,11 @@ def _hosted_postgres_skip_reason() -> Optional[str]:
     Returns:
         A skip reason, or None when the tests can run.
     """
-    if is_standalone():
+    if is_standalone_server():
         return (
-            'GB_ENVIRONMENT=STANDALONE: its SQL schema ("standalone") doesn\'t exist '
+            'standalone mode: its SQL schema ("standalone") doesn\'t exist '
             "in the hosted database, and the local test PostgreSQL's settings may be "
-            "loaded; run these with GB_ENVIRONMENT=STAGING or DEV"
+            "loaded; run these against a shared server (GBSERVER_MODE=shared)"
         )
     if not is_live("storage"):
         return (

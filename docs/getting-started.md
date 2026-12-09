@@ -62,7 +62,6 @@ In a second terminal:
 
 ```bash
 source .venv/bin/activate
-export GB_ENVIRONMENT=STANDALONE
 gb build start -f samples/standalone/standalone-quickstart/build.yaml
 ```
 

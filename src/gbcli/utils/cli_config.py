@@ -16,7 +16,9 @@ def configureGBWorkingEnv():
 
 
 def get_local_gb_config():
-    return Path(os.path.abspath(os.environ["GB_CONFIG"]))
+    # GB_CONFIG is set by the CLI entry point; library use (GBClient) defaults too.
+    default = os.path.join(os.path.expanduser("~"), ".gbcli")
+    return Path(os.path.abspath(os.environ.get("GB_CONFIG", default)))
 
 
 def get_local_build_cache():

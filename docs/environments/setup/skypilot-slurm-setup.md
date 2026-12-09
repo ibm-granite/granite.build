@@ -222,7 +222,7 @@ store's `COS_*` secrets, so real cloud keys in the same space don't collide with
 
 ```bash
 make slurm-setup && make s3-setup
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live \
+GBTEST_MODE=live \
   pytest -m extended test/integration/standalone/buildrunner/skypilot_slurm/test_skypilot_s3.py
 ```
 

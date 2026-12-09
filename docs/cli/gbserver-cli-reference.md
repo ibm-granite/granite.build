@@ -26,8 +26,8 @@ Behaviour is driven largely by environment variables (see [below](#key-environme
 
 | Command | Purpose |
 |---------|---------|
-| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces `GB_ENVIRONMENT=STANDALONE` and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. |
-| `gbserver rest-server [--port 8080]` | Start just the REST API server (`/api/v1`). |
+| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces standalone mode (`GBSERVER_MODE=standalone`) and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. |
+| `gbserver rest-server [--port 8080]` | Start just the REST API server (`/api/v1`). Like the other server components below, it needs an explicit [mode](../configuration/deployment.md#server-mode-gbserver_mode) (`GBSERVER_MODE`). |
 | `gbserver build-watch [--gh-token <t>] [--config <f>] [--watch/--no-watch]` | Watch for pending builds (from PRs or a config) and dispatch build runners. |
 | `gbserver build-runner (--build-id <id> \| --build-dir <dir>) [...]` | Execute a single build — either a `PENDING` build from storage (`--build-id`) or one loaded from a directory (`--build-dir`). `--build-id` and `--build-dir` are mutually exclusive. |
 
@@ -71,13 +71,13 @@ workers; it is not invoked directly.
 ## Key environment variables
 
 `gbserver`'s behaviour is driven mostly by `GBSERVER_*` / `GB_*` env vars. The full grouped reference,
-the config files, and the `GB_ENVIRONMENT` / standalone mechanics live in
+the config files, and the deployment settings / standalone mechanics live in
 **[Configuration](../configuration/README.md)** (source of truth:
 [`constants.py`](../../src/gbserver/types/constants.py)). A few that most directly affect these commands:
 
 | Variable | Purpose |
 |----------|---------|
-| `GB_ENVIRONMENT` | `DEV` / `STAGING` / `PROD` / `STANDALONE` — the profile every command runs under (`standalone` forces `STANDALONE`). |
+| `GBSERVER_MODE` | `standalone` (default; one user's own server) or `shared` (several users; see [Server mode](../configuration/deployment.md#server-mode-gbserver_mode)); a shared server sets its own [deployment settings](../configuration/deployment.md) (`standalone` forces standalone). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread` — how `build-watch` / `build-runner` execute builds. |
 | `GBSERVER_GITHUB_TOKEN` | Default GitHub token for the watchers/runner (overridable per-command with `--gh-token`). |
 

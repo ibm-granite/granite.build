@@ -151,7 +151,7 @@ class TestBuildRunnerCliSignals(AbstractIsolatedSqliteStorageTest):
         log_file = tmp_path / "run.log"
         env = {
             **os.environ,
-            "GB_ENVIRONMENT": "STANDALONE",
+            "GBSERVER_MODE": "standalone",
             # Share the parent's isolated SQLite db (same prefixed tables).
             "GB_HOME_DIR": self._gb_home,
             "GBSERVER_LOG_FILE": str(log_file),

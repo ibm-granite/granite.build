@@ -17,9 +17,12 @@ streams by default on Click 8.1.x, where accessing ``result.stderr`` raises.
 """
 
 import importlib
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
+
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 WARNING_FRAGMENT = "not supported in standalone mode"
 
@@ -39,7 +42,7 @@ class TestSubcommandStandaloneGuards:
     @pytest.mark.parametrize("module_path,argv", GUARDED_SUBCOMMANDS)
     def test_blocked_in_standalone(self, module_path: str, argv: list):
         result = CliRunner().invoke(
-            _cli(module_path), argv, env={"GB_ENVIRONMENT": "STANDALONE"}
+            _cli(module_path), argv, env={"GBSERVER_MODE": "standalone"}
         )
         assert result.exit_code != 0, f"{argv} should exit non-zero in standalone"
         assert (
@@ -48,9 +51,21 @@ class TestSubcommandStandaloneGuards:
 
     @pytest.mark.parametrize("module_path,argv", GUARDED_SUBCOMMANDS)
     def test_not_blocked_outside_standalone(self, module_path: str, argv: list):
-        result = CliRunner().invoke(
-            _cli(module_path), argv, env={"GB_ENVIRONMENT": "PROD"}
-        )
+        with (
+            patch.object(
+                DeploymentConfig,
+                "is_standalone",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
+            patch.object(
+                DeploymentConfig,
+                "has_github",
+                new_callable=PropertyMock,
+                return_value=True,
+            ),
+        ):
+            result = CliRunner().invoke(_cli(module_path), argv)
         assert WARNING_FRAGMENT not in result.output, (
             f"standalone warning should not appear for {argv} outside standalone, "
             f"got: {result.output!r}"
@@ -64,7 +79,7 @@ class TestBuildInitFromTemplateGuard:
         result = CliRunner().invoke(
             _cli("gbcli.commands.command_build"),
             ["init", "myb", "--from-template", "hello", "--skip-version-check"],
-            env={"GB_ENVIRONMENT": "STANDALONE"},
+            env={"GBSERVER_MODE": "standalone"},
         )
         assert result.exit_code != 0
         assert "build init --from-template" in result.output
@@ -80,6 +95,6 @@ class TestBuildInitFromTemplateGuard:
                 "00000000-0000-0000-0000-000000000000",
                 "--skip-version-check",
             ],
-            env={"GB_ENVIRONMENT": "STANDALONE"},
+            env={"GBSERVER_MODE": "standalone"},
         )
         assert "currently not supported in standalone" not in result.output

@@ -16,7 +16,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 
 # These run the Bash environment in-process, which refuses to start outside
-# STANDALONE; the test suite runs as GB_ENVIRONMENT=DEV.
+# STANDALONE; the test suite may run as a shared server.
 pytestmark = [
     pytest.mark.standalone,
     pytest.mark.usefixtures("allow_bash_environment"),

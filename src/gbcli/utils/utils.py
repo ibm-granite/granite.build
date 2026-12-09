@@ -37,21 +37,19 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
+from gbcli.utils.context import cli_config, github_domain, server_api
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
-    GBSERVER_ARTIFACT_API,
     SPACE_REPO_NAME,
     SPACE_REPO_ORG,
-    WEB_UI_URL,
 )
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.spaceutil import resolve_space
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
-_KNOWN_GH_DOMAINS = list(
-    dict.fromkeys([DEFAULT_GH_DOMAIN, "github.ibm.com", "github.com"])
-)
+
+def _known_gh_domains() -> list:
+    return list(dict.fromkeys([github_domain(), "github.com"]))
 
 
 def normalize_to_filename(value: str, allow_unicode: bool = False) -> str:
@@ -231,7 +229,7 @@ def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
         expression = expression[:-1]
 
     # Strip any known GitHub URL prefix
-    for domain in _KNOWN_GH_DOMAINS:
+    for domain in _known_gh_domains():
         if expression.startswith(f"https://{domain}/"):
             expression = expression[len(f"https://{domain}/") :]
             break
@@ -255,7 +253,7 @@ def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
     if addSuffix:
         suffix = ".git"
 
-    return f"https://{DEFAULT_GH_DOMAIN}/{space_org}/{space_repo_name}{suffix}"
+    return f"https://{github_domain()}/{space_org}/{space_repo_name}{suffix}"
 
 
 def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
@@ -265,7 +263,7 @@ def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
     """
 
     expression = url
-    for domain in _KNOWN_GH_DOMAINS:
+    for domain in _known_gh_domains():
         prefix = f"https://{domain}/"
         if expression.startswith(prefix):
             expression = expression[len(prefix) :]
@@ -498,7 +496,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
     gbserver_artifacts = make_gbserver_call(
         lambda: get_artifacts(
-            github_token, GBSERVER_ARTIFACT_API, username, None, None
+            github_token, server_api("artifacts"), username, None, None
         )["artifacts"],
         callback,
     )
@@ -527,8 +525,10 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
         return None
 
 
-def get_build_lineage_url(build_id: str):
-    return f"{WEB_UI_URL}/builds/{build_id}"
+def get_build_lineage_url(build_id: str) -> str:
+    """The web UI link to a build; "" when the server advertises no web UI."""
+    web_ui_url = cli_config().web_ui_url
+    return f"{web_ui_url}/builds/{build_id}" if web_ui_url else ""
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:

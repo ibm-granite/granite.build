@@ -1334,13 +1334,11 @@ This section runs a minimal build with the `gb` CLI in the **`public`** space on
 environment. Bash runs each step as a local process on the gbserver host, so it needs no cluster,
 container runtime or cloud account.
 
-### `GB_ENVIRONMENT`
+### Standalone server and CLI context
 
-`GB_ENVIRONMENT` selects the deployment profile that both the CLI and gbserver use. It is one of
-`PROD` (the default), `STAGING`, `DEV` or `STANDALONE`. The profile sets the defaults for the
-server's namespace, its SQL schema, and the branch from which space configuration is read. Set it
-to **`STANDALONE`** for local work. `gbserver standalone` sets it for the server and applies these
-defaults:
+The `gb` CLI talks to the gbserver its current **context** names. With no configuration that is a
+local standalone server on `127.0.0.1:8080` (see [contexts](../cli/gb-cli-reference.md#contexts)).
+`gbserver standalone` runs such a server and applies these defaults:
 
 - SQLite metadata storage instead of PostgreSQL;
 - in-process (thread) build runners;
@@ -1353,11 +1351,8 @@ defaults:
 - space configuration read from `main`;
 - registration of the server's `--space-dir` as the `public` space.
 
-STANDALONE also changes what a build may contain. `file:` URIs and the `Bash` environment are
-accepted only on a standalone server, because both refer to the server's own machine. Whenever
-`GB_ENVIRONMENT` is set to anything other than `PROD`, the CLI prints a warning such as
-`Warning: GB_ENVIRONMENT is set to STANDALONE`. It is a reminder of which deployment you are
-talking to.
+Standalone mode also changes what a build may contain. `file:` URIs and the `Bash` environment are
+accepted only on a standalone server, because both refer to the server's own machine.
 
 ### `hello-world.yaml` and `parameters.yaml`
 
@@ -1400,7 +1395,6 @@ Start a standalone server (it registers the in-repo `configurations/spaces/local
 
 ```shell
 gbserver standalone &                      # default --space-dir configurations/spaces/local
-export GB_ENVIRONMENT=STANDALONE
 
 gb build describe -f hello-world.yaml --raw --param-file parameters.yaml   # preview rendering
 gb build validate -f hello-world.yaml --param-file parameters.yaml --space public
@@ -1416,7 +1410,6 @@ still in place. A single value can be overridden on the command line with `--par
 The rendered build, as printed by `describe --raw` (actual output):
 
 ```text
-Warning: GB_ENVIRONMENT is set to STANDALONE
 📋 LLM.build build describe
 granite.build:
   name: hello-world
@@ -1434,7 +1427,6 @@ what the CLI prints, with its progress messages left out; the build ID will diff
 
 ```text
 $ gb build start -f hello-world.yaml --param-file parameters.yaml --space public
-Warning: GB_ENVIRONMENT is set to STANDALONE
 🏁 LLM.build build start
 ✅ Requested build: http://localhost:8080/dashboard/builds/3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90
 
@@ -1461,7 +1453,6 @@ progress messages (`📝 (1/3) Status obtained…`) left out; the IDs and times 
 
 ```text
 $ gb build status 3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90
-Warning: GB_ENVIRONMENT is set to STANDALONE
 📋 LLM.build build status
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃                            Build 3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90                            ┃
@@ -1552,4 +1543,4 @@ A downstream target could now bind to `hello.greeting` and read
 - SkyPilot: [overview](../environments/skypilot.md), [SLURM](../environments/skypilot-slurm.md),
   [Kubernetes](../environments/skypilot-kubernetes.md), [AWS](../environments/skypilot-aws.md)
 - [Steps](../steps/README.md), [`gb` CLI](../cli/gb-cli-reference.md),
-  [`GB_ENVIRONMENT`](../configuration/gb-environment.md), [Getting started](../getting-started.md)
+  [Deployment settings](../configuration/deployment.md), [Getting started](../getting-started.md)

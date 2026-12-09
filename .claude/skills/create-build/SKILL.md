@@ -40,7 +40,7 @@ The standalone space ships **tested, purpose-built steps**. If one matches your 
 
 These reflect how this environment actually behaves. Follow them unless the user says otherwise.
 
-- **Default to standalone.** Assume `GB_ENVIRONMENT=STANDALONE`, the **bash** compute backend, and SQLite. No cloud creds, no Kubernetes. Everything below targets that backend.
+- **Default to standalone.** Assume a standalone server (the default), the **bash** compute backend, and SQLite. No cloud creds, no Kubernetes. Everything below targets that backend.
 - **All build actions go through the `mcp__gbmcp__*` tools, not the `gb` CLI.** The tools are always attached; if a build call reports the backend is unreachable, `gbserver_start()` brings it up (see **`run-gbserver`**).
 - **The workload lives inline in the build.yaml.** Put the command (and any script it needs, via a heredoc) in the `command` step's `config.command_config.command`. Do **not** create a step directory or a separate script file for the common case.
 - **Compose with targets as the workload needs.** A workload is one or more **targets**, each with one or more **steps** (here, `command` steps). Steps within a target run sequentially and share a filesystem; targets can be wired with `binding` (a downstream target's input bound to an upstream target's output). A single target with one `command` step is the simplest shape.

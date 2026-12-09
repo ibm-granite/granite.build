@@ -316,7 +316,7 @@ class TestLocalLogQueryAPI:
 class TestGetLogManagerStandalone:
     """Tests for get_log_manager() and get_log_server_manager() standalone mode."""
 
-    @patch.dict("os.environ", {"GB_ENVIRONMENT": "STANDALONE"})
+    @patch.dict("os.environ", {"GBSERVER_MODE": "standalone"})
     def test_get_log_manager_returns_local_in_standalone(self):
         """get_log_manager() returns LocalLogQueryAPI when standalone mode is on."""
         import gbserver.utils.cloud_logquery as mod
@@ -328,7 +328,7 @@ class TestGetLogManagerStandalone:
         finally:
             mod._LOG_MANAGER = None  # Clean up singleton
 
-    @patch.dict("os.environ", {"GB_ENVIRONMENT": "STANDALONE"})
+    @patch.dict("os.environ", {"GBSERVER_MODE": "standalone"})
     def test_get_log_server_manager_returns_local_in_standalone(self):
         """get_log_server_manager() returns LocalLogQueryAPI when standalone mode is on."""
         import gbserver.utils.cloud_logquery_server as mod

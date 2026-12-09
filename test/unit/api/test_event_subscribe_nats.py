@@ -60,7 +60,7 @@ def _make_stored_build(build_id: str = "test-build-123") -> StoredBuild:
 class TestNATSSubscribeEndpoint:
     """Tests for NATS subscribe response in standalone mode."""
 
-    @patch.dict(os.environ, {"GB_ENVIRONMENT": "STANDALONE"}, clear=False)
+    @patch.dict(os.environ, {"GBSERVER_MODE": "standalone"}, clear=False)
     @patch("gbserver.messaging.subscription_service.HAS_NATS", True)
     @patch("gbserver.api.event_subscribe.get_admin_storage")
     def test_returns_nats_delivery_type(self, mock_get_storage):

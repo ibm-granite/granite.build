@@ -6,42 +6,14 @@ All of the common constants.
 
 import logging
 import os
-import sys
 from sys import platform
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
-from gbcommon.types.gbenvconfig import (
-    gb_env_normalize,
-    gb_environment_config,
-    getenv_boolean,
-)
+from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
 
 PROJECT_NAME = "LLM.build"
-
-
-# environments
-GB_ENVIRONMENT_DEFAULT = "PROD"
-
-
-def gb_env_formating(value: str, type: str) -> str:
-    """Normalize env name with sys.exit on invalid input (CLI behavior)."""
-    try:
-        return gb_env_normalize(value, type)
-    except ValueError as e:
-        sys.exit(str(e))
-
-
-def gb_environment() -> str:
-    GB_ENVIRONMENT = gb_env_formating(
-        os.environ.get("GB_ENVIRONMENT"), "Environment variable GB_ENVIRONMENT"
-    )
-
-    if GB_ENVIRONMENT is None:
-        GB_ENVIRONMENT = GB_ENVIRONMENT_DEFAULT
-
-    return GB_ENVIRONMENT
 
 
 def hf_token() -> str:
@@ -50,27 +22,11 @@ def hf_token() -> str:
     return HF_TOKEN
 
 
-# HuggingFace defaults
-HF_ORGANIZATION_DEFAULT = gb_environment_config().hf_organization or "ibm-research"
-# HF orgs that use Enterprise resource groups. None means every org is treated as
-# Enterprise (the behavior from before the Enterprise/non-Enterprise split). Keep
-# in sync with config.enterprise_organizations in the hf asset store's store.yaml,
-# which the server-side push path reads (the CLI cannot read that file).
-HF_ENTERPRISE_ORGANIZATIONS = gb_environment_config().hf_enterprise_organizations
-
 # gbcli
 _GBCLI_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
 GBCLI_REPO_URL = os.environ.get(
     "GBCLI_REPO_URL",
     f"https://{DEFAULT_GH_DOMAIN}/{_GBCLI_REPO_ORG}/granite.build",
-)
-
-# assets
-ASSETS_REPO_ORG = os.environ.get("GBCLI_ASSETS_REPO_ORG", "granite-dot-build")
-ASSETS_REPO_NAME = os.environ.get("GBCLI_ASSETS_REPO_NAME", "assets")
-ASSETS_REPO_URL = os.environ.get(
-    "GBCLI_ASSETS_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{ASSETS_REPO_ORG}/{ASSETS_REPO_NAME}.git",
 )
 
 # templates
@@ -122,7 +78,6 @@ RITS_TEMP = 1.0
 RITS_TOP_P = 0.7
 
 # Lakehouse
-LAKEHOUSE_ENVIRONMENT = gb_environment_config().lakehouse_environment
 LAKEHOUSE_NAMESPACE = "granite_dot_build.public"
 LAKEHOUSE_MODEL_SHARED_TABLE = "model_shared"
 LAKEHOUSE_MODEL_TABLE = "model"
@@ -135,18 +90,6 @@ GB_DMF_USE_CLASSIC_LOADER = getenv_boolean(
 )  # True to turn off aspera use
 GB_DMF_LOADER_BATCH_SIZE = 50000000
 GB_DMF_LOADER_SIZE_LIMIT = 1073741824  # 1GB limit
-
-# GBServer
-GBSERVER_INSTANCE = os.environ.get(
-    "GBSERVER_HOST", gb_environment_config().gbserver_host
-)
-GBSERVER_BUILD_API = f"{GBSERVER_INSTANCE}/api/v1/builds/"
-GBSERVER_ARTIFACT_API = f"{GBSERVER_INSTANCE}/api/v1/artifacts/"
-GBSERVER_SECRETS_API = f"{GBSERVER_INSTANCE}/api/v1/secrets/"
-GBSERVER_SPACES_API = f"{GBSERVER_INSTANCE}/api/v1/spaces/"
-GBSERVER_LINEAGE_API = f"{GBSERVER_INSTANCE}/api/v1/lineage/"
-
-GBSERVER_LOGS_API = f"{GBSERVER_INSTANCE}/api/v1/logs/"
 
 # Checksum
 DEFAULT_CHECKSUM_CONCURRENCY = 8
@@ -169,11 +112,6 @@ ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from model
 View the list of both unrestricted use and restricted-use models in the project documentation.
 For any help on how to use each option in more details see `gb artifact push --help`. For more information, ask a question in the `#llm-dot-build-users` channel."""
 
-
-# Paired with GBSERVER_HOST above: together they retarget the client (both the CLI
-# and GBClient) at an external deployment regardless of GB_ENVIRONMENT. Read at
-# import, so export before the first gbcli import — not just before the call.
-WEB_UI_URL = os.environ.get("GB_WEB_UI_URL", gb_environment_config().web_ui_url)
 
 ARTIFACT_LIST_HEADERS = [
     "UUID",

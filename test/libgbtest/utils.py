@@ -102,7 +102,7 @@ class AbstractReadonlySingletonStorageUsingTest:
         # is enforced separately by the conftest `_check_test_env` fixture.)
         assert (
             GB_ENVIRONMENT != "PROD"
-        ), "Refusing to run storage tests with GB_ENVIRONMENT=PROD."
+        ), "Refusing to run storage tests as the PROD deployment."
         f = cls._get_storage_factory()
         assert isinstance(
             f, StorageFactory

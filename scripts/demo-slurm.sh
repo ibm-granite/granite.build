@@ -47,7 +47,6 @@ PORT=${GBSERVER_PORT:-8080}
 SPACE_DIR="test-data/standalone-environments"
 API="http://127.0.0.1:${PORT}/api/v1"
 LOG_FILE="/tmp/gbserver-slurm-demo-$(date +%Y%m%d-%H%M%S).log"
-export GB_ENVIRONMENT=STANDALONE
 export GBSERVER_HOST="http://127.0.0.1:${PORT}"
 export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-gbadmin}"
 export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-gbadmin}"

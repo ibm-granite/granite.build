@@ -31,7 +31,7 @@ _DOCKER_TEST_IMAGE = "gbserver-test-trl-unitxt:latest"
 
 # Environment overrides for standalone mode
 _STANDALONE_ENV = {
-    "GB_ENVIRONMENT": "STANDALONE",
+    "GBSERVER_MODE": "standalone",
     "GBSERVER_METADATA_STORAGE": "sqlite",
     "GBSERVER_DEFAULT_BUILDRUNNER_TYPE": "thread",
 }

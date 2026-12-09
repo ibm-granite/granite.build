@@ -32,8 +32,8 @@ MOCK_ENV_FORCED = {
 
 # Set only if not already present — safe placeholder values.
 MOCK_ENV_DEFAULTS = {
-    # Server config
-    "GB_ENVIRONMENT": "DEV",
+    # Server config (no mode set: tests run standalone, the default).
+    "GBSERVER_SQL_SCHEMA": "gbtest",
     "GBSERVER_RAISE_BUILD_EXCEPTIONS": "True",
     # Tokens — non-empty placeholders so import-time reads in constants.py work
     "GBSERVER_GITHUB_TOKEN": "mock-github-token",

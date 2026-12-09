@@ -93,7 +93,6 @@ from gbcli.utils.gbconstants import (
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gh_auth import get_user
-from gbcommon.types.gbenvconfig import is_standalone
 
 
 class GBClient:

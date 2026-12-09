@@ -15,11 +15,13 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN, get_gb_home_dir, get_gh_api_base
-from gbcommon.types.gbenvconfig import is_standalone
 from gbserver.types.constants_base import ENV_VAR_PREFIX, getenv_boolean
-from gbserver.types.gbserverenvconfig import gb_environment_config
+from gbserver.types.deployment import is_standalone_server, load_deployment_settings
+from gbserver.types.gbserverenvconfig import load_extra_server_runtime_configs
 
 load_dotenv(override=False)
+# Before any mode check: --server-runtime-config may name the mode.
+load_extra_server_runtime_configs()
 
 API_VERSION = "v1"
 API_BASE_PATH = f"/api/{API_VERSION}"
@@ -128,7 +130,7 @@ ENV_VAR_GBSERVER_ADMIN_TABLE_PREFIX = ENV_VAR_PREFIX + "_ADMIN_TABLE_PREFIX"
 ENV_VAR_IBM_SEC_MAN_ENDPOINT = ENV_VAR_PREFIX + "_IBM_SEC_MAN_ENDPOINT"
 ENV_VAR_IBM_SEC_MAN_API_KEY = ENV_VAR_PREFIX + "_IBM_SEC_MAN_API_KEY"
 # Per-user secret manager backend selection (ibmcloud / local / env). Defaults to
-# ibmcloud in cloud environments and local in standalone (see is_standalone() block).
+# ibmcloud in cloud environments and local in standalone (see is_standalone_server() block).
 ENV_VAR_USER_SECRET_MANAGER = ENV_VAR_PREFIX + "_USER_SECRET_MANAGER"
 # Directory used by the local per-user secret backend.
 ENV_VAR_USER_SECRET_DIR = ENV_VAR_PREFIX + "_USER_SECRET_DIR"
@@ -816,12 +818,12 @@ STANDALONE_ENV_DEFAULTS = {
     ENV_VAR_AUTH_MODE: "apikey",
     ENV_VAR_PREFIX + "_EVENT_PUBLISHING_ENABLED": "true",
 }
-if is_standalone():
+if is_standalone_server():
     for _k, _v in STANDALONE_ENV_DEFAULTS.items():
         os.environ.setdefault(_k, _v)
 # NOTE: the standalone defaults for the per-user secret backend (local, IBM-free)
 # and the lineage provider (none) are NOT written to os.environ here. They are
-# resolved dynamically at call time via is_standalone() — in
+# resolved dynamically at call time via is_standalone_server() — in
 # usersecretmanager.factory.get_user_secret_manager() and
 # lineage.jobstats.get_lineage_store() respectively. Writing them via setdefault()
 # would (a) miss the case where standalone mode is established after this module is
@@ -837,7 +839,7 @@ GBSERVER_PROCEED_WITHOUT_SECRETS = getenv_boolean(
 # usersecretmanager.factory.get_user_secret_manager(), so a GB_HOME_DIR /
 # GBSERVER_USER_SECRET_DIR / GBSERVER_USER_SECRET_MANAGER override is honored
 # regardless of module import/reload ordering. The backend defaults to "ibmcloud"
-# outside standalone; the is_standalone() block above sets it to "local" by
+# outside standalone; the is_standalone_server() block above sets it to "local" by
 # writing ENV_VAR_USER_SECRET_MANAGER into os.environ.
 
 # NATS JetStream configuration
@@ -1008,24 +1010,27 @@ GBSERVER_SIDECAR_MONITORING_IMAGE_TAG = os.getenv(
 GBSERVER_DEFAULT_BUILDRUNNER_TYPE = os.getenv(
     ENV_VAR_DEFAULT_BUILDRUNNER_TYPE, "job"
 )  # One of job, process or thread.
-GB_ENVIRONMENT_FROM_ENV = os.getenv("GB_ENVIRONMENT", "").upper()
-GB_ENVIRONMENT_CONFIG = gb_environment_config(GB_ENVIRONMENT_FROM_ENV)
-GB_ENVIRONMENT = GB_ENVIRONMENT_CONFIG.env
+# The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
+DEPLOYMENT_SETTINGS = load_deployment_settings()
+# The deployment name, upper-cased: the `gb_environment` step variable and the
+# name-keyed Lakehouse checks (transitional).
+GB_ENVIRONMENT = DEPLOYMENT_SETTINGS.deployment_name.upper()
+REQUIRE_PROD_SAFE_ARTIFACTS = DEPLOYMENT_SETTINGS.require_prod_safe_artifacts
+HF_RESOURCE_GROUP_SUFFIX = DEPLOYMENT_SETTINGS.hf_resource_group_suffix
 _default_gbserver_image_tag = (
     GBSERVER_GBSERVER_IMAGE_TAG if GBSERVER_GBSERVER_IMAGE_TAG else "latest"
 )
-GBSERVER_IMAGE = f"us.icr.io/cil15-shared-registry/gb-{GB_ENVIRONMENT.lower()}/gbserver:{_default_gbserver_image_tag}"
-# Override the image for the BuildRunnerProcess to use when running BuildRunner CLI.
-# If not set, then the image from the buildwatcher deployment yaml is used
+GBSERVER_IMAGE = (
+    f"{DEPLOYMENT_SETTINGS.image_repository}:{_default_gbserver_image_tag}"
+    if DEPLOYMENT_SETTINGS.image_repository
+    else ""
+)
+# The image of job build runners; GBSERVER_IMAGE_REPOSITORY (+ tag) by default.
 BUILDRUNNERJOB_IMAGE_OVERRIDE = os.getenv(ENV_VAR_BUILDRUNNERJOB_IMAGE, GBSERVER_IMAGE)
 GBSERVER_BUILTIN_STEP_IMAGE = os.getenv(ENV_VAR_BUILTIN_STEP_IMAGE, GBSERVER_IMAGE)
 
-BUILDRUNNERJOB_NAMESPACE = os.getenv(
-    ENV_VAR_BUILDRUNNERJOB_NAMESPACE, GB_ENVIRONMENT_CONFIG.default_pod_namespace
-)
-LAKEHOUSE_ENVIRONMENT = os.getenv(
-    "LAKEHOUSE_ENVIRONMENT", GB_ENVIRONMENT_CONFIG.lakehouse_environment
-)
+BUILDRUNNERJOB_NAMESPACE = DEPLOYMENT_SETTINGS.default_pod_namespace
+LAKEHOUSE_ENVIRONMENT = os.getenv("LAKEHOUSE_ENVIRONMENT", "")  # transitional
 
 # SQL ------------------------------
 GB_METADATA_STORAGE = os.getenv(ENV_VAR_METADATA_STORAGE, "sql").lower()
@@ -1058,18 +1063,12 @@ GBSERVER_WANDB_LOG_LEVEL = os.getenv(ENV_VAR_PREFIX + "_WANDB_LOG_LEVEL", "warni
 
 # Explicit driver, not SQLAlchemy's default for bare postgresql.
 GBSERVER_SQL_SCHEME = os.getenv(ENV_VAR_GBSERVER_SQL_SCHEME, "postgresql+psycopg")
-GBSERVER_SQL_HOST = os.getenv(
-    ENV_VAR_GBSERVER_SQL_HOST,
-    "05ed7d0c-3027-412e-bc75-23351a34b8fa.blrrvkdw0thh68l98t20.databases.appdomain.cloud",
-)
-GBSERVER_SQL_PORT = os.getenv(ENV_VAR_GBSERVER_SQL_PORT, "31842")
-GBSERVER_SQL_DBNAME = os.getenv(ENV_VAR_GBSERVER_SQL_DBNAME, "ibmclouddb")
-GBSERVER_SQL_SCHEMA = os.getenv(
-    ENV_VAR_GBSERVER_SQL_SCHEMA, GB_ENVIRONMENT_CONFIG.default_sql_schema
-)
-GBSERVER_SQL_USER = os.getenv(
-    ENV_VAR_GBSERVER_SQL_USER, "ibm_cloud_60dd7591_25f4_48a5_840d_4239660d304c"
-)
+# Defaults suit a local PostgreSQL; a deployment sets its own.
+GBSERVER_SQL_HOST = os.getenv(ENV_VAR_GBSERVER_SQL_HOST, "localhost")
+GBSERVER_SQL_PORT = os.getenv(ENV_VAR_GBSERVER_SQL_PORT, "5432")
+GBSERVER_SQL_DBNAME = os.getenv(ENV_VAR_GBSERVER_SQL_DBNAME, "postgres")
+GBSERVER_SQL_SCHEMA = DEPLOYMENT_SETTINGS.default_sql_schema
+GBSERVER_SQL_USER = os.getenv(ENV_VAR_GBSERVER_SQL_USER, "postgres")
 GBSERVER_SQL_PASSWD = os.getenv(ENV_VAR_GBSERVER_SQL_PASSWD, "")
 GBSERVER_SQL_SSLROOT_CERT_FILE = os.getenv(
     ENV_VAR_GBSERVER_SQL_SSLROOT_CERT_FILE,
@@ -1080,7 +1079,7 @@ GBSERVER_SQL_SSLROOT_CERT_BASE64 = os.getenv(
     ENV_VAR_GBSERVER_SQL_SSLROOT_CERT_BASE64, None
 )
 GBSERVER_SQL_ECHO = getenv_boolean(ENV_VAR_GBSERVER_SQL_ECHO, False)  # default False
-GBSERVER_SECRET_GROUP_FOR_USERS = "_gbuser-" + GB_ENVIRONMENT
+GBSERVER_SECRET_GROUP_FOR_USERS = DEPLOYMENT_SETTINGS.user_secret_group
 
 # -------------------------------------------------
 
@@ -1185,14 +1184,10 @@ GB_PUBLIC_ARTIFACT_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.public"
 COMMAND_RUN_BUILD_WATCH_BUILD_NAME = "build-for-a-local-dir"
 
 PUBLIC_SPACE_NAME = "public"
-SPACE_REPO_CONFIG_BRANCH_NAME = GB_ENVIRONMENT_CONFIG.space_config_branch_name
+SPACE_REPO_CONFIG_BRANCH_NAME = DEPLOYMENT_SETTINGS.space_config_branch_name
 SPACE_REPO_BUILD_BRANCH_NAME = "main"  # tentative- may move to a different branch name
-PUBLIC_SPACE_GIT_URI = GB_ENVIRONMENT_CONFIG.public_space_git_uri
-PUBLIC_SPACE_LH_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.{GB_ENVIRONMENT_CONFIG.public_space_lh_subnamespace}"
-
-# Leaving the below contants for now as they seem to be used by tests
-PUBLIC_STAGING_SPACE_GIT_URI = gb_environment_config("STAGING").public_space_git_uri
-PUBLIC_PROD_SPACE_GIT_URI = gb_environment_config("PROD").public_space_git_uri
+PUBLIC_SPACE_GIT_URI = DEPLOYMENT_SETTINGS.public_space_git_uri
+PUBLIC_SPACE_LH_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.{DEPLOYMENT_SETTINGS.public_space_lh_subnamespace}"
 
 
 def truncate(s: str, l: int = GBSERVER_TRUNCATE_LENGTH) -> str:

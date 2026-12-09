@@ -4,7 +4,7 @@
 > the build runner, or the all-in-one standalone server).
 
 gbserver's runtime is configured almost entirely through **environment variables** (`GBSERVER_*` /
-`GB_*`), with two optional config files and a per-environment selector on top. This section covers the
+`GB_*`), with two optional config files on top. This section covers the
 settings that matter most, then links to the full reference.
 
 ## How configuration works
@@ -13,9 +13,8 @@ Settings are resolved with this precedence (highest wins):
 
 1. **CLI options** — flags on the `gbserver` command (see the [`gbserver` CLI reference](../cli/gbserver-cli-reference.md)).
 2. **Environment variables** — `GBSERVER_*` / `GB_*`; the primary knob (see [environment-variables.md](environment-variables.md)).
-3. **`--server-runtime-config`** — per-environment defaults loaded from a YAML file (see [config-files.md](config-files.md)).
-4. **`GB_ENVIRONMENT` built-ins** — DEV/STAGING/PROD/STANDALONE defaults (see [gb-environment.md](gb-environment.md)).
-5. **Hardcoded defaults** — in [`src/gbserver/types/constants.py`](../../src/gbserver/types/constants.py), the source of truth.
+3. **`GBSERVER_DEPLOYMENT_CONFIG`** — the deployment's settings from a YAML file (see [deployment.md](deployment.md)).
+4. **Built-in defaults** — for a local standalone server, in [`src/gbserver/types/constants.py`](../../src/gbserver/types/constants.py) and [`deployment.py`](../../src/gbserver/types/deployment.py).
 
 ## Most consequential settings
 
@@ -23,7 +22,8 @@ The variables an operator most often sets. (Full grouped list in [environment-va
 
 | Variable | Purpose |
 |----------|---------|
-| `GB_ENVIRONMENT` | `DEV` / `STAGING` / `PROD` / `STANDALONE` — selects cluster, namespace, SQL schema, and (for `STANDALONE`) a set of local defaults. See [gb-environment.md](gb-environment.md). |
+| `GBSERVER_MODE` | `standalone` (default; one user's own server) or `shared` (several users). A shared server sets its own [deployment settings](deployment.md) (name, SQL schema, images, public space, …). See [Server mode](deployment.md#server-mode-gbserver_mode). |
+| `GBSERVER_DEPLOYMENT_CONFIG` | Path to a YAML file with the deployment settings (alternative to the env vars). |
 | `GBSERVER_METADATA_STORAGE` | `sql` (PostgreSQL, default) or `sqlite` (standalone/local). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | How builds run: `job` (Kubernetes), `process`, or `thread` (use `thread` for local). |
 | `GBSERVER_DEFAULT_LOG_LEVEL` | `debug` / `info` (default) / `warning` / `error` / `critical`. |
@@ -49,21 +49,21 @@ All components read the same env vars; a few settings are component-specific (fu
   see [config-files.md](config-files.md).
 - **Build runner** (`gbserver build-runner`) — `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` and, for `job`,
   the `GBSERVER_BUILDRUNNERJOB_*` (k8s) vars and workspace dirs.
-- **Standalone** (`gbserver standalone`) — forces `GB_ENVIRONMENT=STANDALONE` and applies the standalone
-  defaults (sqlite, thread runner, apikey auth, event publishing); see [gb-environment.md](gb-environment.md).
+- **Standalone** (`gbserver standalone`) — forces standalone mode and applies the standalone
+  defaults (sqlite, thread runner, apikey auth, event publishing); see [deployment.md](deployment.md#standalone-mode).
 
 ## Standalone mode
 
-`gbserver standalone` sets `GB_ENVIRONMENT=STANDALONE`, which applies a set of local defaults (SQLite
-storage, thread build runner, API-key auth, event publishing) and swaps in standalone storage/space
-managers. See **[Deployment environments → Standalone mode](gb-environment.md#standalone-mode)** for how
-that config is applied and the full list of defaults.
+Standalone is the default mode; `gbserver standalone` forces it. It applies a set of local defaults
+(SQLite storage, thread build runner, API-key auth, event publishing) and swaps in standalone
+storage/space managers. See **[Deployment settings → Standalone mode](deployment.md#standalone-mode)** for
+how that config is applied and the full list of defaults.
 
 ## In this section
 
 - [Environment variables](environment-variables.md) — the full grouped reference.
-- [Config files](config-files.md) — `--server-runtime-config` and the watcher `--config`.
-- [Deployment environments (`GB_ENVIRONMENT`)](gb-environment.md) — DEV/STAGING/PROD/STANDALONE and standalone defaults.
+- [Config files](config-files.md) — the deployment config file and the watcher `--config`.
+- [Deployment settings](deployment.md) — what a deployment configures, standalone defaults, and the deprecated `GB_ENVIRONMENT`.
 
 ## See also
 
