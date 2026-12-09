@@ -211,6 +211,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
+- **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
+  lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
+  where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
+  filelock>=3.29.4), so no one pin works for every family and the bfcl image would fork
+  the lock. `bfcl-v4` now runs the way `bfcl-v3` always has: the harness lives in a
+  hash-locked side venv, `/opt/bfcl-v4` (built by `bfcl/extras.sh` from
+  `bfcl/bfcl-v4-requirements.txt`, at the versions the job venv's bfcl fork resolved
+  before the move — no version changes), and `granite_evals.benchmarks.bfcl` runs it as
+  a child process (`python -I`) through `GRANITE_BFCL_V4_PYTHON`. The job venv carries
+  no bfcl-eval, and `results.json` records the harness versions from the side venv under
+  `details.harness_versions`. sentence-transformers and faiss-cpu — only the
+  `memory_vector` category's embedding backend, and with them torch, transformers and
+  the CUDA stack — are left out of the venv: naming `memory_vector` in
+  `--option categories=` is refused with the reason (collections keep excluding it, as
+  the reference run does). The lock lost the bfcl fork (30 packages) and its conflicts;
+  no other family's resolution changed on the images' CPython 3.12.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
