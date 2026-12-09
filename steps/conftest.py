@@ -124,8 +124,8 @@ def _check_test_env() -> Iterator[None]:
 
     It does not cover the published copies under ``test/steps/``: those run
     under ``test/conftest.py``'s own check, so an ``ibm`` one needs
-    ``IBM_CLOUD_API_KEY`` and a GitHub token. ``make ibm-extended-tests``, the
-    suite that selects them, gets both from ``GBTEST_SPS_IBMCLOUD_API_KEY``.
+    ``IBM_CLOUD_API_KEY`` and a GitHub token, both of which
+    ``GBTEST_SPS_IBMCLOUD_API_KEY`` supplies.
     """
     from gbserver.types.constants import GB_ENVIRONMENT
 

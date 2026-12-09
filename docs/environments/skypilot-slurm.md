@@ -294,6 +294,19 @@ targets:
               # cluster: bluevela   # only if the environment doesn't already set one
 ```
 
+A build meant to run on any site's templated `skypilot-slurm` environment names no partition or
+GPU model: the template renders `variables:` (`GPU_PARTITION`, `CPU_PARTITION`, `GPU_TYPE`) from
+the site's parameter file, and the build references them (see
+[Environment variables](README.md#environment-variables)). A GPU target sets no `zone` (the
+environment's `config.zone` is already `GPU_PARTITION`):
+
+```yaml
+          launcher_config:
+            resources:
+              zone: "{{ environment.variables.CPU_PARTITION }}"     # a CPU-only target
+              # accelerators: "{{ environment.variables.GPU_TYPE }}:1"   # a GPU target instead
+```
+
 Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden by any
 `launcher_config.resources.zone`):
 
@@ -508,7 +521,7 @@ config:
     # poll_interval_seconds: 30
     # ssh_timeout_seconds: 120
     # known_hosts:                         # pin the login nodes' host keys (see below)
-    #   - "login1.bluevela.rmf.ibm.com ssh-ed25519 AAAA..."
+    #   - "login1.example.org ssh-ed25519 AAAA..."
     # enabled: false                       # turn it off without deleting the block
 ```
 

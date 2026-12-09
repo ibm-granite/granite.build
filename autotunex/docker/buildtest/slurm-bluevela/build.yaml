@@ -19,9 +19,8 @@ granite.build:
             poll_interval_seconds: 30
             launcher_config:
               resources:
-                # H200, the only GPU ibm-bluevela schedules (its sbatch
-                # constraint). Renders as --gres=gpu:h200:1.
-                accelerators: "H200:1"
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
             byoc_config:
               # The published base, built from docker/cuda-base/Dockerfile at
               # a25d9eb6. The same digest as CUDA_KERNEL_BASE in the

@@ -28,8 +28,8 @@ granite.build:
             poll_interval_seconds: 30
             launcher_config:
               resources:
-                # H200 is the only GPU bluevela schedules (its constraint).
-                accelerators: "H200:2"
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:2"
                 # Explicit memory wins over compute_config on every cluster; bare
                 # GiB string.
                 memory: "128"
@@ -68,7 +68,7 @@ granite.build:
             poll_interval_seconds: 30
             launcher_config:
               resources:
-                accelerators: "H200:2"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:2"
                 memory: "128"
               envs:
                 CLEARML_OFFLINE_MODE: "1"

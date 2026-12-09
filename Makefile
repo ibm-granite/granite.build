@@ -181,7 +181,7 @@ start-nats: start-docker ## Start the NATS (JetStream) container the messaging t
 	@# can still read its logs. Cleanup is handled by the rm -f above on the next run
 	@# and by the stop-nats target.
 	@${DOCKER} run -d --name ${NATS_TEST_CONTAINER} \
-		-p ${NATS_TEST_PORT}:4222 nats:latest -js >/dev/null
+		-p 127.0.0.1:${NATS_TEST_PORT}:4222 nats:latest -js >/dev/null
 	@echo "Waiting for NATS on localhost:${NATS_TEST_PORT}..."
 	@for i in $$(seq 1 30); do \
 		if $(PYTHON) -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(('localhost', ${NATS_TEST_PORT})))" 2>/dev/null; then \
@@ -199,6 +199,49 @@ start-nats: start-docker ## Start the NATS (JetStream) container the messaging t
 stop-nats: ## Stop and remove the NATS test container
 	@${DOCKER} rm -f ${NATS_TEST_CONTAINER} >/dev/null 2>&1 || true
 
+# RabbitMQ test broker for test/integration/messaging/test_subscribe_api_rabbitmq.py.
+# Its ports and guest/guest login match the GBSERVER_RABBITMQ_* defaults.
+# `loopback_users []` lets guest log in through the published ports, which the
+# broker sees as remote connections.
+RABBITMQ_TEST_CONTAINER ?= gb-rabbitmq-test
+RABBITMQ_TEST_IMAGE ?= rabbitmq:4-management
+
+.PHONY: start-rabbitmq
+start-rabbitmq: start-docker ## Start the RabbitMQ container the event-subscription tests use
+	@echo "Starting RabbitMQ test broker '${RABBITMQ_TEST_CONTAINER}'..."
+	@${DOCKER} rm -f ${RABBITMQ_TEST_CONTAINER} >/dev/null 2>&1 || true
+	@# The tests expect this broker (guest/guest, loopback_users []) on the default
+	@# ports, i.e. with the GBSERVER_RABBITMQ_* settings left unset; refuse to start
+	@# if another one already holds them.
+	@for port in 5672 15672; do \
+		if $(PYTHON) -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(('localhost', $$port)) != 0)" 2>/dev/null; then \
+			echo "ERROR: port $$port is in use; stop the service on it (another RabbitMQ?) and rerun." >&2; \
+			exit 1; \
+		fi; \
+	done
+	@# Published on loopback only: guest/guest with loopback_users [] is an admin login
+	@# from anywhere that reaches the ports.
+	@${DOCKER} run -d --name ${RABBITMQ_TEST_CONTAINER} \
+		-p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 \
+		-e RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS="-rabbit loopback_users []" \
+		${RABBITMQ_TEST_IMAGE} >/dev/null
+	@echo "Waiting for RabbitMQ (AMQP on localhost:5672, management API on :15672)..."
+	@# Both, as the tests need both: the management API can answer before AMQP listens.
+	@for i in $$(seq 1 60); do \
+		if $(PYTHON) -c "import base64,socket,urllib.request as u; socket.create_connection(('localhost', 5672), timeout=1).close(); r=u.Request('http://localhost:15672/api/overview', headers={'Authorization': 'Basic ' + base64.b64encode(b'guest:guest').decode()}); u.urlopen(r, timeout=2)" >/dev/null 2>&1; then \
+			echo "RabbitMQ is ready."; \
+			exit 0; \
+		fi; \
+		sleep 1; \
+	done; \
+	echo "ERROR: RabbitMQ did not become ready." >&2; \
+	${DOCKER} logs ${RABBITMQ_TEST_CONTAINER} >&2 2>/dev/null || true; \
+	exit 1
+
+.PHONY: stop-rabbitmq
+stop-rabbitmq: ## Stop and remove the RabbitMQ test container
+	@${DOCKER} rm -f ${RABBITMQ_TEST_CONTAINER} >/dev/null 2>&1 || true
+
 .PHONY: check-git-status-clean
 check-git-status-clean:
 	@if [[ -z "${ALLOW_DIRTY}" ]] ; then if [[ -n "${GIT_DIRTY}" ]] ; then echo 'Please make sure the git status is clean or set ALLOW_DIRTY.' && exit 1 ; fi fi
@@ -207,8 +250,8 @@ check-git-status-clean:
 # matching image was likely never built/pushed to the registry. Bypass with ALLOW_DIRTY.
 #
 # This is a prerequisite only of the live test entrypoints that run cluster/
-# BuildRunnerJob builds pulling the tagged image (extended-tests, ibm-extended-tests,
-# test-pr, test-merge). It is deliberately NOT on the shared .test / py-test targets:
+# BuildRunnerJob builds pulling the tagged image (extended-tests, test-pr,
+# test-merge). It is deliberately NOT on the shared .test / py-test targets:
 # mock/unit suites reached through them never pull an image, so a dirty tag is
 # irrelevant there and the guard would only block the edit -> test -> commit loop.
 .PHONY: check-image-tag-not-dirty
@@ -335,14 +378,16 @@ quick-tests: ## Fast suite: mock mode, not ibm, not extended (narrow with PYTEST
 .PHONY: extended-tests-setup
 # Brings up the local infrastructure the extended tests launch into: SLURM and the
 # kind cluster for the skypilot/kubernetes tests (either one missing fails setup),
-# plus a best-effort local PostgreSQL.
-extended-tests-setup: ## Build the venv and start local SLURM, kind and (best effort) PostgreSQL
+# plus a best-effort local PostgreSQL, NATS and RabbitMQ.
+extended-tests-setup: ## Build the venv and start local SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
 	$(MAKE) venv
 	$(MAKE) slurm-setup
 	$(MAKE) kube-setup
 	@# Best-effort: without a container runtime/openssl or a free port, the
-	@# local-PostgreSQL storage tests skip instead of blocking every extended test.
+	@# tests needing that service skip instead of blocking every extended test.
 	$(MAKE) postgres-setup || echo "WARNING: postgres-setup failed; the local-PostgreSQL storage tests will skip."
+	$(MAKE) start-nats || echo "WARNING: start-nats failed; the NATS messaging tests will skip."
+	$(MAKE) start-rabbitmq || echo "WARNING: start-rabbitmq failed; the RabbitMQ event-subscription tests will skip."
 
 # Stops what extended-tests-setup started.
 .PHONY: extended-tests-teardown
@@ -352,6 +397,8 @@ extended-tests-teardown: ## Stop what extended-tests-setup started
 	-$(MAKE) slurm-teardown
 	-$(MAKE) kube-teardown
 	-$(MAKE) postgres-teardown
+	-$(MAKE) stop-nats
+	-$(MAKE) stop-rabbitmq
 
 # For now we mock the HF calls since we can't provide the HF_TOKEN as a git secret on forked PRs.
 # GBTEST_STANDALONE_ENVIRONMENT (which HF resource group a STANDALONE push targets)
@@ -366,52 +413,17 @@ extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, ex
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
 		.test
 
-.PHONY: ibm-quick-tests-setup
-ibm-quick-tests-setup: ## Build the IBM venv for ibm-quick-tests
-	$(MAKE) ibm-venv
-
-# GBTEST_MODE=mock defaults GBTEST_MOCK_HF=true so HF is never touched (no HF_TOKEN
-# secret on PRs; avoids HF rate-limit flakes).
-# secret_manager tests require IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL env var, which SPS is not providing or so it seems
-.PHONY: ibm-quick-tests
-ibm-quick-tests: check_ibm_sps_api_key .check-ibm-venv ## ibm-marked tests in mock mode, not extended (needs GBTEST_SPS_IBMCLOUD_API_KEY)
-	export GB_ENVIRONMENT=STAGING &&			\
-	$(MAKE) GBTEST_MODE=mock				\
-		PYTEST_MARKERS="ibm and not extended" 	\
-		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
-		.test
-
-.PHONY: ibm-extended-tests-setup
-ibm-extended-tests-setup: start-nats ## Start NATS and build the IBM venv for ibm-extended-tests
-	$(MAKE) ibm-venv
-
-.PHONY: ibm-extended-tests
-ibm-extended-tests: check_ibm_sps_api_key check-image-tag-not-dirty .check-ibm-venv ## All ibm-marked tests in live mode, e.g. the BlueVela tests (needs the SPS key)
-	export GB_ENVIRONMENT=STAGING &&			\
-	$(MAKE) GBTEST_MODE=live				\
-		PYTEST_MARKERS="ibm" 			\
-		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
-		.test
-
-# This key provides access secrets that will be installed in the environment before running the IBM tests.
-.PHONY: check_ibm_sps_api_key
-check_ibm_sps_api_key:
-	@if [ -z "$$GBTEST_SPS_IBMCLOUD_API_KEY" ]; then \
-	    echo The GBTEST_SPS_IBMCLOUD_API_KEY env var must be set to enable access to IBM-specific configuration to run the tests. ;	\
-	    echo See https://github.ibm.com/granite-dot-build/gb-ibmdev-docs/blob/main/docs/getting-started/dev-environment-setup.md for how to acquire a key.;\
-	    exit 1;	\
-	fi;		\
-	echo The GBTEST_SPS_IBMCLOUD_API_KEY env var is present for IBM tests. 
-
 .PHONY: test-pr
-test-pr: check-image-tag-not-dirty .check-ibm-venv ## The PR CI selection (unit, e2e, integration/ibm; not extended), live
-	# NOTE: #92 switched this target to GBTEST_MODE=mock, but the full PR suite is
-	# not green under mock yet (some tests need an admin GitHub token and the
-	# IBM-backed secret manager). Revert to live for now; making test-pr pass under
-	# mock is tracked as separate, follow-up work.
+test-pr: check-image-tag-not-dirty .check-ibm-venv ## The PR CI selection (unit, e2e; not extended), live
+	# NOTE: #92 switched this target to GBTEST_MODE=mock, then it went back to live
+	# because the IBM tests it also ran needed an admin GitHub token and the
+	# IBM-backed secret manager. Those tests are gone from this repo; moving test-pr
+	# back to mock is separate, follow-up work. test/integration is not selected here:
+	# quick-tests runs it on every PR (GitHub Actions). The IBM venv stays so that the
+	# ibm_extra tests, which need kubernetes_asyncio from the ibm extra, run, not skip.
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(PR_PYTEST_MARKERS)" 		\
-		PYTEST_TEST_TARGETS="test/unit test/e2e test/integration/ibm"	\
+		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
 		.test
 
 .PHONY: cicd-merge-test
@@ -423,7 +435,7 @@ cicd-merge-test: ## CI: build the IBM venv, then run test-merge
 test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection: test-pr plus the extended tests
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(MERGE_PYTEST_MARKERS)" 	\
-		PYTEST_TEST_TARGETS="test/unit test/e2e test/integration/ibm"	\
+		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
 		.test
 
 # HF_TOKEN is required for STANDALONE live runs. In mock mode HF is mocked by
@@ -468,8 +480,8 @@ check_hf_token:
 .PHONY: py-test
 py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, default test/)
 	# - Default (all tests): make py-test
-	# - Specific test: make py-test ARGS=test/integration/ibm/utils/test_user_spaces_list.py
-	# - Multiple args: make py-test ARGS="test/integration/ibm/api -k test_artifact_get"
+	# - Specific test: make py-test ARGS=test/integration/standalone/api/test_artifacts.py
+	# - Multiple args: make py-test ARGS="test/integration/standalone/api -k test_artifact_get"
 	# $(MAKE) ibm-venv
 	source $(VENVDIR)/bin/activate && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
@@ -482,13 +494,6 @@ G4OS_TEST_FILES = \
 	test/unit/builtins/steps/test_s3pull.py \
 	test/unit/builtins/steps/test_s3push.py \
 	test/unit/commands/test_standalone_command.py \
-	test/integration/ibm/environment/test_gpu_types.py \
-	test/integration/ibm/environment/test_runpod.py \
-	test/integration/ibm/environment/test_skypilot.py \
-	test/integration/ibm/messaging/test_nats_messaging.py \
-	test/integration/ibm/messaging/test_optional_rabbitmq.py \
-	test/integration/ibm/spacesecretmanager/test_envspacesecretmanager.py \
-	test/integration/ibm/spacesecretmanager/test_hybridspacesecretmanager.py \
 	test/unit/standalone/test_optional_imports.py \
 	test/unit/standalone/test_optional_lakehouse.py \
 	test/unit/standalone/test_regression_smoke.py \
@@ -600,9 +605,9 @@ test-mock: ## All non-extended tests in mock mode
 		GBTEST_MODE=mock pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
 .PHONY: test-live
-test-live: ## test/unit and test/integration/ibm in live mode, not extended
+test-live: ## test/unit in live mode, not extended
 	source $(VENVDIR)/bin/activate && \
-		GBTEST_MODE=live pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test/unit test/integration/ibm
+		GBTEST_MODE=live pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test/unit
 
 .PHONY: test-live-storage
 test-live-storage: ## All non-extended tests in mock mode with live storage

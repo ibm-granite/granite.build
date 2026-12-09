@@ -90,14 +90,14 @@ under one `Host` block, for a cluster fronted by several equivalent login nodes:
 ```yaml
   cluster_ssh_configs:
     lsf:
-      - Host: bluevela
+      - Host: example-cluster
         HostName:                     # Candidate login nodes for this one cluster.
-          - login1.bluevela.rmf.ibm.com
-          - login2.bluevela.rmf.ibm.com
-          - login3.bluevela.rmf.ibm.com
-          - login4.bluevela.rmf.ibm.com
-        User: granitebuild
-        IdentityFile: ~/.ssh/ibm-bluevela.key
+          - login1.example.org
+          - login2.example.org
+          - login3.example.org
+          - login4.example.org
+        User: my-user
+        IdentityFile: ~/.ssh/my-cluster.key
         IdentitiesOnly: "yes"
 ```
 
@@ -115,7 +115,7 @@ failover. Failover reuses the ordinary provision retry budget
 (`GBSERVER_SKYPILOT_PROVISION_MAX_ATTEMPTS`); when the candidates are exhausted (or there is only one)
 the genuine error surfaces. Failover is **launch-time only** — once a cluster is provisioned SkyPilot
 pins the chosen login node, so status polling, log streaming, and teardown stay on it (unlike the
-native-LSF SSH tunnel in [lsf.md](lsf.md), which re-picks per operation). This bluevela example has no
+native-LSF SSH tunnel in [lsf.md](lsf.md), which re-picks per operation). This example has no
 `cluster:` under `cloud_config` on the launcher; because the env declares exactly one host for `lsf`,
 that host is the unambiguous launch target, so its candidates still fail over even on a bare `lsf`
 infra. This is otherwise identical to SLURM — see

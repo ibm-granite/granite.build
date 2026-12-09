@@ -193,7 +193,7 @@ def test_legacy_shared_workdir_alone_still_valid():
 def test_committed_fixture_env_validates():
     p = (
         Path(__file__).parents[3]
-        / "test-data/integration/ibm/buildrunner/skypilot/aws/shared-fs/space"
+        / "test-data/integration/standalone/buildrunner/skypilot_aws/shared-fs/space"
         / "environments/skypilot/aws-shared-fs/environment.yaml"
     )
     data = yaml.safe_load(p.read_text(encoding="utf-8"))

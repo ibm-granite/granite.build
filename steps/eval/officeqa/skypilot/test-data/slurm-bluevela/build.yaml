@@ -55,8 +55,7 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                zone: "gpu-mid"
-                accelerators: "H200:1"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
                 memory: 256
     officeqa-score:
       environment_uri: space://home/environments/skypilot-slurm
@@ -111,7 +110,7 @@ granite.build:
             sandbox_cache: ""
             launcher_config:
               resources:
-                zone: "cpu"
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
               sbatch_options:

@@ -45,10 +45,9 @@ if not _can_import("psutil"):
 if not _can_import("kubernetes_asyncio"):
     collect_ignore.append("unit/monitoring/test_appwrapper_monitor.py")
     collect_ignore.append("unit/environment/test_cleanup_retry.py")
-    collect_ignore.append("integration/environment/test_k8s_raycluster_cleanup.py")
 
 if not _can_import("asyncssh"):
-    collect_ignore.append("integration/ibm/utils/test_ssh_tunnel.py")
+    collect_ignore.append("unit/utils/test_ssh_tunnel.py")
 
 
 # Before importing gbserver (below): loads the local test PostgreSQL's
@@ -227,15 +226,21 @@ def set_test_env(sps_api_key: str, enable_env_var_override: bool):
 
 @pytest.fixture(autouse=True)
 def _reset_space_access_manager():
-    """Reset the global space access manager after each test.
+    """Reset the global space access manager before and after each test.
 
     Tests that call _run_standalone() set a StandaloneSpaceAccessManager
-    singleton that persists in the xdist worker process.  This fixture
-    ensures subsequent tests get the default StorageSpaceAccessManager.
+    singleton that persists in the xdist worker process.  So does importing
+    gbserver.api.root_api under GB_ENVIRONMENT=STANDALONE (its get_app() runs the
+    CLI group, whose check_and_init_for_standalone() installs it), which happens
+    at collection, before any test. Resetting on entry too means the first test
+    on a worker gets the default StorageSpaceAccessManager, like the rest;
+    otherwise every caller is a space admin there and authorization assertions
+    pass or fail by test order.
     """
-    yield
     from gbserver.spaces.space_access_manager import set_space_access_manager
 
+    set_space_access_manager(None)  # type: ignore[arg-type]
+    yield
     set_space_access_manager(None)  # type: ignore[arg-type]
 
 
@@ -590,9 +595,39 @@ def pytest_unconfigure(config):
     _PREVIOUS_SIGNAL_HANDLERS.clear()
 
 
+def _skip_missing_ibm_extra(items) -> None:
+    """Skip each test marked ``ibm_extra(<module>, ...)`` whose named module is missing.
+
+    The marker names the packages from the optional ``ibm`` extra that the test
+    needs (e.g. ``kubernetes_asyncio``), so ``-m "not ibm_extra"``
+    selects the tests a venv without the extra can run, and with it the tests
+    run like any other. It says nothing about IBM infrastructure; that is the
+    ``ibm`` marker.
+    """
+    for item in items:
+        missing = sorted(
+            {
+                module
+                for mark in item.iter_markers("ibm_extra")
+                for module in mark.args
+                if not _can_import(module)
+            }
+        )
+        if missing:
+            item.add_marker(
+                pytest.mark.skip(
+                    reason=f"{', '.join(missing)} not installed (optional 'ibm' extra)"
+                )
+            )
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """Serialize the SkyPilot tests. tryfirst: xdist reads the groups after."""
+    """Skip tests missing their ``ibm_extra`` packages, and serialize the SkyPilot tests.
+
+    tryfirst: xdist reads the groups after.
+    """
+    _skip_missing_ibm_extra(items)
     xdist_groups.group_skypilot_integration_tests(
         items, strict=xdist_groups.is_loadgroup(config)
     )

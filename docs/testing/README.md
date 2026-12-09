@@ -11,11 +11,11 @@ Tests are driven through the **Makefile** (which wraps `pytest`) and, for build-
 | Target | Use |
 |--------|-----|
 | `make venv` | Standalone venv (`[standalone,thirdparty,dev]`, no IBM Artifactory). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
-| `make ibm-venv` | IBM venv (`[all,dev]`); needs `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY`. Used by the `ibm-quick-tests`/`ibm-extended-tests` suites and `cicd-pr-test`/`cicd-merge-test`. |
+| `make ibm-venv` | IBM venv (`[all,dev]`); needs `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY`. Used by `cicd-pr-test`/`cicd-merge-test`. |
 
 Both build into the single `.venv`, so building one replaces the other. The build records
-the flavor in `.venv/.flavor`, and the IBM test targets (`ibm-quick-tests`, `ibm-extended-tests`,
-`test-pr`, `test-merge`) refuse to run if it is not `ibm` (a venv built before this file existed
+the flavor in `.venv/.flavor`, and the IBM-venv test targets (`test-pr`, `test-merge`) refuse to
+run if it is not `ibm` (a venv built before this file existed
 only gets a warning). The old names
 (`standalone-venv`, `dev-venv`, `cicd-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases.
 
@@ -27,7 +27,7 @@ Then `source .venv/bin/activate`. Loading test secrets from IBM Secrets Manager 
 | Command | What it runs |
 |---------|--------------|
 | `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not ibm and not extended"`, no infrastructure. |
-| `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not ibm"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md). |
+| `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not ibm"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
 | `make test-standalone` | Open-source CI suite — `test/unit`, no IBM infra. |
 | `make cicd-pr-test` / `make cicd-merge-test` | CI suites (abbreviated / extended), with coverage + parallelism. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
@@ -94,9 +94,15 @@ that shares state doesn't split across processes).
 Tests are tagged with markers (declared in `pyproject.toml`); suites select tests with `-m` expressions.
 The two you'll reach for most:
 
-- **`ibm`** — requires **IBM infrastructure** (cloud, cluster, RabbitMQ, …). Open-source and
-  standalone runs exclude these with `-m "not ibm"`. Running them needs the
+- **`ibm`** — requires **IBM infrastructure**: IBM's network, clusters or accounts. Here that is
+  only the build tests that run on BlueVela: the integration tests under
+  `test/integration/ibm/` and the step tests.
+  Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
   [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
+- **`ibm_extra(<module>, ...)`** — needs a package from the optional `ibm` extra (e.g.
+  `kubernetes_asyncio`), not IBM infrastructure. Without the named module the test is
+  skipped with that reason, so a venv without the extra needs no `-m` filter; `-m "not ibm_extra"`
+  lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `ibm_extra("kubernetes_asyncio")`.
 - **`extended`** — slow / real-infrastructure tests (defined as `extended_testing_only = pytest.mark.extended`
   in [`test/libgbtest/constants.py`](../../test/libgbtest/constants.py)). The fast suites run `-m "not extended"`;
   `make extended-tests` (or `pytest -m extended`) includes them. There is **no enable-flag environment
@@ -136,7 +142,7 @@ For the IBM-infra tags, the Makefile prints ready-to-`source` lines (`export GBS
 run against the image you built.
 
 > **`hf://` push tests need a write token.** Tests that push an `hf://` output (e.g. the gated
-> `test/integration/ibm/buildrunner/skypilot/aws/test_shared_fs.py`) resolve `HF_TOKEN` through
+> `test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py`) resolve `HF_TOKEN` through
 > `conftest.set_test_env` — from the shared SPS `hf-token` secret unless overridden. That secret should be a
 > **write**-capable token; otherwise run with `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true` and a local write
 > `HF_TOKEN`. Note that an ambient `HF_TOKEN` env var also takes precedence over the token from
@@ -195,14 +201,16 @@ test/
 ├── libgbtest/             # shared harness (incl. buildrunner/{buildtest,gbtest,gbtest_runner}.py)
 ├── unit/                  # unit tests
 ├── integration/
-│   ├── ibm/               # @pytest.mark.ibm — IBM infrastructure
-│   └── standalone/        # standalone/open-source
+│   ├── environment/       # environment backends (docker, SkyPilot SLURM)
+│   ├── ibm/               # @pytest.mark.ibm — the BlueVela build tests (buildrunner/skypilot/)
+│   ├── messaging/         # NATS / RabbitMQ messaging
+│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials)
 └── e2e/                   # end-to-end
 ```
 
-### REST API tests: standalone and IBM copies
+### REST API tests: mixins
 
-The API tests (artifacts, builds, lineage, spaces) run twice from one set of test bodies:
+The API tests (artifacts, builds, lineage, spaces) are written once, as mixins:
 
 - **`test/integration/standalone/api/`** holds the bodies, as mixin classes (`ArtifactAPITests`,
   `BuildAPITests`, …), and runs them on **apikey auth** through `AbstractStandaloneAPITest`
@@ -210,11 +218,20 @@ The API tests (artifacts, builds, lineage, spaces) run twice from one set of tes
   storage is SQLite, the `public` space is `configurations/spaces/local`, and tests needing two users
   (admin vs. non-admin) get them by switching `GBSERVER_API_USER` per request. The lineage tests use the
   real WandB lineage store with its WandB service stubbed out.
-- **`test/integration/ibm/api/`** subclasses the same mixins with `AbstractAPITest` and runs them on
-  **GitHub-token auth** (`GBSERVER_GITHUB_TOKEN`, plus `GBTEST_ADMIN_GITHUB_TOKEN` /
-  `GBTEST_NON_ADMIN_GITHUB_TOKEN` for the two-user tests), against the real WandB lineage service.
+- The same files run them on **GitHub-token auth** (`Test*GitHubAuth`, through
+  `AbstractMockedGitHubAPITest`). The server runs `GBSERVER_AUTH_MODE=github`, with the GitHub auth
+  provider's call to GitHub patched so that each identity is a fake token for its own GitHub user. They
+  need no GitHub account, token or network either.
+- `TestLineageAPIWandB` runs the lineage tests against a **real WandB lineage service**. It is
+  `extended` and skips unless `GBSERVER_WANDB_API_KEY` and `GBSERVER_WANDB_BASE_URL` are set; a
+  free wandb.ai account works (`GBSERVER_WANDB_BASE_URL=https://api.wandb.ai`). Also set
+  `GBSERVER_WANDB_ENTITY` (your W&B username or team) and `GBSERVER_WANDB_PROJECT`, all before
+  pytest starts.
+- Subclassing the mixins with `AbstractAPITest` runs them on real GitHub tokens
+  (`GBSERVER_GITHUB_TOKEN`, plus `GBTEST_ADMIN_GITHUB_TOKEN` / `GBTEST_NON_ADMIN_GITHUB_TOKEN` for the
+  two-user tests).
 
-Write new API tests in the standalone mixins so both copies pick them up. Tests name their callers
+Write new API tests in the standalone mixins so every subclass picks them up. Tests name their callers
 through the identity hooks (`get_test_client(identity)`, `get_caller_username(identity)`,
 `admin_identity()`, `non_admin_identity()`, `grant_super_admin(identity)`), never a token or apikey
 user directly.
@@ -223,10 +240,9 @@ user directly.
 
 The SQL storage tests follow the same pattern. Their bodies are mixins (`SQL*Tests`) in
 `test/unit/storage/postgres/`, next to the SQLite tests in `test/unit/storage/sqlite/`, and run
-against a **local, TLS-enabled PostgreSQL**.
-`test/integration/ibm/storage/sql/` runs the same tests against the hosted PostgreSQL, plus the
-`*Legacy*` tests. Those read existing rows in the hosted database's real tables, so they exist only
-in the IBM copy.
+against a **local, TLS-enabled PostgreSQL**. Subclassing the mixins with
+`HOSTED_POSTGRES_TEST_MARKS` (`test/libgbtest/local_postgres.py`) runs them against a hosted
+PostgreSQL instead.
 
 ```bash
 make postgres-setup      # start it (also run, best-effort, by `make extended-tests-setup`)
@@ -255,13 +271,28 @@ everything using SQL storage in the run, subprocesses included, at the local ser
 `GBSERVER_SQL_*` in a STANDALONE run while the file exists, set `GBTEST_LOCAL_POSTGRES=false`. If the
 file, which holds the password, is readable by group or others, loading it warns.
 
-The IBM SQL storage tests target the hosted database, so they skip in every STANDALONE run
+Tests marked for a hosted database skip in every STANDALONE run
 (`requires_hosted_postgres`), whether or not the local server is set up: the STANDALONE schema
 (`standalone`) doesn't exist in the hosted database, and with the env file loaded `GBSERVER_SQL_*` point
 at localhost. Run them with `GB_ENVIRONMENT=STAGING` or `DEV`. They also skip when storage is mocked
 (`GBTEST_MODE=mock`, unless `GBTEST_LIVE_STORAGE=true`), where they would otherwise run on SQLite; SQLite
-has its own tests in `test/unit/storage/sqlite/`. Both copies get the SQL storage factory from
+has its own tests in `test/unit/storage/sqlite/`. Both kinds get the SQL storage factory from
 `PostgresStorageTestMixin` (`test/libgbtest/storage/postgres_storage.py`).
+
+### Event subscription tests: local RabbitMQ
+
+`test/integration/messaging/test_subscribe_api_rabbitmq.py` runs the build event subscription API
+in-process against a local RabbitMQ: it subscribes, connects with the scoped credentials the server
+provisions, and receives an event. It is `extended` and `docker_required`, needs `aio_pika` (the
+`thirdparty` extra), and skips, saying why, without the broker or the package. `make
+extended-tests-setup` starts the broker (best effort) and `make extended-tests` runs it. To run it
+alone, call pytest directly (`make extended-tests` also refuses a dirty tree's image tag):
+
+```bash
+make start-rabbitmq      # localhost:5672 (AMQP) and :15672 (management), guest/guest
+GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
+make stop-rabbitmq
+```
 
 ### Tests on templated environments
 
@@ -280,11 +311,14 @@ template change), define the secrets the parameter files name, and then run the 
 ```bash
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, <dir>/skypilot-lsf.yaml
 
-# an integration test: marked `ibm`, so it runs in the IBM extended suite (IBM venv, SPS key)
-make ibm-extended-tests PYTEST_TEST_TARGETS=test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
-
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
+
+# its published copy, or an integration test, by path: no make test target selects `ibm`
+# tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
+# check the secrets it loads)
+GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
+GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file

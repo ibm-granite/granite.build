@@ -19,10 +19,13 @@ version: 0.1.0
 # WHAT RUNS. `granite-evals run <benchmark>` serves model_path with vLLM inside the job,
 # runs the pinned bfcl-eval release of that version against it, scores with its
 # checkers and writes one results.json (schema: granite_evals/results.py).
-# bfcl-v4: bfcl-eval 2026.3.23, 22 scoring categories, web search through IBM's search
-# MCP server instead of SerpAPI, Overall weighted 10/10/10/30/40. bfcl-v3: bfcl-eval
-# 2025.8.6.2 (the last v3 release, run from its own venv /opt/bfcl-v3 in the image),
-# 17 categories, Overall the mean of live, non-live and multi-turn, no web search.
+# bfcl-v4: bfcl-eval 2026.3.23, 22 scoring categories (memory_vector left out by
+# default, and refused when named: its embedding backend is not installed), web search
+# through IBM's search MCP server instead of SerpAPI, Overall weighted 10/10/10/30/40.
+# bfcl-v3: bfcl-eval 2025.8.6.2 (the last v3 release), 17 categories, Overall the mean
+# of live, non-live and multi-turn, no web search. Both harnesses run from their own
+# venvs in the image (/opt/bfcl-v4, /opt/bfcl-v3, beside the job venv: their pins
+# clash with the shared dependency lock's), as child processes.
 # Requests: function-calling mode (the checkpoint's chat template and vLLM tool
 # parser); bfcl-v3 also offers options="handler=legacy-granite", BFCL prompt mode with
 # the Granite 4.0 prompt format, as earlier Granite 4.0 BFCL v3 numbers were produced.
@@ -204,7 +207,7 @@ environment_configs:
             # Nested enroot bind-mounts this job's cgroup path into each sandbox; SLURM's
             # step cgroup path carries ../.. segments that do not exist lexically, so the
             # enroot cgroup mount fails until the resolved source directory exists. Create
-            # it (validated as probe6, SLURM job 432842: REPRO_EXIT=1 -> FIX_EXIT=0).
+            # it (validated on a SLURM cluster: the mount failed before the fix and succeeds after it).
             CG=$(awk -F: '/^0::/{print $3}' /proc/self/cgroup)
             LEX=$(readlink -m "/sys/fs/cgroup/$CG")
             mkdir -p "$LEX" 2>/dev/null || true

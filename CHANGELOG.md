@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
+  (string values, like a space's), and a build's step `config` references them as
+  `{{ environment.variables.NAME }}`, for example
+  `zone: "{{ environment.variables.CPU_PARTITION }}"` or
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:2"`. That lets a build file name site
+  values without hard-coding them, so it runs on any environment that defines the same names.
+  They are rendered with the rest of the step config, not in URIs or the environment's own
+  `config:`. A reference to a name the environment doesn't define fails the target before launch,
+  naming the variable and the environment. References in `{{ … }}` and in `{% … %}` tags (such as
+  `{% if %}`) are checked; one guarded by a `| default(...)` fallback or an `is defined` test is
+  not. The values of the variables a target's steps reference, in build.yaml or step.yaml, are
+  part of its reuse hash, so changing one in the environment re-runs the target rather than
+  reusing an earlier result. See
+  [Environment variables](docs/environments/README.md#environment-variables).
+- **The undefined-space-variable check accepts guarded references (#905)**: it shares the
+  environment check's scanner, so a URI's `{{ space.variables.X | default('y') }}`, or a
+  reference tested with `is defined`, is no longer reported when the space lacks `X`: the render
+  uses the fallback. References in `{% … %}` tags are still reported, as before.
+- **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
+  `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required
+  parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
+  **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
+  `make templated-envs`, which otherwise fails naming it.
+- **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
+  SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
+  no longer name BlueVela's partitions or GPU. A CPU-only target sets
+  `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
+  environment's GPU partition applies) and requests
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
+  zones and accelerators out of them. The LSF tests are unchanged.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support
@@ -214,6 +244,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
+- **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
+  lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
+  where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
+  filelock>=3.29.4), so no one pin works for every family and the bfcl image would fork
+  the lock. `bfcl-v4` now runs the way `bfcl-v3` always has: the harness lives in a
+  hash-locked side venv, `/opt/bfcl-v4` (built by `bfcl/extras.sh` from
+  `bfcl/bfcl-v4-requirements.txt`, at the versions the job venv's bfcl fork resolved
+  before the move — no version changes), and `granite_evals.benchmarks.bfcl` runs it as
+  a child process (`python -I`) through `GRANITE_BFCL_V4_PYTHON`. The job venv carries
+  no bfcl-eval, and `results.json` records the harness versions from the side venv under
+  `details.harness_versions`. sentence-transformers and faiss-cpu — only the
+  `memory_vector` category's embedding backend, and with them torch, transformers and
+  the CUDA stack — are left out of the venv: naming `memory_vector` in
+  `--option categories=` is refused with the reason (collections keep excluding it, as
+  the reference run does). The lock lost the bfcl fork (30 packages) and its conflicts;
+  no other family's resolution changed on the images' CPython 3.12.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`

@@ -67,6 +67,31 @@ an unregistered space config directly.
 `QUEUE` maps to SkyPilot's `zone` field, which the LSF cloud backend
 interprets as the LSF queue name (e.g. `normal`, `preemptable`).
 
+## BigCodeBench server URL
+
+The `olmes-bigcodebench` eval sends its code to a BigCodeBench server. It runs in
+`code-eval`, `full-eval`, `sft-10k-eval-test` and `sft-eval-full-dataset`, and in
+`rl-checkpoint-eval` when the chosen `EVAL_SETS` include it. `OE_EVAL_BCB_API_URL`
+has no usable default: its value in `parameters.yaml` is the placeholder
+`<bcb-server-url>`, and with it that eval cannot reach a server and fails.
+
+1. Start the server with the `bcb-server` recipe. It runs on whichever compute node
+   LSF assigns, so the URL changes with every run.
+2. Read the URL from the build status artifacts of that build (its
+   `bcb_server_url` output). It has the form `http://<host>:7860/evaluate/`.
+3. Pass it to the eval build:
+
+   ```shell
+   gb build start -f recipes/granite4-350m/lsf/code-eval/build.yaml \
+     --parameters-path recipes/granite4-350m/lsf/code-eval/parameters.yaml \
+     --space <your-space> \
+     --param OE_EVAL_BCB_API_URL=http://<host>:7860/evaluate/
+   ```
+
+   For `rl-checkpoint-eval`, pass the same `--param` to `generate_build.py`, which
+   writes it into `parameters-resolved.yaml` (see
+   [its README](rl-checkpoint-eval/README.md)).
+
 ## Standalone gbserver
 
 These recipes are typically driven against a local standalone gbserver

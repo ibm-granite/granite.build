@@ -119,15 +119,14 @@ try:
 except ImportError:
     HAS_K8S = False
 
-requires_k8s = pytest.mark.skipif(
-    not HAS_K8S, reason="kubernetes_asyncio not installed (optional 'ibm' extra)"
-)
+# An ``ibm_extra`` mark: test/conftest.py skips the test when the module is missing.
+requires_k8s = pytest.mark.ibm_extra("kubernetes_asyncio")
 
 
 # Marker for manual-only tests that depend on external, possibly-unpushed
 # resources (private repos, unpushed assets steps, cluster SSH, real secrets)
-# and must never run in any automated suite. Like requires_k8s it is a skipif,
-# not a selection marker: it skips unless GBTEST_ENABLE_MANUAL_TESTS=1 is set
+# and must never run in any automated suite. It is a skipif, not a selection
+# marker: it skips unless GBTEST_ENABLE_MANUAL_TESTS=1 is set
 # explicitly by a human. Test-specific prerequisites go in the test's docstring.
 #
 # Usage:

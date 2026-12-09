@@ -4,11 +4,15 @@ from unittest.mock import patch
 
 import pytest
 
-# Shared by the IBM copy (test/integration/ibm/api/test_spaces.py), which runs
-# these tests on GitHub-token auth; here they run on apikey auth.
+# The test bodies are mixins, run here on apikey auth and on GitHub-token auth
+# (GitHub mocked, so no token or network is needed).
 pytestmark = pytest.mark.standalone
 
-from libgbtest.api.utils import AbstractAPITest, AbstractStandaloneAPITest
+from libgbtest.api.utils import (
+    AbstractAPITest,
+    AbstractMockedGitHubAPITest,
+    AbstractStandaloneAPITest,
+)
 from libgbtest.storage.space_storage import SpaceStorageTestSupport
 
 import gbserver.api.spaces as spaces_api
@@ -308,3 +312,11 @@ class TestSpacesAPI(SpacesAPITests, AbstractStandaloneAPITest):
 
 class TestSpaceMembersAPI(SpaceMembersAPITests, AbstractStandaloneAPITest):
     """Space member API tests on apikey auth."""
+
+
+class TestSpacesAPIGitHubAuth(SpacesAPITests, AbstractMockedGitHubAPITest):
+    """Space API tests on GitHub-token auth, with GitHub mocked."""
+
+
+class TestSpaceMembersAPIGitHubAuth(SpaceMembersAPITests, AbstractMockedGitHubAPITest):
+    """Space member API tests on GitHub-token auth, with GitHub mocked."""

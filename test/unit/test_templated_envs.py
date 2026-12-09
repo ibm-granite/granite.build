@@ -18,9 +18,7 @@ from libgbtest.site_template import (
     render_templated_home,
 )
 from libgbtest.templated_envs import (
-    gpu_constraint,
     requires_templated_env,
-    skip_unless_gpu_fits_env,
     skip_unless_templated_env,
     templated_env_dir,
 )
@@ -177,45 +175,6 @@ def test_pytest_skips_decorated_classes_when_not_rendered(
     pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(skipped=3)
 
 
-def _write_env(config: dict) -> None:
-    """Write a rendered skypilot-slurm environment with ``config`` into GB_HOME_DIR.
-
-    Args:
-        config: The environment's ``config`` mapping.
-    """
-    env_dir = templated_env_dir(_NAME)
-    env_dir.mkdir(parents=True, exist_ok=True)
-    env = {"name": "x", "type": "Skypilot", "config": config}
-    (env_dir / "environment.yaml").write_text(yaml.safe_dump(env), encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "config",
-    [{}, {"sbatch_options": None}, {"sbatch_options": {"constraint": None}}],
-)
-def test_gpu_fits_an_environment_without_a_constraint(
-    empty_home: Path, config: dict
-) -> None:
-    """No constraint pins nothing: any GPU fits, and nothing raises KeyError."""
-    _write_env(config)
-    skip_unless_gpu_fits_env("H200", "f/build.yaml", _NAME)
-
-
-def test_gpu_fits_a_matching_constraint_in_any_case(empty_home: Path) -> None:
-    """The fixture's GPU type matches the constraint case-insensitively."""
-    _write_env({"sbatch_options": {"constraint": "H200"}})
-    skip_unless_gpu_fits_env("h200", "f/build.yaml", _NAME)
-
-
-def test_gpu_skips_on_another_constraint(empty_home: Path) -> None:
-    """A different pinned GPU skips, naming both GPU types and #876."""
-    _write_env({"sbatch_options": {"constraint": "a100"}})
-    with pytest.raises(pytest.skip.Exception) as info:
-        skip_unless_gpu_fits_env("H200", "f/build.yaml", _NAME)
-    message = str(info.value)
-    assert "H200" in message and "a100" in message and "#876" in message
-
-
 def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:
     """GPU_CONSTRAINT "" leaves sbatch_options out of the rendered environment."""
     params = yaml.safe_load(
@@ -229,4 +188,3 @@ def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     env = yaml.safe_load(out.read_text(encoding="utf-8"))
     assert "sbatch_options" not in env["config"]
-    assert gpu_constraint(env) is None

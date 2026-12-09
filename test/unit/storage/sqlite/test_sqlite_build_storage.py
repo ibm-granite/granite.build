@@ -2,8 +2,8 @@
 
 import os
 
-import integration.ibm.storage.sql.test_sql_build_storage as HIDE_FROM_PYTEST  # Doing it this way keeps pytest from also adding TestSQLBuildStorage tests as part of this file.
 import pytest
+import unit.storage.postgres.test_postgres_build_storage as HIDE_FROM_PYTEST  # Module import keeps pytest from also collecting TestSQLBuildStorage here.
 from libgbtest.storage.build_storage import BuildStorageTestSupport
 
 from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
@@ -20,7 +20,7 @@ class SqliteBuildStorageTestSupport(BuildStorageTestSupport):
     os.environ.get("SKIP_SQL_ADMIN_TESTS", "False").lower() == "true",
     reason="Don't want to run this in CICD.",
 )
-class TestSqliteBuildStorage(HIDE_FROM_PYTEST.TestSQLBuildStorage):
+class TestSqliteBuildStorage(HIDE_FROM_PYTEST.SQLBuildStorageTests):
 
     @classmethod
     def _get_storage_factory(cls):

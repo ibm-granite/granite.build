@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from libgbtest.templated_envs import skip_unless_gpu_fits_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -111,13 +110,12 @@ def test_single_node(build):
     assert config.get("launcher_config", {}).get("num_nodes", 1) == 1
 
 
-def test_bluevela_fixture_matches_the_environment():
+def test_bluevela_fixture_asks_for_the_environments_gpu():
     target = _target(_load("slurm-bluevela/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-    skip_unless_gpu_fits_env(
-        acc.split(":")[0], "slurm-bluevela/build.yaml", "skypilot-slurm"
-    )
+    # The environment's own GPU model, so it runs on any site's environment.
+    assert acc.startswith("{{ environment.variables.GPU_TYPE }}:"), acc
 
 
 def test_every_referenced_param_is_defined():

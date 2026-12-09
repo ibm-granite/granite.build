@@ -189,7 +189,6 @@ LOCAL_POSTGRES_TEST_MARKS = [
 PostgreSQL (test/unit/storage/postgres)."""
 
 HOSTED_POSTGRES_TEST_MARKS = [
-    pytest.mark.ibm,
     requires_hosted_postgres,
     pytest.mark.skipif(
         os.environ.get("SKIP_SQL_ADMIN_TESTS", "False").lower() == "true",
@@ -199,5 +198,6 @@ HOSTED_POSTGRES_TEST_MARKS = [
     # conftest would otherwise swap in SQLite.
     pytest.mark.live("storage"),
 ]
-"""``pytestmark`` for SQL storage test modules that run against the hosted PostgreSQL
-(test/integration/ibm/storage/sql)."""
+"""``pytestmark`` for SQL storage test modules that run against a hosted PostgreSQL,
+the one a DEV or STAGING deployment's GBSERVER_SQL_* settings name. Not marked
+``ibm``: a module that also needs IBM infrastructure adds that itself."""

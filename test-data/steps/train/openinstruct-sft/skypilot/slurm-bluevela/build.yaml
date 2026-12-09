@@ -27,9 +27,8 @@ granite.build:
             poll_interval_seconds: 30
             launcher_config:
               resources:
-                # SLURM-SPECIFIC: H200, the only GPU bluevela schedules (its
-                # sbatch constraint). Renders as --gres=gpu:h200:1.
-                accelerators: "H200:1"
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
                 # Explicit memory wins over compute_config on every cluster (without
                 # one, SkyPilot defaults to 4 GB per CPU with GPUs): bare GiB, as a
                 # string.

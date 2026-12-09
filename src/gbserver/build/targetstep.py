@@ -14,12 +14,13 @@ from copy import deepcopy
 from enum import Enum
 from glob import glob
 from pathlib import Path
-from typing import Any, Dict, Optional, Self
+from typing import Any, Dict, List, Optional, Self, Set
 
 import yaml
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
+from gbcommon.utils.template_refs import missing_variables, referenced_variables
 from gbserver.build.buildentity import BuildEntity
 from gbserver.build.step import STEP_FILE_NAME, Step
 from gbserver.environment.environment import Environment
@@ -60,8 +61,79 @@ STEP_CONFIG_KEY_USE_BASESTEP = "use_basestep"
 MONITORING_IMAGE_TAG = "monitoring_image_tag"
 GB_ENV = "gb_environment"
 STEP_IMAGE = "step_image"
+# The render-context key for the target's environment: build and step configs
+# reference its variables as {{ environment.variables.NAME }}.
+ENVIRONMENT_KEY = "environment"
 
 logger = get_logger(__name__)
+
+
+class UndefinedEnvironmentVariable(ValueError):
+    """A step config references an environment variable its environment doesn't define."""
+
+
+# Step-config values a render does not fill (skip_keys in TargetStepRun).
+_UNRENDERED_KEYS = frozenset({"field_value_template"})
+
+
+def _template_strings(obj: Any) -> List[str]:
+    """Every string value in a nested config that a step-config render fills.
+
+    Args:
+        obj: A config value: a mapping, a list or tuple, or a scalar.
+
+    Returns:
+        The string values found, in no particular order. Mapping keys are not
+        included (the render leaves them as written), nor values under a key the
+        render skips (``field_value_template``).
+    """
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [
+            s
+            for k, v in obj.items()
+            if k not in _UNRENDERED_KEYS
+            for s in _template_strings(v)
+        ]
+    if isinstance(obj, (list, tuple)):
+        return [s for item in obj for s in _template_strings(item)]
+    return []
+
+
+def referenced_environment_variables(config: Any) -> Set[str]:
+    """The environment variables a step config references.
+
+    Args:
+        config: An unrendered step config (build.yaml or step.yaml), as loaded.
+
+    Returns:
+        The names used as ``{{ environment.variables.NAME }}``, excluding
+        references guarded by a ``default`` filter or a method call (see
+        ``gbcommon.utils.template_refs``).
+    """
+    return referenced_variables(_template_strings(config), ENVIRONMENT_KEY)
+
+
+def missing_environment_variables(
+    config: Any, variables: Optional[Dict[str, str]]
+) -> List[str]:
+    """The environment variables a config references that ``variables`` doesn't define.
+
+    Step configs are rendered leniently (an unknown name is left as written for a
+    later pass), so without this check a missing variable would reach the launcher
+    as a literal ``{{ environment.variables.NAME }}``.
+
+    Args:
+        config: An unrendered step config (build.yaml or step.yaml), as loaded.
+        variables: The environment's ``variables``, or None when it defines none.
+
+    Returns:
+        The missing names, sorted and without duplicates.
+    """
+    return missing_variables(
+        _template_strings(config), ENVIRONMENT_KEY, variables or {}
+    )
 
 
 def _convert_enums_to_values(obj: Any) -> Any:
@@ -262,6 +334,9 @@ class TargetStep(BuildEntity):
     validator_map: Dict[str, GBValidator]
     parent_target_config: Optional[BuildTargetConfig] = None
     target_step_index: int = -1
+    # The environment variables the step's build.yaml and step.yaml configs
+    # reference, set when the configs are merged (_check_environment_variables).
+    environment_variable_refs: frozenset = frozenset()
 
     def __init__(
         self: Self,
@@ -665,6 +740,7 @@ class TargetStep(BuildEntity):
             MONITORING_IMAGE_TAG: GBSERVER_SIDECAR_MONITORING_IMAGE_TAG,
             GB_ENV: GB_ENVIRONMENT,
             STEP_IMAGE: get_step_image(),
+            ENVIRONMENT_KEY: {"variables": self._environment_variables()},
         }
         targetstep_config = self.config
         assert isinstance(targetstep_config, BuildTargetStepConfig)
@@ -688,6 +764,10 @@ class TargetStep(BuildEntity):
                 step_cfg = StepConfig.from_yaml(step_file_path)
                 # DO NOT FILL step config at this point — it may refer runtime-only values like `bindings`
                 step_config_from_step = step_cfg.config or {}
+
+            self._check_environment_variables(
+                targetstep_config_unfilled, step_config_from_step
+            )
 
             # Decide if base step should be used
             use_basestep = True
@@ -737,6 +817,50 @@ class TargetStep(BuildEntity):
         except Exception as e:
             logger.exception("Failed during TargetStep._merge_step_configs()")
             raise
+
+    def _check_environment_variables(self: Self, *configs: Any) -> None:
+        """Record the environment variables the step config uses, and fail the target
+        clearly when one is undefined.
+
+        The names are kept as ``environment_variable_refs``: the target's reuse hash
+        includes their values (see ``BuildRun``), so a step.yaml reference counts
+        as well as a build.yaml one.
+
+        Args:
+            configs: The unrendered configs that are rendered with the
+                ``environment`` context: the build.yaml step config and step.yaml's.
+
+        Raises:
+            UndefinedEnvironmentVariable: A config references
+                ``environment.variables.NAME`` and the environment defines no ``NAME``.
+        """
+        variables = self._environment_variables()
+        self.environment_variable_refs = frozenset(
+            referenced_environment_variables(list(configs))
+        )
+        missing = sorted(self.environment_variable_refs - set(variables))
+        if not missing:
+            return
+        env_config = self.environment.config
+        env_name = env_config.name if env_config is not None else "?"
+        defined = ", ".join(sorted(variables)) or "none"
+        raise UndefinedEnvironmentVariable(
+            f"Target {self.target_name!r}, step {self.step_uri!r}: the step config uses "
+            f"the environment variable(s) {', '.join(missing)}, which environment "
+            f"{env_name!r} does not define (it defines: {defined}). Add them to "
+            "the environment's `variables:`."
+        )
+
+    def _environment_variables(self: Self) -> Dict[str, str]:
+        """The target environment's ``variables``.
+
+        Returns:
+            A copy of them, or an empty dict when the environment defines none.
+        """
+        env_config = self.environment.config
+        if env_config is None:
+            return {}
+        return dict(env_config.variables or {})
 
     def _get_validation_context(self: Self) -> Dict:
         """Get context for use with validators."""
