@@ -2,6 +2,9 @@
 
 """Every published step build-test fixture's ``step_uri`` resolves in its space.
 
+The IBM buildrunner integration fixtures (``test-data/integration/ibm/buildrunner/``),
+which run on the templated environments, are checked the same way.
+
 ``make publish-step`` copies each framework step's build tests to
 ``test-data/steps/<category>/<name>/<env>/<cluster>/``, with a ``build.yaml``
 and a ``buildtest.yaml`` whose ``space_uri`` names the space the test runs in.
@@ -27,7 +30,11 @@ from gbcommon.uri.uri import URI
 from gbserver.build.space import Space
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-FIXTURES = REPO_ROOT / "test-data" / "steps"
+TEST_DATA = REPO_ROOT / "test-data"
+FIXTURES = TEST_DATA / "steps"
+# Build fixtures checked here: the published step build tests, and the IBM
+# buildrunner integration tests, which run on the templated environments.
+FIXTURE_ROOTS = (FIXTURES, TEST_DATA / "integration" / "ibm" / "buildrunner")
 DEFAULT_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 _BUILD_KEYS = ("granite.build", "llm.build")
 _TL_ATTRS = (
@@ -49,7 +56,8 @@ def _templated_home(tmp_path_factory) -> pathlib.Path:
 def _use_templated_home(templated_home, monkeypatch) -> None:
     """Point GB_HOME_DIR at it for each test (conftest restores GB_* vars per test).
 
-    The BlueVela fixtures run on space://home/environments/skypilot-{slurm,lsf},
+    The BlueVela fixtures run on space://home/environments/skypilot-{slurm,lsf}, and
+    the native-LSF one on space://home/environments/lsf,
     which the spaces resolve through their file://$GB_HOME/local-space/overlay base.
     """
     monkeypatch.setenv("GB_HOME_DIR", str(templated_home))
@@ -114,9 +122,10 @@ def _targets(build_yaml: pathlib.Path) -> List[Tuple[str, str, List[str]]]:
 def _cases() -> List[Tuple[str, pathlib.Path, str, str, List[str]]]:
     """Return one case per fixture target, for parametrization."""
     cases = []
-    for build_yaml in sorted(FIXTURES.glob("**/build.yaml")):
+    build_yamls = [b for root in FIXTURE_ROOTS for b in root.glob("**/build.yaml")]
+    for build_yaml in sorted(build_yamls):
         for target, env_uri, steps in _targets(build_yaml):
-            fixture = build_yaml.parent.relative_to(FIXTURES)
+            fixture = build_yaml.parent.relative_to(TEST_DATA)
             cases.append((f"{fixture}:{target}", build_yaml, target, env_uri, steps))
     return cases
 

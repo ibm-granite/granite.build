@@ -1,0 +1,125 @@
+# Native LSF (`type: Lsf`) environment TEMPLATE. It is not an environment and is in no
+# space: every site-specific value is a placeholder filled from a private parameter
+# file that never enters this repo. example-parameters.yaml beside it lists every key
+# with a fake value.
+#
+# Render it, with every other template that has a parameter file, into the
+# developer's home space:
+#
+#   make templated-envs ENV_PARAMS_DIR=<dir>      # <dir>/lsf.yaml pairs with this file
+#
+# which writes $GB_HOME/local-space/overlay/home/environments/lsf/environment.yaml.
+# Builds reference it as space://home/environments/lsf. See README.md in this
+# directory and docs/environments/lsf.md.
+#
+# This is the NATIVE LSF path: gbserver reaches a login node over SSH, stages each
+# step's scripts under config.workspace.remote_dir and submits it with bsub. For LSF
+# fronted by SkyPilot, see the skypilot-lsf template.
+#
+# Syntax: the gb CLI's build.yaml parameter syntax, rendered under StrictUndefined,
+# so a key missing from the parameter file is an error. A value is two dollar signs
+# and the key in braces; a block is a Jinja statement between less-than-percent and
+# percent-greater-than. gbserver's own Jinja templates (double braces, brace-percent)
+# are left as they are.
+name: $${ENV_NAME}
+type: Lsf
+# Site values that build files reference as {{ environment.variables.NAME }}, so a
+# build test names no queue or GPU model of its own and runs on any site's rendering
+# of this template (see docs/environments/README.md#environment-variables), e.g. in a
+# step's config:
+#   lsf: { bsub: { queue: "{{ environment.variables.QUEUE }}" } }
+#   compute_config: { gpu_model: "{{ environment.variables.GPU_MODEL }}" }
+variables:
+  QUEUE: "$${QUEUE}"
+  GPU_MODEL: "$${GPU_MODEL}"
+config:
+  workspace:
+    # Directory on the cluster's shared filesystem under which gbserver stages every
+    # step run (scripts, outputs, job.log). It must be visible from the login nodes
+    # and every compute node, so one step's outputs are visible to the next step
+    # (e.g. the hfpush after a command), which may run on a different host.
+    remote_dir: $${REMOTE_DIR}
+  authentication:
+    use_ssh: true
+    # Interchangeable login nodes. gbserver starts at a random one and rotates
+    # through them, skipping any that are unreachable.
+    login_nodes:
+<%- for host in LOGIN_HOSTS %>
+      - $${host}
+<%- endfor %>
+    login_node_username: $${SSH_USER}
+    # The NAME of the space secret holding the SSH private key (PEM), never the key
+    # itself. Define that secret in the space the builds run in. Native LSF reads
+    # the key only from a secret; there is no key-file option.
+    login_node_ssh_key: $${SSH_KEY_SECRET}
+    ssh_port: $${SSH_PORT}
+    ssh_max_sessions: $${SSH_MAX_SESSIONS}
+    # How step assets are copied to remote_dir: scp or rsync.
+    copy_method: $${COPY_METHOD}
+    ssh_host_key_verification: $${SSH_HOST_KEY_VERIFICATION}
+  # Retry a step whose bsub job fails with a transient LSF error (see
+  # docs/builds/build-retry.md). These are the defaults, spelled out.
+  retry:
+    enabled: true
+    max_retries: 3
+    strategies:
+      - type: LsfTransientError
+  # Env-wide bsub defaults, read by the LSF job-submit script
+  # (builtins/steps/gbstep/lsf_scripts/.../llmb_lsf_jobsub.sh). A step's own
+  # config.lsf.bsub overrides each of them.
+  lsf:
+    bsub:
+      # The queue (-q) jobs are submitted to.
+      queue: $${QUEUE}
+<%- if JOBS_GROUP | default("") %>
+      # The user group (-G) jobs are charged to. Unset, bsub uses the user's
+      # default group.
+      jobs_group: $${JOBS_GROUP}
+<%- endif %>
+<%- if BSUB_ADDITIONAL_ARGS | default("") %>
+      # Extra flags appended to every bsub command.
+      additional_args: "$${BSUB_ADDITIONAL_ARGS}"
+<%- endif %>
+<%- if USE_FUNCTIONAL_ID | default(false) %>
+      # Submit every job as login_node_username (a functional ID) with plain bsub.
+      use_functional_id: true
+<%- endif %>
+<%- if USER_MAPPING_FILE | default("") %>
+      # A JSON file on the cluster mapping build users to LSF users. Without
+      # use_functional_id, jobs are submitted with `bsubmit --user <mapped user>`.
+      user_mapping_file: $${USER_MAPPING_FILE}
+<%- endif %>
+<%- if PYTHON_ENV_DIRS | default([]) %>
+  # Directories added to PYTHONPATH in every job (a step can override the list
+  # with its own config.workload.python_env.env_dirs).
+  workload:
+    python_env:
+      env_dirs:
+<%- for dir in PYTHON_ENV_DIRS %>
+        - $${dir}
+<%- endfor %>
+<%- endif %>
+assetstores:
+  - store_uri: space://assetstores/hf
+    pull:
+      - mode: default
+        config:
+          # On the shared filesystem, not a compute node's local /tmp, so the
+          # pulled data is visible to the step that reads it.
+          cache_path: $${HF_CACHE_PATH}
+    push:
+      - mode: default
+        config: {}
+  # s3:// and cos:// URIs, pulled and pushed with the cosrclone step. Credentials are
+  # the store's own defaults (COS_ACCESS_KEY_ID / COS_SECRET_ACCESS_KEY, see
+  # configurations/assets/assetstores/s3/store.yaml), resolved from the space's
+  # secret manager.
+  - store_uri: space://assetstores/s3/
+    pull:
+      - mode: default
+        config:
+          cache_path: $${S3_CACHE_PATH}
+    push:
+      - mode: default
+        config: {}
+  # mem:// and env:// are registered for every environment by the base class.

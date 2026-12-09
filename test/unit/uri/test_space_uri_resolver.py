@@ -1359,6 +1359,22 @@ class TestEnvClassMatch:
         with SpaceURI.with_current_env_class_name("Bash"):
             assert _resolved_dir(_resolve("space://steps/command")).samefile(bash)
 
+    @pytest.mark.parametrize("env_class", ["Lsf", "Bash", "Docker", "Skypilot"])
+    def test_shipped_builtin_command_resolves_per_class(self, env_class):
+        """The shipped builtins tree resolves ``space://steps/command`` to each
+        class's own variant, ``builtins/steps/<class>/command``, including the
+        native-LSF one (``steps/lsf/command``, bsub launcher)."""
+        import gbserver
+
+        builtins = Path(gbserver.__file__).parent / "builtins"
+        _set_bases(builtins)
+
+        with SpaceURI.with_current_env_class_name(env_class):
+            resolved = _resolve("space://steps/command")
+
+        expected = builtins / "steps" / env_class.lower() / "command"
+        assert _resolved_dir(resolved).samefile(expected)
+
     def test_subasset_uri_appends_rest_to_matched_dir(self, tmp_path):
         """`space://steps/<name>/<rest>` resolves against the matched step dir
         plus the `<rest>` suffix."""

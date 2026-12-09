@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Native-LSF environment template and `command` step (#915)**: a template for the native
+  `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
+  `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
+  `example-parameters.yaml`) into `space://home/environments/lsf`. It covers the workspace, SSH
+  login nodes (the key by space secret name), retry, the env-wide `config.lsf.bsub` defaults
+  (queue, jobs group, extra flags, functional ID, user mapping file),
+  `config.workload.python_env.env_dirs`, and hf and s3 pulls into shared-storage caches, and
+  renders `QUEUE` and `GPU_MODEL` as environment `variables:`. `Lsf` also gets the builtin
+  `command` step (`space://steps/command`, a bsub job that exits with the command's status), and
+  the native-LSF build test moved back from the internal repo as
+  `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
+  until the environment is rendered. The step-URI resolution unit test now also checks the IBM
+  buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  (#916).
+
 - **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
   (string values, like a space's), and a build's step `config` references them as
   `{{ environment.variables.NAME }}`, for example
@@ -166,6 +181,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **LSF jobs no longer default to an IBM jobs group (#915)**: with no `lsf.bsub.jobs_group` in
+  the environment or the step, the LSF job-submit script passed `-G grp_granite_dot_build`. It
+  now passes no `-G`, so bsub charges the user's default group. Set `config.lsf.bsub.jobs_group`
+  in the environment to keep a group. `docs/environments/lsf.md` now documents the env-wide
+  `lsf.bsub` and `workload.python_env` keys, and gives the real default of
+  `ssh_host_key_verification`: the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env var, else
+  false (the doc said true).
 
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`

@@ -10,6 +10,7 @@ repo.
 |---|---|---|
 | `skypilot-slurm/` | `space://home/environments/skypilot-slurm` | — |
 | `skypilot-lsf/` | `space://home/environments/skypilot-lsf` | `steps/` (the environment's own steps) |
+| `lsf/` | `space://home/environments/lsf` (native `type: Lsf`, see [docs/environments/lsf.md](../../../docs/environments/lsf.md)). **Work in progress:** not yet verified on an LSF cluster (ibm-granite/granite.build#916) | — |
 
 Each template directory holds:
 
@@ -42,6 +43,8 @@ Each template directory holds:
 3. **Define the secrets** the parameter files name (for example the SSH key secret) in the space
    you run builds in. See
    [Secrets in `cluster_ssh_configs`](../../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs).
+   The native `lsf` template's `SSH_KEY_SECRET` must be a secret: unlike the SkyPilot
+   templates, it has no key-file option.
 
 ## How builds find them
 
@@ -76,7 +79,9 @@ run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated
 check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
 SPS CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
 `slurm_bluevela/` and `lsf_bluevela/` integration tests under
-`test/integration/ibm/buildrunner/skypilot/`, and the step tests under
+`test/integration/ibm/buildrunner/skypilot/`, the native-LSF test
+`test/integration/ibm/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
+the step tests under
 `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
 
@@ -85,8 +90,10 @@ The SLURM tests name no site values: the `skypilot-slurm` template renders `vari
 `build.yaml` files use `zone: "{{ environment.variables.CPU_PARTITION }}"` for a CPU-only target
 and `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"` for a GPU one (see
 [Environment variables](../../../docs/environments/README.md#environment-variables)). So they
-run on any site's rendering of the template. The LSF tests still set BlueVela's queue, cluster
-and GPU model (ibm-granite/granite.build#876).
+run on any site's rendering of the template. The SkyPilot-LSF tests still set BlueVela's queue,
+cluster and GPU model (ibm-granite/granite.build#876). The native-LSF test names none: its queue
+and group come from the `lsf` environment's `config.lsf.bsub`, and the template also renders
+`QUEUE` and `GPU_MODEL` as `variables:` for tests that need them.
 
 ## Changing a rendered environment
 

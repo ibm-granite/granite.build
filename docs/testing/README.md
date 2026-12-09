@@ -302,6 +302,8 @@ renders from their own parameter file, because the repo ships only its template 
 are the BlueVela tests:
 
 - the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_bluevela,lsf_bluevela}/`
+- the native-LSF integration test `test/integration/ibm/buildrunner/lsf/test_1step.py`, on the
+  `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
 
@@ -309,7 +311,7 @@ To run them, render the environments once (and again after editing a parameter f
 template change), define the secrets the parameter files name, and then run the tests as usual:
 
 ```bash
-make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, <dir>/skypilot-lsf.yaml
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypilot-lsf.yaml, lsf.yaml
 
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela

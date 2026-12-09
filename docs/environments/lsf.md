@@ -17,6 +17,27 @@ command itself.
 
 The implementation is [`Lsf`](../../src/gbserver/environment/lsf.py).
 
+## Templated environment
+
+> **Work in progress.** The `lsf` template, the Lsf `command` step and the native-LSF build test
+> (`test/integration/ibm/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
+> They have not yet run on an LSF cluster: that waits on a compute environment to verify the
+> build tests against (tracked in ibm-granite/granite.build#916).
+
+To run builds (and the native-LSF build test) on your own cluster without writing an
+`environment.yaml` by hand, render the shipped template
+[`configurations/templates/environments/lsf/`](../../configurations/templates/environments/lsf/environment.yaml)
+from a private parameter file (start from its `example-parameters.yaml`):
+
+```bash
+make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/lsf.yaml fills the template
+```
+
+Builds then use `environment_uri: space://home/environments/lsf`. The template covers every key
+below; its `variables:` give `QUEUE` and `GPU_MODEL` as `{{ environment.variables.* }}`. Define the
+secret its `SSH_KEY_SECRET` names in the space you run builds in. See
+[the templates README](../../configurations/templates/environments/README.md).
+
 ## `environment.yaml`
 
 ```yaml
@@ -40,8 +61,10 @@ config:
     login_node_username: myuser     # SSH username.
     login_node_ssh_key: my_ssh_key  # Secret name whose value is the SSH private key (PEM).
                                     # Required when use_ssh: true.
-    ssh_host_key_verification: true # Verify the SSH host key. Default: true. Set false for
-                                    # dev/test clusters with self-signed host keys.
+    ssh_host_key_verification: true # Verify the login nodes' SSH host keys against the gbserver
+                                    # host's known_hosts. Default: the
+                                    # GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION env var, else
+                                    # false. Set it true; false passes StrictHostKeyChecking=no.
     ssh_timeout: 5                  # SSH reachability probe timeout (seconds). Default: 5.
 
   retry:
@@ -49,6 +72,20 @@ config:
     max_retries: 3                  # Default: 3.
     strategies:                     # Optional override. Default: LsfTransientError.
       - type: LsfTransientError
+
+  lsf:
+    bsub:                           # Env-wide bsub defaults. A step's config.lsf.bsub overrides each.
+      queue: normal                 # Queue (-q). Default: normal.
+      jobs_group: my-group          # User group (-G). Default: none (no -G; the user's default group).
+      additional_args: ""           # Extra flags appended to every bsub command.
+      use_functional_id: true       # Submit as login_node_username with plain bsub. Default: false.
+      user_mapping_file: ""         # JSON file on the cluster mapping build users to LSF users;
+                                    # without use_functional_id, jobs run via bsubmit --user <mapped>.
+
+  workload:
+    python_env:
+      env_dirs: []                  # Directories added to PYTHONPATH in every job (a step's
+                                    # config.workload.python_env.env_dirs overrides the list).
 
 assetstores:
   - store_uri: hf://huggingface.co/my-org
@@ -69,6 +106,14 @@ assetstores:
     push:
       - mode: default
 ```
+
+## Built-in steps
+
+Besides the auto-queued asset steps (`hfpull`/`hfpush`, `cosrclone`, `s3pull`/`s3push`), `Lsf`
+has the [`command`](../steps/command.md) step (`space://steps/command`): it runs
+`config.command_config.command` as a bsub job and exits with its status. The job wrapper registers
+each sub-directory of `$LLMB_LSF_OUTPUT_DIR` as an output artifact named after it, so a command
+writes an output `<name>` to `$LLMB_LSF_OUTPUT_DIR/<name>/`.
 
 ## `step.yaml` — launcher and monitor types
 
@@ -131,7 +176,8 @@ config:
       args: ""                      # Full bsub argument string (managed externally).
       additional_args: ""           # Extra args appended to the generated bsub command.
       queue: ""                     # LSF queue name.
-      jobs_group: ""                # LSF jobs group.
+      jobs_group: ""                # LSF jobs group (-G). Unset here and in the environment's
+                                    # config.lsf.bsub: no -G, so the user's default group.
       job_name: ""                  # LSF job name.
 ```
 
