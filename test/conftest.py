@@ -229,7 +229,7 @@ def _reset_space_access_manager():
 
     Tests that call _run_standalone() set a StandaloneSpaceAccessManager
     singleton that persists in the xdist worker process.  So does importing
-    gbserver.api.root_api under GB_ENVIRONMENT=STANDALONE (its get_app() runs the
+    gbserver.api.root_api in standalone mode (its get_app() runs the
     CLI group, whose check_and_init_for_standalone() installs it), which happens
     at collection, before any test. Resetting on entry too means the first test
     on a worker gets the default StorageSpaceAccessManager, like the rest;

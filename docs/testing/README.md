@@ -289,7 +289,7 @@ alone, call pytest directly (`make extended-tests` also refuses a dirty tree's i
 
 ```bash
 make start-rabbitmq      # localhost:5672 (AMQP) and :15672 (management), guest/guest
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
+GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
 make stop-rabbitmq
 ```
 
@@ -316,8 +316,8 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
 # its published copy, or an integration test, by path: no make test target selects `ibm`
 # tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
 # check the secrets it loads)
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
