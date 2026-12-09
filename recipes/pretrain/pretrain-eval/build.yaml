@@ -126,8 +126,24 @@ $${ FULL_EVAL_RUNGS_must_name_rungs_of_RUNGS }
 # contract, held equal to steps/eval by a test; unitxt has a different contract and
 # is not one. fam and pins are per-entry, declared here for the reason TASKS is.
 <%- set EVAL_FAMILIES = ["bfcl", "bird", "ifbench", "judged", "lmeval", "mcpmark", "nemoskills", "officeqa", "swebench", "tau", "tbench"] %>
+# SCORED_IN_GENERATION are the families with no CPU image (no Dockerfile.cpu): they
+# score inside generation, so a score-only job of theirs has nothing to run, and
+# `split` is refused for them outright -- an image_cpu would satisfy the cpu-image
+# check and the job would fail at runtime instead. A test holds the list equal to
+# the families without a steps/eval/<family>/Dockerfile.cpu.
+<%- set SCORED_IN_GENERATION = ["lmeval", "mcpmark", "tbench"] %>
+# `secrets` must be a list of environment variable names: a bare string would be
+# iterated a character at a time, and a mapping rendered as its repr. There is no
+# regex test in this Jinja, so a name is checked by character: [A-Z_][A-Z0-9_]*.
+<%- set ENV_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" %>
+# EVAL_IMAGES maps each family to a mapping of pins, {gpu, cpu?}; anything else
+# would fail below as a bare attribute error that names nothing.
+<%- if EVAL_IMAGES is not mapping %>
+$${ EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins }
+<%- endif %>
 <%- set fam = "" %>
 <%- set pins = {} %>
+<%- set secs = none %>
 <%- for e in CATALOG %>
 <%- set nm = (e.get("name") or "") | string | trim %>
 <%- if not nm %>
@@ -150,13 +166,31 @@ $${ EVAL_CATALOG_family_must_be_a_granite_evals_family }
 <%- endif %>
 # Every entry's pins are checked, not only the screened ones: a rung added to
 # FULL_EVAL_RUNGS weeks into a run must not be what discovers a missing pin.
+<%- if EVAL_IMAGES.get(fam) is not none and EVAL_IMAGES.get(fam) is not mapping %>
+$${ EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins }
+<%- endif %>
 <%- set pins = EVAL_IMAGES.get(fam) or {} %>
 <%- if not (e.get("image") or pins.get("gpu")) %>
 $${ EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses }
 <%- endif %>
+# split and sandbox are switches. The string "false" is truthy and would render a
+# split pair, so only a YAML boolean (or no value) is accepted.
+<%- for k in ["split", "sandbox"] if e.get(k) is not none and e.get(k) is not boolean %>
+$${ EVAL_CATALOG_split_and_sandbox_must_be_true_or_false }
+<%- endfor %>
+<%- if e.get("split") and fam in SCORED_IN_GENERATION %>
+$${ EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_generation }
+<%- endif %>
 <%- if e.get("split") and not (e.get("image_cpu") or pins.get("cpu")) %>
 $${ EVAL_CATALOG_split_entries_must_have_a_cpu_image }
 <%- endif %>
+<%- set secs = e.get("secrets") %>
+<%- if secs is not none and (secs is string or secs is mapping or secs is not sequence) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endif %>
+<%- for sec in (secs or []) if sec is not string or not sec or sec[0] in "0123456789" or (sec | reject("in", ENV_CHARS) | list) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endfor %>
 <%- if bm == "lm-eval" %>
 <%- set TASKS = [] %>
 <%- set MODES = [] %>
@@ -303,16 +337,16 @@ $${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
     # run's eval directory; `secrets` names space secrets the job reads as
     # environment variables.
 <%- macro eval_knobs(e) %>
-<%- if e.get("dataset") %>
+<%- if e.get("dataset") is not none %>
             dataset: "$${ e.get('dataset') | string }"
 <%- endif %>
-<%- if e.get("dataset_revision") %>
+<%- if e.get("dataset_revision") is not none %>
             dataset_revision: "$${ e.get('dataset_revision') | string }"
 <%- endif %>
-<%- if e.get("workers") %>
+<%- if e.get("workers") is not none %>
             workers: "$${ e.get('workers') | string }"
 <%- endif %>
-<%- if e.get("tool_call_parser") %>
+<%- if e.get("tool_call_parser") is not none %>
             tool_call_parser: "$${ e.get('tool_call_parser') | string }"
 <%- endif %>
 <%- if e.get("sandbox") %>

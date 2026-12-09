@@ -509,9 +509,12 @@ def test_the_pin_check_covers_entries_no_rung_runs(tmp_path):
         _render_text(tmp_path, layer, **_RENDER)
 
 
+_NS_MATH = {"name": "math", "family": "nemoskills", "benchmark": "aime24"}
+
+
 def test_split_needs_a_cpu_image(tmp_path):
     layer = _catalog_layer(
-        tmp_path, [dict(_BASE_CORE, split=True)], {"lmeval": {"gpu": "g"}}
+        tmp_path, [dict(_NS_MATH, split=True)], {"nemoskills": {"gpu": "g"}}
     )
     with pytest.raises(
         Exception, match="EVAL_CATALOG_split_entries_must_have_a_cpu_image"
@@ -522,10 +525,110 @@ def test_split_needs_a_cpu_image(tmp_path):
 def test_an_entry_image_cpu_satisfies_split(tmp_path):
     layer = _catalog_layer(
         tmp_path,
-        [dict(_BASE_CORE, split=True, image_cpu="c")],
-        {"lmeval": {"gpu": "g"}},
+        [dict(_NS_MATH, split=True, image_cpu="c")],
+        {"nemoskills": {"gpu": "g"}},
     )
     _render_text(tmp_path, layer, **_RENDER)
+
+
+# The families whose step has no CPU image (no steps/eval/<f>/Dockerfile.cpu): they
+# score inside generation, so a score-only job of theirs fails at runtime.
+_GEN_SCORED = sorted(
+    f for f in _FAMILIES if not (_REPO / "steps/eval" / f / "Dockerfile.cpu").exists()
+)
+
+
+def test_the_template_knows_the_families_that_score_in_generation():
+    assert _GEN_SCORED, _GEN_SCORED
+    block = _block(_BUILD, *_SHARED[0])
+    (line,) = [
+        ln
+        for ln in block.splitlines()
+        if ln.startswith("<%- set SCORED_IN_GENERATION = ")
+    ]
+    listed = ast.literal_eval(line[line.index("[") : line.rindex("]") + 1])
+    assert listed == _GEN_SCORED
+
+
+@pytest.mark.parametrize("family", _GEN_SCORED)
+def test_split_is_refused_for_a_family_that_scores_in_generation(tmp_path, family):
+    """An image_cpu would satisfy the cpu-image check, and the score job would
+    then fail at runtime; the family cannot split at all."""
+    entry = {
+        "name": "x",
+        "family": family,
+        "benchmark": "y",
+        "options": "tasks=t mode=base",
+        "split": True,
+        "image_cpu": "c",
+    }
+    layer = _catalog_layer(tmp_path, [entry], _IMAGES)
+    with pytest.raises(
+        Exception,
+        match="EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_gener",
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+@pytest.mark.parametrize(
+    "secrets",
+    [
+        "EVAL_JUDGE_API_KEY",
+        [{"env_name": "EVAL_JUDGE_API_KEY"}],
+        {"EVAL_JUDGE_API_KEY": 1},
+        ["eval_judge_api_key"],
+        ["HF TOKEN"],
+        ["1TOKEN"],
+        [""],
+        [7],
+    ],
+)
+def test_secrets_must_be_a_list_of_env_names(tmp_path, secrets):
+    layer = _catalog_layer(tmp_path, [dict(_NS_MATH, secrets=secrets)], _IMAGES)
+    with pytest.raises(
+        Exception, match="EVAL_CATALOG_secrets_must_be_a_list_of_env_names"
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+@pytest.mark.parametrize("secrets", [None, [], ["HF_TOKEN", "_X9"]])
+def test_good_secrets_render(tmp_path, secrets):
+    layer = _catalog_layer(tmp_path, [dict(_NS_MATH, secrets=secrets)], _IMAGES)
+    _render_text(tmp_path, layer, **_RENDER)
+
+
+@pytest.mark.parametrize("key", ["split", "sandbox"])
+@pytest.mark.parametrize("value", ["false", "true", 1, 0, "yes"])
+def test_split_and_sandbox_must_be_booleans(tmp_path, key, value):
+    layer = _catalog_layer(tmp_path, [dict(_NS_MATH, **{key: value})], _IMAGES)
+    with pytest.raises(
+        Exception, match="EVAL_CATALOG_split_and_sandbox_must_be_true_or_false"
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+@pytest.mark.parametrize("key", ["split", "sandbox"])
+@pytest.mark.parametrize("value", [True, False, None])
+def test_boolean_split_and_sandbox_render(tmp_path, key, value):
+    layer = _catalog_layer(tmp_path, [dict(_NS_MATH, **{key: value})], _IMAGES)
+    _render_text(tmp_path, layer, **_RENDER)
+
+
+@pytest.mark.parametrize(
+    "images",
+    [
+        ["lmeval"],
+        "reg/x:1",
+        dict(_IMAGES, nemoskills="reg/x:1"),
+    ],
+)
+def test_eval_images_must_map_families_to_pins(tmp_path, images):
+    layer = _catalog_layer(tmp_path, [_BASE_CORE, _NS_MATH], images)
+    with pytest.raises(
+        Exception,
+        match="EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins",
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
 
 
 def _step_of(rendered, target):
@@ -596,6 +699,18 @@ def test_set_knobs_pass_through(tmp_path):
     assert config["skypilot"]["secrets"]["secret_names_to_use_as_env_variable"] == [
         {"env_name": "EVAL_JUDGE_API_KEY"}
     ]
+
+
+def test_a_zero_or_empty_knob_is_emitted(tmp_path):
+    """workers: 0 and tool_call_parser: "" are documented values (disable), so a
+    knob is emitted when the key is set, not when its value is truthy."""
+    entry = dict(_NS_MATH, workers=0, tool_call_parser="")
+    layer = _catalog_layer(tmp_path, [entry], _IMAGES)
+    rendered = yaml.safe_load(_render_text(tmp_path, layer, **_RENDER))
+    config = _config(rendered, "eval-math-ck2")
+    assert str(config["workers"]) == "0"
+    assert config["tool_call_parser"] == ""
+    assert "dataset" not in config
 
 
 # ─── Split entries: GPU generate + CPU score ──────────────────────────────────
