@@ -71,6 +71,7 @@ def fill_template(templ: str, data: dict, strict: bool = False) -> str:
     """
     template = None
     curr_env = strict_env if strict else env
+    # Not redacted: gbcommon cannot import gbserver.utils.redaction.
     label = template_label(templ)
     try:
         template = curr_env.from_string(templ)

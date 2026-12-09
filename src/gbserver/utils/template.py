@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from gbcommon.utils.utils import data_keys, template_label
 from gbserver.utils.logger import get_logger
+from gbserver.utils.redaction import redact_sensitive
 from gbserver.utils.utils import short_alphanumeric_lower_hash
 
 logger = get_logger(__name__)
@@ -125,7 +126,9 @@ def fill_template(
     """
     template = None
     curr_env = strict_env if strict else env
-    label = template_label(templ, source)
+    # A single-line label is the template text itself, such as a config field
+    # holding a URL with credentials, so mask secret-looking parts of it.
+    label = redact_sensitive(template_label(templ, source))
     try:
         template = curr_env.from_string(templ)
     except Exception as e:

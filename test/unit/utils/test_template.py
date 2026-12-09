@@ -14,6 +14,8 @@ from gbserver.utils.template import (
 )
 
 SECRET = "sk-SENTINEL-do-not-log-5f3a9c"
+URL_TOKEN = "ghp_SENTINELdonotlog0123456789"  # gitleaks:allow fake test sentinel
+URL_TEMPLATE = f"https://x-access-token:{URL_TOKEN}@github.com/org/{{{{ missing }}}}"
 
 
 def _secret_data() -> dict:
@@ -243,6 +245,24 @@ class TestFillTemplateRenderFailureLogging:
             f"<2-line template, {len(templ)} chars, not shown>"
         )
         _assert_secret_not_logged(caplog)
+
+    def test_single_line_template_credentials_redacted(self, caplog):
+        caplog.set_level(logging.DEBUG)
+        with pytest.raises(RuntimeError) as exc_info:
+            fill_template(URL_TEMPLATE, {}, strict=True)
+        assert "<redacted>" in str(exc_info.value)
+        assert URL_TOKEN not in str(exc_info.value)
+        assert "<redacted>" in caplog.text
+        assert URL_TOKEN not in caplog.text
+
+    def test_objtemplate_field_credentials_redacted(self, caplog):
+        caplog.set_level(logging.DEBUG)
+        with pytest.raises(RuntimeError) as exc_info:
+            fill_objtemplate({"repo": URL_TEMPLATE}, {}, strict=True)
+        assert "<redacted>" in str(exc_info.value)
+        assert URL_TOKEN not in str(exc_info.value)
+        assert "<redacted>" in caplog.text
+        assert URL_TOKEN not in caplog.text
 
     def test_gbcommon_fill_template_secret_not_logged(self, caplog):
         caplog.set_level(logging.DEBUG)
