@@ -4,11 +4,11 @@
 
 configurations/templates/environments/skypilot-slurm/environment.yaml is rendered from a private
 parameter file by make templated-envs (scripts/setup-templated-envs.sh, which runs
-scripts/setup-local-space.sh per template). example-parameters.yaml beside it has a
+scripts/render-env.sh per template). example-parameters.yaml beside it has a
 fake value for every key. Each recipe that runs on it ships a site.example.yaml
 holding only the recipe's own keys, and a test that renders the template from its
 example parameters and scans the recipe for site-specific tokens. These helpers are
-what those tests share: the paths, the renderer run as setup-local-space.sh runs
+what those tests share: the paths, the renderer run as render-env.sh runs
 it, the template's keys and the leak guard.
 """
 

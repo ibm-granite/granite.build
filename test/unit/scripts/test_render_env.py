@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""scripts/setup-local-space.sh, run against a throwaway GB_HOME_DIR.
+"""scripts/render-env.sh, run against a throwaway GB_HOME_DIR.
 
 The script renders a $${KEY}-templated environment from a private site file,
-writes it to the GB home's configurations/assets beside a standalone space in
-configurations/spaces/local (or to a private repo with --out), and
-points the site file's ENVIRONMENT_URI at it.
+writes it to the GB home's configurations/assets (or to a private repo with
+--out), which the default standalone space reads, and points the site file's
+ENVIRONMENT_URI at it. It writes no space.yaml.
 """
 
 import os
@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
-_SCRIPT = _REPO / "scripts" / "setup-local-space.sh"
+_SCRIPT = _REPO / "scripts" / "render-env.sh"
 _RENDER = _REPO / "scripts" / "render_env_template.py"
 
 _TEMPLATE = """\
@@ -71,11 +71,6 @@ def _run(tmp_path, *args):
     )
 
 
-def _space(tmp_path):
-    """The default standalone space dir under the throwaway GB home."""
-    return tmp_path / "gbhome" / "configurations" / "spaces" / "local"
-
-
 def _assets(tmp_path):
     """The default assets dir under the throwaway GB home."""
     return tmp_path / "gbhome" / "configurations" / "assets"
@@ -111,10 +106,10 @@ def test_header_and_modes(tmp_path):
     joined = "\n".join(head)
     assert head[0].startswith("#")
     assert str(t) in joined and str(s) in joined
-    assert "written by scripts/setup-local-space.sh" in joined
+    assert "written by scripts/render-env.sh" in joined
     assert "keep it out of git" in joined
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
-    assert stat.S_IMODE((_space(tmp_path) / "space.yaml").stat().st_mode) == 0o600
+    assert stat.S_IMODE(_assets(tmp_path).stat().st_mode) == 0o700
     # The site file keeps its own mode.
     assert stat.S_IMODE(s.stat().st_mode) == 0o640
 
@@ -140,112 +135,134 @@ def test_invalid_yaml_after_render_fails_and_writes_nothing(tmp_path):
     assert not (tmp_path / "gbhome").exists()
 
 
-def test_space_yaml_written_then_kept(tmp_path):
+def test_writes_no_space_yaml(tmp_path):
+    """Only the environment is written: the default standalone space reads the assets."""
     t, s = _files(tmp_path)
     proc = _setup(tmp_path, t, s)
     assert proc.returncode == 0, proc.stderr
-    assert "written" in proc.stdout
-    space = yaml.safe_load((_space(tmp_path) / "space.yaml").read_text())
-    assert space["name"] == "public"
-    assert space["secret_manager"]["type"] == "local"
-    assert space["base_uris"] == [
-        f"file://{_assets(tmp_path)}",
-        f"file://{_REPO}/configurations/assets",
+    written = sorted(
+        str(p.relative_to(tmp_path / "gbhome"))
+        for p in (tmp_path / "gbhome").rglob("*")
+        if p.is_file()
+    )
+    assert written == [
+        "configurations/assets/environments/skypilot-local/demo/environment.yaml"
     ]
-    before = (_space(tmp_path) / "space.yaml").read_text()
+
+
+def test_says_to_start_the_default_standalone_space(tmp_path):
+    t, s = _files(tmp_path)
     proc = _setup(tmp_path, t, s)
     assert proc.returncode == 0, proc.stderr
-    assert "kept" in proc.stdout
-    assert (_space(tmp_path) / "space.yaml").read_text() == before
-    assert f"gbserver standalone --space-dir {_space(tmp_path)}" in proc.stdout
+    assert "  gbserver standalone\n" in proc.stdout
+    assert str(_assets(tmp_path)) in proc.stdout
+    assert "--space-dir" not in proc.stdout
     assert f"--param-file {s}" in proc.stdout
 
 
-def test_space_yaml_defines_the_eval_recipes_variable(tmp_path):
-    """The written space sets SKYPILOT_SLURM_ENVIRONMENT_URI as the in-repo local space does."""
-    t, s = _files(tmp_path)
-    proc = _setup(tmp_path, t, s)
-    assert proc.returncode == 0, proc.stderr
-    written = yaml.safe_load((_space(tmp_path) / "space.yaml").read_text())
+def test_the_default_space_reads_the_home_assets():
+    """configurations/spaces/local, which `gbserver standalone` serves by default,
+    lists the base the script writes into."""
     local = yaml.safe_load(
         (_REPO / "configurations" / "spaces" / "local" / "space.yaml").read_text()
     )
-    var = "SKYPILOT_SLURM_ENVIRONMENT_URI"
-    assert written["variables"][var] == local["variables"][var]
+    assert "file://$GB_HOME/configurations/assets" in local["base_uris"]
 
 
-def test_kept_space_yaml_without_the_variable_warns(tmp_path):
-    """An existing space that lists the assets but lacks the variable is kept, with a
-    warning saying what to add."""
+def test_space_dir_is_refused(tmp_path):
+    """--space-dir is gone (#886); it fails saying why, before anything is written."""
     t, s = _files(tmp_path)
-    _space(tmp_path).mkdir(parents=True)
-    old = (
-        "name: public\nbase_uris:\n"
-        f"  - file://{_assets(tmp_path)}\n"
-        f"  - file://{_REPO}/configurations/assets\n"
-    )
-    (_space(tmp_path) / "space.yaml").write_text(old)
-    proc = _setup(tmp_path, t, s)
-    assert proc.returncode == 0, proc.stderr
-    assert (_space(tmp_path) / "space.yaml").read_text() == old
-    assert "kept" in proc.stdout
-    assert "SKYPILOT_SLURM_ENVIRONMENT_URI" in proc.stderr
-
-
-def test_space_yaml_without_assets_is_not_changed(tmp_path):
-    t, s = _files(tmp_path)
-    _space(tmp_path).mkdir(parents=True)
-    other = "name: public\nbase_uris:\n  - file:///elsewhere\n"
-    (_space(tmp_path) / "space.yaml").write_text(other)
-    proc = _setup(tmp_path, t, s)
-    assert proc.returncode == 0, proc.stderr
-    assert (_space(tmp_path) / "space.yaml").read_text() == other
-    assert "NOT changed" in proc.stdout
-    assert "warning" in proc.stderr and f"file://{_assets(tmp_path)}" in proc.stderr
-
-
-def test_space_dir_flag(tmp_path):
-    """--space-dir moves only the space.yaml; the environment stays in the GB home's assets."""
-    t, s = _files(tmp_path)
-    sd = tmp_path / "myspace"
-    proc = _setup(tmp_path, t, s, "--space-dir", sd)
-    assert proc.returncode == 0, proc.stderr
-    assert _env_file(tmp_path).is_file()
-    assert (sd / "space.yaml").is_file()
-    assert not _space(tmp_path).exists()
-
-
-def test_assets_dir_flag(tmp_path):
-    """--assets-dir and --space-dir together leave the GB home untouched."""
-    t, s = _files(tmp_path)
-    sd, ad = tmp_path / "myspace", tmp_path / "myassets"
-    proc = _setup(tmp_path, t, s, "--space-dir", sd, "--assets-dir", ad)
-    assert proc.returncode == 0, proc.stderr
-    assert (ad / "environments/skypilot-local/demo/environment.yaml").is_file()
-    space = yaml.safe_load((sd / "space.yaml").read_text())
-    assert space["base_uris"][0] == f"file://{ad}"
+    proc = _setup(tmp_path, t, s, "--space-dir", tmp_path / "myspace")
+    assert proc.returncode != 0
+    assert "--space-dir was removed" in proc.stderr
     assert not (tmp_path / "gbhome").exists()
+    assert not (tmp_path / "myspace").exists()
 
 
-def test_old_home_layout_gets_a_notice_and_is_left_alone(tmp_path):
-    """An old $GB_HOME/local-space/ is reported once and not moved or read."""
+def _old_home(tmp_path, space_yaml=None):
+    """Lay out a pre-#886 GB home: local-space/ with an overlay and a space.yaml.
+
+    Args:
+        tmp_path: The test's tmp dir; the home is its gbhome/.
+        space_yaml: The old space.yaml's text, or None for one a setup script wrote.
+
+    Returns:
+        The old local-space/ directory.
+    """
+    old = tmp_path / "gbhome" / "local-space"
+    other = old / "overlay/environments/skypilot-local/other/environment.yaml"
+    other.parent.mkdir(parents=True)
+    other.write_text("name: other\n")
+    stale = old / "overlay/environments/skypilot-local/demo/environment.yaml"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("name: stale\n")
+    if space_yaml is None:
+        space_yaml = (
+            "# Written by scripts/setup-local-space.sh. A standalone space: the\n"
+            f"name: public\nbase_uris:\n  - file://{old}/overlay\n"
+        )
+    (old / "space.yaml").write_text(space_yaml)
+    return old
+
+
+def test_old_home_layout_is_migrated(tmp_path):
+    """An old local-space/ moves into the new layout and is removed, before the render."""
     t, s = _files(tmp_path)
-    old = tmp_path / "gbhome" / "local-space" / "overlay" / "keep.txt"
-    old.parent.mkdir(parents=True)
-    old.write_text("x")
+    old = _old_home(tmp_path)
     proc = _setup(tmp_path, t, s)
     assert proc.returncode == 0, proc.stderr
-    assert proc.stderr.count("old GB home layout") == 1
-    assert str(_assets(tmp_path)) in proc.stderr
-    assert old.read_text() == "x"
-    assert _env_file(tmp_path).is_file()
+    assert not old.exists()
+    other = _assets(tmp_path) / "environments/skypilot-local/other/environment.yaml"
+    assert other.read_text() == "name: other\n"
+    # The old copy of the environment being rendered is replaced by the render.
+    assert (
+        yaml.safe_load(_env_file(tmp_path).read_text())["name"] == "skypilot-local-demo"
+    )
+    assert not (tmp_path / "gbhome" / "configurations" / "spaces").exists()
+    assert f"removed {old}" in proc.stderr
+    assert "'gbserver standalone'" in proc.stderr
 
 
-def test_no_notice_without_an_old_home(tmp_path):
+def test_old_copy_is_removed_when_the_new_layout_has_the_file(tmp_path):
+    """A file the new layout already has wins; the old copy is dropped, not moved."""
+    t, s = _files(tmp_path)
+    _old_home(tmp_path)
+    kept = _assets(tmp_path) / "environments/skypilot-local/other/environment.yaml"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("name: new\n")
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert kept.read_text() == "name: new\n"
+    assert "1 file(s) moved, 1 already there" in proc.stderr
+
+
+def test_a_hand_written_old_space_yaml_is_kept(tmp_path):
+    """Only a space.yaml a setup script wrote is removed; the rest of the move goes on."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path, space_yaml="name: mine\n")
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert (old / "space.yaml").read_text() == "name: mine\n"
+    assert not (old / "overlay").exists()
+    assert f"kept {old / 'space.yaml'}" in proc.stderr
+    assert f"left {old} in place" in proc.stderr
+
+
+def test_out_does_not_migrate(tmp_path):
+    """--out never touches the GB home, an old layout included."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    proc = _setup(tmp_path, t, s, "--out", tmp_path / "private-repo")
+    assert proc.returncode == 0, proc.stderr
+    assert (old / "space.yaml").is_file()
+    assert "migrate:" not in proc.stderr
+
+
+def test_no_migration_without_an_old_home(tmp_path):
     t, s = _files(tmp_path)
     proc = _setup(tmp_path, t, s)
     assert proc.returncode == 0, proc.stderr
-    assert "old GB home layout" not in proc.stderr
+    assert "migrate:" not in proc.stderr
 
 
 def test_site_env_uri_replaced_in_place(tmp_path):

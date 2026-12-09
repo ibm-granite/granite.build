@@ -10,11 +10,12 @@
 #       environment-template.yaml (next to this script) with your EFS id, region
 #       and host AMI; <name> is aws-gb-shared for us-east-1, aws-gb-shared-usw2
 #       for us-west-2, aws-gb-shared-<region> otherwise
-#   $GB_HOME/configurations/spaces/local/space.yaml
-#       a standalone space: those assets first, then this checkout's
-#       configurations/assets (an existing one that lists them is kept)
 #   $GB_HOME/local-env/granite-switch.params
 #       ENVIRONMENT_URI for `gb build start`; its other lines are kept
+#
+# configurations/spaces/local, the space `gbserver standalone` serves by default,
+# reaches the environment through its file://$GB_HOME/configurations/assets base;
+# no space.yaml is written.
 #
 # The host AMI is the AWS Deep Learning Base GPU AMI for the region: without it an
 # 8-GPU H200 instance does not see its GPUs (NVSwitch needs the DLAMI's NVIDIA
@@ -25,7 +26,7 @@
 #
 # GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute as gbserver does
 # (scripts/gb-home.sh). A GB home still in the old $GB_HOME/local-space/ layout
-# gets a notice saying how to move it; it is left as it is. The script reads no
+# is moved to the current one first (gb_home_migrate). The script reads no
 # secret. It is safe to re-run; ENVIRONMENT_URI points at the region set up last.
 set -euo pipefail
 umask 077
@@ -119,13 +120,13 @@ grep -q 'host_image_id: AMI-REPLACE-ME' "$SRC" || die "$SRC has no AMI-REPLACE-M
 
 # 1. The environment, with the EFS id, under a skypilot-local/ name so it never
 #    shadows a shipped environment.
-gb_home_legacy_notice "$GB_HOME"
-S="$(gb_home_space_dir "$GB_HOME")"
+gb_home_migrate "$GB_HOME" ||
+  die "could not move the old GB home layout; see the migrate: lines above"
 A="$(gb_home_assets_dir "$GB_HOME")"
 DEST_DIR="$A/environments/skypilot-local/$NAME"
 DEST="$DEST_DIR/environment.yaml"
-mkdir -p "$DEST_DIR" "$S"
-chmod 700 "$GB_HOME/local-env" "$S" "$A"
+mkdir -p "$DEST_DIR"
+chmod 700 "$GB_HOME/local-env" "$A"
 TMP="$(mktemp "$DEST_DIR/.environment.yaml.XXXXXX")"
 CLEANUP+=("$TMP")
 {
@@ -143,35 +144,7 @@ grep -q "file_system_id: $FS\$" "$TMP" && grep -q "host_image_id: $AMI" "$TMP" &
 chmod 600 "$TMP"
 mv "$TMP" "$DEST"
 
-# 2. The space: the GB home's assets first, so its environments win.
-HOME_ASSETS="file://$A"
-ASSETS="file://$REPO/configurations/assets"
-if [ ! -f "$S/space.yaml" ]; then
-  cat >"$S/space.yaml" <<EOF
-# Written by recipes/granite-switch/skypilot/aws/setup-local-space.sh. A
-# standalone space: the environments in your GB home's assets, which hold your
-# resource ids, win over the checkout's configurations/assets. Named public so it
-# reads the space_secrets/public/ secrets of the default standalone space.
-name: public
-secret_manager:
-  type: local
-  config: {}
-base_uris:
-  - $HOME_ASSETS
-  - $ASSETS
-EOF
-  SPACE_NOTE="written"
-elif grep -qF -- "- $HOME_ASSETS" "$S/space.yaml"; then
-  SPACE_NOTE="kept (it already lists the assets)"
-  grep -qF -- "- $ASSETS" "$S/space.yaml" ||
-    warn "$S/space.yaml does not list this checkout's assets, $ASSETS"
-else
-  SPACE_NOTE="NOT changed"
-  warn "$S/space.yaml exists but does not list the assets $HOME_ASSETS; left as is." \
-    "Add '- $HOME_ASSETS' as the first entry of its base_uris."
-fi
-
-# 3. The parameters file: ENVIRONMENT_URI replaced, other lines kept.
+# 2. The parameters file: ENVIRONMENT_URI replaced, other lines kept.
 PARAMS="$GB_HOME/local-env/granite-switch.params"
 URI="space://environments/skypilot-local/$NAME"
 TMP="$(mktemp "$PARAMS.XXXXXX")"
@@ -182,7 +155,7 @@ CLEANUP+=("$TMP")
 } >"$TMP"
 mv "$TMP" "$PARAMS"
 
-# 4. Environments written before the host AMI (no `host_image_id:`) still run the
+# 3. Environments written before the host AMI (no `host_image_id:`) still run the
 #    GPU steps on SkyPilot's default AMI, where an 8-GPU H200 sees no GPUs.
 for env_file in "$A"/environments/skypilot-local/aws-gb-shared*/environment.yaml; do
   [ -f "$env_file" ] && ! grep -q 'host_image_id: ami-' "$env_file" || continue
@@ -201,7 +174,6 @@ cat <<EOF
 Set up $REGION, with the EFS id from $IDS:
   environment  $DEST
   host AMI     $AMI (from $AMI_FROM)
-  space        $S/space.yaml: $SPACE_NOTE
   parameters   $PARAMS: ENVIRONMENT_URI=$URI
 
 Still to do by hand (this script never handles secrets; README.md, step 3):
@@ -217,8 +189,8 @@ EOF
 fi
 cat <<EOF
 
-Then start gbserver on the space and run a recipe:
-  gbserver standalone --space-dir $S
+Then start gbserver (its default space reads $A) and run a recipe:
+  gbserver standalone
   cd $HERE/answerability-lora
   gb build start -f build.yaml \$(sed 's/^/--param /' $PARAMS) --param RUN_ID=<unique>
 EOF

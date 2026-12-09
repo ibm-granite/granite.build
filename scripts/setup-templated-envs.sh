@@ -16,7 +16,7 @@
 #                   in them, never given.
 #
 # For each template <name>/environment.yaml with a parameter file, it runs
-# scripts/setup-local-space.sh to write
+# scripts/render-env.sh to write
 #
 #   $GB_HOME/configurations/assets/home/environments/<name>/environment.yaml
 #
@@ -26,7 +26,9 @@
 # file is skipped; a parameter file without a template is reported. The parameter
 # files are only read. GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute
 # as gbserver does (a leading ~ expanded, a relative path taken against the
-# current directory; scripts/gb-home.sh). It is safe to re-run. See
+# current directory; scripts/gb-home.sh). A GB home still in the old
+# $GB_HOME/local-space/ layout is moved to the current one first, each step
+# reported (gb_home_migrate). It is safe to re-run. See
 # configurations/templates/environments/README.md.
 #
 # The location is fixed, not an option: the spaces reach it through their
@@ -71,9 +73,9 @@ TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 # shellcheck source=scripts/gb-home.sh
 . "$HERE/gb-home.sh"
 GB_HOME="$(gb_home_dir)"
-SPACE="$(gb_home_space_dir "$GB_HOME")"
 ASSETS="$(gb_home_assets_dir "$GB_HOME")"
-gb_home_legacy_notice "$GB_HOME"
+gb_home_migrate "$GB_HOME" ||
+  die "could not move the old GB home layout; see the migrate: lines above"
 
 rendered=() skipped=()
 for template in "$TEMPLATES"/*/environment.yaml; do
@@ -85,9 +87,8 @@ for template in "$TEMPLATES"/*/environment.yaml; do
     skipped+=("$name")
     continue
   fi
-  "$HERE/setup-local-space.sh" --template "$template" --site "$params" --name "$name" \
-    --path "home/environments/$name" --env-key "" --extra-dir "$dir" \
-    --space-dir "$SPACE" --assets-dir "$ASSETS" >/dev/null ||
+  "$HERE/render-env.sh" --template "$template" --site "$params" --name "$name" \
+    --path "home/environments/$name" --env-key "" --extra-dir "$dir" >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done

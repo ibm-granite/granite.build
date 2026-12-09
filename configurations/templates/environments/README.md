@@ -56,35 +56,36 @@ committed one:
 |---|---|---|
 | `configurations/spaces/local` (build tests, recipes) | last, after `configurations/assets` | adds URIs, never shadows a committed environment |
 | the space `make space` renders for a step's own build tests | last | the same |
-| the standalone space `scripts/setup-local-space.sh` writes (`$GB_HOME/configurations/spaces/local/space.yaml`) | first | your environments win |
 
-So `space://home/environments/<name>` resolves to your rendered environment from build tests,
-recipes and `gbserver standalone` alike. The token works only in a local (`file://`) space:
+The GB home holds only assets, not a space of its own. `gbserver standalone` serves
+`configurations/spaces/local` by default, so `space://home/environments/<name>` resolves to your
+rendered environment from build tests, recipes and `gbserver standalone` alike. The token works only in a local (`file://`) space:
 a git- or db-backed space, or `gbserver space-snapshot`, refuses it.
 
 The eval recipes don't name the URI themselves. Their `ENVIRONMENT_URI` is
-`{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`. `configurations/spaces/local` and the
-standalone space `scripts/setup-local-space.sh` writes both set it to
-`space://home/environments/skypilot-slurm`, so you don't change anything. A shared space sets
+`{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`. `configurations/spaces/local` sets it
+to `space://home/environments/skypilot-slurm`, so you don't change anything. A shared space sets
 the variable to its own environment, and `--param ENVIRONMENT_URI=<uri>` overrides it for one
 build.
 
 ## Moving an existing home
 
 Before #886 the GB home kept the rendered environments in `$GB_HOME/local-space/overlay/` and
-the standalone space in `$GB_HOME/local-space/space.yaml`. Nothing reads that directory now,
-and the setup scripts print a notice while it exists. To move it:
+the standalone space in `$GB_HOME/local-space/space.yaml`. Nothing reads that directory now.
+The setup scripts (`make templated-envs`, `scripts/render-env.sh`, the granite-switch AWS
+`setup-local-space.sh`) move it for you before they render, and report each step on lines
+starting `migrate:`:
 
-```bash
-mkdir -p ~/.granite.build/configurations/assets
-mv ~/.granite.build/local-space/overlay/* ~/.granite.build/configurations/assets/
-rm -r ~/.granite.build/local-space
-```
+- Each file under `overlay/` moves to the same path under `$GB_HOME/configurations/assets/`. A
+  file the new layout already has wins, and the old copy is removed. The render that follows
+  rewrites the environments anyway.
+- A `space.yaml` that a setup script wrote is removed, and none is written in its place: the
+  GB home has no space of its own any more. A `space.yaml` you wrote yourself is kept, and the
+  script says so.
+- `local-space/` is removed once it's empty. If anything is left, the script lists it.
 
-Then re-run `make templated-envs` (or the recipe's setup script). It writes a new standalone space
-at `$GB_HOME/configurations/spaces/local/space.yaml`. The old one isn't worth moving, because its
-first base names the old overlay path. Use `$GB_HOME_DIR` in place of `~/.granite.build` if you
-set it.
+A gbserver started with `--space-dir ~/.granite.build/local-space` must be restarted as plain
+`gbserver standalone`, whose default space reads `$GB_HOME/configurations/assets`.
 
 ## Running the build tests on them
 

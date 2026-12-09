@@ -167,21 +167,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The GB home is laid out like `configurations/` (#886)**: the rendered environments move
-  from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`, and the standalone
-  space the setup scripts write moves from `$GB_HOME/local-space/space.yaml` to
-  `$GB_HOME/configurations/spaces/local/space.yaml`. The in-repo spaces, the `make space` render
-  and the BlueVela fixture spaces read the new base, `file://$GB_HOME/configurations/assets`.
-  URIs don't change (`space://home/environments/<name>`,
+- **The GB home holds only assets, under `configurations/assets/` (#886)**: the rendered
+  environments move from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`,
+  and the setup scripts no longer write a space of their own. `configurations/spaces/local`,
+  the space `gbserver standalone` serves by default, already reaches the home's assets, so
+  start gbserver with plain `gbserver standalone`, not `--space-dir ~/.granite.build/local-space`.
+  The in-repo spaces, the `make space` render and the BlueVela fixture spaces read the new base,
+  `file://$GB_HOME/configurations/assets`. URIs don't change (`space://home/environments/<name>`,
   `space://environments/skypilot-local/<name>`), so builds and parameter files need no edits.
-  Start gbserver with `gbserver standalone --space-dir ~/.granite.build/configurations/spaces/local`.
-  `scripts/setup-local-space.sh` has a new `--assets-dir` option (default
-  `$GB_HOME/configurations/assets`), and `--space-dir` now sets only where the `space.yaml` goes.
+  `scripts/setup-local-space.sh` is renamed `scripts/render-env.sh`, since it no longer
+  sets up a space, and drops `--space-dir`: passing it fails, saying why.
   An existing `$GB_HOME/local-space/` is no longer read, and there is no fallback. The setup
-  scripts (`make templated-envs`, `scripts/setup-local-space.sh`, the granite-switch AWS
-  `setup-local-space.sh`) print a notice while it exists and leave it in place. To move it, put
-  the contents of its `overlay/` in `$GB_HOME/configurations/assets/`, remove it, and re-run your
-  setup script, which writes a new `space.yaml`. See
+  scripts (`make templated-envs`, `scripts/render-env.sh`, the granite-switch AWS
+  `setup-local-space.sh`) move it before they render, reporting each step. The files in its
+  `overlay/` move to `$GB_HOME/configurations/assets/` (a file already there wins). A
+  `space.yaml` that a setup script wrote is removed; one you wrote yourself is kept. The
+  directory is removed once it's empty. See
   [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
