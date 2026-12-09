@@ -145,6 +145,33 @@ class TestSelection:
                 _select()
 
 
+class TestLocalNameIsReserved:
+    """`local` names only a server on this machine, so gbmcp's pin stays local."""
+
+    def test_saving_local_for_a_remote_server_fails(self):
+        with pytest.raises(ContextError, match="reserved"):
+            save_context("local", SERVER_A)
+        save_context("local", "http://127.0.0.1:9")  # loopback is fine
+
+    def test_renaming_to_local_fails(self):
+        save_context("prod", SERVER_A)
+        with pytest.raises(ContextError, match="reserved"):
+            ctxmod.rename_context("prod", "local")
+
+    def test_login_as_local_fails(self):
+        with patch.object(ctxmod, "fetch_deployment_config", return_value=_shared()):
+            with pytest.raises(ContextError, match="reserved"):
+                ctxmod.login_target(SERVER_A, "local")
+
+    def test_a_saved_remote_local_is_never_selected(self, env):
+        (env / "config").write_text(
+            'config_version = 2\n[contexts.local]\nserver = "https://a.example.com"\n'
+        )
+        set_cli_context("local")
+        with pytest.raises(ContextError, match="reserved"):
+            _select()
+
+
 class TestConfig:
     def test_saved_context_uses_its_cache(self):
         save_context("a", SERVER_A, _shared())
@@ -166,6 +193,14 @@ class TestConfig:
         set_current_context("a")
         with pytest.raises(ContextError):
             _select().config
+
+    def test_local_fallback_is_retried(self):
+        """A long-lived process sees its local server once it comes up."""
+        ctx = _select()  # implicit local; the unit fixture makes fetches fail
+        assert ctx.config_source is None and ctx.raw_config.is_standalone
+        assert ctx.config_source == "fallback"
+        with patch.object(ctxmod, "fetch_deployment_config", return_value=_shared()):
+            assert ctx.raw_config.deployment.name == "a"
 
     def test_unknown_keys_and_missing_fields_load(self):
         cfg = DeploymentConfig.model_validate(

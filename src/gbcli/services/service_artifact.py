@@ -1008,8 +1008,8 @@ def artifact_list(
         )
 
     gbserver_username = None if list_all else username
-    gbserver_artifact_filter = bool(cli_config().capabilities.artifact_filter)
-    if gbserver_artifact_filter:
+    # A shared server lists the user's own and the official artifacts by default.
+    if not cli_config().is_standalone:
         # -u option with not username and not all, show all current user
         # -u option with username and not all, show specified user artifacts
         # no -u option given all current user artifacts + tag=sys-official

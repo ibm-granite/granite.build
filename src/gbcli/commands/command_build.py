@@ -1376,7 +1376,7 @@ def lineage(ctx, build_id, format, skip_version_check, quiet):
             else get_build_lineage_url(lineage_dict[0]["release_id"])
         )
 
-        if not quiet:
+        if not quiet and build_lineage_url:
             click.echo(f"\nView the lineage visually at: {build_lineage_url}")
             if check_runnable_browser():
                 answer = click.confirm("Open the browser?", False)

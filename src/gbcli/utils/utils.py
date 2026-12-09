@@ -525,8 +525,10 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
         return None
 
 
-def get_build_lineage_url(build_id: str):
-    return f"{(cli_config().web_ui_url or '')}/builds/{build_id}"
+def get_build_lineage_url(build_id: str) -> str:
+    """The web UI link to a build; "" when the server advertises no web UI."""
+    web_ui_url = cli_config().web_ui_url
+    return f"{web_ui_url}/builds/{build_id}" if web_ui_url else ""
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:

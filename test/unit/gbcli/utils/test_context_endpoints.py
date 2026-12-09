@@ -76,6 +76,14 @@ class TestWebUiUrl:
         monkeypatch.setenv("GB_WEB_UI_URL", EXTERNAL_WEB_UI)
         assert utils.get_build_lineage_url("b-123") == f"{EXTERNAL_WEB_UI}/builds/b-123"
 
+    def test_no_build_link_without_a_web_ui(self, monkeypatch):
+        from gbcli.utils import utils
+        from gbcommon.types.deploymentconfig import DeploymentConfig
+
+        monkeypatch.setattr(context, "cli_config", lambda: DeploymentConfig())
+        monkeypatch.setattr(utils, "cli_config", lambda: DeploymentConfig())
+        assert utils.get_build_lineage_url("b-123") == ""
+
 
 class TestAssetsRepo:
     def _deployment(self, assets_repo):

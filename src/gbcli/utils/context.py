@@ -64,6 +64,15 @@ def validate_context_name(name: str) -> str:
     return name
 
 
+def check_local_name(name: str, server: str) -> None:
+    """``local`` names only a server on this machine (gbmcp pins it)."""
+    if name == LOCAL_CONTEXT and urlparse(server).hostname not in _LOOPBACK_HOSTS:
+        raise ContextError(
+            f"The context name '{LOCAL_CONTEXT}' is reserved for a server on this "
+            f"machine, not {server}; pick another name with --context."
+        )
+
+
 def normalize_server_url(url: str, allow_http: bool = False) -> str:
     """``https://host[:port]`` without a trailing ``/`` or ``/api/v1``.
 
@@ -188,6 +197,7 @@ def save_context(
     source: str = "server",
 ) -> None:
     validate_context_name(name)
+    check_local_name(name, server)
 
     def apply(cfg):
         contexts = cfg.data.setdefault("contexts", {})
@@ -244,10 +254,17 @@ class Context:
 
     @property
     def raw_config(self) -> DeploymentConfig:
-        """The server's config as cached (no client overrides)."""
-        if self._config is None:
-            self._config = self._resolve_config()
-        return self._config
+        """The server's config as cached (no client overrides).
+
+        A standalone fallback is not kept: a long-lived process (gbmcp) fetches
+        again once its local server is up.
+        """
+        if self._config is not None:
+            return self._config
+        config = self._resolve_config()
+        if self.config_source != "fallback":
+            self._config = config
+        return config
 
     @property
     def config(self) -> DeploymentConfig:
@@ -287,7 +304,8 @@ class Context:
                     entry["deployment_config"] = _dump_config(config, source)
 
             _config().update(apply)
-        self._config, self.config_source = config, source
+        self._config = None if source == "fallback" else config
+        self.config_source = source
         return config
 
 
@@ -339,6 +357,8 @@ _override_name: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
 _override_ctx: contextvars.ContextVar[Optional[Context]] = contextvars.ContextVar(
     "gb_context_obj", default=None
 )
+# Keyed on the selection inputs only: a long-lived process (gbmcp, which pins
+# `local`) doesn't see `gb config use-context` run elsewhere.
 _cache: Dict[tuple, Context] = {}
 _warned_gb_environment = False
 
@@ -388,6 +408,7 @@ def _warn_gb_environment(legacy: str) -> None:
 def _named(name: str, cfg) -> Context:
     entry = saved_contexts(cfg).get(name)
     if entry and entry.get("server"):
+        check_local_name(name, entry["server"])
         return Context(
             name=name,
             server=entry["server"],
@@ -597,6 +618,7 @@ def login_target(server: Optional[str] = None, name: Optional[str] = None) -> Co
     config = fetch_deployment_config(server)
     name = name or _default_name(config.deployment.name, server)
     validate_context_name(name)
+    check_local_name(name, server)
     existing = saved_contexts().get(name)
     if existing and existing.get("server") != server:
         raise ContextError(
@@ -666,6 +688,7 @@ def rename_context(old: str, new: str) -> None:
         raise ContextError(f"No saved context named '{old}'.")
     if new in contexts:
         raise ContextError(f"A context named '{new}' already exists.")
+    check_local_name(new, contexts[old].get("server", ""))
 
     def move(c):
         entries = c.data.get("contexts", {})

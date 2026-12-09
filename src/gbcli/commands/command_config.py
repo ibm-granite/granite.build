@@ -99,6 +99,9 @@ def refresh(name):
     except ContextError as e:
         _fail(e)
     if ctx is None:
-        click.echo("The implicit local context is never cached; nothing to refresh.")
+        click.echo(
+            "This context isn't saved (the implicit local one, or GBSERVER_HOST), "
+            "so there is nothing to refresh."
+        )
     else:
         click.echo(f'Refreshed context "{ctx.name}" from {ctx.server}.')

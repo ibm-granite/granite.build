@@ -27,7 +27,8 @@ A **context** is a named gbserver plus the identity you use there, as in kubectl
 Contexts live in `~/.gbcli/config` (`[contexts.<name>]`, plus `current-context`)
 and their credentials in `~/.gbcli/credentials`. With no configuration, the CLI
 uses the implicit `local` context: a standalone server at
-`http://127.0.0.1:$GBSERVER_PORT` (default 8080).
+`http://127.0.0.1:$GBSERVER_PORT` (default 8080). The name `local` is reserved for a server on
+this machine.
 
 | Command | Purpose |
 |---------|---------|
