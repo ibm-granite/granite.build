@@ -94,6 +94,11 @@ $${ EVAL_RUNGS_every_must_stand_alone }
 <%- set _ = EVALS.append(n | int) %>
 <%- endfor %>
 <%- endif %>
+# A SAVE_INTERVAL past NUM_TRAINING_STEPS leaves the series empty, and `every`
+# would then render a run with no export and no eval that reports SUCCESS.
+<%- if not SERIES and (EXPORT_LIST == ["every"] or EVAL_LIST == ["every"]) %>
+$${ every_must_expand_to_at_least_one_rung_SAVE_INTERVAL_is_past_NUM_TRAINING_STEPS }
+<%- endif %>
 <%- set FULL = [] %>
 <%- for n in (FULL_EVAL_RUNGS | string | replace(" ", "")).split(",") if n %>
 <%- set _ = FULL.append(n | int) %>

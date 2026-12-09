@@ -713,6 +713,18 @@ def test_every_must_stand_alone(tmp_path, key):
         _render_text(tmp_path, **{key: "every,10000"}, **_EVERY_RUN)
 
 
+@pytest.mark.parametrize("key", ["EVAL_RUNGS", "EXPORT_RUNGS"])
+def test_every_must_expand_to_a_rung(tmp_path, key):
+    """A save interval past the end of the run leaves `every` empty: a build with
+    no export and no eval that would report SUCCESS having evaluated nothing."""
+    params = dict(NUM_TRAINING_STEPS="5000", SAVE_INTERVAL="10000")
+    with pytest.raises(
+        Exception,
+        match="every_must_expand_to_at_least_one_rung_SAVE_INTERVAL_is_past_NUM_TRAI",
+    ):
+        _render_text(tmp_path, **{key: "every"}, **params)
+
+
 def test_full_rungs_must_be_inside_the_expansion(tmp_path):
     with pytest.raises(
         Exception, match="FULL_EVAL_RUNGS_must_be_a_subset_of_EVAL_RUNGS"

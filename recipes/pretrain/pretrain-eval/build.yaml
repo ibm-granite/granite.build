@@ -67,9 +67,17 @@ granite.build:
 <%- if not STEP or not LAST %>
 $${ RUNGS_every_must_have_SAVE_INTERVAL_and_LAST_RUNG }
 <%- endif %>
+# Digits only: `| int` turns a word into 0 and "2.5" into 2, so either would
+# otherwise surface as the grid error below, or as a series nobody asked for.
+<%- if not STEP.isdigit() or STEP | int <= 0 %>
+$${ SAVE_INTERVAL_must_be_a_positive_integer }
+<%- endif %>
+<%- if not LAST.isdigit() or LAST | int <= 0 %>
+$${ LAST_RUNG_must_be_a_positive_integer }
+<%- endif %>
 <%- set STEP = STEP | int %>
 <%- set LAST = LAST | int %>
-<%- if STEP <= 0 or LAST <= 0 or LAST % STEP != 0 %>
+<%- if LAST % STEP != 0 %>
 $${ LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL }
 <%- endif %>
 <%- for i in range(1, LAST // STEP + 1) %>
@@ -78,7 +86,12 @@ $${ LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL }
 <%- elif "every" in RUNG_LIST %>
 $${ RUNGS_every_must_stand_alone }
 <%- else %>
+# A rung is an optimizer step: digits, above 0. `| int` alone would turn a word
+# (or `Every`) into 0 and render an export-0 that adopts nothing.
 <%- for n in RUNG_LIST if n %>
+<%- if not n.isdigit() or n | int <= 0 %>
+$${ RUNGS_must_be_positive_optimizer_steps }
+<%- endif %>
 <%- set _ = EVALS.append(n | int) %>
 <%- endfor %>
 <%- endif %>

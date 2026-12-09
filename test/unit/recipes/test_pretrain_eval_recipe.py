@@ -169,6 +169,28 @@ def test_last_rung_must_be_on_the_grid(tmp_path):
         )
 
 
+@pytest.mark.parametrize("rungs", ["Every", "0", "2,-4", "two"])
+def test_rungs_must_be_positive(tmp_path, rungs):
+    with pytest.raises(Exception, match="RUNGS_must_be_positive_optimizer_steps"):
+        _render_text(tmp_path, **dict(_RENDER, RUNGS=rungs))
+
+
+@pytest.mark.parametrize("step", ["two", "0", "-2", "2.5"])
+def test_every_needs_a_numeric_save_interval(tmp_path, step):
+    with pytest.raises(Exception, match="SAVE_INTERVAL_must_be_a_positive_integer"):
+        _render_text(
+            tmp_path, **dict(_RENDER, RUNGS="every", SAVE_INTERVAL=step, LAST_RUNG="6")
+        )
+
+
+@pytest.mark.parametrize("last", ["six", "0", "-6"])
+def test_every_needs_a_numeric_last_rung(tmp_path, last):
+    with pytest.raises(Exception, match="LAST_RUNG_must_be_a_positive_integer"):
+        _render_text(
+            tmp_path, **dict(_RENDER, RUNGS="every", SAVE_INTERVAL="2", LAST_RUNG=last)
+        )
+
+
 def test_every_must_stand_alone(tmp_path):
     with pytest.raises(Exception, match="RUNGS_every_must_stand_alone"):
         _render_text(
