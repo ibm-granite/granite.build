@@ -20,7 +20,6 @@ from gbcommon.types.deploymentconfig import (
     DeploymentConfig,
     DeploymentInfo,
     HuggingFaceInfo,
-    LakehouseInfo,
     LoggingInfo,
     ServerInfo,
     SpacesInfo,
@@ -46,7 +45,6 @@ def build_deployment_config(
     settings: GBServerDeploymentSettings,
     auth_mode: str,
     standalone: bool,
-    lakehouse_environment: Optional[str],
     git_commit: str = "",
     version: Optional[str] = None,
 ) -> DeploymentConfig:
@@ -70,11 +68,6 @@ def build_deployment_config(
             assets_branch=settings.branch_assets or None,
             assets_repo=settings.assets_repo_url or None,
             source="server" if standalone else "github",
-        ),
-        lakehouse=(
-            LakehouseInfo(environment=lakehouse_environment)
-            if lakehouse_environment
-            else None
         ),
         huggingface=HuggingFaceInfo(
             organization=settings.hf_organization or None,
@@ -124,6 +117,5 @@ def current_deployment_config() -> DeploymentConfig:
         constants.DEPLOYMENT_SETTINGS,
         auth_mode=get_auth_mode(),
         standalone=is_standalone_server(),
-        lakehouse_environment=constants.LAKEHOUSE_ENVIRONMENT,
         git_commit=constants.GBSERVER_GIT_COMMIT,
     )

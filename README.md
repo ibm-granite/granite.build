@@ -92,7 +92,7 @@ In a new terminal, run the following:
 git clone https://github.com/ibm-granite/granite.build.git
 cd granite.build
 
-# 2. Create the venv and install (no Artifactory or cloud creds needed)
+# 2. Create the venv and install (no cloud creds needed)
 make venv PYTHON=python3.13
 source .venv/bin/activate
 

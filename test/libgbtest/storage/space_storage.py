@@ -19,7 +19,6 @@ class SpaceStorageTestSupport(AbstractStorageTestSupport):
         obj = StoredSpace(
             name=f"foo{index}",
             git_repo_uri=f"http://foo.bar/{index}",
-            lakehouse_namespace=f"lhnamespace{index}",
         )
         return obj
 
@@ -61,13 +60,11 @@ class BaseSpaceStorageTest(AbstractStorageTest):
         with_rg = StoredSpace(
             name="rg_space",
             git_repo_uri="http://foo.bar/rg",
-            lakehouse_namespace="lhnamespace_rg",
             hf_default_resource_group_id="rg-abc-123",
         )
         without_rg = StoredSpace(
             name="no_rg_space",
             git_repo_uri="http://foo.bar/no_rg",
-            lakehouse_namespace="lhnamespace_no_rg",
         )
         storage.add([with_rg, without_rg])
 

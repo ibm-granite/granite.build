@@ -63,7 +63,7 @@ class BaseNodeFailureStorage(BaseItemStorage[StoredNodeFailure], INodeFailureSto
     Base storage implementation for node failure events.
 
     Provides common functionality for storing and querying node failure data
-    across different storage backends (SQL, SQLite, Lakehouse, etc.).
+    across different storage backends (SQL, SQLite, etc.).
     """
 
     def __init__(self, **kwargs) -> None:

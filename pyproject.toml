@@ -96,13 +96,12 @@ thirdparty = [
     "skypilot[kubernetes,slurm,aws]==0.14.2",
     "wandb",
 ]
-# Tier 3: IBM-specific — requires IBM infrastructure (cloud, cluster, Artifactory)
+# Tier 3: IBM-specific — requires IBM infrastructure (cloud, cluster, etc.)
 ibm = [
     "aio-pika",
     "aiormq",
     "asyncssh",
     "daft",
-    "dmf-lib==1.10.2",
     "ibm_cloud_sdk_core==3.24.1",
     "ibm_secrets_manager_sdk",
     "kubernetes_asyncio>=35.0.1",	# Avoids missing watch import created in kubernetes==36.0.0

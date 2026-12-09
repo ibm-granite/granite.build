@@ -97,7 +97,7 @@ sidecar_monitor:
           line_regex: "Pushed\\sURI:\\s.+"
           event_fields: 
             - field_name: uri
-              field_regex: "lh://[^\\s]+"
+              field_regex: "hf://[^\\s]+"
             - field_name: binding_id
               field_regex: "(?<=binding\\s)[^\\s]+"
         - event_type: NEWARTIFACT_IN_ENVIRONMENT_EVENT

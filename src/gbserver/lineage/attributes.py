@@ -15,8 +15,8 @@ Four top-level groups, by who owns the value:
 ``input`` / ``output``
     What each endpoint *is* -- ``kind`` and ``name`` -- plus ``alt_uris``, the
     other spellings the producer recorded for it (``hf:///org/repo`` beside the
-    canonical web URL, ``lh://.../granite-dot-build`` beside the stripped form, an
-    explicit alias such as the physical ``s3://`` path). The canonical URI is
+    canonical web URL, an explicit alias such as the physical ``s3://`` path). The
+    canonical URI is
     already the row's identity, so it is not repeated here. The alternatives are
     carried for display and for a future alias lookup; like the rest of the blob
     they are **not queryable**, so a walk never matches on them.
@@ -85,7 +85,7 @@ ALT_URIS = "alt_uris"
 # Which granite.build execution produced the artifact, as the artifact itself
 # records it -- not the job of this row, which may only have consumed it. Kept on
 # the endpoint because the producing job is often absent from the index (a quarter
-# of the granite.build inputs in the Lakehouse dump), and then this is the only
+# of the granite.build inputs in an imported dump), and then this is the only
 # place that says where the artifact came from. A map of the keys below, blanks
 # omitted.
 PRODUCED_BY = "produced_by"
@@ -94,7 +94,7 @@ PRODUCED_BY_TARGET_RUN_UUID = "target_run_uuid"
 PRODUCED_BY_ARTIFACT_ID = "artifact_id"
 
 # Where an artifact dict records its producer: the facet keys granite.build writes
-# (``wandb_jobstats``), which Lakehouse keeps verbatim in an endpoint's ``extra``.
+# (``wandb_jobstats``), which an importer keeps verbatim in an endpoint's ``extra``.
 _PRODUCED_BY_FROM_FACET = {
     "gb-build-id": PRODUCED_BY_BUILD_ID,
     "gb-target-id": PRODUCED_BY_TARGET_RUN_UUID,
@@ -104,7 +104,7 @@ _PRODUCED_BY_FROM_FACET = {
 # Where an artifact dict may carry a URI. The first three are the spellings the
 # producers already write (see ``decompose._artifact_uri``); ``uri_aliases`` is the
 # explicit list a producer fills with forms that cannot be derived from the URI
-# string, such as the physical storage path behind an ``lh://`` artifact.
+# string, such as a physical storage path behind an opaque URI.
 _URI_KEYS = ("uri",)
 _FACET_URI_KEYS = ("artifact_uri", "gb-artifact-uri")
 URI_ALIASES = "uri_aliases"

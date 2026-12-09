@@ -34,7 +34,7 @@ def enforce_version_check(ctx: click.Context, skip_version_check: bool) -> None:
 def exit_if_standalone(command_name: str) -> None:
     """Warn and exit non-zero if an unsupported command is run in standalone mode.
 
-    Commands that depend on cloud-only services (Lakehouse, GitHub Enterprise, the
+    Commands that depend on cloud-only services (GitHub Enterprise, the
     gbserver secret/admin backends) cannot work against a standalone server. Calling
     this at the start of such a command surfaces a clear warning instead of letting it
     fail later with a confusing auth/network error.

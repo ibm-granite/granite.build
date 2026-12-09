@@ -127,7 +127,7 @@ Setting both on the same output with **conflicting** values is an error (it is
 almost always a copy-paste mistake); equal values are fine.
 
 > `public` is HuggingFace-only. Setting it (or any `store_push.config.hf.*` key)
-> on a non-`hf://` output — `lh://`, `env://`, `file://`, `cos://` — fails
+> on a non-`hf://` output — `env://`, `file://`, `cos://` — fails
 > validation at load time, since those stores have no notion of repo visibility.
 
 ### `public` vs HuggingFace's `private`

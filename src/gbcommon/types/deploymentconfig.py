@@ -50,12 +50,6 @@ class SpacesInfo(_Section):
     """``github`` (cached from the space repos) or ``server`` (always fetched)."""
 
 
-class LakehouseInfo(_Section):
-    """Transitional: removed with Lakehouse support."""
-
-    environment: Optional[str] = None
-
-
 class HuggingFaceInfo(_Section):
     organization: Optional[str] = None
     enterprise_organizations: Optional[List[str]] = None
@@ -79,7 +73,6 @@ class DeploymentConfig(_Section):
     web_ui_url: Optional[str] = None
     default_space: Optional[str] = None
     spaces: SpacesInfo = Field(default_factory=SpacesInfo)
-    lakehouse: Optional[LakehouseInfo] = None
     huggingface: HuggingFaceInfo = Field(default_factory=HuggingFaceInfo)
     logging: LoggingInfo = Field(default_factory=LoggingInfo)
     capabilities: Capabilities = Field(default_factory=Capabilities)
@@ -111,8 +104,3 @@ class DeploymentConfig(_Section):
     def has_github(self) -> bool:
         """The deployment uses GitHub (templates, version tags, space repos)."""
         return bool(self.auth.github_domain) or "github" in self.auth.providers
-
-    @property
-    def lakehouse_environment(self) -> str:
-        """Transitional: removed with Lakehouse support."""
-        return (self.lakehouse.environment if self.lakehouse else None) or ""

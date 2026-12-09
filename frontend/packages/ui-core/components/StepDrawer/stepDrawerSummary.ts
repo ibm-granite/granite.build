@@ -40,7 +40,7 @@ export const UNFINISHED_TARGET_STATUSES = new Set([
 /**
  * Parse a timestamp in any of the spellings lineage producers write: a Date,
  * epoch seconds / milliseconds / microseconds / nanoseconds (as a number or a
- * numeric string — the lakehouse sends `"1761010778000"`), or an ISO-ish string
+ * numeric string — some backends send `"1761010778000"`), or an ISO-ish string
  * (Python's `2026-08-22 10:51:28.123456+00:00` included; a date-time with no zone
  * is read as UTC, the zone the backend writes). Returns undefined when
  * the value is empty or not a recognisable time.

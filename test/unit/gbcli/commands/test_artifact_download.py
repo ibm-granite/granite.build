@@ -4,9 +4,9 @@
 
 """CLI-level tests for `gb artifact download`.
 
-`download` detects the store from the URI scheme. The HF path passes a
-plain-string `artifact_type` and an `org/repo` repo_id to `download_hf_artifact`;
-the LH path routes through the decoded namespace/table/label/revision.
+`download` detects the store from the URI scheme; only the HF path remains,
+passing a plain-string `artifact_type` and an `org/repo` repo_id to
+`download_hf_artifact`.
 """
 
 from unittest.mock import MagicMock, PropertyMock, patch
@@ -46,7 +46,6 @@ def download_env():
             "total_size": 1,
         }
         gbclient.Artifact.return_value = artifact_client
-        gbclient.Auth.lakehouse_user_token.return_value = "lh-tok"
         yield artifact_client
 
 
@@ -92,20 +91,11 @@ def test_download_hf_missing_token(download_env, tmp_path):
     download_env.download_hf_artifact.assert_not_called()
 
 
-def test_download_lh_model_routes_with_decoded_fields(download_env, tmp_path):
-    """An lh:// model URI still routes to download_model with decoded fields.
-
-    A valid lh model URI: lh://<env>/<ns>/models/<table>/<label>/<rev>. The
-    shared LhURI class parses it for real (no decode_uri patch needed).
-    """
+def test_download_lh_uri_rejected(download_env, tmp_path):
+    """An lh:// artifact URI is rejected: Lakehouse storage has been removed."""
     lh_uri = "lh://prod/ns/models/model_shared/my-model/v3"
     download_env.fetch_artifact_uri.return_value = {"uri": lh_uri}
     result = _invoke(tmp_path, lh_uri)
-    assert result.exit_code == 0, result.output
+    assert result.exit_code != 0
+    assert "no longer supported" in result.output
     download_env.download_hf_artifact.assert_not_called()
-    args = download_env.download_model.call_args.args
-    # download_model(lh_token, namespace, table, label, revision, dir, space, cb)
-    assert args[1] == "ns"
-    assert args[2] == "model_shared"
-    assert args[3] == "my-model"
-    assert args[4] == "v3"

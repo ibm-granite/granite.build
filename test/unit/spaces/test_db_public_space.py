@@ -56,7 +56,6 @@ def _add_db_public(storage) -> StoredSpace:
         name=c.PUBLIC_SPACE_NAME,
         git_repo_uri=PUBLIC_GIT,
         space_uri=db_space.make_db_uri(c.PUBLIC_SPACE_NAME),
-        lakehouse_namespace="old",
         space=_snapshot(),
     )
     storage.add(row)
@@ -108,7 +107,9 @@ def test_create_spaces_keeps_db_public(no_git, extra):
     """The predefined public spec (PUBLIC_SPACE_GIT_URI) keeps the snapshot."""
     before = _add_db_public(no_git)
     spec = StoredSpace(
-        name=c.PUBLIC_SPACE_NAME, git_repo_uri=PUBLIC_GIT, lakehouse_namespace="new"
+        name=c.PUBLIC_SPACE_NAME,
+        git_repo_uri=PUBLIC_GIT,
+        hf_default_resource_group_id="new",
     )
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(create_spaces, "predefined_spaces", [spec])
@@ -118,7 +119,7 @@ def test_create_spaces_keeps_db_public(no_git, extra):
     assert row.git_repo_uri == PUBLIC_GIT
     assert row.space_uri == before.space_uri
     assert row.space.archive == before.space.archive
-    assert row.lakehouse_namespace == "new"  # other fields come from the spec
+    assert row.hf_default_resource_group_id == "new"  # other fields come from the spec
 
 
 def test_create_spaces_other_repo_replaces(no_git):
@@ -179,7 +180,7 @@ def test_env_files_storage_error_falls_back_to_git(monkeypatch):
 def _create(specs, *args, env=None):
     with pytest.MonkeyPatch.context() as mp:
         if env:
-            mp.setattr(create_spaces, "LAKEHOUSE_ENVIRONMENT", env)
+            mp.setattr(create_spaces, "GB_ENVIRONMENT", env)
         mp.setattr(create_spaces, "predefined_spaces", specs)
         return CliRunner().invoke(create_spaces.cli, list(args))
 
@@ -224,9 +225,7 @@ def test_create_spaces_prod_clear_without_force_checks_kept_rows(tmp_path):
 
     storage = get_admin_storage().space_storage  # per-test SQLite (conftest)
     storage.add(StoredSpace(name="kept", git_repo_uri=local_space("a")))
-    spec = StoredSpace(
-        name="new", git_repo_uri=local_space("b"), lakehouse_namespace=""
-    )
+    spec = StoredSpace(name="new", git_repo_uri=local_space("b"))
     result = _create([spec], "--clear", env="PROD")
     assert result.exit_code != 0
     assert "kept" in str(result.exception)

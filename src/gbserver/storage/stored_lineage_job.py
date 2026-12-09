@@ -77,7 +77,7 @@ class StoredLineageJob(BaseStoredItem):
             authorization on the read paths that consume it: a job that loses it
             fails closed.
         space_name: space the job ran in, when the source has that notion; ``""``
-            otherwise (Lakehouse has no such concept).
+            otherwise (imported records have no such concept).
         owner: username the execution is attributed to, or ``""`` when unknown.
         status: job status as the source reported it.
         started_at: start timestamp in the source's own string form; see the module

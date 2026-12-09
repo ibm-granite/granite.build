@@ -31,7 +31,7 @@ from gbserver.types.buildevent import (
 )
 
 # A URI that normalizes to itself (no LH revision/version rewriting needed).
-_TEST_URI = "lh://lake-staging.cloud/granite_dot_build.public/tables/digit_input"
+_TEST_URI = "s3://lake-staging/granite_dot_build.public/tables/digit_input"
 _SPACE = "test-space"
 _USER = "testuser"
 _BINDING = "model_out"

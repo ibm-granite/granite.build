@@ -172,8 +172,6 @@ ENV_VAR_BUILDRUNNERJOB_CONFIGMAP_NAME = (
 )
 ENV_VAR_DEFAULT_BUILDRUNNER_TYPE = ENV_VAR_PREFIX + "_DEFAULT_BUILDRUNNER_TYPE"
 
-ENV_VAR_GBSERVER_K8S_USE_ASPERA = ENV_VAR_PREFIX + "_K8S_USE_ASPERA"
-ENV_VAR_GBSERVER_LSF_USE_ASPERA = ENV_VAR_PREFIX + "_LSF_USE_ASPERA"
 ENV_VAR_GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION = (
     ENV_VAR_PREFIX + "_ENABLE_SSH_HOST_KEY_VERIFICATION"
 )
@@ -621,10 +619,6 @@ def get_hf_token() -> str | None:
 
 
 DEFAULT_GH_API_ENDPOINT = get_gh_api_base()
-# NOTE: To do multiple dmf pushes with aspera, the aspera daemon needs to be kept running.
-# This causes an issue where the LSF job doesn't end because the daemon is still running.
-K8S_USE_ASPERA = os.getenv(ENV_VAR_GBSERVER_K8S_USE_ASPERA, "true").lower() == "true"
-LSF_USE_ASPERA = os.getenv(ENV_VAR_GBSERVER_LSF_USE_ASPERA, "false").lower() == "true"
 ENABLE_SSH_HOST_KEY_VERIFICATION = (
     os.getenv(ENV_VAR_GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION, "false").lower()
     == "true"
@@ -1030,7 +1024,6 @@ BUILDRUNNERJOB_IMAGE_OVERRIDE = os.getenv(ENV_VAR_BUILDRUNNERJOB_IMAGE, GBSERVER
 GBSERVER_BUILTIN_STEP_IMAGE = os.getenv(ENV_VAR_BUILTIN_STEP_IMAGE, GBSERVER_IMAGE)
 
 BUILDRUNNERJOB_NAMESPACE = DEPLOYMENT_SETTINGS.default_pod_namespace
-LAKEHOUSE_ENVIRONMENT = os.getenv("LAKEHOUSE_ENVIRONMENT", "")  # transitional
 
 # SQL ------------------------------
 GB_METADATA_STORAGE = os.getenv(ENV_VAR_METADATA_STORAGE, "sql").lower()
@@ -1157,9 +1150,6 @@ DEFAULT_LOG_FORMAT = (
     + "[%(filename)20s:%(lineno)3s %(funcName)25s()] %(message)s"
 )
 # Admin storage-related constants
-GRANITE_DOT_BUILD_PARENT_NAMESPACE = "granite_dot_build"
-
-GRANITE_DOT_BUILD_ADMIN_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.admin"
 GB_SPACES_TABLE_NAME = "gb_spaces"
 GB_BUILDS_TABLE_NAME = "gb_builds"
 GB_EVENTS_TABLE_NAME = "gb_events"
@@ -1177,9 +1167,6 @@ GB_JOB_STATS_DETAIL_TYPE = "granite-dot-build"
 GB_JOB_STATS_DETAIL_REGISTERED_ARTIFACT_TYPE = "registration"
 GB_JOB_STATS_DETAIL_REGISTERED_ARTIFACT_JOB_NAME = "register"
 
-# Artifact storage-related constants
-GB_PUBLIC_ARTIFACT_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.public"
-
 
 COMMAND_RUN_BUILD_WATCH_BUILD_NAME = "build-for-a-local-dir"
 
@@ -1187,7 +1174,6 @@ PUBLIC_SPACE_NAME = "public"
 SPACE_REPO_CONFIG_BRANCH_NAME = DEPLOYMENT_SETTINGS.space_config_branch_name
 SPACE_REPO_BUILD_BRANCH_NAME = "main"  # tentative- may move to a different branch name
 PUBLIC_SPACE_GIT_URI = DEPLOYMENT_SETTINGS.public_space_git_uri
-PUBLIC_SPACE_LH_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.{DEPLOYMENT_SETTINGS.public_space_lh_subnamespace}"
 
 
 def truncate(s: str, l: int = GBSERVER_TRUNCATE_LENGTH) -> str:

@@ -62,8 +62,7 @@ class URI(ABC):
         """Whether this URI may be registered in the PROD environment.
 
         Default-deny: URI types with no production-safety notion are rejected
-        in PROD. Subclasses that are always safe (HfURI) or conditionally safe
-        (LhURI) override this.
+        in PROD. Subclasses that are always safe (HfURI) override this.
         """
         return False
 
@@ -161,6 +160,11 @@ class URI(ABC):
         check_space_variables(uri, URI.get_space_config())
         uri = fill_template(uri, URI.get_space_config(), True)
         parsed_uri = urlparse(uri, default_scheme)
+        if parsed_uri.scheme == "lh":
+            raise UnknownURIScheme(
+                f"lh:// URIs are no longer supported (uri: {uri}); "
+                "Lakehouse artifact storage has been removed"
+            )
         if parsed_uri.scheme not in cls.uri_handler_classes:
             logger.error("Unknown URI scheme %s uri: %s", parsed_uri.scheme, uri)
             raise UnknownURIScheme(f"Unknown URI scheme {parsed_uri.scheme} uri: {uri}")
@@ -213,7 +217,7 @@ class URI(ABC):
         Subclasses should override this to provide type-specific mappings.
 
         Returns:
-            ArtifactType: UNDEFINED by default; overridden by LhURI and HfURI.
+            ArtifactType: UNDEFINED by default; overridden by HfURI.
         """
         return ArtifactType.UNDEFINED
 

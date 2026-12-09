@@ -8,9 +8,6 @@ def configureGBWorkingEnv():
     if "GB_CONFIG" not in os.environ:
         os.environ["GB_CONFIG"] = os.path.join(os.path.expanduser("~"), ".gbcli")
 
-    if "DMF_CACHE" not in os.environ:
-        os.environ["DMF_CACHE"] = os.path.join(os.environ["GB_CONFIG"], "dmf_cache")
-
     if "GB_CACHE" not in os.environ:
         os.environ["GB_CACHE"] = os.path.join(os.environ["GB_CONFIG"], "workdir")
 

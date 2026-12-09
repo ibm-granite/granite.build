@@ -41,7 +41,7 @@ UNGUARDED_GROUPS = [
 ]
 
 # The artifact group is *not* guarded as a whole: gbserver-backed metadata commands work
-# in standalone mode, while only the Lakehouse/HuggingFace-dependent subcommands are
+# in standalone mode, while only the HuggingFace-dependent subcommands are
 # guarded individually. The guard fires at callback time, so each invocation must satisfy
 # Click's required-argument validation (which runs first) for the guard to be reached.
 # (module path, group name, subcommand invocation)
@@ -57,11 +57,6 @@ ARTIFACT_GUARDED_SUBCOMMANDS = [
         ["register", "--artifact-name", "a"],
     ),
     ("gbcli.commands.command_artifact", "artifact", ["download", "some-id"]),
-    (
-        "gbcli.commands.command_artifact",
-        "artifact",
-        ["copy", "some-id", "--space-to", "s"],
-    ),
 ]
 
 # Artifact subcommands that must remain runnable in standalone mode (they only talk to the

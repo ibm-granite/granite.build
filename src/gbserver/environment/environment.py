@@ -1594,7 +1594,7 @@ class Environment(ABC):
         by store *type*, not ``mode``, so any value behaves identically. The
         preferred value is ``"default"`` (or unset); anything else is accepted for
         backwards compatibility with existing space configs (which may still carry
-        legacy values like ``hf_pull``/``dmf_pull``/``cos_pull``) but logs a
+        legacy values like ``hf_pull``/``cos_pull``) but logs a
         deprecation warning recommending ``"default"``. Mode-specific behavior only
         exists in k8s.
 
@@ -1750,7 +1750,7 @@ class Environment(ABC):
         uristr = URI.get_uristr(uri)
         assert run_metadata is not None, "run_metadata is None"
         # The artifact type from the output's build.yaml config. The BuildRunner
-        # prefers the type implied by the URI scheme (e.g. hf/lh) and only falls
+        # prefers the type implied by the URI scheme (e.g. hf) and only falls
         # back to this when the scheme implies nothing (e.g. env_local), so a
         # `type` set on a typed-store output is ignored, not conflicting.
         artifact_type = (

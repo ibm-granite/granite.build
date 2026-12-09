@@ -50,7 +50,7 @@ class AbstractBuildRunner(ABC):
     # Workspace directory for running builds
     workspace_dir: Path
 
-    # Lakehouse storage
+    # Admin storage
     storage: singleton_storage.SingletonAdminStorage
 
     dry_run: bool = False

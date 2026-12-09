@@ -225,7 +225,7 @@ dpk_config:
 The step takes a **path**, not a binding name — the
 [byoc](../../../aux/byoc/skypilot/USAGE.md) pattern, and byoc's `step-template.yaml` references
 `bindings` zero times for the same reason. Filesystem-backed schemes (`hf://`, `env://`,
-`file://`, `s3://`, `lh://`) are staged by the assetstore before `run`; an `hf://` input is
+`file://`, `s3://`) are staged by the assetstore before `run`; an `hf://` input is
 downloaded during `setup` automatically.
 
 **Why a path and not a name.** The step used to take `input: <name>` and resolve it itself,

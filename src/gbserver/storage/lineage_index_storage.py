@@ -245,7 +245,7 @@ class BaseLineageIndexStorage(BaseItemStorage[StoredLineageRow], ILineageIndexSt
         """
         return StoredLineageRow(
             job_id="sample-job",
-            input="lh://prod/ns/models/tbl/sample",
+            input="s3://bucket/key",
             output="hf://huggingface.co/models/org/sample",
         )
 

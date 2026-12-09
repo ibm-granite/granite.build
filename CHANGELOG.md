@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HuggingFace Hub integration — download models and datasets via `hf://` URIs
 - REST API — FastAPI-based build management at `/api/v1`
 - Pipeline orchestration — multi-step builds defined in `build.yaml`
-- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `lhpull`, `lhpush`, `cosrclone`
+- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `cosrclone`
 - **`openinstruct-sft` step (#229)**, `space://steps/train/openinstruct-sft`: SFT with upstream
   Open-Instruct `finetune.py` (v0.3.0, accelerate + DeepSpeed) on any SkyPilot endpoint, single
   node, with ClearML tracking (`auto` when `CLEARML_API_*` creds are present). Custom image

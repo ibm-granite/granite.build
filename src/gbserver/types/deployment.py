@@ -69,9 +69,6 @@ class GBServerDeploymentSettings(BaseModel):
 
     public_space_git_uri: str = ""
 
-    public_space_lh_subnamespace: str = "public"
-    """Transitional (YAML only): removed with Lakehouse support."""
-
     buildwatcher_deployment_yaml: str = "k8s/dep-build-runner.yaml"
     """The runner job template, for the k8s job build runner (relative paths:
     the working directory, ``/app`` in the image)."""
@@ -130,7 +127,7 @@ ENV_VARS: Dict[str, str] = {
     "build_update": "GBSERVER_BUILD_UPDATE",
     "build_events": "GBSERVER_BUILD_EVENTS",
 }
-YAML_ONLY_FIELDS = {"public_space_lh_subnamespace"}
+YAML_ONLY_FIELDS: set = set()
 
 _BOOL_FIELDS = {
     "require_prod_safe_artifacts",

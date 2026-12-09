@@ -31,7 +31,6 @@ from typing import (
     Union,
 )
 
-from gbserver.resilience.strategies.aspera_failure import AsperaRetryStrategy
 from gbserver.resilience.strategies.nccl_error import NCCLErrorRetryStrategy
 from gbserver.resilience.strategies.pod_eviction import PodEvictionRetryStrategy
 from gbserver.resilience.strategies.unhealthy_insufficient_pods import (
@@ -50,13 +49,11 @@ from kubernetes_asyncio import client, config, watch
 
 from gbcommon.uri.cos import CosURI
 from gbcommon.uri.hf import HfURI
-from gbcommon.uri.lh import LhURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
 from gbserver.asset.cosstore import Cosstore
 from gbserver.asset.hfstore import Hfstore
-from gbserver.asset.lhstore import Lhstore
 from gbserver.environment.environment import (
     BINDING_KEY,
     Environment,
@@ -69,9 +66,6 @@ from gbserver.spaces.hf_push_config import (
 from gbserver.types.buildconfig import BuildTargetOutputConfig, BuildTargetStepConfig
 from gbserver.types.buildevent import (
     EntityRunMetadata,
-)
-from gbserver.types.constants import (
-    K8S_USE_ASPERA,
 )
 from gbserver.types.environment.k8s import (
     EnvironmentVariableConfig,
@@ -195,8 +189,6 @@ class K8s(Environment):
             secrets=secrets,
             **kwargs,
         )
-        dmf = {} if self.config is None else self.config.config.get("dmf", {})
-        self.dmf_use_aspera = dmf.get("use_aspera", K8S_USE_ASPERA)
         self._seen_pods: Set[str] = set()
         self.kube_config: Optional[str] = None
         self.kube_context: Optional[str] = None
@@ -1318,7 +1310,6 @@ class K8s(Environment):
             UnhealthyInsufficientPodsRetryStrategy(object_types),
             PodEvictionRetryStrategy(object_types, False),
             NCCLErrorRetryStrategy(),
-            AsperaRetryStrategy(),
         ]
 
     def _get_retry_test_scenario(self: Self) -> Optional[str]:
@@ -2257,8 +2248,8 @@ class K8s(Environment):
 
         # Note: k8s handlers deliberately do NOT call _warn_non_default_mode. That
         # helper is for non-k8s environments (which ignore mode and warn on
-        # non-default) — k8s genuinely branches on mode for the cos/lh stores
-        # (afm_mount/cos_mount/cos_pull/dmf_pull). hf has only one behavior (pull),
+        # non-default) — k8s genuinely branches on mode for the cos stores
+        # (afm_mount/cos_mount/cos_pull). hf has only one behavior (pull),
         # so mode is ignored here for backwards compatibility: legacy 'hf_pull'
         # configs and the new 'default' convention both keep working.
         if storeload_config is None or storeload_config.config is None:
@@ -2371,124 +2362,6 @@ class K8s(Environment):
             hfpush_stepuri = storepush_config.config["step_uri"]
         return BuildTargetStepConfig(
             step_uri=hfpush_stepuri, config={"hfpush_config": hfpush_config}
-        )
-
-    async def pullasset_lhstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Allow for a asset from lh to be made available in k8s
-        """
-        assert isinstance(assetstore, Lhstore), f"invalid assetstore: {assetstore}"
-        assert storeload_config is not None, "storeload_config is None"
-        if storeload_config.mode == "afm_mount" or storeload_config.mode == "cos_mount":
-            assert storeload_config is not None, "storeload_config is None"
-            assert (
-                storeload_config.config is not None
-            ), "storeload_config.config is None"
-            volume = storeload_config.config.get("volume", None)
-            if volume is None:
-                raise ValueError(
-                    "Did not find either 'volume' keys in storeload configuration"
-                )
-            binding_config = {
-                BINDING_KEY: {
-                    "path": os.path.join("/", volume, assetstore.get_relpath(uri))
-                }
-            }
-            return binding_config, None
-
-        if storeload_config.mode == "dmf_pull":
-            lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-            assert isinstance(lhuri, LhURI)
-            cache_path = storeload_config.config.get("cache_path", None)
-            if cache_path is None:
-                raise ValueError(
-                    "Did not find either 'cache_path' keys in storeload configuration"
-                )
-            binding_path = str(Path(cache_path) / lhuri.hash())
-            lhuristr = URI.get_uristr(lhuri)
-            lh_metadata = Asset(uri=lhuri).get_metadata()
-            lhpull_config = {
-                "use_aspera": self.dmf_use_aspera,
-                "path": binding_path,
-                "uri": lhuristr,
-                "lh": lh_metadata,
-            }
-            lhpull_stepuri = "space://steps/lhpull"
-            if (
-                storeload_config is not None
-                and storeload_config.config is not None
-                and "step_uri" in storeload_config.config
-            ):
-                lhpull_stepuri = storeload_config.config["step_uri"]
-            binding_config = {
-                BINDING_KEY: {
-                    "path": str(Path(binding_path) / assetstore.get_subdir(uri))
-                }
-            }
-            return binding_config, BuildTargetStepConfig(
-                step_uri=lhpull_stepuri, config={"lhpull_config": lhpull_config}
-            )
-        raise ValueError(f"No known mode of loading {uri}")
-
-    async def pushasset_lhstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs,
-    ) -> Any:
-        """
-        Allow for a random folder/file to be copied from any mounted storage in the cluster to a lh bucket
-        """
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-        lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(lhuri, LhURI)
-        logger.info("binding type %s value %s", type(binding), binding)
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, actual: {type(binding)} {binding}"
-        assert (
-            "path" in binding
-        ), f"expected 'path' to be in the binding, actual: {binding}"
-        binding_path = binding["path"]
-        logger.info("binding_path: %s", binding_path)
-        binding_path_path = Path(binding_path)
-        logger.info("binding_path_path: %s", binding_path_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"expected at least 2 parts to the path: {binding_path_path}"
-        binding_path_path_paths = binding_path_path.parts[1]
-        volume = str(binding_path_path_paths)
-        logger.info("volume: %s", volume)
-        lhuristr = URI.get_uristr(lhuri)
-        lhpush_config = {
-            "use_aspera": K8S_USE_ASPERA,
-            "path": binding_path,
-            "volume": volume,
-            "uri": lhuristr,
-            "binding_id": binding_id,
-            "lh": Asset(lhuri).get_metadata(),
-        }
-        lhpush_stepuri = "space://steps/lhpush"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            lhpush_stepuri = storepush_config.config["step_uri"]
-        return BuildTargetStepConfig(
-            step_uri=lhpush_stepuri, config={"lhpush_config": lhpush_config}
         )
 
     async def test_list_pods(self: Self, **kwargs) -> None:

@@ -44,8 +44,9 @@ def test_precedence_env_over_forwarded_over_yaml(tmp_path):
     cfg.write_text(
         "default_sql_schema: from_yaml\n"
         "web_ui_url: https://ui.example.com\n"
+        # Retired Lakehouse keys: unknown keys are ignored, so old files still load.
         "public_space_lh_subnamespace: public_x\n"
-        "lakehouse_environment: IGNORED\n"  # unknown keys are ignored
+        "lakehouse_environment: IGNORED\n"
         "hf_enterprise_organizations: [a, b]\n"
     )
     environ = {
@@ -60,7 +61,6 @@ def test_precedence_env_over_forwarded_over_yaml(tmp_path):
     assert s.default_sql_schema == "from_env"
     assert s.web_ui_url == "https://forwarded.example.com"
     assert s.default_space == "env"
-    assert s.public_space_lh_subnamespace == "public_x"
     assert s.hf_enterprise_organizations == ["a", "b"]
 
 

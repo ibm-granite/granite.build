@@ -10,7 +10,6 @@ from libgbtest.storage.step_storage import StepStorageTestSupport
 from libgbtest.storage.target_storage import TargetStorageTestSupport
 from libgbtest.utils import AbstractSingletonStorageUsingTest
 
-from gbcommon.uri.lh import LhURI
 from gbserver.lineage.lineage_reconciler import expected_run_count
 from gbserver.storage.singleton_storage import get_storage_factory
 from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
@@ -74,13 +73,10 @@ class AbstractLineageTest(AbstractSingletonStorageUsingTest):
     def _get_storage_factory(cls):
         return get_storage_factory()
 
-    def test_add_from_build_lh(self):
-        self._helper_for_test_add_from_build(False)
+    def test_add_from_build(self):
+        self._helper_for_test_add_from_build()
 
-    def test_add_from_build_non_lh(self):
-        self._helper_for_test_add_from_build(True)
-
-    def _helper_for_test_add_from_build(self, use_non_lh_artifact):
+    def _helper_for_test_add_from_build(self):
         build_storage = self.storage.build_storage
         target_storage = self.storage.target_storage
         step_storage = self.storage.step_storage
@@ -91,61 +87,32 @@ class AbstractLineageTest(AbstractSingletonStorageUsingTest):
         # Create the build that will hold our targets
         build = bsts._get_test_item(0)
         build_storage.add(build)
-        model_table = "a_model_table"
-        fileset_table = "a_fileset_table"
-
         # Create 1st target in our build
         targetrun0 = tsts._get_test_item(0)
 
         input_artifact0 = asts._get_test_item(0)
         input_artifact0.created_by_build_id = ""
         input_artifact0.created_by_target_id = ""
-        input_artifact0.uri = (
-            "env://foo.bar"
-            if use_non_lh_artifact
-            else LhURI.get_table_uri(table_name=input_artifact0.name)
-        )
+        input_artifact0.uri = "env://foo.bar"
         artifact_registry.add(input_artifact0)
 
         input_artifact1 = asts._get_test_item(1)
         input_artifact1.created_by_build_id = ""
         input_artifact1.created_by_target_id = ""
-        input_artifact1.uri = (
-            "env://foo.bar/dataset_table"
-            if use_non_lh_artifact
-            else LhURI.get_dataset_uri(
-                dataset_name=input_artifact1.name, table_name="dataset_table"
-            )
-        )
+        input_artifact1.uri = "env://foo.bar/dataset_table"
         artifact_registry.add(input_artifact1)
 
         input_artifact2 = asts._get_test_item(2)
         input_artifact2.created_by_build_id = ""
         input_artifact2.created_by_target_id = ""
-        input_artifact2.uri = (
-            "other://foo.bar/fset-123"
-            if use_non_lh_artifact
-            else LhURI.get_fileset_uri(
-                table_name=fileset_table,
-                fileset_label=input_artifact2.name,
-                fileset_version="fset-123",
-            )
-        )
+        input_artifact2.uri = "other://foo.bar/fset-123"
         artifact_registry.add(input_artifact2)
 
         output_artifact0 = asts._get_test_item(3)
         output_artifact0.name = targetrun0.name + "_output"
         output_artifact0.created_by_build_id = build.uuid
         output_artifact0.created_by_target_id = targetrun0.uuid
-        output_artifact0.uri = (
-            "more:/foo.bar/123"
-            if use_non_lh_artifact
-            else LhURI.get_model_uri(
-                table_name=model_table,
-                model_label=output_artifact0.name,
-                model_revision="123",
-            )
-        )
+        output_artifact0.uri = "more:/foo.bar/123"
         artifact_registry.add(output_artifact0)
 
         step0 = ssts._get_test_item(0)
@@ -170,15 +137,7 @@ class AbstractLineageTest(AbstractSingletonStorageUsingTest):
         output_artifact1.name = targetrun1.name + "_output"
         output_artifact1.created_by_build_id = build.uuid
         output_artifact1.created_by_target_id = targetrun1.uuid
-        output_artifact1.uri = (
-            "more:/foo.bar/123"
-            if use_non_lh_artifact
-            else LhURI.get_model_uri(
-                table_name=model_table,
-                model_label=output_artifact1.name,
-                model_revision="abc",
-            )
-        )
+        output_artifact1.uri = "more:/foo.bar/123"
         artifact_registry.add(output_artifact1)
 
         step1 = ssts._get_test_item(1)
@@ -202,45 +161,21 @@ class AbstractLineageTest(AbstractSingletonStorageUsingTest):
         output_artifact2.name = targetrun2.name + "_output1"
         output_artifact2.created_by_build_id = build.uuid
         output_artifact2.created_by_target_id = targetrun2.uuid
-        output_artifact2.uri = (
-            "table:/foo.bar/xyz"
-            if use_non_lh_artifact
-            else LhURI.get_model_uri(
-                table_name=model_table,
-                model_label=output_artifact2.name,
-                model_revision="xyz",
-            )
-        )
+        output_artifact2.uri = "table:/foo.bar/xyz"
         artifact_registry.add(output_artifact2)
 
         output_artifact3 = asts._get_test_item(6)
         output_artifact3.name = targetrun2.name + "_output2a"
         output_artifact3.created_by_build_id = build.uuid
         output_artifact3.created_by_target_id = targetrun2.uuid
-        output_artifact3.uri = (
-            "model:/foo.bar/abc"
-            if use_non_lh_artifact
-            else LhURI.get_model_uri(
-                table_name=model_table,
-                model_label=output_artifact3.name,
-                model_revision="abc",
-            )
-        )
+        output_artifact3.uri = "model:/foo.bar/abc"
         artifact_registry.add(output_artifact3)
 
         output_artifact4 = asts._get_test_item(7)
         output_artifact4.name = targetrun2.name + "_output2b"
         output_artifact4.created_by_build_id = build.uuid
         output_artifact4.created_by_target_id = targetrun2.uuid
-        output_artifact4.uri = (
-            "model:/foo.bar/abc"
-            if use_non_lh_artifact
-            else LhURI.get_model_uri(
-                table_name=model_table,
-                model_label=output_artifact4.name,
-                model_revision="abc",
-            )
-        )
+        output_artifact4.uri = "model:/foo.bar/abc"
         artifact_registry.add(output_artifact4)
 
         step2 = ssts._get_test_item(2)

@@ -545,21 +545,19 @@ class BuildConfig(Config):
         return errors
 
     def __validate_lh_output_uris(self: Self) -> GBValidationErrors:
-        """Parse literal lh:// output URIs so LhURI's rules (e.g. reserved table
-        names) fail at submit time. Templated URIs are checked at push time.
+        """Reject lh:// output URIs: Lakehouse artifact storage has been removed.
+        Literal and templated URIs alike fail at submit time.
         """
-        from gbcommon.uri.lh import LH_URI_SCHEME
-
         errors = GBValidationErrors()
         for target_name, target in self.targets.items():
             for output_name, output in (target.outputs or {}).items():
                 uri = output.uri
-                if not uri or not uri.startswith(f"{LH_URI_SCHEME}://") or "{{" in uri:
-                    continue
-                try:
-                    URI.get_uri(uri)
-                except ValueError as e:
-                    errors.add(f"Target `{target_name}` Output `{output_name}`: {e}")
+                if uri and uri.startswith("lh://"):
+                    errors.add(
+                        f"Target `{target_name}` Output `{output_name}`: "
+                        "lh:// URIs are no longer supported; Lakehouse artifact "
+                        "storage has been removed"
+                    )
         return errors
 
     def my_validate(self: Self) -> GBValidationErrors:
