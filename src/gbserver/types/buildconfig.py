@@ -13,7 +13,6 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from gbcommon.types.gbenvconfig import is_standalone
 from gbcommon.uri.env import is_relative_env_uri
 from gbcommon.uri.uri import URI
 from gbserver.types.artifact import ArtifactType
@@ -24,6 +23,7 @@ from gbserver.types.constants import (
     CURRENT_BUILD_YAML_VERSION,
     FILE_SCHEME,
 )
+from gbserver.types.deployment import is_standalone_server
 from gbserver.types.validation import GBValidationErrors, GBValidationErrorType
 from gbserver.utils.logger import get_logger
 from gbserver.utils.template import fill_template
@@ -52,7 +52,7 @@ def reject_host_file_uri(uri: Optional[str], field: str) -> None:
         ValueError: If the server is not STANDALONE and the URI is, or may render
             to, a ``file:`` URI.
     """
-    if not is_standalone() and may_be_file_uri(uri, FILE_SCHEME):
+    if not is_standalone_server() and may_be_file_uri(uri, FILE_SCHEME):
         raise ValueError(
             f"{field} '{uri}': file: URIs are only allowed on a standalone server"
         )
@@ -475,7 +475,7 @@ class BuildConfig(Config):
             GBValidationErrors: one error per offending URI (none in STANDALONE).
         """
         errors = GBValidationErrors()
-        if is_standalone():
+        if is_standalone_server():
             return errors
         hint = "file: URIs are only allowed on a standalone server"
         for target_name, target in self.targets.items():

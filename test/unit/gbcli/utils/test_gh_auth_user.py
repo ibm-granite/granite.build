@@ -5,7 +5,7 @@
 """``get_user`` resolves the stored GitHub identity without a /user round-trip,
 and the 401 error raised by the gbserver helpers carries a re-login hint."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
@@ -15,6 +15,7 @@ from gbcli.utils.gbserver_errors import (
     GBServerHTTPError,
     gbserver_http_error,
 )
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 pytestmark = pytest.mark.standalone
 
@@ -39,7 +40,12 @@ def github_creds(tmp_path):
         patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ),
-        patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+        patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=False,
+        ),
         patch(
             "gbcli.utils.gh_auth.get_gh_credentials_section",
             return_value="user.github",
@@ -113,7 +119,7 @@ class TestReloginHint:
             (None, "'gb auth login'"),
             ("github", "'gb auth login'"),
             ("sso", "'gb auth login --sso'"),
-            ("apikey", "'gb auth login --gbserver'"),
+            ("apikey", "'gb auth login --api-key'"),
         ],
     )
     def test_hint_follows_default_provider(self, tmp_path, provider, command):
@@ -124,14 +130,24 @@ class TestReloginHint:
                 "gbcli.utils.cli_config.get_local_gb_config",
                 return_value=str(tmp_path),
             ),
-            patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+            patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
         ):
             assert command in gbserver_errors.relogin_hint()
             assert command in GBServerAuthError("Invalid token").detail
 
     def test_standalone_points_at_gbserver_login(self):
-        with patch("gbcommon.types.gbenvconfig.is_standalone", return_value=True):
-            assert "'gb auth login --gbserver'" in gbserver_errors.relogin_hint()
+        with patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=True,
+        ):
+            assert "'gb auth login --api-key'" in gbserver_errors.relogin_hint()
 
     def test_corrupt_credentials_fall_back_without_exiting(self, tmp_path):
         """GBCredentials() would sys.exit() on bad TOML; building an error must not."""
@@ -140,7 +156,12 @@ class TestReloginHint:
             patch(
                 "gbcli.utils.cli_config.get_local_gb_config", return_value=str(tmp_path)
             ),
-            patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False),
+            patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ),
         ):
             assert "'gb auth login'" in gbserver_errors.relogin_hint()
 

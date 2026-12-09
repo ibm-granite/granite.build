@@ -60,6 +60,8 @@ GROUP_AUTH_PROVIDERS = "gbserver.auth_providers"
 GROUP_RESILIENCE_STRATEGIES = "gbserver.resilience_strategies"
 GROUP_BUILTIN_STEPS = "gbserver.builtin_steps"
 GROUP_CLI_PLUGINS = "gbcli.plugins"
+# Context name -> gbserver URL presets (a dict, or a callable returning one).
+GROUP_CLI_CONTEXT_PRESETS = "gbcli.context_presets"
 
 
 # Loaded entry points, cached per group. A group's entry-point table is fixed

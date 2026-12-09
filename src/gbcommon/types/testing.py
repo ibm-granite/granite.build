@@ -9,7 +9,7 @@
 import os
 from typing import Optional
 
-from gbcommon.types.gbenvconfig import getenv_boolean
+from gbcommon.utils.env import getenv_boolean
 
 _GBTEST_PREFIX = "GBTEST_"
 

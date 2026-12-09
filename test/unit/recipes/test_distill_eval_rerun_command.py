@@ -263,7 +263,7 @@ def _fake_gb(monkeypatch):
 
     def run(cmd, **kw):
         calls.append(cmd)
-        assert cmd[0] == "gb" and kw["env"]["GB_ENVIRONMENT"]
+        assert cmd[0] == "gb" and "env" in kw
         sub = cmd[2]
         if sub == "status":
             out = json.dumps(state["status"])

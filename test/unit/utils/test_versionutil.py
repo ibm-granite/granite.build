@@ -33,7 +33,7 @@ def _tag(name, sha=None):
 class TestEvaluateVersionStatus:
     def test_no_credentials_required(self, monkeypatch):
         """The check never touches GitHub credentials/login — only the public API."""
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
         called = {}
 

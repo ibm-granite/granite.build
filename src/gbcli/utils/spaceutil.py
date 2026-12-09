@@ -3,16 +3,13 @@
 import logging
 from datetime import datetime, timedelta
 
-from gbcli.utils.gbconstants import (
-    SPACE_TIMESTAMP_DELTA_HOURS,
-    gb_environment,
-)
+from gbcli.utils.context import cli_config, profiles_section, spaces_section
+from gbcli.utils.gbconstants import SPACE_TIMESTAMP_DELTA_HOURS
 from gbcli.utils.gbcredentials import (
     ConfigLockException,
     GBConfig,
 )
 from gbcli.utils.gbserver import get_remote_spaces
-from gbcommon.types.gbenvconfig import gb_environment_config, is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +71,9 @@ def resolve_space(github_token: str, space=None, callback=None):
 
     # In standalone mode, get_spaces() returns remote spaces directly.
     # Resolve space by name without going through the profile layer.
-    if is_standalone():
+    if cli_config().spaces_from_server:
         space_name = (
-            gb_environment_config().default_space
+            (cli_config().default_space or "")
             if (not space or space == "default")
             else space
         )
@@ -93,7 +90,7 @@ def resolve_space(github_token: str, space=None, callback=None):
             )
         return found_space
 
-    config_profile_name = gb_environment_config().config_profile
+    config_profile_name = profiles_section()
     if config_profile_name:
         gbconfig = GBConfig()
         config_profile = gbconfig.get_section(config_profile_name)
@@ -170,7 +167,7 @@ def save_new_spaces(remote_spaces, callback=None):
     # Saving the remote space list in the config file
     gbconfig = GBConfig()
 
-    space_section = gb_environment_config().config_spaces
+    space_section = spaces_section()
     gbconfig.set(
         "expiration_timestamp",
         expiration_timestamp,
@@ -201,14 +198,14 @@ def get_spaces(github_token: str, callback=None):
     """
     makes a call to gbserver if new spaces are needed from remote
     """
-    if is_standalone():
+    if cli_config().spaces_from_server:
         # In standalone mode, skip caching and always fetch directly from gbserver.
         logger.info("fetching user spaces from GBSERVER (standalone)")
         return get_remote_spaces(github_token, callback)
 
     try:
         gbconfig = GBConfig()
-        config_spaces_name = gb_environment_config().config_spaces
+        config_spaces_name = spaces_section()
         spaces = gbconfig.get("spaces", config_spaces_name)
         expiration_timestamp = gbconfig.get("expiration_timestamp", config_spaces_name)
         if not spaces:
@@ -237,7 +234,7 @@ def get_profile(profile_name="default"):
     try:
         format_profile_check()
         gbconfig = GBConfig()
-        config_profile_name = gb_environment_config().config_profile
+        config_profile_name = profiles_section()
         profile_arr = gbconfig.get_section(config_profile_name)
         profile = next(
             (profile for profile in profile_arr if profile.get("name") == profile_name),
@@ -256,7 +253,7 @@ def save_profile(space_key: str, space_name: str, profile_name="default"):
     format_profile_check()
     profile_space = "profiles"
     gbconfig = GBConfig()
-    config_spaces = gb_environment_config().config_spaces
+    config_spaces = spaces_section()
     space_profiles = gbconfig.get(profile_space, config_spaces)
     for profile in space_profiles:
         if profile.get("name") == profile_name:
@@ -270,7 +267,7 @@ def save_profile(space_key: str, space_name: str, profile_name="default"):
 def format_profile_check():
     profile_space = "profiles"
     gbconfig = GBConfig()
-    config_section = gb_environment_config().config_spaces
+    config_section = spaces_section()
     space_profiles = gbconfig.get(profile_space, config_section)
 
     # confirm if existing_space_profiles is an array or does not exist

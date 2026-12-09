@@ -12,12 +12,12 @@ import json
 import os
 
 from gbcommon.types.constants import get_gb_home_dir
-from gbcommon.types.gbenvconfig import is_standalone
 from gbserver.types.constants import (
     ENV_VAR_USER_SECRET_DIR,
     ENV_VAR_USER_SECRET_MANAGER,
     ENV_VAR_USER_SECRET_MANAGER_CONFIG,
 )
+from gbserver.types.deployment import is_standalone_server
 from gbserver.usersecretmanager.usersecretmanager import UserSecretManager
 from gbserver.utils.logger import get_logger
 
@@ -39,7 +39,7 @@ def get_user_secret_manager() -> UserSecretManager:
     the IBM-free local backend, and overrides are honored regardless of module
     import/reload ordering.
     """
-    default_manager = "local" if is_standalone() else "ibmcloud"
+    default_manager = "local" if is_standalone_server() else "ibmcloud"
     manager_type = os.getenv(ENV_VAR_USER_SECRET_MANAGER, default_manager)
     config: dict = {}
     if manager_type == "local":

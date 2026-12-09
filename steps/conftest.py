@@ -110,7 +110,7 @@ def _fixtures_plugin(module: ModuleType) -> ModuleType:
 def _check_test_env() -> Iterator[None]:
     """Override ``test/conftest.py``'s guard of the same name for step tests.
 
-    Keeps its refusal to run with ``GB_ENVIRONMENT=PROD`` but drops its
+    Keeps its refusal to run as the PROD deployment but drops its
     ``check_cloud_config()`` for ``ibm``-marked tests, which asserts that
     ``IBM_CLOUD_API_KEY`` and a GitHub token are set. ``ibm`` step tests don't
     use those: they run on the space ``make space`` renders (``type: local``
@@ -129,7 +129,7 @@ def _check_test_env() -> Iterator[None]:
     """
     from gbserver.types.constants import GB_ENVIRONMENT
 
-    assert GB_ENVIRONMENT != "PROD", "Refusing to run tests with GB_ENVIRONMENT=PROD."
+    assert GB_ENVIRONMENT != "PROD", "Refusing to run tests as the PROD deployment."
     yield
 
 

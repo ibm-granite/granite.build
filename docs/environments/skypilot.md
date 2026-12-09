@@ -426,7 +426,7 @@ confined to the step's own assets.
 
 **Host paths are standalone-only.** Local sources are copied from the gbserver host, so an **absolute
 path or `file://` source** names a file on the server itself. Only a standalone server
-(`GB_ENVIRONMENT=STANDALONE`, your own machine) uses them unchanged. On any other server they are
+(`gbserver standalone`, your own machine) uses them unchanged. On any other server they are
 rejected, as is a relative source that leaves the `step.yaml` dir through a symlink, or a relative
 source with no step directory to resolve it against. This applies wherever `file_mounts` comes from:
 `step.yaml`, the build.yaml step `config:`, or the environment.

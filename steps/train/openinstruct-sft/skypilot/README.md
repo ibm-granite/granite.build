@@ -275,7 +275,7 @@ credentials or the BlueVela key present they provision real clusters:
 ```bash
 cd steps/train/openinstruct-sft/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE pytest test -m "not extended"
+  pytest test -m "not extended"
 ```
 
 The two build tests are marked `extended` and train three steps on a real GPU. Both
@@ -302,7 +302,7 @@ generated space's secrets, per `docs/environments/skypilot-aws.md`.
 ```bash
 export AWS_PROFILE=gb-skypilot
 make -C steps/train/openinstruct-sft/skypilot space
-cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
   python -m pytest -s test/aws -k test_runner    # with the repo .venv active
 ```
 
@@ -318,7 +318,7 @@ import job before the GPU job (about 10 minutes, plus CPU-partition queueing; se
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot space
-cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
   python -m pytest -s test/slurm-bluevela -k test_runner    # with the repo .venv active
 ```
 

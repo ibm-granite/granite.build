@@ -3,6 +3,7 @@
 import importlib
 import os
 import re
+import tempfile
 from typing import Optional
 
 import pytest
@@ -73,7 +74,7 @@ logger = get_logger(__name__)
 # Authoritative clean snapshot of all GB* environment variables, captured once
 # per xdist worker process at the end of pytest_sessionstart (after set_test_env
 # has loaded secrets/defaults). Standalone tests start a real server in a daemon
-# thread that mutates os.environ (GB_ENVIRONMENT=STANDALONE, GBSERVER_AUTH_MODE=
+# thread that mutates os.environ (GBSERVER_MODE=standalone, GBSERVER_AUTH_MODE=
 # apikey via setdefault) and never reverts it; the daemon can also write env
 # AFTER a test's teardown. Restoring to a per-test snapshot would therefore
 # "restore" to already-polluted state, so _restore_gb_env_vars restores to this
@@ -93,7 +94,6 @@ SECRET_MANAGER_ENDPOINT = "https://c78b6ab2-edd0-407e-afac-5892d6017045.us-south
 
 TEST_REQUIRED_ENV_VARS = [
     # GB Server Configuration
-    "GB_ENVIRONMENT",
     "GBSERVER_RAISE_BUILD_EXCEPTIONS",  # Have build tests fail on buildrunner exceptions
     # GB Test Configuration
     "GBTEST_HAS_COMPUTE_CLUSTER_ACCESS",
@@ -114,7 +114,6 @@ TEST_REQUIRED_ENV_VARS = [
 ]
 
 DEFAULT_NON_SECRET_ENV_VAR_VALUES = {}
-DEFAULT_NON_SECRET_ENV_VAR_VALUES["GB_ENVIRONMENT"] = "DEV"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_COMPUTE_CLUSTER_ACCESS"] = "True"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBTEST_HAS_GB_CLUSTER_ACCESS"] = "True"
 DEFAULT_NON_SECRET_ENV_VAR_VALUES["GBSERVER_RAISE_BUILD_EXCEPTIONS"] = "True"
@@ -230,7 +229,7 @@ def _reset_space_access_manager():
 
     Tests that call _run_standalone() set a StandaloneSpaceAccessManager
     singleton that persists in the xdist worker process.  So does importing
-    gbserver.api.root_api under GB_ENVIRONMENT=STANDALONE (its get_app() runs the
+    gbserver.api.root_api in standalone mode (its get_app() runs the
     CLI group, whose check_and_init_for_standalone() installs it), which happens
     at collection, before any test. Resetting on entry too means the first test
     on a worker gets the default StorageSpaceAccessManager, like the rest;
@@ -268,7 +267,7 @@ def _reset_lineage_store():
 
     The lineage store backend is selected by a feature flag evaluated once at
     first use.  Without a reset, a test that patches the flag (or reloads
-    constants with a different GB_ENVIRONMENT) can leave a stale backend that
+    constants with a different server mode) can leave a stale backend that
     causes subsequent tests to write/read lineage from the wrong store.
     """
     yield
@@ -282,11 +281,11 @@ def _restore_gb_env_vars():
     """Restore all GB* environment variables to the worker baseline after each test.
 
     Standalone tests (test/e2e/standalone/*) start a real server via
-    _run_standalone() in a daemon thread. That thread sets GB_ENVIRONMENT=
+    _run_standalone() in a daemon thread. That thread sets GBSERVER_MODE=
     STANDALONE and (via check_and_init_for_standalone) setdefault()s
     STANDALONE_ENV_DEFAULTS, including GBSERVER_AUTH_MODE=apikey, into the shared
     worker os.environ. These mutations escape the test's patch.dict (which does
-    not cover GB_ENVIRONMENT and whose context exits while the daemon thread is
+    not cover GBSERVER_MODE and whose context exits while the daemon thread is
     still alive). A later test on the same xdist worker then reads the leaked
     GBSERVER_AUTH_MODE live (gbserver.api.auth reads os.getenv at request time),
     runs in apikey mode, resolves every request to user 'standalone', and 401s.
@@ -298,7 +297,7 @@ def _restore_gb_env_vars():
 
     This also subsumes the former test/unit/standalone/conftest.py fixture that
     restored a hand-listed subset of standalone leak keys: it covered fewer keys
-    (only the STANDALONE_ENV_DEFAULTS that is_standalone() setdefault()s) and its
+    (only the STANDALONE_ENV_DEFAULTS that standalone mode setdefault()s) and its
     constants reload / lineage-store reset are redundant — every standalone test
     that mutates constants self-restores via monkeypatch + a finally-reload, and
     the lineage singleton is already reset by _reset_lineage_store above.
@@ -355,7 +354,7 @@ def _default_mock_in_mock_mode(mock_var: str, live_var: str) -> None:
         mock_var: the mock flag, e.g. GBTEST_MOCK_HF or GBTEST_MOCK_COS.
         live_var: the whole-run live opt-in, e.g. GBTEST_LIVE_HF.
     """
-    from gbcommon.types.gbenvconfig import getenv_boolean
+    from gbcommon.utils.env import getenv_boolean
 
     mocked = True
     if os.environ.get(mock_var, "").strip():
@@ -388,6 +387,11 @@ def pytest_sessionstart(session):
     # would otherwise aim a live push at the production group. setdefault, so an
     # explicit value from the caller's environment still wins.
     os.environ.setdefault(ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT, "STAGING")
+
+    # Isolate gbcli's ~/.gbcli: a developer's saved contexts (current-context
+    # pointing at a shared server) must never leak into tests. Forced, not
+    # setdefault; tests needing their own dir monkeypatch it.
+    os.environ["GB_CONFIG"] = tempfile.mkdtemp(prefix="gbtest-gbcli-")
     logger.info(
         "%s=%s",
         ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT,
@@ -461,33 +465,10 @@ def pytest_sessionstart(session):
         enable_env_var_override = value == "true"
         set_test_env(sps_api_key, enable_env_var_override)
 
-        # If GBTEST_GB_CLUSTER_PROJECT is set, also set the backend namespace and buildrunnerjob namespace
-        # so that runtime code uses the same namespace as the test cluster login
+        # If GBTEST_GB_CLUSTER_PROJECT is set, run buildrunner jobs in that namespace
+        # so runtime code uses the same namespace as the test cluster login.
         gbtest_cluster_project = os.getenv("GBTEST_GB_CLUSTER_PROJECT")
         if gbtest_cluster_project:
-            gb_env = os.getenv("GB_ENVIRONMENT", "STAGING").upper()
-            if gb_env == "STAGING":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            elif gb_env == "DEV":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_DEV"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_DEV={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            elif gb_env == "PROD":
-                os.environ["GBSERVER_BACKEND_SERVER_NAMESPACE_PROD"] = (
-                    gbtest_cluster_project
-                )
-                logger.info(
-                    f"Setting GBSERVER_BACKEND_SERVER_NAMESPACE_PROD={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
-                )
-            # Also set BUILDRUNNERJOB_NAMESPACE directly
             os.environ["GBSERVER_BUILDRUNNERJOB_NAMESPACE"] = gbtest_cluster_project
             logger.info(
                 f"Setting GBSERVER_BUILDRUNNERJOB_NAMESPACE={gbtest_cluster_project} based on GBTEST_GB_CLUSTER_PROJECT"
@@ -522,7 +503,7 @@ def pytest_sessionstart(session):
     # Unconditional (outside the live/mock branches) so it also runs in mock
     # mode where the SPS block above is skipped. _restore_gb_env_vars resets
     # os.environ's GB* keys to this baseline after every test, so a standalone
-    # test cannot leak GB_ENVIRONMENT/GBSERVER_AUTH_MODE into later tests on the
+    # test cannot leak GBSERVER_MODE/GBSERVER_AUTH_MODE into later tests on the
     # same worker. See https://github.com/ibm-granite/granite.build/issues/142
     _GB_ENV_BASELINE.clear()
     _GB_ENV_BASELINE.update({k: v for k, v in os.environ.items() if k.startswith("GB")})
@@ -730,10 +711,29 @@ from libgbtest.mode import should_use_live  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _no_real_browser(request, monkeypatch):
+    """Fail, rather than open a browser, unless the test is marked ``browser``.
+
+    CI has no browser, and a local run must not pop up tabs.
+    """
+    if request.node.get_closest_marker("browser") is not None:
+        return
+    import webbrowser
+
+    def refuse(url, *args, **kwargs):
+        pytest.fail(
+            f"test tried to open a browser at {url}; mark it @pytest.mark.browser"
+        )
+
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, refuse)
+
+
+@pytest.fixture(autouse=True)
 def _check_test_env(request):
     """Guard the test environment for every test.
 
-    - Always: refuse to run with GB_ENVIRONMENT=PROD.
+    - Always: refuse to run as the PROD deployment.
     - For tests marked ``ibm``: assert the IBM/cloud secret bundle is present
       (no-op in mock mode).  This replaces the old per-class
       ``_is_cloud_config_required`` gate — the requirement now tracks the
@@ -741,7 +741,7 @@ def _check_test_env(request):
     """
     from gbserver.types.constants import GB_ENVIRONMENT
 
-    assert GB_ENVIRONMENT != "PROD", "Refusing to run tests with GB_ENVIRONMENT=PROD."
+    assert GB_ENVIRONMENT != "PROD", "Refusing to run tests as the PROD deployment."
     if request.node.get_closest_marker("ibm"):
         from libgbtest.utils import check_cloud_config
 
@@ -897,11 +897,11 @@ def allow_bash_environment():
     """Allow constructing the Bash environment in a non-STANDALONE test run.
 
     Bash refuses to run outside a STANDALONE server (it executes step commands
-    on the server host). Tests run as GB_ENVIRONMENT=DEV, so a test that builds
+    on the server host). Tests may run as a shared server, so a test that builds
     a Bash instance directly opts in with
     ``pytestmark = pytest.mark.usefixtures("allow_bash_environment")``.
     """
-    with patch("gbserver.environment.bash.is_standalone", return_value=True):
+    with patch("gbserver.environment.bash.is_standalone_server", return_value=True):
         yield
 
 

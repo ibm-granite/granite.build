@@ -33,9 +33,9 @@ def _registration(uri: str, art_type: ArtifactType = ArtifactType.MODEL):
 
 
 def _call_gate(uri: str, art_type: ArtifactType = ArtifactType.MODEL):
-    """Invoke register_artifact in a PROD environment with a dummy request."""
+    """Invoke register_artifact with the prod-safe gate on and a dummy request."""
     request = MagicMock()
-    with patch.object(artifacts_module, "GB_ENVIRONMENT", "PROD"):
+    with patch.object(artifacts_module, "REQUIRE_PROD_SAFE_ARTIFACTS", True):
         return register_artifact(request, _registration(uri, art_type))
 
 

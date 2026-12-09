@@ -126,11 +126,11 @@ The run-relevant environment variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `GB_ENVIRONMENT` | `DEV` / `STAGING` / `PROD` / `STANDALONE` — selects cluster, namespace, storage, and standalone defaults. |
+| `GBSERVER_MODE` | `standalone` (default) or `shared`. Suites run standalone unless set; the `ibm` targets set `shared` and need that deployment's [settings](../configuration/deployment.md). |
 | `GBTEST_MODE` | `mock` (quick suite) or `live` (extended/CI). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread`. Use `thread` for local test runs. |
 | `GBTEST_SPS_IBMCLOUD_API_KEY` | Loads test secrets from IBM Cloud Secrets Manager (SPS). |
-| `GBTEST_STANDALONE_ENVIRONMENT` | Under `GB_ENVIRONMENT=STANDALONE`, which environment's HF resource group pushes target. The **source** default is empty, i.e. the production `gbspace-public` a real standalone user must get; `test/conftest.py` defaults it to `STAGING` for any pytest run, so tests push to a group the CI token can write. Set it explicitly (including to empty) to override. |
+| `GBTEST_STANDALONE_ENVIRONMENT` | On a standalone server, which environment's HF resource group pushes target. The **source** default is empty, i.e. the production `gbspace-public` a real standalone user must get; `test/conftest.py` defaults it to `STAGING` for any pytest run, so tests push to a group the CI token can write. Set it explicitly (including to empty) to override. |
 | `GBTEST_ENABLE_MANUAL_TESTS` | Set to `1` to run tests marked `@manual_testing_only` (from `libgbtest.constants`) — manual-only tests that depend on external, possibly-unpushed resources (private repos, unpushed assets steps, cluster SSH, real secrets). Skipped otherwise, including in CI. See the test's docstring for its specific prerequisites. |
 | `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE` | When `true`, a locally-set env var supersedes the value `conftest.set_test_env` fetches from SPS (default `false`, so the SPS secret wins). Set it alongside a local write `HF_TOKEN` to push with your own token instead of the shared `hf-token` secret (see the hf:// push note below). |
 | **IBM infrastructure** | For `ibm`-marked / live-cluster tests: |
@@ -161,8 +161,7 @@ The repo ships a `.vscode/settings.json` that enables pytest discovery:
 
 so the Test Explorer lists and runs tests out of the box (against the activated `.venv`). Set the
 environment variables above through the Python test configuration, or via an `env` block in a
-`launch.json` config — the repo's `launch.json` includes a `gbserver build-runner` example that pins
-`GB_ENVIRONMENT=STANDALONE`.
+`launch.json` config.
 
 > **Caveat:** the Test Explorer's **Debug** button hangs on tests that make blocking `subprocess.wait()`
 > calls. Debug via a "pytest as module" `launch.json` config (`python -m pytest <file>::<test>`) instead.
@@ -261,8 +260,8 @@ make postgres-teardown   # stop it and delete its data, certs and credentials
   `.cache/gbtest-postgres/postgres.env`, readable only by you.
 
 The tests load that file themselves (`test/libgbtest/local_postgres.py`, imported first by
-`test/conftest.py`) in `GB_ENVIRONMENT=STANDALONE` runs, which `make extended-tests` sets. That
-covers plain `pytest` and VS Code too, as long as `GB_ENVIRONMENT=STANDALONE`. Without the file, or
+`test/conftest.py`) in standalone runs, the default (as in `make extended-tests`). That
+covers plain `pytest` and VS Code too. Without the file, or
 outside STANDALONE, the standalone SQL tests skip (`requires_local_postgres`). They also skip when the
 file is loaded but its server isn't reachable (a stopped container, or a reboot), so a stale file can't
 turn into connection failures. If setup fails, it leaves no env file. While it's loaded, its
@@ -274,7 +273,7 @@ file, which holds the password, is readable by group or others, loading it warns
 Tests marked for a hosted database skip in every STANDALONE run
 (`requires_hosted_postgres`), whether or not the local server is set up: the STANDALONE schema
 (`standalone`) doesn't exist in the hosted database, and with the env file loaded `GBSERVER_SQL_*` point
-at localhost. Run them with `GB_ENVIRONMENT=STAGING` or `DEV`. They also skip when storage is mocked
+at localhost. Run them against a shared server (`GBSERVER_MODE=shared` with its settings). They also skip when storage is mocked
 (`GBTEST_MODE=mock`, unless `GBTEST_LIVE_STORAGE=true`), where they would otherwise run on SQLite; SQLite
 has its own tests in `test/unit/storage/sqlite/`. Both kinds get the SQL storage factory from
 `PostgresStorageTestMixin` (`test/libgbtest/storage/postgres_storage.py`).
@@ -290,7 +289,7 @@ alone, call pytest directly (`make extended-tests` also refuses a dirty tree's i
 
 ```bash
 make start-rabbitmq      # localhost:5672 (AMQP) and :15672 (management), guest/guest
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
+GBTEST_MODE=live .venv/bin/pytest -m extended test/integration/messaging/test_subscribe_api_rabbitmq.py
 make stop-rabbitmq
 ```
 
@@ -317,8 +316,8 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
 # its published copy, or an integration test, by path: no make test target selects `ibm`
 # tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
 # check the secrets it loads)
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file

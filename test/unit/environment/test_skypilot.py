@@ -52,7 +52,7 @@ def skypilot_standalone():
     sources are passed through; elsewhere they are refused (see
     TestHostedMountSources).
     """
-    with patch("gbserver.environment.skypilot.is_standalone", return_value=True):
+    with patch("gbserver.environment.skypilot.is_standalone_server", return_value=True):
         yield
 
 
@@ -182,7 +182,9 @@ class TestHostedMountSources:
 
     @pytest.fixture(autouse=True)
     def _hosted(self):
-        with patch("gbserver.environment.skypilot.is_standalone", return_value=False):
+        with patch(
+            "gbserver.environment.skypilot.is_standalone_server", return_value=False
+        ):
             yield
 
     @pytest.mark.parametrize(

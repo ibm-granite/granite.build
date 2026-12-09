@@ -8,12 +8,13 @@
 model source proceeds to the Lakehouse copy path.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
 
 from gbcli.commands.command_artifact import cli
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 
 def _artifact(uri):
@@ -32,7 +33,12 @@ def _artifact(uri):
 @pytest.fixture
 def copy_env():
     with (
-        patch("gbcli.commands.common_options.is_standalone", return_value=False),
+        patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
+        ),
         patch(
             "gbcli.commands.command_artifact.enforce_version_check",
             return_value=None,

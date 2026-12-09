@@ -167,13 +167,15 @@ def test_is_hostname_follows_rfc_1123(host, valid):
 
 
 def test_token_candidates_are_per_host(monkeypatch):
+    # The legacy GBSERVER_GITHUB_TOKEN belongs to the default (Enterprise) host.
+    monkeypatch.setattr("gbserver.utils.git_auth.DEFAULT_GH_DOMAIN", "ghe.example.com")
     monkeypatch.setenv("GBSERVER_GITHUB_TOKEN", "enterprise-service")
     monkeypatch.setenv("GBSERVER_GIT_TOKEN_GITHUB_COM", "public-service")
     secrets = {
         "GIT_TOKEN_GIT_EXAMPLE_COM": "example-build",
         "GIT_TOKEN_GITHUB_COM": "public-build",
     }
-    assert [c.token for c in get_token_candidates(DEFAULT_GH_DOMAIN, secrets)] == [
+    assert [c.token for c in get_token_candidates("ghe.example.com", secrets)] == [
         "enterprise-service"
     ]
     assert [c.token for c in get_token_candidates("github.com", secrets)] == [

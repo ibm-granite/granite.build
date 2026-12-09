@@ -42,6 +42,7 @@ from gbserver.types.constants import (
     ENV_URI_SCHEME,
     GB_ENVIRONMENT,
     LAKEHOUSE_ENVIRONMENT,
+    REQUIRE_PROD_SAFE_ARTIFACTS,
     get_hf_token,
 )
 from gbserver.utils.logger import get_logger
@@ -323,10 +324,10 @@ def register_artifact(
     new_artifact = artifact
     _validate_lh_uri(new_artifact.uri)
 
-    # Only allow artifacts whose URI type is production-safe in the PROD env.
+    # Where required, only allow artifacts whose URI type is production-safe.
     # HfURI is always safe (HF host is env-independent); LhURI is safe only when
     # it points at the production Lakehouse host; all other URI types are rejected.
-    if GB_ENVIRONMENT == "PROD":
+    if REQUIRE_PROD_SAFE_ARTIFACTS:
         uri_obj = URI.get_uri(new_artifact.uri)
         if not uri_obj.is_prod_safe():
             raise HTTPException(

@@ -23,12 +23,11 @@ from gbcli.services.service_artifact import (
     lookup_hf_resource_group_id,
 )
 from gbcli.utils.checksum import calculate_checksum_
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     ARTIFACT_LIST_HEADERS,
     CLIPBOARD_CHAR,
     DEFAULT_CHECKSUM_CONCURRENCY,
-    HF_ENTERPRISE_ORGANIZATIONS,
-    HF_ORGANIZATION_DEFAULT,
     LAKEHOUSE_FILESET_SHARED_TABLE_NAME,
     LAKEHOUSE_FILESET_TABLE_NAME,
     LAKEHOUSE_MODEL_SHARED_TABLE,
@@ -56,7 +55,6 @@ from gbcli.utils.utils import (
     render_pretty,
     validate_tags,
 )
-from gbcommon.types.gbenvconfig import gb_environment_config
 from gbcommon.uri.uri import URI, UnknownURIScheme
 from gbcommon.utils.hf_utils import (
     convert_hf_uri_to_url,
@@ -226,7 +224,7 @@ def _resolve_uri(
         # The Lakehouse environment is the lh://<env> host, normalized to lower
         # case once here and reused (it also flows to register_artifact lh_env).
         uri_env = (uri_obj.uri.hostname or "").lower()
-        cli_env = str(gb_environment_config().lakehouse_environment).lower()
+        cli_env = cli_config().lakehouse_environment.lower()
 
         if uri_env == "prod" and cli_env != "prod":
             click.echo(
@@ -754,8 +752,10 @@ def push(
             # non-Enterprise org (an individual user namespace or a plain
             # community org) skips resolution entirely — and rejects a pinned id,
             # which cannot mean anything there.
-            org = hf_organization or HF_ORGANIZATION_DEFAULT
-            hf_is_enterprise = is_enterprise_hf_org(org, HF_ENTERPRISE_ORGANIZATIONS)
+            org = hf_organization or (cli_config().huggingface.organization or "")
+            hf_is_enterprise = is_enterprise_hf_org(
+                org, cli_config().huggingface.enterprise_organizations
+            )
             if resource_group_id and not hf_is_enterprise:
                 _reject_resource_group_for_non_enterprise(sys.exit, org)
 

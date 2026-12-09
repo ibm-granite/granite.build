@@ -42,8 +42,8 @@ id. The table read/write lives here.
 
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from gbcommon.types.gbenvconfig import parse_boolean
 from gbcommon.uri.hf import HF_HOST, HF_URI_SCHEME, HfURI
+from gbcommon.utils.env import parse_boolean
 from gbcommon.utils.hf_utils import is_enterprise_hf_org
 from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.utils.logger import get_logger

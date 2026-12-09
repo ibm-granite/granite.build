@@ -5,7 +5,7 @@
 """Verify that cloud-only gbcli commands are guarded in standalone mode.
 
 The ``admin`` command group depends on cloud-only backends and cannot work when
-``GB_ENVIRONMENT=STANDALONE``. Invoking any of its subcommands in standalone mode should
+a standalone server. Invoking any of its subcommands in standalone mode should
 warn and exit non-zero *before* hitting an auth/network error, while plain ``--help``
 should still work.
 
@@ -15,11 +15,14 @@ default), so ``secret`` subcommands must reach the server rather than being reje
 """
 
 import importlib
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from click.testing import CliRunner
 
-STANDALONE_ENV = {"GB_ENVIRONMENT": "STANDALONE"}
+from gbcommon.types.deploymentconfig import DeploymentConfig
+
+STANDALONE_ENV = {"GBSERVER_MODE": "standalone"}
 WARNING_FRAGMENT = "not supported in standalone mode"
 
 # (module path, group name, a representative subcommand invocation)
@@ -128,7 +131,13 @@ class TestGbcliStandaloneGuards:
         runner = CliRunner()
         # Force a non-standalone environment so the guard is a no-op. The command may
         # still fail later (no credentials), but it must not emit the standalone warning.
-        result = runner.invoke(cli, subcommand, env={"GB_ENVIRONMENT": "PROD"})
+        with patch.object(
+            DeploymentConfig,
+            "is_standalone",
+            new_callable=PropertyMock,
+            return_value=False,
+        ):
+            result = runner.invoke(cli, subcommand)
 
         assert WARNING_FRAGMENT not in result.output, (
             f"standalone warning should not appear for '{group_name}' outside "
