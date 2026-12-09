@@ -100,5 +100,7 @@ def test_the_check_catches_any_site_gpu(line):
 
 
 def test_the_check_accepts_the_environment_gpu_type():
-    line = 'accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"'
+    line = (
+        'accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"'
+    )
     assert not _site_accelerators(line)
