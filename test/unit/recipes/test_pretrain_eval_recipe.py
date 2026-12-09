@@ -12,6 +12,7 @@ the adopt targets that turn an existing export directory into the binding the
 shared block expects.
 """
 
+import ast
 import difflib
 import pathlib
 
@@ -372,3 +373,104 @@ def test_hf_push_repo_overrides_the_repo_name(tmp_path):
 def test_a_bad_hub_name_fails_the_render(tmp_path, params, message):
     with pytest.raises(Exception, match=message):
         _render(tmp_path, **params)
+
+
+# ─── Families ─────────────────────────────────────────────────────────────────
+
+# The steps/eval families that share the granite-evals config contract: each one's
+# step template derives its output directory the same way (output_dir.j2). unitxt
+# has a different contract and is not one.
+_FAMILIES = sorted(
+    p.parts[-3]
+    for p in (_REPO / "steps" / "eval").glob("*/skypilot/step-template.yaml")
+    if "output_dir.j2" in p.read_text(encoding="utf-8")
+)
+_IMAGES = {f: {"gpu": f"reg/{f}-gpu:1", "cpu": f"reg/{f}-cpu:1"} for f in _FAMILIES}
+_RENDER = dict(RUN_NAME="e1", EXPORT_DIR="/x", RUNGS="2")
+_BASE_CORE = {
+    "name": "base-core",
+    "benchmark": "lm-eval",
+    "options": "tasks=hellaswag mode=base",
+}
+
+
+def _catalog_layer(tmp_path, entries, images=None, screen=None):
+    layer = {
+        "EVAL_CATALOG": entries,
+        "SCREEN_EVALS": screen or ",".join(e["name"] for e in entries),
+    }
+    if images is not None:
+        layer["EVAL_IMAGES"] = images
+    path = tmp_path / "catalog.yaml"
+    path.write_text(yaml.safe_dump(layer), encoding="utf-8")
+    return path
+
+
+def test_the_template_knows_every_shared_contract_family():
+    """A family added to steps/eval is one the catalog cannot name until the
+    template's list has it; one removed would render a target with no step."""
+    assert len(_FAMILIES) == 11, _FAMILIES
+    block = _block(_BUILD, *_SHARED[0])
+    (line,) = [
+        ln for ln in block.splitlines() if ln.startswith("<%- set EVAL_FAMILIES = ")
+    ]
+    listed = ast.literal_eval(line[line.index("[") : line.rindex("]") + 1])
+    assert listed == _FAMILIES
+
+
+def test_an_unknown_family_fails_the_render(tmp_path):
+    layer = _catalog_layer(
+        tmp_path, [{"name": "x", "family": "unitxt", "benchmark": "y"}], _IMAGES
+    )
+    with pytest.raises(
+        Exception, match="EVAL_CATALOG_family_must_be_a_granite_evals_family"
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+def test_a_family_without_a_gpu_pin_fails_the_render(tmp_path):
+    layer = _catalog_layer(
+        tmp_path,
+        [{"name": "math", "family": "nemoskills", "benchmark": "aime24"}],
+        {"lmeval": {"gpu": "g"}},
+    )
+    with pytest.raises(
+        Exception,
+        match="EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses",
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+def test_the_pin_check_covers_entries_no_rung_runs(tmp_path):
+    """A rung added to FULL_EVAL_RUNGS weeks into a run must not be what discovers
+    a missing pin: every catalog entry is checked, screened or not."""
+    layer = _catalog_layer(
+        tmp_path,
+        [_BASE_CORE, {"name": "math", "family": "nemoskills", "benchmark": "aime24"}],
+        {"lmeval": {"gpu": "g"}},
+        screen="base-core",
+    )
+    with pytest.raises(
+        Exception,
+        match="EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses",
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+def test_split_needs_a_cpu_image(tmp_path):
+    layer = _catalog_layer(
+        tmp_path, [dict(_BASE_CORE, split=True)], {"lmeval": {"gpu": "g"}}
+    )
+    with pytest.raises(
+        Exception, match="EVAL_CATALOG_split_entries_must_have_a_cpu_image"
+    ):
+        _render_text(tmp_path, layer, **_RENDER)
+
+
+def test_an_entry_image_cpu_satisfies_split(tmp_path):
+    layer = _catalog_layer(
+        tmp_path,
+        [dict(_BASE_CORE, split=True, image_cpu="c")],
+        {"lmeval": {"gpu": "g"}},
+    )
+    _render_text(tmp_path, layer, **_RENDER)

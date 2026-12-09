@@ -74,7 +74,12 @@ $${ FULL_EVAL_RUNGS_must_name_rungs_of_RUNGS }
 
 # ─── catalog (shared with pretrain-eval) ───
 # ── The eval catalog, checked once ─────────────────────────────────────────
-# EVAL_CATALOG is a list of {name, benchmark, options}. Each entry becomes one eval
+# EVAL_CATALOG is a list of {name, benchmark, options}, plus optional knobs:
+# `family` (the granite-evals family, default lmeval, so a catalog written before
+# families keeps working), `split` (generate on a GPU, score on a CPU), `image` and
+# `image_cpu` (override the family's EVAL_IMAGES pins), and `dataset`,
+# `dataset_revision`, `workers`, `tool_call_parser`, `sandbox` and `secrets`, which
+# the evals block passes to the family's step. Each entry becomes one eval
 # target per rung it runs on, so a name is half a target name and half a directory
 # name: only the characters legal in both are allowed, and a duplicate is REFUSED
 # rather than sanitized, because two names that sanitize alike become one YAML key
@@ -91,6 +96,13 @@ $${ FULL_EVAL_RUNGS_must_name_rungs_of_RUNGS }
 # render-time check.
 <%- set TASKS = [] %>
 <%- set MODES = [] %>
+# An entry's family picks its step (space://steps/eval/<family>) and its EVAL_IMAGES
+# pins. The list is the steps/eval families that share the granite-evals config
+# contract, held equal to steps/eval by a test; unitxt has a different contract and
+# is not one. fam and pins are per-entry, declared here for the reason TASKS is.
+<%- set EVAL_FAMILIES = ["bfcl", "bird", "ifbench", "judged", "lmeval", "mcpmark", "nemoskills", "officeqa", "swebench", "tau", "tbench"] %>
+<%- set fam = "" %>
+<%- set pins = {} %>
 <%- for e in CATALOG %>
 <%- set nm = (e.get("name") or "") | string | trim %>
 <%- if not nm %>
@@ -106,6 +118,19 @@ $${ EVAL_CATALOG_names_must_be_unique }
 <%- set bm = (e.get("benchmark") or "") | string | trim %>
 <%- if not bm %>
 $${ EVAL_CATALOG_entries_must_name_a_benchmark }
+<%- endif %>
+<%- set fam = (e.get("family") or "lmeval") | string | trim %>
+<%- if fam not in EVAL_FAMILIES %>
+$${ EVAL_CATALOG_family_must_be_a_granite_evals_family }
+<%- endif %>
+# Every entry's pins are checked, not only the screened ones: a rung added to
+# FULL_EVAL_RUNGS weeks into a run must not be what discovers a missing pin.
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- if not (e.get("image") or pins.get("gpu")) %>
+$${ EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses }
+<%- endif %>
+<%- if e.get("split") and not (e.get("image_cpu") or pins.get("cpu")) %>
+$${ EVAL_CATALOG_split_entries_must_have_a_cpu_image }
 <%- endif %>
 <%- if bm == "lm-eval" %>
 <%- set TASKS = [] %>
