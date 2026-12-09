@@ -9,7 +9,6 @@ tables, so they never touch the real one:
 
 - test/unit/storage/sqlite/test_sqlite_lineage_job_storage.py (SQLite)
 - test/unit/storage/postgres/test_postgres_lineage_job_storage.py (local PostgreSQL)
-- test/integration/ibm/storage/sql/test_sql_lineage_job_storage.py (hosted PostgreSQL)
 """
 
 import time

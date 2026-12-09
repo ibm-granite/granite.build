@@ -9,8 +9,6 @@ from pathlib import Path
 import pytest
 from libgbtest.docker_images import ci_docker_image
 
-# pytestmark = pytest.mark.ibm
-
 pytestmark = pytest.mark.docker_required
 
 _IMAGE = ci_docker_image("ALPINE_IMAGE")

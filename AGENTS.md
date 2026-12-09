@@ -30,7 +30,7 @@ make cicd-pr-test     # abbreviated CI set (coverage + parallel)
 make cicd-merge-test  # extended CI set (the `extended` marker)
 # `-setup` targets provision the venv and infra first:
 make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not ibm and not extended"
-make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM and kind
+make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
 make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs kind, socat, GNU netcat
                    # if missing; needs docker + kubectl; leaves your current kube context as it was)
 make templated-envs ENV_PARAMS_DIR=<dir>  # render the site environments (space://home/environments/<name>)

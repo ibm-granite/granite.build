@@ -618,7 +618,7 @@ env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY sky check aws   # expect: AWS:
 export GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live
 # e.g. the fixture test that provisions one t3.medium in us-east-2:
 pytest -s -m extended --strict-markers \
-  test/integration/ibm/buildrunner/skypilot/aws/test_1step_image.py
+  test/integration/standalone/buildrunner/skypilot_aws/test_1step_image.py
 ```
 
 ### How it works / gotchas

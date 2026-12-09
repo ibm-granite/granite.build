@@ -8,12 +8,16 @@ from pathlib import Path
 
 import pytest
 
-# Shared by the IBM copy (test/integration/ibm/api/test_builds.py), which runs
-# these tests on GitHub-token auth; here they run on apikey auth.
+# The test bodies are mixins, run here on apikey auth and on GitHub-token auth
+# (GitHub mocked, so no token or network is needed).
 pytestmark = pytest.mark.standalone
 
 from fastapi import Response, status
-from libgbtest.api.utils import AbstractAPITest, AbstractStandaloneAPITest
+from libgbtest.api.utils import (
+    AbstractAPITest,
+    AbstractMockedGitHubAPITest,
+    AbstractStandaloneAPITest,
+)
 from libgbtest.buildrunner.buildtest import get_test_data_dir_for
 from libgbtest.constants import GBTEST_SPACE_NAME
 from libgbtest.storage.artifact_storage import ArtifactStorageTestSupport
@@ -715,3 +719,7 @@ class BuildAPITests(AbstractAPITest):
 @pytest.mark.usefixtures("allow_bash_environment")
 class TestBuildAPI(BuildAPITests, AbstractStandaloneAPITest):
     """Build API tests on apikey auth."""
+
+
+class TestBuildAPIGitHubAuth(BuildAPITests, AbstractMockedGitHubAPITest):
+    """Build API tests on GitHub-token auth, with GitHub mocked."""

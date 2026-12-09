@@ -86,6 +86,7 @@ standalone = [
 ]
 # Tier 2: Third-party open-source — installable from PyPI, testable in GH Actions
 thirdparty = [
+    "aio-pika",	# RabbitMQ client (also in [ibm]); here so the event-subscription tests run against a local broker in non-ibm CI
     "asyncssh",	# SSH tunnel util (also in [ibm]); here so non-ibm CI can test it
     "docker>=7.0.0",
     "kubernetes<36.0.0",	# Avoids missing watch import created in kubernetes==36.0.0
@@ -283,7 +284,8 @@ timeout_method = "thread"
 markers = [
     "standalone: tests requiring only standalone deps (no external services)",
     "thirdparty: tests requiring third-party open-source deps (testable in GH Actions)",
-    "ibm: tests requiring IBM infrastructure (cloud, cluster, lakehouse, rabbitmq, etc.)",
+    "ibm: tests requiring IBM infrastructure: IBM's network, clusters or accounts (here only step build tests on BlueVela)",
+    "ibm_extra(*modules): tests needing packages from the optional `ibm` extra (e.g. kubernetes_asyncio); skipped, with the reason, when a named module is missing",
     "secret_manager: tests requiring IBM Cloud Secret Manager",
     "nats_server: tests requiring a running NATS server",
     "docker_required: tests requiring Docker/Podman daemon",

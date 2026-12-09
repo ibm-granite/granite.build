@@ -8,15 +8,19 @@ from urllib.parse import quote
 
 import pytest
 
-# Shared by the IBM copy (test/integration/ibm/api/test_artifacts.py), which runs
-# these tests on GitHub-token auth; here they run on apikey auth.
+# The test bodies are mixins, run here on apikey auth and on GitHub-token auth
+# (GitHub mocked, so no token or network is needed).
 pytestmark = pytest.mark.standalone
 
 # REST API
 from fastapi import Response, status
 from fastapi.testclient import TestClient
 from git import Union
-from libgbtest.api.utils import AbstractAPITest, AbstractStandaloneAPITest
+from libgbtest.api.utils import (
+    AbstractAPITest,
+    AbstractMockedGitHubAPITest,
+    AbstractStandaloneAPITest,
+)
 from libgbtest.constants import GBTEST_SPACE_NAME
 from libgbtest.storage.artifact_storage import ArtifactStorageTestSupport
 
@@ -1061,3 +1065,7 @@ class ArtifactAPITests(AbstractAPITest):
 
 class TestArtifactAPI(ArtifactAPITests, AbstractStandaloneAPITest):
     """Artifact API tests on apikey auth."""
+
+
+class TestArtifactAPIGitHubAuth(ArtifactAPITests, AbstractMockedGitHubAPITest):
+    """Artifact API tests on GitHub-token auth, with GitHub mocked."""

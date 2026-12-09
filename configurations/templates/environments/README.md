@@ -75,7 +75,8 @@ The build tests that use these environments skip until the environment is render
 run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated_envs.py`). The
 check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
 SPS CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
-`slurm_bluevela/` and `lsf_bluevela/` integration tests, and the step tests under
+`slurm_bluevela/` and `lsf_bluevela/` integration tests under
+`test/integration/ibm/buildrunner/skypilot/`, and the step tests under
 `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
 

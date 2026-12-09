@@ -10,8 +10,8 @@ SQLite ignores VARCHAR lengths, so a value too long for a column is stored there
 and rejected by postgres -- where the job record is the only record of the
 execution under the ``db`` provider, so a rejected write loses it for good.
 
-The bodies run here against the local test PostgreSQL and, re-exported by
-test/integration/ibm/storage/sql/test_sql_lineage_job_storage.py, against the hosted one.
+The bodies are a mixin, run here against the local test PostgreSQL; another
+suite can run them against another PostgreSQL by subclassing it.
 """
 
 import uuid as uuid_module
@@ -41,7 +41,7 @@ _REALISTIC_TAGS = [
 
 
 class SQLLineageJobStorageTests(PostgresStorageTestMixin, BaseLineageJobStorageTest):
-    """``gb_lineage_job`` tests, shared with the IBM copy (see TestSQLLineageJobStorage below)."""
+    """``gb_lineage_job`` tests, as a mixin (see TestSQLLineageJobStorage below)."""
 
     def _tags_type(self, storage) -> str:
         with storage._engine.connect() as connection:
