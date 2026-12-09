@@ -180,14 +180,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `~/.granite.build`). It works only in local (`file://`) spaces: a git- or
   db-backed space and `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
   environments. See `docs/spaces/README.md`.
-- **Shared uv cache on SkyPilot Slurm (#867).** A new per-cluster setting,
-  `cloud_config.slurm.cluster_configs.<cluster>.uv_cache_dir`, puts uv's wheel cache and CPython
-  installs for SkyPilot's runtime venv on the cluster's shared filesystem, in folders named
-  after the Slurm account, so only the first cluster downloads them. Before each command the node
-  checks that only that account can write its folders, and uses SkyPilot's node-local `/tmp`
-  cache with a warning if not. An existing `UV_PYTHON_INSTALL_DIR` (e.g. an image's `ENV`) is
-  kept. Unset, SkyPilot keeps its node-local `/tmp` cache. The skypilot-slurm environment template
-  takes it as the optional `UV_CACHE_DIR` parameter. See `docs/environments/skypilot-slurm.md`.
+- **Shared uv cache on SkyPilot Slurm (#867).** uv's wheel cache and CPython installs for
+  SkyPilot's runtime venv now go on the cluster's shared filesystem, in folders named after the
+  Slurm account, so only the first cluster downloads them. This changes every Slurm environment
+  with a SkyPilot `workdir`: the cache defaults to `<workdir>/.sky_uv`. A new per-cluster setting,
+  `cloud_config.slurm.cluster_configs.<cluster>.uv_cache_dir`, sets another path, or `false` to
+  keep SkyPilot's node-local `/tmp` cache. Without a `workdir` and `uv_cache_dir`, nothing changes.
+  Before each command the node checks that only that account can write its folders, and uses the
+  node-local cache with a warning if not. An existing `UV_PYTHON_INSTALL_DIR` (e.g. an image's
+  `ENV`) is kept. The skypilot-slurm environment template takes the setting as the optional
+  `UV_CACHE_DIR` parameter. See `docs/environments/skypilot-slurm.md`.
 
 ### Changed
 

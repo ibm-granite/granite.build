@@ -298,7 +298,18 @@ def test_uv_cache_dir_renders_into_the_cluster_config(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("value", ["", None], ids=["empty", "left-out"])
-def test_no_uv_cache_dir_keeps_the_node_local_cache(tmp_path: Path, value) -> None:
-    """UV_CACHE_DIR "" or left out renders no uv_cache_dir."""
+def test_no_uv_cache_dir_keeps_the_workdir_default(tmp_path: Path, value) -> None:
+    """UV_CACHE_DIR "" or left out renders no uv_cache_dir.
+
+    gbserver then defaults it to ``<workdir>/.sky_uv``.
+    """
     env = _render_slurm(tmp_path, UV_CACHE_DIR=value)
-    assert "uv_cache_dir" not in _slurm_cluster_config(env)
+    cluster = _slurm_cluster_config(env)
+    assert "uv_cache_dir" not in cluster
+    assert cluster["workdir"]
+
+
+def test_uv_cache_dir_false_renders_the_opt_out(tmp_path: Path) -> None:
+    """UV_CACHE_DIR false renders ``uv_cache_dir: false``, the node-local cache."""
+    env = _render_slurm(tmp_path, UV_CACHE_DIR=False)
+    assert _slurm_cluster_config(env)["uv_cache_dir"] is False

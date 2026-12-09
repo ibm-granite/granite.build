@@ -161,13 +161,15 @@ config:
           # $VARs with the remote login user's environment). A compute-node-only
           # path does not: it does not exist on the login nodes.
           tmpdir: $${CLUSTER_TMPDIR}
-          # Optional: keep uv's wheel cache and CPython installs for SkyPilot's
-          # runtime venv on the shared filesystem, so only the first cluster
-          # downloads them. Put it under `workdir`, which is mounted into step
-          # containers. UV_CACHE_DIR "" (or left out) keeps SkyPilot's
-          # node-local /tmp cache. See
+          # uv's wheel cache and CPython installs for SkyPilot's runtime venv
+          # default to <CLUSTER_WORKDIR>/.sky_uv on the shared filesystem, so
+          # only the first cluster downloads them. Set UV_CACHE_DIR only for
+          # another path, under `workdir` (mounted into step containers), or to
+          # false for SkyPilot's node-local /tmp cache. See
           # docs/environments/skypilot-slurm.md#uv_cache_dir--shared-uv-cache-for-skypilots-runtime.
-<%- if UV_CACHE_DIR | default("") %>
+<%- if UV_CACHE_DIR is sameas false %>
+          uv_cache_dir: false
+<%- elif UV_CACHE_DIR | default("") %>
           uv_cache_dir: $${UV_CACHE_DIR}
 <%- endif %>
           # The SLURM backend bind-mounts only $HOME, ccache and `workdir` into the

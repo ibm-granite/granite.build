@@ -588,7 +588,10 @@ deletes. So every cluster downloads CPython again, and a cluster on a node witho
 downloads every package again. On BlueVela that took 6 min 10 s of an 8 min 42 s runtime setup.
 
 `uv_cache_dir` puts the wheel cache and the CPython installs on the cluster's shared filesystem, so
-only the first cluster downloads them:
+only the first cluster downloads them. When the cluster has a SkyPilot `workdir` and `uv_cache_dir`
+is not set, it defaults to `<workdir>/.sky_uv`, next to `.sky_clusters`; the `workdir` is the one
+SkyPilot resolves, with `$VAR`s expanded on the login node. Without a `workdir` there is no default
+and SkyPilot's node-local `/tmp` cache stays. So this example needs no `uv_cache_dir` line:
 
 ```yaml
 config:
@@ -597,12 +600,21 @@ config:
       cluster_configs:
         bluevela:
           workdir: /proj/data-eng/llmb-read-write
-          uv_cache_dir: /proj/data-eng/llmb-read-write/.sky_uv
+          # Implied: uv_cache_dir: /proj/data-eng/llmb-read-write/.sky_uv
+          # Another folder:   uv_cache_dir: /proj/data-eng/llmb-read-write/uv
+          # Node-local cache: uv_cache_dir: false
 ```
 
-- The path must be absolute, visible from every compute node, and under the SkyPilot `workdir`,
-  next to `.sky_clusters`, as in the example. Only the `workdir` is mounted into a step's container
-  (see the container item below). `/` and paths with a `..` segment are refused.
+- The default applies to every Slurm environment with a `workdir`, including existing ones, from
+  the gbserver release that adds it. Set `uv_cache_dir: false` on a cluster to keep SkyPilot's
+  node-local `/tmp` cache there, for example when the shared filesystem has no file locks between
+  clients (see below). In the skypilot-slurm environment template, the `UV_CACHE_DIR` parameter
+  sets another path, `false` renders `uv_cache_dir: false`, and `""` or leaving it out keeps the
+  default.
+- A set path must be absolute, visible from every compute node, and under the SkyPilot `workdir`.
+  Only the `workdir` is mounted into a step's container (see the container item below). `/` and
+  paths with a `..` segment are refused. If the `workdir` gives a default that breaks these rules,
+  gbserver skips the default (with a debug log) and the cluster uses the node-local cache.
 - gbserver exports `UV_CACHE_DIR=<uv_cache_dir>/uv_cache_<account>` and
   `UV_PYTHON_INSTALL_DIR=<uv_cache_dir>/uv_python_<account>` before every command SkyPilot runs on
   the cluster's nodes, in place of SkyPilot's `/tmp` export. `<account>` is SkyPilot's submit user
@@ -645,9 +657,10 @@ config:
 - The runtime venv, `$HOME` and the uv binary stay per cluster.
 - The setting is registered by gbserver's SkyPilot patches. An API server started by an older
   gbserver refuses it (`Found unsupported field 'uv_cache_dir'`) and the launch fails, so upgrade
-  gbserver and run `sky api stop` before an environment sets it.
+  gbserver and run `sky api stop` before an environment sets it. The `<workdir>/.sky_uv` default
+  starts once the API server runs the new patches.
 
-Without `uv_cache_dir`, nothing changes.
+With `uv_cache_dir: false`, or without a `workdir` and `uv_cache_dir`, nothing changes.
 
 ### `workdir` (containerized steps)
 
