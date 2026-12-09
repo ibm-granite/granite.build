@@ -82,7 +82,13 @@ Once per cluster:
    which points there. The environment names the cluster; the recipe never does.
    Add `HF_ENTERPRISE_ORGS=<org>` to push to an Enterprise org (see
    [Publishing to Hugging Face](#publishing-to-hugging-face)). Start gbserver on
-   that space: `gbserver standalone`.
+   that space: `gbserver standalone --space-dir ~/.granite.build/local-space`. Its
+   `space.yaml` lists the overlay first, then the checkout that rendered it, so the
+   overlay's hf store wins; plain `gbserver standalone` uses
+   `configurations/spaces/local`, which lists the overlay last, so an Enterprise
+   org marked there does not apply. The script writes `space.yaml` only when there
+   is none, and warns when an existing one names another checkout or lacks
+   `SKYPILOT_SLURM_ENVIRONMENT_URI`: move it aside and render again.
 2. Fill in the recipes' own site values. Copy
    [`site.example.yaml`](site.example.yaml) to a private place and fill in your
    own values: the partitions and the cache the targets name (the same values as
@@ -178,7 +184,9 @@ a resource group, so the repos have to be created in it. Two settings do that:
   public `store.yaml`, render the environments with
   `make templated-envs ENV_PARAMS_DIR=<dir> HF_ENTERPRISE_ORGS=<org>` (several orgs
   space-separated). That writes an extended copy of the store to the home space's
-  overlay, and it stays there until removed by hand.
+  overlay, and it stays there until removed by hand. Run gbserver with
+  `--space-dir ~/.granite.build/local-space` (see [Setup](#setup)): the default
+  space lists the overlay after the checkout's assets, so the public store wins there.
 
 To check a token before a run, `https://huggingface.co/api/whoami-v2` shows its
 role (`write`, or fine-grained scopes). The org role it lists can stay `read`,
