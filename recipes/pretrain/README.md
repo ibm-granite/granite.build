@@ -244,7 +244,7 @@ EVAL_CATALOG:
   # lm-eval, unsplit: likelihood scoring on one GPU.
   - name: base-core
     benchmark: lm-eval
-    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base"
+    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base metric=acc"
   # nemoskills, split: the GPU generates, a CPU grades.
   - name: math-500
     family: nemoskills

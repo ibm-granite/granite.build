@@ -1613,6 +1613,17 @@ def test_the_roll_up_names_the_benchmark_each_entry_runs(tmp_path):
     assert line == expected
 
 
+def test_base_core_is_scored_on_accuracy_alone(tmp_path):
+    """The bridge's headline is a macro mean of each task's primary metric, and
+    lambada_openai's primary metric is perplexity: mixed in, the headline means
+    nothing. metric=acc scores every base-core task, lambada_openai included, on
+    accuracy."""
+    options = _catalog()["base-core"]["options"].split()
+    assert "metric=acc" in options
+    rendered = _render(tmp_path, EVAL_RUNGS="10000")
+    benchmark = _config(rendered, "eval-base-core-ck10000")
+    assert "metric=acc" in yaml.safe_dump(benchmark)
+
 def test_the_roll_up_is_inside_the_shared_eval_block(tmp_path):
     """Task 20's pretrain-eval reuses the block between the markers; the roll-up
     belongs to it, so an existing-exports run gets the same tables."""

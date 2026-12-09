@@ -65,9 +65,11 @@ SEQ_LEN: 8192
 # lm-eval entry without tasks= and mode=, and refuses mode=auto.
 EVAL_CATALOG:
   # The cheap multiple-choice screen: likelihood scoring, no generation, minutes.
+  # metric=acc: the headline is the mean of each task's metric, and lambada_openai's
+  # own is perplexity, which would swamp the accuracies; it reports acc as well.
   - name: base-core
     benchmark: lm-eval
-    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base"
+    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base metric=acc"
   - name: mmlu
     benchmark: lm-eval
     options: "tasks=mmlu mode=base num_fewshot=5"
