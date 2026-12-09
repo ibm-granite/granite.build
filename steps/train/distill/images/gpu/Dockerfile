@@ -23,7 +23,7 @@
 # accelerate 1.12.0 / tokenizers 0.22.2, and every other GPU step's declared
 # range (e.g. transformers>=5.8.0,<6) is satisfied by that same set. The 11
 # distillation steps (then named gold, sft, ...) already ran on one opaque
-# shared image (kd-sandbox-distill:0.1.0-uv) with no reported incompatibility; splitting
+# shared image (the earlier prebuilt image) with no reported incompatibility; splitting
 # into one image per step (tried, then reverted) would only have turned
 # into a full-time job keeping N sets of pins mutually compatible for no
 # real isolation benefit. This image replaces that opaque one with a known,
