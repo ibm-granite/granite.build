@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# EXAMPLE site file for the recipes under recipes/pretrain/ on SkyPilot/SLURM:
+# every value the pretraining recipes read that is a property of a CLUSTER
+# rather than of an experiment.
+#
+# EVERY VALUE HERE IS FAKE. The names are the shape of a real one, nothing more:
+# no cluster, host, account, registry, path or HCA named below exists.
+#
+# It holds only the recipes' own site values: the keys their build files read that
+# their parameters.yaml don't default. The cluster itself (hosts, accounts, QOS,
+# shared paths, container mounts, the SSH key secret) is the templated
+# skypilot-slurm environment, rendered once from your own parameter file:
+#
+#   make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml
+#
+# (see configurations/templates/environments/README.md). The recipes run in it
+# through the space's SKYPILOT_SLURM_ENVIRONMENT_URI variable (their parameters.yaml
+# default ENVIRONMENT_URI to it), and the environment names the cluster.
+#
+# Real values live outside this repository. You may keep them as one file or split
+# them into layers (for example the cluster's facts, then the corpus), passed in
+# order; layers must not share a key. Keep your copies private: they name your
+# paths, images and data. Secrets are named here, never given. Run with them over
+# the recipe's parameters.yaml (a --param KEY=VALUE still overrides any of them):
+#
+#   gb build start -f recipes/pretrain/pretrain/build.yaml \
+#     --param-file <site.yaml> --param RUN_NAME=run-$(date +%Y%m%d-%H%M)
+#
+# Two rules this file exists to keep:
+#   * No path, image or cluster name in the recipes' parameters.yaml. A parameter
+#     is an experiment knob; a path is a site fact. A unit test holds the two sets
+#     disjoint, so a key here is never also a parameter.
+#   * Mapping values (NCCL_ENV) can only arrive in a FILE. `--param KEY=VALUE`
+#     hands every value through as a string, so a mapping passed that way renders
+#     as the text of one.
+
+# ─── Cluster: partitions, caches and GPUs ────────────────────────────
+# The recipes name these on their targets, so use the same values as in your
+# skypilot-slurm parameter file: the environment holds the per-partition sbatch
+# options (QOS) for them. Training runs on the environment's default zone, its
+# GPU_PARTITION, so that key is not needed here.
+# The CPU-only partition: this recipe's CPU-only targets (data check, manifest,
+# export, roll-up).
+CPU_PARTITION: "cpu"
+# Partition for the per-rung eval targets (short, idempotent, retryable: a
+# preemptible one suits, the build retries a preempted eval). Give it its own QOS
+# with EVAL_PARTITION and EVAL_QOS in the parameter file. The evals keep the
+# environment's GPU constraint, so this partition must have nodes with that feature.
+EVAL_PARTITION: "gpu-preemptible"
+# The environment's Hugging Face cache (HF_CACHE_PATH in the parameter file): the
+# eval jobs read hf:// models from it.
+HF_CACHE_PATH: "/shared/gb/hfcache/"
+# The training nodes' GPU model as SkyPilot names it (with a GPU constraint, the
+# one it pins). The recipe appends ":<count>" (its GPUS_PER_NODE).
+GPU_ACCELERATOR: "A100"
+
+# ─── Recipe: fabric ──────────────────────────────────────────────────
+# The cluster's fabric facts only (HCAs, interfaces), exported into the
+# multi-node training jobs' environment. A MAPPING, so it can only come from a
+# file. The run knobs (NCCL_DEBUG, NCCL_DEBUG_SUBSYS, NCCL_TIMEOUT) are recipe
+# parameters, not site facts.
+NCCL_ENV:
+  NCCL_IB_HCA: "example_hca0,example_hca1"
+
+# ─── Recipe: accelerators ────────────────────────────────────────────
+# The GPU model one eval job asks for, as SkyPilot names it (the recipe appends ":1").
+# The evals keep the environment's GPU constraint, so this must be the model it pins.
+EVAL_ACCELERATORS: "A100"
+
+# ─── Recipe: images ──────────────────────────────────────────────────
+# The lm-engine pretraining image (steps/train/lm-engine/Dockerfile.gpu, built and
+# pushed to a registry this cluster can pull from) and the granite-evals images the
+# eval fan-out runs. Pin every image by tag or digest, never `latest`: a build that
+# resumes weeks later must run the same code.
+LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
+# One pin per granite-evals family the catalog uses: `gpu` for every family, plus
+# `cpu` for a family whose entries split generate and score. A map, so it can only
+# come from a --param-file. The public pins live on quay.io/granitebuild; see each
+# recipes/evals/<family>/*/skypilot/parameters.yaml.
+EVAL_IMAGES:
+  lmeval:
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
+  # A catalog entry with `family: nemoskills` (and `split: true`) would need:
+  # nemoskills:
+  #   gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
+  #   cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
+
+# ─── Recipe: paths on the shared filesystem ──────────────────────────
+# Where runs are written, and where evals are written.
+WORKDIR_ROOT: "/shared/pretrain"
+EVAL_ROOT: "/shared/pretrain-evals"
+
+# ─── Recipe: the corpus ──────────────────────────────────────────────
+# The tokenized corpus and the tokenizer that produced it. Both are site facts:
+# the same experiment runs against whatever copy of the data a cluster holds.
+# Both are target inputs, so gbserver records them in the build's lineage; write
+# them as URIs. env:///<path> is read in place on the shared filesystem; another
+# scheme the environment pulls (hf://, s3://) is downloaded into the cache first.
+DATASET_URI: "env:///shared/data/example-corpus"
+TOKENIZER_URI: "env:///shared/tokenizers/example-tokenizer"
+# The corpus's format. It belongs to the dataset, so it sits next to DATASET_URI.
+# hf_parquet tokenizes on the fly from a text column; arrow takes PRE-TOKENIZED ids
+# and then demands COL_NAME "tokens" (render_config.validate refuses anything else).
+FILE_TYPE: "hf_parquet"
+# hf_parquet: the text column. lm-engine's ParquetHandler asserts that exactly one of
+# text/content/contents is present and reads THAT column, so a name outside the set
+# would silently train on another column. arrow: "tokens".
+COL_NAME: "contents"
+# Streaming the corpus from Cloud Object Storage instead of the shared filesystem,
+# read only when the recipe parameter COS_STREAM is true (the one switch): the
+# bucket, the prefix under it, the S3 endpoint URL and region, and the cache the
+# shards are fetched into. With COS_STREAM true an empty COS_BUCKET, COS_ROOT,
+# COS_ENDPOINT or COS_CACHE_DIR fails the render. COS_CACHE_DIR must be node-local
+# (each node fetches its own shards) and visible inside the container, so it must
+# be under a CONTAINER_MOUNTS entry of your skypilot-slurm parameter file: add a
+# mount of a node-local disk there (here /local-scratch) when COS_STREAM is true.
+# Pyxis fails every container job whose host path is missing, so mount only a disk
+# every node has. The HMAC keys are space secrets, named by the recipe parameters
+# COS_ACCESS_KEY_SECRET and COS_SECRET_KEY_SECRET.
+COS_BUCKET: ""
+COS_ROOT: ""
+COS_ENDPOINT: ""
+COS_REGION: "us-east"
+COS_CACHE_DIR: "/local-scratch/example-cos-cache"
+
+# ─── Recipe: publishing ──────────────────────────────────────────────
+# The Hugging Face org (or user) the run's exports and eval results are pushed
+# to, as private repos (HF_PUSH_REPO, a recipe parameter, names them). Empty
+# pushes nothing. The space's HF_TOKEN must be able to write to it.
+HF_PUSH_ORG: ""
+# For an HF Enterprise org: the id (not the name) of the resource group the repos
+# are created in, the one the token's account may write to. Empty leaves it to
+# gbserver. A pin needs the org in the space's hf store enterprise_organizations.
+HF_RESOURCE_GROUP_ID: ""

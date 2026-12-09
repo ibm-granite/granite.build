@@ -426,7 +426,8 @@ slurm-teardown: ## Stop the local SLURM cluster
 # from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
 # home space, as space://home/environments/<name>. The BlueVela build tests and
 # recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
-# no default); keep it out of this repo, e.g. in a private repo. See
+# no default); keep it out of this repo, e.g. in a private repo. HF_ENTERPRISE_ORGS
+# (space-separated) marks Hugging Face orgs as Enterprise in the home space only. See
 # configurations/templates/environments/README.md.
 .PHONY: templated-envs
 templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into your home space
@@ -436,7 +437,8 @@ templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into you
 			"configurations/templates/environments/README.md)" >&2; \
 		exit 2; \
 	fi
-	bash scripts/setup-templated-envs.sh --env-params-dir "$(ENV_PARAMS_DIR)"
+	bash scripts/setup-templated-envs.sh --env-params-dir "$(ENV_PARAMS_DIR)" \
+		$(foreach org,$(HF_ENTERPRISE_ORGS),--hf-enterprise-org $(org))
 
 # Local TLS-enabled PostgreSQL for the standalone SQL storage tests
 # (test/unit/storage/postgres). Setup writes the GBSERVER_SQL_* connection env to

@@ -1,0 +1,1016 @@
+######
+# pretrain-eval -- score Hugging Face exports a previous run already wrote.
+#
+#   gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
+#     --param-file <site.yaml> \
+#     --param EXPORT_DIR=<run>/export --param RUNGS=10000,20000 \
+#     --param RUN_NAME=<name>
+#
+# The eval half of recipes/pretrain/pretrain, on its own. Use it to add a benchmark
+# to rungs that are already exported, to re-score a ladder after an eval failed, or
+# to score a run whose training finished before the catalog existed. It trains
+# nothing and exports nothing: EXPORT_DIR names a directory holding ckpt_<N>/hf
+# subdirectories -- exactly what the pretraining recipe's export-<N> targets write.
+#
+# The graph, one per rung in RUNGS:
+#
+#   export-<N> --> eval-<entry>-ck<N> --> eval-combined
+#     (CPU)              (1 GPU)             (CPU)
+#
+# and, when the site sets HF_PUSH_ORG, eval-combined --> push-evals (CPU), which
+# publishes the roll-up to the Hub. The exports are another run's, so nothing here
+# pushes a model.
+#
+# THE EVAL AND ROLL-UP TARGETS ARE THE PRETRAINING RECIPE'S OWN TEXT, copied between
+# its markers; test/unit/recipes/test_pretrain_eval_recipe.py holds the two copies
+# byte-identical, so a change to one is a failing test until it is made to both
+# (`gb build start` uploads build.yaml alone, so a recipe cannot yet ship a shared
+# include -- ibm-granite/granite.build#628). The same holds for the catalog checks.
+#
+# WHY export-<N> EXISTS HERE. The shared block binds export-<N>.hf_model, which is
+# what makes each eval wait for its own rung and read the model through a binding
+# rather than a path spelled twice. There is nothing to export in this recipe, so
+# the target ADOPTS an existing directory: it checks the export is real (a config
+# and a weight file) and publishes a per-run symlink to it. The symlink, not the
+# original path, is what this build registers -- two builds may not register one
+# artifact URI, and re-registering the source directory would make the second build
+# report SUCCESS with an empty output list while every eval downstream waits
+# forever. A symlink also means no copy of a multi-gigabyte checkpoint.
+#
+# Two templating layers meet in this file, as in the pretraining recipe: the CLI
+# resolves the dollar-dollar-brace values and the less-than-percent blocks before
+# submission, gbserver the double-brace templates per step.
+granite.build:
+  name: pretrain-eval
+  # A retry re-runs only the FAILED targets: a preempted eval job re-runs its own
+  # benchmark, and the rungs that already scored keep their results.
+  retries:
+    max_retries: $${MAX_RETRIES}
+    target_reuse_enabled: true
+
+# ── The rungs ──────────────────────────────────────────────────────────────
+# RUNGS is the list of exported rungs to score; FULL_EVAL_RUNGS picks, among them,
+# the ones that get the whole catalog instead of the screening subset. A rung named
+# by FULL_EVAL_RUNGS but not by RUNGS is a typo that would otherwise score nothing
+# while the build reports SUCCESS, so it fails the render.
+#
+# RUNGS=every, on its own, stands for SAVE_INTERVAL, 2 x SAVE_INTERVAL, ...,
+# LAST_RUNG. It is expanded from those two numbers rather than by listing
+# EXPORT_DIR, because EXPORT_DIR is on the cluster's shared filesystem and the CLI
+# renders this file locally. A rung of the series that was never exported is
+# caught by its own adopt target, export-<N>, which fails fast naming it.
+<%- set RUNG_LIST = (RUNGS | string | replace(" ", "")).split(",") %>
+<%- set EVALS = [] %>
+<%- set STEP = (SAVE_INTERVAL | string).strip() %>
+<%- set LAST = (LAST_RUNG | string).strip() %>
+<%- if RUNG_LIST == ["every"] %>
+<%- if not STEP or not LAST %>
+$${ RUNGS_every_must_have_SAVE_INTERVAL_and_LAST_RUNG }
+<%- endif %>
+# Digits only: `| int` turns a word into 0 and "2.5" into 2, so either would
+# otherwise surface as the grid error below, or as a series nobody asked for.
+<%- if not STEP.isdigit() or STEP | int <= 0 %>
+$${ SAVE_INTERVAL_must_be_a_positive_integer }
+<%- endif %>
+<%- if not LAST.isdigit() or LAST | int <= 0 %>
+$${ LAST_RUNG_must_be_a_positive_integer }
+<%- endif %>
+<%- set STEP = STEP | int %>
+<%- set LAST = LAST | int %>
+<%- if LAST % STEP != 0 %>
+$${ LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL }
+<%- endif %>
+<%- for i in range(1, LAST // STEP + 1) %>
+<%- set _ = EVALS.append(i * STEP) %>
+<%- endfor %>
+<%- elif "every" in RUNG_LIST %>
+$${ RUNGS_every_must_stand_alone }
+<%- else %>
+# A rung is an optimizer step: digits, above 0. `| int` alone would turn a word
+# (or `Every`) into 0 and render an export-0 that adopts nothing.
+<%- for n in RUNG_LIST if n %>
+<%- if not n.isdigit() or n | int <= 0 %>
+$${ RUNGS_must_be_positive_optimizer_steps }
+<%- endif %>
+<%- set _ = EVALS.append(n | int) %>
+<%- endfor %>
+<%- endif %>
+<%- set EVALS = EVALS | unique | sort | list %>
+<%- if not EVALS %>
+$${ RUNGS_must_name_at_least_one_exported_rung }
+<%- endif %>
+<%- set FULL = [] %>
+<%- for n in (FULL_EVAL_RUNGS | string | replace(" ", "")).split(",") if n %>
+<%- set _ = FULL.append(n | int) %>
+<%- endfor %>
+<%- for n in FULL if n not in EVALS %>
+$${ FULL_EVAL_RUNGS_must_name_rungs_of_RUNGS }
+<%- endfor %>
+# Where the exports are, and where this build's own symlinks and results go.
+<%- set SRC = (EXPORT_DIR | string).rstrip("/") %>
+<%- set MODEL_DIR = (EVAL_ROOT | string).rstrip("/") ~ "/" ~ EXP ~ "/" ~ RUN_NAME ~ "/models" %>
+
+# ─── catalog (shared with pretrain-eval) ───
+# ── The eval catalog, checked once ─────────────────────────────────────────
+# EVAL_CATALOG is a list of {name, benchmark, options}, plus optional knobs:
+# `family` (the granite-evals family, default lmeval, so a catalog written before
+# families keeps working), `split` (generate on a GPU, score on a CPU), `image` and
+# `image_cpu` (override the family's EVAL_IMAGES pins), and `dataset`,
+# `dataset_revision`, `workers`, `tool_call_parser`, `sandbox` and `secrets`, which
+# the evals block passes to the family's step. Each entry becomes one eval
+# target per rung it runs on, so a name is half a target name and half a directory
+# name: only the characters legal in both are allowed, and a duplicate is REFUSED
+# rather than sanitized, because two names that sanitize alike become one YAML key
+# and the second benchmark then never runs at all. The lm-eval entries must spell
+# tasks= and mode= themselves -- a from-scratch BASE model handed to the chat
+# protocol by `mode=auto` scores numbers that look valid and mean nothing.
+<%- set CATALOG = EVAL_CATALOG | list %>
+<%- set NAMES = [] %>
+<%- set NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-" %>
+# TASKS and MODES are the tasks= and mode= values of ONE entry. They are declared
+# here, at template scope, and re-set empty per entry inside the loop: a name whose
+# only assignment is inside a loop body reads as undeclared to a static pass over
+# this file, and test_every_template_name_resolves allows no undeclared name but a
+# render-time check.
+<%- set TASKS = [] %>
+<%- set MODES = [] %>
+# An entry's family picks its step (space://steps/eval/<family>) and its EVAL_IMAGES
+# pins. The list is the steps/eval families that share the granite-evals config
+# contract, held equal to steps/eval by a test; unitxt has a different contract and
+# is not one. fam and pins are per-entry, declared here for the reason TASKS is.
+<%- set EVAL_FAMILIES = ["bfcl", "bird", "ifbench", "judged", "lmeval", "mcpmark", "nemoskills", "officeqa", "swebench", "tau", "tbench"] %>
+# SCORED_IN_GENERATION are the families with no CPU image (no Dockerfile.cpu): they
+# score inside generation, so a score-only job of theirs has nothing to run, and
+# `split` is refused for them outright -- an image_cpu would satisfy the cpu-image
+# check and the job would fail at runtime instead. A test holds the list equal to
+# the families without a steps/eval/<family>/Dockerfile.cpu.
+<%- set SCORED_IN_GENERATION = ["lmeval", "mcpmark", "tbench"] %>
+# `secrets` must be a list of environment variable names: a bare string would be
+# iterated a character at a time, and a mapping rendered as its repr. There is no
+# regex test in this Jinja, so a name is checked by character: [A-Z_][A-Z0-9_]*.
+<%- set ENV_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" %>
+# EVAL_IMAGES maps each family to a mapping of pins, {gpu, cpu?}; anything else
+# would fail below as a bare attribute error that names nothing.
+<%- if EVAL_IMAGES is not mapping %>
+$${ EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins }
+<%- endif %>
+<%- set fam = "" %>
+<%- set pins = {} %>
+<%- set secs = none %>
+<%- for e in CATALOG %>
+<%- set nm = (e.get("name") or "") | string | trim %>
+<%- if not nm %>
+$${ EVAL_CATALOG_names_must_be_lowercase_letters_digits_or_dashes }
+<%- endif %>
+<%- for ch in nm if ch not in NAME_CHARS %>
+$${ EVAL_CATALOG_names_must_be_lowercase_letters_digits_or_dashes }
+<%- endfor %>
+<%- if nm in NAMES %>
+$${ EVAL_CATALOG_names_must_be_unique }
+<%- endif %>
+<%- set _ = NAMES.append(nm) %>
+<%- set bm = (e.get("benchmark") or "") | string | trim %>
+<%- if not bm %>
+$${ EVAL_CATALOG_entries_must_name_a_benchmark }
+<%- endif %>
+<%- set fam = (e.get("family") or "lmeval") | string | trim %>
+<%- if fam not in EVAL_FAMILIES %>
+$${ EVAL_CATALOG_family_must_be_a_granite_evals_family }
+<%- endif %>
+# Every entry's pins are checked, not only the screened ones: a rung added to
+# FULL_EVAL_RUNGS weeks into a run must not be what discovers a missing pin.
+<%- if EVAL_IMAGES.get(fam) is not none and EVAL_IMAGES.get(fam) is not mapping %>
+$${ EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins }
+<%- endif %>
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- if not (e.get("image") or pins.get("gpu")) %>
+$${ EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses }
+<%- endif %>
+# split and sandbox are switches. The string "false" is truthy and would render a
+# split pair, so only a YAML boolean (or no value) is accepted.
+<%- for k in ["split", "sandbox"] if e.get(k) is not none and e.get(k) is not boolean %>
+$${ EVAL_CATALOG_split_and_sandbox_must_be_true_or_false }
+<%- endfor %>
+<%- if e.get("split") and fam in SCORED_IN_GENERATION %>
+$${ EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_generation }
+<%- endif %>
+<%- if e.get("split") and not (e.get("image_cpu") or pins.get("cpu")) %>
+$${ EVAL_CATALOG_split_entries_must_have_a_cpu_image }
+<%- endif %>
+<%- set secs = e.get("secrets") %>
+<%- if secs is not none and (secs is string or secs is mapping or secs is not sequence) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endif %>
+<%- for sec in (secs or []) if sec is not string or not sec or sec[0] in "0123456789" or (sec | reject("in", ENV_CHARS) | list) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endfor %>
+<%- if bm == "lm-eval" %>
+<%- set TASKS = [] %>
+<%- set MODES = [] %>
+<%- for t in ((e.get("options") or "") | string).split() %>
+<%- if t.startswith("tasks=") and t[6:] %>
+<%- set _ = TASKS.append(t[6:]) %>
+<%- endif %>
+<%- if t.startswith("mode=") and t[5:] %>
+<%- set _ = MODES.append(t[5:]) %>
+<%- endif %>
+<%- endfor %>
+<%- if not TASKS or not MODES %>
+$${ EVAL_CATALOG_lm_eval_entries_must_set_tasks_and_mode_in_options }
+<%- endif %>
+<%- if "auto" in MODES %>
+$${ EVAL_CATALOG_lm_eval_entries_must_not_score_a_base_model_in_mode_auto }
+<%- endif %>
+<%- endif %>
+<%- endfor %>
+# SCREEN_EVALS names the entries every evaluated rung gets; the rest of the catalog
+# runs on a FULL_EVAL_RUNGS rung only. A misspelled name here is not an error at the
+# step: it is a rung that scores NOTHING while the build reports SUCCESS.
+<%- set SCREEN = [] %>
+<%- for s in (SCREEN_EVALS | string | replace(" ", "")).split(",") if s %>
+<%- if s not in NAMES %>
+$${ SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG }
+<%- endif %>
+<%- set _ = SCREEN.append(s) %>
+<%- endfor %>
+<%- set SCREENED = [] %>
+<%- for e in CATALOG if ((e.get("name") or "") | string | trim) in SCREEN %>
+<%- set _ = SCREENED.append(e) %>
+<%- endfor %>
+# ─── end catalog ───
+# ─── hf push (shared with pretrain-eval) ───
+# ── Publishing to Hugging Face, checked once ───────────────────────────────
+# HF_PUSH_ORG is the site's: the Hub org (or user) the space's HF_TOKEN writes to.
+# Empty renders no push target at all. HF_PUSH_REPO names the run's repo, and
+# empty means EXP-RUN_NAME, so each run gets its own. A name the Hub refuses would
+# otherwise fail in hfpush, after the rung it was meant to publish was exported,
+# so the names are checked here: the Hub's characters (stricter than an hf:// URI
+# allows) and its 96-character limit, less the "-evals" of the results repo.
+<%- set HF_ORG = (HF_PUSH_ORG | default("") | string | trim) if (HF_PUSH_ORG | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
+<%- set HF_REPO = (HF_PUSH_REPO | string | trim) if (HF_PUSH_REPO | string | trim | lower) not in ("", "null", "none") else (EXP ~ "-" ~ RUN_NAME) %>
+# HF_RESOURCE_GROUP_ID is the site's too: in an Enterprise org, the resource
+# group each repo is created in, by id (the Hub has no non-admin lookup by name).
+# Empty leaves the choice to gbserver. The org must also be listed in the space's
+# hf store enterprise_organizations, or gbserver refuses the pin.
+<%- set HF_RG = (HF_RESOURCE_GROUP_ID | default("") | string | trim) if (HF_RESOURCE_GROUP_ID | default("") | string | trim | lower) not in ("", "null", "none") else "" %>
+<%- set HUB_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %>
+<%- if HF_ORG %>
+<%- for ch in HF_ORG if ch not in HUB_CHARS %>
+$${ HF_PUSH_ORG_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- for ch in HF_REPO if ch not in HUB_CHARS %>
+$${ HF_PUSH_REPO_must_be_letters_digits_dots_underscores_or_dashes }
+<%- endfor %>
+<%- if HF_REPO | length > 90 %>
+$${ HF_PUSH_REPO_must_be_at_most_90_characters }
+<%- endif %>
+<%- for ch in HF_RG if ch not in "0123456789abcdefABCDEF" %>
+$${ HF_RESOURCE_GROUP_ID_must_be_a_hex_id_not_a_group_name }
+<%- endfor %>
+<%- endif %>
+# ─── end hf push ───
+
+  targets:
+    # ─── adopted exports ────────────────────────────────────────────────────
+    # One export-<N> per rung: a cheap CPU job that checks rung <N>'s export is
+    # really there and publishes a symlink to it under this run's own directory.
+    # The check is the point -- a missing or half-written export would otherwise
+    # surface as a vLLM load failure inside an eval job, with the rung's name
+    # nowhere in the error.
+<%- for N in EVALS %>
+
+    export-$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      outputs:
+        # A per-run path, so this build registers a URI no other build has. The
+        # symlink points at the real export; it dangles if the source run's
+        # directory is later reaped, which is a readable failure (vLLM reports a
+        # missing path) rather than a wrong model.
+        hf_model:
+          uri: "env://$${MODEL_DIR}/ckpt_$${N}/hf"
+          type: model
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              command: |
+                set -euo pipefail
+                SRC="$${SRC}/ckpt_$${N}/hf"
+                DST="$${MODEL_DIR}/ckpt_$${N}/hf"
+                test -d "$SRC" || { echo "pretrain-eval: no export at $SRC" >&2; exit 1; }
+                # A directory with a config but no weights is what a crashed export
+                # leaves behind, and it loads far away from here.
+                test -f "$SRC/config.json" || { echo "pretrain-eval: $SRC has no config.json" >&2; exit 1; }
+                ls "$SRC"/*.safetensors >/dev/null 2>&1 ||
+                  { echo "pretrain-eval: $SRC holds no .safetensors weights" >&2; exit 1; }
+                mkdir -p "$(dirname "$DST")"
+                # Idempotent: a retry of this target re-points the link rather than
+                # failing on it.
+                ln -sfn "$SRC" "$DST"
+                echo "pretrain-eval: ckpt_$${N} -> $SRC"
+                ls -l "$DST"
+                # The SkyPilot monitor registers an output only from this marker;
+                # without it the target succeeds with no hf_model and no eval of
+                # this rung is ever dispatched.
+                echo "GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:$DST"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- endfor %>
+
+    # ─── evals (shared with pretrain-eval) ───
+    # One eval-<name>-ck<N> per (evaluated rung, catalog entry), through the family's
+    # step (space://steps/eval/<family>, pinned by EVAL_IMAGES unless the entry names
+    # its own image): every entry of SCREEN_EVALS on every rung in EVAL_RUNGS,
+    # and the WHOLE catalog on a rung in FULL_EVAL_RUNGS. Each target binds
+    # export-<N>.hf_model, so it dispatches as soon as THAT rung's Hugging Face
+    # export is finished -- mid-run, while training continues -- and scores the
+    # checkpoint its own name carries. The model arrives as a path resolved from the
+    # binding, not as a path spelled twice.
+    #
+    # output_dir is EXPLICIT and carries RUN_NAME. The step's own default composes
+    # $output_root/$run_name/$benchmark from the model directory's basename, which
+    # every rung of every run of one benchmark would share. A URI two targets claim
+    # is registered ONCE: the second target still reports SUCCESS with an empty
+    # output list, its consumers never dispatch, and the results are simply absent
+    # while the build reports SUCCESS. So the path is unique per (run, rung, entry).
+<%- set EVAL_DIR = (EVAL_ROOT | string).rstrip("/") ~ "/" ~ EXP ~ "/" ~ RUN_NAME %>
+    #
+    # An entry's optional knobs, as step config keys. Each is emitted ONLY when the
+    # entry sets it: the family steps' defaults are not empty (workers,
+    # tool_call_parser), and a key emitted empty would override them, so an unset
+    # knob leaves the step's default. `sandbox` asks for an enroot cache under the
+    # run's eval directory; `secrets` names space secrets the job reads as
+    # environment variables.
+<%- macro eval_knobs(e) %>
+<%- if e.get("dataset") is not none %>
+            dataset: "$${ e.get('dataset') | string }"
+<%- endif %>
+<%- if e.get("dataset_revision") is not none %>
+            dataset_revision: "$${ e.get('dataset_revision') | string }"
+<%- endif %>
+<%- if e.get("workers") is not none %>
+            workers: "$${ e.get('workers') | string }"
+<%- endif %>
+<%- if e.get("tool_call_parser") is not none %>
+            tool_call_parser: "$${ e.get('tool_call_parser') | string }"
+<%- endif %>
+<%- if e.get("sandbox") %>
+            sandbox_cache: "$${EVAL_DIR}/enroot-cache"
+<%- endif %>
+<%- if e.get("secrets") %>
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+<%- for sec in e.get("secrets") %>
+                  - env_name: "$${ sec | string | trim }"
+<%- endfor %>
+<%- endif %>
+<%- endmacro %>
+    #
+    # The config both halves of a split entry share with an unsplit one. The score
+    # phase grades the generate phase's output_dir and refuses a generation.json
+    # recorded with another model, limit or dataset (read_generation in
+    # steps/eval/src/core/granite_evals/results.py), so every key here is spelled
+    # once, for all three. That includes model_path: score serves nothing, but the
+    # step requires it, results.json records it, and read_generation compares it,
+    # so the score half binds the same export and resolves the same path.
+<%- macro eval_common(e, N, nm) %>
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            # The benchmark id the bridge passes to `granite-evals run`, and that
+            # benchmark's own options, from the catalog entry verbatim.
+            benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
+            options: "$${ (e.get('options') or '') | string }"
+            # Resolved by gbserver from the hf_model binding: the exported Hugging
+            # Face directory of THIS rung.
+            model_path: "{{ bindings.hf_model.binding.path }}"
+            # What results.json records the model as, so a row cannot be read as
+            # another rung's.
+            served_model_name: "$${EXP}-ckpt_$${N}"
+            # Unique per (run, rung, entry) -- see above.
+            output_dir: "$${EVAL_DIR}/ckpt_$${N}/$${nm}"
+            # The context length the model was TRAINED at: a shorter one silently
+            # truncates prompts the model can read.
+            max_model_len: $${SEQ_LEN}
+            hf_home: "$${HF_CACHE_PATH}"
+            limit: "$${EVAL_LIMIT}"
+<%- endmacro %>
+    #
+    # The GPU placement of every job that serves the model.
+<%- macro eval_gpu() %>
+            # ONE GPU. These are small base checkpoints; a ladder's cost is the
+            # number of rungs, not the size of one job.
+            tensor_parallel_size: "1"
+            # SLURM: the eval partition (preemptable by policy); the build's
+            # retries and the per-entry output_dir make a preemption a re-run.
+            zone: "$${EVAL_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_gpus_per_node: 1
+            launcher_config:
+              resources:
+                accelerators: "$${EVAL_ACCELERATORS}:1"
+                memory: $${EVAL_MEMORY}
+<%- endmacro %>
+<%- for N in EVALS %>
+<%- for e in (CATALOG if N in FULL else SCREENED) %>
+<%- set nm = (e.get("name") or "") | string | trim %>
+<%- set fam = (e.get("family") or "lmeval") | string | trim %>
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- if e.get("split") %>
+    #
+    # A split entry is two targets on one output_dir: gen-<name>-ck<N> holds a GPU
+    # only while the model generates (phase generate, generation.json), and
+    # eval-<name>-ck<N> grades that output on a CPU node (phase score, no vLLM),
+    # binding the generate target. The scoring half keeps the eval- name, so the
+    # roll-up and a re-score address every entry alike. The prefix is gen-, not a
+    # -gen suffix: entry foo's foo-gen would collide with an entry named foo-gen.
+
+    gen-$${nm}-ck$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # Rung $${N}'s exported model, and the ordering that waits for it.
+        hf_model:
+          binding: export-$${N}.hf_model
+      outputs:
+        # The generation.json the score half grades.
+        granite_generation:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(e, N, nm) }
+$${ eval_knobs(e) }
+            image: "$${ e.get('image') or pins.get('gpu') }"
+            phase: "generate"
+$${ eval_gpu() }
+
+    eval-$${nm}-ck$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # The same export as the generate half, for the same model_path (see
+        # eval_common); env://, so it is read in place, never copied to this node.
+        hf_model:
+          binding: export-$${N}.hf_model
+        # The ordering: grade only once the generation is written.
+        generation:
+          binding: gen-$${nm}-ck$${N}.granite_generation
+      outputs:
+        # The scored results.json the step prints when it finishes.
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(e, N, nm) }
+$${ eval_knobs(e) }
+            image: "$${ e.get('image_cpu') or pins.get('cpu') }"
+            phase: "score"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${EVAL_SCORE_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${EVAL_SCORE_CPUS}
+                memory: $${EVAL_SCORE_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- else %>
+
+    eval-$${nm}-ck$${N}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        # Rung $${N}'s exported model, and the ordering that waits for it.
+        hf_model:
+          binding: export-$${N}.hf_model
+      outputs:
+        # The scored results.json the step prints when it finishes.
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(e, N, nm) }
+$${ eval_knobs(e) }
+            image: "$${ e.get('image') or pins.get('gpu') }"
+            # Unsplit: generate and score in one GPU job.
+            phase: "all"
+$${ eval_gpu() }
+<%- endif %>
+<%- endfor %>
+<%- endfor %>
+    # ── The roll-up ─────────────────────────────────────────────────────────
+    # One target over every eval that ran: summary.csv (rung x entry), per_task.csv
+    # (long form) and summary.md, written beside the results under report/. It binds
+    # EVERY eval target's granite_results, so it dispatches once the last rung is
+    # scored and never joins a half-written ladder. The pair list is built first, so
+    # the target is present exactly when an eval target is -- a roll-up with no
+    # inputs would dispatch immediately and write an empty table.
+<%- set EVAL_PAIRS = [] %>
+# RAN is every entry name with at least one eval target, and REPORT_BENCH the
+# [name, benchmark] of each, in catalog order: report.py is told what each entry
+# runs (--benchmark), so a results.json is checked against its benchmark id rather
+# than its entry name, which need not be one (base-core runs lm-eval).
+<%- set RAN = [] %>
+<%- set REPORT_BENCH = [] %>
+<%- for N in EVALS %>
+<%- for e in (CATALOG if N in FULL else SCREENED) %>
+<%- set _ = EVAL_PAIRS.append([N, (e.get("name") or "") | string | trim]) %>
+<%- set _ = RAN.append((e.get("name") or "") | string | trim) %>
+<%- endfor %>
+<%- endfor %>
+<%- for e in CATALOG if ((e.get("name") or "") | string | trim) in RAN %>
+<%- set _ = REPORT_BENCH.append([(e.get("name") or "") | string | trim, (e.get("benchmark") or "") | string | trim]) %>
+<%- endfor %>
+<%- if EVAL_PAIRS %>
+    #
+    # report.py is shipped INLINE, in a quoted heredoc: `gb build start` uploads
+    # build.yaml alone (ibm-granite/granite.build#628), so a recipe cannot yet ship a
+    # script beside it. The block below is recipes/pretrain/report.py verbatim -- a
+    # unit test holds the two equal, so change the file and re-render, never this
+    # block by hand. The script is standard library only and reads no repository
+    # module, which is why a bare python:3.12-slim can run it.
+    eval-combined:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+<%- for N, nm in EVAL_PAIRS %>
+        results_$${ nm | replace("-", "_") }_ck$${N}:
+          binding: eval-$${nm}-ck$${N}.granite_results
+<%- endfor %>
+      outputs:
+        # The three tables. A dedicated directory, so the roll-up's own output is
+        # never confused with a rung's results, and the URI carries RUN_NAME already
+        # (EVAL_DIR does), so two runs cannot claim one URI.
+        report:
+          uri: "env://$${EVAL_DIR}/report"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              # The results live on the shared filesystem the eval targets wrote
+              # them to, which is why the root is a path and not a binding: the
+              # bindings above are the ordering, and this reads the whole tree,
+              # including the rungs whose own target failed (an empty cell and a
+              # note, never an error -- see report.py).
+              command: |
+                set -euo pipefail
+                ROOT="$${EVAL_DIR}"
+                OUT="$ROOT/report"
+                mkdir -p "$OUT"
+                cat > report.py <<'GB_REPORT_PY'
+                # SPDX-License-Identifier: Apache-2.0
+
+                """Roll the pretrain recipe's eval results up into one table per rung.
+
+                Usage:
+
+                    report.py <root> [--out DIR] [--benchmark ENTRY=BENCHMARK ...]
+
+                <root> is the directory the eval targets write under -- EVAL_ROOT/EXP/RUN_NAME --
+                so the files joined here are:
+
+                    <root>/ckpt_<N>/<entry>/results.json
+
+                where <N> is the optimizer step the checkpoint was taken at (the rung) and <entry>
+                is the eval entry scored on it. Writes, into --out (default: <root> itself, so the
+                tables land beside the data they summarise and a hand run needs no second path):
+
+                * summary.csv -- one row per rung, one column per entry, the cell being that
+                  run's headline value. Rows are rungs because a rung is what the recipe adds over
+                  time: a later rung appends a row rather than rewriting the header, and the file
+                  reads top to bottom as training progresses. Cells are bare values or empty, so
+                  the file stays numerically parseable.
+                * per_task.csv -- long form: rung, entry, task, metric, value, n. Every entry
+                  also contributes its headline as a row with task (headline), so this file on
+                  its own carries every number and every n.
+                * summary.md -- the same headline table for people to read, plus the metric each
+                  entry is measured in and a Notes section listing every gap and oddity.
+
+                THE SCHEMA READ HERE is the one granite-evals writes for every benchmark:
+                write_results in steps/eval/src/core/granite_evals/results.py. Top level:
+                benchmark, metric (the headline metric's name), value (the headline
+                value), n, and details (per-benchmark). The headline value is therefore
+                read, never computed: value is the number the benchmark itself declares
+                headline, and metric names it.
+
+                PER-TASK DETAIL is per-benchmark, and three detail keys exist in this repo, each a
+                mapping of key to {metric: value, "n": n}: details.per_task
+                (steps/eval/nemoskills/src/nemo_skills_ruler.py, keys = RULER tasks, metric
+                accuracy) and details.per_language / details.per_subject (the lmeval
+                family, steps/eval/lmeval/src/chat_if.py summarize, metric exact_match).
+                All three are read; the language and subject keys are prefixed in the task column
+                so the two cannot be confused. n is copied from the file as it stands and is
+                never computed or inferred: in some harnesses it counts batches rather than
+                samples, and only the file knows which.
+
+                The lm-eval bridge (steps/eval/lmeval/src/generic.py) writes details.per_task in a
+                second shape: {"metric": name, "key": lm-eval key, "value": v, "n": n,
+                "left_out": k}, the task naming its own metric. Such a task is ONE row, metric
+                and value from those two fields. The bridge's headline is the macro mean of each
+                task's own metric, so when the tasks of one record name more than one metric
+                the headline averages unlike numbers (accuracy with perplexity, say); it is still
+                read as written, but marked and noted.
+
+                NOTHING HERE FAILS ON MISSING DATA. An eval target can report SUCCESS having
+                written no results at all, and a crashed one has been seen to leave another eval's
+                results.json behind, so a missing or unreadable file is an empty cell and a note,
+                and a record whose benchmark does not match what its directory runs keeps its
+                value but is flagged in stderr and in the notes. What a directory runs is the
+                entry's own name unless --benchmark ENTRY=BENCHMARK says otherwise: an entry name
+                need not be a benchmark id (base-core runs lm-eval), and the eval-combined target
+                passes one --benchmark per catalog entry so the check means something there. The
+                root is a plain path, and every option is optional: when one eval fails the
+                combined target never runs, and this script still has to produce the table for
+                the rungs that did finish.
+
+                Standard library only, and no import from this repository: this file is shipped
+                inline, in a shell heredoc, into a bare python:3.12-slim container.
+                """
+
+                from __future__ import annotations
+
+                import argparse
+                import csv
+                import json
+                import os
+                import sys
+
+                RESULTS = "results.json"
+                HEADLINE = "(headline)"
+                # details key -> prefix for the task column. per_task needs none; the other two are
+                # prefixed so a language and a subject of the same name stay distinct.
+                SECTIONS = (
+                    ("per_task", ""),
+                    ("per_language", "language:"),
+                    ("per_subject", "subject:"),
+                )
+
+
+                def rung_key(name):
+                    """Sort key for a ckpt_<N> directory: numerically, so ckpt_10 follows ckpt_2."""
+                    suffix = name[len("ckpt_") :]
+                    if suffix.isdigit():
+                        return (0, int(suffix), "")
+                    return (1, 0, name)
+
+
+                def rung_label(name):
+                    suffix = name[len("ckpt_") :]
+                    return str(int(suffix)) if suffix.isdigit() else name
+
+
+                def cell(value):
+                    """A value as written, or empty. Numbers and strings are carried verbatim."""
+                    if value is None:
+                        return ""
+                    if isinstance(value, bool):
+                        return str(value)
+                    if isinstance(value, (int, float, str)):
+                        return str(value)
+                    return json.dumps(value, sort_keys=True)
+
+
+                def read_record(path):
+                    """(record, error): the parsed results.json, or None and why not."""
+                    try:
+                        with open(path, encoding="utf-8") as handle:
+                            record = json.load(handle)
+                    except FileNotFoundError:
+                        return None, "no " + RESULTS
+                    except (OSError, ValueError) as exc:
+                        return None, "unreadable " + RESULTS + ": " + str(exc)
+                    if not isinstance(record, dict):
+                        return None, "unreadable " + RESULTS + ": not a JSON object"
+                    return record, None
+
+
+                def task_rows(rung, entry, record):
+                    """The long-form rows for one record: its headline, then its per-task detail."""
+                    metric = cell(record.get("metric"))
+                    rows = [
+                        [
+                            rung,
+                            entry,
+                            HEADLINE,
+                            metric,
+                            cell(record.get("value")),
+                            cell(record.get("n")),
+                        ]
+                    ]
+                    details = record.get("details")
+                    if not isinstance(details, dict):
+                        return rows
+                    for key, prefix in SECTIONS:
+                        section = details.get(key)
+                        if not isinstance(section, dict):
+                            continue
+                        for task in sorted(section):
+                            scores = section[task]
+                            name = prefix + str(task)
+                            if not isinstance(scores, dict):
+                                # A bare number per task (no metric name of its own): the record's
+                                # own metric names it, and the file states no n for it.
+                                rows.append([rung, entry, name, metric, cell(scores), ""])
+                                continue
+                            count = cell(scores.get("n"))
+                            if isinstance(scores.get("metric"), str) and "value" in scores:
+                                # The bridge's shape: the task names its metric; key and left_out
+                                # are bookkeeping, not metrics of their own.
+                                rows.append(
+                                    [
+                                        rung,
+                                        entry,
+                                        name,
+                                        scores["metric"],
+                                        cell(scores["value"]),
+                                        count,
+                                    ]
+                                )
+                                continue
+                            for inner in sorted(scores):
+                                if inner == "n":
+                                    continue
+                                value = scores[inner]
+                                if isinstance(value, (int, float, str)) and not isinstance(value, bool):
+                                    rows.append([rung, entry, name, str(inner), cell(value), count])
+                    return rows
+
+
+                def task_metrics(record):
+                    """The distinct metrics a record's per-task entries name themselves, sorted."""
+                    details = record.get("details")
+                    if not isinstance(details, dict):
+                        return []
+                    names = set()
+                    for key, _prefix in SECTIONS:
+                        section = details.get(key)
+                        if not isinstance(section, dict):
+                            continue
+                        for scores in section.values():
+                            if isinstance(scores, dict) and isinstance(scores.get("metric"), str):
+                                names.add(scores["metric"])
+                    return sorted(names)
+
+
+                def collect(root, benchmarks=None):
+                    """(rungs, entries, headline, per_task, notes) over every ckpt_<N>/<entry>.
+
+                    benchmarks maps an entry to the benchmark it runs; an entry it does not name is
+                    expected to run the benchmark of its own name."""
+                    benchmarks = benchmarks or {}
+                    rungs, entries, headline, rows, notes = [], set(), {}, [], []
+                    names = sorted((n for n in os.listdir(root) if n.startswith("ckpt_")), key=rung_key)
+                    for name in names:
+                        directory = os.path.join(root, name)
+                        if not os.path.isdir(directory):
+                            continue
+                        rung = rung_label(name)
+                        rungs.append(rung)
+                        children = sorted(
+                            n
+                            for n in os.listdir(directory)
+                            if os.path.isdir(os.path.join(directory, n))
+                        )
+                        if not children:
+                            notes.append((rung, "", "no eval entry directories"))
+                        for entry in children:
+                            entries.add(entry)
+                            record, error = read_record(os.path.join(directory, entry, RESULTS))
+                            if error is not None:
+                                notes.append((rung, entry, error))
+                                continue
+                            flagged = False
+                            benchmark = record.get("benchmark")
+                            if benchmark and str(benchmark) != benchmarks.get(entry, entry):
+                                notes.append(
+                                    (
+                                        rung,
+                                        entry,
+                                        "results.json reports benchmark "
+                                        + str(benchmark)
+                                        + "; value kept, check it",
+                                    )
+                                )
+                                flagged = True
+                            mixed = task_metrics(record)
+                            if len(mixed) > 1:
+                                notes.append(
+                                    (
+                                        rung,
+                                        entry,
+                                        "headline averages different metrics ("
+                                        + ", ".join(mixed)
+                                        + "); give the entry one metric= or split it",
+                                    )
+                                )
+                                flagged = True
+                            headline[(rung, entry)] = (cell(record.get("value")), flagged)
+                            if headline[(rung, entry)][0] == "":
+                                notes.append((rung, entry, "no value in " + RESULTS))
+                            rows.extend(task_rows(rung, entry, record))
+                    return rungs, sorted(entries), headline, rows, notes
+
+
+                def metric_names(rows):
+                    """entry -> the metric its headline rows name (the last one seen)."""
+                    names = {}
+                    for row in rows:
+                        if row[2] == HEADLINE and row[3]:
+                            names[row[1]] = row[3]
+                    return names
+
+
+                def write_csv(path, rows):
+                    with open(path, "w", newline="", encoding="utf-8") as handle:
+                        csv.writer(handle).writerows(rows)
+
+
+                def markdown(root, rungs, entries, headline, metrics, notes):
+                    lines = ["# Eval roll-up", "", "Root: " + root, ""]
+                    if not rungs:
+                        lines += ["No results: no ckpt_<N> directories under the root.", ""]
+                    else:
+                        lines.append("| rung | " + " | ".join(entries) + " |")
+                        lines.append("| ---: |" + " --- |" * len(entries))
+                        for rung in rungs:
+                            cells = []
+                            for entry in entries:
+                                value, flagged = headline.get((rung, entry), ("", False))
+                                cells.append(value + " (?)" if flagged and value else value)
+                            lines.append("| " + rung + " | " + " | ".join(cells) + " |")
+                        lines.append("")
+                        if metrics:
+                            lines.append("Metric per entry:")
+                            lines.append("")
+                            for entry in entries:
+                                lines.append("* " + entry + ": " + metrics.get(entry, "unknown"))
+                            lines.append("")
+                        lines += ['"(?)" marks a value whose note below asks for a look.', ""]
+                    lines += ["## Notes", ""]
+                    if notes:
+                        for rung, entry, note in notes:
+                            where = "ckpt_" + rung + ("/" + entry if entry else "")
+                            lines.append("* " + where + ": " + note)
+                    else:
+                        lines.append("* none")
+                    lines.append("")
+                    return "\n".join(lines)
+
+
+                def main(argv=None):
+                    parser = argparse.ArgumentParser(
+                        description="Join the eval results under <root>/ckpt_<N>/<entry>/results.json."
+                    )
+                    parser.add_argument("root", help="the run's eval root (EVAL_ROOT/EXP/RUN_NAME)")
+                    parser.add_argument(
+                        "--out", default=None, help="where to write the three files (default: <root>)"
+                    )
+                    parser.add_argument(
+                        "--benchmark",
+                        action="append",
+                        default=[],
+                        metavar="ENTRY=BENCHMARK",
+                        help="the benchmark an entry runs, when it is not the entry's own name"
+                        " (repeatable)",
+                    )
+                    args = parser.parse_args(argv)
+                    benchmarks = {}
+                    for pair in args.benchmark:
+                        entry, sep, benchmark = pair.partition("=")
+                        if not sep or not entry or not benchmark:
+                            parser.error("--benchmark takes ENTRY=BENCHMARK, got " + repr(pair))
+                        benchmarks[entry] = benchmark
+
+                    root = os.path.abspath(args.root)
+                    if not os.path.isdir(root):
+                        sys.stderr.write("report: not a directory: " + root + "\n")
+                        return 2
+                    out = os.path.abspath(args.out) if args.out else root
+                    os.makedirs(out, exist_ok=True)
+
+                    rungs, entries, headline, rows, notes = collect(root, benchmarks)
+                    metrics = metric_names(rows)
+
+                    summary = [["rung"] + entries]
+                    for rung in rungs:
+                        summary.append(
+                            [rung] + [headline.get((rung, entry), ("", False))[0] for entry in entries]
+                        )
+                    write_csv(os.path.join(out, "summary.csv"), summary)
+                    write_csv(
+                        os.path.join(out, "per_task.csv"),
+                        [["rung", "entry", "task", "metric", "value", "n"]] + rows,
+                    )
+                    with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as handle:
+                        handle.write(markdown(root, rungs, entries, headline, metrics, notes))
+
+                    for rung, entry, note in notes:
+                        sys.stderr.write(
+                            "report: ckpt_" + rung + ("/" + entry if entry else "") + ": " + note + "\n"
+                        )
+                    sys.stdout.write(
+                        "report: "
+                        + str(len(rungs))
+                        + " rungs, "
+                        + str(len(entries))
+                        + " entries, "
+                        + str(len(rows))
+                        + " rows, "
+                        + str(len(notes))
+                        + " notes -> "
+                        + out
+                        + "\n"
+                    )
+                    return 0
+
+
+                if __name__ == "__main__":
+                    sys.exit(main())
+                GB_REPORT_PY
+                python -I report.py "$ROOT" --out "$OUT"<% for nm, bm in REPORT_BENCH %> --benchmark '$${ (nm ~ "=" ~ bm) | replace("'", "'\\''") }'<% endfor %>
+                ls -l "$OUT"
+                # Registers the report output (the SkyPilot monitor reads only this
+                # marker); without it push-evals is never dispatched.
+                echo "GB_ARTIFACT_ID:report GB_ARTIFACT_PATH:$OUT"
+            # One CPU job: a few hundred small JSON files, read once.
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- if HF_ORG %>
+    #
+    # push-evals publishes the roll-up's directory (summary.csv, per_task.csv,
+    # summary.md) as the private DATASET repo <repo>-evals, on main, through the
+    # same hfpush step as the model pushes. Present only when HF_PUSH_ORG is set.
+    push-evals:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        report:
+          binding: eval-combined.report
+      outputs:
+        hub_results:
+          uri: "hf://huggingface.co/datasets/$${HF_ORG}/$${HF_REPO}-evals/main"
+          type: dataset
+<%- if HF_RG %>
+          store_push:
+            config:
+              hf:
+                resource_group_id: "$${HF_RG}"
+<%- endif %>
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${REPORT_IMAGE}"
+              command: |
+                set -euo pipefail
+                OUT="$${EVAL_DIR}/report"
+                test -f "$OUT/summary.csv" || { echo "push-evals: $OUT has no summary.csv" >&2; exit 1; }
+                ls -l "$OUT"
+                echo "GB_ARTIFACT_ID:hub_results GB_ARTIFACT_PATH:$${EVAL_DIR}/report"
+            # SLURM: the CPU partition, without the environment-wide GPU
+            # constraint (as the environment does for hfpull/hfpush).
+            zone: "$${CPU_PARTITION}"
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: $${REPORT_CPUS}
+            launcher_config:
+              resources:
+                cpus: $${REPORT_CPUS}
+                memory: $${REPORT_MEMORY}
+              sbatch_options:
+                constraint: null
+<%- endif %>
+<%- endif %>
+
+    # ─── end evals ───
