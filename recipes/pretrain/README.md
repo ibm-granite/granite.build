@@ -140,7 +140,10 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
 
 `--param EVAL_RUNGS=every` screens every checkpoint the run saves instead. Mind
 the cost: it launches rungs x screened entries eval jobs (a split entry is two),
-which at the defaults is twelve rungs' worth.
+which at the defaults is twelve rungs' worth. A `SAVE_INTERVAL` past
+`NUM_TRAINING_STEPS` leaves `every` with no rung, and fails the render
+(`every_must_expand_to_at_least_one_rung_SAVE_INTERVAL_is_past_NUM_TRAINING_STEPS`)
+rather than training a run that evaluates nothing.
 
 **Score exports that already exist.** No training, no export; one CPU job per
 rung adopts the existing directory, then the same evals and the same roll-up
@@ -160,7 +163,12 @@ and `--param LAST_RUNG=...` too: the render runs on your machine and cannot list
 `EXPORT_DIR` on the cluster, so the series is `SAVE_INTERVAL`, 2 x
 `SAVE_INTERVAL`, ..., `LAST_RUNG`, and `LAST_RUNG` must be a multiple of
 `SAVE_INTERVAL`. A rung of the series that was never exported fails its own
-`export-N` adopt target, which names it.
+`export-N` adopt target, which names it. The render refuses a rung that is not a
+positive number of optimizer steps (`RUNGS_must_be_positive_optimizer_steps`),
+and, for `every`, a `SAVE_INTERVAL` or `LAST_RUNG` that is not a positive
+integer (`SAVE_INTERVAL_must_be_a_positive_integer`,
+`LAST_RUNG_must_be_a_positive_integer`) or a `LAST_RUNG` off the grid
+(`LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL`).
 
 **A different architecture.** Layer a model file, and put `smoke.yaml` last if
 you want both:
@@ -189,35 +197,47 @@ mapping:
 |---|---|---|
 | `name` | required | The target names (`eval-<name>-ckN`) and the results directory. Lower-case letters, digits and `-`; unique. |
 | `benchmark` | required | The benchmark id the family's step runs. |
-| `options` | required | The benchmark's own space-separated `key=value` options, verbatim. An `lm-eval` entry must set `tasks=` and `mode=`, and may not use `mode=auto`. |
+| `options` | `""` | The benchmark's own space-separated `key=value` options, verbatim. Only an `lm-eval` entry requires any: it must set `tasks=` and `mode=`, and may not use `mode=auto`. |
 | `family` | `lmeval` | The step, and the `EVAL_IMAGES` pins: one of `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`, `nemoskills`, `officeqa`, `swebench`, `tau`, `tbench`. |
-| `split` | off | `true` generates on a GPU (`gen-<name>-ckN`) and scores on `CPU_PARTITION` (`eval-<name>-ckN`, sized by `EVAL_SCORE_CPUS` and `EVAL_SCORE_MEMORY`). Needs a `cpu` image. |
+| `split` | `false` | `true` generates on a GPU (`gen-<name>-ckN`) and scores on `CPU_PARTITION` (`eval-<name>-ckN`, sized by `EVAL_SCORE_CPUS` and `EVAL_SCORE_MEMORY`). Needs a `cpu` image; refused for `lmeval`, `mcpmark` and `tbench`, which have none and score inside generation. A YAML boolean, not a string. |
 | `image`, `image_cpu` | the family's pins | This entry's own GPU and CPU images. |
 | `dataset`, `dataset_revision` | the step's | The dataset the benchmark reads, and its pinned revision. |
 | `workers` | the step's | The benchmark's concurrency. |
 | `tool_call_parser` | the step's | vLLM's tool-call parser. |
-| `sandbox` | off | `true` gives the job an enroot cache under the run's eval directory, for families that run each task in a container. |
-| `secrets` | none | Space secret names, each handed to every target of the entry as an environment variable of the same name. |
+| `sandbox` | `false` | `true` gives the job an enroot cache under the run's eval directory, for benchmarks that run each task in a container. A YAML boolean, not a string. |
+| `secrets` | none | A list of space secret names (`[A-Z_][A-Z0-9_]*`), each handed to every target of the entry as an environment variable of the same name. |
 
-A knob left unset leaves the family step's default alone; the recipe emits
-only the keys an entry sets.
+A knob left out leaves the family step's default alone; the recipe emits only
+the keys an entry sets. A key that is set is emitted even when its value is
+`0` or `""`, so `workers: 0` and `tool_call_parser: ""` reach the step.
+
+The render cannot run the benchmark, so `options` are passed on unchecked.
+Options that make the score phase need a live model (`judge_model=self`, for
+one) fail only at score time, after generation has run -- and a split entry's
+score half has no model to serve.
 
 The families differ in what they need:
 
 | Family | `split` | Secrets | `sandbox` | `tool_call_parser` |
 |---|---|---|---|---|
-| `lmeval`, `mcpmark` | no CPU image | | | |
-| `tbench` | no CPU image | | yes | |
-| `bird`, `ifbench`, `nemoskills`, `officeqa` | yes | | | |
+| `lmeval`, `mcpmark` | refused: no CPU image | | | |
+| `tbench` | refused: no CPU image | | yes | |
+| `bird`, `ifbench` | yes | | | |
+| `nemoskills` | yes | some benchmarks: `HF_TOKEN` (gated datasets: `gpqa`, `hle`, `flores200`, ...), `EVAL_JUDGE_API_KEY` (judge-graded: `arena-hard-v2`, `browsecomp`, ...), `ARTIFICIAL_ANALYSIS_API_KEY` (`critpt`) | some benchmarks: the code, tool and long-context ones (`human-eval*`, `mbpp*`, `livecodebench-v6`, `scicode`, `*-tools`, `browsecomp*`, `ruler-*`) | |
+| `officeqa` | yes | some benchmarks: `HF_TOKEN` (`officeqa-full`, `officeqa-pro`) | | |
 | `bfcl` | yes | | | yes |
-| `judged` | yes | `EVAL_JUDGE_API_KEY`, and `judge_base_url=` in `options` | | |
+| `judged` | yes | `EVAL_JUDGE_API_KEY`, and `judge_base_url=` in `options` | some benchmarks: `gdpval`, `mcpatlas`, `profbench` | |
 | `tau` | yes | `EVAL_USER_API_KEY` (and `EVAL_JUDGE_API_KEY`), with `user_base_url=` and `judge_base_url=` in `options` | | yes |
 | `swebench` | yes | | yes | |
 
-The judge and user-simulator endpoints are paid APIs: those secrets must exist
-in the space before the run. The standalone recipes under
-[`recipes/evals/<family>/`](../../recipes/evals/) show each benchmark's options,
-dataset and worker count. Four worked entries:
+The table is a guide to the families, not to any one benchmark: what a
+benchmark needs is in its standalone recipe. For the benchmark you add, copy
+its knobs -- `options`, `dataset`, `workers`, `sandbox` (where that recipe sets
+`sandbox_cache`) and `secrets` (its `env_name:` entries) -- from
+`recipes/evals/<family>/<benchmark>/skypilot/build.yaml`
+([`recipes/evals/`](../../recipes/evals/)). The judge and user-simulator
+endpoints are paid APIs: those secrets must exist in the space before the run.
+Four worked entries:
 
 ```yaml
 EVAL_CATALOG:
@@ -261,12 +281,22 @@ EVAL_IMAGES:
 ```
 
 The render checks the whole catalog, not only the screened entries, so a rung
-added to `FULL_EVAL_RUNGS` later cannot be what discovers a gap. It fails on a
-family outside the list
-(`EVAL_CATALOG_family_must_be_a_granite_evals_family`), a family with no `gpu`
-pin and no `image` (`EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses`),
-and a split entry with no `cpu` pin and no `image_cpu`
-(`EVAL_CATALOG_split_entries_must_have_a_cpu_image`).
+added to `FULL_EVAL_RUNGS` later cannot be what discovers a gap. It fails on:
+
+- a family outside the list
+  (`EVAL_CATALOG_family_must_be_a_granite_evals_family`);
+- an `EVAL_IMAGES` that is not a mapping of family to `{gpu, cpu}` pins
+  (`EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins`);
+- a family with no `gpu` pin and no `image`
+  (`EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses`);
+- a `split` or `sandbox` that is not `true` or `false`
+  (`EVAL_CATALOG_split_and_sandbox_must_be_true_or_false`);
+- `split` on `lmeval`, `mcpmark` or `tbench`
+  (`EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_generation`);
+- a split entry with no `cpu` pin and no `image_cpu`
+  (`EVAL_CATALOG_split_entries_must_have_a_cpu_image`);
+- a `secrets` that is not a list of environment variable names
+  (`EVAL_CATALOG_secrets_must_be_a_list_of_env_names`).
 
 **Keep chat and agentic families off a base model's screen.** `bfcl`, `tau`,
 `mcpmark`, `swebench`, `tbench`, `officeqa`, `judged` and most `nemoskills`
@@ -515,8 +545,11 @@ one. Not yet run there:
   is published (`quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b`, the
   tag `recipes/evals/lmeval/hellaswag` runs), but no eval target of this recipe
   has run on a cluster yet.
-- **Families other than `lmeval`** render and are unit-tested against each
-  family step's schema, but none has run inside this recipe, split or unsplit.
+- **Families other than `lmeval`** render, and a unit test checks every config
+  key the recipe emits for each family (one entry per family, every optional
+  knob set, split wherever the family has a CPU image) against that family
+  step's schema. That checks key names only, not values: none has run inside
+  this recipe, split or unsplit.
 - The first multi-node run is the test of whether NCCL goes over InfiniBand
   or falls back to sockets: run with `NCCL_DEBUG=INFO` and check that it
   reports `NET/IB` rather than `NET/Socket`.
