@@ -165,7 +165,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Non-root runtime user. SkyPilot requires passwordless sudo for its in-container
-# setup (docs/environments/skypilot-lsf.md); that is the only privilege granted.
+# setup (docs/environments/skypilot-slurm.md); that is the only privilege granted.
 RUN useradd -m -u 1001 appuser \
  && echo 'appuser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/appuser \
  && chmod 0440 /etc/sudoers.d/appuser
