@@ -184,8 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **LSF jobs no longer default to an IBM jobs group (#915)**: with no `lsf.bsub.jobs_group` in
   the environment or the step, the LSF job-submit script passed `-G grp_granite_dot_build`. It
-  now passes no `-G`, so bsub charges the user's default group. Set `config.lsf.bsub.jobs_group`
-  in the environment to keep a group. `docs/environments/lsf.md` now documents the env-wide
+  now passes no `-G`, so bsub charges the user's default group, and the step log says so. Set
+  `config.lsf.bsub.jobs_group` in the environment to keep a group. `docs/environments/lsf.md` now documents the env-wide
   `lsf.bsub` and `workload.python_env` keys, and gives the real default of
   `ssh_host_key_verification`: the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env var, else
   false (the doc said true).

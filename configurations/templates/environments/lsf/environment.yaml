@@ -17,7 +17,10 @@
 # fronted by SkyPilot, see the skypilot-lsf template.
 #
 # Syntax: the gb CLI's build.yaml parameter syntax, rendered under StrictUndefined,
-# so a key missing from the parameter file is an error. A value is two dollar signs
+# so a key missing from the parameter file is an error. Free-text values go through
+# `| tojson`, which renders a double-quoted YAML string, so quotes in a value (bsub
+# flags often have them) can't break the YAML and a value like `on` or `0123` stays
+# a string. A value is two dollar signs
 # and the key in braces; a block is a Jinja statement between less-than-percent and
 # percent-greater-than. gbserver's own Jinja templates (double braces, brace-percent)
 # are left as they are.
@@ -30,15 +33,15 @@ type: Lsf
 #   lsf: { bsub: { queue: "{{ environment.variables.QUEUE }}" } }
 #   compute_config: { gpu_model: "{{ environment.variables.GPU_MODEL }}" }
 variables:
-  QUEUE: "$${QUEUE}"
-  GPU_MODEL: "$${GPU_MODEL}"
+  QUEUE: $${QUEUE | tojson}
+  GPU_MODEL: $${GPU_MODEL | tojson}
 config:
   workspace:
     # Directory on the cluster's shared filesystem under which gbserver stages every
     # step run (scripts, outputs, job.log). It must be visible from the login nodes
     # and every compute node, so one step's outputs are visible to the next step
     # (e.g. the hfpush after a command), which may run on a different host.
-    remote_dir: $${REMOTE_DIR}
+    remote_dir: $${REMOTE_DIR | tojson}
   authentication:
     use_ssh: true
     # Interchangeable login nodes. gbserver starts at a random one and rotates
@@ -47,11 +50,11 @@ config:
 <%- for host in LOGIN_HOSTS %>
       - $${host}
 <%- endfor %>
-    login_node_username: $${SSH_USER}
+    login_node_username: $${SSH_USER | tojson}
     # The NAME of the space secret holding the SSH private key (PEM), never the key
     # itself. Define that secret in the space the builds run in. Native LSF reads
     # the key only from a secret; there is no key-file option.
-    login_node_ssh_key: $${SSH_KEY_SECRET}
+    login_node_ssh_key: $${SSH_KEY_SECRET | tojson}
     ssh_port: $${SSH_PORT}
     ssh_max_sessions: $${SSH_MAX_SESSIONS}
     # How step assets are copied to remote_dir: scp or rsync.
@@ -70,15 +73,15 @@ config:
   lsf:
     bsub:
       # The queue (-q) jobs are submitted to.
-      queue: $${QUEUE}
+      queue: $${QUEUE | tojson}
 <%- if JOBS_GROUP | default("") %>
       # The user group (-G) jobs are charged to. Unset, bsub uses the user's
       # default group.
-      jobs_group: $${JOBS_GROUP}
+      jobs_group: $${JOBS_GROUP | tojson}
 <%- endif %>
 <%- if BSUB_ADDITIONAL_ARGS | default("") %>
       # Extra flags appended to every bsub command.
-      additional_args: "$${BSUB_ADDITIONAL_ARGS}"
+      additional_args: $${BSUB_ADDITIONAL_ARGS | tojson}
 <%- endif %>
 <%- if USE_FUNCTIONAL_ID | default(false) %>
       # Submit every job as login_node_username (a functional ID) with plain bsub.
@@ -87,7 +90,7 @@ config:
 <%- if USER_MAPPING_FILE | default("") %>
       # A JSON file on the cluster mapping build users to LSF users. Without
       # use_functional_id, jobs are submitted with `bsubmit --user <mapped user>`.
-      user_mapping_file: $${USER_MAPPING_FILE}
+      user_mapping_file: $${USER_MAPPING_FILE | tojson}
 <%- endif %>
 <%- if PYTHON_ENV_DIRS | default([]) %>
   # Directories added to PYTHONPATH in every job (a step can override the list

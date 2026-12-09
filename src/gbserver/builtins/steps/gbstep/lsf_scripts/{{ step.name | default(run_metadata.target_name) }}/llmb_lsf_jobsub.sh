@@ -220,6 +220,9 @@ echo "${LLMB_LSF_JOB_NAME}: username '${LLMB_LSF_GH_USER}' mapped to LSF user '$
 
 # --------------------------------------------------------------------------
 
+{%- if jobs_group == '' %}
+echo "${LLMB_LSF_JOB_NAME}: no jobs group set (lsf.bsub.jobs_group in the environment or step): submitting without -G, so bsub charges the user's default group"
+{%- endif %}
 echo "${LLMB_LSF_JOB_NAME}: submitting job using wrapper around script ${LLMB_LSF_SCRIPT_PATH}"
 
 {{ bsub_entrypoint }} \

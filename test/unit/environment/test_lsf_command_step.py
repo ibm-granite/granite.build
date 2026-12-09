@@ -113,44 +113,85 @@ class TestCommandStepYaml:
         assert _COMMAND_SH.stat().st_mode & 0o111
 
 
+def _render_command_sh(command: str) -> str:
+    """Render command.sh for a step whose command is ``command``.
+
+    Args:
+        command: The step's ``config.command_config.command``.
+
+    Returns:
+        The rendered script text.
+    """
+    return _render(_COMMAND_SH, {"config": {"command_config": {"command": command}}})
+
+
+def _run_command_sh(command: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    """Render command.sh for ``command`` and run it with bash, as the LSF job does.
+
+    Args:
+        command: The step's ``config.command_config.command``.
+        tmp_path: A scratch directory to write the script to.
+
+    Returns:
+        The finished process, with text stdout and stderr.
+    """
+    path = tmp_path / "command.sh"
+    path.write_text(_render_command_sh(command), encoding="utf-8")
+    return subprocess.run(
+        ["bash", str(path)], capture_output=True, text=True, check=False
+    )
+
+
 class TestCommandSh:
     """The rendered lsf_scripts/command/command.sh."""
 
     def test_renders_to_valid_bash(self, tmp_path: Path) -> None:
         """A tricky command renders into a script bash can parse."""
-        script = _render(
-            _COMMAND_SH, {"config": {"command_config": {"command": _TRICKY}}}
-        )
-        _bash_syntax_ok(script, tmp_path)
+        _bash_syntax_ok(_render_command_sh(_TRICKY), tmp_path)
 
     def test_command_runs_verbatim_and_exit_status_passes_through(
         self, tmp_path: Path
     ) -> None:
         """The command's output is unexpanded by the wrapper and its status is kept."""
-        script = _render(
-            _COMMAND_SH, {"config": {"command_config": {"command": _TRICKY}}}
-        )
-        path = tmp_path / "command.sh"
-        path.write_text(script, encoding="utf-8")
-        proc = subprocess.run(
-            ["bash", str(path)], capture_output=True, text=True, check=False
-        )
+        proc = _run_command_sh(_TRICKY, tmp_path)
         assert proc.returncode == 3, proc.stderr
         lines = proc.stdout.splitlines()
-        assert lines[1:] == ['single "double"', "$HOME `stays`", "EOF"]
+        assert lines == [
+            "command step start",
+            'single "double"',
+            "$HOME `stays`",
+            "EOF",
+        ]
 
     def test_success_exits_zero(self, tmp_path: Path) -> None:
         """A succeeding command makes the step succeed."""
-        script = _render(
-            _COMMAND_SH, {"config": {"command_config": {"command": "echo ok"}}}
-        )
-        path = tmp_path / "command.sh"
-        path.write_text(script, encoding="utf-8")
-        proc = subprocess.run(
-            ["bash", str(path)], capture_output=True, text=True, check=False
-        )
+        proc = _run_command_sh("echo ok", tmp_path)
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.splitlines()[-1] == "ok"
+
+    def test_unbalanced_parentheses(self, tmp_path: Path) -> None:
+        """A `case` arm and a `(` in a comment don't confuse the command capture."""
+        proc = _run_command_sh("case x in x) echo hi;; esac # (note", tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.splitlines()[-1] == "hi"
+
+    @pytest.mark.parametrize("command", ["", "  \n "])
+    def test_empty_command_fails(self, command: str, tmp_path: Path) -> None:
+        """A step with no command fails instead of passing as a no-op."""
+        proc = _run_command_sh(command, tmp_path)
+        assert proc.returncode == 2
+        assert "no command given" in proc.stderr
+
+    def test_command_text_is_not_logged(self, tmp_path: Path) -> None:
+        """An artifact marker inside the command appears once: from running it.
+
+        The LSF monitor's artifact rules are unanchored, so an echo of the command
+        text would register the artifact a second time.
+        """
+        marker = "GB_ARTIFACT_ID:out GB_ARTIFACT_PATH:/tmp/out"
+        proc = _run_command_sh(f'echo "{marker}"', tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.count("GB_ARTIFACT_ID") == 1
 
 
 class TestJobsubJobsGroup:
@@ -163,6 +204,7 @@ class TestJobsubJobsGroup:
         assert '-G "${LLMB_LSF_JOBS_GROUP}"' not in script
         assert "LLMB_LSF_JOBS_GROUP=''" in script
         assert "grp_" not in script
+        assert "no jobs group set" in script
 
     def test_env_jobs_group_sets_flag(self, tmp_path: Path) -> None:
         """The environment's lsf.bsub.jobs_group becomes -G."""
@@ -170,6 +212,7 @@ class TestJobsubJobsGroup:
         _bash_syntax_ok(script, tmp_path)
         assert '-G "${LLMB_LSF_JOBS_GROUP}"' in script
         assert "LLMB_LSF_JOBS_GROUP='my-group'" in script
+        assert "no jobs group set" not in script
 
     def test_step_jobs_group_overrides_env(self) -> None:
         """A step's config.lsf.bsub.jobs_group wins over the environment's."""

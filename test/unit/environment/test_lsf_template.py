@@ -171,6 +171,23 @@ def test_set_optional_keys_are_rendered(tmp_path: Path) -> None:
     assert "use_functional_id" not in bsub
 
 
+def test_free_text_values_stay_strings(tmp_path: Path) -> None:
+    """Quotes in a bsub flag, or a value YAML would retype, render as the same string."""
+    params = {
+        **_example(),
+        "BSUB_ADDITIONAL_ARGS": "-R \"span[hosts=1]\" -R 'select[mem>1&&x<2]'",
+        "JOBS_GROUP": "0123",
+        "QUEUE": "on",
+    }
+    env = _render_with(params, tmp_path)
+    bsub = env["config"]["lsf"]["bsub"]
+    assert bsub["additional_args"] == params["BSUB_ADDITIONAL_ARGS"]
+    assert bsub["jobs_group"] == "0123"
+    assert bsub["queue"] == "on"
+    assert env["variables"]["QUEUE"] == "on"
+    EnvironmentConfig(**env)
+
+
 def test_example_gives_every_key() -> None:
     """The example parameters name exactly the keys the template reads."""
     assert set(_example()) == undeclared_keys(_TEMPLATE)
