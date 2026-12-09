@@ -197,12 +197,9 @@ class BuildRun(Run):
                         self.binding_to_target_mapping[binding_info] = []
                     self.binding_to_target_mapping[binding_info].append(target)
                 elif t_input.uri:
-                    event = asyncio.Event()
-                    event.set()
-                    if not hasattr(Environment._thread_local, "asset_events"):
-                        Environment._thread_local.asset_events = {}  # URI to event map
-                    normalized_uri = URI.get_uristr(URI.get_uri(t_input.uri))
-                    Environment._thread_local.asset_events[normalized_uri] = event
+                    Environment.mark_asset_available(
+                        URI.get_uristr(URI.get_uri(t_input.uri))
+                    )
                     binding_info = BindingInfo(binding_id=binding_id)
                     if binding_info not in self.binding_to_target_mapping:
                         self.binding_to_target_mapping[binding_info] = []
@@ -349,6 +346,9 @@ class BuildRun(Run):
         API/CLI report.
 
         resolved_outputs maps binding_id to the list of artifact URIs from that run.
+        Each is marked available (Environment.mark_asset_available): no push in this
+        run produces it, and a downstream pull would otherwise wait for an event
+        that a fresh runner thread (gb build restart) does not have.
         """
         target_name = target.name
         logger.info(
@@ -367,11 +367,10 @@ class BuildRun(Run):
                     target_name=target_name,
                     output=out_config,
                 )
-                self.__propagate_binding(
-                    binding_info,
-                    [URI.get_uristr(URI.get_uri(uri_str)) for uri_str in uris],
-                    tg,
-                )
+                uristrs = [URI.get_uristr(URI.get_uri(uri_str)) for uri_str in uris]
+                for uristr in uristrs:
+                    Environment.mark_asset_available(uristr)
+                self.__propagate_binding(binding_info, uristrs, tg)
 
     def __resolve_output_uris(self: Self, target: Target) -> None:
         """
