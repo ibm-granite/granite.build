@@ -521,7 +521,7 @@ config:
     # poll_interval_seconds: 30
     # ssh_timeout_seconds: 120
     # known_hosts:                         # pin the login nodes' host keys (see below)
-    #   - "login1.bluevela.rmf.ibm.com ssh-ed25519 AAAA..."
+    #   - "login1.example.org ssh-ed25519 AAAA..."
     # enabled: false                       # turn it off without deleting the block
 ```
 
