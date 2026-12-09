@@ -18,7 +18,8 @@ CLUSTER: "example-cluster"
 GPU_PARTITION: "gpu"
 # The CPU-only partition: HF I/O steps, the image-cache import job and CPU-only targets.
 CPU_PARTITION: "cpu"
-# #SBATCH --constraint pinning jobs to one GPU node type; "" leaves the directive out.
+# #SBATCH --constraint pinning GPU_PARTITION's jobs (and EVAL_PARTITION's) to one GPU node
+# type; CPU_PARTITION's jobs don't get it. "" leaves the directive out.
 GPU_CONSTRAINT: "a100"
 # The GPU model GPU targets request (accelerators: "<GPU_TYPE>:<count>"): the one the GPU
 # partition schedules, so it matches GPU_CONSTRAINT. Build files read it as

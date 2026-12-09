@@ -96,8 +96,6 @@ granite.build:
                 zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
-              sbatch_options:
-                constraint: null
     bfcl-legacy-generate:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
@@ -193,5 +191,3 @@ granite.build:
                 zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
                 cpus: 8
-              sbatch_options:
-                constraint: null

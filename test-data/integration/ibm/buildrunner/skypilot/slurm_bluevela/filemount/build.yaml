@@ -27,10 +27,10 @@ granite.build:
         # env:// output: registered inline from the GB_ARTIFACT marker the command
         # emits below. `type` is required for env:// outputs. The path is arbitrary
         # (env:// push/pull are no-ops); it just has to match the value in the
-        # command's GB_ARTIFACT marker. Uses the BlueVela shared-FS convention for
-        # realism.
+        # command's GB_ARTIFACT marker. A /tmp path, like the input's, so it names no
+        # site's shared filesystem.
         env_output:
-          uri: "env:///proj/data-eng/llmb-read-write/gbtest/filemount/out.txt"
+          uri: "env:///tmp/gb-filemount-out.txt"
           type: fileset
       steps:
         # Custom test step defined in the co-located test space (space/steps/).
@@ -42,13 +42,9 @@ granite.build:
             # Fast completion detection for the test (base skypilot default is
             # 300s; a quick test job finishes in seconds).
             poll_interval_seconds: 5
-            # CPU-only: the environment's CPU partition, with its GPU constraint dropped
-            # (as the environment does for its own hfpull/hfpush steps): a GPU partition
-            # may reject GPU-less jobs.
+            # CPU-only: the environment's CPU partition (a GPU partition may reject GPU-less
+            # jobs). It carries no GPU constraint, so there is nothing to clear.
             zone: "{{ environment.variables.CPU_PARTITION }}"
-            launcher_config:
-              sbatch_options:
-                constraint: null
             command_config:
               # Run the verification + command INSIDE a container image. On SLURM
               # this goes through Pyxis (bluevela's container runtime), so the
@@ -58,7 +54,7 @@ granite.build:
               image: quay.io/itsme/debian:slim
               command: >-
                 echo "env input path: {{ bindings.env_input.binding.path }}";
-                echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:/proj/data-eng/llmb-read-write/gbtest/filemount/out.txt"
+                echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:/tmp/gb-filemount-out.txt"
             compute_config:
               # CPU-only command. `total_memory_per_node` is omitted: an echo needs
               # no more than SkyPilot's default (1 GB per CPU on a memory-tracking
