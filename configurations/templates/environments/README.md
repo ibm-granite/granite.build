@@ -78,10 +78,13 @@ starting `migrate:`:
 
 - Each file under `overlay/` moves to the same path under `$GB_HOME/configurations/assets/`. A
   file the new layout already has wins, and the old copy is removed. The render that follows
-  rewrites the environments anyway.
-- A `space.yaml` that a setup script wrote is removed, and none is written in its place: the
-  GB home has no space of its own any more. A `space.yaml` you wrote yourself is kept, and the
-  script says so.
+  rewrites the environments anyway. An environment at a path this checkout also ships (one
+  you rendered with `--path` to override a shipped environment) gets a warning: the spaces
+  list the GB home's assets last, so the shipped one is used.
+- A `space.yaml` that a setup script wrote is moved to `$GB_HOME/local-space.space.yaml.pre-886`,
+  and none is written in its place: the GB home has no space of its own any more. Copy any
+  variables you added to it into the space you run, then delete it. A `space.yaml` you wrote
+  yourself is kept, and the script says so, with a warning if it still lists the old overlay.
 - `local-space/` is removed once it's empty. If anything is left, the script lists it.
 
 A gbserver started with `--space-dir ~/.granite.build/local-space` must be restarted as plain

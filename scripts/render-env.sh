@@ -2,11 +2,29 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-# Turn a $${KEY}-templated SkyPilot environment and a private site file into a
-# usable environment in your GB home's assets, which gbserver's spaces read.
+# Render one environment template with a private parameter ("site") file, and
+# write the result where gbserver's spaces find it.
+#
+# Environment templates in this repo hold no site values (hosts, accounts,
+# paths): those are $${KEY} placeholders. Each developer keeps the values in a
+# file outside the repo and runs this script to produce a usable
+# environment.yaml. By default that goes into their GB home's
+# configurations/assets/ (see scripts/gb-home.sh), which the shipped spaces read.
+# The rendered file holds site values, so it never belongs in git.
+#
+# Usually run for you:
+#   - make templated-envs (scripts/setup-templated-envs.sh) runs it once per
+#     template in configurations/templates/environments/, writing
+#     space://home/environments/<name>;
+#   - run it directly for a one-off environment, e.g.
+#       scripts/render-env.sh --template my-env.yaml --site ~/site.yaml --name mine
+#     gives space://environments/skypilot-local/mine and sets ENVIRONMENT_URI to
+#     that in ~/site.yaml.
+#
+# Usage:
 #
 #   scripts/render-env.sh --template T --site S --name NAME
-#                                [--out DIR] [--env-key KEY] [--path P] [--extra-dir D]
+#                         [--out DIR] [--env-key KEY] [--path P] [--extra-dir D]
 #
 #   --template T   the environment template; $${KEY} values and <% %> blocks,
 #                  the gb CLI's build.yaml parameter syntax. gbserver's own
@@ -162,6 +180,7 @@ else
   mkdir -p "$A"
   chmod 700 "$A"
   DEST_DIR="$A/$ENV_PATH"
+  gb_home_warn_shadowed "$ENV_PATH/environment.yaml"
 fi
 DEST="$DEST_DIR/environment.yaml"
 mkdir -p "$DEST_DIR"

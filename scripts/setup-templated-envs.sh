@@ -36,6 +36,9 @@
 # (test/libgbtest/templated_envs.py) checks the same path. To render somewhere
 # else, set GB_HOME_DIR, which gbserver and the tests honor too.
 set -euo pipefail
+# Private by default, as render-env.sh: the migration below creates directories
+# that hold site environments.
+umask 077
 
 PROG="setup-templated-envs"
 die() {
@@ -74,8 +77,6 @@ TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 . "$HERE/gb-home.sh"
 GB_HOME="$(gb_home_dir)"
 ASSETS="$(gb_home_assets_dir "$GB_HOME")"
-gb_home_migrate "$GB_HOME" ||
-  die "could not move the old GB home layout; see the migrate: lines above"
 
 rendered=() skipped=()
 for template in "$TEMPLATES"/*/environment.yaml; do
@@ -87,6 +88,11 @@ for template in "$TEMPLATES"/*/environment.yaml; do
     skipped+=("$name")
     continue
   fi
+  # Only once there is something to render: a run that renders nothing (no
+  # parameter file matches) leaves an old home as it is. Once per run (see
+  # gb_home_migrate); render-env.sh then skips it.
+  gb_home_migrate "$GB_HOME" ||
+    die "could not move the old GB home layout; see the migrate: lines above"
   "$HERE/render-env.sh" --template "$template" --site "$params" --name "$name" \
     --path "home/environments/$name" --env-key "" --extra-dir "$dir" >/dev/null ||
     die "could not render $name from $params"

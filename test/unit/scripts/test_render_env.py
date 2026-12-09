@@ -55,6 +55,11 @@ def _files(tmp_path, template=_TEMPLATE, site=_SITE):
 
 
 def _run(tmp_path, *args):
+    return _run_env(tmp_path, {}, *args)
+
+
+def _run_env(tmp_path, extra_env, *args):
+    """Run the script on a throwaway GB home with extra_env added to its environment."""
     home = tmp_path / "gbhome"
     return subprocess.run(
         ["bash", str(_SCRIPT), *map(str, args)],
@@ -64,7 +69,8 @@ def _run(tmp_path, *args):
             "GB_HOME_DIR": str(home),
             "GB_PYTHON": sys.executable,
             "GB_ENVIRONMENT": "STANDALONE",
-        },
+        }
+        | extra_env,
         capture_output=True,
         text=True,
         check=False,
@@ -223,6 +229,37 @@ def test_old_home_layout_is_migrated(tmp_path):
     assert "'gbserver standalone'" in proc.stderr
 
 
+def test_a_script_written_old_space_yaml_is_saved_not_deleted(tmp_path):
+    """The old space.yaml, edits and all, is kept aside as local-space.space.yaml.pre-886."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    text = (old / "space.yaml").read_text() + "variables:\n  MINE: x\n"
+    (old / "space.yaml").write_text(text)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    saved = tmp_path / "gbhome" / "local-space.space.yaml.pre-886"
+    assert saved.read_text() == text
+    assert not old.exists()
+    assert str(saved) in proc.stderr
+
+
+def test_an_old_space_yaml_naming_the_home_unnormalized_is_recognized(tmp_path):
+    """A base spelled with a trailing slash or a doubled one, as the old AWS script
+    could write it, still marks the space.yaml as script-written."""
+    t, s = _files(tmp_path)
+    old = _old_home(
+        tmp_path,
+        space_yaml=(
+            "# Written by recipes/granite-switch/skypilot/aws/setup-local-space.sh. A\n"
+            f"name: public\nbase_uris:\n  - file://{tmp_path}/gbhome//local-space/overlay/\n"
+        ),
+    )
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert not old.exists()
+    assert (tmp_path / "gbhome" / "local-space.space.yaml.pre-886").is_file()
+
+
 def test_old_copy_is_removed_when_the_new_layout_has_the_file(tmp_path):
     """A file the new layout already has wins; the old copy is dropped, not moved."""
     t, s = _files(tmp_path)
@@ -246,6 +283,56 @@ def test_a_hand_written_old_space_yaml_is_kept(tmp_path):
     assert not (old / "overlay").exists()
     assert f"kept {old / 'space.yaml'}" in proc.stderr
     assert f"left {old} in place" in proc.stderr
+
+
+def test_a_kept_space_yaml_listing_the_old_overlay_warns(tmp_path):
+    """A hand-written space that still lists the moved overlay is told to change it."""
+    t, s = _files(tmp_path)
+    old = _old_home(
+        tmp_path,
+        space_yaml=f"name: mine\nbase_uris:\n  - file://{tmp_path}/gbhome/local-space/overlay\n",
+    )
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert (old / "space.yaml").is_file()
+    assert "lists the old overlay" in proc.stderr
+    assert f"file://{_assets(tmp_path)}" in proc.stderr
+
+
+def test_migration_runs_once_per_home_not_once_per_process(tmp_path):
+    """A GB_HOME_MIGRATED left by a run on another home doesn't skip this one."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    proc = _run_env(
+        tmp_path,
+        {"GB_HOME_MIGRATED": str(tmp_path / "another-home")},
+        "--template",
+        t,
+        "--site",
+        s,
+        "--name",
+        "demo",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not old.exists()
+
+
+def test_rendering_over_a_shipped_path_warns(tmp_path):
+    """The spaces list the GB home's assets last, so a shipped path shadows it: say so."""
+    t, s = _files(tmp_path)
+    proc = _setup(tmp_path, t, s, "--path", "environments/skypilot/kubernetes")
+    assert proc.returncode == 0, proc.stderr
+    assert (
+        "environments/skypilot/kubernetes/environment.yaml is also shipped"
+        in proc.stderr
+    )
+
+
+def test_a_skypilot_local_path_does_not_warn(tmp_path):
+    t, s = _files(tmp_path)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert "is also shipped" not in proc.stderr
 
 
 def test_out_does_not_migrate(tmp_path):

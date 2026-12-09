@@ -57,7 +57,29 @@ def skip_unless_templated_env(name: str) -> None:
             f"templated environment {name} not rendered ({env_yaml} missing): run "
             "`make templated-envs ENV_PARAMS_DIR=<dir>` with a parameter file "
             f"<dir>/{name}.yaml (see configurations/templates/environments/README.md)"
+            + _old_layout_hint(name)
         )
+
+
+def _old_layout_hint(name: str) -> str:
+    """A skip-reason suffix for a GB home still in the old (pre-#886) layout.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        A sentence naming the old copy when
+        ``$GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml``
+        exists (re-running ``make templated-envs`` moves it), else ``""``.
+    """
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    old = Path(home) / "local-space/overlay/home/environments" / name
+    if not (old / "environment.yaml").is_file():
+        return ""
+    return (
+        f". It was rendered in the old GB home layout, {old}: re-running "
+        "`make templated-envs` moves it (see 'Moving an existing home' in that README)"
+    )
 
 
 def requires_templated_env(name: str):

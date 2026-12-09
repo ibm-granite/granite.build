@@ -181,8 +181,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts (`make templated-envs`, `scripts/render-env.sh`, the granite-switch AWS
   `setup-local-space.sh`) move it before they render, reporting each step. The files in its
   `overlay/` move to `$GB_HOME/configurations/assets/` (a file already there wins). A
-  `space.yaml` that a setup script wrote is removed; one you wrote yourself is kept. The
-  directory is removed once it's empty. See
+  `space.yaml` that a setup script wrote is saved as `$GB_HOME/local-space.space.yaml.pre-886`;
+  one you wrote yourself is kept, with a warning if it still lists the old overlay. The
+  directory is removed once it's empty. Since the spaces list the GB home's assets after the
+  shipped ones, an environment rendered at a path the checkout also ships is now shadowed by
+  it, and `render-env.sh` and the migration warn when that happens. See
   [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
