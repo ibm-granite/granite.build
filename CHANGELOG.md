@@ -183,9 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shared uv cache on SkyPilot Slurm (#867).** A new per-cluster setting,
   `cloud_config.slurm.cluster_configs.<cluster>.uv_cache_dir`, puts uv's wheel cache and CPython
   installs for SkyPilot's runtime venv on the cluster's shared filesystem, in folders named
-  after the Slurm account, so only the first cluster downloads them. The path must be writable
-  only by that account. Unset, SkyPilot keeps its node-local `/tmp` cache.
-  See `docs/environments/skypilot-slurm.md`.
+  after the Slurm account, so only the first cluster downloads them. Before each command the node
+  checks that only that account can write its folders, and uses SkyPilot's node-local `/tmp`
+  cache with a warning if not. An existing `UV_PYTHON_INSTALL_DIR` (e.g. an image's `ENV`) is
+  kept. Unset, SkyPilot keeps its node-local `/tmp` cache. The skypilot-slurm environment template
+  takes it as the optional `UV_CACHE_DIR` parameter. See `docs/environments/skypilot-slurm.md`.
 
 ### Changed
 

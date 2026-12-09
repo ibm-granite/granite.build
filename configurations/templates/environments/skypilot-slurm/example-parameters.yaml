@@ -44,6 +44,9 @@ SHARED_WORKDIR: "/shared/gb/builds/"
 CLUSTER_WORKDIR: "/shared/gb"
 # SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
 CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
+# Optional: shared folder for uv's cache for SkyPilot's runtime venv, under CLUSTER_WORKDIR.
+# Only the account the jobs run as may write it. "" (or left out) keeps the node-local cache.
+# UV_CACHE_DIR: "/shared/gb/.sky_uv"
 # Extra identity bind mounts into step containers: container_path, host_path, mode.
 CONTAINER_MOUNTS:
   - container_path: "/shared"
