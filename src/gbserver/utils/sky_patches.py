@@ -701,7 +701,7 @@ def _patch_for_kube_configs() -> None:
 
     Recorded in :data:`_KUBE_PATCH_ERROR` and logged rather than raised: these
     run in every API server process, and raising would stop every SkyPilot
-    build (SLURM, LSF, AWS, Kubernetes), not just the ones using
+    build (SLURM, AWS, Kubernetes), not just the ones using
     ``kube_configs``. A partly applied cache patch is harmless for the rest:
     without ``kube_configs``, keying by ``KUBECONFIG`` returns what the
     original cache would.

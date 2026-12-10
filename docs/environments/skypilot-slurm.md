@@ -28,7 +28,8 @@ reports the same version. Before starting gbserver:
   a git-installed SkyPilot with this hint.
 - Remove any `lsf:` section, and `lsf` in `allowed_clouds`, from `~/.sky/config.yaml`. 0.14.2 has no
   LSF cloud, so loading such a config fails with `Found unsupported field 'lsf'`.
-- `sky down` any LSF clusters, or move `~/.sky/state.db` aside: 0.14.2 cannot read their records.
+- `sky down` any SkyPilot-LSF clusters, or move `~/.sky/state.db` aside: 0.14.2 cannot read their
+  records.
 
 Optional knobs the patches add: `SKYPILOT_API_SERVER_WORKER_MAX_TASKS` (requests per API-server
 worker before it is recycled; default 100, `0` disables), and a host rsync for container images
@@ -168,7 +169,7 @@ the genuine error surfaces, so a true outage is never hidden.
 > [lsf.md](lsf.md)), which re-selects a reachable node per operation. If the pinned node fails
 > *after* provisioning, that operation fails against it; the next *launch* re-selects (and, being
 > sticky, prefers the node already written unless it is rotated off). When the infra names no cluster
-> (a bare `slurm`/`lsf` infra) but the environment declares exactly one host for that cloud, that host
+> (a bare `slurm` infra) but the environment declares exactly one host for that cloud, that host
 > is the unambiguous launch target, so its candidates still fail over.
 
 > **Re-keying caveat (test-only `GBTEST_SKY_SSH_RESET`).** Even after `~/.slurm/config` self-heals,
@@ -241,18 +242,17 @@ whichever layer is most convenient:
    `build.yaml`).
 4. `cluster` / `zone` in this `environment.yaml` `config`.
 
-This precedence is implemented in `Skypilot._resolve_infra_and_zone` and applies to the HPC
-clouds (`slurm` and `lsf` — see [skypilot-lsf.md](skypilot-lsf.md); non-HPC clouds consult only
-the step launcher's `resources`). Because the resolver ends by falling back to the environment's own
-`config.cluster` / `config.zone`, this env-wide default is **enforced for every step** — including
-step types not listed under `config.steps` (see
-[Per-step-type config defaults](README.md#per-step-type-config-defaults-configstepstype)). A `command`
-step with no `zone` of its own thus lands on the environment's partition, while the step types listed
-under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template) take their
-per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures under
-`test-data/integration/ibm/buildrunner/skypilot/slurm_templated/` run on BlueVela (reached through its
-SLURM login nodes) via the templated `skypilot-slurm` environment, whose default partition, rendered
-with BlueVela's parameters, is `gpu-mid`.
+This precedence is implemented in `Skypilot._resolve_infra_and_zone` and applies to the `slurm`
+cloud (other clouds consult only the step launcher's `resources`). Because the resolver ends by
+falling back to the environment's own `config.cluster` / `config.zone`, this env-wide default is
+**enforced for every step**, including step types not listed under `config.steps` (see
+[Per-step-type config defaults](README.md#per-step-type-config-defaults-configstepstype)). A
+`command` step with no `zone` of its own thus lands on the environment's partition, while the step
+types listed under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template)
+take their per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures
+under `test-data/integration/ibm/buildrunner/skypilot/slurm_templated/` run on BlueVela (reached
+through its SLURM login nodes) via the templated `skypilot-slurm` environment, whose default
+partition, rendered with BlueVela's parameters, is `gpu-mid`.
 
 > **Those fixtures and the step build tests under `steps/` use the templated `skypilot-slurm`
 > environment.** They resolve `space://home/environments/skypilot-slurm` through this repo's
@@ -414,10 +414,7 @@ Notes:
   SLURM rejects a job whose `--time` is above the partition limit, so keep it at
   or below what the partition (or admin) allows.
 - It is a **SLURM-only** knob (maps to SkyPilot's per-task SLURM
-  `sbatch_options`). On lsf/aws/kubernetes it is a no-op (a WARNING is logged if set); for
-  LSF set the runlimit at the environment level via
-  `cloud_config.lsf...bsub_options.W` (minutes) — see
-  [skypilot-lsf.md](skypilot-lsf.md).
+  `sbatch_options`). On aws/kubernetes it is a no-op (a WARNING is logged if set).
 - For a containerized GPU step, gbserver can additionally **generate** a typed
   `gpus-per-node` directive and the `NVIDIA_*` export list Pyxis needs — opt-in
   per environment via `slurm_gpu_sbatch_directives: true` (off by default; the
@@ -546,16 +543,15 @@ Concurrent launches of one image import it once:
 
 - targets of one build that use the same image share a single import job;
 - a second gbserver finds a running import of the same file by its job name and waits on it;
-- the job takes `flock` on `<image>.sqsh.lock` and re-checks under it. That is the lock file
-  [SkyPilot's LSF driver](skypilot-lsf.md) uses for the same files, so LSF and SLURM imports
-  serialize too.
+- the job takes `flock` on `<image>.sqsh.lock` and re-checks under it, so concurrent imports of one
+  image serialize.
 
-The job imports to a job-unique temporary file and renames it into place only after checking that it has
-`/bin/sh`, so a killed or failed import never leaves a truncated or layered `.sqsh` at the final name.
-Unlike the LSF driver it does not flatten a layered image. The layered files the LSF driver flattens come
-from its own `enroot-mksquashovlfs` wrapper, which the import job does not install, and a plain `enroot
-import` writes a flat root filesystem. If one ever came out layered, the job would refuse it, and that
-image would launch from the registry every time; the import job's log says why.
+The job imports to a job-unique temporary file and renames it into place only after checking that it
+has `/bin/sh`, so a killed or failed import never leaves a truncated or layered `.sqsh` at the final
+name. It does not flatten a layered image. Layered files come from an `enroot-mksquashovlfs`
+wrapper, which the import job does not install, and a plain `enroot import` writes a flat root
+filesystem. If one ever came out layered, the job would refuse it, and that image would launch from
+the registry every time; the import job's log says why.
 
 gbserver checks for and imports the image over SSH using the `~/.slurm/config` alias, with its own
 `~/.slurm/gbserver_known_hosts` file. By default a login node's host key is recorded on first contact and
@@ -568,8 +564,8 @@ A malformed block (a bad path, partition or `sbatch_options` key or value, a non
 rejected when the environment loads. Partition names and `sbatch_options` keys and values are
 allowlisted because they become `#SBATCH` lines in the import script.
 
-File names match the LSF driver (`us.icr.io/a/b:tag` → `us.icr.io-a-b-tag.sqsh`). Point `share_path` at
-the LSF environment's `enroot.share_path` and each backend reuses the other's imports.
+File names are the image reference with `/` and `:` replaced by `-` (`us.icr.io/a/b:tag` →
+`us.icr.io-a-b-tag.sqsh`).
 
 The cache never fails a launch. If the import fails, times out or the login node is unreachable, gbserver
 logs a warning and launches from the registry reference as before. An `image_id` that is already a
@@ -581,15 +577,15 @@ or use a new tag (the image builds in this repo already tag by commit).
 ### `workdir` (containerized steps)
 
 A containerized step (`command_config.image` set) runs its `run:` inside an enroot container whose
-filesystem is **not** the compute node's. The SkyPilot SLURM backend bind-mounts only three host paths
-into that container — the account home, the ccache dir, and the SkyPilot **`workdir`**
-(SkyPilot's `sky/provision/slurm/instance.py` builds `--container-mounts` as `home:home`, `ccache:ccache`, and `workdir:workdir`, the last only when
-`workdir` is set and differs from home). It does **not** identity-mount `/proj` (that is the LSF
-backend, not this one). So unless `shared_workdir` falls under a mounted path, the per-run
-`$GB_BUILD_WORKDIR` does not exist inside the container: the launcher's `cd "$GB_BUILD_WORKDIR"`
-`mkdir`s it in the container's ephemeral writable overlay, the step writes its output there, the overlay
-is discarded at teardown, and the separate bare `hfpush` step then fails with `out does not exist` (or
-`<path> does not exist`).
+filesystem is **not** the compute node's. The SkyPilot SLURM backend bind-mounts only three host
+paths into that container: the account home, the ccache dir, and the SkyPilot **`workdir`**
+(SkyPilot's `sky/provision/slurm/instance.py` builds `--container-mounts` as `home:home`,
+`ccache:ccache`, and `workdir:workdir`, the last only when `workdir` is set and differs from home).
+It does **not** identity-mount `/proj`. So unless `shared_workdir` falls under a mounted path, the
+per-run `$GB_BUILD_WORKDIR` does not exist inside the container: the launcher's `cd
+"$GB_BUILD_WORKDIR"` `mkdir`s it in the container's ephemeral writable overlay, the step writes its
+output there, the overlay is discarded at teardown, and the separate bare `hfpush` step then fails
+with `out does not exist` (or `<path> does not exist`).
 
 **Fix:** set the SkyPilot `workdir` to an ancestor of (or equal to) `shared_workdir` via the
 environment's `cloud_config` block, which is deep-merged into `~/.sky/config.yaml` at launch. The key
@@ -624,9 +620,6 @@ Constraints and notes:
   containerized step.
 - **Side effect:** SkyPilot relocates its cluster home to `<workdir>/.sky_clusters/<cluster>`. This is
   benign and does not collide with gbserver's `<shared_workdir>/builds/...` run tree.
-- This mirrors LSF's `cloud_config.lsf.cluster_configs.<cluster>.workdir`, but LSF does **not** require
-  the ancestor relationship because its backend identity-mounts all of `/proj` (see
-  [skypilot-lsf.md](skypilot-lsf.md#file_mounts-inside-enroot-containers)).
 
 ### `container_mounts` (extra container bind mounts)
 
@@ -649,13 +642,12 @@ config:
               mode: rw
 ```
 
-The `bluevela` environment mounts the whole `/proj` GPFS tree identity — the same mount the LSF
-backend applies unconditionally — so inputs and outputs staged anywhere under `/proj` are visible
-in-container regardless of which group tree holds them, and every node of a multi-node job sees an
-identical layout. That supersedes an earlier, narrower `/proj/granite-build`-only mount and matches
-the mount set BlueVela ops validated for multi-node NCCL training (`container_mounts=/proj:/proj`
-in their reference sbatch script). Nested overlap with `workdir` is fine: bind mounts of the same
-underlying filesystem coexist.
+The `bluevela` environment mounts the whole `/proj` GPFS tree identity, so inputs and outputs staged
+anywhere under `/proj` are visible in-container regardless of which group tree holds them, and every
+node of a multi-node job sees an identical layout. That supersedes an earlier, narrower
+`/proj/granite-build`-only mount and matches the mount set BlueVela ops validated for multi-node
+NCCL training (`container_mounts=/proj:/proj` in their reference sbatch script). Nested overlap with
+`workdir` is fine: bind mounts of the same underlying filesystem coexist.
 
 ### Multi-node jobs and NCCL
 
@@ -755,4 +747,3 @@ environment_configs:
 
 - [SkyPilot overview](skypilot.md) — compute model, launcher fields, inline-config rules
 - [Local SLURM setup](setup/skypilot-slurm-setup.md) — bring up a Docker SLURM cluster + local S3 store
-- [SkyPilot on LSF](skypilot-lsf.md) — the other SSH-provisioned HPC backend

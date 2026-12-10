@@ -8,8 +8,8 @@ config:
     # scheme (e.g. quay.io/org/img:tag) — the launcher below composes image_id
     # as ("docker:" ~ image), so including "docker:" here doubles it into an
     # unpullable "docker:docker:...". Empty => run on the bare launcher node.
-    # Must be a Debian/Ubuntu (apt-based) image on SLURM/LSF; see
-    # docs/environments/skypilot-slurm.md and skypilot-lsf.md.
+    # Must be a Debian/Ubuntu (apt-based) image on SLURM; see
+    # docs/environments/skypilot-slurm.md.
     image: ""
 
 environment_configs:
@@ -27,12 +27,12 @@ environment_configs:
           # from `make slurm-setup`). Supply config.command_config.image to run the
           # command inside a container instead.
           image_id: '{{ ("docker:" ~ config.command_config.image) if config.command_config.image else "" }}'
-          # No cpus default: on the LSF cloud `cpus: "1+"` raises ValueError
-          # (sky/clouds/lsf.py does float("1+") without stripping the "+"), so
-          # hardcoding it here would make this step LSF-incompatible. Leaving
-          # resources empty keeps the step cloud-agnostic; each cloud picks sane
-          # defaults, and the build.yaml supplies any cpus/accelerators/memory
-          # via config.launcher_config.resources.
+          # No cpus default: cloud catalogs take the "N+" minimum form and SLURM
+          # a bare int (see _cpus_floor in skypilot.py), so no single literal
+          # value suits every cloud. Leaving resources empty keeps the step
+          # cloud-agnostic; each cloud picks its defaults, and the build.yaml
+          # supplies any cpus/accelerators/memory via
+          # config.launcher_config.resources.
           resources: {}
           run: |
             {{ config.command_config.command }}

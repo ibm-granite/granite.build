@@ -212,7 +212,7 @@ def _identity_key_path(cloud: str, alias: str, contents: str, home_path: Path) -
     same alias yields a different path — surfacing a real conflict via the normal
     block-diff collision check.
 
-    :param cloud: Cloud name (``lsf``/``slurm``).
+    :param cloud: Cloud name (``slurm``).
     :param alias: SSH ``Host`` alias.
     :param contents: Resolved private-key material.
     :param home_path: Home directory to materialize under.
@@ -238,7 +238,7 @@ def _materialize_identity_keys(
     contents are never logged.
 
     :param hosts: Host directive mappings for one cloud.
-    :param cloud: Cloud name (``lsf``/``slurm``) — used in the key-file path.
+    :param cloud: Cloud name (``slurm``): used in the key-file path.
     :param secrets: Secret name -> value mapping for resolution.
     :param home_path: Home directory to materialize key files under.
     :returns: A new host list with ``IdentityKey`` resolved to ``IdentityFile``.
@@ -533,7 +533,7 @@ def _check_step_certs(hosts: List[Dict[str, Any]], cloud: str) -> List[Dict[str,
     fail-fast, actionable error, not something this function attempts to fix.
 
     :param hosts: Host directive mappings for one cloud.
-    :param cloud: Cloud name (``lsf``/``slurm``) — used in error messages.
+    :param cloud: Cloud name (``slurm``): used in error messages.
     :returns: A new host list with ``IdentityStepCert`` resolved (dropped).
     :raises ValueError: If a host sets both ``IdentityStepCert`` and
         ``IdentityKey``/``IdentityFile``, or sets a truthy ``IdentitiesOnly``
@@ -884,7 +884,7 @@ def _read_managed_hostnames(
     :func:`_expand_hostname_candidates`). Lock-free best-effort — a concurrent write
     only costs a fallback to the random pick, and the subsequent merge takes the lock.
 
-    :param cloud: ``"slurm"`` or ``"lsf"`` — whose ``~/.<cloud>/config`` to read.
+    :param cloud: The cloud (``"slurm"``) whose ``~/.<cloud>/config`` to read.
     :param home: Home dir override (tests).
     :returns: ``{alias: HostName}`` for managed blocks that declare a ``HostName``
         (empty when the file is absent or has no managed region).
@@ -919,7 +919,7 @@ def merge_ssh_blocks(
     (see :func:`_merge_ssh`). Serialized across threads and processes by the per-cloud
     file lock.
 
-    :param cloud: Cloud name (``slurm``/``lsf``) -> ``~/.<cloud>/config``.
+    :param cloud: Cloud name (``slurm``) -> ``~/.<cloud>/config``.
     :param alias_blocks: ``{alias: block}`` to merge.
     :param env_name: The contributing environment name.
     :param home: Home dir override (tests).
@@ -1017,7 +1017,7 @@ def merge_cloud_config(
     must reload it -- see
     ``gbserver.environment.skypilot._reload_skypilot_client_config``.
 
-    :param cloud_config: The behavioral SkyPilot config block (e.g. an ``lsf:``
+    :param cloud_config: The behavioral SkyPilot config block (e.g. a ``kubernetes:``
         block) to write, sourced from the environment.yaml; ``None`` for none.
     :param env_name: The contributing environment name (recorded and logged).
     :param home: Home dir override (tests).
@@ -1188,7 +1188,7 @@ def materialize_ssh_for_cloud(
     :param env_name: The environment name (used in messages).
     :param ssh: Inline cluster SSH configs.
     :param secrets: Secret name -> value mapping for field resolution.
-    :param cloud: ``"slurm"`` or ``"lsf"`` — the cloud whose hosts to merge.
+    :param cloud: The cloud (``"slurm"``) whose hosts to merge.
     :param home: Home dir override (tests).
     :raises SkypilotConfigCollisionError: On a foreign clash (see
         :func:`merge_ssh_blocks`).
@@ -1229,7 +1229,7 @@ def _resolve_cloud_hosts(
 
     :param ssh: Inline cluster SSH configs.
     :param secrets: Secret name -> value mapping for field resolution.
-    :param cloud: ``"slurm"`` or ``"lsf"`` — the cloud whose hosts to resolve.
+    :param cloud: The cloud (``"slurm"``) whose hosts to resolve.
     :param home: Home dir override (tests).
     :returns: The host dicts for ``cloud`` (``[]`` if none), each with any
         ``IdentityKey`` rewritten to a managed ``IdentityFile`` and ``HostName``
@@ -1240,7 +1240,7 @@ def _resolve_cloud_hosts(
         or ``HostName`` resolves to no candidates (see
         :func:`_resolve_hostname_secrets`).
     """
-    hosts = {"slurm": ssh.slurm, "lsf": ssh.lsf}.get(cloud)
+    hosts = {"slurm": ssh.slurm}.get(cloud)
     if not hosts:
         return []
     resolved = _materialize_identity_keys(hosts, cloud, secrets, _home(home))
@@ -1263,7 +1263,7 @@ def _merge_selected_hosts(
     host — the shared write step used both by that helper and by the launch-time
     ``_LoginNodeRotator`` each time it fails over. Local file I/O only.
 
-    :param cloud: ``"slurm"`` or ``"lsf"`` — the cloud whose config to merge into.
+    :param cloud: The cloud (``"slurm"``) whose config to merge into.
     :param hosts: Host dicts with a single scalar ``HostName`` each.
     :param secrets: Secret name -> value mapping for directive resolution.
     :param env_name: The environment name (used in messages).
@@ -1308,7 +1308,7 @@ def materialize(
     :param home: Home dir override (tests).
     """
     if ssh:
-        for cloud in ("slurm", "lsf"):
+        for cloud in ("slurm",):
             materialize_ssh_for_cloud(env_name, ssh, secrets, cloud, home=home)
     if cloud_config:
         merge_cloud_config(cloud_config, env_name, home=home)

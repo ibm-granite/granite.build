@@ -109,7 +109,7 @@ class ErrSkypilotInteractiveAuthFailed(Exception):
     """SkyPilot's interactive SSH-auth fallback fired in a headless context,
     masking an SSH key rejection.
 
-    SkyPilot's SLURM/LSF provisioners hardcode ``enable_interactive_auth=True``,
+    SkyPilot's SLURM provisioner hardcodes ``enable_interactive_auth=True``,
     so when key-based auth is rejected the client is asked to prompt for a
     password interactively. With no controlling terminal (server/CI/pytest) that
     prompt crashes on ``sys.stdin.fileno()`` with an opaque ``io`` error that
