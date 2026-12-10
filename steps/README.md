@@ -761,7 +761,7 @@ exercises your local source.
 For example, [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/)
 runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
 that environment, copy your rendered one
-(`$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, from
+(`$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, from
 `make templated-envs`) beside its `build.yaml`, edit it, and switch to
 `environment_uri: file:.`. Don't commit a copy of a templated environment: it holds your
 site's hosts, users and paths. Notes:

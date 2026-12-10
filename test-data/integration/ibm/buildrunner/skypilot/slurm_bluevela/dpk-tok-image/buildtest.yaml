@@ -37,7 +37,7 @@ target_expectations:
             validate: true
             dpk_image: us.icr.io/cil15-shared-registry/preprocessing-pipelines/tokenization-python:dpk-1.1.8
 # Same space as the sibling slurm_bluevela fixtures: this repo's public space.
-#   * space://home/environments/skypilot-slurm -> $GB_HOME/local-space/overlay (make templated-envs)
+#   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
 #   * space://steps/data/dpk -> this repo's published dpk step
 # (An internal copy of this test in granite.build.internal keeps the remote
 # gb-test space and its assets repo's space://steps/dpk.)

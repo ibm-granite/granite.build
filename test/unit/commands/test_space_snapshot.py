@@ -572,7 +572,7 @@ def test_gb_home_entry_is_refused(env, tmp_path):
         {
             "space.yaml": SPACE_YAML.replace(
                 "git+ssh://github.example.com/org/assets.git@gbspace-config",
-                "file://$GB_HOME/local-space/overlay",
+                "file://$GB_HOME/configurations/assets",
             )
         },
         "git@github.example.com:org/gbspace-x.git",

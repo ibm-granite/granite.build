@@ -6,7 +6,7 @@
 #
 #   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
 #
-# renders space://home/environments/skypilot-slurm into your home space. See
+# renders space://home/environments/skypilot-slurm into your GB home's assets. See
 # ../README.md.
 
 # ─── Identity and scheduler ──────────────────────────────────────────

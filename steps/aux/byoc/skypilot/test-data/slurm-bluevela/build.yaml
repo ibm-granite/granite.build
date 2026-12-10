@@ -5,7 +5,7 @@ granite.build:
       # The templated skypilot-slurm environment, rendered by `make templated-envs`.
       environment_uri: space://home/environments/skypilot-slurm
       # To test environment changes, copy your rendered one
-      # ($GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml)
+      # ($GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml)
       # next to this build.yaml, edit it, and use the build's own directory instead.
       # Don't commit the copy: it holds your site's values.
       # environment_uri: file:.   # ./environment.yaml

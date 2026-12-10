@@ -61,7 +61,7 @@ def _use_templated_home(templated_home, monkeypatch) -> None:
 
     The BlueVela fixtures run on space://home/environments/skypilot-{slurm,lsf}, and
     the native-LSF one on space://home/environments/lsf,
-    which the spaces resolve through their file://$GB_HOME/local-space/overlay base.
+    which the spaces resolve through their file://$GB_HOME/configurations/assets base.
     """
     monkeypatch.setenv("GB_HOME_DIR", str(templated_home))
 

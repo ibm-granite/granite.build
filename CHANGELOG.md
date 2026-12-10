@@ -172,7 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The repo ships templates in `configurations/templates/environments/<name>/`
   (`skypilot-slurm`, `skypilot-lsf`), and each developer renders their own from parameter files
   they keep elsewhere, with `make templated-envs ENV_PARAMS_DIR=<dir>`. The result goes into
-  `$GB_HOME/local-space/overlay/home/environments/<name>/`, where builds use it as
+  `$GB_HOME/configurations/assets/home/environments/<name>/` (#886), where builds use it as
   `space://home/environments/<name>`. Build tests on a missing environment skip, saying how to
   render it. See `configurations/templates/environments/README.md`.
 - **`$GB_HOME` token in a space's `base_uris` (#879)**: a `file://` base may start with
@@ -183,12 +183,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The GB home holds only assets, under `configurations/assets/` (#886)**: the rendered
+  environments move from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`,
+  and the setup scripts no longer write a space of their own. `configurations/spaces/local`,
+  the space `gbserver standalone` serves by default, already reaches the home's assets, so
+  start gbserver with plain `gbserver standalone`, not `--space-dir ~/.granite.build/local-space`.
+  The in-repo spaces, the `make space` render and the BlueVela fixture spaces read the new base,
+  `file://$GB_HOME/configurations/assets`. URIs don't change (`space://home/environments/<name>`,
+  `space://environments/skypilot-local/<name>`), so builds and parameter files need no edits.
+  `scripts/setup-local-space.sh` is renamed `scripts/render-env.sh`, since it no longer
+  sets up a space, and drops `--space-dir`: passing it fails, saying why.
+  An existing `$GB_HOME/local-space/` is no longer read, and there is no fallback. The setup
+  scripts (`make templated-envs`, the granite-switch AWS `setup-local-space.sh`, and
+  `scripts/render-env.sh` when it writes into the GB home, not with `--out`) move it before
+  they render, reporting each step. The files in its `overlay/` move to
+  `$GB_HOME/configurations/assets/`. Where a file is already there, an identical old copy is
+  removed and a differing one is kept beside it as `<path>.pre-886`. A symlinked `overlay/` is
+  moved as the link. A `space.yaml` that a setup script wrote is saved as
+  `$GB_HOME/local-space.space.yaml.pre-886`; one you wrote yourself is kept, with a warning if
+  it still lists the old overlay. The directory is removed once it's empty. Since the spaces
+  list the GB home's assets after the shipped ones, an environment rendered at a path the
+  checkout also ships is now shadowed by it, and `render-env.sh` and the migration warn when
+  that happens. Two cases need a hand edit: a space kept elsewhere that lists
+  `file://$GB_HOME/local-space/overlay` (change it to `file://$GB_HOME/configurations/assets`;
+  gbserver now logs a warning for that base), and a home written with `--space-dir X` (move
+  `X/overlay/*` into `$GB_HOME/configurations/assets/`). See
+  [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
 - **Breaking: native-LSF jobs no longer default to an IBM jobs group (#915).** With no
   `lsf.bsub.jobs_group` in the environment or the step, the LSF job-submit script passed
   `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
   the step log says so. An `Lsf` environment that relied on the old default keeps it with
   `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
-
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
   parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
@@ -228,9 +253,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   space now use the local space.
 - **The eval recipes take their SLURM environment from the space (#879)**: their
   `ENVIRONMENT_URI` defaults to `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`, so each
-  space names its own. `configurations/spaces/local` (and the standalone space
-  `scripts/setup-local-space.sh` writes) set it to `space://home/environments/skypilot-slurm`;
-  a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
+  space names its own. `configurations/spaces/local` sets it to
+  `space://home/environments/skypilot-slurm`; a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval

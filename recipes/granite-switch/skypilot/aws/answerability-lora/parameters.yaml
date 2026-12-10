@@ -6,7 +6,7 @@
 RUN_ID: "it1-r1"
 
 # SkyPilot on AWS with a shared EFS: the environment ../setup-local-space.sh
-# writes into your own space under ~/.granite.build from
+# writes into ~/.granite.build/configurations/assets from
 # ../environment-template.yaml, with your EFS id. This default is the name it
 # uses for us-east-1; for us-west-2 it is .../aws-gb-shared-usw2, and the script
 # records the right one in ~/.granite.build/local-env/granite-switch.params

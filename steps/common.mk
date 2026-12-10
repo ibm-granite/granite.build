@@ -249,7 +249,7 @@ SPACE_BASE_URI ?= file://../$(STEP_TO_ROOT)/configurations/assets
 # Second base_uri, after SPACE_BASE_URI: the developer's templated environments
 # (make templated-envs), as in configurations/spaces/local. gbserver expands the
 # $GB_HOME token; a missing directory is skipped. Set it empty to leave it out.
-SPACE_HOME_URI ?= file://$$GB_HOME/local-space/overlay
+SPACE_HOME_URI ?= file://$$GB_HOME/configurations/assets
 
 # ---- Publish (render into the committed assets tree + copy build tests) ------
 # `make publish-step` promotes a step from this authoring dir into the repo's shared,

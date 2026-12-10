@@ -2048,8 +2048,8 @@ class TestResolveBaseUris:
     def test_gb_home_token_expands_to_the_gb_home_dir(self, tmp_path, monkeypatch):
         """A leading file://$GB_HOME names a directory under $GB_HOME_DIR."""
         monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "home"))
-        out = self._local(tmp_path, "file://$GB_HOME/local-space/overlay")
-        assert out == f"file://{tmp_path / 'home'}/local-space/overlay"
+        out = self._local(tmp_path, "file://$GB_HOME/configurations/assets")
+        assert out == f"file://{tmp_path / 'home'}/configurations/assets"
         assert self._local(tmp_path, "file://$GB_HOME") == f"file://{tmp_path / 'home'}"
 
     def test_gb_home_token_with_a_relative_gb_home_dir(self, tmp_path, monkeypatch):
@@ -2072,7 +2072,7 @@ class TestResolveBaseUris:
         """A git space may be read by a shared gbserver, where $GB_HOME would be the
         server's own home: refused, not expanded."""
         monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "server-home"))
-        for entry in ("file://$GB_HOME", "file://$GB_HOME/local-space/overlay"):
+        for entry in ("file://$GB_HOME", "file://$GB_HOME/configurations/assets"):
             with pytest.raises(ValueError) as exc:
                 _resolve_one_base_uri(entry, None, "git+ssh://h/r.git@gbspace-config")
             assert "only for local spaces" in str(exc.value)
