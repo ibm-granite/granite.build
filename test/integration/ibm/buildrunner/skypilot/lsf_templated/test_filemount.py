@@ -44,7 +44,7 @@ pytestmark = pytest.mark.ibm
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-lsf")
-class TestSkypilotBlueVelaFileMount(AbstractYamlBuildRunnerTest):
+class TestSkypilotLsfTemplatedFileMount(AbstractYamlBuildRunnerTest):
     """Custom step copies a step-relative dir via file_mounts on BlueVela LSF."""
 
     def _get_yaml_spec_dir(self) -> Path:

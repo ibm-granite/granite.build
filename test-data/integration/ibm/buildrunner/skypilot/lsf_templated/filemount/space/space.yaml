@@ -15,7 +15,7 @@ secret_manager:
 base_uris:
   # Pull assetstores, environments, and (builtin) steps from configurations/assets/.
   # Relative path resolves against this space.yaml's directory. Eight `..` because
-  # the bluevela test tree (integration/ibm/buildrunner/skypilot/lsf_bluevela/) is one
+  # the test tree (integration/ibm/buildrunner/skypilot/lsf_templated/) is one
   # level deeper than the slurm tree.
   - file://../../../../../../../../configurations/assets
   # The developer's templated environments (make templated-envs).

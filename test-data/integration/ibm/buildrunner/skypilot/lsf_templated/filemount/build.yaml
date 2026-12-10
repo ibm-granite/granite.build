@@ -1,5 +1,5 @@
 granite.build:
-  name: skypilot-bluevela-filemount-test
+  name: skypilot-lsf-templated-filemount-test
   # Single command-step target on BlueVela LSF (via Skypilot) that runs a custom
   # step (space://steps/filemount-check) declaring a `file_mounts` key. The mount
   # copies the `payload/` directory shipped next to the step's step.yaml onto the

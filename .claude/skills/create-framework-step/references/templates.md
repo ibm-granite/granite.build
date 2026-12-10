@@ -395,7 +395,6 @@ pytestmark = pytest.mark.skypilot_integration      # IBM space/cluster: pytest.m
 @pytest.mark.skipif(not <gate>(), reason="<infra> not reachable (run: make test-setup)")
 # kube instead: @KUBE_XDIST_GROUP above, and
 #   @pytest.mark.skipif(not kind_cluster_reachable(), reason=kind_skip_reason())
-# lsf-bluevela instead: @pytest.mark.xdist_group(name="buildtest_bv") + the RUNNING_IN_CICD skip
 # slurm-templated: @requires_templated_env("skypilot-slurm") only (it also skips in SPS
 #   CI). It keeps skypilot_integration, which forbids any other xdist_group
 #   (UsageError under --dist=loadgroup).

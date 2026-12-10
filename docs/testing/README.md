@@ -300,7 +300,7 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the BlueVela tests:
 
-- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_templated,lsf_bluevela}/`
+- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_templated,lsf_templated}/`
 - the native-LSF integration test `test/integration/ibm/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
