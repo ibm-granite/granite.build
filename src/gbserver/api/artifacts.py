@@ -4,13 +4,13 @@
 
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Annotated, Any, List, Optional, Tuple, Union, cast
+from typing import Annotated, Any, List, Optional, Tuple, cast
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from gbcommon.uri.hf import HfType, HfURI
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, is_removed_lh_uri
 from gbserver.api.utils import (
     NO_ACCESSIBLE_SPACE,
     ListAppendOrSet,
@@ -39,7 +39,6 @@ from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.constants import (
     ENV_URI_SCHEME,
-    GB_ENVIRONMENT,
     REQUIRE_PROD_SAFE_ARTIFACTS,
     get_hf_token,
 )
@@ -114,11 +113,9 @@ def __get_registerable_uris(uris: Optional[list[str]]) -> Tuple[list[str], list[
 
 def _reject_removed_lh_uri(uri: str) -> None:
     """Reject lh:// URIs: Lakehouse artifact storage has been removed."""
-    if uri.startswith("lh://"):
+    if is_removed_lh_uri(uri):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="lh:// URIs are no longer supported; Lakehouse artifact "
-            "storage has been removed",
+            status_code=status.HTTP_400_BAD_REQUEST, detail=LH_NO_LONGER_SUPPORTED
         )
 
 
@@ -406,9 +403,10 @@ def decode_uri(
     try:
         uriobj = URI.get_uri(uri)
     except Exception as e:
+        logger.info("Cannot decode uri %s: %s", uri, e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Received unsupported uri {uri} ({e})",
+            detail=f"Received unsupported uri {uri}",
         )
     if isinstance(uriobj, HfURI):
         return __get_hf_decoded_uri_response(uriobj)

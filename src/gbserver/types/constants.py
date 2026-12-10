@@ -1006,8 +1006,7 @@ GBSERVER_DEFAULT_BUILDRUNNER_TYPE = os.getenv(
 )  # One of job, process or thread.
 # The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
 DEPLOYMENT_SETTINGS = load_deployment_settings()
-# The deployment name, upper-cased: the `gb_environment` step variable and the
-# name-keyed Lakehouse checks (transitional).
+# The deployment name, upper-cased: the `gb_environment` step variable.
 GB_ENVIRONMENT = DEPLOYMENT_SETTINGS.deployment_name.upper()
 REQUIRE_PROD_SAFE_ARTIFACTS = DEPLOYMENT_SETTINGS.require_prod_safe_artifacts
 HF_RESOURCE_GROUP_SUFFIX = DEPLOYMENT_SETTINGS.hf_resource_group_suffix

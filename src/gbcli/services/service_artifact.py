@@ -89,8 +89,7 @@ def upload_to_hf(
 
 def get_artifact(github_token: str, artifact_id: str, callback=None):
     try:
-        server_api = server_api("artifacts")
-        url = f"{server_api}{artifact_id}"
+        url = f"{server_api('artifacts')}{artifact_id}"
         response = make_gbserver_call(
             lambda: gbserver_get(github_token, url),
             callback,
@@ -103,8 +102,7 @@ def get_artifact(github_token: str, artifact_id: str, callback=None):
 
 def get_artifact_uri(github_token: str, artifact_uri: str, callback=None):
     try:
-        server_api = server_api("artifacts")
-        url = f"{server_api}?uri={artifact_uri}"
+        url = f"{server_api('artifacts')}?uri={artifact_uri}"
         response = make_gbserver_call(
             lambda: gbserver_get(github_token, url),
             callback,
@@ -218,20 +216,19 @@ def register_artifact_hf(
     status: str,
     revision: str,
     space_name: Optional[str],
-    env: str,
     label: Optional[str] = None,
     origin_uris: Optional[list[str]] = None,
     certified_no_restrictions: bool = False,
     hf_organization: Optional[str] = None,
     resource_group_id: Optional[str] = None,
-    server_api: str = None,
+    artifacts_url: Optional[str] = None,
 ):
     """Register an artifact to HuggingFace store via /hf/{type} endpoint."""
-    if not server_api or not github_token:
+    if not artifacts_url or not github_token:
         raise Exception("Missing server API or authentication token.")
 
     username = get_user(github_token).login
-    push_url = f"{server_api}hf/{type}"
+    push_url = f"{artifacts_url}hf/{type}"
 
     if space_name is None:
         space_name = "public"
@@ -250,7 +247,6 @@ def register_artifact_hf(
         "username": username,
         "organization": hf_organization,
         "name": artifact_name,
-        "env": env,
         "revision": revision,
         "certified_no_restrictions": certified_no_restrictions,
         "origin_uris": origin_uris,
@@ -304,7 +300,6 @@ def register_artifact_gbserver_hf(
     status: str,
     label: Optional[str] = None,
     revision: Optional[str] = None,
-    env: Optional[str] = None,
     origin_uris: Optional[list[str]] = None,
     certified_no_restrictions: bool = False,
     hf_organization: Optional[str] = None,
@@ -314,12 +309,8 @@ def register_artifact_gbserver_hf(
     if not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    env = env if env else (cli_config().deployment.name or "").lower()
-
     if revision is None:
         revision = HF_REVISION_DEFAULT
-
-    server_api = server_api("artifacts")
 
     return register_artifact_hf(
         github_token=github_token,
@@ -332,12 +323,11 @@ def register_artifact_gbserver_hf(
         status=status,
         revision=revision,
         space_name="public",
-        env=env,
         hf_organization=hf_organization,
         origin_uris=origin_uris,
         certified_no_restrictions=certified_no_restrictions,
         resource_group_id=resource_group_id,
-        server_api=server_api,
+        artifacts_url=server_api("artifacts"),
     )
 
 
@@ -542,13 +532,13 @@ def artifact_archive(
     if not username or not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    server_api = server_api("artifacts")
+    artifacts_url = server_api("artifacts")
 
     def get_resp():
         if archive:
-            return archive_artifact(github_token, artifact_uuid, server_api)
+            return archive_artifact(github_token, artifact_uuid, artifacts_url)
         else:
-            return unarchive_artifact(github_token, artifact_uuid, server_api)
+            return unarchive_artifact(github_token, artifact_uuid, artifacts_url)
 
     resp = make_gbserver_call(
         lambda: get_resp(),

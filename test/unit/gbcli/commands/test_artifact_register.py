@@ -376,3 +376,39 @@ def test_hf_bucket_without_repo_is_ok(register_env):
         ]
     )
     assert result.exit_code == 0, result.output
+
+
+def test_store_hf_still_accepted_with_warning(register_env):
+    result = _invoke(
+        [
+            "--store",
+            "hf",
+            "-t",
+            "model",
+            "--hf-organization",
+            "org",
+            "--artifact-name",
+            "x",
+            "--certify-no-restrictions",
+        ]
+    )
+    assert result.exit_code == 0, result.output
+    assert "--store is deprecated" in result.output
+    register_env.assert_called_once()
+
+
+def test_store_lh_rejected(register_env):
+    result = _invoke(
+        [
+            "--store",
+            "lh",
+            "-t",
+            "model",
+            "--artifact-name",
+            "x",
+            "--certify-no-restrictions",
+        ]
+    )
+    assert result.exit_code != 0
+    assert "no longer supported" in result.output
+    register_env.assert_not_called()

@@ -13,7 +13,8 @@ VENVDIR=.venv
 # (e.g. `make build`); `make ibm-venv` builds with IBM_VENV_INSTALL_TARGET instead.
 VENV_INSTALL_TARGET ?= .[standalone,thirdparty,dev]
 IBM_VENV_INSTALL_TARGET ?= .[all,dev]
-# The $(VENVDIR) rule records the flavor it built here (ibm or standalone).
+# The flavor the $(VENVDIR) rule records (ibm or standalone); ibm-venv sets it.
+VENV_FLAVOR ?= standalone
 VENV_FLAVOR_FILE = $(VENVDIR)/.flavor
 # Eventually this number (a percentage over all the code) needs to be bumped up.
 MIN_COVERAGE?=20
@@ -620,7 +621,7 @@ venv: ## (Re)build .venv with the standalone extras
 
 .PHONY: ibm-venv
 ibm-venv: ## (Re)build .venv with all extras, incl. the IBM-only deps
-	$(MAKE) -B VENV_INSTALL_TARGET='$(IBM_VENV_INSTALL_TARGET)' $(VENVDIR)
+	$(MAKE) -B VENV_INSTALL_TARGET='$(IBM_VENV_INSTALL_TARGET)' VENV_FLAVOR=ibm $(VENVDIR)
 
 # Fails if $(VENVDIR) was built as a non-IBM flavor. Guards the targets that run
 # the ibm-marked tests, which otherwise fail or skip far from the cause (missing
@@ -653,7 +654,7 @@ $(VENVDIR): pyproject.toml
 	${PIP} install -e '$(VENV_INSTALL_TARGET)'
 	@test -x $(VENVDIR)/bin/gbserver ||					\
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
-	echo '$(if $(filter $(IBM_VENV_INSTALL_TARGET),$(VENV_INSTALL_TARGET)),ibm,standalone)' > $(VENV_FLAVOR_FILE)
+	echo '$(VENV_FLAVOR)' > $(VENV_FLAVOR_FILE)
 
 gbcli: ## Install gbcli into the venv from its git repo
 	source $(VENVDIR)/bin/activate &&	\

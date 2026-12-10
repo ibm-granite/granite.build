@@ -46,7 +46,6 @@ These packages are installed with a bare pip install (no extras).
 | toml             | 0.10.2       | MIT                        | Yes         |       |
 | tqdm             | 4.67.3       | MPL-2.0 AND MIT            | Yes         | Weak copyleft; also MIT; consumers may elect MIT |
 | uvicorn          | 0.44.0       | BSD-3-Clause               | Yes         |       |
-| xxhash           | 3.6.0        | BSD                        | Yes         |       |
 
 (*) pip show reports blank or UNKNOWN for the License field; license confirmed via
 Classifier: License :: OSI Approved :: BSD License in dist-info metadata.
@@ -67,7 +66,7 @@ Classifier: License :: OSI Approved :: BSD License in dist-info metadata.
 | skypilot     | skypilot            | >=0.11.2  | Apache 2.0                  | Yes         |       |
 | standalone   | nats-py             | 2.14.0    | Apache-2.0                  | Yes         |       |
 
-### Not Fully Audited (Require IBM Artifactory)
+### Not Fully Audited (IBM-specific packages)
 
 | Extra       | Package                 | Known License | Notes |
 |-------------|-------------------------|---------------|-------|

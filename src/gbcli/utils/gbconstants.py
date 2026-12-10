@@ -79,10 +79,6 @@ RITS_TOP_P = 0.7
 
 HF_REVISION_DEFAULT = "main"
 
-# Checksum
-DEFAULT_CHECKSUM_CONCURRENCY = 8
-
-
 # Error message
 USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
     "Error: User not logged in. Obtain a new token with 'auth login'"

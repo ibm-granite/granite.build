@@ -62,7 +62,6 @@ dependencies = [
     "tqdm",
     "tenacity",
     "python-dotenv",
-    "xxhash",
     # Authentication
     "PyJWT[crypto]>=2.8.0",
 ]

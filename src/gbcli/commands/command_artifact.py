@@ -44,7 +44,7 @@ from gbcli.utils.utils import (
     render_pretty,
     validate_tags,
 )
-from gbcommon.uri.uri import URI, UnknownURIScheme
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, UnknownURIScheme
 from gbcommon.utils.hf_utils import (
     convert_hf_uri_to_url,
     is_enterprise_hf_org,
@@ -86,7 +86,6 @@ class ResolvedURI:
     command can unpack the subset it has flags for.
     """
 
-    store: str
     type: str
     hf_organization: str | None
     label: str | None
@@ -157,7 +156,6 @@ def _resolve_uri(
     revision = metadata["revision"] or None
 
     return ResolvedURI(
-        store=store,
         type=type,
         hf_organization=hf_organization,
         label=label,
@@ -169,21 +167,45 @@ def _resolve_uri(
 _HF_ALLOWED_TYPES = ("model", "dataset", "bucket")
 
 
-def _validate_store_type(ctx, store: str, type: str | None, is_push: bool) -> None:
-    """Reject an artifact ``type`` the store does not accept.
+def _validate_hf_type(ctx, type: str | None) -> None:
+    """Reject an artifact ``type`` HuggingFace does not accept.
 
-    The single place the type allow-list lives; shared by ``push`` and
-    ``register`` (``is_push`` is kept for signature compatibility).
+    ``-t`` is already limited by its ``click.Choice``; this catches a type decoded
+    from ``--uri`` (``hf:///spaces/...`` decodes to ``space``). Shared by ``push``
+    and ``register``.
     """
-    allowed = _HF_ALLOWED_TYPES
-    if type not in allowed:
-        allowed_str = ", ".join(f"'{t}'" for t in allowed)
+    if type not in _HF_ALLOWED_TYPES:
+        allowed_str = ", ".join(f"'{t}'" for t in _HF_ALLOWED_TYPES)
         click.echo(
-            f"❌ Error: store '{store}' is only allowed for artifact types "
-            f"{allowed_str}. Got type '{type}'.",
+            f"❌ Error: HuggingFace artifacts must be one of types {allowed_str}. "
+            f"Got type '{type}'.",
             err=True,
         )
         ctx.exit(1)
+
+
+def _deprecated_store_option(f):
+    """``--store``: kept so existing ``--store hf`` invocations keep working."""
+    return click.option(
+        "--store",
+        type=click.Choice(["hf", "lh"], case_sensitive=True),
+        default=None,
+        hidden=True,
+        help="Deprecated: HuggingFace is the only artifact store.",
+    )(f)
+
+
+def _check_deprecated_store(ctx, store: str | None) -> None:
+    """Warn on ``--store hf``; reject ``--store lh`` (Lakehouse was removed)."""
+    if store == "lh":
+        click.echo(f"❌ Error: --store lh: {LH_NO_LONGER_SUPPORTED}.", err=True)
+        ctx.exit(1)
+    if store == "hf":
+        click.echo(
+            "⚠️ Warning: --store is deprecated and can be omitted; HuggingFace is "
+            "the only artifact store.",
+            err=True,
+        )
 
 
 @click.group("artifact")
@@ -284,6 +306,14 @@ def cli(ctx):
     default=False,
     help="Make the HuggingFace repository public (default is private).",
 )
+@_deprecated_store_option
+@click.option(
+    "--calculate-checksum",
+    is_flag=True,
+    default=False,
+    hidden=True,
+    help="Deprecated: has no effect.",
+)
 @common_options
 def push(
     ctx,
@@ -304,10 +334,18 @@ def push(
     hf_organization: str,
     resource_group_id: str,
     public: bool,
+    store: str | None,
+    calculate_checksum: bool,
     skip_version_check: bool,
     quiet: bool,
 ):
     """A directory (for a model, dataset, or bucket) is uploaded to HuggingFace and registered."""
+    _check_deprecated_store(ctx, store)
+    if calculate_checksum:
+        click.echo(
+            "⚠️ Warning: --calculate-checksum is deprecated and has no effect.",
+            err=True,
+        )
 
     # --uri is syntactic sugar: _resolve_uri decodes the identity.
     if uri:
@@ -338,7 +376,7 @@ def push(
     # For HuggingFace, default is private unless --public flag is used
     private = not public
 
-    _validate_store_type(ctx, "hf", type, is_push=True)
+    _validate_hf_type(ctx, type)
 
     enforce_version_check(ctx, skip_version_check)
 
@@ -351,7 +389,9 @@ def push(
 
     # `and not uri`: with a URI, type/label are URI-derived (a conflicting flag
     # was already rejected in _resolve_uri); only user-supplied combos are wrong.
-    if type == "dataset" and label and not uri:
+    # The upload goes to the --artifact-name repo, so a different --label would
+    # register a repo that was never pushed.
+    if type in ("dataset", "bucket") and label and not uri:
         click.echo(
             f"❌ The --label option is not valid for {type} artifacts. Please try again without the --label option.",
             err=True,
@@ -766,6 +806,7 @@ def push(
     type=click.Choice(["simple", "json"], case_sensitive=True),
     help="Output format: simple (default), json",
 )
+@_deprecated_store_option
 @common_options
 def register(
     ctx,
@@ -785,17 +826,17 @@ def register(
     certify_no_restrictions: bool,
     hf_organization: str,
     format: str,
+    store: str | None,
     skip_version_check: bool,
     quiet: bool,
 ):
     """
     Register a new artifact.
     """
+    _check_deprecated_store(ctx, store)
     if format == "json":
         quiet = True
 
-    # Validate store type compatibility with artifact type
-    # Note: type might be inferred from URI, so we validate after URI decoding below
     enforce_version_check(ctx, skip_version_check)
 
     # Check artifact name formatting
@@ -855,7 +896,7 @@ def register(
         )
         ctx.exit(1)
 
-    _validate_store_type(ctx, "hf", type, is_push=False)
+    _validate_hf_type(ctx, type)
 
     if label:
         label_valid, label_invalid_chars = is_valid_name(label, "label_name")

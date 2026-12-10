@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from gbcommon.uri.env import is_relative_env_uri
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, is_removed_lh_uri
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.config import Config
 from gbserver.types.constants import (
@@ -552,11 +552,10 @@ class BuildConfig(Config):
         for target_name, target in self.targets.items():
             for output_name, output in (target.outputs or {}).items():
                 uri = output.uri
-                if uri and uri.startswith("lh://"):
+                if is_removed_lh_uri(uri):
                     errors.add(
                         f"Target `{target_name}` Output `{output_name}`: "
-                        "lh:// URIs are no longer supported; Lakehouse artifact "
-                        "storage has been removed"
+                        f"{LH_NO_LONGER_SUPPORTED}"
                     )
         return errors
 

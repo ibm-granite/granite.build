@@ -198,7 +198,6 @@ class GBClient:
             type: str,
             label: str = None,
             revision: str = None,
-            env: Optional[str] = None,
             origin_uris: Optional[list[str]] = None,
             certified_no_restrictions: bool = False,
             hf_organization: Optional[str] = None,
@@ -215,7 +214,6 @@ class GBClient:
                 tags=tags,
                 status=status,
                 revision=revision,
-                env=env,
                 origin_uris=origin_uris,
                 certified_no_restrictions=certified_no_restrictions,
                 hf_organization=hf_organization,
@@ -250,21 +248,6 @@ class GBClient:
                 tags,
                 callback=callback,
             )
-
-        def existing_checksum_artifacts(self, space: str, checksum: str):
-            results = artifact_list(
-                self.github_token,
-                list_all=True,
-                show_pending=True,
-                space=space,
-                checksum=checksum,
-            )
-            if results:
-                a = results[0]
-                a["user_is_owner"] = get_user(self.github_token).login == a["username"]
-                return a
-            else:
-                return None
 
         def fetch_artifact(self, artifact_id: str, callback=None):
             return get_artifact(self.github_token, artifact_id, callback=callback)

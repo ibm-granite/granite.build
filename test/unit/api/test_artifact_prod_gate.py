@@ -67,16 +67,14 @@ class TestRegisterArtifactProdGate:
             _call_gate("file:///tmp/some/artifact")
         assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
 
-    @pytest.mark.parametrize("env", ["PROD", "STANDALONE"])
-    def test_register_artifact_rejects_lh_uri(self, env):
-        """An lh:// URI is a 400 (not a 500) on every registration path."""
-        with patch.object(artifacts_module, "GB_ENVIRONMENT", env):
+    @pytest.mark.parametrize("prod_safe", [True, False])
+    @pytest.mark.parametrize(
+        "uri", ["lh://prod/ns0/tables/model_shared", "LH://prod/ns0/tables/t"]
+    )
+    def test_register_artifact_rejects_lh_uri(self, prod_safe, uri):
+        """An lh:// URI (any case) is a 400, not a 500, with or without the gate."""
+        with patch.object(artifacts_module, "REQUIRE_PROD_SAFE_ARTIFACTS", prod_safe):
             with pytest.raises(HTTPException) as exc:
-                register_artifact(
-                    MagicMock(),
-                    _registration(
-                        "lh://prod/ns0/tables/model_shared", ArtifactType.TABLE
-                    ),
-                )
+                register_artifact(MagicMock(), _registration(uri, ArtifactType.TABLE))
         assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
         assert "no longer supported" in exc.value.detail

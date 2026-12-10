@@ -206,9 +206,9 @@ Standalone deployment uses local-friendly backends for every component:
 
 | Component | Standalone Backend | Cloud Backend |
 |-----------|--------------------|---------------|
-| Storage | SQLite | PostgreSQL / Lakehouse |
+| Storage | SQLite | PostgreSQL |
 | Execution | Bash / Docker / RunPod / SkyPilot | Kubernetes / LSF |
-| Asset Store | FileStore / S3 / HuggingFace | COS / Lakehouse |
+| Asset Store | FileStore / S3 / HuggingFace | COS / HuggingFace |
 | Secrets | Env / Hybrid | IBM Cloud Secret Manager |
 | Messaging | NATS (optional) | RabbitMQ (optional) |
 | Auth | API key / localhost | GitHub Enterprise |

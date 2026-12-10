@@ -56,7 +56,6 @@ def push_env():
         artifact_client = MagicMock()
         artifact_client.github_token = "tok"
         artifact_client.validate_origins.return_value = ["origin-1"]
-        artifact_client.existing_checksum_artifacts.return_value = None
         artifact_client.register_artifact.return_value = {"uuid": "uuid-1"}
         artifact_client.push.return_value = {"uuid": "uuid-1"}
         artifact_client.update_artifact.return_value = {
@@ -265,4 +264,66 @@ def test_missing_type_without_uri_errors(push_env, tmp_path):
     result = _invoke(tmp_path, ["--artifact-name", "x"])
     assert result.exit_code != 0
     assert "Artifact type or artifact uri is required" in result.output
+    push_env.push.assert_not_called()
+
+
+# --- deprecated flags --------------------------------------------------------------
+
+
+def test_store_hf_still_accepted_with_warning(push_env, tmp_path):
+    """`--store hf` (required before HF became the only store) keeps working."""
+    result = _invoke(
+        tmp_path,
+        [
+            "--store",
+            "hf",
+            "-t",
+            "dataset",
+            "--hf-organization",
+            "org",
+            "--artifact-name",
+            "x",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "--store is deprecated" in result.output
+    push_env.push.assert_called_once()
+
+
+def test_store_lh_rejected(push_env, tmp_path):
+    result = _invoke(tmp_path, ["--store", "lh", "-t", "model", "--artifact-name", "x"])
+    assert result.exit_code != 0
+    assert "no longer supported" in result.output
+    push_env.push.assert_not_called()
+
+
+def test_calculate_checksum_is_a_warned_no_op(push_env, tmp_path):
+    result = _invoke(
+        tmp_path,
+        [
+            "--calculate-checksum",
+            "-t",
+            "model",
+            "--hf-organization",
+            "org",
+            "--artifact-name",
+            "x",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "--calculate-checksum is deprecated" in result.output
+    push_env.push.assert_called_once()
+
+
+@pytest.mark.parametrize("artifact_type", ["dataset", "bucket"])
+def test_label_rejected_where_upload_uses_artifact_name(
+    push_env, tmp_path, artifact_type
+):
+    """The upload targets --artifact-name; a different --label would register another repo."""
+    result = _invoke(
+        tmp_path,
+        ["-t", artifact_type, "--label", "other", "--artifact-name", "x"],
+    )
+    assert result.exit_code != 0
+    assert "--label option is not valid" in result.output
     push_env.push.assert_not_called()
