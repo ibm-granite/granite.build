@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+import requests
 import yaml
 
 from gbserver.utils import sky_patches, sky_plugin_env
@@ -46,15 +47,19 @@ def _run(capsys: pytest.CaptureFixture, *, health=None, error=None, patched=True
         capsys: pytest's output capture.
         health: The status ``sky.api_info()`` reports, or None when ``error`` is set.
         error: An exception ``sky.api_info()`` raises (no server running).
-        patched: What ``server_has_patches()`` reports.
+        patched: What ``server_has_patches()`` reports, or an exception it raises.
 
     Returns:
         (exit code, stdout, stderr).
     """
     api_info = mock.Mock(side_effect=error, return_value=_health(health or "healthy"))
+    if isinstance(patched, BaseException):
+        has_patches = mock.Mock(side_effect=patched)
+    else:
+        has_patches = mock.Mock(return_value=patched)
     with (
         mock.patch.object(sky_plugin_env.sky, "api_info", api_info),
-        mock.patch.object(sky_patches, "server_has_patches", return_value=patched),
+        mock.patch.object(sky_patches, "server_has_patches", has_patches),
     ):
         code = sky_plugin_env.main()
     out, err = capsys.readouterr()
@@ -84,13 +89,37 @@ def test_an_unhealthy_server_is_left_for_sky_to_restart(gb_home, capsys):
     assert Path(out.strip()) == gb_home / "sky_plugins.yaml"
 
 
-@pytest.mark.usefixtures("gb_home")
-def test_a_running_server_without_the_plugin_is_refused(capsys):
+def test_a_running_server_without_the_plugin_is_refused(gb_home, capsys):
     code, out, err = _run(capsys, health="healthy", patched=False)
     assert code == sky_plugin_env.EXIT_SERVER_WITHOUT_PLUGIN
     assert not out
     assert "sky api stop" in err
     assert "sky_patches" in err
+    # Refused before the GB home is touched.
+    assert not (gb_home / "sky_plugins.yaml").exists()
+
+
+def test_requests_connection_refused_means_no_server(gb_home, capsys):
+    # What sky.api_info() really raises with nothing listening.
+    code, out, _ = _run(capsys, error=requests.exceptions.ConnectionError("refused"))
+    assert code == 0
+    assert Path(out.strip()) == gb_home / "sky_plugins.yaml"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [requests.exceptions.ConnectionError("reset"), ValueError("not JSON")],
+    ids=["dropped", "bad-response"],
+)
+def test_a_failed_plugins_probe_is_reported_not_raised(gb_home, capsys, error):
+    # /api/health answered, then /api/plugins failed (e.g. a server mid-restart).
+    code, out, err = _run(capsys, health="healthy", patched=error)
+    assert code == sky_plugin_env.EXIT_PROBE_FAILED
+    assert not out
+    assert "Traceback" not in err
+    assert str(error) in err
+    assert "sky api stop" in err
+    assert not (gb_home / "sky_plugins.yaml").exists()
 
 
 def test_other_plugins_in_the_config_are_kept(gb_home, capsys):
@@ -129,3 +158,47 @@ def test_the_shell_library_exports_the_config(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip().splitlines()[-1] == str(home / "sky_plugins.yaml")
+
+
+def _run_library(tmp_path: Path, python_body: str) -> subprocess.CompletedProcess:
+    """Source scripts/sky-plugins.sh in bash with a fake Python, and call the helper.
+
+    Args:
+        tmp_path: Where to write the fake Python.
+        python_body: The fake Python's shell body (what it prints, its exit status).
+
+    Returns:
+        The finished bash process; stdout ends with the exported variable's value.
+    """
+    fake = tmp_path / "fake-python"
+    fake.write_text(f"#!/usr/bin/env bash\n{python_body}\n", encoding="utf-8")
+    fake.chmod(0o755)
+    env = {**os.environ, "GB_SKY_PLUGINS_PYTHON": str(fake)}
+    env.pop("SKYPILOT_SERVER_PLUGINS_CONFIG", None)
+    script = f'. "{_LIBRARY}" && gb_sky_plugins_env; rc=$?; echo "[$SKYPILOT_SERVER_PLUGINS_CONFIG]"; exit $rc'
+    return subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True, check=False
+    )
+
+
+def test_a_python_without_gbserver_gets_a_venv_hint(tmp_path):
+    proc = _run_library(
+        tmp_path,
+        "echo \"ModuleNotFoundError: No module named 'gbserver'\" >&2; exit 1",
+    )
+    assert proc.returncode != 0
+    assert proc.stdout.strip() == "[]"  # left unset
+    assert "source .venv/bin/activate" in proc.stderr
+    assert "GB_SKY_PLUGINS_PYTHON" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "code",
+    [sky_plugin_env.EXIT_SERVER_WITHOUT_PLUGIN, sky_plugin_env.EXIT_PROBE_FAILED],
+)
+def test_a_refusal_keeps_its_own_fix_without_a_venv_hint(tmp_path, code):
+    proc = _run_library(tmp_path, f"echo 'stop it with sky api stop' >&2; exit {code}")
+    assert proc.returncode != 0
+    assert proc.stdout.strip() == "[]"
+    assert "sky api stop" in proc.stderr
+    assert ".venv" not in proc.stderr

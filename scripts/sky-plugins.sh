@@ -14,7 +14,8 @@
 # Functions (public):
 #   gb_sky_plugins_env   export SKYPILOT_SERVER_PLUGINS_CONFIG for gbserver's plugin
 #
-# Sourced by scripts/kube/setup-kind.sh and scripts/demo-slurm.sh.
+# Sourced by scripts/kube/setup-kind.sh, scripts/kube/teardown-kind.sh and
+# scripts/demo-slurm.sh.
 #
 # Environment variables:
 #   GB_SKY_PLUGINS_PYTHON - the Python with gbserver installed (default: python,
@@ -27,14 +28,23 @@
 #   plugins there) and export SKYPILOT_SERVER_PLUGINS_CONFIG pointing at it, so a
 #   server the following `sky` calls start loads the plugin. The path comes from
 #   gbserver itself (python -m gbserver.utils.sky_plugin_env), not a copy here.
-#   Returns non-zero, leaving the variable unset, when gbserver isn't importable,
-#   or when a server is already running without the plugin (`sky` would reuse it):
-#   the Python prints the fix (`sky api stop`) to stderr.
+#   Returns non-zero, leaving the variable unset:
+#     - when a server is already running without the plugin, or couldn't be asked
+#       which plugins it loaded (exit 3 or 4): the Python prints the reason and the
+#       fix (`sky api stop`) to stderr;
+#     - when the Python can't run gbserver (e.g. no venv active): this prints how
+#       to point it at one.
 gb_sky_plugins_env() {
-  local python="${GB_SKY_PLUGINS_PYTHON:-python}" path
-  if ! path="$("$python" -m gbserver.utils.sky_plugin_env)"; then
-    echo "sky-plugins: could not set up gbserver's SkyPilot plugin (see above)" >&2
-    return 1
-  fi
-  export SKYPILOT_SERVER_PLUGINS_CONFIG="$path"
+  local python="${GB_SKY_PLUGINS_PYTHON:-python}" path rc=0
+  path="$("$python" -m gbserver.utils.sky_plugin_env)" || rc=$?
+  case "$rc" in
+    0) export SKYPILOT_SERVER_PLUGINS_CONFIG="$path" ;;
+    3 | 4) return "$rc" ;;
+    *)
+      echo "sky-plugins: '${python}' could not run gbserver.utils.sky_plugin_env (exit ${rc});" \
+        "run with the repo's venv active (source .venv/bin/activate), or set" \
+        "GB_SKY_PLUGINS_PYTHON to a Python with gbserver installed" >&2
+      return "$rc"
+      ;;
+  esac
 }

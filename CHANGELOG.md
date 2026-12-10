@@ -737,15 +737,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`make kube-setup` no longer leaves a SkyPilot API server that gbserver refuses (#937)**:
-  its `sky local up` and `sky check` started the API server when none was running, without
-  gbserver's `sky_patches` plugin, so the next SkyPilot build on any cloud failed with "The
-  SkyPilot API server was started without gbserver's sky_patches plugin". `scripts/kube/setup-kind.sh`
-  and `scripts/demo-slurm.sh` now export `SKYPILOT_SERVER_PLUGINS_CONFIG` first, through the new
+- **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
+  gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
+  when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
+  any cloud failed with "The SkyPilot API server was started without gbserver's sky_patches
+  plugin". `scripts/kube/setup-kind.sh`, `scripts/kube/teardown-kind.sh` and
+  `scripts/demo-slurm.sh` now export `SKYPILOT_SERVER_PLUGINS_CONFIG` first, through the new
   `scripts/sky-plugins.sh` library and `python -m gbserver.utils.sky_plugin_env`, which registers
   the plugin with the same config gbserver uses and prints its path. When a server is already
-  running without the plugin, they stop with the fix (`sky api stop`) rather than leave it for the
-  next build to fail on.
+  running without the plugin, or can't be asked which plugins it loaded, setup and the demo stop
+  with the fix (`sky api stop`) and teardown warns; without a Python that can run gbserver, they
+  say to activate the venv.
 - **The native-LSF template test and docs named a removed retry strategy**: after #912 removed
   `AsperaRetryStrategy`, `test/unit/environment/test_lsf_template.py` (#917) failed to import,
   and `docs/environments/lsf.md` and the `lsf` template's comments still listed `AsperaFailure` as
