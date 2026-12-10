@@ -85,6 +85,34 @@ def get_key_from_dict(k: str, d: Dict) -> Any:
     return dd[k_part]
 
 
+def _mark_reused_outputs_pushed(uristrs: List[str]) -> None:
+    """Record a reused target's outputs as already pushed.
+
+    A consumer's pull waits on ``Environment._thread_local.asset_events[uri]``
+    (see ``Environment.pullasset``), an event that ``Environment.pushasset``
+    creates when the producer pushes. A reused (skipped) target pushes nothing,
+    so in a fresh runner thread (``gb build restart``) there is no event for its
+    outputs, and the consumer's pull failed with a ``KeyError``. Its outputs were
+    pushed and registered by the earlier run (reuse requires that), so mark them
+    as pushed.
+
+    An event that already exists is set rather than replaced, so a waiter that
+    holds it is released too.
+
+    Args:
+        uristrs: The reused outputs' normalised URI strings (``URI.get_uristr``).
+    """
+    if not hasattr(Environment._thread_local, "asset_events"):
+        Environment._thread_local.asset_events = {}  # URI to event map
+    asset_events = Environment._thread_local.asset_events
+    for uristr in uristrs:
+        event = asset_events.get(uristr)
+        if event is None:
+            event = asyncio.Event()
+            asset_events[uristr] = event
+        event.set()
+
+
 def match_event_selectors_against_payload(o: BuildTargetOutputConfig, p: dict) -> bool:
     """Returns True if the event payload matches the event selectors."""
     for es in o.event_selectors:
@@ -367,11 +395,9 @@ class BuildRun(Run):
                     target_name=target_name,
                     output=out_config,
                 )
-                self.__propagate_binding(
-                    binding_info,
-                    [URI.get_uristr(URI.get_uri(uri_str)) for uri_str in uris],
-                    tg,
-                )
+                uristrs = [URI.get_uristr(URI.get_uri(uri_str)) for uri_str in uris]
+                _mark_reused_outputs_pushed(uristrs)
+                self.__propagate_binding(binding_info, uristrs, tg)
 
     def __resolve_output_uris(self: Self, target: Target) -> None:
         """
