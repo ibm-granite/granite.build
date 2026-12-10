@@ -25,6 +25,7 @@ import pytest
 import yaml
 from libgbtest.site_template import render_templated_home
 
+import gbserver
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
 from gbserver.build.space import Space
@@ -36,6 +37,8 @@ FIXTURES = TEST_DATA / "steps"
 # buildrunner integration tests, which run on the templated environments.
 FIXTURE_ROOTS = (FIXTURES, TEST_DATA / "integration" / "ibm" / "buildrunner")
 DEFAULT_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
+# The builtin steps, one copy per env class: builtins/steps/<class>/<name>/.
+BUILTIN_STEPS = pathlib.Path(gbserver.__file__).parent / "builtins" / "steps"
 _BUILD_KEYS = ("granite.build", "llm.build")
 _TL_ATTRS = (
     "base_uris",
@@ -191,3 +194,11 @@ def test_fixture_step_uris_resolve(build_yaml, target, env_uri, step_uris):
         for step_uri in step_uris:
             resolved = URI.get_uri(step_uri, default_scheme="file", secrets={})
             assert resolved.exists(), f"{target}: {step_uri} resolved but is missing"
+            if step_uri == "space://steps/command":
+                # The builtin for this env's own class, not another class's copy
+                # (e.g. Lsf must not fall back to the bash `command`).
+                expected = BUILTIN_STEPS / env_class.lower() / "command"
+                assert pathlib.Path(resolved.uri.path).samefile(expected), (
+                    f"{target}: {step_uri} resolved to {resolved.uri.path}, "
+                    f"not {expected}"
+                )
