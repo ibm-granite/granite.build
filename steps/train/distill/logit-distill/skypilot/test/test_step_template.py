@@ -725,6 +725,58 @@ class TestInAllocationVllmServer:
         assert "HOSTS=10.0.0.2,10.0.0.3" in result.stdout
         assert "HOST=10.0.0.2" in result.stdout
 
+    def test_servers_equal_to_the_node_count_is_refused_before_any_rank_serves(
+        self, tmp_path
+    ):
+        """vllm_num_servers == num_nodes: TRAINER_NODES comes out 0, so EVERY
+        rank would take the serving branch, rank 0 included, and nothing would
+        ever write the stop marker — the servers holding the allocation to the
+        job's time limit is the #776 bug again. The renderer refuses the pair
+        first (its must-be-<-total-nodes check, run per node with --total-nodes
+        from the allocation); this is the script's own guard, which must not
+        depend on that render having run."""
+        result = self._exec_split(tmp_path, servers="3", nodes="3")
+        assert result.returncode != 0
+        assert (
+            "vllm_num_servers=3 leaves no trainer node out of 3 node(s)"
+            in result.stderr
+        )
+
+    def test_a_non_integer_server_count_is_refused(self, tmp_path):
+        """VLLM_SERVERS is the template's `| int` render, so this cannot happen
+        through gbserver — but the role split must not depend on that: a
+        non-integer would make the `[ -gt ]` tests and the node arithmetic
+        error out mid-branch instead of refusing up front."""
+        result = self._exec_split(tmp_path, servers="two")
+        assert result.returncode != 0
+        assert "not an integer >= 0" in result.stderr
+
+    def test_a_trailing_blank_line_still_selects_the_right_window(self, tmp_path):
+        """`printf '%s\\n'` adds a newline of its own and SkyPilot's list may end
+        with one: blank lines are dropped before the tail window is taken, so
+        the server still binds the last node's address, not an empty one (an
+        empty --host is a health gate failing 1800s in without saying why)."""
+        result = self._exec_split(tmp_path, ips=self._IPS + "\n\n")
+        assert result.returncode == 0, result.stderr
+        assert "HOSTS=10.0.0.3" in result.stdout
+        assert "HOST=10.0.0.3" in result.stdout
+
+    def test_a_host_list_short_of_the_node_count_is_refused(self, tmp_path):
+        """Fewer addresses than NODES means the rank-ordered list is wrong, and
+        guessing which node serves would bind a server to an address that is
+        not its own. Refused with both counts, before any rank branches."""
+        result = self._exec_split(tmp_path, ips="10.0.0.1\n10.0.0.2")
+        assert result.returncode != 0
+        assert "SKYPILOT_NODE_IPS lists 2 address(es) for 3 node(s)" in result.stderr
+
+    def test_a_host_entry_with_whitespace_is_refused(self, tmp_path):
+        """An entry with internal whitespace is two addresses jammed into one
+        line (or a padded one); either way the comma-joined list would not name
+        VLLM_SERVERS distinct servers."""
+        result = self._exec_split(tmp_path, ips="10.0.0.1\n10.0.0.2\n10.0.0.3 10.0.0.4")
+        assert result.returncode != 0
+        assert "no whitespace" in result.stderr
+
     def test_the_in_allocation_args_mirror_the_external_branch(self):
         """--vllm_mode and --vllm_sync_frequency reach gold.py on this path too,
         from the same config keys the external branch reads (the render, not an
@@ -2489,7 +2541,9 @@ class TestSlurmExecutorEnv:
 # and its write), which render in every case for the same reason, and the #872
 # group-signalled server stop (setsid launch, TERM/KILL to the server's whole process
 # group), which renders with them, and the #872 signal traps (HUP beside TERM/INT, and
-# the one-shot group TERM on EXIT), which render with them too.
+# the one-shot group TERM on EXIT), which render with them too, and the #872 round-3
+# input guards (the node-count and integer refusal before the role split, and the
+# serving-host list validation), which render in every case for the same reason.
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 

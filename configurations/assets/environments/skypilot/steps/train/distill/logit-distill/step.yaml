@@ -1182,7 +1182,30 @@ environment_configs:
               VLLM_ARGS="$VLLM_ARGS --vllm_server_host $VLLM_HOST --vllm_server_port $VLLM_PORT"
               echo "logit-distill: external vLLM server at $VLLM_HOST:$VLLM_PORT; all $NODES node(s) train"
             else
+              # Refuse rather than guess, BEFORE any rank branches: the renderer
+              # above already refuses vllm_num_servers >= total nodes (its
+              # "must be < total nodes" check, run per node with --total-nodes
+              # from this very allocation), but this script must not depend on
+              # that. VLLM_SERVERS is the template's `| int` render of
+              # gold_config.vllm_num_servers and NODES the provisioner's
+              # SKYPILOT_NUM_NODES; a pair that leaves no trainer node sends
+              # EVERY rank into the serving branch below, rank 0 included, so
+              # nothing ever writes the stop marker and the servers hold the
+              # allocation to the job's time limit — the #776 bug again. Every
+              # rank checks, like the GPU count check above: a rank-0-only
+              # refusal would leave the others waiting on a rendezvous that is
+              # never coming.
+              case "$VLLM_SERVERS" in
+                ''|*[!0-9]*)
+                  echo "logit-distill: FATAL: vllm_num_servers rendered as '$VLLM_SERVERS', not an integer >= 0" >&2
+                  exit 1
+                  ;;
+              esac
               TRAINER_NODES=$(( NODES - VLLM_SERVERS ))
+              if [ "$VLLM_SERVERS" -gt 0 ] && [ "$TRAINER_NODES" -lt 1 ]; then
+                echo "logit-distill: FATAL: vllm_num_servers=$VLLM_SERVERS leaves no trainer node out of $NODES node(s); every node would serve and none would train" >&2
+                exit 1
+              fi
               if [ "$VLLM_SERVERS" -gt 0 ]; then
                 # The serving nodes' addresses, comma-joined. SKYPILOT_NODE_IPS is
                 # newline-joined and rank-ordered (see the topology snapshot above,
@@ -1196,7 +1219,35 @@ environment_configs:
                 # --vllm_server_host below names — the one trl's own client joins —
                 # and the comma-joined list is the format custom_gold_trainer.py's
                 # multi-server block splits VLLM_SERVER_HOSTS on.
-                VLLM_HOSTS="$(printf '%s\n' "$SKYPILOT_NODE_IPS" | tail -n "$VLLM_SERVERS" | paste -sd, -)"
+                #
+                # The list is validated, not trusted: `printf '%s\n'` below adds a
+                # newline of its own, so a trailing newline or a blank line in
+                # SKYPILOT_NODE_IPS would shift the tail window by one line —
+                # an empty --host, or a serving node bound to a trainer's
+                # address, and a health gate that fails 1800s in without saying
+                # why. Blank lines are dropped first, then the count must equal
+                # NODES and every entry must be one whitespace-free address:
+                # refuse rather than guess, the same policy SKYPILOT_TASK_ID and
+                # MADDR already get.
+                _ips="$(printf '%s\n' "$SKYPILOT_NODE_IPS" | sed '/^[[:space:]]*$/d')"
+                _nips="$(printf '%s\n' "$_ips" | grep -c . || true)"
+                if [ "$_nips" -ne "$NODES" ]; then
+                  echo "logit-distill: FATAL: SKYPILOT_NODE_IPS lists $_nips address(es) for $NODES node(s); refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
+                if printf '%s\n' "$_ips" | grep -q '[[:space:]]'; then
+                  echo "logit-distill: FATAL: SKYPILOT_NODE_IPS entries must be single addresses with no whitespace; refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
+                VLLM_HOSTS="$(printf '%s\n' "$_ips" | tail -n "$VLLM_SERVERS" | paste -sd, -)"
+                # The window is counted too, not assumed: whatever slipped past
+                # the checks above must fail HERE, before a rank binds an
+                # address off the list.
+                _nserve="$(printf '%s\n' "$VLLM_HOSTS" | tr ',' '\n' | grep -c . || true)"
+                if [ "$_nserve" -ne "$VLLM_SERVERS" ]; then
+                  echo "logit-distill: FATAL: the serving window holds $_nserve host(s) for vllm_num_servers=$VLLM_SERVERS; refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
                 VLLM_HOST="${VLLM_HOSTS%%,*}"
                 # The port every server listens on, read once so the server's --port,
                 # the trainer's --vllm_server_port and the health probe below cannot
