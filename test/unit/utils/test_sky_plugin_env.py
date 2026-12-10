@@ -33,7 +33,11 @@ def _health(status: str) -> SimpleNamespace:
 
 @pytest.fixture(name="gb_home")
 def fixture_gb_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An empty GB home, with SKYPILOT_SERVER_PLUGINS_CONFIG unset and restored after."""
+    """An empty GB home, with SKYPILOT_SERVER_PLUGINS_CONFIG unset for the test.
+
+    ``delenv`` only restores a variable that was set, so what ``main()`` sets is
+    undone by ``_run``'s ``mock.patch.dict(os.environ)``, not here.
+    """
     home = tmp_path / "gbhome"
     monkeypatch.setenv("GB_HOME_DIR", str(home))
     monkeypatch.delenv("SKYPILOT_SERVER_PLUGINS_CONFIG", raising=False)
@@ -41,7 +45,12 @@ def fixture_gb_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _run(capsys: pytest.CaptureFixture, *, health=None, error=None, patched=True):
-    """Run ``main()`` with a stubbed API server.
+    """Run ``main()`` with a stubbed API server, restoring ``os.environ`` after.
+
+    ``main()`` sets ``SKYPILOT_SERVER_PLUGINS_CONFIG`` in this process (through
+    ``sky_patches.ensure_plugin_config``), and the ``gb_home`` fixture's ``delenv``
+    records no undo when the variable wasn't set, so the run is wrapped in
+    ``mock.patch.dict(os.environ)``: later tests on the worker never see it.
 
     Args:
         capsys: pytest's output capture.
@@ -58,6 +67,7 @@ def _run(capsys: pytest.CaptureFixture, *, health=None, error=None, patched=True
     else:
         has_patches = mock.Mock(return_value=patched)
     with (
+        mock.patch.dict(os.environ),
         mock.patch.object(sky_plugin_env.sky, "api_info", api_info),
         mock.patch.object(sky_patches, "server_has_patches", has_patches),
     ):
@@ -73,6 +83,18 @@ def test_no_server_prints_a_config_that_lists_the_plugin(gb_home, capsys):
     assert path == gb_home / "sky_plugins.yaml"
     plugins = yaml.safe_load(path.read_text(encoding="utf-8"))["plugins"]
     assert {"class": "gbserver.utils.sky_patches.SkyPatchesPlugin"} in plugins
+
+
+def test_a_run_leaves_the_test_process_environment_alone(gb_home, capsys):
+    # main() exports the variable through ensure_plugin_config; a later test on the
+    # same worker must not see it, pointing at this test's deleted tmp_path.
+    # Read into locals, so a failure shows only this value, never all of os.environ.
+    before = os.environ.get("SKYPILOT_SERVER_PLUGINS_CONFIG")
+    code, out, _ = _run(capsys, error=ConnectionError("refused"))
+    after = os.environ.get("SKYPILOT_SERVER_PLUGINS_CONFIG")
+    assert code == 0
+    assert Path(out.strip()) == gb_home / "sky_plugins.yaml"
+    assert after == before
 
 
 def test_a_server_with_the_plugin_is_fine(gb_home, capsys):

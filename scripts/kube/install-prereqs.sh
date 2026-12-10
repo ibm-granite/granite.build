@@ -100,21 +100,23 @@ install_verified_binary() {
 # Install a pinned tool into ${VENV}/bin unless the pinned version is already there.
 #   $1 - tool name (kind or kubectl)
 #   $2 - pinned version (e.g. v0.33.0)
-#   $3 - command printing the installed version, run as ${VENV}/bin/<command>
+#   $3 - arguments that make the tool print its version (e.g. "version --client"),
+#        word-split; the tool runs as "${VENV}/bin/<name>", quoted, so a venv path
+#        with spaces (the default <repo>/.venv in such a clone) still works
 #   $4 - grep -F pattern that command's output contains for the pinned version
 #   $5 - download URL, with PLATFORM_OS / PLATFORM_ARCH placeholders
 #   $6 - function mapping <os>-<arch> to the expected sha256
 # Returns 1 if the venv does not exist; skips (returns 0) on unpinned platforms.
 install_pinned() {
-  local name="$1" version="$2" version_cmd="$3" pattern="$4" url="$5" sha_fn="$6"
+  local name="$1" version="$2" version_args="$3" pattern="$4" url="$5" sha_fn="$6"
   local platform url_resolved
   if ! platform="$(host_platform)"; then
     log "no pinned ${name} for $(uname -s)/$(uname -m); install ${name} yourself"
     return 0
   fi
-  # shellcheck disable=SC2086  # version_cmd is a command plus its arguments
+  # shellcheck disable=SC2086  # version_args is a list of arguments, split on purpose
   if [ -x "${VENV}/bin/${name}" ] &&
-    ${VENV}/bin/${version_cmd} 2>/dev/null | grep -qF "$pattern"; then
+    "${VENV}/bin/${name}" ${version_args} 2>/dev/null | grep -qF "$pattern"; then
     return 0
   fi
   if [ ! -d "${VENV}/bin" ]; then
@@ -129,14 +131,14 @@ install_pinned() {
 
 # ---- kind ----
 install_kind() {
-  install_pinned kind "$KIND_VERSION" "kind version" "kind ${KIND_VERSION} " \
+  install_pinned kind "$KIND_VERSION" "version" "kind ${KIND_VERSION} " \
     "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-PLATFORM_OS-PLATFORM_ARCH" \
     kind_sha256
 }
 
 # ---- kubectl ----
 install_kubectl() {
-  install_pinned kubectl "$KUBECTL_VERSION" "kubectl version --client" \
+  install_pinned kubectl "$KUBECTL_VERSION" "version --client" \
     "Client Version: ${KUBECTL_VERSION}" \
     "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/PLATFORM_OS/PLATFORM_ARCH/kubectl" \
     kubectl_sha256
