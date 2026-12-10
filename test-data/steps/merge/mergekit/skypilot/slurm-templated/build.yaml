@@ -20,6 +20,7 @@ granite.build:
           config:
             poll_interval_seconds: 5
             # CPU-only: the site's CPU partition; a GPU partition may reject GPU-less jobs.
+            # It carries no GPU constraint, so there is nothing to clear.
             zone: "{{ environment.variables.CPU_PARTITION }}"
             # No launcher_config.resources.memory, so the job gets the partition's
             # default. The merge peaks at about 1.25 GB (USAGE.md, Memory). The local
@@ -27,9 +28,6 @@ granite.build:
             # below that peak, so one value cannot serve both it and a cluster that
             # enforces per-job memory. On a cluster whose CPU partition default is below
             # the peak, set launcher_config.resources.memory (e.g. "2").
-            launcher_config:
-              sbatch_options:
-                constraint: null
             mergekit_config:
               merge_config:
                 slices:
