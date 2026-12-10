@@ -88,6 +88,31 @@ def _check_local_secrets_collisions(
         accepted.append(space)
 
 
+def _with_resource_group_names(spaces: List[StoredSpace]) -> List[StoredSpace]:
+    """Record the default group name a spec's ``hf_default_resource_group_id`` is for.
+
+    The id in a spec is taken to be for the default group as this deployment
+    names it; an explicit ``hf_default_resource_group_name`` is kept.
+    """
+    from gbcommon.uri.hf import HfURI
+
+    return [
+        (
+            space.model_copy(
+                update={
+                    "hf_default_resource_group_name": (
+                        HfURI.space_name_to_resource_group_name(space.name)
+                    )
+                }
+            )
+            if space.hf_default_resource_group_id
+            and not space.hf_default_resource_group_name
+            else space
+        )
+        for space in spaces
+    ]
+
+
 def _keep_db_snapshots(storage, spaces: List[StoredSpace]) -> List[StoredSpace]:
     """Carry registered rows' space_uri and snapshots over to specs re-creating them.
 
@@ -176,7 +201,9 @@ def cli(
     logger.info("spaces to create: %s", spaces_to_create)
 
     storage = singleton_storage.get_admin_storage().space_storage
-    spaces_to_create = _keep_db_snapshots(storage, spaces_to_create)
+    spaces_to_create = _keep_db_snapshots(
+        storage, _with_resource_group_names(spaces_to_create)
+    )
     # Before --clear/--replace delete anything, so a refusal never leaves the
     # table emptied. PROD without --force keeps its rows: check against them.
     will_clear = clear and (force or GB_ENVIRONMENT.lower() != "prod")

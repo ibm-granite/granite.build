@@ -50,6 +50,7 @@ from gbserver.utils.logger import get_logger
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle guard
     from gbserver.asset.hfstore import Hfstore
+    from gbserver.storage.stored_space import StoredSpace
     from gbserver.types.buildconfig import BuildTargetOutputConfig
     from gbserver.types.environmentconfig import StorePush
 
@@ -78,6 +79,18 @@ class HfPushConfigError(ValueError):
     Subclasses ``ValueError`` so existing ``except ValueError`` callers keep
     working; callers that need to tell the two apart catch this type instead.
     """
+
+
+def space_default_resource_group(space: "StoredSpace") -> Tuple[str, Optional[str]]:
+    """The space's default resource group as ``(name, cached id)``.
+
+    The name is derived by this deployment's rule; the cached id is ``None``
+    when it was stored for a different name (e.g. a changed suffix setting).
+    """
+    name = HfURI.space_name_to_resource_group_name(space.name)
+    if space.hf_default_resource_group_name not in (None, name):
+        return name, None
+    return name, space.hf_default_resource_group_id or None
 
 
 def resolve_space_resource_group_id(
@@ -131,13 +144,14 @@ def resolve_space_resource_group_id(
     space = None
     if space_name and is_default_request:
         space = space_storage.get_by_name(space_name)
-        if space is not None and space.hf_default_resource_group_id:
+        cached_id = space_default_resource_group(space)[1] if space else None
+        if cached_id:
             logger.info(
                 "Using cached default resource group id '%s' for space '%s'",
-                space.hf_default_resource_group_id,
+                cached_id,
                 space_name,
             )
-            return space.hf_default_resource_group_id
+            return cached_id
 
     # Fallback: query the HF API (requires an admin-scoped token). For a
     # non-default name this also cross-checks the name and raises on mismatch.
@@ -154,6 +168,7 @@ def resolve_space_resource_group_id(
     # lookups) and never create a space row here.
     if resolved_id and space is not None and is_default_request:
         space.hf_default_resource_group_id = resolved_id
+        space.hf_default_resource_group_name = derived_default_name
         space_storage.update(space)
         logger.info(
             "Cached default resource group id '%s' onto space '%s'",

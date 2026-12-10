@@ -133,6 +133,23 @@ def test_create_spaces_other_repo_replaces(no_git):
     assert kept == [spec]
 
 
+def test_create_spaces_records_the_resource_group_name():
+    """A spec's default-group id is stored with the name it's for."""
+    from gbcommon.uri.hf import HfURI
+
+    with_id = StoredSpace(
+        name="team", git_repo_uri=PUBLIC_GIT, hf_default_resource_group_id="rg-1"
+    )
+    pinned = with_id.model_copy(update={"hf_default_resource_group_name": "custom"})
+    without = StoredSpace(name="other", git_repo_uri=PUBLIC_GIT)
+    named = create_spaces._with_resource_group_names([with_id, pinned, without])
+    assert [s.hf_default_resource_group_name for s in named] == [
+        HfURI.space_name_to_resource_group_name("team"),
+        "custom",
+        None,
+    ]
+
+
 def test_load_paths_never_reach_git(no_git, monkeypatch):
     """Every path that loads a db-served space reads the snapshot, not git."""
     import gbserver.api.secrets as secrets_api

@@ -134,6 +134,7 @@ def list(
                 [
                     s["name"],
                     s["git_repo_uri"],
+                    s.get("hf_default_resource_group_name") or "",
                     s.get("hf_default_resource_group_id") or "",
                     format_user_role(s["is_admin"]),
                 ]

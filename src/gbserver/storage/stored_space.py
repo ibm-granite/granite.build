@@ -66,6 +66,11 @@ class StoredSpace(BaseStoredItem):
     # Stored inside the existing ``json`` column, so no schema migration / new SQL
     # column is required.
     hf_default_resource_group_id: Optional[str] = None
+    # The default group's name the id above was resolved for
+    # (HfURI.space_name_to_resource_group_name, which applies the deployment's
+    # hf_resource_group_suffix). An id stored for another name is stale; unset
+    # (older rows) means the current name.
+    hf_default_resource_group_name: Optional[str] = None
 
     # Snapshots served when space_uri is a db:// URI (gbserver.spaces.db_space):
     # the space repo, and one per space.yaml base_uris entry, aligned with that
