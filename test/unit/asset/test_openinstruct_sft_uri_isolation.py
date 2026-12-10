@@ -35,7 +35,7 @@ COMMITTED_ENVS = {
 }
 TEMPLATED_ENVS = {
     "lsf-bluevela": ("skypilot-lsf", "lsf"),
-    "slurm-bluevela": ("skypilot-slurm", "slurm"),
+    "slurm-templated": ("skypilot-slurm", "slurm"),
 }
 ENV_NAMES = sorted({*COMMITTED_ENVS, *TEMPLATED_ENVS})
 _TL_ATTRS = (
@@ -111,7 +111,7 @@ def test_new_uri_resolves_to_the_new_step(env, envs):
     assert resolved == NEW_STEP.resolve()
 
 
-@pytest.mark.parametrize("env", ["slurm-bluevela", "kubernetes-local"])
+@pytest.mark.parametrize("env", ["slurm-templated", "kubernetes-local"])
 def test_legacy_copies_never_serve_another_env(env, envs):
     """An env-owned legacy copy is not a candidate for any other environment."""
     resolved = _try_resolve("space://steps/openinstruct-sft", env, envs)

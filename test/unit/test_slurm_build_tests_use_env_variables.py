@@ -27,13 +27,13 @@ _GPU_TYPE = "{{ environment.variables.GPU_TYPE }}:"
 
 def _build_test_files() -> List[pathlib.Path]:
     """Every build.yaml of a SLURM build test on the templated environment: the step
-    sources (slurm-bluevela*, nemo-rl's slurm-sft), their published copies, the
+    sources (slurm-templated*, nemo-rl's slurm-sft), their published copies, the
     integration fixtures and the autotunex smoke test."""
     patterns = (
-        "steps/**/test-data/slurm-bluevela*/build*.yaml",
-        "test-data/steps/**/slurm-bluevela*/build*.yaml",
-        "test-data/integration/**/slurm_bluevela/**/build*.yaml",
-        "autotunex/docker/buildtest/slurm-bluevela/build*.yaml",
+        "steps/**/test-data/slurm-templated*/build*.yaml",
+        "test-data/steps/**/slurm-templated*/build*.yaml",
+        "test-data/integration/**/slurm_templated/**/build*.yaml",
+        "autotunex/docker/buildtest/slurm-templated/build*.yaml",
         "steps/train/nemo-rl/skypilot/test-data/slurm-sft/build*.yaml",
         "test-data/steps/train/nemo-rl/skypilot/slurm-sft/build*.yaml",
     )

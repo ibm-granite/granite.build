@@ -47,7 +47,7 @@ provides everything. It is generated from the sources here by the shared Makefil
 
   `make publish-step` copies it to `test/steps/eval/unitxt/skypilot/slurm-cpu/`,
   where the nightly extended suite runs it against the published step.
-- `test/slurm-bluevela/` + `test-data/slurm-bluevela/`: the GPU build test, on an
+- `test/slurm-templated/` + `test-data/slurm-templated/`: the GPU build test, on an
   internal GPU SLURM cluster through the in-repo environment
   `space://home/environments/skypilot-slurm`. It evaluates
   `ibm-granite/granite-4.2-3b` on one H200 (`device=cuda`, PyPI's default CUDA torch)
@@ -63,7 +63,7 @@ provides everything. It is generated from the sources here by the shared Makefil
   make -C steps/eval/unitxt/skypilot space
   cd steps/eval/unitxt/skypilot
   GBTEST_MODE=live GBTEST_STANDALONE_ENVIRONMENT=STAGING \
-    PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-bluevela
+    PYTHONPATH=src ../../../../.venv/bin/python -m pytest -s -v test/slurm-templated
   ```
 
   The step job goes to the environment's default GPU partition. When your group's
@@ -86,7 +86,7 @@ make -C steps/eval/unitxt/skypilot check-published  # diff the published trees a
 First cut for granite.build issue #235. Published to
 `configurations/assets/environments/skypilot/steps/eval/unitxt/`. Two build tests:
 the CPU `slurm-cpu` one, which passes on the local Docker SLURM cluster, and the GPU
-`slurm-bluevela` one, which passes on the internal GPU SLURM cluster (one H200, 13
+`slurm-templated` one, which passes on the internal GPU SLURM cluster (one H200, 13
 minutes end to end). Planned follow-ups:
 
 - Kubernetes, LSF and AWS build tests.

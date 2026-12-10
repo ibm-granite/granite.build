@@ -300,10 +300,10 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the BlueVela tests:
 
-- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_bluevela,lsf_bluevela}/`
+- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_templated,lsf_bluevela}/`
 - the native-LSF integration test `test/integration/ibm/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
-- the step tests under `steps/**/test/slurm-bluevela*/`, `steps/**/test/lsf/` and nemo-rl's
+- the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
 
 To run them, render the environments once (and again after editing a parameter file or pulling a
@@ -313,13 +313,13 @@ template change), define the secrets the parameter files name, and then run the 
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypilot-lsf.yaml, lsf.yaml
 
 # a step's own build test, from its local source
-make -C steps/aux/byoc/skypilot test TESTS=test/slurm-bluevela
+make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
 # its published copy, or an integration test, by path: no make test target selects `ibm`
 # tests. Like the step's own test, they need GBTEST_SPS_IBMCLOUD_API_KEY (live `ibm` tests
 # check the secrets it loads)
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-bluevela/
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-templated/
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
