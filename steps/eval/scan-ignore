@@ -91,6 +91,8 @@ CVE-2026-140118 exp:2027-03-31 pkg:npm/tar@7.5.22
 GHSA-343g-5v7x-x325 exp:2027-03-31 pkg:npm/tar@7.5.22
 CVE-2026-140119 exp:2027-03-31 pkg:npm/tar@7.5.22
 GHSA-5qxq-cgm8-6j7r exp:2027-03-31 pkg:npm/tar@7.5.22
+CVE-2026-140229 exp:2027-03-31 pkg:npm/tar@7.5.22
+GHSA-9239-v992-p74f exp:2027-03-31 pkg:npm/tar@7.5.22
 CVE-2026-140230 exp:2027-03-31 pkg:npm/tar@7.5.22
 GHSA-xm6h-2993-3ch9 exp:2027-03-31 pkg:npm/tar@7.5.22
 CVE-2026-140231 exp:2027-03-31 pkg:npm/tar@7.5.22
