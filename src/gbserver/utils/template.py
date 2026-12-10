@@ -118,11 +118,26 @@ env.filters["b64encode"] = my_b64encode
 def fill_template(
     templ: str, data: dict, strict: bool = False, source: Optional[str] = None
 ) -> str:
-    """
-    Fill the given template string with the given data.
-    If strict is True, undefined/unfillable parts of the template will throw errors.
-    source names where the template was read from (a file path). When given, logs
-    and error messages name the source and leave out the template text.
+    """Render a Jinja template string with the given data.
+
+    Logs and errors leave out the values in ``data`` and the text of a
+    multi-line template, which can hold literal credentials. A single-line
+    template is shown with secret-looking parts masked.
+
+    Args:
+        templ: The template text.
+        data: The values the template reads.
+        strict: If True, an undefined variable raises an error. If False, it is
+            left in the output as is, for a later render.
+        source: Where the template was read from, such as a file path. When
+            given, logs and errors name it and leave out the template text.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        ValueError: If the template is not valid Jinja.
+        RuntimeError: If rendering fails.
     """
     template = None
     curr_env = strict_env if strict else env

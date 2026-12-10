@@ -65,9 +65,25 @@ strict_env.filters["indent"] = indent
 
 
 def fill_template(templ: str, data: dict, strict: bool = False) -> str:
-    """
-    Fill the given template string with the given data.
-    If strict is True, undefined/unfillable parts of the template will throw errors.
+    """Render a Jinja template string with the given data.
+
+    Logs and errors leave out the values in ``data`` and the text of a
+    multi-line template, which can hold literal credentials. A single-line
+    template is shown as is.
+
+    Args:
+        templ: The template text.
+        data: The values the template reads.
+        strict: If False, an undefined variable is left in the output as is,
+            for a later render. If True, it renders as an empty string, and
+            reading an attribute of it fails.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        ValueError: If the template is not valid Jinja.
+        RuntimeError: If rendering fails.
     """
     template = None
     curr_env = strict_env if strict else env
