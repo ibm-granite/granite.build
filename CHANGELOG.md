@@ -183,6 +183,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
+  #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
+  sends with every job, to `cloud_config.slurm...partition_configs.<GPU_PARTITION>` (and an eval
+  partition's entry, when there is one). A job on the CPU partition no longer gets it, so a
+  CPU-only target sets only `zone: "{{ environment.variables.CPU_PARTITION }}"`, with no
+  `sbatch_options.constraint: null`. The template's `hfpull`/`hfpush`/`dpk` defaults, the SLURM
+  step build tests, the `slurm_templated` fixtures and the granite-switch answerability-lora
+  recipe drop it, and a unit test keeps `constraint` out of the build tests. **Upgrade:** re-run
+  `make templated-envs` *before* running the updated build tests or recipes: on an environment
+  rendered earlier, their CPU steps still get the GPU constraint, which a site may reject on its
+  CPU partition. A build that still sets `constraint: null` keeps working: on the CPU partition it
+  clears nothing, and on a GPU partition it still removes that partition's constraint. **Behavior
+  change:** a GPU job on any other partition no longer gets the constraint either: one sent
+  elsewhere with `--param QUEUE=<partition>`, or an `EVAL_PARTITION` set without an `EVAL_QOS`
+  (whose entry, with its constraint, is rendered only with an `EVAL_QOS`). Such a partition may
+  have other GPUs; to pin it anyway, set `launcher_config.sbatch_options.constraint` in the build.
+- **The SLURM eval recipes take their GPU model and partitions from the environment (part of
+  #876)**: `accelerators` is `"{{ environment.variables.GPU_TYPE }}:<tensor-parallel size>"`,
+  and `QUEUE` and `CPU_QUEUE` default to the environment's `GPU_PARTITION` and `CPU_PARTITION`
+  (not BlueVela's `H200`, `gpu-mid` and `cpu`). `--param` still overrides them. On an environment
+  that doesn't define those variables, the target now fails before launch, naming the variable.
+  The `slurm_templated/filemount` fixture's `env://` output is a `/tmp` path, not a BlueVela GPFS
+  one.
 - **The GB home holds only assets, under `configurations/assets/` (#886)**: the rendered
   environments move from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`,
   and the setup scripts no longer write a space of their own. `configurations/spaces/local`,

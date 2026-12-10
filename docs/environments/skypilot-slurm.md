@@ -318,30 +318,27 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
               accelerators: "H200:1"  # still needed on a BlueVela GPU partition
 ```
 
-> **BlueVela: CPU-only steps must use the `cpu` partition.** BlueVela rejects a job that requests
-> no GPUs on its GPU partitions (`sbatch: error: This job requests no GPUs, so it cannot run in
-> gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this itself:
-> its `config.steps` sends `hfpull`, `hfpush` and `dpk` to `CPU_PARTITION` and clears the GPU
-> constraint. For any other step, such as `command`, only the build knows whether it needs a GPU,
-> so a CPU-only step sets `zone: cpu` and clears the environment's `constraint: h200` (which the
-> `cpu` partition doesn't take) itself. `cpu` is BlueVela's name; use your site's `CPU_PARTITION`
-> ([#876](https://github.com/ibm-granite/granite.build/issues/876) would move this into the
-> environment):
+> **CPU-only steps belong on the CPU partition.** A site may reject a job that requests no GPUs
+> on its GPU partition (BlueVela does: `sbatch: error: This job requests no GPUs, so it cannot
+> run in gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this
+> itself: its `config.steps` sends `hfpull`, `hfpush` and `dpk` to `CPU_PARTITION`. For any other
+> step, such as `command`, only the build knows whether it needs a GPU, so a CPU-only step sets
+> its zone:
 >
 > ```yaml
 >         config:
->           zone: cpu
->           launcher_config:
->             sbatch_options:
->               constraint: null
+>           zone: "{{ environment.variables.CPU_PARTITION }}"
 > ```
 >
+> Nothing else is needed: the template puts the GPU constraint (`GPU_CONSTRAINT`) on the GPU
+> partition (and an eval partition) in `cloud_config.slurm...partition_configs`, so a job on the
+> CPU partition never gets it. See [`sbatch_options`](#sbatch_options--slurm-sbatch-directives).
+>
 > A step that does use GPUs stays on a GPU partition and requests them with
-> `launcher_config.resources.accelerators` (e.g. `"H200:1"` → `--gres=gpu:H200:1`).
+> `launcher_config.resources.accelerators`
+> (`"{{ environment.variables.GPU_TYPE }}:1"` → e.g. `--gres=gpu:H200:1`).
 > `compute_config.num_gpus_per_node` alone is **not** a GPU request on SLURM, so a step that sets
-> only that is still rejected. The CPU-only BlueVela fixtures (`1step`, `2target`, `filemount`,
-> `dpk-pii`, `dpk-tok-image`) use `zone: cpu`; `custom_code` stays on `gpu-mid` with
-> `accelerators: "H200:1"`.
+> only that is still rejected.
 
 ### Autostop is ignored
 
@@ -403,6 +400,13 @@ override one directive while inheriting the rest:
 1. `sbatch_options` in this `environment.yaml` `config` (env-wide default).
 2. `sbatch_options` on the step launcher (`step.yaml`).
 3. `config.launcher_config.sbatch_options` in the build.yaml step (wins).
+
+gbserver passes the merged result to SkyPilot as a task-level override. SkyPilot merges its own
+`cloud_config.slurm` options global < `cluster_configs.<cluster>` <
+`cluster_configs.<cluster>.partition_configs.<partition>` < task, so a value from any of the three
+layers above beats a per-partition one. To give one partition a directive that the others don't
+get, put it in `partition_configs` and not in `config.sbatch_options`. The `skypilot-slurm`
+template does this with its GPU constraint, so CPU-partition jobs never get it.
 
 Notes:
 

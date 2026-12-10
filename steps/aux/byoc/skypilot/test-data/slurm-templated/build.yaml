@@ -23,13 +23,9 @@ granite.build:
         - step_uri: space://steps/aux/byoc
           config:
             poll_interval_seconds: 5
-            # CPU-only: the environment's CPU partition, with its GPU constraint dropped
-            # (as the environment does for its own hfpull/hfpush steps): a GPU partition
-            # may reject GPU-less jobs.
+            # CPU-only: the environment's CPU partition (a GPU partition may reject GPU-less
+            # jobs). It carries no GPU constraint, so there is nothing to clear.
             zone: "{{ environment.variables.CPU_PARTITION }}"
-            launcher_config:
-              sbatch_options:
-                constraint: null
             byoc_config:
               # Bare launcher node (no container).
               image: ""

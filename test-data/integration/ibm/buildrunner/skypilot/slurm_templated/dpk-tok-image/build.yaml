@@ -118,8 +118,8 @@ granite.build:
                 # build asked for one.
                 runtime_num_processors: 2
             # CPU-only step: no `zone` or `constraint` here. The environment's
-            # `config.steps.dpk` sends dpk to its CPU_PARTITION and drops the GPU
-            # constraint, as it does for hfpull/hfpush.
+            # `config.steps.dpk` sends dpk to its CPU_PARTITION, as it does for
+            # hfpull/hfpush; that partition carries no GPU constraint.
             compute_config:
               # Asking for CPUs is what makes SLURM export SLURM_CPUS_PER_TASK and
               # keeps the pool from oversubscribing.

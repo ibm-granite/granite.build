@@ -5,8 +5,7 @@ granite.build:
   # counterpart of steps/data/dpk/skypilot/test-data/slurm-pii/build.yaml (local
   # Docker SLURM) and of test-data/aws-pii (EC2): same step, same transform, same
   # derivations — only `environment_uri` and the memory hint differ. The CPU
-  # partition and cleared GPU constraint come from the environment
-  # (`config.steps.dpk`), not this file.
+  # partition comes from the environment (`config.steps.dpk`), not this file.
   #
   # From `transform: pii_redactor` the step derives, with no step change:
   #   module -> python -m dpk_pii_redactor.runtime
@@ -99,8 +98,8 @@ granite.build:
                 pii_redactor_transformed_contents: new_contents
                 pii_redactor_score_threshold: 0.6
             # CPU-only step: no `zone` or `constraint` here. The environment's
-            # `config.steps.dpk` sends dpk to its CPU_PARTITION and drops the GPU
-            # constraint, as it does for hfpull/hfpush.
+            # `config.steps.dpk` sends dpk to its CPU_PARTITION, as it does for
+            # hfpull/hfpush; that partition carries no GPU constraint.
             launcher_config:
               resources:
                 # The explicit memory request. BlueVela enforces memory per job

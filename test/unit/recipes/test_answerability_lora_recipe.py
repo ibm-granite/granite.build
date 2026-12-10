@@ -163,7 +163,8 @@ def test_prepare_writes_to_shared_storage_on_the_cpu_partition(tmp_path):
     (step,) = prepare["steps"]
     assert step["step_uri"] == "space://steps/command"
     assert step["config"]["zone"] == _SITE["CPU_PARTITION"]
-    assert step["config"]["launcher_config"]["sbatch_options"] == {"constraint": None}
+    # The environment's CPU partition carries no GPU constraint: nothing to clear.
+    assert "sbatch_options" not in step["config"].get("launcher_config", {})
     resources = step["config"]["launcher_config"]["resources"]
     assert "accelerators" not in resources
     # The defaults fit a CPU partition capping MaxMemPerCPU at 8 GiB (the
