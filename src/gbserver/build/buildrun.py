@@ -26,6 +26,7 @@ from gbserver.types.buildconfig import (
     BuildConfig,
     BuildTargetConfig,
     BuildTargetOutputConfig,
+    BuildTargetStepConfig,
 )
 from gbserver.types.buildevent import (
     ArtifactEventPayload,
@@ -234,6 +235,28 @@ class BuildRun(Run):
             await self._run_targets_of_build()
         logger.debug("BuildRun._run %s end", self.id)
 
+    def __steps_as_written(
+        self: Self, target_config: BuildTargetConfig
+    ) -> List[BuildTargetStepConfig]:
+        """The target's steps with their ``step_uri`` as the build.yaml wrote it.
+
+        A ``step_uri`` found relative to the build.yaml was anchored to the
+        build's per-run copy (see ``build._anchor_relative_file_uris``), whose
+        path changes with every build. Hashes compared across builds must use
+        the written form (see ``build.unanchor_file_uri``).
+
+        Args:
+            target_config: The target's config, with anchored step URIs.
+
+        Returns:
+            Copies of the steps with their step URIs un-anchored.
+        """
+        build_dir = self.entity.dir
+        return [
+            s.model_copy(update={"step_uri": unanchor_file_uri(s.step_uri, build_dir)})
+            for s in target_config.steps
+        ]
+
     def __compute_target_def_hash(self: Self, target: Target) -> str:
         """
         Computes a comprehensive SHA-256 hash of the target's definition:
@@ -255,10 +278,7 @@ class BuildRun(Run):
         assert isinstance(target_config, BuildTargetConfig)
         build_dir = self.entity.dir
         env_uri = unanchor_file_uri(target_config.environment_uri, build_dir) or ""
-        steps = [
-            s.model_copy(update={"step_uri": unanchor_file_uri(s.step_uri, build_dir)})
-            for s in target_config.steps
-        ]
+        steps = self.__steps_as_written(target_config)
         step_uris = [s.step_uri or "" for s in steps]
         step_configs = [s.model_dump_json() for s in steps]
         input_uris = sorted(uri for bi in target.inputs_status for uri in bi.uris)
@@ -391,7 +411,10 @@ class BuildRun(Run):
         )
         if not has_template:
             return
-        step_uris = [s.step_uri for s in target_config.steps if s.step_uri]
+        # As written, not anchored: target_hash must be the same across builds.
+        step_uris = [
+            s.step_uri for s in self.__steps_as_written(target_config) if s.step_uri
+        ]
         input_uris = sorted(uri for bi in target.inputs_status for uri in bi.uris)
         hash_input = "|".join(step_uris) + "|" + "|".join(input_uris)
         target_hash = short_alphanumeric_lower_hash(hash_input)
