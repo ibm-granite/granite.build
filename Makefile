@@ -465,6 +465,18 @@ kube-teardown: ## Stop the local kind cluster
 	source .venv/bin/activate;\
 	bash scripts/kube/teardown-kind.sh
 
+# Documentation diagrams and the Word version of the build.yaml specification.
+# Need d2 (and, for the .docx, pandoc) on the PATH; see scripts/docs/.
+# docs-spec-docx writes build-yaml-specification.docx at the top of the repository
+# (git-ignored; not part of the repository).
+.PHONY: docs-diagrams
+docs-diagrams:
+	bash scripts/docs/render-diagrams.sh
+
+.PHONY: docs-spec-docx
+docs-spec-docx:
+	bash scripts/docs/build-spec-docx.sh
+
 # Local S3-compatible store (SeaweedFS) for the SLURM demo's artifact push and the
 # s3:// SLURM integration tests (test_skypilot_s3.py, via the s3-local assetstore).
 # Local-only — keep out of CI setup targets (Docker Hub anonymous rate limit).
