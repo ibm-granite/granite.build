@@ -147,6 +147,25 @@ class TestExpiry:
         assert sso_refresh.needs_refresh(EXPIRED, 0)
 
 
+class TestFormatExpiry:
+    def test_uses_the_locale_format(self, monkeypatch):
+        """``%c`` under the user's LC_TIME, not a fixed notation."""
+        import locale
+
+        exp = time.mktime((2026, 12, 10, 13, 28, 0, 0, 0, -1))
+        monkeypatch.setenv("LC_ALL", "C")
+        assert sso_refresh.format_expiry(exp) == time.strftime(
+            "%c", time.localtime(exp)
+        )
+        assert locale.setlocale(locale.LC_TIME) == "C"  # restored
+
+    def test_unknown_locale_falls_back(self, monkeypatch):
+        monkeypatch.setenv("LC_ALL", "xx_NOPE.UTF-8")
+        assert "2026" in sso_refresh.format_expiry(
+            time.mktime((2026, 12, 10, 13, 28, 0, 0, 0, -1))
+        )
+
+
 class TestSettings:
     def test_margin_default(self):
         assert sso_refresh.refresh_margin_seconds() == 15 * 60
@@ -215,6 +234,16 @@ class TestAutoRefresh:
         assert _get_user_token() == NEW
         sso = _sso(gbhome)
         assert (sso["email"], sso["name"]) == ("e", "n")
+
+    def test_implicit_refresh_logs_at_debug(self, gbhome, server, caplog):
+        _write_creds(gbhome, NEAR)
+        server.return_value = _result()
+        with caplog.at_level("DEBUG", logger=sso_refresh.__name__):
+            _get_user_token()
+        (record,) = [r for r in caplog.records if r.name == sso_refresh.__name__]
+        assert record.levelname == "DEBUG"
+        assert "SSO login refreshed automatically" in record.getMessage()
+        assert NEW not in record.getMessage() and "rt_old" not in caplog.text
 
     def test_rotated_refresh_token_is_stored(self, gbhome, server):
         _write_creds(gbhome, EXPIRED)

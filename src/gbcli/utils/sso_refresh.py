@@ -87,11 +87,19 @@ def needs_refresh(id_token: Optional[str], margin_s: int) -> bool:
 
 
 def format_expiry(exp: float) -> str:
-    """*exp* as local time: ``14:32`` today, else with the date."""
-    local = time.localtime(exp)
-    if time.strftime("%Y-%m-%d", local) == time.strftime("%Y-%m-%d"):
-        return time.strftime("%H:%M", local)
-    return time.strftime("%Y-%m-%d %H:%M", local)
+    """*exp* in the user's locale date-time format (``%c``)."""
+    import locale
+
+    # Python starts in the C locale; switch LC_TIME only while formatting.
+    saved = locale.setlocale(locale.LC_TIME)
+    try:
+        locale.setlocale(locale.LC_TIME, "")
+    except locale.Error:
+        pass  # unknown locale setting: C format
+    try:
+        return time.strftime("%c", time.localtime(exp))
+    finally:
+        locale.setlocale(locale.LC_TIME, saved)
 
 
 def store_sso_identity(
@@ -193,8 +201,14 @@ def auto_refresh(creds: GBCredentials, id_token: str) -> str:
     exp = id_token_expiry(id_token)
     valid_until = exp if exp is not None and exp > time.time() else None
     try:
-        _, new_token = refresh_sso_login(force=False, margin_s=margin_s)
+        refreshed, new_token = refresh_sso_login(force=False, margin_s=margin_s)
         _last_failure.pop(creds.sso_section, None)
+        new_exp = id_token_expiry(new_token)
+        logger.debug(
+            "SSO login %s automatically; id_token valid until %s",
+            "refreshed" if refreshed else "already refreshed by another process",
+            format_expiry(new_exp) if new_exp is not None else "unknown",
+        )
         return new_token
     except (SSORefreshRejected, NoRefreshToken) as e:
         _last_failure[creds.sso_section] = (id_token, time.monotonic())
