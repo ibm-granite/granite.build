@@ -4,8 +4,7 @@
 
 """CLI-level tests for `gb artifact register`, focused on the HuggingFace path.
 
-The command decodes a `--uri` differently per scheme (lh:// vs hf://), infers the
-store from the scheme (so an explicit `--store` conflicts), and treats
+The command decodes a `--uri` through the shared URI layer and treats
 `--label`/`--repo` as the model name (the HF repo), distinct from
 `--artifact-name` (the registry name). These tests mock every collaborator that
 would touch infrastructure so the command's argument handling can be exercised in
@@ -65,7 +64,7 @@ def _invoke(args, stdin=""):
 
 
 def test_hf_uri_infers_store_type_org_and_label(register_env):
-    """`--uri hf:///org/repo` (no --store, no -t) → store=hf, type=model, no prompt."""
+    """`--uri hf:///org/repo` (no -t) → type=model, no prompt."""
     result = _invoke(
         [
             "--uri",
@@ -79,7 +78,6 @@ def test_hf_uri_infers_store_type_org_and_label(register_env):
     )
     assert result.exit_code == 0, result.output
     kwargs = register_env.call_args.kwargs
-    assert kwargs["store"] == "hf"
     assert kwargs["type"] == "model"
     assert kwargs["hf_organization"] == "ibm-granite"
     assert kwargs["label"] == "granite-4.2-3b"
@@ -104,7 +102,6 @@ def test_hf_uri_dataset(register_env):
     )
     assert result.exit_code == 0, result.output
     kwargs = register_env.call_args.kwargs
-    assert kwargs["store"] == "hf"
     assert kwargs["type"] == "dataset"
     assert kwargs["hf_organization"] == "org"
     assert kwargs["label"] == "my-dataset"
@@ -124,7 +121,6 @@ def test_hf_uri_bucket(register_env):
     )
     assert result.exit_code == 0, result.output
     kwargs = register_env.call_args.kwargs
-    assert kwargs["store"] == "hf"
     assert kwargs["type"] == "bucket"
     assert kwargs["label"] == "my-bucket"
     # A bucket URI decodes revision to "", which the CLI normalizes to None so
@@ -278,20 +274,19 @@ def test_hf_uri_undefined_template_var_clean_error(register_env):
     register_env.assert_not_called()
 
 
-def test_explicit_store_conflicts_with_uri(register_env):
+def test_lh_uri_rejected(register_env):
+    """lh:// URIs are rejected: Lakehouse storage has been removed."""
     result = _invoke(
         [
-            "--store",
-            "hf",
             "--uri",
-            "hf:///org/repo",
+            "lh://prod/ns/models/model_shared/my-model/v3",
             "--artifact-name",
-            "repo",
+            "my-model",
             "--certify-no-restrictions",
         ]
     )
     assert result.exit_code != 0
-    assert "--store cannot be combined with --uri" in result.output
+    assert "no longer supported" in result.output
     register_env.assert_not_called()
 
 
@@ -310,30 +305,10 @@ def test_hf_space_uri_rejected(register_env):
     register_env.assert_not_called()
 
 
-def test_lh_bucket_rejected(register_env):
-    """buckets are HF-only, so `--store lh -t bucket` is rejected for register too."""
-    result = _invoke(
-        [
-            "--store",
-            "lh",
-            "-t",
-            "bucket",
-            "--artifact-name",
-            "x",
-            "--certify-no-restrictions",
-        ]
-    )
-    assert result.exit_code != 0
-    assert "store 'lh' is only allowed for artifact types" in result.output
-    register_env.assert_not_called()
-
-
 def test_repo_is_a_synonym_for_label(register_env):
     """`--repo` binds the same value as `--label` (a true click synonym)."""
     result = _invoke(
         [
-            "--store",
-            "hf",
             "-t",
             "model",
             "--hf-organization",
@@ -357,8 +332,6 @@ def test_hf_model_without_repo_is_ok(register_env):
     """
     result = _invoke(
         [
-            "--store",
-            "hf",
             "-t",
             "model",
             "--hf-organization",
@@ -371,15 +344,12 @@ def test_hf_model_without_repo_is_ok(register_env):
     assert result.exit_code == 0, result.output
     # No interactive "Model label" prompt on the HF path.
     assert "Model label" not in result.output
-    assert register_env.call_args.kwargs["store"] == "hf"
 
 
 def test_hf_dataset_without_repo_is_ok(register_env):
     """HF dataset without --repo succeeds too (symmetric with model/bucket)."""
     result = _invoke(
         [
-            "--store",
-            "hf",
             "-t",
             "dataset",
             "--hf-organization",
@@ -391,14 +361,11 @@ def test_hf_dataset_without_repo_is_ok(register_env):
     )
     assert result.exit_code == 0, result.output
     assert "Dataset name" not in result.output
-    assert register_env.call_args.kwargs["store"] == "hf"
 
 
 def test_hf_bucket_without_repo_is_ok(register_env):
     result = _invoke(
         [
-            "--store",
-            "hf",
             "-t",
             "bucket",
             "--hf-organization",
@@ -409,122 +376,39 @@ def test_hf_bucket_without_repo_is_ok(register_env):
         ]
     )
     assert result.exit_code == 0, result.output
-    assert register_env.call_args.kwargs["store"] == "hf"
 
 
-def test_hf_store_rejects_lakehouse_table_flag(register_env):
-    """`--store hf --table ...` errors — HF has no table concept (finding #1).
-
-    Guards the parity between the two entry paths: the --uri path already
-    rejected Lakehouse-only flags; the explicit --store hf path must too.
-    """
+def test_store_hf_still_accepted_with_warning(register_env):
     result = _invoke(
         [
             "--store",
             "hf",
             "-t",
-            "dataset",
+            "model",
             "--hf-organization",
             "org",
-            "--repo",
-            "ds",
-            "--table",
-            "some_table",
             "--artifact-name",
             "x",
             "--certify-no-restrictions",
         ]
     )
-    assert result.exit_code != 0
-    assert "Lakehouse-only" in result.output
-    register_env.assert_not_called()
+    assert result.exit_code == 0, result.output
+    assert "--store is deprecated" in result.output
+    register_env.assert_called_once()
 
 
-def test_hf_uri_rejects_lakehouse_table_flag(register_env):
-    """The --uri HF path rejects a Lakehouse-only flag via the same store check."""
+def test_store_lh_rejected(register_env):
     result = _invoke(
         [
-            "--uri",
-            "hf:///datasets/org/ds",
-            "--table",
-            "some_table",
+            "--store",
+            "lh",
+            "-t",
+            "model",
             "--artifact-name",
             "x",
             "--certify-no-restrictions",
         ]
     )
     assert result.exit_code != 0
-    assert "Lakehouse-only" in result.output
+    assert "no longer supported" in result.output
     register_env.assert_not_called()
-
-
-# --- Lakehouse (lh://) regression coverage -------------------------------------
-#
-# The lh:// branch decodes the URI through the shared URI layer (URI.get_uri +
-# get_metadata in _resolve_uri). These tests pass real, valid lh:// URIs so the
-# URI class does the parsing, and patch `lakehouse_environment` so the CLI env
-# matches the URI's environment and the cross-env mismatch branch is skipped.
-# Valid lh layout: lh://<env>/<ns>/<models|datasets|filesets>/<table>/...
-
-
-def test_lh_uri_model_decodes_through_to_register(register_env):
-    """`--uri lh://...` for a model forwards the decoded type/namespace/table/label/revision."""
-    with patch.object(
-        DeploymentConfig,
-        "lakehouse_environment",
-        new_callable=PropertyMock,
-        return_value="prod",
-    ):
-        result = _invoke(
-            [
-                "--uri",
-                "lh://prod/ns/models/model_shared/my-model/v3",
-                "--artifact-name",
-                "my-model",
-                "--certify-no-restrictions",
-            ]
-        )
-    assert result.exit_code == 0, result.output
-    kwargs = register_env.call_args.kwargs
-    assert kwargs["store"] == "lh"
-    assert kwargs["type"] == "model"
-    assert kwargs["namespace"] == "ns"
-    assert kwargs["table"] == "model_shared"
-    assert kwargs["label"] == "my-model"
-    assert kwargs["revision"] == "v3"
-    # No interactive prompt should have been shown: every field came from the URI.
-    assert "Model label" not in result.output
-    assert "Revision" not in result.output
-    assert "Model table" not in result.output
-
-
-def test_lh_uri_dataset_decodes_through_to_register(register_env):
-    """`--uri lh://...` for a dataset forwards the decoded dataset/table and nulls model fields."""
-    with patch.object(
-        DeploymentConfig,
-        "lakehouse_environment",
-        new_callable=PropertyMock,
-        return_value="prod",
-    ):
-        result = _invoke(
-            [
-                "--uri",
-                "lh://prod/ns/datasets/tbl/my-dataset",
-                "--artifact-name",
-                "my-dataset",
-                "--certify-no-restrictions",
-            ]
-        )
-    assert result.exit_code == 0, result.output
-    kwargs = register_env.call_args.kwargs
-    assert kwargs["store"] == "lh"
-    assert kwargs["type"] == "dataset"
-    assert kwargs["namespace"] == "ns"
-    assert kwargs["table"] == "tbl"
-    assert kwargs["dataset_name"] == "my-dataset"
-    # The dataset block nulls revision/label/version for the Lakehouse store.
-    assert kwargs["revision"] is None
-    assert kwargs["label"] is None
-    assert kwargs["version"] is None
-    assert "Dataset name" not in result.output
-    assert "Table" not in result.output

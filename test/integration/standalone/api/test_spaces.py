@@ -75,7 +75,6 @@ class SpacesAPITests(AbstractAPITest):
 _TEST_SPACE = StoredSpace(
     name="testspace",
     git_repo_uri="https://github.com/org/testspace",
-    lakehouse_namespace="ns_test",
 )
 
 

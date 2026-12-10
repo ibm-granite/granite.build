@@ -36,7 +36,6 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
 | `build_update` / `build_events` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` | `true` / `true` | Capabilities advertised to clients. |
-| `public_space_lh_subnamespace` | (YAML only) | `public` | Lakehouse namespace of the public space (removed with Lakehouse). |
 
 With the Helm chart, set these under `deploymentSettings:` in your values file
 (see [`k8s/chart/values.yaml`](../../k8s/chart/values.yaml)). A blank env var counts as unset.

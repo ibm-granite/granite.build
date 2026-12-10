@@ -82,10 +82,10 @@ def edge_pairs(result: dict) -> set:
 
 # Endpoints are normalized URIs -- the node's identity and what the frontend
 # deduplicates by are now the same string.
-A = "lh://prod/ns/tables/a"
-B = "lh://prod/ns/tables/b"
-C = "lh://prod/ns/tables/c"
-D = "lh://prod/ns/tables/d"
+A = "s3://ns/tables/a"
+B = "s3://ns/tables/b"
+C = "s3://ns/tables/c"
+D = "s3://ns/tables/d"
 
 
 class TestBipartiteShape:
@@ -223,7 +223,7 @@ class TestNodeIdentity:
         """It is not guessed from the URI shape.
 
         The blob is the only source for a node's type. Inferring ``table`` from an
-        ``lh://.../tables/...`` path would be a second, silently diverging opinion
+        ``s3://.../tables/...`` path would be a second, silently diverging opinion
         about what an artifact is.
         """
         result = build_graph_dict(graph_of(row("J1", A, B)), root_uri=A)
@@ -318,7 +318,7 @@ class TestTruncation:
 class TestSelfLoopCollapse:
     """In-place rewrites collapse to one node, not one per row.
 
-    Real data made this necessary rather than nice: 30.4% of an imported Lakehouse
+    Real data made this necessary rather than nice: 30.4% of an imported
     graph is self-loops, and one dataset was appended 68,905 times. A run node per row
     produced a 55 MB response describing a single artifact (2.3 KB after this).
 

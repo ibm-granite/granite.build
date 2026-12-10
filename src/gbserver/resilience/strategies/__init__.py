@@ -10,7 +10,6 @@ failure patterns and scenarios.
 """
 
 from gbserver.resilience.strategies.any_failure import AnyFailureRetryStrategy
-from gbserver.resilience.strategies.aspera_failure import AsperaRetryStrategy
 from gbserver.resilience.strategies.file_not_found import FileNotFoundRetryStrategy
 from gbserver.resilience.strategies.lsf_transient_error import (
     LsfTransientErrorRetryStrategy,
@@ -28,7 +27,6 @@ __all__ = [
     "NCCLErrorRetryStrategy",
     "PodEvictionRetryStrategy",
     "UnhealthyInsufficientPodsRetryStrategy",
-    "AsperaRetryStrategy",
     "BUILTIN_STRATEGIES",
 ]
 
@@ -47,6 +45,5 @@ BUILTIN_STRATEGIES = {
     "NCCLError": NCCLErrorRetryStrategy,
     "FileNotFound": FileNotFoundRetryStrategy,
     "LsfTransientError": LsfTransientErrorRetryStrategy,
-    "AsperaFailure": AsperaRetryStrategy,
     "AnyFailure": AnyFailureRetryStrategy,
 }

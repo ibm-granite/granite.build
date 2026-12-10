@@ -39,7 +39,7 @@ class BaseStoredSpaceStorage(BaseItemStorage[StoredSpace], IStoredSpaceStorage):
         super().__init__(**kwargs)
 
     def _get_column_values(self: Self, item: StoredSpace) -> dict:
-        fields_to_include = {"name", "git_repo_uri", "lakehouse_spacename"}
+        fields_to_include = {"name", "git_repo_uri"}
         json = item.model_dump(include=fields_to_include)
         return json
 
@@ -65,6 +65,5 @@ class BaseStoredSpaceStorage(BaseItemStorage[StoredSpace], IStoredSpaceStorage):
         item = StoredSpace(
             name="space_name",
             git_repo_uri="https:///some-repo",
-            lakehouse_namespace="lh_namespace",
         )
         return item

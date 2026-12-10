@@ -17,7 +17,6 @@ from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver import gbserver_get, make_gbserver_call
 from gbcli.utils.gh_auth import *
 from gbcli.utils.gh_auth import _request_github_user
-from gbcli.utils.spaceutil import resolve_space
 from gbcommon.types.constants import get_gh_credentials_section
 
 
@@ -59,51 +58,6 @@ def gh_login(gh_access_token: str):
     credentials.save()
 
     return user_obj.login
-
-
-def lh_artifact_token(github_token: str, callback=None) -> str:
-    url = f"{server_api('secrets')}lakehouse/artifact_token"
-    token = make_gbserver_call(
-        lambda: gbserver_get(github_token, url),
-        callback,
-    )
-
-    if (
-        not token
-        or not token["lakehouse_token"]
-        or not token["lakehouse_token"]["token"]
-    ):
-        raise Exception("Error getting Lakehouse Token.")
-    return token["lakehouse_token"]["token"]
-
-
-def lh_user_token(github_token: str, callback=None) -> str:
-    url = f"{server_api('secrets')}lakehouse/user_token"
-    token = make_gbserver_call(
-        lambda: gbserver_get(github_token, url),
-        callback,
-    )
-
-    if (
-        not token
-        or not token["lakehouse_token"]
-        or not token["lakehouse_token"]["token"]
-    ):
-        raise Exception("Error getting Lakehouse Token.")
-    return token["lakehouse_token"]["token"]
-
-
-def lakehouse_token_for_space(
-    github_token: str, space: str = None, callback=None
-) -> str:
-    global_space = resolve_space(github_token, space, callback=callback)
-    namespace = global_space.get("lakehouse_namespace")
-    public = global_space.get("name") == "public"
-
-    if public:
-        return lh_artifact_token(github_token, callback)
-    else:
-        return lh_user_token(github_token, callback)
 
 
 def gbserver_login(api_user: str, api_key: str) -> str:

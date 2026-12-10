@@ -4,6 +4,6 @@ event_configs:
   is_json: False
   event_fields:
     - field_name: uri
-      field_regex: "lh://[^\\s]+"
+      field_regex: "hf://[^\\s]+"
     - field_name: binding_id
       field_regex: "(?<=binding\\s)[^\\s]+"

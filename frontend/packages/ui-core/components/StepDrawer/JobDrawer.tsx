@@ -24,7 +24,7 @@ interface Props {
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
 // Lineage producers write times as ISO strings or as epoch numbers / numeric
-// strings (the lakehouse sends epoch ms); toIsoTimestamp unifies them.
+// strings (some backends send epoch ms); toIsoTimestamp unifies them.
 const time = toIsoTimestamp
 // Other producers' spellings of the build statuses.
 const STATUS_ALIASES: Record<string, string> = { successful: 'success', succeeded: 'success', completed: 'success', failure: 'failed', error: 'failed', canceled: 'cancelled' }
@@ -133,7 +133,7 @@ const JOB_KEYS_SHOWN = new Set(['name', 'namespace', 'owner', 'status', 'started
  * Every remaining key of a free-form group, as scalar rows plus a nested block.
  *
  * The lineage index is deliberately open: each source writes whatever it recorded
- * (`category` and `type` from the lakehouse, `release_id` under origin.ids, …), so
+ * (`category` and `type` from the lineage source, `release_id` under origin.ids, …), so
  * nothing is allowlisted -- anything with a value is shown, scalars as rows and
  * objects/arrays as JSON, the same split StepDetailsPanel's Configuration makes.
  */

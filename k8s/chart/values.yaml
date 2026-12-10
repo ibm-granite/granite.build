@@ -67,7 +67,6 @@ deployments:
     env:
       GBSERVER_DEFAULT_WORKSPACE_DIR: /tmp/build-watcher-workspace
       GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
-      DMF_CACHE: /tmp/dmf_cache
       GBSERVER_GIT_TRANSPORT: https
     envFromMainSecret:
     - GBSERVER_SQL_USER
@@ -82,7 +81,6 @@ deployments:
     - GBSERVER_GITHUB_TOKEN
     - IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
     - IBM_CLOUD_API_KEY
-    - LAKEHOUSE_TOKEN
     # Metrics ----------------
     - GBSERVER_METRICS_ENDPOINT
     - GBSERVER_METRICS_AUTH_TOKEN
@@ -193,7 +191,6 @@ deployments:
         cpu: "4"
         memory: 4Gi
     env:
-      DMF_CACHE: /tmp/dmf_cache
       GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
       GBSERVER_RABBITMQ_TLS_VERIFY: /app/ibm-cloud-databases.cert
       GBSERVER_EVENT_PUBLISHING_ENABLED: "true"
@@ -217,9 +214,6 @@ deployments:
     - IBM_CLOUD_LOGS_API_KEY
     - IBM_CLOUD_LOGS_API_URL
     - IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
-    - LAKEHOUSE_TOKEN
-    - LAKEHOUSE_ENVIRONMENT
-    - LAKEHOUSE_TOKEN_ARTIFACTS
     - GBSERVER_OIDC_CLIENT_ID
     - GBSERVER_OIDC_CLIENT_SECRET
     - GBSERVER_OIDC_CALLBACK_URL
@@ -285,9 +279,6 @@ secrets:
       IBM_CLOUD_SERVER_LOGS_API_KEY: xxxx
       IBM_CLOUD_SERVER_LOGS_API_URL: ""
       IBM_CLOUD_LOGS_API_KEY: xxxx
-      LAKEHOUSE_ENVIRONMENT: ""
-      LAKEHOUSE_TOKEN: xxxx
-      LAKEHOUSE_TOKEN_ARTIFACTS: xxxx
       id_ed25519: xxxx
       id_ed25519.pub: xxxx
       ibm-cloud-databases.cert: xxxx

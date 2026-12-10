@@ -298,7 +298,7 @@ def validate_output_push(
     Fails fast with the output named on:
 
     - non-``hf://`` guard: ``public`` and any ``store_push.config.hf.*`` key are
-      HuggingFace-only (no other store reads ``store_push``), so on an ``lh://``/
+      HuggingFace-only (no other store reads ``store_push``), so on an
       ``env://``/``file://``/``cos://`` output they are a misconfiguration that
       would otherwise be silently ignored.
     - the retired ``config.hf.private`` key, and a same-level ``public`` conflict:

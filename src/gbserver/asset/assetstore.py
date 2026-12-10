@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Dict, Optional, Self, Type
 
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import URI, RemovedURIScheme
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.assetstoreconfig import AssetStoreConfig
 from gbserver.utils.logger import get_logger
@@ -100,7 +100,12 @@ class Assetstore(ABC):
             return
         store_yamls = glob.glob(str(dir / "**" / ASSETSTORE_YAML), recursive=True)
         for store_yaml in store_yamls:
-            cls.load_asset_store(Path(store_yaml), context=context, secrets=secrets)
+            try:
+                cls.load_asset_store(Path(store_yaml), context=context, secrets=secrets)
+            except RemovedURIScheme as e:
+                # A space repo may still ship a store for a removed scheme (lh://);
+                # skip it rather than fail every build in the space.
+                logger.warning("Skipping asset store %s: %s", store_yaml, e)
 
     @classmethod
     def load_asset_store(

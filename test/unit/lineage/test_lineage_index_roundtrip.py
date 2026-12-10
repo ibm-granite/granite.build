@@ -19,7 +19,6 @@ from datetime import datetime, timezone
 import pytest
 from libgbtest.lineage.lineage import AbstractLineageTablesTest
 
-from gbcommon.uri.lh import LhURI
 from gbserver.lineage.attributes import origin_id
 from gbserver.lineage.db_jobstats import DBLineageStore
 from gbserver.lineage.db_service import DBLineageService
@@ -65,7 +64,7 @@ def add_table(storage, table: str) -> ArtifactRegistration:
     artifact = ArtifactRegistration(
         uuid=str(uuid_module.uuid4()),
         type=ArtifactType.TABLE,
-        uri=LhURI.get_table_uri(table_name=table, namespace="ns"),
+        uri=f"s3://ns/tables/{table}",
         space_name=SPACE,
         username=USER,
         name=table,
@@ -78,12 +77,7 @@ def add_model(storage, build, target_uuid, label: str) -> ArtifactRegistration:
     artifact = ArtifactRegistration(
         uuid=str(uuid_module.uuid4()),
         type=ArtifactType.MODEL,
-        uri=LhURI.get_model_uri(
-            table_name="mdl_tbl",
-            model_label=label,
-            model_revision="v1",
-            namespace="ns",
-        ),
+        uri=f"s3://ns/models/mdl_tbl/{label}/v1",
         space_name=SPACE,
         username=USER,
         name=label,
@@ -258,9 +252,9 @@ class TestOneHop(_RoundtripTest):
 
     def test_a_valid_uri_with_no_rows_is_an_empty_graph(self, storage):
         self.record(storage, self.build.uuid)
-        graph = self.service.query_graph(uri="lh://prod/ns/tables/absent")
+        graph = self.service.query_graph(uri="s3://ns/tables/absent")
         assert graph is not None
-        assert artifact_ids(graph) == {"lh://prod/ns/tables/absent"}
+        assert artifact_ids(graph) == {"s3://ns/tables/absent"}
 
 
 class TestFanOutRows(_RoundtripTest):

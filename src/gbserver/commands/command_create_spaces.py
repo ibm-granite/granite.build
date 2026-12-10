@@ -16,9 +16,8 @@ from gbserver.spaces.repo_identity import same_repo
 from gbserver.storage import singleton_storage
 from gbserver.storage.stored_space import StoredSpace
 from gbserver.types.constants import (
-    LAKEHOUSE_ENVIRONMENT,
+    GB_ENVIRONMENT,
     PUBLIC_SPACE_GIT_URI,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 from gbserver.types.context import CliEnvironment, pass_environment
@@ -30,13 +29,7 @@ predefined_spaces = [
     StoredSpace(
         name=PUBLIC_SPACE_NAME,
         git_repo_uri=PUBLIC_SPACE_GIT_URI,
-        lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
     ),
-    # StoredSpace(
-    #     name=TEST_SPACE_NAME,
-    #     git_repo_uri=TEST_SPACE_GIT_URI,
-    #     lakehouse_namespace=TEST_SPACE_LH_NAMESPACE,
-    # ),
 ]
 
 
@@ -133,7 +126,6 @@ def _keep_db_snapshots(storage, spaces: List[StoredSpace]) -> List[StoredSpace]:
 
 
 class CLICreateSpacesConfig(BaseModel):
-    lakehouse_environment: str
     spaces: List[StoredSpace]
 
 
@@ -154,7 +146,7 @@ class CLICreateSpacesConfig(BaseModel):
     required=False,
     default=None,
     type=click.Path(path_type=Path, exists=True, file_okay=True, dir_okay=False),
-    help="Path to YAML file defining the LH environment and the spaces to create",
+    help="Path to YAML file defining the spaces to create",
 )
 @pass_environment
 def cli(
@@ -179,24 +171,15 @@ def cli(
             data = yaml.safe_load(f)
         space_config = CLICreateSpacesConfig.model_validate(data)
         logger.debug("space_config: %s", space_config)
-        if space_config.lakehouse_environment != LAKEHOUSE_ENVIRONMENT:
-            logger.error(
-                "Environment of requested spaces %s does not match"
-                + "current environment %s taken from LAKEHOUSE_ENVIRONMENT env var.",
-                space_config.lakehouse_environment,
-                LAKEHOUSE_ENVIRONMENT,
-            )
-            return
         spaces_to_create = space_config.spaces
 
     logger.info("spaces to create: %s", spaces_to_create)
 
-    logger.info("Working on spaces in Lakehouse %s environment", LAKEHOUSE_ENVIRONMENT)
     storage = singleton_storage.get_admin_storage().space_storage
     spaces_to_create = _keep_db_snapshots(storage, spaces_to_create)
     # Before --clear/--replace delete anything, so a refusal never leaves the
     # table emptied. PROD without --force keeps its rows: check against them.
-    will_clear = clear and (force or LAKEHOUSE_ENVIRONMENT.lower() != "prod")
+    will_clear = clear and (force or GB_ENVIRONMENT.lower() != "prod")
     _check_db_specs(spaces_to_create)
     _check_local_secrets_collisions(storage, spaces_to_create, will_clear)
     if clear:
@@ -224,9 +207,9 @@ def cli(
     # Do this first so logging happens before the table below
     all_spaces = cast(List[StoredSpace], storage.get_by_uuid(None))
 
-    fmt = "{:15s} {:50} {:s}"
+    fmt = "{:15s} {:s}"
     print("\n")
-    print(fmt.format("Space", "Lakehouse Namespace", "Git Repo"))
+    print(fmt.format("Space", "Git Repo"))
     for space in all_spaces:
         assert isinstance(space, StoredSpace), "Not a StoredSpace"
-        print(fmt.format(space.name, space.lakehouse_namespace, space.git_repo_uri))
+        print(fmt.format(space.name, space.git_repo_uri))

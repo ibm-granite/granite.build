@@ -19,7 +19,7 @@ gbserver is the build orchestration server for LLM.Build (Granite.Build). It man
 ### Virtual Environment Setup
 ```shell
 make venv        # standalone: [standalone,thirdparty,dev], PyPI only
-make ibm-venv    # IBM: [all,dev]; requires ARTIFACTORY_USER and ARTIFACTORY_API_KEY
+make ibm-venv    # IBM: [all,dev]
 source .venv/bin/activate
 ```
 
@@ -72,7 +72,7 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 - **buildwatcher/** — Watches for pending builds (PRs or local dirs) and dispatches runners as k8s jobs, processes, or threads (`GBSERVER_DEFAULT_BUILDRUNNER_TYPE`).
 - **storage/** — Persistence layer; `storage_factory.py` selects the backend (`sql/` PostgreSQL, `sqlite/` local) from `GBSERVER_METADATA_STORAGE`. `singleton_storage.py` is the global access point.
 - **types/** — Pydantic models. `constants.py` is the central `GBSERVER_*` env-var registry; `gbserverenvconfig.py` handles DEV/STAGING/PROD config.
-- **builtins/** — Built-in step implementations (gbstep, hfpull, hfpush, lhpull, lhpush, cosrclone, s3pull, s3push).
+- **builtins/** — Built-in step implementations (gbstep, hfpull, hfpush, cosrclone, s3pull, s3push).
 - **api/** (FastAPI, routes under `/api/v1`), **spacesecretmanager/**, **github/**, **messaging/**, **resilience/**, **metrics/**, **monitoring/**, **environment/** (k8s, LSF) — self-explanatory by name.
 
 ### Test Layout (`test/`)
@@ -90,7 +90,6 @@ The central registry is `src/gbserver/types/constants.py`. All gbserver env vars
 - `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` — `job` (k8s), `process`, or `thread` (useful for local dev: set to `thread` to avoid needing a cluster)
 - `GBSERVER_METADATA_STORAGE` — Storage backend selection (default: `sql`)
 - `GBTEST_SPS_IBMCLOUD_API_KEY` — IBM Cloud API key for test secret retrieval
-- `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY` — Required for `make ibm-venv` (dmf-lib installation)
 
 ## Code Style
 

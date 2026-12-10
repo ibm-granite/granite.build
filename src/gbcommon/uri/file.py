@@ -103,7 +103,7 @@ def absolutize_file_uri(uri: URI) -> URI:
     ``file:///<cwd>/outputs/...`` makes the URI match the file's real on-disk
     location.
 
-    Absolute ``file:`` URIs and all non-``file:`` schemes (``hf:``, ``lh:``,
+    Absolute ``file:`` URIs and all non-``file:`` schemes (``hf:``,
     ``cos:``, ``env:``, ...) are returned unchanged.
     """
     if uri.uri is None or uri.uri.scheme != FILE_SCHEME:

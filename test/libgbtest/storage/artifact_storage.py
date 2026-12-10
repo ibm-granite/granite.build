@@ -9,7 +9,6 @@ from libgbtest.storage.storage import (
     AbstractStorageTestSupport,
 )
 
-from gbcommon.uri.lh import LhURI
 from gbserver.storage import singleton_storage
 from gbserver.storage.artifact_registration import ArtifactRegistration
 from gbserver.storage.artifact_registry import (
@@ -32,11 +31,9 @@ class ArtifactStorageTestSupport(AbstractStorageTestSupport):
         super().__init__(sort_column="name")
 
     def _get_test_item(self, index):
-        # Create a good LH URI because the jobstats tests uses this and expects a valid uri
-        uri = LhURI.get_table_uri(table_name=f"mytable{index}")
         return ArtifactRegistration(
             name=f"artifact{index}",
-            uri=uri,
+            uri=f"s3://bucket/artifact{index}",
             type=ArtifactType.FILESET,
             produced_by_build_id=f"build_id{index}",
             space_name=f"spacename{index}",
