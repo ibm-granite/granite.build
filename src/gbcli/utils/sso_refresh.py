@@ -17,6 +17,7 @@ import time
 from typing import Optional
 
 from gbcli.utils.gbcredentials import GBCredentials
+from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,6 @@ DEFAULT_REFRESH_MARGIN_MINUTES = 15
 _HTTP_TIMEOUT_S = 15
 # Don't retry a failed automatic refresh of the same token sooner than this.
 _RETRY_AFTER_S = 60
-
-_OFF_VALUES = ("0", "false", "no", "off")
 
 # sso_section -> (id_token, monotonic time) of the last failed auto-refresh.
 _last_failure: dict[str, tuple[str, float]] = {}
@@ -56,8 +55,7 @@ def id_token_expiry(id_token: Optional[str]) -> Optional[float]:
 
 
 def auto_refresh_enabled() -> bool:
-    value = os.environ.get(ENV_AUTO_REFRESH, "").strip().lower()
-    return value not in _OFF_VALUES
+    return getenv_boolean(ENV_AUTO_REFRESH, default=True)
 
 
 def refresh_margin_seconds() -> int:

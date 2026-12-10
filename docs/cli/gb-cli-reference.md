@@ -149,7 +149,7 @@ no refresh token, or whose refresh fails.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GB_AUTH_AUTO_REFRESH` | on | `0`, `false`, `no` or `off` turns off the automatic refresh; `gb auth refresh` still works. |
+| `GB_AUTH_AUTO_REFRESH` | `true` | `false` (or `0`, `no`, `off`) turns off the automatic refresh; `gb auth refresh` still works. |
 | `GB_AUTH_REFRESH_MARGIN_MINUTES` | `15` | Refresh automatically once the id_token has this many minutes or fewer left. `0` waits until it has expired. |
 
 GitHub and API-key logins are never refreshed.

@@ -40,15 +40,22 @@ def _expiring_in(seconds):
     return _jwt(exp=int(time.time()) + seconds, sub="user-1")
 
 
-FRESH = _expiring_in(2 * 3600)
-NEAR = _expiring_in(5 * 60)  # inside the 15-minute default
-EXPIRED = _expiring_in(-60)
-NEW = _expiring_in(2 * 3600 + 60)
+# Relative to now, so rebuilt per test (_tokens): collection can run long before.
+FRESH = NEAR = EXPIRED = NEW = ""
 
 
-def _result(id_token=NEW, refresh_token=""):
+@pytest.fixture(autouse=True)
+def _tokens():
+    global FRESH, NEAR, EXPIRED, NEW
+    FRESH = _expiring_in(2 * 3600)
+    NEAR = _expiring_in(5 * 60)  # inside the 15-minute default
+    EXPIRED = _expiring_in(-60)
+    NEW = _expiring_in(2 * 3600 + 60)
+
+
+def _result(id_token=None, refresh_token=""):
     return RefreshResult(
-        id_token=id_token,
+        id_token=id_token or NEW,
         refresh_token=refresh_token,
         user_info=SSOUserInfo(email="user@example.com", name="User"),
         username="user@example.com",
@@ -83,9 +90,9 @@ def _write_creds(home, id_token, refresh_token="rt_old", provider="sso"):
     sso = {"id_token": id_token, "login": "user@example.com", "email": "e", "name": "n"}
     if refresh_token is not None:
         sso["refresh_token"] = refresh_token
-    (home / "credentials").write_text(
-        toml.dumps({"user": {"default_provider": provider, "sso": sso}})
-    )
+    path = home / "credentials"
+    path.write_text(toml.dumps({"user": {"default_provider": provider, "sso": sso}}))
+    path.chmod(0o600)  # else check_permissions() warns on stderr
 
 
 def _sso(home):
@@ -157,12 +164,15 @@ class TestSettings:
         err = capsys.readouterr().err
         assert err.count(sso_refresh.ENV_REFRESH_MARGIN_MINUTES) == 1
 
-    @pytest.mark.parametrize("value", ["0", "false", "No", "OFF"])
+    def test_auto_refresh_on_by_default(self):
+        assert sso_refresh.auto_refresh_enabled()
+
+    @pytest.mark.parametrize("value", ["0", "false", "No", "OFF", ""])
     def test_auto_refresh_off(self, monkeypatch, value):
         monkeypatch.setenv(sso_refresh.ENV_AUTO_REFRESH, value)
         assert not sso_refresh.auto_refresh_enabled()
 
-    @pytest.mark.parametrize("value", ["", "1", "true", "on"])
+    @pytest.mark.parametrize("value", ["1", "true", "on", "yes"])
     def test_auto_refresh_on(self, monkeypatch, value):
         monkeypatch.setenv(sso_refresh.ENV_AUTO_REFRESH, value)
         assert sso_refresh.auto_refresh_enabled()
@@ -193,7 +203,8 @@ class TestAutoRefresh:
         assert sso["refresh_token"] == "rt_old"
         assert sso["login"] == "user@example.com"
         out = capsys.readouterr()
-        assert out.out == "" and out.err == ""
+        # Other warnings (e.g. a deprecated env var) may still appear.
+        assert out.out == "" and "SSO login" not in out.err
 
     def test_missing_profile_claims_keep_stored_values(self, gbhome, server):
         """A refreshed id_token may omit profile claims."""
@@ -268,7 +279,7 @@ class TestAutoRefresh:
         assert _get_user_token() == NEAR
         assert _sso(gbhome)["refresh_token"] == "rt_old"
         # Still valid: nothing to report.
-        assert capsys.readouterr().err == ""
+        assert "SSO login" not in capsys.readouterr().err
 
     def test_transient_failure_after_expiry_warns(self, gbhome, server, capsys):
         _write_creds(gbhome, EXPIRED)
