@@ -11,10 +11,12 @@ These tests read the template directly (not the rendered Space), so they hold
 whether or not ``make space`` has been run.
 """
 
+import contextlib
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -576,17 +578,22 @@ class TestInAllocationVllmServer:
         anything else: with the stop arriving fast, a stub's stdout is racy),
         then run until something stops it. `exec sleep` so the pid the script
         holds IS the sleep: the TERM the stop path sends lands on it, not on a
-        shell around it. With SERVE_AUTOSTOP set the stub also writes the stop
-        marker once it has recorded itself — training ending — which is what
-        lets _exec_split's one-shot runs observe a clean stop however the race
-        with the stub's startup falls; the ordering (record, then marker) is
-        what makes the files deterministic to read afterwards."""
+        shell around it. The pid is written atomically (tmp + mv): `echo $$ >`
+        truncates the file first, and a reader landing in that gap would see
+        an empty file (#872 review). With SERVE_AUTOSTOP set the stub also
+        writes the stop marker once it has recorded itself — training ending —
+        which is what lets _exec_split's one-shot runs observe a clean stop
+        however the race with the stub's startup falls; the ordering (record,
+        then marker) is what makes the files deterministic to read
+        afterwards."""
         pybin = tmp_path / "pybin"
         if not pybin.exists():
             pybin.write_text(
                 "#!/bin/sh\n"
                 'printf "SERVE: %s\\n" "$*" > "$SERVE_LOG"\n'
-                '[ -z "${SERVE_PIDFILE:-}" ] || echo $$ > "$SERVE_PIDFILE"\n'
+                '[ -z "${SERVE_PIDFILE:-}" ] || '
+                '{ echo $$ > "$SERVE_PIDFILE.tmp" && '
+                'mv "$SERVE_PIDFILE.tmp" "$SERVE_PIDFILE"; }\n'
                 '[ -z "${SERVE_AUTOSTOP:-}" ] || : > "$VLLM_STOP_FILE"\n'
                 "exec sleep 300\n"
             )
@@ -611,18 +618,72 @@ class TestInAllocationVllmServer:
         return block
 
     @staticmethod
-    def _kill_group(proc):
-        """SIGKILL the process group of a rendered script started with
-        start_new_session=True: the group holds the script AND everything it
-        spawned, so a failed assertion or a timeout cannot orphan a stub server
-        — a SIGKILLed bash runs no trap, and nothing else would stop the stub's
-        `exec sleep 300` (#872 review). After a clean exit the group is empty
-        and this is a no-op."""
+    def _wait_pid(pidfile, what="the stub server", timeout_s=10):
+        """Wait until `pidfile` holds a complete PID. The stubs write it
+        atomically (tmp + mv), so a partial read should be impossible; the int
+        check keeps it impossible in fact (#872 review: `echo $$ >` truncates
+        the file first, and a read in that gap raised ValueError on a loaded
+        machine)."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                text = pidfile.read_text()
+            except FileNotFoundError:
+                text = ""
+            if re.fullmatch(r"\d+\s*", text):
+                return int(text)
+            assert (
+                time.monotonic() < deadline
+            ), f"{what} never started; {pidfile} holds {text!r}"
+            time.sleep(0.05)
+
+    @staticmethod
+    def _kill_recorded_group(pidfile):
+        """SIGKILL the process group a stub recorded in `pidfile`, if it is
+        one: on Linux (or under the shim) setsid made the server its own group
+        leader, so its PID doubles as the group ID. Where setsid was missing
+        the server stayed in the script's group, which the caller's group kill
+        already covers — and a bare PID that is not a group leader must not be
+        killpg'd (it could name an unrelated group)."""
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            pid = int(pidfile.read_text())
+        except (FileNotFoundError, ValueError):
+            return
+        try:
+            if os.getpgid(pid) == pid:
+                os.killpg(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        proc.wait(timeout=10)
+
+    @contextlib.contextmanager
+    def _own_session(self, script, env, pidfiles=()):
+        """Start a rendered script in its own session and ALWAYS clean up after
+        it (#872 review): SIGKILL its process group — the script and, where no
+        setsid ran, everything it spawned — then SIGKILL the process group of
+        every PID the stubs recorded in `pidfiles`: on Linux (or under the
+        shim) setsid put the server in a group of its own that the first kill
+        cannot reach, so a failed assertion or a timeout would otherwise
+        orphan it (its `exec sleep 300`, or a wedged stub that loops forever).
+        Then reap. After a clean exit both kills hit empty groups and are
+        no-ops."""
+        proc = subprocess.Popen(
+            ["bash", "-c", script],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            yield proc
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            for pidfile in pidfiles:
+                self._kill_recorded_group(pidfile)
+            proc.wait(timeout=10)
 
     def _exec_split(
         self,
@@ -675,21 +736,13 @@ class TestInAllocationVllmServer:
         }
         if kd_port is not None:
             env["KD_VLLM_API_PORT"] = kd_port
-        # Its own session, so a timeout or a failed assertion cannot orphan the
-        # stub server the script starts: subprocess.run would SIGKILL only the
-        # bash, whose traps cannot run, leaving the stub's `sleep 300` behind.
-        proc = subprocess.Popen(
-            ["bash", "-c", script],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        )
-        try:
+        # Its own session, with the stub's pidfile registered: a timeout or a
+        # failed assertion cannot orphan the stub server the script starts —
+        # subprocess.run would SIGKILL only the bash, whose traps cannot run,
+        # and on Linux setsid puts the stub in a group of its own besides
+        # (#872 review).
+        with self._own_session(script, env, pidfiles=(tmp_path / "serve.pid",)) as proc:
             out, err = proc.communicate(timeout=60)
-        finally:
-            self._kill_group(proc)
         return subprocess.CompletedProcess(
             proc.args, proc.returncode, stdout=out, stderr=err
         )
@@ -838,10 +891,14 @@ class TestInAllocationVllmServer:
         assert "MULTI=10.0.0.3,10.0.0.4|8001,8001|51216,51217" in result.stdout
         # Rank 1 falls through to the trainer path too (rank 0's run above
         # already did); ranks 2 and 3 start and hold the stub server, each on
-        # its own address.
+        # its own address. The stub records its command line to $SERVE_LOG,
+        # never to stdout, so a regression that made rank 1 serve shows up
+        # here as the serving branch's own stdout line — and as the log file
+        # existing at all (nothing has served in this tmp_path yet).
         result = self._exec_split(tmp_path, rank="1", **common)
         assert result.returncode == 0, result.stderr
-        assert "SERVE:" not in result.stdout
+        assert "serving the student under vLLM" not in result.stdout
+        assert not self._serve_log(tmp_path).exists()
         for rank, host in (("2", "10.0.0.3"), ("3", "10.0.0.4")):
             result = self._exec_split(tmp_path, rank=rank, **common)
             assert result.returncode == 0, result.stderr
@@ -1144,14 +1201,18 @@ class TestInAllocationVllmServer:
         per launch id)."""
         return tmp_path / "vllm-stop" / launch / "stop"
 
+    @contextlib.contextmanager
     def _run_serving(
         self, tmp_path, stop, rank="2", servers="1", stub=None, env_extra=None
     ):
         """Start the serving branch (shortened polls) as a background process
-        with the stub server recording its pid. Returns the Popen and the
-        pidfile; the caller decides when the marker appears. `env_extra`
-        overrides the base env (the PATH a `setsid` shim is prepended to, the
-        pidfile of a stub's own background child)."""
+        with the stub server recording its pid, in its own session with the
+        cleanup of _own_session around it: yields the Popen and the pidfile,
+        and the caller decides when the marker appears. `env_extra` overrides
+        the base env (the PATH a `setsid` shim is prepended to, the pidfile of
+        a stub's own background child); every pidfile a stub writes in there
+        is registered with the cleanup, so no test needs kill logic of its
+        own."""
         pidfile = tmp_path / "serve.pid"
         pybin = stub or self._serve_stub(tmp_path)
         env = {
@@ -1168,47 +1229,73 @@ class TestInAllocationVllmServer:
         }
         if env_extra:
             env.update(env_extra)
-        # Its own session, so the finally blocks below can take the script AND
-        # the stub server down with one group kill, however the script ends.
-        proc = subprocess.Popen(
-            ["bash", "-c", "set -eu\n" + self._hold_block(servers)],
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            start_new_session=True,
-        )
-        return proc, pidfile
+        pidfiles = [pidfile]
+        if "SERVE_CHILD_PIDFILE" in env:
+            pidfiles.append(Path(env["SERVE_CHILD_PIDFILE"]))
+        with self._own_session(
+            "set -eu\n" + self._hold_block(servers), env, pidfiles=pidfiles
+        ) as proc:
+            yield proc, pidfile
 
-    def test_the_marker_stops_the_server_and_exits_zero(self, tmp_path):
+    def test_the_marker_stops_the_server_and_its_children(self, tmp_path):
         """The hold loop keeps waiting while the server lives; rank 0's marker
-        then stops the stub (the process itself is gone, not just the script)
-        and the rank exits 0, in one log line — the serving rank's half of what
-        the 2026-12-03 run showed missing."""
+        then stops the server AND its engine-core children, and the rank exits
+        0, in one log line — the serving rank's half of what the 2026-12-03
+        run showed missing. The stop path's KILL goes to the server's whole
+        process group, not the direct child alone (#872 review): run_vllm_serve
+        execs trl, which execs `vllm serve --data-parallel-size`, which starts
+        one engine-core process per DP rank — grandchildren a kill of the
+        direct child PID alone never reaches, which on the wedged-engine path
+        (the reason the KILL exists) would let them hold the GPUs after the
+        script exits 0. The stub is that wedge: it and a background child it
+        starts both ignore TERM, so only a group KILL can end either — the
+        TERM grace is what this wedged case exercises. The stub runs under the
+        setsid shim so the group path runs deterministically on both platforms
+        (as on the cluster)."""
+        bindir = self._setsid_shim(tmp_path)
+        stub = tmp_path / "pybin-wedged"
+        stub.write_text(
+            "#!/bin/sh\n"
+            "trap '' TERM INT\n"
+            '[ -z "${SERVE_PIDFILE:-}" ] || '
+            '{ echo $$ > "$SERVE_PIDFILE.tmp" && '
+            'mv "$SERVE_PIDFILE.tmp" "$SERVE_PIDFILE"; }\n'
+            "( trap '' TERM INT; while :; do sleep 1; done ) &\n"
+            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || '
+            '{ echo $! > "$SERVE_CHILD_PIDFILE.tmp" && '
+            'mv "$SERVE_CHILD_PIDFILE.tmp" "$SERVE_CHILD_PIDFILE"; }\n'
+            "while :; do sleep 1; done\n"
+        )
+        stub.chmod(0o755)
         stop = self._stop_file(tmp_path)
-        proc, pidfile = self._run_serving(tmp_path, stop)
-        try:
-            # No marker yet: several shortened poll cycles in, the rank is still
-            # holding and the stub is still alive.
-            deadline = time.monotonic() + 10
-            while not pidfile.exists():
-                assert time.monotonic() < deadline, "the stub server never started"
-                time.sleep(0.05)
-            stub = int(pidfile.read_text())
+        child_pidfile = tmp_path / "serve-child.pid"
+        with self._run_serving(
+            tmp_path,
+            stop,
+            stub=stub,
+            env_extra={
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "SERVE_CHILD_PIDFILE": str(child_pidfile),
+            },
+        ) as (proc, pidfile):
+            child = self._wait_pid(child_pidfile, "the stub's engine-core child")
+            server = self._wait_pid(pidfile)
+            # Both wedged on the group TERM the marker's stop sends: a poll
+            # cycle in, the rank is still holding and both are still alive.
             time.sleep(self._STILL_WAITING)
             assert proc.poll() is None, proc.stdout
-            os.kill(stub, 0)
+            os.kill(server, 0)
+            os.kill(child, 0)
             stop.parent.mkdir(parents=True, exist_ok=True)
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
-            out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
-        finally:
-            self._kill_group(proc)
-        assert proc.returncode == 0, proc.stderr
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        assert proc.returncode == 0, err
         assert "training ended; stopped the vLLM server" in out
         assert out.count("training ended; stopped") == 1
-        # The stub itself is gone, not merely orphaned.
-        with pytest.raises(ProcessLookupError):
-            os.kill(stub, 0)
+        # The wedged server AND its background child are gone: the KILL
+        # reached the whole process group, not the direct child alone.
+        assert self._gone(server), f"the server (pid {server}) survived the stop"
+        assert self._gone(child), f"the server's child (pid {child}) survived the stop"
 
     def test_a_server_that_dies_on_its_own_fails_the_rank(self, tmp_path):
         """No marker exists and the server exits: the rank exits non-zero with
@@ -1218,27 +1305,10 @@ class TestInAllocationVllmServer:
         stub.write_text('#!/bin/sh\necho "SERVE: $*"\nexit 7\n')
         stub.chmod(0o755)
         stop = self._stop_file(tmp_path)
-        result = subprocess.run(
-            ["bash", "-c", "set -eu\n" + self._hold_block()],
-            env={
-                "PATH": "/usr/bin:/bin",
-                "NODE_RANK": "2",
-                "NODES": "3",
-                "GPUS": "8",
-                "VLLM_SERVERS": "1",
-                "SKYPILOT_NODE_IPS": self._IPS,
-                "PYBIN": str(stub),
-                "VLLM_STOP_FILE": str(stop),
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        assert result.returncode == 7
-        assert "FATAL: the vLLM server exited (rc=7) before training ended" in (
-            result.stderr
-        )
+        with self._run_serving(tmp_path, stop, stub=stub) as (proc, _pidfile):
+            _, err = proc.communicate(timeout=60)
+        assert proc.returncode == 7
+        assert "FATAL: the vLLM server exited (rc=7) before training ended" in err
         assert not stop.exists()
 
     def test_a_server_that_exits_as_training_ends_is_a_clean_stop(self, tmp_path):
@@ -1251,71 +1321,42 @@ class TestInAllocationVllmServer:
             ': > "$VLLM_STOP_FILE"\nexit 0\n'
         )
         stub.chmod(0o755)
-        result = subprocess.run(
-            ["bash", "-c", "set -eu\n" + self._hold_block()],
-            env={
-                "PATH": "/usr/bin:/bin",
-                "NODE_RANK": "2",
-                "NODES": "3",
-                "GPUS": "8",
-                "VLLM_SERVERS": "1",
-                "SKYPILOT_NODE_IPS": self._IPS,
-                "PYBIN": str(stub),
-                "VLLM_STOP_FILE": str(stop),
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        assert result.returncode == 0, result.stderr
-        assert "FATAL" not in result.stderr
-        assert "training ended" in result.stdout
+        with self._run_serving(tmp_path, stop, stub=stub) as (proc, _pidfile):
+            out, err = proc.communicate(timeout=60)
+        assert proc.returncode == 0, err
+        assert "FATAL" not in err
+        assert "training ended" in out
 
-    def test_a_term_takes_the_server_down_and_exits_143(self, tmp_path):
-        """A TERM to the serving rank stops the stub server and exits 143
-        (128 + signo), the status a signal-killed shell reports — the hold
-        loop's on_signal, the same shape and wording as student-rollout-
-        generator's."""
-        stop = self._stop_file(tmp_path)
-        proc, pidfile = self._run_serving(tmp_path, stop)
-        try:
-            deadline = time.monotonic() + 10
-            while not pidfile.exists():
-                assert time.monotonic() < deadline, "the stub server never started"
-                time.sleep(0.05)
-            stub = int(pidfile.read_text())
-            proc.terminate()
-            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
-        finally:
-            self._kill_group(proc)
-        assert proc.returncode == 143
-        assert "FATAL: received SIGTERM while serving; stopping the vLLM server" in err
-        with pytest.raises(ProcessLookupError):
-            os.kill(stub, 0)
-
-    def test_a_term_takes_the_servers_grandchildren_down_too(self, tmp_path):
-        """The TERM the signal trap sends goes to the server's whole process
-        group, not the server process alone (#872 review): run_vllm_serve execs
-        trl, which execs `vllm serve --data-parallel-size`, which starts one
-        engine-core process per DP rank — grandchildren in the server's group.
-        A TERM to the script mid-wait must take the server AND such a child
-        down, and exit 143. The stub runs under the setsid shim so the group
-        path is exercised (as on the cluster), with a background child standing
-        in for an engine-core process."""
+    def test_a_term_takes_the_server_and_its_children_down(self, tmp_path):
+        """A TERM to the serving rank takes the server AND its engine-core
+        children down and exits 143 (128 + signo), the status a signal-killed
+        shell reports — the hold loop's on_signal, the same shape and wording
+        as student-rollout-generator's. The trap's stop signals the server's
+        whole process group, not the server process alone (#872 review):
+        run_vllm_serve execs trl, which execs `vllm serve --data-parallel-size`,
+        which starts one engine-core process per DP rank — grandchildren in the
+        server's group. The stub honours TERM and starts a plain background
+        child, so the child dying is the proof the TERM reached the whole
+        group, not the direct child alone; it runs under the setsid shim so
+        the group path runs deterministically on both platforms (as on the
+        cluster)."""
         bindir = self._setsid_shim(tmp_path)
         stub = tmp_path / "pybin-grandchild"
         stub.write_text(
             "#!/bin/sh\n"
-            '[ -z "${SERVE_PIDFILE:-}" ] || echo $$ > "$SERVE_PIDFILE"\n'
+            '[ -z "${SERVE_PIDFILE:-}" ] || '
+            '{ echo $$ > "$SERVE_PIDFILE.tmp" && '
+            'mv "$SERVE_PIDFILE.tmp" "$SERVE_PIDFILE"; }\n'
             "( while :; do sleep 1; done ) &\n"
-            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || echo $! > "$SERVE_CHILD_PIDFILE"\n'
+            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || '
+            '{ echo $! > "$SERVE_CHILD_PIDFILE.tmp" && '
+            'mv "$SERVE_CHILD_PIDFILE.tmp" "$SERVE_CHILD_PIDFILE"; }\n'
             "while :; do sleep 1; done\n"
         )
         stub.chmod(0o755)
         stop = self._stop_file(tmp_path)
         child_pidfile = tmp_path / "serve-child.pid"
-        proc, pidfile = self._run_serving(
+        with self._run_serving(
             tmp_path,
             stop,
             stub=stub,
@@ -1323,14 +1364,9 @@ class TestInAllocationVllmServer:
                 "PATH": f"{bindir}:/usr/bin:/bin",
                 "SERVE_CHILD_PIDFILE": str(child_pidfile),
             },
-        )
-        try:
-            deadline = time.monotonic() + 10
-            while not child_pidfile.exists():
-                assert time.monotonic() < deadline, "the stub server never started"
-                time.sleep(0.05)
-            server = int(pidfile.read_text())
-            child = int(child_pidfile.read_text())
+        ) as (proc, pidfile):
+            child = self._wait_pid(child_pidfile, "the stub's engine-core child")
+            server = self._wait_pid(pidfile)
             # Mid-wait, a poll cycle in: the rank is holding, and both the
             # server and its grandchild are alive.
             time.sleep(self._STILL_WAITING)
@@ -1339,8 +1375,6 @@ class TestInAllocationVllmServer:
             os.kill(child, 0)
             proc.terminate()
             out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
-        finally:
-            self._kill_group(proc)
         assert proc.returncode == 143
         assert "FATAL: received SIGTERM while serving; stopping the vLLM server" in err
         # Both gone shortly after: the TERM reached the server's whole group.
@@ -1381,61 +1415,40 @@ class TestInAllocationVllmServer:
             time.sleep(0.05)
         return False
 
-    def test_the_kill_fallback_reaches_the_servers_children(self, tmp_path):
-        """The KILL after the grace period goes to the server's whole process
-        group, not the direct child alone (#872's review): run_vllm_serve
-        execs trl, which execs `vllm serve --data-parallel-size`, which starts
-        one engine-core process per DP rank — grandchildren a direct kill
-        never reaches, which on the wedged-engine path (the reason the KILL
-        exists) would let them hold the GPUs after the script exits 0. The
-        stub is that wedge: it and a background child it starts both ignore
-        TERM, so only a group KILL ends either."""
-        bindir = self._setsid_shim(tmp_path)
-        stub = tmp_path / "pybin-wedged"
-        stub.write_text(
-            "#!/bin/sh\n"
-            "trap '' TERM INT\n"
-            '[ -z "${SERVE_PIDFILE:-}" ] || echo $$ > "$SERVE_PIDFILE"\n'
-            "( trap '' TERM INT; while :; do sleep 1; done ) &\n"
-            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || echo $! > "$SERVE_CHILD_PIDFILE"\n'
-            "while :; do sleep 1; done\n"
-        )
-        stub.chmod(0o755)
+    def test_the_setsid_missing_fallback_still_stops_the_server(self, tmp_path):
+        """Where no setsid exists the server cannot be put in a group of its
+        own, so the stop path falls back to signalling the server process
+        alone and says so on stderr. Platform-dependent by nature, and run on
+        both rather than skipped: on this macOS (no util-linux) nothing named
+        setsid is on the natural PATH, so the fallback runs and its stderr
+        line must be there; on Linux CI util-linux's setsid IS on it, so the
+        group path runs and the line must be absent. Whichever ran is detected
+        with shutil.which on the very PATH the block runs with, and either way
+        the marker still stops the server and the rank exits 0 — the
+        engine-core children that the fallback cannot reach are the wedged
+        test's business, not this one's."""
         stop = self._stop_file(tmp_path)
-        child_pidfile = tmp_path / "serve-child.pid"
-        proc, pidfile = self._run_serving(
-            tmp_path,
-            stop,
-            stub=stub,
-            env_extra={
-                "PATH": f"{bindir}:/usr/bin:/bin",
-                "SERVE_CHILD_PIDFILE": str(child_pidfile),
-            },
-        )
-        try:
-            deadline = time.monotonic() + 10
-            while not child_pidfile.exists():
-                assert time.monotonic() < deadline, "the stub server never started"
-                time.sleep(0.05)
-            server = int(pidfile.read_text())
-            child = int(child_pidfile.read_text())
-            # Both wedged on the group TERM the marker's stop sends: a poll
-            # cycle in, the rank is still holding and both are still alive.
+        has_setsid = shutil.which("setsid", path="/usr/bin:/bin") is not None
+        with self._run_serving(tmp_path, stop) as (proc, pidfile):
+            server = self._wait_pid(pidfile)
+            # A poll cycle in: the rank is still holding and the server is
+            # still alive.
             time.sleep(self._STILL_WAITING)
             assert proc.poll() is None, proc.stdout
             os.kill(server, 0)
-            os.kill(child, 0)
             stop.parent.mkdir(parents=True, exist_ok=True)
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
-            out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
-        finally:
-            self._kill_group(proc)
-        assert proc.returncode == 0, proc.stderr
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        assert proc.returncode == 0, err
         assert "training ended; stopped the vLLM server" in out
-        # The wedged server AND its background child are gone: the KILL
-        # reached the whole process group, not the direct child alone.
         assert self._gone(server), f"the server (pid {server}) survived the stop"
-        assert self._gone(child), f"the server's child (pid {child}) survived the stop"
+        if has_setsid:
+            assert "setsid not found" not in err
+        else:
+            assert (
+                "setsid not found; the stop path can signal only the vLLM "
+                "server process" in err
+            )
 
     def test_a_stale_marker_from_another_launch_does_not_stop_the_server(
         self, tmp_path
@@ -1448,23 +1461,16 @@ class TestInAllocationVllmServer:
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text("tr-8\nlogit-distill rank 0: training exited 0\n")
         stop = self._stop_file(tmp_path)
-        proc, pidfile = self._run_serving(tmp_path, stop)
-        try:
-            deadline = time.monotonic() + 10
-            while not pidfile.exists():
-                assert time.monotonic() < deadline, "the stub server never started"
-                time.sleep(0.05)
-            stub = int(pidfile.read_text())
+        with self._run_serving(tmp_path, stop) as (proc, pidfile):
+            server = self._wait_pid(pidfile)
             time.sleep(self._STILL_WAITING)
             assert proc.poll() is None, "a stale marker stopped this attempt's server"
-            os.kill(stub, 0)
+            os.kill(server, 0)
             # This attempt's own marker, once written, still stops it cleanly.
             stop.parent.mkdir(parents=True, exist_ok=True)
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
-            out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
-        finally:
-            self._kill_group(proc)
-        assert proc.returncode == 0, proc.stderr
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        assert proc.returncode == 0, err
         assert "training ended; stopped the vLLM server" in out
 
     def test_the_marker_lives_beside_checkpoints_and_is_per_launch(self):
@@ -2538,12 +2544,14 @@ class TestSlurmExecutorEnv:
 # health gate), which render in every case because the role split is a run-time branch,
 # and the health gate's wall-clock bound and per-host probe-error capture, which render
 # with it, and the #776 stop hunks (the serving ranks' hold loop, rank 0's stop marker
-# and its write), which render in every case for the same reason, and the #872
-# group-signalled server stop (setsid launch, TERM/KILL to the server's whole process
-# group), which renders with them, and the #872 signal traps (HUP beside TERM/INT, and
-# the one-shot group TERM on EXIT), which render with them too, and the #872 round-3
-# input guards (the node-count and integer refusal before the role split, and the
-# serving-host list validation), which render in every case for the same reason.
+# and its write), whose hold loop and marker write render in every case for the same
+# reason while the marker's directory definition renders only when the `vllm` input is
+# unbound (so resume_emit_vllm omits it), and the #872 group-signalled server stop
+# (setsid launch, TERM/KILL to the server's whole process group), which renders with
+# them, and the #872 signal traps (HUP beside TERM/INT, and the one-shot group TERM on
+# EXIT), which render with them too, and the #872 round-3 input guards (the node-count
+# and integer refusal before the role split, and the serving-host list validation),
+# which render in every case for the same reason.
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 

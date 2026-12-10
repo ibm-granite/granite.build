@@ -821,11 +821,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server. The routes remain unauthenticated on the one address each server binds, still
   accepted in `steps/train/distill/images/gpu/scan-ignore` until 2027-05-31; the USAGE
   notes of both steps and that entry now describe what is left. `golden_run_scripts.json`
-  is regenerated — the role split is a run-time branch, so all five cases gain the same
-  in-allocation hunks. The step tests cover a 4-node, 2-server split and a
-  `KD_VLLM_API_PORT` override. On a 2-node SLURM run the trainer found the server, the
-  health gate passed and both on-policy steps trained, with weight syncing off (the sync
-  itself is #869).
+  is regenerated — the role split is a run-time branch, so all five cases gain the
+  in-allocation role-split and health-gate hunks (the stop-marker setup is rendered only
+  when the `vllm` input is unbound, so `resume_emit_vllm` omits it). The step tests
+  cover a 4-node, 2-server split and a `KD_VLLM_API_PORT` override. On a 2-node SLURM
+  run the trainer found the server, the health gate passed and both on-policy steps
+  trained, with weight syncing off (the sync itself is #869).
 
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
