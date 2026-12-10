@@ -141,8 +141,15 @@ def test_huge_outline_stays_within_cap_and_leaves_room_for_text(docs):
     docs("many", headings)
     result = search_docs("many")
     assert "Sections:" in result
-    body = result.split("\n\n---\n\n", 1)[-1].rpartition(_TRUNCATED_MARKER)[0]
-    assert len(body) > _MAX_DOC_CHARS // 8
+    # The outline is cut at a line and says so; the page text still follows
+    # after the separator.
+    outline, separator, rest = result.partition("\n\n---\n\n")
+    assert separator
+    assert re.search(r"\(…[\d,]+ more sections not listed", outline)
+    assert outline.splitlines()[-2].startswith("  - Heading number ")
+    assert "…[cut]" not in outline
+    assert rest.startswith("## Heading number 0\n")
+    assert len(rest.rpartition(_TRUNCATED_MARKER)[0]) > _MAX_DOC_CHARS // 8
     assert _read_all("many") == headings
 
 
@@ -152,6 +159,19 @@ def test_offset_outside_the_text_raises(docs, offset):
     with pytest.raises(DashboardToolError, match="outside"):
         search_docs("spec", offset=offset)
     with pytest.raises(DashboardToolError, match="outside"):
+        search_docs("spec", section="II.4", offset=offset)
+
+
+@pytest.mark.parametrize("offset", ["5", " 5 ", 5.0])
+def test_offset_given_as_a_string_or_float_is_read_as_a_number(docs, offset):
+    docs("spec", _long_spec())
+    assert search_docs("spec", offset=offset) == search_docs("spec", offset=5)
+
+
+@pytest.mark.parametrize("offset", ["abc", "5.5", 5.5, True, [5]])
+def test_offset_that_is_not_a_whole_number_raises(docs, offset):
+    docs("spec", _long_spec())
+    with pytest.raises(DashboardToolError, match="whole number"):
         search_docs("spec", section="II.4", offset=offset)
 
 
@@ -218,6 +238,31 @@ def test_path_reaches_each_copy_of_a_repeated_title(docs, section, body):
     result = search_docs("spec", section=section)
     assert result.startswith("#### Example\n")
     assert body in result
+
+
+def test_same_title_twice_under_one_parent_is_reached_by_rank(docs):
+    doc = "# Top\n## II.4 Steps\n### Example\na\n### Example\nb\n"
+    docs("doc", doc)
+    with pytest.raises(DashboardToolError) as exc_info:
+        search_docs("doc", section="Example")
+    message = str(exc_info.value)
+    assert "Top > II.4 Steps > Example [1]" in message
+    assert "Top > II.4 Steps > Example [2]" in message
+    assert search_docs("doc", section="Top > II.4 Steps > Example [2]").endswith("b\n")
+    assert search_docs("doc", section="II.4 > Example [1]").endswith("a\n")
+    assert search_docs("doc", section="Example [2]").endswith("b\n")
+    headings = _doc_headings(doc)
+    for i in range(len(headings)):
+        assert _find_headings(headings, _heading_path(headings, i)) == [i]
+
+
+def test_title_with_brackets_or_separator_matches_literally(docs):
+    docs(
+        "doc",
+        "# Doc\n\n## Settings > Advanced\n\nA\n\n## Footnote [1]\n\nB\n",
+    )
+    assert search_docs("doc", section="Settings > Advanced").endswith("A\n")
+    assert search_docs("doc", section="footnote [1]").endswith("B\n")
 
 
 def test_path_separator_needs_surrounding_spaces(docs):

@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import difflib
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from itertools import takewhile
 from pathlib import Path
@@ -98,6 +99,8 @@ _OUTLINE_MAX_LEVEL = 3
 _PATH_SEP_RE = re.compile(r"\s+>\s+")
 # Starts the note on a result that stops short of the end of its section or page.
 _TRUNCATED_MARKER = "\n\n...[truncated] "
+# A path part naming one of several same-titled siblings, e.g. "Example [2]".
+_RANK_RE = re.compile(r"^(.*?)\s*\[(\d+)\]$")
 
 
 @dataclass(frozen=True)
@@ -108,11 +111,18 @@ class _Heading:
         level: 1–6, the number of `#` (setext: 1 for `===`, 2 for `---`).
         title: The heading text, without its markup.
         start: Offset in the doc text of the heading's first line.
+        parent: Index of the enclosing heading, or None at the top.
+        rank: 1-based position among the siblings (same parent) with the same
+            title, so a repeated title can be named as "Example [2]".
+        repeated: Whether another sibling has the same title.
     """
 
     level: int
     title: str
     start: int
+    parent: Optional[int] = None
+    rank: int = 1
+    repeated: bool = False
 
 
 def _docs_root() -> Optional[Path]:
@@ -220,16 +230,62 @@ def _doc_headings(text: str) -> list[_Heading]:
             )
             continue
         paragraph = None
-    return headings
+    return _link_headings(headings)
 
 
-def _doc_outline(headings: list[_Heading]) -> str:
-    """Render headings of level 1–3 as an indented bullet list."""
-    return "\n".join(
+def _link_headings(headings: list[_Heading]) -> list[_Heading]:
+    """Fill in each heading's parent, and its rank among same-titled siblings."""
+    stack: list[int] = []  # indexes of the headings enclosing the current one
+    parents: list[Optional[int]] = []
+    for i, h in enumerate(headings):
+        while stack and headings[stack[-1]].level >= h.level:
+            stack.pop()
+        parents.append(stack[-1] if stack else None)
+        stack.append(i)
+    keys = [(parents[i], _normalize_heading(h.title)) for i, h in enumerate(headings)]
+    totals = Counter(keys)
+    seen: Counter[tuple[Optional[int], str]] = Counter()
+    linked = []
+    for h, parent, key in zip(headings, parents, keys):
+        seen[key] += 1
+        linked.append(
+            replace(h, parent=parent, rank=seen[key], repeated=totals[key] > 1)
+        )
+    return linked
+
+
+def _doc_outline(headings: list[_Heading], limit: int = _MAX_DOC_CHARS) -> str:
+    """Render headings of level 1–3 as an indented bullet list.
+
+    Args:
+        headings: The doc's headings, from _doc_headings.
+        limit: Most characters to use. A longer outline is cut at a line and
+            ends by saying how many headings it leaves out.
+
+    Returns:
+        The outline, or "" if there are no headings of level 1–3.
+    """
+    lines = [
         "  " * (h.level - 1) + "- " + h.title
         for h in headings
         if h.level <= _OUTLINE_MAX_LEVEL
+    ]
+    outline = "\n".join(lines)
+    if len(outline) <= limit:
+        return outline
+    kept: list[str] = []
+    used = 120  # room for the line saying what's left out
+    for line in lines:
+        if used + len(line) + 1 > limit:
+            break
+        kept.append(line)
+        used += len(line) + 1
+    left = len(lines) - len(kept)
+    kept.append(
+        f"(…{left:,} more sections not listed — read a section above to see its "
+        f"subsections, or read on by offset)"
     )
+    return _clip("\n".join(kept), limit)
 
 
 def _normalize_heading(title: str) -> str:
@@ -246,27 +302,32 @@ def _contains(title: str, wanted: str) -> bool:
 def _ancestors(headings: list[_Heading], index: int) -> list[int]:
     """Indexes of the headings that enclose headings[index], outermost first."""
     found: list[int] = []
-    level = headings[index].level
-    for i in range(index - 1, -1, -1):
-        if headings[i].level < level:
-            found.append(i)
-            level = headings[i].level
+    parent = headings[index].parent
+    while parent is not None:
+        found.append(parent)
+        parent = headings[parent].parent
     return found[::-1]
 
 
 def _heading_path(headings: list[_Heading], index: int) -> str:
     """The " > "-joined titles from the outermost enclosing heading down to
-    headings[index] — a `section` value that names it even if its title repeats."""
-    return " > ".join(headings[i].title for i in [*_ancestors(headings, index), index])
+    headings[index] — a `section` value that names it even if its title repeats.
+    A title its siblings share gets its rank, as "Example [2]"."""
+    return " > ".join(
+        headings[i].title + (f" [{headings[i].rank}]" if headings[i].repeated else "")
+        for i in [*_ancestors(headings, index), index]
+    )
 
 
 def _find_headings(headings: list[_Heading], section: str) -> list[int]:
     """Find the headings a search_docs `section` names.
 
     `section` is a title, a number like "II.4", or a distinctive part of a
-    title; optionally preceded by enclosing headings, as "II.4 > Example".
-    Exact title matches are tried first, then matches at word boundaries.
-    Case and backticks are ignored.
+    title; optionally preceded by enclosing headings, as "II.4 > Example", and
+    followed by a rank among same-titled siblings, as "Example [2]". The whole
+    of `section` is tried as an exact title first, so a title that itself
+    contains " > " still matches. Then exact title matches are tried, then
+    matches at word boundaries. Case and backticks are ignored.
 
     Args:
         headings: The doc's headings, from _doc_headings.
@@ -276,18 +337,38 @@ def _find_headings(headings: list[_Heading], section: str) -> list[int]:
         Indexes of the matching headings: none, one, or (if `section` is
         ambiguous) several, in document order.
     """
-    *outer, wanted = (_normalize_heading(p) for p in _PATH_SEP_RE.split(section))
-    if not wanted or not all(outer):
-        return []
     titles = [_normalize_heading(h.title) for h in headings]
+    literal = _normalize_heading(section)
+    hits = [i for i, t in enumerate(titles) if t == literal]
+    if hits:
+        return hits
+
+    parts: list[tuple[str, Optional[int]]] = []
+    for raw in _PATH_SEP_RE.split(section):
+        m = _RANK_RE.match(raw.strip())
+        title, rank = (m.group(1), int(m.group(2))) if m else (raw, None)
+        parts.append((_normalize_heading(title), rank))
+    *outer, (wanted, wanted_rank) = parts
+    if not wanted or not all(title for title, _ in outer):
+        return []
+
+    def named(index: int, title: str, rank: Optional[int], test) -> bool:
+        return test(titles[index], title) and rank in (None, headings[index].rank)
 
     def enclosed(index: int) -> bool:
         # Each outer part matches an enclosing heading, in order.
-        chain = iter(titles[i] for i in _ancestors(headings, index))
-        return all(any(_contains(t, part) for t in chain) for part in outer)
+        chain = iter(_ancestors(headings, index))
+        return all(
+            any(named(j, title, rank, _contains) for j in chain)
+            for title, rank in outer
+        )
 
-    for matches in (str.__eq__, _contains):
-        hits = [i for i, t in enumerate(titles) if matches(t, wanted) and enclosed(i)]
+    for test in (str.__eq__, _contains):
+        hits = [
+            i
+            for i in range(len(headings))
+            if named(i, wanted, wanted_rank, test) and enclosed(i)
+        ]
         if hits:
             return hits
     return []
@@ -373,13 +454,10 @@ def _read_section(
     """
     hits = _find_headings(headings, section)
     if not hits:
-        outline = _doc_outline(headings) or "(this page has no headings)"
+        outline = _doc_outline(headings, limit=_MAX_DOC_CHARS - 500)
         raise DashboardToolError(
-            _clip(
-                f"No section matching {section!r} in topic {topic!r}. "
-                f"Its sections are:\n{outline}",
-                _MAX_DOC_CHARS,
-            )
+            f"No section matching {section!r} in topic {topic!r}. "
+            f"Its sections are:\n{outline or '(this page has no headings)'}"
         )
     if len(hits) > 1:
         paths = "\n".join(f"- {_heading_path(headings, i)}" for i in hits)
@@ -399,6 +477,24 @@ def _read_section(
         offset,
         f"call search_docs again with the same topic and section and offset={{offset}}",
         extra=_subsection_note(headings, index) if offset == 0 else "",
+    )
+
+
+def _as_offset(value: Any) -> Optional[int]:
+    """Read search_docs' `offset` argument, which comes from the model unchecked:
+    a whole number, or a string or float holding one.
+
+    Raises:
+        DashboardToolError: It's anything else.
+    """
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    raise DashboardToolError(
+        f"offset must be a whole number of characters, not {value!r}."
     )
 
 
@@ -431,8 +527,10 @@ def search_docs(
 
     Raises:
         DashboardToolError: Unknown topic or section, an ambiguous section,
-            or an offset outside the text.
+            or an offset that isn't a whole number inside the text.
     """
+    offset = _as_offset(offset)
+    section = None if section is None else str(section)
     target = _resolve_doc(topic)
     text = target.read_text(encoding="utf-8", errors="replace")
     headings = _doc_headings(text)
@@ -444,19 +542,28 @@ def search_docs(
     read_on = (
         "call search_docs again with the same topic, no section, and offset={offset}"
     )
-    outline = _doc_outline(headings)
-    if offset is not None or len(text) <= _MAX_DOC_CHARS or not outline:
+    if offset is not None or len(text) <= _MAX_DOC_CHARS or not headings:
         return _fit_doc(text, offset or 0, read_on)
-    head = (
+    intro = (
         f"[This page is {len(text):,} characters, over the {_MAX_DOC_CHARS:,}-character "
         f"limit, so it is shown as its list of sections followed by as much of its "
         f"opening as fits. To read one part, call search_docs again with "
         f"topic={topic!r} and `section` set to a heading below — its full title, its "
-        f'number (e.g. "II.4") or a distinctive part of it.]\n\n'
-        f"Sections:\n{outline}\n\n---\n\n"
+        f'number (e.g. "II.4") or a distinctive part of it.]\n\nSections:\n'
     )
+    separator = "\n\n---\n\n"
+    # The outline gets what's left of the head's half of the cap (see _fit_doc).
+    outline = _doc_outline(
+        headings, limit=_MAX_DOC_CHARS // 2 - len(intro) - len(separator)
+    )
+    if not outline:  # headings, but none of level 1–3
+        return _fit_doc(text, 0, read_on)
     return _fit_doc(
-        text, 0, read_on, head=head, extra=" Or ask for a section, as above."
+        text,
+        0,
+        read_on,
+        head=intro + outline + separator,
+        extra=" Or ask for a section, as above.",
     )
 
 

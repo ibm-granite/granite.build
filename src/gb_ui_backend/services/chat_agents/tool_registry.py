@@ -413,8 +413,9 @@ def build_dashboard_tools(
                             'next heading at the same level: its title, its number (e.g. "II.4"), '
                             "or a distinctive part of it. Case and backticks are ignored. If a "
                             "title repeats, put the headings it's under first, separated by "
-                            '" > " (e.g. "II.4 > Example"); an ambiguous `section` returns '
-                            "the paths to choose from."
+                            '" > " (e.g. "II.4 > Example"), and if it repeats under one '
+                            'heading, add its rank (e.g. "Example [2]"). An ambiguous '
+                            "`section` returns the paths to choose from."
                         ),
                     },
                     "offset": {
