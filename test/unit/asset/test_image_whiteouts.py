@@ -12,6 +12,7 @@ a second copy -- and run the module as a subprocess, asserting its 0/1/2
 exit contract: 0 = no whiteouts, 1 = whiteouts found, 2 = could not read.
 """
 
+import gzip
 import io
 import json
 import subprocess
@@ -89,6 +90,23 @@ def test_a_layer_with_a_whiteout_entry_is_exit_1(tmp_path):
     assert "opt/evals/.wh..wh..opq" in result.stdout
 
 
+def test_a_gzip_compressed_layer_with_a_whiteout_is_exit_1(tmp_path):
+    # The nested r|* open must see through the compression: a whiteout inside
+    # a gzip layer counts exactly like one in a plain layer.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(
+            archive,
+            "a/layer.tar",
+            gzip.compress(_layer_tar(["opt/evals/.wh.deleted"])),
+        )
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 1
+    assert "a/layer.tar:" in result.stdout
+    assert "opt/evals/.wh.deleted" in result.stdout
+
+
 def test_clean_layers_are_exit_0(tmp_path):
     # One layer listed twice: the manifest may repeat a path (the legacy
     # layout's duplicate diffIDs).
@@ -123,6 +141,65 @@ def test_a_truncated_archive_is_exit_2(tmp_path):
     result = _run(tar)
     assert result.returncode == 2
     assert "could not read" in result.stderr
+
+
+def test_an_archive_cut_within_the_first_member_header_is_exit_2(tmp_path):
+    # The other truncation point: not even the first member's 512-byte header
+    # is whole, so the outer stream itself does not open.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+        _add_manifest(archive, ["a/layer.tar"])
+    tar.write_bytes(tar.read_bytes()[:100])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "could not read" in result.stderr
+
+
+def test_an_archive_without_a_manifest_is_exit_2(tmp_path):
+    # Layers present and clean, but no manifest.json member at all: the gate
+    # cannot know what is a layer, so it refuses rather than pass.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "no readable manifest.json" in result.stderr
+
+
+def test_an_unparseable_manifest_is_exit_2(tmp_path):
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+        _add_file(archive, "manifest.json", b"not json")
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not valid JSON" in result.stderr
+
+
+def test_a_manifest_entry_without_layers_is_exit_2(tmp_path):
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+        _add_file(
+            archive, "manifest.json", json.dumps([{"Config": "config.json"}]).encode()
+        )
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "no Layers array" in result.stderr
+
+
+def test_a_truncated_layer_is_exit_2(tmp_path):
+    # A listed layer that is present but does not parse as a tar (cut in half
+    # mid-member of the NESTED tar): the entries-is-False branch in main.
+    layer = _layer_tar(fill=65536)
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", layer[: len(layer) // 2])
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
 
 
 def test_a_symlinked_layer_resolves_to_its_clean_target(tmp_path):
