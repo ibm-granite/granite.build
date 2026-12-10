@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Tests for the stateless SSO flow: /oidc/authorize, /oidc/remote-callback,
-/oidc/token."""
+/oidc/token, /oidc/refresh."""
 
 import base64
 import json
@@ -566,6 +566,129 @@ def test_steps_on_separate_app_instances():
 
 
 # ---------------------------------------------------------------------------
+# /oidc/refresh
+# ---------------------------------------------------------------------------
+
+
+def _provider_resp(status_code, body):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json.return_value = body
+    return resp
+
+
+class TestOIDCRefresh:
+    def _refresh(self, provider_resp=None, side_effect=None, refresh_token="rt_old"):
+        with patch(
+            "gbserver.api.auth_routes.requests.post",
+            return_value=provider_resp,
+            side_effect=side_effect,
+        ) as post:
+            resp = _client().post(
+                "/oidc/refresh", json={"refresh_token": refresh_token}
+            )
+        return resp, post
+
+    def test_refreshes_with_client_secret(self):
+        resp, post = self._refresh(
+            _provider_resp(
+                200,
+                {
+                    "access_token": "at_new",
+                    "id_token": _id_token(),
+                    "refresh_token": "rt_new",
+                    "expires_in": 300,
+                },
+            )
+        )
+
+        assert resp.status_code == 200
+        assert resp.headers["cache-control"] == "no-store"
+        # No access_token or expires_in: the CLI sends and times the id_token.
+        assert resp.json() == {
+            "id_token": _id_token(),
+            "refresh_token": "rt_new",
+            "user_info": {
+                "sub": "user-1",
+                "email": "user@example.com",
+                "preferred_username": "u1",
+            },
+            "username": "user@example.com",
+        }
+        assert post.call_args.args[0] == ENDPOINTS.token_endpoint
+        # No scope: the provider keeps the login's.
+        assert post.call_args.kwargs["data"] == {
+            "grant_type": "refresh_token",
+            "refresh_token": "rt_old",
+            "client_id": "test-client-id",
+            "client_secret": "test-client-secret",
+        }
+
+    def test_unrotated_refresh_token_comes_back_empty(self):
+        resp, _ = self._refresh(_provider_resp(200, {"id_token": _id_token()}))
+        assert resp.status_code == 200
+        assert resp.json()["refresh_token"] == ""
+
+    def test_no_id_token_is_unsupported(self):
+        """OIDC Core 12.2 lets a provider omit it; that's not worth retrying."""
+        resp, _ = self._refresh(_provider_resp(200, {"access_token": "at_new"}))
+        assert resp.status_code == 400
+        assert resp.json()["code"] == "refresh_unsupported"
+
+    def test_rejected_refresh_token(self):
+        resp, _ = self._refresh(
+            _provider_resp(
+                400,
+                {
+                    "error": "invalid_grant",
+                    "error_description": "token rt_old has expired",
+                },
+            )
+        )
+        assert resp.status_code == 400
+        assert resp.json()["code"] == "invalid_grant"
+        assert "rt_old" not in resp.text
+
+    def test_rejected_refresh_token_is_not_logged(self, caplog):
+        self._refresh(
+            _provider_resp(
+                400,
+                {"error": "invalid_grant", "error_description": "rt_old is revoked"},
+            )
+        )
+        assert "rt_old" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "provider_resp",
+        [
+            _provider_resp(503, {}),
+            _provider_resp(401, {"error": "invalid_client"}),
+            _provider_resp(400, {"error": "invalid_client"}),
+        ],
+    )
+    def test_provider_or_client_failure_is_retryable(self, provider_resp):
+        resp, _ = self._refresh(provider_resp)
+        assert resp.status_code == 502
+        assert "code" not in resp.json()
+
+    def test_unreachable_provider_is_retryable(self):
+        resp, _ = self._refresh(side_effect=ConnectionError("down"))
+        assert resp.status_code == 502
+
+    def test_no_usable_username(self):
+        resp, _ = self._refresh(
+            _provider_resp(200, {"id_token": _id_token(email=None)})
+        )
+        assert resp.status_code == 502
+        assert "no 'email' claim" in resp.json()["detail"]
+
+    def test_empty_refresh_token_is_invalid(self):
+        resp, post = self._refresh(refresh_token="")
+        assert resp.status_code == 422
+        post.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
 # Auth middleware exemption
 # ---------------------------------------------------------------------------
 
@@ -599,6 +722,20 @@ class TestMiddlewareExemption:
             )
         assert resp.status_code == 200
 
+    def test_refresh_post_needs_no_bearer(self):
+        client = TestClient(self._app())
+        with (
+            patch.dict(os.environ, {"GBSERVER_AUTH_MODE": "oidc"}),
+            patch(
+                "gbserver.api.auth_routes.requests.post",
+                return_value=_provider_token_ok(),
+            ),
+        ):
+            resp = client.post(
+                "/api/v1/auth/oidc/refresh", json={"refresh_token": "rt"}
+            )
+        assert resp.status_code == 200
+
     @pytest.mark.parametrize(
         "path",
         [
@@ -606,6 +743,7 @@ class TestMiddlewareExemption:
             # Only the exact token path is exempt, not the whole auth prefix.
             "/api/v1/auth/oidc/authorize",
             "/api/v1/auth/oidc/token/extra",
+            "/api/v1/auth/oidc/refresh/extra",
         ],
     )
     def test_other_posts_still_need_auth(self, path):

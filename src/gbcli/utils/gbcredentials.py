@@ -57,14 +57,14 @@ class GBTomlConfig:
             self._config = {}
 
     @contextmanager
-    def _locked(self):
+    def _locked(self, timeout: float = 3):
         import portalocker  # pulls in redis; only needed on write
 
         os.makedirs(self._config_dir, exist_ok=True)
         # Sidecar lock: the file itself is replaced on every write, so a lock on
         # its inode would not exclude the next writer.
         try:
-            with portalocker.Lock(f"{self._config_path}.lock", "a", timeout=3):
+            with portalocker.Lock(f"{self._config_path}.lock", "a", timeout=timeout):
                 yield
         except portalocker.LockException as e:
             raise ConfigLockException(
@@ -102,13 +102,14 @@ class GBTomlConfig:
                 self._apply(op, section, key, value)
             self._write_atomic()
 
-    def update(self, fn):
+    def update(self, fn, lock_timeout: float = 3):
         """Run ``fn(self)`` on freshly read content under the lock, then write it.
 
         For read-modify-write changes that must not interleave with another
-        process; ``save()`` alone is last-writer-wins per key.
+        process; ``save()`` alone is last-writer-wins per key. If ``fn`` raises,
+        nothing is written.
         """
-        with self._locked():
+        with self._locked(lock_timeout):
             self._pending = []
             self.load()
             result = fn(self)
@@ -274,8 +275,10 @@ def get_user_token() -> str:
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():
             creds.check_permissions()
-            token = creds.get("id_token", section=creds.sso_section)
-            return token or ""
+            token = creds.get("id_token", section=creds.sso_section) or ""
+            from gbcli.utils.sso_refresh import auto_refresh
+
+            return auto_refresh(creds, token)
 
     if default_provider == "apikey":
         if creds.check_gbserver_values():

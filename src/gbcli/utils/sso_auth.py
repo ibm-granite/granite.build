@@ -7,7 +7,8 @@ the code, and the CLI's PKCE verifier proves it started the login.
 
 The code reaches the CLI on a loopback listener (default) or, with
 ``--remote``, as a verification code the user pastes from gbserver's page.
-The CLI then redeems it via gbserver's ``/oidc/token``.
+The CLI then redeems it via gbserver's ``/oidc/token``, and later renews the
+id_token with the refresh token via ``/oidc/refresh``.
 """
 
 import base64
@@ -54,6 +55,22 @@ class AuthFlowResult(BaseModel):
     user_info: SSOUserInfo
     # gbserver's username for this login; empty from older servers.
     username: str = ""
+
+
+class RefreshResult(BaseModel):
+    id_token: str
+    # Empty unless the provider rotated it.
+    refresh_token: str = ""
+    user_info: SSOUserInfo
+    username: str = ""
+
+
+class SSORefreshError(Exception):
+    """A refresh that may work if tried again later."""
+
+
+class SSORefreshRejected(SSORefreshError):
+    """The refresh token can't be used again; the user must log in."""
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +319,35 @@ class SSOLoginClient:
             id_token=data.get("id_token", ""),
             refresh_token=data.get("refresh_token", ""),
             expires_in=data.get("expires_in", 0),
+            user_info=SSOUserInfo.model_validate(data.get("user_info") or {}),
+            username=data.get("username") or "",
+        )
+
+    def refresh(self, refresh_token: str, timeout: float = 15) -> RefreshResult:
+        """Trade *refresh_token* for a new id_token via gbserver."""
+        try:
+            resp = requests.post(
+                f"{self.gbserver_auth_base}/oidc/refresh",
+                json={"refresh_token": refresh_token},
+                timeout=timeout,
+            )
+        except requests.RequestException as e:
+            raise SSORefreshError(f"cannot reach gbserver: {e}") from e
+        if resp.status_code == 404:
+            raise SSORefreshError("this gbserver doesn't support SSO refresh")
+        if resp.status_code == 400:
+            # Every 400 here means the refresh token is spent.
+            raise SSORefreshRejected(_response_detail(resp))
+        if resp.status_code != 200:
+            raise SSORefreshError(
+                f"gbserver returned {resp.status_code}: {_response_detail(resp)}"
+            )
+        data = resp.json()
+        if not data.get("id_token"):
+            raise SSORefreshError("gbserver returned no id_token")
+        return RefreshResult(
+            id_token=data["id_token"],
+            refresh_token=data.get("refresh_token") or "",
             user_info=SSOUserInfo.model_validate(data.get("user_info") or {}),
             username=data.get("username") or "",
         )

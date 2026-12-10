@@ -109,6 +109,7 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 |------------|---------|
 | `gb auth login [--server URL] [--context NAME] [--token \| --sso \| --api-key]` | Authenticate. Without a flag, uses the server's preferred flow; `--sso` uses single sign-on (see below); `--api-key` uses gbserver API credentials. `--server` adds (and switches to) a context for that server. |
 | `gb auth provider [--set <provider>]` | Show or change the default auth provider. |
+| `gb auth refresh` | Renew the SSO login now with its refresh token (SSO logins only). |
 
 #### SSO login (`--sso`)
 
@@ -131,6 +132,27 @@ sign in through a URL that your own `gb` printed.
 The paste is hidden. If a long code is reported as not valid on macOS, the
 terminal's 1024-byte input line limit may have cut it; see the
 [auth design notes](../rest-api/multi-provider-authentication.md#token-exchange-proxy).
+
+#### SSO refresh
+
+An SSO login lasts only as long as its id_token (often an hour or two). When
+the SSO provider also issued a refresh token, `gb` renews the login itself: any
+command that sends credentials to gbserver first refreshes the id_token if it
+expires within the margin below. This happens silently; problems are reported
+on stderr, never stdout, and `gb` never opens a browser for it. A refresh can't
+outlast the provider's own session: once the provider rejects the refresh
+token, run `gb auth login --sso` again.
+
+`gb auth refresh` refreshes right away, however long the id_token has left, and
+prints its new expiry. It exits with status 1 for a login that isn't SSO, has
+no refresh token, or whose refresh fails.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `GB_AUTH_AUTO_REFRESH` | on | `0`, `false`, `no` or `off` turns off the automatic refresh; `gb auth refresh` still works. |
+| `GB_AUTH_REFRESH_MARGIN_MINUTES` | `15` | Refresh automatically once the id_token has this many minutes or fewer left. `0` waits until it has expired. |
+
+GitHub and API-key logins are never refreshed.
 
 ### `space` — work with spaces
 

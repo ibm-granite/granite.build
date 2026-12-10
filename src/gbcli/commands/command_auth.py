@@ -14,7 +14,7 @@ from gbcli.services import service_context
 from gbcli.utils.click_utils import FileOrStringParamType
 from gbcli.utils.context import ContextError, cli_config, github_domain
 from gbcli.utils.gbconstants import PROJECT_NAME, SSO_REDIRECT_PORT
-from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
+from gbcli.utils.gbcredentials import SSO_PROVIDER, ConfigLockException, GBCredentials
 from gbcli.utils.gbserver_errors import GBServerHTTPError
 from gbcli.utils.utils import check_runnable_browser, local_browser_unavailable_reason
 from gbcommon.types.constants import get_gh_credentials_section
@@ -316,6 +316,65 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
         click.echo("❌ GitHub authentication failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
     return False
+
+
+@cli.command("refresh")
+@context_option
+@click.pass_context
+def refresh(ctx):
+    """Renew the SSO login now, using its refresh token."""
+    from gbcli.utils.context import server_url
+    from gbcli.utils.sso_auth import SSORefreshError, SSORefreshRejected
+    from gbcli.utils.sso_refresh import NoRefreshToken, format_expiry, id_token_expiry
+
+    creds = GBCredentials()
+    raw = "apikey" if cli_config().api_key_only else (creds.provider or "github")
+    if raw != SSO_PROVIDER:
+        click.echo(
+            "❌ Error: 'gb auth refresh' applies only to SSO logins (current "
+            f"provider: {_INTERNAL_TO_DISPLAY.get(raw, raw)}).",
+            err=True,
+        )
+        ctx.exit(1)
+        return
+    if not creds.check_sso_values():
+        click.echo(
+            "❌ Error: No SSO credentials found. Run 'gb auth login --sso'.", err=True
+        )
+        ctx.exit(1)
+        return
+    try:
+        id_token = GBClient.Auth().refresh_sso()
+    except NoRefreshToken:
+        click.echo(
+            "❌ Error: This SSO login has no refresh token (the SSO provider issued "
+            "none, or it was rejected earlier). Run 'gb auth login --sso'.",
+            err=True,
+        )
+        ctx.exit(1)
+        return
+    except SSORefreshRejected as e:
+        click.echo(
+            f"❌ Error: The SSO login can't be renewed: {e}\n"
+            "Run 'gb auth login --sso'.",
+            err=True,
+        )
+        ctx.exit(1)
+        return
+    except (SSORefreshError, ConfigLockException, OSError) as e:
+        click.echo(f"❌ Error: SSO refresh failed: {e}", err=True)
+        ctx.exit(1)
+        return
+
+    login = GBCredentials().get("login", section=creds.sso_section) or ""
+    exp = id_token_expiry(id_token)
+    valid = ""
+    if exp is not None:
+        minutes = max(int(exp - time.time()) // 60, 0)
+        valid = (
+            f"; valid until {format_expiry(exp)} ({minutes // 60}h{minutes % 60:02d}m)"
+        )
+    click.echo(f"✅ Refreshed SSO login for {login} on {server_url()}{valid}.")
 
 
 @cli.command("provider")
