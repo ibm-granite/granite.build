@@ -411,7 +411,19 @@ def build_dashboard_tools(
                         "description": (
                             "Optional. A heading of the page to read on its own, up to the "
                             'next heading at the same level: its title, its number (e.g. "II.4"), '
-                            "or a distinctive part of it. Case and backticks are ignored."
+                            "or a distinctive part of it. Case and backticks are ignored. If a "
+                            "title repeats, put the headings it's under first, separated by "
+                            '" > " (e.g. "II.4 > Example"); an ambiguous `section` returns '
+                            "the paths to choose from."
+                        ),
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": (
+                            "Optional. Where to start reading in the section (or page), in "
+                            "characters. A result cut short ends with a note giving the "
+                            "offset to pass to read on."
                         ),
                     },
                 },
