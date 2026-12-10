@@ -237,19 +237,19 @@ Two measurements with mergekit 0.1.5 on a CPU: a peak of 1.25 GB for the example
   node) does not, and the staged model can be as large as the output. Remove leftover
   `.mergekit-stage.*` directories by hand.
 
-## Running on BlueVela
+## Running on the templated SLURM environment
 
-The step runs on the CPU by default. BlueVela's environment sends jobs to the `gpu-mid` partition with an `h200` constraint, and that partition's submit filter rejects a job with no GPUs. For a CPU merge, send the step to the `cpu` partition and clear the constraint, as the environment does for its own hfpull and hfpush steps (`configurations/templates/environments/skypilot-slurm/environment.yaml`):
+The step runs on the CPU by default. The templated `skypilot-slurm` environment (`configurations/templates/environments/skypilot-slurm/environment.yaml`) sends jobs to the site's GPU partition, optionally with a GPU constraint, and a site's GPU partition may reject a job with no GPUs. For a CPU merge, send the step to the CPU partition and clear the constraint, as the environment does for its own hfpull and hfpush steps:
 
 ```yaml
 - step_uri: space://steps/merge/mergekit
   config:
-    zone: cpu
+    zone: "{{ environment.variables.CPU_PARTITION }}"
     launcher_config:
       sbatch_options: {constraint: null}
       resources: {memory: "16"}
 ```
 
-Not yet verified by a BlueVela build test.
+Set `resources.memory` only where the cluster enforces per-job memory (see [Memory](#memory)). The step's `slurm-templated` build test (`steps/merge/mergekit/skypilot/test-data/slurm-templated/build.yaml` in the granite.build repository) uses this `zone` and `constraint`, without a memory request.
 
 For the step framework, see `steps/README.md` in the granite.build repository.

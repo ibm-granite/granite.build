@@ -758,7 +758,7 @@ both test modes: `make publish-step` copies the whole `test-data/<cluster>/` fol
 environment included. The step still comes from the generated space, so the test
 exercises your local source.
 
-For example, [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/)
+For example, [`aux/byoc/skypilot/test-data/slurm-templated/`](aux/byoc/skypilot/test-data/slurm-templated/)
 runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
 that environment, copy your rendered one
 (`$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, from

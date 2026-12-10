@@ -1,0 +1,29 @@
+# Test-local space for the Skypilot/BlueVela-SLURM file_mounts build test.
+#
+# Mirrors configurations/spaces/local so environments, assetstores, and builtin
+# steps resolve from the shared assets directory — but ALSO carries the
+# test-specific `steps/filemount-check` step in its own tree. The space's own
+# directory is the first base_uri (see build/space.py), so
+# `space://steps/filemount-check` resolves here; `space://assetstores/hf` and the
+# builtins come from configurations/assets, and the templated
+# `space://home/environments/skypilot-slurm` from the developer's GB home assets
+# (the last base_uri, written by `make templated-envs`).
+#
+# The environment's `IdentityKey` (the secret its parameter file's SSH_KEY_SECRET
+# names) must resolve in THIS space: with the `local` secret manager, secrets are
+# keyed on the space.yaml name, so define that secret for
+# `filemount-slurm-templated-test` as well as for `public` (see
+# docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs).
+#
+# (An internal copy of this test in granite.build.internal keeps the remote
+# gb-test space and the ibmcloud secret manager.)
+name: filemount-slurm-templated-test
+secret_manager:
+  type: local
+  config: {}
+base_uris:
+  # Relative path resolves against this space.yaml's directory. Eight `..`, as in
+  # the sibling lsf_templated/filemount space (same depth).
+  - file://../../../../../../../../configurations/assets
+  # The developer's templated environments (make templated-envs).
+  - file://$GB_HOME/configurations/assets

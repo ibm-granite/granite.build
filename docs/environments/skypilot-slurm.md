@@ -250,7 +250,7 @@ step types not listed under `config.steps` (see
 step with no `zone` of its own thus lands on the environment's partition, while the step types listed
 under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template) take their
 per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures under
-`test-data/integration/ibm/buildrunner/skypilot/slurm_bluevela/` run on BlueVela (reached through its
+`test-data/integration/ibm/buildrunner/skypilot/slurm_templated/` run on BlueVela (reached through its
 SLURM login nodes) via the templated `skypilot-slurm` environment, whose default partition, rendered
 with BlueVela's parameters, is `gpu-mid`.
 
