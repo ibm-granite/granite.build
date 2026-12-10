@@ -68,8 +68,8 @@ config:
     ssh_host_key_verification: $${SSH_HOST_KEY_VERIFICATION}
   # Retry a step whose bsub job fails with a transient error (see
   # docs/builds/retry.md). enabled and max_retries are the defaults, spelled out.
-  # No `strategies:` key, so Lsf's default list applies (LsfTransientError and
-  # AsperaFailure); listing strategies here would replace that whole list.
+  # No `strategies:` key, so Lsf's default list applies (LsfTransientError);
+  # listing strategies here would replace that whole list.
   retry:
     enabled: true
     max_retries: 3

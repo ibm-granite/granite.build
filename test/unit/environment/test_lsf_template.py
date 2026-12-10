@@ -26,7 +26,6 @@ from libgbtest.site_template import (
 )
 
 from gbserver.environment.lsf import Lsf
-from gbserver.resilience.strategies import AsperaRetryStrategy
 from gbserver.resilience.strategies.lsf_transient_error import (
     LsfTransientErrorRetryStrategy,
 )
@@ -153,11 +152,13 @@ def test_bsub_and_workload_defaults(rendered: Dict[str, Any]) -> None:
 
 
 def test_retry_keeps_lsf_default_strategies(rendered: Dict[str, Any]) -> None:
-    """No `strategies:` key, so Lsf's whole default list applies (not just one)."""
+    """No `strategies:` key, so Lsf's default list applies, as `_get_default_retry_strategies`
+    returns it."""
     lsf = _make_lsf(rendered)
     lsf.config = EnvironmentConfig(**rendered)  # set by the patched-out base __init__
     types = [type(s) for s in lsf._get_retry_strategies()]
-    assert types == [LsfTransientErrorRetryStrategy, AsperaRetryStrategy]
+    assert types == [type(s) for s in lsf._get_default_retry_strategies()]
+    assert types == [LsfTransientErrorRetryStrategy]
 
 
 def test_empty_optional_keys_leave_settings_out(tmp_path: Path) -> None:
