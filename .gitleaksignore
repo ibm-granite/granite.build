@@ -24,6 +24,9 @@
 c80970c8890162a5b54ee361cd036dc0c990f7c3:steps/eval/tbench/src/tbench.py:generic-api-key:111
 c80970c8890162a5b54ee361cd036dc0c990f7c3:steps/eval/tbench/src/tbench.py:generic-api-key:141
 c80970c8890162a5b54ee361cd036dc0c990f7c3:steps/eval/tbench/src/tbench.py:generic-api-key:70
+1a8cfbdaf122497b5866e864517b4b88af2e6761:steps/eval/tbench/src/tbench.py:generic-api-key:141
+# Fake API key ('k-0123456789') in the nemoskills generic-bridge redaction test
+1a8cfbdaf122497b5866e864517b4b88af2e6761:steps/eval/nemoskills/tests/test_generic.py:generic-api-key:439
 # Fake tokens in the secret-redaction unit test (ghp_0123..., sk_live_...abcdefghij..., AWS docs example key)
 ad7dccd5663f7172c280ac2c8de1d5eb8ab442b5:test/unit/utils/test_redaction.py:generic-api-key:187
 ad7dccd5663f7172c280ac2c8de1d5eb8ab442b5:test/unit/utils/test_redaction.py:generic-api-key:190
