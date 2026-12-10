@@ -616,6 +616,8 @@ class TestOIDCRefresh:
             "username": "user@example.com",
         }
         assert post.call_args.args[0] == ENDPOINTS.token_endpoint
+        # Shorter than the CLI's 15s, so a rotated refresh token isn't lost.
+        assert post.call_args.kwargs["timeout"] == 10
         # No scope: the provider keeps the login's.
         assert post.call_args.kwargs["data"] == {
             "grant_type": "refresh_token",
@@ -664,9 +666,21 @@ class TestOIDCRefresh:
             _provider_resp(503, {}),
             _provider_resp(401, {"error": "invalid_client"}),
             _provider_resp(400, {"error": "invalid_client"}),
+            # Not the refresh token's fault: it must survive these.
+            _provider_resp(429, {"error": "slow_down"}),
+            _provider_resp(403, {}),
+            _provider_resp(400, {"error": "unauthorized_client"}),
+            _provider_resp(400, {"error": "invalid_request"}),
         ],
     )
     def test_provider_or_client_failure_is_retryable(self, provider_resp):
+        resp, _ = self._refresh(provider_resp)
+        assert resp.status_code == 502
+        assert "code" not in resp.json()
+
+    def test_unreadable_provider_response_is_retryable(self):
+        provider_resp = _provider_resp(200, None)
+        provider_resp.json.side_effect = ValueError("not JSON")
         resp, _ = self._refresh(provider_resp)
         assert resp.status_code == 502
         assert "code" not in resp.json()

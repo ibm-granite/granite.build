@@ -333,7 +333,8 @@ class SSOLoginClient:
             )
         except requests.RequestException as e:
             raise SSORefreshError(f"cannot reach gbserver: {e}") from e
-        if resp.status_code == 404:
+        # 404, or 401 from a server whose auth middleware doesn't exempt it.
+        if resp.status_code in (401, 404):
             raise SSORefreshError("this gbserver doesn't support SSO refresh")
         if resp.status_code == 400:
             # Every 400 here means the refresh token is spent.
@@ -342,12 +343,13 @@ class SSOLoginClient:
             raise SSORefreshError(
                 f"gbserver returned {resp.status_code}: {_response_detail(resp)}"
             )
-        data = resp.json()
-        if not data.get("id_token"):
-            raise SSORefreshError("gbserver returned no id_token")
-        return RefreshResult(
-            id_token=data["id_token"],
-            refresh_token=data.get("refresh_token") or "",
-            user_info=SSOUserInfo.model_validate(data.get("user_info") or {}),
-            username=data.get("username") or "",
-        )
+        try:
+            data = resp.json()
+            return RefreshResult(
+                id_token=data["id_token"],
+                refresh_token=data.get("refresh_token") or "",
+                user_info=SSOUserInfo.model_validate(data.get("user_info") or {}),
+                username=data.get("username") or "",
+            )
+        except Exception as e:  # e.g. a proxy's HTML page
+            raise SSORefreshError("gbserver's refresh response is unreadable") from e

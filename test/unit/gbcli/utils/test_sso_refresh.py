@@ -195,6 +195,16 @@ class TestAutoRefresh:
         out = capsys.readouterr()
         assert out.out == "" and out.err == ""
 
+    def test_missing_profile_claims_keep_stored_values(self, gbhome, server):
+        """A refreshed id_token may omit profile claims."""
+        _write_creds(gbhome, NEAR)
+        server.return_value = RefreshResult(
+            id_token=NEW, user_info=SSOUserInfo(), username="user@example.com"
+        )
+        assert _get_user_token() == NEW
+        sso = _sso(gbhome)
+        assert (sso["email"], sso["name"]) == ("e", "n")
+
     def test_rotated_refresh_token_is_stored(self, gbhome, server):
         _write_creds(gbhome, EXPIRED)
         server.return_value = _result(refresh_token="rt_new")
@@ -410,6 +420,27 @@ class TestClientRefresh:
     def test_400_is_rejected(self):
         with pytest.raises(SSORefreshRejected):
             self._refresh(_http(400, {"detail": "no", "code": "invalid_grant"}))
+
+    @pytest.mark.parametrize("status", [401, 404])
+    def test_older_server(self, status):
+        """An older server: no route (404), or auth required on it (401)."""
+        with pytest.raises(SSORefreshError) as exc:
+            self._refresh(_http(status, {"detail": "x"}))
+        assert not isinstance(exc.value, SSORefreshRejected)
+        assert "doesn't support SSO refresh" in str(exc.value)
+
+    @pytest.mark.parametrize(
+        "body", [ValueError("HTML page"), ["a list"], {"refresh_token": "no id_token"}]
+    )
+    def test_unreadable_200_is_transient(self, body):
+        resp = _http(200, None)
+        if isinstance(body, Exception):
+            resp.json.side_effect = body
+        else:
+            resp.json.return_value = body
+        with pytest.raises(SSORefreshError) as exc:
+            self._refresh(resp)
+        assert not isinstance(exc.value, SSORefreshRejected)
 
     @pytest.mark.parametrize("status", [404, 422, 500, 502])
     def test_other_errors_are_transient(self, status):

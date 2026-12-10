@@ -24,8 +24,6 @@ ENV_AUTO_REFRESH = "GB_AUTH_AUTO_REFRESH"
 ENV_REFRESH_MARGIN_MINUTES = "GB_AUTH_REFRESH_MARGIN_MINUTES"
 DEFAULT_REFRESH_MARGIN_MINUTES = 15
 
-# Long enough to wait out another process's refresh (HTTP timeout).
-_LOCK_TIMEOUT_S = 20
 _HTTP_TIMEOUT_S = 15
 # Don't retry a failed automatic refresh of the same token sooner than this.
 _RETRY_AFTER_S = 60
@@ -99,18 +97,30 @@ def format_expiry(exp: float) -> str:
 
 
 def store_sso_identity(
-    creds: GBCredentials, id_token: str, username: str, user_info
+    creds: GBCredentials,
+    id_token: str,
+    username: str,
+    user_info,
+    keep_missing: bool = False,
 ) -> str:
-    """Set the id_token and profile on *creds* (not saved); returns the login."""
+    """Set the id_token and profile on *creds* (not saved); returns the login.
+
+    With *keep_missing* (refresh), absent claims keep their stored values: a
+    refreshed id_token may omit profile claims.
+    """
     section = creds.sso_section
     creds.set("id_token", id_token, section=section)
     # The server's username; older servers don't send it, so guess.
     login_name = (
         username or user_info.preferred_username or user_info.email or user_info.sub
     )
-    creds.set("login", login_name, section=section)
-    creds.set("email", user_info.email, section=section)
-    creds.set("name", user_info.name, section=section)
+    for key, value in (
+        ("login", login_name),
+        ("email", user_info.email),
+        ("name", user_info.name),
+    ):
+        if value or not keep_missing:
+            creds.set(key, value, section=section)
     return login_name
 
 
@@ -144,15 +154,15 @@ def refresh_sso_login(force: bool, margin_s: int = 0) -> tuple[bool, str]:
         except SSORefreshRejected as e:
             creds.unset("refresh_token", section)
             return False, id_token, e
-        store_sso_identity(creds, result.id_token, result.username, result.user_info)
+        store_sso_identity(
+            creds, result.id_token, result.username, result.user_info, keep_missing=True
+        )
         if result.refresh_token:
             creds.set("refresh_token", result.refresh_token, section=section)
         # Not rotated: the old one stays valid (RFC 6749 section 6).
         return True, result.id_token, None
 
-    refreshed, id_token, error = GBCredentials().update(
-        _refresh, lock_timeout=_LOCK_TIMEOUT_S
-    )
+    refreshed, id_token, error = GBCredentials().update(_refresh)
     if error is not None:
         raise error
     return refreshed, id_token

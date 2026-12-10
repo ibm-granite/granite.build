@@ -24,6 +24,10 @@ SSO_SECTION = "user.sso"
 _KNOWN_PROVIDERS = ("github", SSO_PROVIDER, "apikey")
 
 
+# Outlasts an SSO refresh, which holds the credentials lock during its HTTP call.
+_LOCK_TIMEOUT_S = 20
+
+
 class ConfigLockException(Exception):
     """Custom exception for locking errors."""
 
@@ -57,14 +61,16 @@ class GBTomlConfig:
             self._config = {}
 
     @contextmanager
-    def _locked(self, timeout: float = 3):
+    def _locked(self):
         import portalocker  # pulls in redis; only needed on write
 
         os.makedirs(self._config_dir, exist_ok=True)
         # Sidecar lock: the file itself is replaced on every write, so a lock on
         # its inode would not exclude the next writer.
         try:
-            with portalocker.Lock(f"{self._config_path}.lock", "a", timeout=timeout):
+            with portalocker.Lock(
+                f"{self._config_path}.lock", "a", timeout=_LOCK_TIMEOUT_S
+            ):
                 yield
         except portalocker.LockException as e:
             raise ConfigLockException(
@@ -102,14 +108,14 @@ class GBTomlConfig:
                 self._apply(op, section, key, value)
             self._write_atomic()
 
-    def update(self, fn, lock_timeout: float = 3):
+    def update(self, fn):
         """Run ``fn(self)`` on freshly read content under the lock, then write it.
 
         For read-modify-write changes that must not interleave with another
         process; ``save()`` alone is last-writer-wins per key. If ``fn`` raises,
         nothing is written.
         """
-        with self._locked(lock_timeout):
+        with self._locked():
             self._pending = []
             self.load()
             result = fn(self)

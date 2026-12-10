@@ -570,20 +570,25 @@ def _client_credentials() -> tuple[str, str]:
 
 
 def _provider_token_call(
-    data: dict, redact: str, failure: str, rejected: Optional[dict] = None
+    data: dict,
+    redact: str,
+    failure: str,
+    rejected: Optional[dict] = None,
+    timeout: float = 30,
 ) -> dict:
     """The provider token endpoint's JSON body for *data*.
 
-    A provider 4xx is a 400 (body *rejected*, if given), except
-    ``invalid_client``: gbserver's own credentials are wrong (502). *redact* is
-    kept out of error text; some providers echo it.
+    A provider 4xx is a 400, except ``invalid_client``: gbserver's own
+    credentials are wrong (502). With *rejected*, only ``invalid_grant`` is a
+    400 (body *rejected*); other errors, e.g. a 429, are 502s. *redact* is kept
+    out of error text; some providers echo it.
     """
     try:
         token_url = oidc_endpoints().token_endpoint
     except OIDCDiscoveryError as e:
         raise _ErrorReply(_discovery_failed(e)) from e
     try:
-        token_resp = requests.post(token_url, data=data, timeout=30)
+        token_resp = requests.post(token_url, data=data, timeout=timeout)
     except Exception as e:
         logger.exception("SSO %s error", failure)
         raise _ErrorReply(
@@ -601,6 +606,8 @@ def _provider_token_call(
         client_error = 400 <= token_resp.status_code < 500
         if body_json.get("error") == "invalid_client" or token_resp.status_code == 401:
             client_error = False
+        if rejected is not None:
+            client_error = body_json.get("error") == "invalid_grant"
         detail = {
             "detail": f"{failure.capitalize()} failed: {desc or token_resp.status_code}"
         }
@@ -610,7 +617,16 @@ def _provider_token_call(
                 content=(rejected or detail) if client_error else detail,
             )
         )
-    return _json_object(token_resp)
+    tokens = _json_object(token_resp)
+    if not tokens:
+        logger.error("SSO %s response is not a JSON object", failure)
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=502,
+                content={"detail": "The SSO provider's token response is unreadable."},
+            )
+        )
+    return tokens
 
 
 def _id_token_identity(id_token: str, failure: str) -> tuple[dict, str]:
@@ -708,6 +724,8 @@ def oidc_refresh(body: OIDCRefreshRequest):
                 "detail": "The SSO provider rejected the refresh token.",
                 "code": REFRESH_REJECTED,
             },
+            # Within the CLI's timeout: a rotated token it never receives is lost.
+            timeout=10,
         )
         id_token = tokens.get("id_token", "")
         if not id_token:
