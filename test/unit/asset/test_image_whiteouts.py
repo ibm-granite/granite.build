@@ -5,11 +5,14 @@
 steps/eval/scripts/image_whiteouts.py is the gate the eval image scan runs
 right after `$(DOCKER) save -o` (the Makefile's scan-image macro): one
 streaming pass over the saved archive that fails when any layer manifest.json
-lists carries a `.wh.` path component. These tests build that docker-archive
-layout with tarfile -- including the legacy `docker save` duplicate layers,
-written as a symlink `b/layer.tar -> ../a/layer.tar` or a hardlink instead of
-a second copy -- and run the module as a subprocess, asserting its 0/1/2
-exit contract: 0 = no whiteouts, 1 = whiteouts found, 2 = could not read.
+lists carries a `.wh.` path component, and fails closed on corrupt input -- a
+corrupt layer never passes as clean, and an error reading the archive is
+reported against the archive, not the layer. These tests build that
+docker-archive layout with tarfile -- including the legacy `docker save`
+duplicate layers, written as a symlink `b/layer.tar -> ../a/layer.tar` or a
+hardlink instead of a second copy -- and run the module as a subprocess,
+asserting its 0/1/2 exit contract: 0 = no whiteouts, 1 = whiteouts found,
+2 = could not read.
 """
 
 import gzip
@@ -135,12 +138,16 @@ def test_a_truncated_archive_is_exit_2(tmp_path):
     with tarfile.open(tar, "w") as archive:
         _add_file(archive, "a/layer.tar", _layer_tar(fill=65536))
         _add_manifest(archive, ["a/layer.tar"])
-    # Cut mid-member (the layer's blob, well past its header).
+    # Cut mid-member (the layer's blob, well past its header). The error is
+    # the OUTER archive's -- raised while the layer's bytes were being read,
+    # which is why the reader chain keeps it apart from the layer's own
+    # parse errors -- so the message names the archive, not the layer.
     data = tar.read_bytes()
     tar.write_bytes(data[: len(data) // 2])
     result = _run(tar)
     assert result.returncode == 2
     assert "could not read" in result.stderr
+    assert str(tar) in result.stderr
 
 
 def test_an_archive_cut_within_the_first_member_header_is_exit_2(tmp_path):
@@ -200,6 +207,98 @@ def test_a_truncated_layer_is_exit_2(tmp_path):
     result = _run(tar)
     assert result.returncode == 2
     assert "not readable as a tar layer" in result.stderr
+
+
+def test_a_layer_whose_second_header_is_corrupt_is_exit_2(tmp_path):
+    # tarfile ends a stream-mode iteration just as quietly at a header with
+    # a bad checksum (or at an early end of the stream) as at the real
+    # end-of-archive marker, so parsing alone would pass this layer as
+    # clean: one readable entry, no whiteouts. The strict tail check is what
+    # catches it -- the garbage that replaced the second entry's header is
+    # a non-zero byte after the first entry's data.
+    layer = bytearray(_layer_tar(["opt/evals/a.txt", "opt/evals/b.txt"]))
+    layer[512:1024] = b"\xde\xad\xbe\xef" * 128
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", bytes(layer))
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
+
+
+def test_a_gzip_layer_whose_second_header_is_corrupt_is_exit_2(tmp_path):
+    # The same corrupt header, hidden inside a compressed member: the gate
+    # has to see the DECOMPRESSED bytes (the counting reader sits above the
+    # decompression), or a corrupt header could pass by compressing it.
+    layer = bytearray(_layer_tar(["opt/evals/a.txt", "opt/evals/b.txt"]))
+    layer[512:1024] = b"\xde\xad\xbe\xef" * 128
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", gzip.compress(bytes(layer)))
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
+
+
+def test_a_gzip_layer_cut_inside_its_compressed_stream_is_exit_2(tmp_path):
+    # Attribution the other way round from the truncated archive: the
+    # member's bytes are all there, but the gzip stream itself is cut --
+    # the layer's error, not the archive's.
+    blob = gzip.compress(_layer_tar(fill=65536))
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", blob[: len(blob) // 2])
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
+
+
+def test_garbage_after_a_layers_end_marker_is_exit_2(tmp_path):
+    # Non-zero bytes after the last entry, past the end-of-archive marker
+    # and the zero padding: unreadable, even though every entry parsed.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar() + b"\xde\xad" * 512)
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
+
+
+def test_non_zero_entry_data_is_as_clean_as_empty_files(tmp_path):
+    # The strict tail check bounds at the END of the last entry's data, not
+    # its header: a layer whose files hold non-zero bytes is as clean as one
+    # whose files are empty, and normal zero padding after the last entry
+    # (blocking factor, end-of-archive marker) stays fine.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as layer:
+        info = tarfile.TarInfo("opt/evals/blob.bin")
+        info.size = 1000
+        layer.addfile(info, io.BytesIO(b"\xa5" * 1000))
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", buf.getvalue())
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 0
+    assert "no whiteout entries" in result.stdout
+
+
+def test_a_non_layer_member_that_is_not_a_tar_is_fine(tmp_path):
+    # docker archives carry regular members that are not layers and not
+    # tars at all (the config JSON the manifest's Config names); they do
+    # not fail the gate when the layers are clean.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+        _add_file(archive, "config.json", b'{"architecture": "arm64", "os": "linux"}')
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 0
+    assert "no whiteout entries" in result.stdout
 
 
 def test_a_symlinked_layer_resolves_to_its_clean_target(tmp_path):

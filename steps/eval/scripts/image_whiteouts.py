@@ -23,6 +23,24 @@ ran `tar -xOf` per layer, N+1 scans). python3 is already a dependency of the
 gate (the Makefile's recipes run it on the build host: PYTHON3 ?= python3;
 scripts/trivy-ignore.py at scan time).
 
+A nested layer is read through MemberReader/LayerReader (below), which is
+what makes the gate fail closed on corrupt input. tarfile ends a stream-mode
+iteration just as quietly at a header with a bad checksum, or at an early end
+of the stream, as at the real end-of-archive marker -- so parsing alone
+cannot tell a clean layer from a corrupt one -- and an archive cut short
+inside a member can surface in that member's reads either as an error or as
+a quiet early end of its bytes. The readers close both holes: every byte of
+the layer (its
+decompressed bytes when it is a gzip/bzip2/xz member, which are opened here
+rather than left to a "r|*" tarfile.open so the check sees what the layer tar
+actually parses) passes through a counting reader, and a layer only counts as
+fully read when it parsed, when nothing non-zero follows its last entry's
+data, and when its member's declared size was served in full. Read errors are
+also told apart by where they came from: an error reading the outer archive's
+bytes (including one raised while a layer member was being read) is reported
+against the archive, and only an error in the layer's own tar or compression
+counts as "layer not readable as a tar".
+
 The legacy `docker save` layout (moby `tarexport`) writes a layer that
 duplicates one already saved (the same diffID, e.g. repeated empty layers)
 not as a second copy but as a LINK: a symlink `<id>/layer.tar ->
@@ -39,16 +57,19 @@ under the listed name with an "(→ target)" suffix.
 Exit codes: 0 = no whiteouts, 1 = whiteouts found, 2 = could not read. Fails
 closed: any read error -- a truncated archive, an I/O or compression error --
 is exit 2, never a silently skipped layer, and every layer manifest.json
-lists must have been seen in the archive AND parsed as a tar -- directly or
-through its link chain; a listed layer that is absent or unreadable is
-exit 2. A member that is not a listed layer and does not parse as a tar is
-fine (docker archives carry non-layer members, e.g. the config JSON). The
-outer stream is sequential, so each nested layer is fully consumed before
-the pass moves on (tarfile's stream mode skips what a nested stream left
-unread).
+lists must have been seen in the archive AND fully read as a tar -- parsed,
+with nothing non-zero after its last entry -- directly or through its link
+chain; a listed layer that is absent, unreadable or corrupt is exit 2. A
+member that is not a listed layer and does not parse as a tar is fine (docker
+archives carry non-layer members, e.g. the config JSON). The outer stream is
+sequential, so each nested layer is fully consumed before the pass moves on
+(tarfile's stream mode skips what a nested stream left unread).
 """
 
+import bz2
+import gzip
 import json
+import lzma
 import posixpath
 import sys
 import tarfile
@@ -67,6 +88,143 @@ MAX_LINK_DEPTH = 8
 # a truncated or non-tar stream, CompressionError, StreamError), I/O and EOF,
 # and zlib's (a corrupt gzip layer decompresses to a raw zlib.error).
 READ_ERRORS = (tarfile.TarError, OSError, EOFError, zlib.error)
+
+# What the stdlib's streaming decompressors raise on a corrupt or cut-off
+# gzip/bzip2/xz stream. tarfile's own stream mode turns these into
+# tarfile.ReadError; LayerReader below does the same, so a compressed layer
+# that does not decompress counts as "not readable as a tar layer".
+DECOMPRESS_ERRORS = (OSError, EOFError, zlib.error, lzma.LZMAError)
+
+# The two-byte magics tarfile's stream mode probes for when opened "r|*" (its
+# _StreamProxy), each mapped to a callable that wraps a sequential binary
+# reader in the matching stdlib decompressor. docker save writes plain layer
+# tars and podman save gzipped ones; bzip2 and xz are kept for parity with
+# the "r|*" this gate used to hand the whole job to.
+DECOMPRESSORS = {
+    b"\x1f\x8b": lambda fileobj: gzip.GzipFile(fileobj=fileobj, mode="rb"),
+    b"BZ": lambda fileobj: bz2.BZ2File(fileobj, "rb"),
+    b"\xfd7": lambda fileobj: lzma.LZMAFile(fileobj, "rb"),
+}
+
+# The drain (LayerReader.drain) reads a member's leftover bytes in chunks of
+# this many bytes.
+DRAIN_CHUNK = 1 << 20
+
+
+class OuterArchiveError(Exception):
+    """An error reading the OUTER archive's bytes while a layer member was
+    being read.
+
+    Deliberately none of READ_ERRORS' faces, so the nested layer reader's
+    except clause cannot catch and misreport it: it is raised through
+    MemberReader and handled only by scan_archive, which names the archive.
+    """
+
+
+class MemberReader:
+    """One member's bytes, as the outer archive serves them.
+
+    Wraps what archive.extractfile(member) returns so that every read error
+    from the outer archive -- I/O, a compression error of the saved tar
+    itself, a stream cut short -- surfaces as OuterArchiveError instead of
+    one of READ_ERRORS' faces, which the nested layer reader catches for
+    itself: without this, an archive truncated inside a layer member would
+    be misreported as that layer's own parse failure. The member's declared
+    size is enforced too: a read that comes up empty before that many bytes
+    were served means the archive ends inside this member (an archive cut
+    short may show up that way, as a quiet early end of the member's bytes,
+    rather than as an error), which is an archive read error as well.
+    """
+
+    def __init__(self, member, fileobj):
+        self._member = member
+        self._fileobj = fileobj
+        self.served = 0
+
+    def read(self, size=-1):
+        if size is None:
+            size = -1
+        try:
+            data = self._fileobj.read(size)
+        except READ_ERRORS as e:
+            raise OuterArchiveError("%s" % (e,)) from e
+        if not data and size != 0 and self.served < self._member.size:
+            raise OuterArchiveError(
+                "the archive ends inside %s's %d bytes (%d served)"
+                % (self._member.name, self._member.size, self.served)
+            )
+        self.served += len(data)
+        return data
+
+
+class PrefixReader:
+    """Serves the magic bytes probed from a member, then reads on."""
+
+    def __init__(self, prefix, fileobj):
+        self._prefix = prefix
+        self._fileobj = fileobj
+
+    def read(self, size=-1):
+        if size is None:
+            size = -1
+        if self._prefix:
+            if size < 0:
+                size = len(self._prefix)
+            data, self._prefix = self._prefix[:size], self._prefix[size:]
+            return data
+        return self._fileobj.read(size)
+
+
+class LayerReader:
+    """The counting reader a nested layer tar is opened over.
+
+    Sits above the member's decompression when it is compressed (the magic
+    bytes are probed exactly the way tarfile's own stream mode probes them,
+    and the matching stdlib decompressor is opened here rather than left to
+    a "r|*" tarfile.open, so this reader sees the bytes the layer tar
+    actually parses and a corrupt header cannot hide inside a compressed
+    member). Decompression errors are re-raised as tarfile.ReadError, the
+    same face tarfile's stream mode gives them.
+
+    Tracks `served`, the bytes handed out, and `last_nonzero`, the offset of
+    the last non-zero byte seen -- read-ahead included, because whatever the
+    nested reader leaves unread is drained through here once it finishes, so
+    the member's (decompressed) bytes pass through in full either way.
+    """
+
+    def __init__(self, fileobj):
+        self._fileobj = fileobj
+        self.served = 0
+        self.last_nonzero = -1
+
+    def read(self, size=-1):
+        if size is None:
+            size = -1
+        try:
+            data = self._fileobj.read(size)
+        except DECOMPRESS_ERRORS as e:
+            raise tarfile.ReadError("invalid compressed data (%s)" % e) from e
+        self.served += len(data)
+        tail = data.rstrip(b"\x00")
+        if tail:
+            self.last_nonzero = self.served - len(data) + len(tail) - 1
+        return data
+
+    def drain(self):
+        """Read the member's leftover bytes through to its end."""
+        while self.read(DRAIN_CHUNK):
+            pass
+
+
+def open_layer(archive, member):
+    """A LayerReader over `member`'s bytes, decompressed when compressed."""
+    raw = MemberReader(member, archive.extractfile(member))
+    magic = raw.read(2)
+    fileobj = PrefixReader(magic, raw)
+    decompress = DECOMPRESSORS.get(magic)
+    if decompress is not None:
+        fileobj = decompress(fileobj)
+    return LayerReader(fileobj)
 
 
 def fail(prog, message):
@@ -103,11 +261,13 @@ def scan_archive(prog, tar):
 
     Returns (manifest_bytes, layer_state, links): manifest.json's content
     (None when the archive has no such member); per regular-file member,
-    either the list of whiteout entries it carries (it parsed as a tar) or
-    False (it did not); and per symlink/hardlink member, the archive path it
-    points at (None when it escapes the archive root). Any error reading the
-    OUTER archive is exit 2; a member that does not parse as a nested tar
-    only fails the gate later, if the manifest lists it as a layer.
+    either the list of whiteout entries it carries (it parsed as a tar AND
+    ended cleanly -- nothing non-zero after its last entry) or False (it did
+    not); and per symlink/hardlink member, the archive path it points at
+    (None when it escapes the archive root). Any error reading the OUTER
+    archive -- raised while reading a layer member's bytes just as directly
+    -- is exit 2; a member that does not parse as a nested tar only fails
+    the gate later, if the manifest lists it as a layer.
     """
     manifest = None
     layer_state = {}
@@ -124,18 +284,32 @@ def scan_archive(prog, tar):
                     continue
                 if not member.isreg():
                     continue
-                stream = archive.extractfile(member)
+                reader = open_layer(archive, member)
                 entries = []
                 try:
-                    with tarfile.open(fileobj=stream, mode="r|*") as layer:
+                    with tarfile.open(fileobj=reader, mode="r|") as layer:
                         for entry in layer:
                             if has_whiteout_component(entry.name):
                                 entries.append(entry.name)
+                        end = layer.offset
+                    reader.drain()
                 except READ_ERRORS:
                     layer_state[member.name] = False
                 else:
-                    layer_state[member.name] = entries
-    except READ_ERRORS as e:
+                    # tarfile ends a stream-mode iteration just as quietly
+                    # at a header with a bad checksum, or at an early end of
+                    # the stream, as at the real end-of-archive marker, so
+                    # parsing alone cannot tell a clean layer from a corrupt
+                    # one: the layer only counts as fully read when nothing
+                    # non-zero follows its last entry's data. An outer
+                    # archive error is different: it surfaces as
+                    # OuterArchiveError, none of READ_ERRORS' faces, and so
+                    # reaches scan_archive's own handler, which reports it
+                    # against the archive.
+                    layer_state[member.name] = (
+                        entries if reader.last_nonzero < end else False
+                    )
+    except READ_ERRORS + (OuterArchiveError,) as e:
         fail(prog, "%s: could not read the archive (%s)" % (tar, e))
     return manifest, layer_state, links
 
