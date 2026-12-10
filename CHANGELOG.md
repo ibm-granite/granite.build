@@ -812,7 +812,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#775); student-rollout-generator already bound its advertised address and is unchanged.
   The in-allocation servers now stop when training ends: rank 0 writes a per-launch stop
   marker as soon as the trainer exits 0, and each serving rank stops its server and exits
-  0, instead of serving on to the job's time limit. A `gold_config.vllm_mode` other than
+  0, instead of serving on to the job's time limit. The server's own exit now also takes
+  surviving engine-core processes down (TERM, then KILL after the stop's 30 s grace)
+  instead of leaving them holding the GPUs. A `gold_config.vllm_mode` other than
   `server` is now refused when the run uses a vLLM server (`vllm_num_servers > 0` or the
   `vllm` input bound), at the same render as the tracking rules: the rendered config
   states `server` and trl lets the command-line flag override it, so any other mode would

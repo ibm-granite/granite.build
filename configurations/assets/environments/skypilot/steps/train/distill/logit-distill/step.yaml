@@ -1338,21 +1338,28 @@ environment_configs:
                 VLLM_SERVE_PID=$!
                 # TERM, then KILL after a short grace: vLLM exits on a TERM (the
                 # sibling's hold loop notes it exits 0 on one), but a wedged
-                # engine must not hold the allocation either. Both signals go
-                # to the server's whole process group (-$VLLM_SERVE_PID) so
-                # the engine-core children per DP rank go down with it; where
-                # setsid was missing there is no such group and the fallback
-                # signals the server process alone. `wait` at the end, so the
-                # child is reaped however it died. Setting _serve_stopped here
-                # is what keeps the EXIT trap below a one-shot: a group this
-                # already reaped must not be TERMed again on the way out.
+                # engine must not hold the allocation either. Both signals, and
+                # the grace's liveness check, go to the server's whole process
+                # group (-$VLLM_SERVE_PID) so the engine-core children per DP
+                # rank go down with it — they can outlive the leader and ignore
+                # TERM, and the crash paths below call this after `wait` has
+                # already reaped the leader, so waiting on the leader alone
+                # would not wait at all; where setsid was missing there is no
+                # such group and the fallback signals the server process
+                # alone. `wait` at the end, so the child is reaped however it
+                # died (harmless on an already-reaped pid). Setting
+                # _serve_stopped here is what keeps the EXIT trap below a
+                # one-shot: a group this already reaped must not be TERMed
+                # again on the way out.
                 _serve_stopped=0
                 vllm_serve_stop() {
                   _serve_stopped=1
                   kill -TERM -- "-$VLLM_SERVE_PID" 2>/dev/null \
                     || kill -TERM "$VLLM_SERVE_PID" 2>/dev/null || true
                   _grace=0
-                  while kill -0 "$VLLM_SERVE_PID" 2>/dev/null && [ "$_grace" -lt 30 ]; do
+                  while { kill -0 -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -0 "$VLLM_SERVE_PID" 2>/dev/null; } \
+                    && [ "$_grace" -lt 30 ]; do
                     sleep 1
                     _grace=$(( _grace + 1 ))
                   done
@@ -1373,10 +1380,13 @@ environment_configs:
                 trap 'vllm_serve_on_signal SIGINT 130' INT
                 trap 'vllm_serve_on_signal SIGHUP 129' HUP
                 # Every OTHER exit path — a plain `set -e` failure below the
-                # server start, an exit this script reaches on its own — must
-                # not leave the server behind either. The EXIT trap TERMs the
-                # group once and keeps the exit code it found; no grace and no
-                # KILL, those are vllm_serve_stop's, for paths that can wait.
+                # server start — must not leave the server behind either. The
+                # hold loop's own exits (the marker, and the crash paths once
+                # the leader died) all run vllm_serve_stop, which sets
+                # _serve_stopped; the EXIT trap covers the rest, TERMing the
+                # group once and keeping the exit code it found — no grace and
+                # no KILL, those are vllm_serve_stop's, for paths that can
+                # wait.
                 vllm_serve_on_exit() {
                   _serve_rc=$?
                   if [ "$_serve_stopped" -eq 0 ]; then
@@ -1417,14 +1427,21 @@ environment_configs:
                 # client would time out mid-run and fail the run anyway, later and
                 # further from the cause.
                 _serve_rc=0; wait "$VLLM_SERVE_PID" || _serve_rc=$?
+                # The leader is dead and reaped, but its engine-core children
+                # can have survived it and ignore TERM: both exits below run
+                # vllm_serve_stop so its group KILL takes them down too, each
+                # keeping its own exit code (_serve_rc, captured above — the
+                # stop must not clobber it).
                 # The marker may have landed between the check above and the
                 # liveness check: training ended, so this is still a clean stop.
                 if [ -e "$VLLM_STOP_FILE" ]; then
+                  vllm_serve_stop
                   echo "logit-distill: rank $NODE_RANK: training ended; the vLLM server had already exited (rc=$_serve_rc)"
                   exit 0
                 fi
                 echo "logit-distill: FATAL: the vLLM server exited (rc=$_serve_rc) before training ended; failing the job rather than leaving the trainer waiting on a dead server" >&2
                 [ "$_serve_rc" -ne 0 ] || _serve_rc=1
+                vllm_serve_stop
                 exit "$_serve_rc"
               fi
             fi

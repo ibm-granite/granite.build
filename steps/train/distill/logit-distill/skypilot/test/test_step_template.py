@@ -614,6 +614,7 @@ class TestInAllocationVllmServer:
         block = cls._split_block(servers, url)
         block = block.replace("sleep 10 </dev/null", "sleep 0.2 </dev/null")
         block = block.replace("sleep 1\n", "sleep 0.1\n")
+        assert "sleep 0.1\n" in block, "the stop grace's sleep moved"
         assert "sleep 0.2 </dev/null" in block, "the hold loop's poll moved"
         return block
 
@@ -1308,6 +1309,62 @@ class TestInAllocationVllmServer:
         with self._run_serving(tmp_path, stop, stub=stub) as (proc, _pidfile):
             _, err = proc.communicate(timeout=60)
         assert proc.returncode == 7
+        assert "FATAL: the vLLM server exited (rc=7) before training ended" in err
+        assert not stop.exists()
+
+    def test_a_crashed_servers_engine_children_go_down_with_it(self, tmp_path):
+        """The server's leader dies on its own, no marker: the rank fails with
+        the leader's own code — and the engine-core children that survived it
+        go down too (#872 review). run_vllm_serve execs trl, which execs
+        `vllm serve --data-parallel-size`, which starts one engine-core
+        process per DP rank — grandchildren in the server's group that can
+        outlive the leader and ignore TERM; until the crash paths ran
+        vllm_serve_stop, the EXIT trap's single TERM was all that was left,
+        and a TERM-ignoring child kept holding the GPUs after the script
+        exited. The stub is that crash: it records itself, starts a
+        TERM-ignoring background child, then exits 7 — under the setsid shim
+        so the group path runs deterministically on both platforms. The
+        child holds the script's stdout/stderr open, so the rank cannot
+        finish while it lives: communicate returning at all is already the
+        group KILL; the _gone asserts pin it, inside the session context so
+        the cleanup's own kills cannot mask a miss."""
+        bindir = self._setsid_shim(tmp_path)
+        stub = tmp_path / "pybin-crashes"
+        stub.write_text(
+            "#!/bin/sh\n"
+            "trap '' TERM INT\n"
+            '[ -z "${SERVE_PIDFILE:-}" ] || '
+            '{ echo $$ > "$SERVE_PIDFILE.tmp" && '
+            'mv "$SERVE_PIDFILE.tmp" "$SERVE_PIDFILE"; }\n'
+            "( trap '' TERM INT; while :; do sleep 1; done ) &\n"
+            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || '
+            '{ echo $! > "$SERVE_CHILD_PIDFILE.tmp" && '
+            'mv "$SERVE_CHILD_PIDFILE.tmp" "$SERVE_CHILD_PIDFILE"; }\n'
+            "exit 7\n"
+        )
+        stub.chmod(0o755)
+        stop = self._stop_file(tmp_path)
+        child_pidfile = tmp_path / "serve-child.pid"
+        with self._run_serving(
+            tmp_path,
+            stop,
+            stub=stub,
+            env_extra={
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "SERVE_CHILD_PIDFILE": str(child_pidfile),
+            },
+        ) as (proc, pidfile):
+            child = self._wait_pid(child_pidfile, "the stub's engine-core child")
+            server = self._wait_pid(pidfile)
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+            # The leader's own exit code, not one the stop could clobber,
+            # and the child that survived it is gone — asserted before the
+            # session cleanup's kills, which would otherwise mask a miss.
+            assert self._gone(server), f"the server (pid {server}) survived the crash"
+            assert self._gone(
+                child
+            ), f"the server's child (pid {child}) survived the crash"
+        assert proc.returncode == 7, err
         assert "FATAL: the vLLM server exited (rc=7) before training ended" in err
         assert not stop.exists()
 
