@@ -44,7 +44,10 @@ logger = logging.getLogger(__name__)
 PINNED_SKYPILOT_VERSION = "0.14.2"
 _PLUGIN_CLASS = f"{__name__}.SkyPatchesPlugin"
 _PLUGIN_NAME = "granite.build sky_patches"
-_PLUGINS_CONFIG_ENV = "SKYPILOT_SERVER_PLUGINS_CONFIG"
+#: The variable naming the plugins config a starting API server reads. Public for
+#: ``gbserver.utils.sky_plugin_env``, which scripts calling the ``sky`` CLI use.
+PLUGINS_CONFIG_ENV = "SKYPILOT_SERVER_PLUGINS_CONFIG"
+_PLUGINS_CONFIG_ENV = PLUGINS_CONFIG_ENV
 
 # ssh exits 255 when the connection, not the remote command, fails. Over a
 # ProxyCommand without ControlMaster this happens intermittently on fresh
