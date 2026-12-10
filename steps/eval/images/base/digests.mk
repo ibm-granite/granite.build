@@ -9,7 +9,7 @@
 # EVAL_BASE_GPU=<ref>) builds against a local or trial base instead; the
 # lock-hash label check still applies to it.
 
-# Published from 629e6334 (2026-12-04).
-EVAL_BASE_GPU := quay.io/granitebuild/steps/eval/images/base/gpu@sha256:5e8a2020bf2bd8b520e04d3bce0516614189a9becd79ee4929e0ab5418d034ea
+# Published from 1cb43cf5 (2026-12-10).
+EVAL_BASE_GPU := quay.io/granitebuild/steps/eval/images/base/gpu@sha256:051eac2d7062649f852d6db5c2bec6b2464acaecdc71f6f33761bd2850c4c39e
 
-EVAL_BASE_CPU := quay.io/granitebuild/steps/eval/images/base/cpu@sha256:c6f5da436a0c9cb72d042548c3402201f0402aa7c08dc381e4126c78d5013f3d
+EVAL_BASE_CPU := quay.io/granitebuild/steps/eval/images/base/cpu@sha256:3198c4f028adbf4d1f1962f4cb6e05a8d30fb9e81b2597758e919ed3731ee158
