@@ -5,7 +5,6 @@
 """Contants and env vars that are used by many other modules."""
 
 import importlib.util
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -127,8 +126,6 @@ ENV_VAR_LOG_RECORD_MAX_CHARS = ENV_VAR_PREFIX + "_LOG_RECORD_MAX_CHARS"
 # The env var for admin table prefix, to cascade it to child processes (especiallly for rest-server multiworker)
 # Once we migrate to env-based SQL schemas we won't need it.
 ENV_VAR_GBSERVER_ADMIN_TABLE_PREFIX = ENV_VAR_PREFIX + "_ADMIN_TABLE_PREFIX"
-ENV_VAR_IBM_SEC_MAN_ENDPOINT = ENV_VAR_PREFIX + "_IBM_SEC_MAN_ENDPOINT"
-ENV_VAR_IBM_SEC_MAN_API_KEY = ENV_VAR_PREFIX + "_IBM_SEC_MAN_API_KEY"
 # Per-user secret manager backend selection (ibmcloud / local / env). Defaults to
 # ibmcloud in cloud environments and local in standalone (see is_standalone_server() block).
 ENV_VAR_USER_SECRET_MANAGER = ENV_VAR_PREFIX + "_USER_SECRET_MANAGER"
@@ -445,8 +442,8 @@ class EnvironmentFilesConfig:
       * ``gpfs_base`` — fixed base under which folders live on this
         environment's login nodes; folder root = ``gpfs_base/{folder}``. Not
         caller-supplied.
-      * ``space_name`` — space whose IBM Cloud Secret Manager holds the service
-        SSH key used to open the tunnel (server-resolved, never the requester).
+      * ``space_name`` — space whose secrets hold the service SSH key used to
+        open the tunnel (server-resolved, never the requester).
       * ``environment_uri`` — the asset URI pointing at the LSF
         ``environment.yaml`` whose login nodes mount ``gpfs_base``. Registry
         entries leave this empty: it is filled per request by
@@ -464,36 +461,29 @@ class EnvironmentFilesConfig:
     environment_uri: str = ""
 
 
-# Registry of supported environments for the files API. Adding a new supported
-# environment is a data change here, not new code. Today the only working
-# environment is `bluevela` (LSF login nodes mounting /proj), preserving the
-# behavior the API shipped with.
-#
-# GBSERVER_BLUEVELA_FILES_SPACE_NAME carries the module-wide GBSERVER_ prefix
-# (ENV_VAR_PREFIX) — NOT a bare GB_ prefix — and defaults to the public space
-# (literal "public"; the PUBLIC_SPACE_NAME constant is defined further down this
-# file). There is no environment-URI env var: the asset URI is always derived
-# from the public space config repo at request time (see
-# get_supported_env_for_files_uri below), so per-deployment differences come from
-# the public space config, not a separately-set value.
-ENV_VAR_GBSERVER_BLUEVELA_FILES_SPACE_NAME = (
-    ENV_VAR_PREFIX + "_BLUEVELA_FILES_SPACE_NAME"
+# The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
+DEPLOYMENT_SETTINGS = load_deployment_settings()
+
+# The files API's one supported environment (GBSERVER_FILES_ENVIRONMENT): the
+# registry key and the `environments/<name>` subdirectory of the public space
+# config repo. Unset leaves the registry empty, so every request gets the
+# uniform 404. There is no environment-URI setting: the asset URI is derived
+# from the public space config repo per request (see
+# get_supported_env_for_files_uri below).
+SUPPORTED_ENV_FOR_FILES = DEPLOYMENT_SETTINGS.files_environment
+
+ENVIRONMENT_FILES_REGISTRY: Dict[str, EnvironmentFilesConfig] = (
+    {
+        SUPPORTED_ENV_FOR_FILES: EnvironmentFilesConfig(
+            gpfs_base=DEPLOYMENT_SETTINGS.files_base,
+            space_name=DEPLOYMENT_SETTINGS.files_space_name,
+            # environment_uri is filled per request by resolve_environment via
+            # get_supported_env_for_files_uri().
+        ),
+    }
+    if SUPPORTED_ENV_FOR_FILES
+    else {}
 )
-
-# The single supported environment name for the files API. Used both as the
-# registry key and by the environment-URI derivation (the `environments/<name>`
-# subdirectory in the public space config repo). Only the value is "bluevela"
-# specific; the symbol is generic so a future supported env is a data change.
-SUPPORTED_ENV_FOR_FILES = "bluevela"
-
-ENVIRONMENT_FILES_REGISTRY: Dict[str, EnvironmentFilesConfig] = {
-    SUPPORTED_ENV_FOR_FILES: EnvironmentFilesConfig(
-        gpfs_base="/proj",
-        space_name=os.getenv(ENV_VAR_GBSERVER_BLUEVELA_FILES_SPACE_NAME, "public"),
-        # environment_uri is left empty here and filled per request by
-        # resolve_environment via get_supported_env_for_files_uri().
-    ),
-}
 
 
 # Process-level cache of the derived environment URI, keyed by public-space repo
@@ -695,17 +685,12 @@ DEFAULT_ROOT_BUILDWATCHER_WORKSPACE_DIR = (
 # loop into CPU busy-loops that also hammer storage; never poll faster than this.
 # Enforced by BuildWatcherConfig (validator) and AbstractBuildRunner (setter).
 MIN_MONITORING_INTERVAL_SECONDS = 1
-GBSERVER_FUNCTIONAL_IDS = json.loads(
-    os.getenv(
-        ENV_VAR_PREFIX + "_FUNCTIONAL_IDS",
-        '["Granite-Dot-Build-Test", "Granitebuild", "aibs"]',
-    )
-)
 DEFAULT_BUILDWATCHER_COMMITTER_NAME = os.getenv(
     ENV_VAR_PREFIX + "_DEFAULT_BUILDWATCHER_COMMITTER_NAME", "Granitebuild"
 )
 DEFAULT_BUILDWATCHER_COMMITTER_EMAIL = os.getenv(
-    ENV_VAR_PREFIX + "_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL", "granitebuild@ibm.com"
+    ENV_VAR_PREFIX + "_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL",
+    "granitebuild@users.noreply.github.com",
 )
 MAX_PR_CREATION_TRIES = int(
     os.getenv(ENV_VAR_PREFIX + "_MAX_PR_CREATION_TRIES", "100"), base=10
@@ -860,7 +845,7 @@ BUILDRUNNERJOB_SLEEP_ON_END = (
     os.getenv(ENV_VAR_BUILDRUNNERJOB_SLEEP_ON_END, "false").lower() == "true"
 )
 BUILDRUNNERJOB_SECRET_NAME = os.getenv(
-    ENV_VAR_BUILDRUNNERJOB_SECRET_NAME, "vela-414-granite-dot-build-svc-acc-secret2"
+    ENV_VAR_BUILDRUNNERJOB_SECRET_NAME, "gb-buildrunner-secret"
 )
 BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME = os.getenv(
     ENV_VAR_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME, "gb-buildws-pvc"
@@ -912,16 +897,16 @@ GBSERVER_LSF_SSH_CONNECT_MAX_BACKOFF_S = int(
     os.getenv(ENV_VAR_PREFIX + "_LSF_SSH_CONNECT_MAX_BACKOFF_S", "60"), base=10
 )
 # Per-SSH-attempt timeouts (asyncssh), inside one establish attempt of the sweep
-# above. Empirically (ssh -vv) connect+banner+auth take ~1s on bluevela even when
-# "slow"; the real delay is server-side session/exec setup AFTER auth, bounded by
-# COMMAND_TIMEOUT below. So login/connect timeouts are not the fix — they only
-# bound a genuinely-degraded node before failover.
+# above. Empirically (ssh -vv) connect+banner+auth take ~1s on a busy HPC login
+# node even when "slow"; the real delay is server-side session/exec setup AFTER
+# auth, bounded by COMMAND_TIMEOUT below. So login/connect timeouts are not the
+# fix — they only bound a genuinely-degraded node before failover.
 # login_timeout: banner+kex+auth ("Login timeout expired"). The reachability probe
 # has its own bound (PROBE_TIMEOUT below), independent of this.
 GBSERVER_LSF_SSH_LOGIN_TIMEOUT_S = int(
     os.getenv(ENV_VAR_PREFIX + "_LSF_SSH_LOGIN_TIMEOUT_S", "30"), base=10
 )
-# connect_timeout: TCP connect leg only (~instant on bluevela).
+# connect_timeout: TCP connect leg only (~instant in practice).
 GBSERVER_LSF_SSH_CONNECT_TIMEOUT_S = int(
     os.getenv(ENV_VAR_PREFIX + "_LSF_SSH_CONNECT_TIMEOUT_S", "10"), base=10
 )
@@ -1004,8 +989,6 @@ GBSERVER_SIDECAR_MONITORING_IMAGE_TAG = os.getenv(
 GBSERVER_DEFAULT_BUILDRUNNER_TYPE = os.getenv(
     ENV_VAR_DEFAULT_BUILDRUNNER_TYPE, "job"
 )  # One of job, process or thread.
-# The deployment's settings (GBSERVER_DEPLOYMENT_CONFIG / GBSERVER_*).
-DEPLOYMENT_SETTINGS = load_deployment_settings()
 # The deployment name, upper-cased: the `gb_environment` step variable.
 GB_ENVIRONMENT = DEPLOYMENT_SETTINGS.deployment_name.upper()
 REQUIRE_PROD_SAFE_ARTIFACTS = DEPLOYMENT_SETTINGS.require_prod_safe_artifacts
@@ -1046,9 +1029,10 @@ GBSERVER_WANDB_API_KEY = os.getenv(ENV_VAR_PREFIX + "_WANDB_API_KEY", "")
 GBSERVER_WANDB_PROJECT = os.getenv(
     ENV_VAR_PREFIX + "_WANDB_PROJECT", "lineage-tracking"
 )
-GBSERVER_WANDB_ENTITY = os.getenv(ENV_VAR_PREFIX + "_WANDB_ENTITY", "dmf-testing")
+# Unset uses the API key's default entity.
+GBSERVER_WANDB_ENTITY = os.getenv(ENV_VAR_PREFIX + "_WANDB_ENTITY") or None
 GBSERVER_WANDB_BASE_URL = os.getenv(
-    ENV_VAR_PREFIX + "_WANDB_BASE_URL", "https://ibm.wandb.io"
+    ENV_VAR_PREFIX + "_WANDB_BASE_URL", "https://api.wandb.ai"
 )
 GBSERVER_WANDB_QUIET = getenv_boolean(ENV_VAR_PREFIX + "_WANDB_QUIET", True)
 GBSERVER_WANDB_LOG_LEVEL = os.getenv(ENV_VAR_PREFIX + "_WANDB_LOG_LEVEL", "warning")

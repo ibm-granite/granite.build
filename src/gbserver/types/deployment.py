@@ -98,6 +98,16 @@ class GBServerDeploymentSettings(BaseModel):
     require_prod_safe_artifacts: bool = False
     """Reject artifact registrations whose URI is not production-safe."""
 
+    files_environment: str = ""
+    """The LSF environment the ``/files`` API serves (``environments/<name>`` in
+    the public space config repo); unset disables the API."""
+
+    files_base: str = "/proj"
+    """The base directory holding ``/files`` folders on that environment."""
+
+    files_space_name: str = "public"
+    """The space whose secrets hold the SSH key the ``/files`` API logs in with."""
+
     # Capabilities advertised to clients (they gate which APIs the CLI uses).
     build_update: bool = True
     build_events: bool = True
@@ -124,6 +134,9 @@ ENV_VARS: Dict[str, str] = {
     "image_repository": "GBSERVER_IMAGE_REPOSITORY",
     "user_secret_group": "GBSERVER_USER_SECRET_GROUP",
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
+    "files_environment": "GBSERVER_FILES_ENVIRONMENT",
+    "files_base": "GBSERVER_FILES_BASE",
+    "files_space_name": "GBSERVER_FILES_SPACE_NAME",
     "build_update": "GBSERVER_BUILD_UPDATE",
     "build_events": "GBSERVER_BUILD_EVENTS",
 }

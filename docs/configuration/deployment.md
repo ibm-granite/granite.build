@@ -35,6 +35,9 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | all (standalone: the bundled hf store's list) | HF orgs using Enterprise resource groups (JSON list or comma-separated). Advertised to the CLI. |
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
+| `files_environment` | `GBSERVER_FILES_ENVIRONMENT` | — (API off) | The LSF environment the `/files` API serves (`environments/<name>` in the public space config repo). |
+| `files_base` | `GBSERVER_FILES_BASE` | `/proj` | Base directory of the `/files` API's folders on that environment. |
+| `files_space_name` | `GBSERVER_FILES_SPACE_NAME` | `public` | Space whose secrets hold the SSH key the `/files` API logs in with. |
 | `build_update` / `build_events` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` | `true` / `true` | Capabilities advertised to clients. |
 
 With the Helm chart, set these under `deploymentSettings:` in your values file

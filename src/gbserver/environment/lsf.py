@@ -242,7 +242,7 @@ class Lsf(Environment):
         # Per-attempt bounds on the SSH banner/login phase. Distinct from the sweep
         # budget above: these bound how long one login node may hang (banner never
         # arriving, or a connected-but-silent session) before we fail over. See the
-        # constants for the bluevela symptom this addresses.
+        # constants for the slow-login-node symptom this addresses.
         self.ssh_login_timeout_s = int(
             authentication.get("ssh_login_timeout_s", GBSERVER_LSF_SSH_LOGIN_TIMEOUT_S)
         )
@@ -262,7 +262,7 @@ class Lsf(Environment):
             )
         )
         # Per-command execution timeout: bounds the slow server-side session/exec
-        # setup that is the true bluevela bottleneck (connect+auth are ~1s).
+        # setup that is the true login-node bottleneck (connect+auth are ~1s).
         self.ssh_command_timeout_s = int(
             authentication.get(
                 "ssh_command_timeout_s", GBSERVER_LSF_SSH_COMMAND_TIMEOUT_S

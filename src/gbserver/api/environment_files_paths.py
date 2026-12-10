@@ -6,7 +6,7 @@
 
 The ``/files/{environment}/{folder}`` API browses a named folder on the login
 nodes of a *supported environment*. An "environment folder" is the directory
-``config.gpfs_base/{folder}`` (e.g. ``/proj/demo`` on ``bluevela``) guarded by
+``config.gpfs_base/{folder}`` (e.g. ``/proj/demo``) guarded by
 the POSIX group ``proj_{folder}``. Access is governed entirely by that group
 membership — NOT by build ownership or space membership — so this module
 replaces ``authorize_build_access`` with a ``getent``-based check.
@@ -117,8 +117,8 @@ def resolve_environment(environment: str) -> EnvironmentFilesConfig:
     config = ENVIRONMENT_FILES_REGISTRY.get(environment)
     if config is None:
         raise AccessDenied()
-    # bluevela is the only supported environment today, so its derivation is
-    # called directly. A second environment would generalize this to a per-entry
+    # There is one supported environment (GBSERVER_FILES_ENVIRONMENT), so its
+    # derivation is called directly. A second environment would generalize this to a per-entry
     # resolver; not abstracted prematurely.
     environment_uri = (
         get_supported_env_for_files_uri()

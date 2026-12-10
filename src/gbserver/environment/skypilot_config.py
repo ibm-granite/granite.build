@@ -523,7 +523,7 @@ def _check_step_certs(hosts: List[Dict[str, Any]], cloud: str) -> List[Dict[str,
 
     This does not attempt to match a cert's principals against the host's
     ``User`` directive: a cert's principals are the identity-provider-issued
-    identity (e.g. an IBM email-derived username), which need not match the
+    identity (e.g. an email-derived username), which need not match the
     remote account name used to log in — the two are reconciled server-side, not
     client-side. So this only confirms "some usable cert is loaded", not "a cert
     for this specific user" — that final check is the remote server's job.

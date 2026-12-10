@@ -30,7 +30,6 @@ GUARDED_COMMANDS = [
     ("gbcli.commands.command_admin", "admin", ["log", "gbserver-rest-server"]),
     ("gbcli.commands.command_template", "template", ["list"]),
     ("gbcli.commands.command_step", "step", ["list"]),
-    ("gbcli.commands.command_model", "model", ["list"]),
 ]
 
 # Groups that used to be guarded but now work in standalone mode (they only talk to the

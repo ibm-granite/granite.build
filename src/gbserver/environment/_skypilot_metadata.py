@@ -19,7 +19,7 @@ Both channels carry the same fields, defined once in :data:`_METADATA_FIELDS`
 so a new field is a one-line addition (mirrors the
 ``STANDARD_STEP_ENV_FROM_RUN_METADATA`` table in ``environment.py``).
 
-Note: an LSF backend (e.g. bluevela) receives neither channel. SkyPilot's LSF
+Note: an LSF backend receives neither channel. SkyPilot's LSF
 provisioner reads ``bsub_options`` only from the operator's persistent
 ``~/.sky/config.yaml`` (``lsf.cluster_configs.<name>.bsub_options``), never from
 per-task ``_cluster_config_overrides``. Per-task LSF metadata would require

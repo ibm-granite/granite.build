@@ -86,7 +86,7 @@ def parse_hf_uri(uri: str) -> tuple[str, str, str, str | None]:
     - hf://huggingface.co/datasets/org/name
     - hf://huggingface.co/spaces/org/name
     - hf://huggingface.co/models/org/name (or just org/name for models)
-    - hf://ibm.com/models/org/name (or other domains)
+    - hf://hf.example.com/models/org/name (or other domains)
 
     Args:
         uri: HuggingFace URI in one of the supported formats.
@@ -96,7 +96,7 @@ def parse_hf_uri(uri: str) -> tuple[str, str, str, str | None]:
         - org: Organization/owner name
         - name: Repository name
         - artifact_type: One of 'model', 'dataset', 'space', or 'bucket'
-        - domain: Domain name if present (e.g., 'huggingface.co', 'ibm.com'), or None for implicit formats
+        - domain: Domain name if present (e.g., 'huggingface.co', 'hf.example.com'), or None for implicit formats
 
     Raises:
         ValueError: If the URI format is not recognized or cannot be parsed.
@@ -111,8 +111,8 @@ def parse_hf_uri(uri: str) -> tuple[str, str, str, str | None]:
         >>> parse_hf_uri("hf://huggingface.co/spaces/huggingface/diffusers-gallery")
         ('huggingface', 'diffusers-gallery', 'space', 'huggingface.co')
 
-        >>> parse_hf_uri("hf://ibm.com/models/org/name")
-        ('org', 'name', 'model', 'ibm.com')
+        >>> parse_hf_uri("hf://hf.example.com/models/org/name")
+        ('org', 'name', 'model', 'hf.example.com')
     """
     if not uri.startswith("hf://"):
         raise ValueError(f"Invalid HuggingFace URI: {uri}. Must start with 'hf://'")
@@ -171,7 +171,7 @@ def parse_hf_uri(uri: str) -> tuple[str, str, str, str | None]:
             raise ValueError(f"Invalid URI format: {uri}")
 
     elif "/" in remainder:
-        # Format: hf://domain/[type/]org/name (custom domains like ibm.com)
+        # Format: hf://domain/[type/]org/name (custom domains like hf.example.com)
         parts = remainder.split("/")
 
         if len(parts) == 3:
@@ -207,7 +207,7 @@ def convert_hf_uri_to_url(uri: str) -> str:
     - hf://huggingface.co/datasets/org/name
     - hf://huggingface.co/spaces/org/name
     - hf://huggingface.co/models/org/name (or just org/name for models)
-    - hf://ibm.com/models/org/name (or other domains)
+    - hf://hf.example.com/models/org/name (or other domains)
 
     Args:
         uri: HuggingFace URI in one of the supported formats.
@@ -285,7 +285,7 @@ def convert_hf_uri_to_url(uri: str) -> str:
             raise ValueError(f"Invalid URI format: {uri}")
 
     elif "/" in remainder:
-        # Format: hf://domain/[type/]org/name (custom domains like ibm.com)
+        # Format: hf://domain/[type/]org/name (custom domains like hf.example.com)
         parts = remainder.split("/")
 
         if len(parts) == 3:

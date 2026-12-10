@@ -37,19 +37,13 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
-from gbcli.utils.context import cli_config, github_domain, server_api
+from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
-    SPACE_REPO_NAME,
-    SPACE_REPO_ORG,
 )
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.spaceutil import resolve_space
-
-
-def _known_gh_domains() -> list:
-    return list(dict.fromkeys([github_domain(), "github.com"]))
 
 
 def normalize_to_filename(value: str, allow_unicode: bool = False) -> str:
@@ -212,79 +206,6 @@ def parse_build_parameters(params: List[str]) -> str:
         dict_params[param_key] = param_value
 
     return json.dumps(dict_params)
-
-
-def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
-    """
-    accept an expression such as granite-dot-build/gb-test or gb-test
-    {SPACE_REPO_ORG}/{SPACE_REPO_NAME} or {SPACE_REPO_NAME}
-
-    return a full git URL
-    """
-
-    # clean up '/' occurence at front or end of string
-    if expression.startswith("/"):
-        expression = expression[1:]
-    if expression.endswith("/"):
-        expression = expression[:-1]
-
-    # Strip any known GitHub URL prefix
-    for domain in _known_gh_domains():
-        if expression.startswith(f"https://{domain}/"):
-            expression = expression[len(f"https://{domain}/") :]
-            break
-        if expression.startswith(f"{domain}/"):
-            expression = expression[len(f"{domain}/") :]
-            break
-
-    slash_count = expression.count("/")
-
-    if slash_count == 0:
-        space_repo_name = expression
-        space_org = SPACE_REPO_ORG
-    else:
-        space_org, space_repo_name = expression.split("/", 1)
-
-    # default values if not provided in expression
-    space_org = space_org if space_org else SPACE_REPO_ORG
-    space_repo_name = space_repo_name if space_repo_name else SPACE_REPO_NAME
-
-    suffix = ""
-    if addSuffix:
-        suffix = ".git"
-
-    return f"https://{github_domain()}/{space_org}/{space_repo_name}{suffix}"
-
-
-def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
-    """
-    accept a github url
-    return canonical expression
-    """
-
-    expression = url
-    for domain in _known_gh_domains():
-        prefix = f"https://{domain}/"
-        if expression.startswith(prefix):
-            expression = expression[len(prefix) :]
-            break
-
-    if removeSuffix:
-        expression = remove_suffix(expression, ".git")
-
-    if expression.startswith(f"{SPACE_REPO_ORG}/"):
-        expression = expression.replace(f"{SPACE_REPO_ORG}/", "")
-
-    return expression
-
-
-def resolve_to_space_key(expression: str):
-    canonical_expression = resolve_url_to_canonical_expression(expression, True)
-    repo = None
-    if "/" in canonical_expression:
-        org, repo = canonical_expression.split("/")
-
-    return repo if repo else canonical_expression
 
 
 def format_artifact_tags(artifacts: list):

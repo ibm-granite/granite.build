@@ -117,7 +117,6 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 |----------|---------|---------|
 | `GBSERVER_USER_SECRET_MANAGER` | `ibmcloud` (standalone `local`) | Per-user secret backend. See [secrets](../secrets/README.md). |
 | `GBSERVER_USER_SECRET_DIR` / `_MANAGER_CONFIG` | — | Local backend dir / JSON config. |
-| `GBSERVER_IBM_SEC_MAN_ENDPOINT` / `_API_KEY` | — | IBM Secrets Manager endpoint + key. |
 | `GBSERVER_LINEAGE_PROVIDER` | `wandb` (standalone `none`) | Lineage backend. See [lineage](../builds/lineage.md). |
 | `GBSERVER_WANDB_API_KEY` / `_PROJECT` / `_ENTITY` / `_BASE_URL` | (W&B) | W&B lineage settings. |
 

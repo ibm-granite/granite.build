@@ -63,7 +63,7 @@ def translate_remote_file_errors() -> Iterator[None]:
         )
         raise HTTPException(status_code, str(e)) from e
     except (SshTunnelError, TimeoutError) as e:
-        # SSH command_timeout (slow bluevela session setup) or a dropped tunnel:
+        # SSH command_timeout (slow login-node session setup) or a dropped tunnel:
         # transient, so 503 not an opaque 500. Assumes this CM only ever wraps
         # remote SSH ops; narrow the catch if a non-SSH await is ever wrapped.
         raise HTTPException(
