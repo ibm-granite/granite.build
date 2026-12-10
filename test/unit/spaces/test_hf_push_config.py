@@ -25,7 +25,6 @@ def _make_space(name="public", hf_default_resource_group_id=None):
     return StoredSpace(
         name=name,
         git_repo_uri="http://example/repo",
-        lakehouse_namespace="lh",
         hf_default_resource_group_id=hf_default_resource_group_id,
     )
 
@@ -919,14 +918,14 @@ class TestValidateOutputPush:
         return validate_output_push("out", self._output(**kwargs))
 
     @pytest.mark.parametrize(
-        "uri", ["file:///t", "lh://a/b", "env:///abs", "cos://b/k"]
+        "uri", ["file:///t", "mem://a/b", "env:///abs", "cos://b/k"]
     )
     def test_public_on_non_hf_output_errors(self, uri):
         assert self._check(uri=uri, public=True) is not None
 
     def test_hf_block_on_non_hf_output_errors(self):
         err = self._check(
-            uri="lh://a/b",
+            uri="mem://a/b",
             store_push={"config": {"hf": {"resource_group_name": "x"}}},
         )
         assert err is not None
@@ -957,7 +956,7 @@ class TestValidateOutputPush:
 
     def test_retired_private_key_on_non_hf_output_errors(self):
         err = self._check(
-            uri="lh://a/b",
+            uri="mem://a/b",
             store_push={"config": {"hf": {"private": False}}},
         )
         assert err is not None

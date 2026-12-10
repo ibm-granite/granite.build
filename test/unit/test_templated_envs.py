@@ -157,6 +157,19 @@ def test_skip_message_names_the_missing_file(empty_home: Path) -> None:
     message = str(info.value)
     assert str(empty_home) in message
     assert f"<dir>/{_NAME}.yaml" in message
+    assert "old GB home layout" not in message
+
+
+def test_skip_message_points_at_an_old_layout_copy(empty_home: Path) -> None:
+    """A home still in the pre-#886 layout is named, so re-running the setup moves it."""
+    old = empty_home / "local-space/overlay/home/environments" / _NAME
+    old.mkdir(parents=True)
+    (old / "environment.yaml").write_text("name: x\n")
+    with pytest.raises(pytest.skip.Exception) as info:
+        skip_unless_templated_env(_NAME)
+    message = str(info.value)
+    assert "old GB home layout" in message
+    assert str(old) in message
 
 
 def test_pytest_runs_decorated_classes_when_rendered(

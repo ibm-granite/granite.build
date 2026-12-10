@@ -738,7 +738,7 @@ def test_jobs_reports_the_total_so_a_caller_can_page():
                     "inputs": ["s3://b/x"],
                     "outputs": ["s3://b/x"],
                     "job": {"name": "append"},
-                    "source_system": "lakehouse",
+                    "source_system": "importer",
                 }
             ],
             "total": 68906,

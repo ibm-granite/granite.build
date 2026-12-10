@@ -1,0 +1,19 @@
+# YAML-driven spec for test/integration/ibm/buildrunner/lsf/test_1step.py.
+# build_yaml defaults to ./build.yaml (sibling) when omitted.
+#
+# Single command-step target on native LSF (space://home/environments/lsf), with
+# real hf:// I/O.
+targets:
+  - lsf-run
+target_expectations:
+  - target_name: lsf-run
+    step_count: 3 # hf pull, command, hf push
+    input_artifact_count: 1
+    output_artifact_count: 1
+# Resolve space:// URIs (the templated env and the builtin `command` step) from the
+# repo's local space without cloning from GitHub. Relative to this YAML's directory.
+space_uri: ../../../../../../configurations/spaces/local
+simulate_step_failure: false
+tests:
+  - runner
+timeout_minutes: 30

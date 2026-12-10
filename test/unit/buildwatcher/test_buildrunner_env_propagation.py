@@ -27,8 +27,6 @@ _TEMPLATE = Path(__file__).resolve().parents[3] / "k8s" / "dep-build-runner.yaml
 
 # The (env-var-name constant -> value constant) pairs BuildRunnerJob must forward.
 _FORWARDED_PAIRS = {
-    "ENV_VAR_GBSERVER_K8S_USE_ASPERA": "K8S_USE_ASPERA",
-    "ENV_VAR_GBSERVER_LSF_USE_ASPERA": "LSF_USE_ASPERA",
     "ENV_VAR_GH_DOMAIN": "DEFAULT_GH_DOMAIN",
 }
 

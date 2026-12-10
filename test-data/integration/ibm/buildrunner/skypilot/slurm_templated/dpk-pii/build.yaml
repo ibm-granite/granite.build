@@ -1,0 +1,119 @@
+granite.build:
+  name: skypilot-slurm-templated-dpk-pii-redactor-test
+  # PII redaction through the shared `dpk` step on BlueVela SLURM (via Skypilot),
+  # submitted to the environment's CPU partition. This is the REAL-CLUSTER
+  # counterpart of steps/data/dpk/skypilot/test-data/slurm-pii/build.yaml (local
+  # Docker SLURM) and of test-data/aws-pii (EC2): same step, same transform, same
+  # derivations — only `environment_uri` and the memory hint differ. The CPU
+  # partition comes from the environment (`config.steps.dpk`), not this file.
+  #
+  # From `transform: pii_redactor` the step derives, with no step change:
+  #   module -> python -m dpk_pii_redactor.runtime
+  #   pip    -> data-prep-toolkit-transforms[pii-redactor]==<dpk_version>
+  #
+  # NO CONTAINER, SO NO PYXIS. Unlike the sibling 1step/2target fixtures — whose
+  # `command` step sets command_config.image and therefore needs BlueVela's Pyxis
+  # SPANK plugin — this target sets no dpk_config.dpk_image, so DPK installs with
+  # pip onto the bare launcher node. That makes this fixture independent of the
+  # Pyxis/enroot path: if it fails while 1step passes, the fault is in the step or
+  # in DPK, not in containerization.
+  #
+  # ALSO NO HF WRITE. The input is a read-only hf:// pull and the output is a
+  # terminal env://, so buildrunner queues an hfpull but NO hfpush. This fixture
+  # therefore needs only a READ-scoped HF_TOKEN, unlike 1step/2target which push
+  # to an ibm-research dataset repo and require write access.
+  #
+  # SEQUENTIAL BY DESIGN — do not add runtime_num_processors. No pool flag means
+  # DPK's own default of 0, so this covers the sequential path (the parallel one is
+  # covered by the tokenization fixtures). Each worker would otherwise hold its own
+  # copy of the flair and presidio models, multiplying peak memory for no gain on a
+  # single-file sample.
+  #
+  # Single target: a "does the step run on this cluster" proof, not a handoff test.
+  # The cross-target env:///shared handoff is not covered here or anywhere — see
+  # steps/data/dpk/skypilot/README.md's Known gaps.
+  targets:
+
+    redact:
+      # The templated skypilot-slurm env (BlueVela SLURM when rendered from its
+      # parameters), resolved through this repo's local space and the GB home's assets
+      # (same space_uri the sibling 1step/2target fixtures use). This transform asks
+      # for zero GPUs, and BlueVela rejects GPU-less jobs on its GPU partition
+      # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
+      # runs in the cpu lane"), so the environment's `config.steps.dpk` runs dpk
+      # on its CPU_PARTITION, the partition it uses for hfpull/hfpush.
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        docs:
+          # DPK's own pii_redactor test fixture (Apache-2.0), sanitized: the
+          # original named a real person, replaced with Jane Doe /
+          # jane.doe@example.com. Presidio matches EMAIL_ADDRESS/PERSON
+          # structurally, so redaction behaves identically.
+          #
+          # Same dataset as the slurm-pii and aws-pii fixtures. NOTE: personal
+          # namespace pending an ibm-research move; only this URI changes when
+          # that access lands. Read-only, so a read-scoped HF_TOKEN suffices.
+          uri: hf:///datasets/shalisha-witherspoon/dpk-pii-redactor-sample
+      outputs:
+        clean:
+          # Terminal output — nothing downstream consumes it. env:// push is a
+          # no-op that only REGISTERS this path (no transfer, no cross-node
+          # read), so a node-local /tmp path is safe here. This is why it does
+          # not need to sit under the env's /proj shared_workdir the way
+          # 1step's hf-pushed output does.
+          uri: "env:///tmp/dpk-pii-output"
+          type: dataset
+      steps:
+        # This repo's published dpk step — see the note in buildtest.yaml. The step's
+        # environment_configs admit Skypilot with no subtype restriction, which is
+        # what makes the same step usable on slurm as on aws/lsf/kubernetes.
+        - step_uri: space://steps/data/dpk
+          config:
+            # Fast completion detection for the test (base skypilot default 300s),
+            # matching the sibling bluevela fixtures.
+            poll_interval_seconds: 5
+            dpk_config:
+              transform: pii_redactor
+              dpk_version: "1.1.8"
+              # The directory the transform reads: this target's `docs` input. The
+              # assets repo's dpk step (steps/skypilot/dpk) requires input_path and
+              # has no `docs` input of its own, so it is set here from the binding
+              # (the byoc pattern, steps/aux/byoc/skypilot/USAGE.md). This repo's
+              # data/dpk would also accept it, with a DEPRECATED warning.
+              input_path: "{{ bindings.docs.binding.path }}"
+              output: clean
+              output_path: /tmp/dpk-pii-output    # matches the `clean` uri above
+              args:
+                # Full flag names as DPK spells them, passed through verbatim:
+                # pii_redactor's flag prefix happens to equal its module suffix,
+                # unlike tokenization's `tkn_`, which is exactly why the step does
+                # not try to derive prefixes.
+                #
+                # `entities` is parsed with ast.literal_eval, so the value must be
+                # a PYTHON LIST literal, not a comma-separated string.
+                pii_redactor_entities: "['PERSON','EMAIL_ADDRESS']"
+                pii_redactor_operator: replace
+                # Required by the transform (no usable default at the CLI); names
+                # the column the redacted text is written to.
+                pii_redactor_transformed_contents: new_contents
+                pii_redactor_score_threshold: 0.6
+            # CPU-only step: no `zone` or `constraint` here. The environment's
+            # `config.steps.dpk` sends dpk to its CPU_PARTITION, as it does for
+            # hfpull/hfpush; that partition carries no GPU constraint.
+            launcher_config:
+              resources:
+                # The explicit memory request. BlueVela enforces memory per job
+                # (cgroups). Before #657, gbserver dropped compute_config's memory
+                # floor on slurm, so the job got SkyPilot's 1 GB per CPU: sacct
+                # showed AllocCPUS=2 ReqMem=2G, and the transform step was
+                # OOM-killed (OUT_OF_MEMORY 0:125, MaxRSS ~1.3G) while loading
+                # flair/ner-english-large — build c82e576e, 2026-09-28. The floor
+                # is applied now (BlueVela tracks memory), but this explicit value
+                # wins either way; bare GiB, the same form the LSF ibm-bluevela
+                # steps use.
+                memory: "16"
+            compute_config:
+              num_gpus_per_node: 0
+              # Overridden by launcher_config.resources.memory above; kept equal
+              # to it so the intent reads the same on every endpoint.
+              total_memory_per_node: 16Gi

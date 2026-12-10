@@ -22,17 +22,14 @@ _FAKE_EMAIL = "alice@example.com"
 _SPACE_A = StoredSpace(
     name="space_a",
     git_repo_uri="https://github.com/org/space_a",
-    lakehouse_namespace="ns_a",
 )
 _SPACE_B = StoredSpace(
     name="space_b",
     git_repo_uri="https://github.com/org/space_b",
-    lakehouse_namespace="ns_b",
 )
 _PUBLIC_SPACE = StoredSpace(
     name=PUBLIC_SPACE_NAME,
     git_repo_uri="https://github.com/org/public",
-    lakehouse_namespace="ns_public",
 )
 
 

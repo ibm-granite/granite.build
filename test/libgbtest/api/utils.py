@@ -26,7 +26,6 @@ from gbserver.types.auth import User
 from gbserver.types.constants import (
     ENV_VAR_PREFIX,
     GBSERVER_GITHUB_TOKEN,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 
@@ -326,7 +325,6 @@ class AbstractStandaloneAPITest(AbstractAPITest):
             StoredSpace(
                 name=PUBLIC_SPACE_NAME,
                 git_repo_uri=f"file://{_LOCAL_SPACE_DIR}",
-                lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
             )
         ]
 

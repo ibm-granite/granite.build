@@ -62,7 +62,7 @@ Some environments are site-specific: they name a cluster's hosts, partitions, ac
 paths. Instead of committing them, the repo ships **templates** in
 [`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
 Each developer renders their own environments from **parameter files they provide**, into their
-home space:
+GB home's assets (`$GB_HOME/configurations/assets`):
 
 ```bash
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/
@@ -72,9 +72,10 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates
 |---|---|---|
 | [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
 | [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+| [`lsf/`](../../configurations/templates/environments/lsf/environment.yaml) | `space://home/environments/lsf` | A native LSF cluster (`type: Lsf`, see [lsf.md](lsf.md)); work in progress, not yet verified on a cluster (ibm-granite/granite.build#916) |
 
-The rendered environments go into `$GB_HOME/local-space/overlay/`, which the in-repo spaces reach
-through a `file://$GB_HOME/local-space/overlay` base (see
+The rendered environments go into `$GB_HOME/configurations/assets/`, which the in-repo spaces reach
+through a `file://$GB_HOME/configurations/assets` base (see
 [The `$GB_HOME` token in `base_uris`](../spaces/README.md#the-gb_home-token-in-base_uris)). Until
 an environment is rendered its URI is unresolvable, and the build tests on it skip.
 

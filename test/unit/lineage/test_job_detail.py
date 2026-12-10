@@ -11,8 +11,8 @@ import pytest
 from gbserver.lineage.db_service import DBLineageService
 from gbserver.storage.stored_lineage_row import JobStore, StoredLineageRow
 
-A = "lh://prod/ns/tables/a"
-B = "lh://prod/ns/tables/b"
+A = "s3://prod/ns/tables/a"
+B = "s3://prod/ns/tables/b"
 
 
 def index_row(job_id, job_store, retrieve=None, origin=None):

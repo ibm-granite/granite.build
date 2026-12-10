@@ -4,10 +4,6 @@ k8s:
   env:
     HOME:
       value: "/app"
-    DMF_DATASETS_CACHE:
-      value: "/tmp"
-    DMF_CACHE:
-      value: "/tmp"
     HF_TOKEN:
       valueFrom:
         secretKeyRef:

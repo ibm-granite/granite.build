@@ -39,14 +39,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_openinstruct_sft_setup_sh.py
   test_skypilot_train_openinstruct_sft_render.py
   aws/test_skypilot_aws_train_openinstruct_sft.py                   real EC2 (A10G:1)
-  slurm-bluevela/test_skypilot_slurm_bluevela_train_openinstruct_sft.py  real BlueVela (H200:1)
+  slurm-templated/test_skypilot_slurm_templated_train_openinstruct_sft.py  real BlueVela (H200:1)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture
   aws/buildtest.yaml        aws build test expectations
-  slurm-bluevela/build.yaml       BlueVela build test fixture
-  slurm-bluevela/buildtest.yaml   BlueVela build test expectations
+  slurm-templated/build.yaml       BlueVela build test fixture
+  slurm-templated/buildtest.yaml   BlueVela build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -281,7 +281,7 @@ env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
 The two build tests are marked `extended` and train three steps on a real GPU. Both
 need the image published first.
 
-| | aws | slurm-bluevela |
+| | aws | slurm-templated |
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
@@ -309,7 +309,7 @@ cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
 reuses the published image.
 
-### slurm-bluevela
+### slurm-templated
 
 Marked `ibm`. Skips unless the BlueVela key for the `granitebuild` functional ID is
 at `~/.ssh/ibm-bluevela.key`, and skips in SPS CI. A cold image cache adds an
@@ -319,7 +319,7 @@ import job before the GPU job (about 10 minutes, plus CPU-partition queueing; se
 ```bash
 make -C steps/train/openinstruct-sft/skypilot space
 cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
-  python -m pytest -s test/slurm-bluevela -k test_runner    # with the repo .venv active
+  python -m pytest -s test/slurm-templated -k test_runner    # with the repo .venv active
 ```
 
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call

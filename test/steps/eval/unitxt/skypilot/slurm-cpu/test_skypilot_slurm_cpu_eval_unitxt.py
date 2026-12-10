@@ -18,7 +18,7 @@ on a real cluster:
   it landed on the Hub, and deletes it afterwards.
 
 GPU evaluation is not covered here: the local cluster has no GPUs. The GPU test
-is the step's own ``test/slurm-bluevela`` build test.
+is the step's own ``test/slurm-templated`` build test.
 
 The model and the dataset are public, so pulling them needs no token, but the
 results push needs an HF_TOKEN that can write ``GBTEST_HF_PUSH_ORG`` (default

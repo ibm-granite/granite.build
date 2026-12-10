@@ -63,7 +63,6 @@ DEFAULT_LOG_FORMAT = (
     + "[%(filename)20s:%(lineno)3s %(funcName)25s()] %(message)s"
 )
 # Admin storage-related constants
-GRANITE_DOT_BUILD_ADMIN_NAMESPACE = "granite_dot_build.admin"
 GB_SPACES_TABLE_NAME = "gb_spaces"
 GB_BUILDS_TABLE_NAME = "gb_builds"
 GB_STEP_RUNS_TABLE_NAME = "gb_steps"
@@ -79,8 +78,6 @@ GB_DEFAULT_LH_ARTIFACT_HOST = (
 
 
 # gbserver
-GRANITE_DOT_BUILD_PARENT_NAMESPACE = "granite_dot_build"
-GB_PUBLIC_ARTIFACT_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.public"
 
 # ---------------------------------------------------------------------------
 # GitHub domain helpers

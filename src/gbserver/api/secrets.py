@@ -15,11 +15,9 @@ from gbserver.storage.stored_space import StoredSpace
 from gbserver.types.constants import (
     ENV_VAR_IBM_SEC_MAN_API_KEY,
     ENV_VAR_IBM_SEC_MAN_ENDPOINT,
-    PUBLIC_SPACE_NAME,
 )
 from gbserver.types.secret import MySecret
 from gbserver.usersecretmanager.factory import get_user_secret_manager
-from gbserver.utils.get_header_auth_token import get_header_auth_token
 from gbserver.utils.logger import get_logger
 from gbserver.utils.secretmanager import MySecretsManagerAPI
 
@@ -505,52 +503,4 @@ def delete_user_secret(request: Request, secret_name: str):
         )
     except Exception as e:
         logger.error("Failed to delete a user secret: %s", e)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=repr(e))
-
-
-@secrets_api.get("/lakehouse/artifact_token")
-def get_artifact_key(space: str = PUBLIC_SPACE_NAME):
-    """Get a Lakehouse token for artifact upload/download"""
-    if space != PUBLIC_SPACE_NAME:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Artifact token is only available for the '{PUBLIC_SPACE_NAME}' space",
-        )
-    try:
-        from gbserver.utils.lakehouse_token_generator import (
-            generate_lakehouse_key_for_artifact,
-        )
-
-        lakehouse_token = generate_lakehouse_key_for_artifact(space)
-        return {"lakehouse_token": lakehouse_token}
-    except Exception as e:
-        logger.error("failed to get a Lakehouse token error: %s", e)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=repr(e))
-
-
-@secrets_api.get("/lakehouse/user_token")
-def get_user_key(request: Request):
-    """Get a Lakehouse token using user token"""
-    try:
-        user_token = get_header_auth_token(request.headers.get("authorization", ""))
-
-        user = request.state.data.get("user")
-        auth_provider = getattr(user, "auth_provider", "github") if user else "github"
-
-        if auth_provider == "oidc":
-            from gbserver.utils.lakehouse_token_generator import (
-                generate_lakehouse_key_from_oidc_token,
-            )
-
-            lakehouse_token = generate_lakehouse_key_from_oidc_token(user_token)
-        else:
-            from gbserver.utils.lakehouse_token_generator import (
-                generate_lakehouse_key_from_user_token,
-            )
-
-            lakehouse_token = generate_lakehouse_key_from_user_token(user_token)
-
-        return {"lakehouse_token": lakehouse_token}
-    except Exception as e:
-        logger.error("failed to get a Lakehouse token error: %s", e)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=repr(e))

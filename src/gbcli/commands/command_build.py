@@ -39,7 +39,6 @@ from gbcli.utils.gbconstants import (
     PROJECT_NAME,
 )
 from gbcli.utils.gbcredentials import get_user_token
-from gbcli.utils.lh_auth import AuthException
 from gbcli.utils.utils import (
     change_timestamp_by_days,
     check_runnable_browser,
@@ -1384,9 +1383,6 @@ def lineage(ctx, build_id, format, skip_version_check, quiet):
                 if answer:
                     webbrowser.open(build_lineage_url)
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(str_exc_chain(e), err=True)
         ctx.exit(1)  # Exit with a non-zero status
@@ -3133,9 +3129,6 @@ def update(
             click.echo(f"\n❌ Build wat not found. Please try again.", err=True)
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
         click.echo(f"❌ Build failed!", err=True)

@@ -37,14 +37,10 @@ from gbserver.types.constants import (
     BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     DEFAULT_GH_API_ENDPOINT,
     DEFAULT_ROOT_WORKSPACE_DIR,
-    ENV_VAR_GBSERVER_K8S_USE_ASPERA,
-    ENV_VAR_GBSERVER_LSF_USE_ASPERA,
     GBSERVER_GBSERVER_IMAGE_TAG,
     GBSERVER_GITHUB_TOKEN,
     GBSERVER_METRICS_AUTH_TOKEN,
     GBSERVER_METRICS_ENDPOINT,
-    K8S_USE_ASPERA,
-    LSF_USE_ASPERA,
 )
 from gbserver.types.deployment import forwarded_settings_env
 from gbserver.types.status import Status
@@ -113,8 +109,6 @@ class BuildRunnerJob(AbstractBuildRunner):
         logger.info("self.deployment_yaml_template: %s", self.deployment_yaml_template)
         # Data common across builds, used to fill the template
         build_runner_extra_env_vars: dict[str, Any] = {
-            ENV_VAR_GBSERVER_K8S_USE_ASPERA: K8S_USE_ASPERA,
-            ENV_VAR_GBSERVER_LSF_USE_ASPERA: LSF_USE_ASPERA,
             # Not a deployment setting, but the runner talks to the same GitHub host.
             ENV_VAR_GH_DOMAIN: DEFAULT_GH_DOMAIN,
             # The runner resolves the same deployment settings as this server.

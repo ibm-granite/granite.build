@@ -123,7 +123,7 @@ like `items` or `keys`, suggest another name, or read it as
 - Basenames must be unique across all cluster dirs (no `__init__.py`; duplicates
   fail collection), including other categories' published copies under `test/steps/`. Use
   `test_<env>_<cluster>[_<variant>]_<category>_<name>.py`, with every hyphen
-  turned into an underscore (`test_skypilot_slurm_bluevela_text_norm.py`).
+  turned into an underscore (`test_skypilot_slurm_templated_text_norm.py`).
 - Every build test gets `@extended_testing_only` and a skip gate for its infrastructure.
 - Mode-1 fixtures use `space_uri: ../../space`; `publish-step` rewrites it.
 - **A fixture whose `space_uri` points at `github.ibm.com` gets

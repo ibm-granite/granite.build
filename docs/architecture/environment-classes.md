@@ -40,7 +40,7 @@ Methods are discovered by prefix using `get_fns_with_prefix()`. The suffixes (e.
 
 > **Asset store `mode` invariant.** `pullasset_*` / `pushasset_*` dispatch is by store *type*
 > (`SUFFIX`), not by the `assetstores` entry's `mode`. `mode` is meaningful **only in k8s**
-> (`afm_mount`/`cos_mount`/`cos_pull`/`dmf_pull`/`hf_pull` select mount vs. copy vs. queued step).
+> (`afm_mount`/`cos_mount`/`cos_pull`/`hf_pull` select mount vs. copy vs. queued step).
 > Every other environment ignores `mode` and prefers `"default"` (or unset); via
 > `Environment._warn_non_default_mode`, a non-`default` value is accepted for backwards
 > compatibility but logs a deprecation warning at pull/push time.
@@ -235,8 +235,6 @@ themselves (URI schemes, secrets, configuration), see [Asset stores](../asset-st
 
 | Method | Store type | Mode |
 |--------|-----------|------|
-| `pullasset_lhstore` | Lakehouse | `dmf_pull` — injects a `lhpull` built-in step |
-| `pushasset_lhstore` | Lakehouse | Injects a `lhpush` built-in step |
 | `pullasset_cosstore` | IBM COS | `cos_pull` — injects a `cosrclone` built-in step |
 | `pushasset_cosstore` | IBM COS | Injects a `cosrclone` built-in step |
 
@@ -244,7 +242,7 @@ themselves (URI schemes, secrets, configuration), see [Asset stores](../asset-st
 [inherited from the base class](#built-in-asset-stores-env-mem) rather than defined here — as they are
 for every environment.
 
-For Lakehouse and COS stores, loading/pushing is delegated to built-in steps that run as additional LSF jobs in the pipeline.
+For COS stores, loading/pushing is delegated to built-in steps that run as additional LSF jobs in the pipeline.
 
 ---
 
@@ -366,8 +364,6 @@ themselves (URI schemes, secrets, configuration), see [Asset stores](../asset-st
 
 | Method | Store type | Mode |
 |--------|-----------|------|
-| `pullasset_lhstore` | Lakehouse | `dmf_pull` — injects a `lhpull` step (runs as a Helm job before the main workload) |
-| `pushasset_lhstore` | Lakehouse | Injects a `lhpush` step |
 | `pullasset_cosstore` | IBM COS | `cos_rclone` or custom step |
 | `pushasset_cosstore` | IBM COS | Custom rclone step |
 | `pullasset_hfstore` | HuggingFace | Downloads model/dataset into a PVC path |

@@ -115,7 +115,6 @@ class TestBuildRunnerCliSignals(AbstractIsolatedSqliteStorageTest):
                 StoredSpace(
                     name=PUBLIC_SPACE_NAME,
                     git_repo_uri=f"file://{_SPACE_DIR}",
-                    lakehouse_namespace="",
                 )
             ]
         )

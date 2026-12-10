@@ -514,7 +514,6 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
             space = StoredSpace(
                 name=test_spec.space_name,
                 git_repo_uri=test_spec.space_uri,
-                lakehouse_namespace="",
             )
             self.storage.space_storage.add([space])
         else:

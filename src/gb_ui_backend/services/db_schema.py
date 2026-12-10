@@ -2,7 +2,7 @@
 
 """
 SQLAlchemy models — ported from gb_dashboard's gbd_* tables.
-IBM-specific fields (DMF, Tekton, Aspera) are omitted.
+IBM-specific fields (Tekton) are omitted.
 """
 
 from __future__ import annotations

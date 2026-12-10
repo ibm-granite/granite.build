@@ -22,14 +22,11 @@ Why not just ``str(URI.get_uri(raw))``:
   argument. Lineage identity must not depend on ambient state.
 - Only ``HfURI``, ``EnvURI`` and ``MemURI`` define ``custom_str``; for every
   other scheme ``str()`` is the raw ``geturl()``, which normalizes nothing.
-- ``LhURI.__init__`` *rewrites* the URI it is given (injecting a default
-  revision) and raises on inputs this function must simply decline.
 
 So the dispatch is explicit, and it borrows the handlers' logic only where that
 logic is a pure string transform.
 """
 
-from typing import Dict, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from gbcommon.uri.cos import COS_SCHEME, S3_SCHEME
@@ -44,16 +41,6 @@ from gbcommon.uri.hf import (
     HF_WEB_TREE,
     URLSEGMENT_BUCKETS,
 )
-from gbcommon.uri.lh import (
-    DEFAULT_FILESET_VERSION,
-    DEFAULT_MODEL_REVISION,
-    FILESET_REVISION_INDEX,
-    LH_URI_SCHEME,
-    MODEL_REVISION_INDEX,
-    TYPE_INDEX,
-    URLSEGMENT_FILES,
-)
-from gbcommon.uri.lh import URLSEGMENT_MODELS as LH_URLSEGMENT_MODELS
 from gbserver.storage.stored_lineage_row import MAX_LINEAGE_URI_LENGTH
 from gbserver.types.constants import FILE_SCHEME
 from gbserver.utils.logger import get_logger
@@ -63,15 +50,6 @@ logger = get_logger(__name__)
 # The HF path segments that name a repo type. A URI whose *host* is one of these
 # is the missing-slash typo `hf://models/o/r`, which HfURI only warns about.
 _HF_TYPE_SEGMENTS = frozenset(HF_TYPE_TO_SEGMENT.values())
-
-
-# LH types that carry a revision/version segment: the default LhURI injects in
-# __init__ when the URI omits one, and the segment index it sits at. The same
-# artifact has two spellings depending on whether it passed through that class.
-_LH_INJECTED_DEFAULT: Dict[str, Tuple[str, int]] = {
-    LH_URLSEGMENT_MODELS: (DEFAULT_MODEL_REVISION, MODEL_REVISION_INDEX),
-    URLSEGMENT_FILES: (DEFAULT_FILESET_VERSION, FILESET_REVISION_INDEX),
-}
 
 _GIT_SCHEMES = frozenset({"git+https", "git+git", "git+ssh"})
 _GIT_CANONICAL_SCHEME = "git+https"
@@ -95,9 +73,8 @@ def normalize_uri(raw: str) -> str:
     same damage as a wrong merge, only quieter. ``""`` is also the row's terminal
     marker, so the walk already stops on it.
 
-    Total by construction: every handler call is guarded, because several raise
-    on input this function must merely decline (``LhURI`` on an empty table name,
-    ``HfURI`` on a short path).
+    Total by construction: every handler call is guarded, because a handler may
+    raise on input this function must merely decline (``HfURI`` on a short path).
     """
     if not raw:
         return ""
@@ -224,53 +201,6 @@ def _normalize_hf(candidate: str, parsed) -> str:
         if path_in_repo:
             segments.append(path_in_repo)
     return f"https://{HF_HOST}/" + "/".join(segments)
-
-
-def _normalize_lh(candidate: str, parsed) -> str:
-    """Canonicalize an ``lh://`` URI by segment, without constructing ``LhURI``.
-
-    Two transforms, both mirroring behavior that already exists in ``lh.py`` but
-    only on paths this function cannot use:
-
-    1. **Drop an injected default revision.** ``LhURI.__init__`` appends
-       ``granite-dot-build`` to a model/fileset URI that omits its
-       revision/version, so one artifact has two spellings. Stripping that
-       segment converges them -- only at the revision position, so a *label*
-       named ``granite-dot-build`` is kept.
-
-       The injection is also *not deterministic*: its guard is
-       ``if not revision in uristr`` -- a substring test over the whole URI -- so
-       a URI whose namespace or table merely contains ``granite-dot-build``
-       never gets the append at all. Normalizing by removal rather than by
-       addition is what makes both spellings converge regardless.
-
-    2. **Lowercase the host.** ``prod``/``staging`` are case-insensitive. Any
-       other host is kept as written rather than folded to ``prod`` the way
-       ``_get_uri_from_name`` does when *building* a URI: a stored URI on an
-       unknown host may be a different lakehouse, and merging it with ``prod``
-       would invent provenance.
-
-    Doubled and trailing slashes are dropped, so ``.../tbl/`` and ``.../tbl``
-    are one artifact, as they are for ``s3://``.
-
-    ``LhURI`` is deliberately not instantiated: it would re-inject the very
-    default this strips, and it raises on URIs that should simply be declined.
-    """
-    # Index 0 is the empty string before the leading slash, as in lh.py's indexes.
-    segments = _collapse_slashes(parsed.path or "").split("/")
-    if len(segments) > TYPE_INDEX:
-        injected = _LH_INJECTED_DEFAULT.get(segments[TYPE_INDEX])
-        # Only the segment at the revision position is the injected default. The
-        # same string elsewhere (a namespace, a table, a label) is part of the
-        # artifact's real name and must be preserved.
-        if injected is not None:
-            default, index = injected
-            if len(segments) == index + 1 and segments[index] == default:
-                segments = segments[:-1]
-
-    host = (parsed.netloc or "").lower()
-    path = "/".join(segments) if len(segments) > 1 else ""
-    return urlunparse((LH_URI_SCHEME, host, path, "", "", ""))
 
 
 def _normalize_cos(candidate: str, parsed) -> str:
@@ -426,7 +356,6 @@ def _normalize_https(candidate: str, parsed) -> str:
 # deliberate act with a test rather than a fallback that guesses.
 _NORMALIZERS = {
     HF_URI_SCHEME: _normalize_hf,
-    LH_URI_SCHEME: _normalize_lh,
     COS_SCHEME: _normalize_cos,
     S3_SCHEME: _normalize_cos,
     FILE_SCHEME: _normalize_file,

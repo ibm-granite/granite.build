@@ -10,7 +10,7 @@ CLI flags.
 
 External model-catalogue inputs are deliberately omitted — this service launches only
 HuggingFace and custom-path models (``model_source``), so there is no
-``model_to_tune`` input and no ``lh://`` output. If the installed cluster's schema
+``model_to_tune`` input. If the installed cluster's schema
 differs, that change is localized to this module — the seam and runner do not move
 (see the design's risk section).
 """

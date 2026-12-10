@@ -25,10 +25,10 @@ manifest file to author. You declare, per subsystem, which of your classes to ex
 ```toml
 # pyproject.toml of your plugin package (e.g. granite_build_ibm)
 [project.entry-points."gbserver.uri_handlers"]
-lh = "granite_build_ibm.uri_handlers.lh:LhURI"
+myuri = "granite_build_ibm.uri_handlers.myuri:MyURI"
 
 [project.entry-points."gbserver.asset_stores"]
-lakehouse = "granite_build_ibm.asset_stores.lhstore:Lhstore"
+mystore = "granite_build_ibm.asset_stores.mystore:Mystore"
 
 [project.entry-points."gbserver.secret_managers"]
 ibmcloud = "granite_build_ibm.secret_managers.ibmcloud:IbmcloudSpaceSecretManager"
@@ -119,13 +119,13 @@ A plugin class is just a normal subclass — the same class you would write in-t
 handler:
 
 ```python
-# granite_build_ibm/uri_handlers/lh.py
+# granite_build_ibm/uri_handlers/myuri.py
 from gbcommon.uri.uri import URI
 
-class LhURI(URI):
+class MyURI(URI):
     @staticmethod
     def get_supported_schemes():
-        return ["lh"]
+        return ["myuri"]
     # ... the rest of the URI contract
 ```
 
@@ -134,12 +134,12 @@ Register it by adding the class to the `gbserver.uri_handlers` group in your `py
 ```toml
 # pyproject.toml of granite_build_ibm
 [project.entry-points."gbserver.uri_handlers"]
-lh = "granite_build_ibm.uri_handlers.lh:LhURI"
+myuri = "granite_build_ibm.uri_handlers.myuri:MyURI"
 ```
 
-The entry-point *name* on the left (`lh`) is cosmetic for this group — the registration key comes from
+The entry-point *name* on the left (`myuri`) is cosmetic for this group — the registration key comes from
 `get_supported_schemes()`, so name it whatever reads well. The value on the right is
 `<import.path>:<ClassName>`.
 
 Once your package is installed (`pip install granite_build_ibm`), starting `gbserver` will resolve
-`lh://` URIs through `LhURI` with no further configuration.
+your URI scheme through `MyURI` with no further configuration.

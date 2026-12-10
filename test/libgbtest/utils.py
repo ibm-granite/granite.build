@@ -29,9 +29,7 @@ from gbserver.types.constants import (
     GB_STEP_RUNS_TABLE_NAME,
     GB_TARGET_RUNS_TABLE_NAME,
     GBSERVER_GITHUB_TOKEN,
-    LAKEHOUSE_ENVIRONMENT,
     PUBLIC_SPACE_GIT_URI,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 from gbserver.utils.logger import get_logger
@@ -78,9 +76,6 @@ def check_cloud_config():
     if is_mock_mode():
         return
 
-    assert (
-        LAKEHOUSE_ENVIRONMENT != "PROD"
-    ), f"LAKEHOUSE_ENVIRONMENT={LAKEHOUSE_ENVIRONMENT}, but should we one of STAGING or DEV"
     check_env_var_set(
         "IBM_CLOUD_API_KEY"
     )  # Needed for ibm cloud secrets and maybe others
@@ -317,7 +312,6 @@ class AbstractIsolatedSqliteStorageTest(AbstractSingletonStorageUsingTest):
 public_space = StoredSpace(
     name=PUBLIC_SPACE_NAME,
     git_repo_uri=PUBLIC_SPACE_GIT_URI,
-    lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
 )
 
 

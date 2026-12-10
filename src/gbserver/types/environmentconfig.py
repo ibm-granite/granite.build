@@ -127,7 +127,7 @@ class KubeConfigEntry(Config):
 class StoreLoad(Config):
     # Type of the ``pull`` entries on an assetstore (the input side). ``mode``
     # selects *how* an asset is loaded, but this is only meaningful in k8s
-    # (afm_mount/cos_mount/cos_pull/dmf_pull/hf_pull branch there). Every other
+    # (afm_mount/cos_mount/cos_pull/hf_pull branch there). Every other
     # environment dispatches by store *type* and ignores ``mode``; the preferred
     # value is ``"default"`` (or unset), and non-default values are accepted for
     # backwards compatibility but log a deprecation warning

@@ -1,0 +1,63 @@
+# EXAMPLE parameters for the template environment.yaml beside this file. Every value is fake.
+#
+# Copy it into your parameter directory under the same name (lsf.yaml), fill in your
+# site's values, and keep the real one out of this repo: it names your hosts, users,
+# groups and paths. Secrets are named here, never given. Then:
+#
+#   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
+#
+# renders space://home/environments/lsf into your GB home's assets. See ../README.md.
+
+# ─── Identity ────────────────────────────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "lsf-example"
+
+# ─── SSH to the login nodes ──────────────────────────────────────────
+# Interchangeable login nodes; gbserver rotates through them, skipping unreachable ones.
+LOGIN_HOSTS:
+  - "login1.example.org"
+  - "login2.example.org"
+# The user gbserver logs in (and, with USE_FUNCTIONAL_ID, submits jobs) as.
+SSH_USER: "my-user"
+# NAME of the space secret holding the SSH private key. Define the secret in the space
+# you run builds in; never put the key here.
+SSH_KEY_SECRET: "MY_LSF_SSH_KEY"
+SSH_PORT: 22
+# Concurrent multiplexed SSH sessions to a login node.
+SSH_MAX_SESSIONS: 10
+# How step assets are copied to the cluster: "scp" or "rsync".
+COPY_METHOD: "scp"
+# Verify the login nodes' SSH host keys. Keep true: the login nodes must then be in
+# the gbserver host's ~/.ssh/known_hosts (e.g. ssh to each once, or ssh-keyscan and
+# check the fingerprints). false disables the check (StrictHostKeyChecking=no).
+SSH_HOST_KEY_VERIFICATION: true
+
+# ─── Filesystems ─────────────────────────────────────────────────────
+# Shared directory on the cluster under which every step run is staged.
+REMOTE_DIR: "/shared/gb/builds/"
+# Hugging Face cache for hf:// pulls, on shared storage.
+HF_CACHE_PATH: "/shared/gb/hfcache/"
+# Download directory for s3:// and cos:// pulls, on shared storage.
+S3_CACHE_PATH: "/shared/gb/s3cache/"
+# Base directories searched for the venv or conda env a step names
+# (config.workload.python_env.venv / .conda). Not added to PYTHONPATH. [] for none.
+PYTHON_ENV_DIRS:
+  - "/shared/gb/python_envs"
+
+# ─── bsub ────────────────────────────────────────────────────────────
+# The queue jobs are submitted to (-q). Also exported as the QUEUE variable.
+QUEUE: "normal"
+# The user group jobs are charged to (-G). "" for the user's default group.
+JOBS_GROUP: "my-group"
+# Extra flags appended to every bsub command. "" for none.
+BSUB_ADDITIONAL_ARGS: ""
+# Submit every job as SSH_USER with plain bsub (true). With false and a
+# USER_MAPPING_FILE, each build's user is mapped through it and jobs are submitted
+# with bsubmit; with false and no mapping file, plain bsub as SSH_USER again.
+USE_FUNCTIONAL_ID: true
+# JSON file on the cluster mapping build users to LSF users, used when
+# USE_FUNCTIONAL_ID is false. "" for none.
+USER_MAPPING_FILE: ""
+# The GPU model (bsub -gpu gmodel=) that GPU build tests request, exported as the
+# GPU_MODEL variable. "" for any.
+GPU_MODEL: "ExampleGPU80GB"

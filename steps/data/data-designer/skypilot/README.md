@@ -218,7 +218,7 @@ Measured history: resume was first checked off-cluster against RITS (8 rows,
 - **More open build tests**: `aws-ollama` (a copy of `slurm-ollama` with another
   `environment_uri`, gated on AWS credentials), then keep-output and resume variants.
   These ship with the step.
-- **BlueVela**: a `test/slurm-bluevela/` build test, like the other steps', once the step
+- **BlueVela**: a `test/slurm-templated/` build test, like the other steps', once the step
   is in the gb-test assets repo.
 
 ## Known gaps

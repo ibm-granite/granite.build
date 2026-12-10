@@ -46,7 +46,6 @@ These packages are installed with a bare pip install (no extras).
 | toml             | 0.10.2       | MIT                        | Yes         |       |
 | tqdm             | 4.67.3       | MPL-2.0 AND MIT            | Yes         | Weak copyleft; also MIT; consumers may elect MIT |
 | uvicorn          | 0.44.0       | BSD-3-Clause               | Yes         |       |
-| xxhash           | 3.6.0        | BSD                        | Yes         |       |
 
 (*) pip show reports blank or UNKNOWN for the License field; license confirmed via
 Classifier: License :: OSI Approved :: BSD License in dist-info metadata.
@@ -67,19 +66,17 @@ Classifier: License :: OSI Approved :: BSD License in dist-info metadata.
 | skypilot     | skypilot            | >=0.11.2  | Apache 2.0                  | Yes         |       |
 | standalone   | nats-py             | 2.14.0    | Apache-2.0                  | Yes         |       |
 
-### Not Fully Audited (Require IBM Artifactory)
+### Not Fully Audited (IBM-specific packages)
 
 | Extra       | Package                 | Known License | Notes |
 |-------------|-------------------------|---------------|-------|
 | ibmcloud    | ibm_cloud_sdk_core      | Apache-2.0    | Via PyPI metadata |
 | ibmcloud    | ibm_secrets_manager_sdk | Apache-2.0    | Via PyPI metadata |
-| lakehouse   | dmf-lib==1.10.2         | IBM Internal  | Not on public PyPI; requires IBM Artifactory |
-| lakehouse   | daft                    | Apache-2.0    | Renamed from getdaft (deprecated stub with no declared license) |
-| lakehouse   | aspera==v1.1.6          | IBM Internal  | Not on public PyPI; differs from public aspera 0.10.5 (BUSL-1.1) |
+| ibm        | daft                    | Apache-2.0    | Renamed from getdaft (deprecated stub with no declared license) |
 
 ## Changes Made in This Audit
 
-1. **getdaft replaced with daft** in [lakehouse] and [all] extras (pyproject.toml):
+1. **getdaft replaced with daft** in the ibm and all extras (pyproject.toml):
    - getdaft is a deprecated PyPI stub with no declared license that redirects to daft
    - daft (Apache-2.0) is the correct, actively maintained package
 
@@ -99,7 +96,7 @@ compatible with the project Apache 2.0 license.
 - **tqdm** (MPL-2.0 AND MIT): MPL-2.0 is weak copyleft (file-level); also offered under MIT.
 - **psycopg[binary]** ([postgres] extra, LGPL-3.0): Compatible as unmodified library dep; not in core install.
 - **asyncssh** ([ssh] extra, EPL-2.0 OR GPL-2.0-or-later): EPL-2.0 is ASF Category B. Users may elect EPL-2.0. Not in core or standalone path.
-- **IBM-only extras** (dmf-lib, aspera==v1.1.6, ibm_cloud_sdk_core, ibm_secrets_manager_sdk): Require IBM Artifactory; not for OSS use. Note: aspera==v1.1.6 is IBM-internal, distinct from public aspera 0.10.5 (BUSL-1.1).
+- **IBM-only extras** (ibm_cloud_sdk_core, ibm_secrets_manager_sdk): IBM-specific packages, not for OSS use. (dmf-lib and aspera were dropped with the Lakehouse removal.)
 - **getdaft replaced with daft**: getdaft was a deprecated stub with no declared license; daft is Apache-2.0.
 
 ## JavaScript Dependencies (NOTICE review, 2026-11-12)

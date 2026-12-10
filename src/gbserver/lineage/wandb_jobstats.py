@@ -43,31 +43,6 @@ _STATUS_TO_EVENT_TYPE: Dict[Status, str] = {
 }
 
 
-def _lh_uri_to_namespace_and_name(uri: str) -> Optional[Tuple[str, str]]:
-    from urllib.parse import urlparse
-
-    from gbcommon.uri.lh import LhType, LhURI
-
-    parse = urlparse(uri)
-    if parse.scheme not in LhURI.get_supported_schemes():
-        return None
-
-    lh = LhURI(parse)
-    namespace = lh.get_lh_namespace()
-    lh_type = lh.get_lh_type()
-    if lh_type == LhType.TABLE:
-        name = lh.get_lh_table_name()
-    elif lh_type == LhType.FILESET:
-        name = f"{lh.get_lh_fileset_label()}-{lh.get_lh_fileset_version()}"
-    elif lh_type == LhType.MODEL:
-        name = f"{lh.get_lh_model_label()}-{lh.get_lh_model_revision()}"
-    elif lh_type == LhType.DATASET:
-        name = lh.get_lh_dataset_name()
-    else:
-        return None
-    return namespace, name
-
-
 def _build_target_artifact_reference(
     target_name: str,
     target_artifact_name: str,
@@ -130,10 +105,6 @@ def _artifact_to_lineage_entry(
         repo_id = f"{parts.owner}/{parts.repo}"
         namespace = parts.owner
         name = repo_id
-    else:
-        lh_result = _lh_uri_to_namespace_and_name(uri)
-        if lh_result is not None:
-            namespace, name = lh_result
 
     return {
         "namespace": namespace,

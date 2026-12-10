@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from gbcommon.uri.env import is_relative_env_uri
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, is_removed_lh_uri
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.config import Config
 from gbserver.types.constants import (
@@ -545,21 +545,18 @@ class BuildConfig(Config):
         return errors
 
     def __validate_lh_output_uris(self: Self) -> GBValidationErrors:
-        """Parse literal lh:// output URIs so LhURI's rules (e.g. reserved table
-        names) fail at submit time. Templated URIs are checked at push time.
+        """Reject lh:// output URIs: Lakehouse artifact storage has been removed.
+        Literal and templated URIs alike fail at submit time.
         """
-        from gbcommon.uri.lh import LH_URI_SCHEME
-
         errors = GBValidationErrors()
         for target_name, target in self.targets.items():
             for output_name, output in (target.outputs or {}).items():
                 uri = output.uri
-                if not uri or not uri.startswith(f"{LH_URI_SCHEME}://") or "{{" in uri:
-                    continue
-                try:
-                    URI.get_uri(uri)
-                except ValueError as e:
-                    errors.add(f"Target `{target_name}` Output `{output_name}`: {e}")
+                if is_removed_lh_uri(uri):
+                    errors.add(
+                        f"Target `{target_name}` Output `{output_name}`: "
+                        f"{LH_NO_LONGER_SUPPORTED}"
+                    )
         return errors
 
     def my_validate(self: Self) -> GBValidationErrors:

@@ -67,8 +67,6 @@ spec:
         {%- endfor %}
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
-        - name: DMF_CACHE
-          value: /tmp/dmf_cache
         - name: GBSERVER_SQL_SSLROOT_CERT
           value: ibm-cloud-databases.cert
         - name: GBSERVER_LINEAGE_PROVIDER
@@ -106,16 +104,6 @@ spec:
           valueFrom:
             secretKeyRef:
               key: IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_TOKEN
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_ENVIRONMENT
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_ENVIRONMENT
               name: '{{ main_secret_name }}'
         - name: GBSERVER_GITHUB_TOKEN
           valueFrom:
