@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Skip gate for build tests that launch into a local kind cluster via SkyPilot.
+"""Skip gates for build tests that launch into Kubernetes via SkyPilot.
+
+:func:`kind_cluster_reachable` covers the local kind cluster
+(skypilot/kubernetes/local) and :func:`cpu_cluster_reachable` the gb CPU cluster
+(skypilot/kubernetes/gb-cpu-east).
 
 The Kubernetes counterpart of the slurm gate (``_slurm_cluster_reachable``) and
 of ``aws_credentials_present``: a kube build test runs only when ``make
@@ -181,3 +185,70 @@ def remove_from_shared(path: str, timeout_s: int = 180) -> None:
             f"could not remove {norm} from the {SHARED_CLAIM} volume: "
             f"{proc.stderr.strip() or proc.stdout.strip()}"
         )
+
+
+#: Context alias skypilot/kubernetes/gb-cpu-east pins in ``allowed_contexts``.
+#: OpenShift names the context a login creates after the user, so each user adds
+#: this alias once, with the cluster's namespace (the command is in the env file's
+#: header). The env itself is site-specific and lives in the internal gb-test space.
+CPU_CONTEXT = "gb-cpu-east"
+
+
+@functools.lru_cache(maxsize=None)
+def _probe_remote(kubectl: str, context: str) -> bool:
+    """``context`` exists, answers ``/readyz``, and may create pods in its namespace.
+
+    Unlike :func:`_probe`, no claim is checked: on a managed cluster the shared
+    claim is long-lived, unlike kind's, which only exists after ``make kube-setup``.
+    """
+
+    def ok(*args: str) -> bool:
+        proc = subprocess.run(
+            [kubectl, *args], capture_output=True, text=True, timeout=10, check=False
+        )
+        return proc.returncode == 0
+
+    try:
+        names = subprocess.run(
+            [kubectl, "config", "get-contexts", "-o", "name"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if names.returncode != 0 or context not in names.stdout.split():
+            return False
+        return ok(
+            "--context", context, "get", "--raw", "/readyz", "--request-timeout=3s"
+        ) and ok(
+            "--context",
+            context,
+            "auth",
+            "can-i",
+            "create",
+            "pods",
+            "--request-timeout=3s",
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def cpu_cluster_reachable() -> bool:
+    """True when the ``gb-cpu-east`` context answers and may create pods there.
+
+    False off the IBM network, with an expired login, or without the alias, so
+    those skip rather than fail.
+    """
+    kubectl = shutil.which("kubectl")
+    if kubectl is None:
+        return False
+    return _probe_remote(kubectl, CPU_CONTEXT)
+
+
+def cpu_skip_reason() -> str:
+    """Skip message naming what the CPU-cluster gate wanted."""
+    return (
+        f"CPU cluster context '{CPU_CONTEXT}' not reachable, or it may not create "
+        "pods (network/VPN, expired login, or alias not created; see "
+        "environments/skypilot/kubernetes/gb-cpu-east in the gb-test space)"
+    )
