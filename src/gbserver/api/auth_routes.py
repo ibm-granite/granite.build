@@ -581,10 +581,10 @@ def _provider_token_call(
     try:
         token_url = oidc_endpoints().token_endpoint
     except OIDCDiscoveryError as e:
-        raise _ErrorReply(_discovery_failed(e))
+        raise _ErrorReply(_discovery_failed(e)) from e
     try:
         token_resp = requests.post(token_url, data=data, timeout=30)
-    except Exception:
+    except Exception as e:
         logger.exception("SSO %s error", failure)
         raise _ErrorReply(
             JSONResponse(
@@ -593,7 +593,7 @@ def _provider_token_call(
                     "detail": f"{failure.capitalize()} with the SSO provider failed."
                 },
             )
-        )
+        ) from e
     if token_resp.status_code != 200:
         body_json = _json_object(token_resp)
         desc = _provider_error_summary(body_json, redact)

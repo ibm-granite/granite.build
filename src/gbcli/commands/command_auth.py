@@ -366,7 +366,7 @@ def refresh(ctx):
         ctx.exit(1)
         return
 
-    login = GBCredentials().get("login", section=creds.sso_section) or ""
+    login_name = GBCredentials().get("login", section=creds.sso_section) or ""
     exp = id_token_expiry(id_token)
     valid = ""
     if exp is not None:
@@ -374,7 +374,7 @@ def refresh(ctx):
         valid = (
             f"; valid until {format_expiry(exp)} ({minutes // 60}h{minutes % 60:02d}m)"
         )
-    click.echo(f"✅ Refreshed SSO login for {login} on {server_url()}{valid}.")
+    click.echo(f"✅ Refreshed SSO login for {login_name} on {server_url()}{valid}.")
 
 
 @cli.command("provider")
