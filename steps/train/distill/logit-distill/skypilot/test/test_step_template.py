@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -507,7 +508,15 @@ def _start_health_server():
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    return server, int(server.stdout.readline())
+    try:
+        return server, int(server.stdout.readline())
+    except Exception:
+        # A server whose startup line cannot be read (it died: readline returns
+        # '') must not be left running — callers enter their try/finally only
+        # once this returns (#872 review).
+        server.kill()
+        server.wait(timeout=10)
+        raise
 
 
 class TestInAllocationVllmServer:
@@ -601,6 +610,20 @@ class TestInAllocationVllmServer:
         assert "sleep 0.2 </dev/null" in block, "the hold loop's poll moved"
         return block
 
+    @staticmethod
+    def _kill_group(proc):
+        """SIGKILL the process group of a rendered script started with
+        start_new_session=True: the group holds the script AND everything it
+        spawned, so a failed assertion or a timeout cannot orphan a stub server
+        — a SIGKILLed bash runs no trap, and nothing else would stop the stub's
+        `exec sleep 300` (#872 review). After a clean exit the group is empty
+        and this is a no-op."""
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=10)
+
     def _exec_split(
         self,
         tmp_path,
@@ -652,13 +675,23 @@ class TestInAllocationVllmServer:
         }
         if kd_port is not None:
             env["KD_VLLM_API_PORT"] = kd_port
-        return subprocess.run(
+        # Its own session, so a timeout or a failed assertion cannot orphan the
+        # stub server the script starts: subprocess.run would SIGKILL only the
+        # bash, whose traps cannot run, leaving the stub's `sleep 300` behind.
+        proc = subprocess.Popen(
             ["bash", "-c", script],
             env=env,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            check=False,
-            timeout=60,
+            start_new_session=True,
+        )
+        try:
+            out, err = proc.communicate(timeout=60)
+        finally:
+            self._kill_group(proc)
+        return subprocess.CompletedProcess(
+            proc.args, proc.returncode, stdout=out, stderr=err
         )
 
     def test_the_trainer_is_told_the_serving_nodes_address(self, tmp_path):
@@ -1083,12 +1116,15 @@ class TestInAllocationVllmServer:
         }
         if env_extra:
             env.update(env_extra)
+        # Its own session, so the finally blocks below can take the script AND
+        # the stub server down with one group kill, however the script ends.
         proc = subprocess.Popen(
             ["bash", "-c", "set -eu\n" + self._hold_block(servers)],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            start_new_session=True,
         )
         return proc, pidfile
 
@@ -1114,9 +1150,7 @@ class TestInAllocationVllmServer:
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
             out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=10)
+            self._kill_group(proc)
         assert proc.returncode == 0, proc.stderr
         assert "training ended; stopped the vLLM server" in out
         assert out.count("training ended; stopped") == 1
@@ -1202,13 +1236,64 @@ class TestInAllocationVllmServer:
             proc.terminate()
             out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=10)
+            self._kill_group(proc)
         assert proc.returncode == 143
         assert "FATAL: received SIGTERM while serving; stopping the vLLM server" in err
         with pytest.raises(ProcessLookupError):
             os.kill(stub, 0)
+
+    def test_a_term_takes_the_servers_grandchildren_down_too(self, tmp_path):
+        """The TERM the signal trap sends goes to the server's whole process
+        group, not the server process alone (#872 review): run_vllm_serve execs
+        trl, which execs `vllm serve --data-parallel-size`, which starts one
+        engine-core process per DP rank — grandchildren in the server's group.
+        A TERM to the script mid-wait must take the server AND such a child
+        down, and exit 143. The stub runs under the setsid shim so the group
+        path is exercised (as on the cluster), with a background child standing
+        in for an engine-core process."""
+        bindir = self._setsid_shim(tmp_path)
+        stub = tmp_path / "pybin-grandchild"
+        stub.write_text(
+            "#!/bin/sh\n"
+            '[ -z "${SERVE_PIDFILE:-}" ] || echo $$ > "$SERVE_PIDFILE"\n'
+            "( while :; do sleep 1; done ) &\n"
+            '[ -z "${SERVE_CHILD_PIDFILE:-}" ] || echo $! > "$SERVE_CHILD_PIDFILE"\n'
+            "while :; do sleep 1; done\n"
+        )
+        stub.chmod(0o755)
+        stop = self._stop_file(tmp_path)
+        child_pidfile = tmp_path / "serve-child.pid"
+        proc, pidfile = self._run_serving(
+            tmp_path,
+            stop,
+            stub=stub,
+            env_extra={
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "SERVE_CHILD_PIDFILE": str(child_pidfile),
+            },
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not child_pidfile.exists():
+                assert time.monotonic() < deadline, "the stub server never started"
+                time.sleep(0.05)
+            server = int(pidfile.read_text())
+            child = int(child_pidfile.read_text())
+            # Mid-wait, a poll cycle in: the rank is holding, and both the
+            # server and its grandchild are alive.
+            time.sleep(self._STILL_WAITING)
+            assert proc.poll() is None, proc.stdout
+            os.kill(server, 0)
+            os.kill(child, 0)
+            proc.terminate()
+            out, err = proc.communicate(timeout=self._HOLD_TIMEOUT)
+        finally:
+            self._kill_group(proc)
+        assert proc.returncode == 143
+        assert "FATAL: received SIGTERM while serving; stopping the vLLM server" in err
+        # Both gone shortly after: the TERM reached the server's whole group.
+        assert self._gone(server), f"the server (pid {server}) survived the TERM"
+        assert self._gone(child), f"the grandchild (pid {child}) survived the TERM"
 
     @staticmethod
     def _setsid_shim(tmp_path):
@@ -1292,9 +1377,7 @@ class TestInAllocationVllmServer:
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
             out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=10)
+            self._kill_group(proc)
         assert proc.returncode == 0, proc.stderr
         assert "training ended; stopped the vLLM server" in out
         # The wedged server AND its background child are gone: the KILL
@@ -1328,9 +1411,7 @@ class TestInAllocationVllmServer:
             stop.write_text("tr-9\nlogit-distill rank 0: training exited 0\n")
             out, _ = proc.communicate(timeout=self._HOLD_TIMEOUT)
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=10)
+            self._kill_group(proc)
         assert proc.returncode == 0, proc.stderr
         assert "training ended; stopped the vLLM server" in out
 
@@ -2407,7 +2488,8 @@ class TestSlurmExecutorEnv:
 # with it, and the #776 stop hunks (the serving ranks' hold loop, rank 0's stop marker
 # and its write), which render in every case for the same reason, and the #872
 # group-signalled server stop (setsid launch, TERM/KILL to the server's whole process
-# group), which renders with them.
+# group), which renders with them, and the #872 signal traps (HUP beside TERM/INT, and
+# the one-shot group TERM on EXIT), which render with them too.
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 
