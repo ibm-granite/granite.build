@@ -16,6 +16,7 @@ import functools
 import glob
 import importlib.util
 import json
+import logging
 import math
 import os
 import re
@@ -1176,7 +1177,8 @@ _SSH_HPC_CLOUDS = ("slurm", "lsf")
 # Clouds whose schedulers don't honor SkyPilot autostop/autodown (see the
 # autostop=None handling in the launch path), so a cluster launched with
 # down=True is never removed and keeps its allocation. teardown_skypilot downs
-# its td- cluster explicitly on these. Deliberately separate from
+# its td- cluster explicitly on these (Kubernetes too, once the reap finishes;
+# see _launch_cleanup_vm.) Deliberately separate from
 # _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM
 # (BlueVela); LSF included because it also has autostop forced off.
 _CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
@@ -1187,6 +1189,8 @@ _CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
 # since #5010) — every launch fails provisioning. Passing down=True turns the idle
 # window into autodown instead, keeping it as the backstop that reaps a pod
 # orphaned by a crashed gbserver (per-step cleanup still `sky down`s normally).
+# Autodown runs as the pod's service account and can be refused, so
+# teardown_skypilot also downs its td- cluster here.
 # Both spellings: `k8s` is a documented default_cloud alias and _get_cloud()'s own
 # fallback.
 _CLOUDS_AUTODOWN_ONLY = ("kubernetes", "k8s")
@@ -3378,6 +3382,12 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             return 10
         return self.config.config.get("idle_minutes_to_autostop", 10)
 
+    def _cleanup_image_id(self: Self) -> Optional[str]:
+        """Image for the td- cleanup VM, or None for SkyPilot's default (set it where admission rejects that image)."""
+        if self.config is None:
+            return None
+        return self.config.config.get("cleanup_image_id") or None
+
     def _pyxis_gpu_sbatch_directives(
         self: Self,
         accelerators: Optional[Any],
@@ -3858,6 +3868,9 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         res_kwargs["cpus"] = _cpus_floor(cloud, 1)
         if cloud not in _SSH_HPC_CLOUDS:
             res_kwargs["memory"] = "2+"  # keep Ray above the sub-1-GiB nano floor
+        cleanup_image = self._cleanup_image_id()
+        if cleanup_image:
+            res_kwargs["image_id"] = cleanup_image
         zone = provider.cleanup_zone() if provider is not None else None
         if zone:
             res_kwargs["zone"] = zone  # land where a mount target exists
@@ -3878,6 +3891,9 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             provider is not None,
             zone,
         )
+        # A job id with no terminal status means the reap may still be running.
+        job_id = None
+        final = None
         try:
             task = sky.Task(
                 name=cluster_name,
@@ -3940,9 +3956,27 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # support (see _CLOUDS_NEEDING_MANUAL_TEARDOWN), so there the td-
             # cluster otherwise keeps its allocation indefinitely. Down it
             # explicitly; _teardown tolerates a cluster that never came up.
+            #
+            # Kubernetes autodown runs as the pod's own service account, which may
+            # not be allowed to delete it. Down it ourselves, but only once the reap
+            # has stopped or never started, so the rm -rf isn't cut short.
             cloud_group = (str(self._get_cloud()).split("/", 1)[0] or "").lower()
             if cloud_group in _CLOUDS_NEEDING_MANUAL_TEARDOWN:
                 await self._teardown(cluster_name)
+            elif cloud_group in _CLOUDS_AUTODOWN_ONLY:
+                if job_id is not None and final is None:
+                    logger.warning(
+                        "teardown_skypilot: cleanup job %s on %s not confirmed "
+                        "finished; leaving the cluster to autodown rather than "
+                        "cutting the reap short. If it still exists later, "
+                        "remove it with `sky down %s`",
+                        job_id,
+                        cluster_name,
+                        cluster_name,
+                    )
+                else:
+                    # It may already be autodowning, so a failure is a WARNING.
+                    await self._teardown(cluster_name, failure_level=logging.WARNING)
 
     async def _await_cleanup_job_status(
         self: Self,
@@ -6094,7 +6128,9 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             )
         return max_line
 
-    async def _teardown(self: Self, cluster_name: str) -> None:
+    async def _teardown(
+        self: Self, cluster_name: str, failure_level: int = logging.ERROR
+    ) -> None:
         """Tear down a SkyPilot cluster by name, off the event loop.
 
         Wraps ``sky.down(purge=True)`` + ``sky.get`` in ``asyncio.to_thread`` so
@@ -6104,6 +6140,9 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
 
         Args:
             cluster_name: The SkyPilot cluster name to remove.
+            failure_level: Log level for a failed teardown (default ERROR). The
+                Kubernetes td- path passes WARNING, since the pod may already be
+                deleting itself through autodown.
         """
         try:
             request_id = await asyncio.to_thread(sky.down, cluster_name, purge=True)
@@ -6118,7 +6157,12 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             if isinstance(cluster_gone, type) and isinstance(e, cluster_gone):
                 logger.info("SkyPilot cluster %s already gone", cluster_name)
                 return
-            logger.error("Failed to tear down SkyPilot cluster %s: %s", cluster_name, e)
+            logger.log(
+                failure_level,
+                "Failed to tear down SkyPilot cluster %s: %s",
+                cluster_name,
+                e,
+            )
 
     @_kube_scoped(strict=False)
     async def cleanup_skypilot(
