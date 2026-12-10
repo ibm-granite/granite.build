@@ -796,6 +796,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
+  for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
+  config that still sets it is not an error: the value is ignored.
 
 ### Fixed
 

@@ -513,23 +513,13 @@ dual-accept the legacy `LLMB_` prefix) to the job log. These config keys shape i
   fixtures override it *down* (e.g. `5`). Written as `{{ config.poll_interval_seconds | default(300) }}`,
   so a `build.yaml` step `config:` sets it without touching the monitor.
 - **`log_retrieval.mode`** — when the job log is pulled and parsed for artifact events (below).
-- **`poll_failure_grace_seconds`** / **`poll_failure_max_seconds`** — how long failing status polls
-  are tolerated before the cluster is declared gone (FAILED, handed to the retry handler). The grace
-  defaults to **900s** on SLURM/LSF, whose polls ride an SSH login node, and to **0** elsewhere (where
-  a lost cluster is usually a real preemption). At least three polls must fail either way. Off
-  SLURM/LSF a "does not exist" poll is final at once. On LSF, once the grace is over the monitor asks
-  `bjobs` directly (at most every 5 min): a job LSF reports as gone is final, one it reports alive (or
-  cannot be asked about) is kept until the ceiling (default **7200s**). At the ceiling the job is
-  `bkill`-ed before the retry; if the `bkill` fails too, the step fails **without** a retry so two
-  allocations are never held. Values must be finite, non-negative numbers (a boolean is rejected);
-  anything else falls back to the default.
-  - A ceiling of **0** (or any value at or below the grace) means "`bkill` as soon as the grace is
-    over", with no `bjobs` check in between.
-  - A `bkill` LSF accepts does not always free the allocation at once: a job in `UNKWN` (its
-    execution host unreachable) moves to `ZOMBI` and keeps its hosts until LSF reaches them again, so
-    the retry can briefly overlap it.
-  - SLURM has no counterpart yet: after the grace a SLURM cluster is declared gone and handed to the
-    retry handler without an `scancel`, so an allocation SkyPilot lost track of is not killed.
+- **`poll_failure_grace_seconds`**: how long failing status polls are tolerated before the cluster
+  is declared gone (FAILED, handed to the retry handler). It defaults to **900s** on SLURM, whose
+  polls ride an SSH login node, and to **0** elsewhere (where a lost cluster is usually a real
+  preemption). At least three polls must fail either way. Off SLURM a "does not exist" poll is final
+  at once. Values must be finite, non-negative numbers (a boolean is rejected); anything else falls
+  back to the default. After the grace a SLURM cluster is declared gone and handed to the retry
+  handler without an `scancel`, so an allocation SkyPilot lost track of is not killed.
 
 #### Log retrieval modes
 

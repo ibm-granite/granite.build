@@ -159,6 +159,18 @@ class TestGracePeriod:
         assert 15 <= sky.job_status.call_count <= 17
 
 
+@pytest.mark.asyncio
+async def test_poll_failure_max_seconds_is_ignored(slurm_env, caplog):
+    """A monitor config that sets ``poll_failure_max_seconds`` gets the plain
+    SLURM grace: the setting is ignored."""
+    clock = _Clock(step=60)
+    sky, _ = _sky([SSH] * 100, clock)
+    with pytest.raises(WorkloadFailedException):
+        await _poll(slurm_env, sky, clock, poll_failure_max_seconds=0)
+    assert 15 <= sky.job_status.call_count <= 17
+    assert "poll_failure_max_seconds is ignored" in caplog.text
+
+
 class TestOtherClouds:
     """Off SLURM a lost cluster is usually a real preemption: the
     RetryHandler should see FAILED at once, not after the 15-minute grace."""

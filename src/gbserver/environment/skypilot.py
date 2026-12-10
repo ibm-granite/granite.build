@@ -187,8 +187,8 @@ _DEFAULT_POLL_INTERVAL_SECONDS = 300
 # When a job-status poll keeps failing, how long before the cluster is declared
 # gone and torn down. Time, not a count: a count shrinks with the poll interval,
 # and at a 30 s interval three failures were a ~90 s SSH blip -- which is what
-# killed healthy SLURM training runs. Both are overridable per step through the
-# monitor config (``poll_failure_grace_seconds`` / ``poll_failure_max_seconds``).
+# killed healthy SLURM training runs. Overridable per step through the
+# monitor config (``poll_failure_grace_seconds``).
 # The grace defaults on only for _SSH_HPC_CLOUDS, whose status polls ride an SSH
 # login node; elsewhere a lost cluster is usually a real preemption, and the
 # RetryHandler should see it at once rather than after 15 minutes.
@@ -205,9 +205,6 @@ _LOG_TAIL_READ_BYTES = 64 * 1024
 # the log (no event parsers). Best-effort: past this the failure is reported
 # without a tail rather than waiting on SkyPilot's download retries.
 _FAILURE_LOG_DOWNLOAD_TIMEOUT_S = 60
-# Ceiling for the poll-failure tracker. Only the SkyPilot-LSF job probe used it,
-# so no cloud reads it now.
-_DEFAULT_POLL_FAILURE_MAX_SECONDS = 7200
 # The clock the poll-failure tracker measures outages with. A module alias so
 # tests can drive it without replacing ``time.monotonic`` process-wide (which
 # asyncio's own ``loop.time()`` reads too).
@@ -481,12 +478,10 @@ class _PollFailureTracker:
         self,
         cluster_name: str,
         grace: float,
-        ceiling: float,
         ssh_hpc: bool,
     ) -> None:
         self.cluster_name = cluster_name
         self.grace = grace
-        self.ceiling = max(grace, ceiling)
         self.ssh_hpc = ssh_hpc
         self.count = 0
         self.failing_for = 0.0
@@ -5215,17 +5210,17 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         )
         last_status = None
         ssh_hpc = launch_id in self._ssh_hpc_launches
+        if "poll_failure_max_seconds" in kwargs:
+            logger.warning(
+                "Monitor setting poll_failure_max_seconds is ignored: it applied "
+                "only to SkyPilot-LSF, which is being removed (#741)."
+            )
         poll_failures = _PollFailureTracker(
             cluster_name,
             grace=_coerce_seconds(
                 kwargs.get("poll_failure_grace_seconds"),
                 _DEFAULT_POLL_FAILURE_GRACE_SECONDS if ssh_hpc else 0.0,
                 "poll_failure_grace_seconds",
-            ),
-            ceiling=_coerce_seconds(
-                kwargs.get("poll_failure_max_seconds"),
-                _DEFAULT_POLL_FAILURE_MAX_SECONDS,
-                "poll_failure_max_seconds",
             ),
             ssh_hpc=ssh_hpc,
         )
