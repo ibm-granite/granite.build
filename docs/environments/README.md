@@ -72,6 +72,7 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates
 |---|---|---|
 | [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
 | [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+| [`lsf/`](../../configurations/templates/environments/lsf/environment.yaml) | `space://home/environments/lsf` | A native LSF cluster (`type: Lsf`, see [lsf.md](lsf.md)); work in progress, not yet verified on a cluster (ibm-granite/granite.build#916) |
 
 The rendered environments go into `$GB_HOME/configurations/assets/`, which the in-repo spaces reach
 through a `file://$GB_HOME/configurations/assets` base (see
