@@ -20,7 +20,9 @@ group *id* (an internal HF identifier). There is no non-admin HF API to map a
 resource group *name* to its id, so a name/space lookup requires an admin-scoped
 token. To avoid depending on that token everywhere, the id of the space's
 *default* resource group is cached on the ``gb_spaces`` row
-(``StoredSpace.hf_default_resource_group_id``).
+(``StoredSpace.hf_default_resource_group_id``), with the name it was resolved
+for (``hf_default_resource_group_name``); an id cached for another name is
+stale.
 
 The cache holds ONLY the space's default group — the ``gbspace-<space>`` group
 derived from the space name by :meth:`HfURI.space_name_to_resource_group_name`.

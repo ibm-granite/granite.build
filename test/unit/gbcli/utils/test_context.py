@@ -134,6 +134,8 @@ class TestSelection:
         save_context("p", SERVER_A, legacy_env="PROD")  # not fetched yet
         monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
         assert _select().name == "p"
+        save_context("p", SERVER_A, _shared("gb-main"))  # fetched: still matches
+        assert _select().name == "p"
 
     def test_gb_environment_without_a_unique_match_fails(self, monkeypatch):
         monkeypatch.setenv("GB_ENVIRONMENT", "DEV")

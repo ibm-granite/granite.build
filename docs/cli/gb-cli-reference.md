@@ -47,8 +47,8 @@ The server's configuration (`GET /api/v1/deployment-config`) is cached at login
 and refreshed only by `gb config refresh` or another login.
 
 `GB_ENVIRONMENT` is deprecated: `PROD`/`STAGING`/`DEV` select the one saved
-context whose DEPLOYMENT (in `gb config get-contexts`) has that name, with a
-warning, and fail otherwise (deployment names are the servers' own and may
+context whose DEPLOYMENT (in `gb config get-contexts`) has that name, or that
+was migrated from that env by an older `gb`, with a warning, and fail otherwise (deployment names are the servers' own and may
 collide); `STANDALONE` selects `local`. Use `--context` or `GB_CONTEXT` instead.
 
 On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its

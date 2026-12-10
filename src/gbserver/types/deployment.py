@@ -324,9 +324,10 @@ def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
     values.update(_env_values(environ))
 
     legacy = legacy_gb_environment(environ) or _legacy_name(values.get("env"))
-    if legacy and ("deployment_name" not in values or "mode" not in values):
-        if is_process_env:
-            _legacy_in_use = legacy
+    applies = bool(legacy) and ("deployment_name" not in values or "mode" not in values)
+    if is_process_env:
+        _legacy_in_use = legacy if applies else None
+    if applies:
         values.setdefault("deployment_name", legacy)
         values.setdefault("mode", _legacy_mode(legacy))
     # What the legacy names implied before these settings existed.

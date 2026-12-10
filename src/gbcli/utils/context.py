@@ -21,7 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
@@ -414,13 +414,13 @@ def _warn_gb_environment(message: str) -> None:
         print(f"Warning: {message}", file=sys.stderr)
 
 
-def _deployment_name(entry: Dict[str, Any]) -> Optional[str]:
-    """A saved context's cached deployment name (``gb config get-contexts``).
-
-    A migrated context not fetched yet has none; its legacy env stands in.
-    """
+def _legacy_names(entry: Dict[str, Any]) -> Set[str]:
+    """The env names a saved context answers to: its cached deployment name
+    (``gb config get-contexts``) and, if migrated, the legacy env it came from,
+    so a match doesn't change once the context fetches its config."""
     deployment = (entry.get("deployment_config") or {}).get("deployment") or {}
-    return deployment.get("name") or entry.get("legacy_env")
+    raw = (deployment.get("name"), entry.get("legacy_env"))
+    return {_legacy_env_name(name) for name in raw if name}
 
 
 def _for_legacy_env(legacy: str, cfg) -> Context:
@@ -438,7 +438,7 @@ def _for_legacy_env(legacy: str, cfg) -> Context:
     matches = sorted(
         name
         for name, entry in saved_contexts(cfg).items()
-        if _legacy_env_name(_deployment_name(entry)) == legacy
+        if legacy in _legacy_names(entry)
     )
     if len(matches) == 1:
         name = matches[0]
