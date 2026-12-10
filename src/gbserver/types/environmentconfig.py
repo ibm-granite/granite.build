@@ -63,8 +63,8 @@ class ClusterSshConfigs(Config):
         """Warn that an ``lsf`` section is ignored."""
         if isinstance(data, dict) and "lsf" in data:
             logger.warning(
-                "cluster_ssh_configs.lsf is ignored: it applied only to "
-                "SkyPilot-LSF, which is being removed (#741)."
+                "cluster_ssh_configs.lsf is ignored: SkyPilot environments "
+                "do not run on LSF."
             )
         return data
 
@@ -194,8 +194,8 @@ class EnvironmentConfig(Config):
         assetstores: Per-environment assetstore mappings.
         subtype: Optional free-form discriminator distinguishing environments
             that share the same ``type`` (e.g. the skypilot endpoints are all
-            class ``Skypilot`` but differ by ``kubernetes``/``slurm``/``aws``/
-            ``lsf``).  Used by the ``SpaceURI`` resolver to gate steps that
+            class ``Skypilot`` but differ by ``kubernetes``/``slurm``/
+            ``aws``).  Used by the ``SpaceURI`` resolver to gate steps that
             declare a ``subtypes`` list on their ``environment_configs``: a step
             with a non-empty list matches only environments whose ``subtype`` is
             in it (exact string match).  Any string is accepted — there is no
@@ -226,6 +226,27 @@ class EnvironmentConfig(Config):
             from gbserver.environment._slurm_image_cache import parse_cache_config
 
             parse_cache_config(raw)
+        return self
+
+    @model_validator(mode="after")
+    def _reject_skypilot_lsf(self) -> "EnvironmentConfig":
+        """Reject a SkyPilot environment that targets the removed LSF cloud.
+
+        The pinned SkyPilot has no LSF cloud, so such an environment fails at
+        launch with an unknown-cloud error. Failing at load names the cause and
+        the replacements. The native ``type: Lsf`` environment is not affected.
+        """
+        if (self.type or "").strip().lower() not in ("skypilot", "skypilot_managed"):
+            return self
+        cloud = str((self.config or {}).get("default_cloud") or "")
+        cloud = cloud.strip().split("/", 1)[0].lower()
+        if (self.subtype or "").strip().lower() == "lsf" or cloud == "lsf":
+            raise ValueError(
+                f"environment {self.name!r}: SkyPilot environments do not run on LSF "
+                f"(subtype={self.subtype!r}, default_cloud="
+                f"{(self.config or {}).get('default_cloud')!r}). Use a native "
+                "`type: Lsf` environment or a SkyPilot SLURM environment."
+            )
         return self
 
     @model_validator(mode="after")
