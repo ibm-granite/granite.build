@@ -183,6 +183,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
+  multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
+  defaults to a site's host) and stops before scp when it is empty.
+
 - **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
   #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
   sends with every job, to `cloud_config.slurm...partition_configs.<GPU_PARTITION>` (and an eval
