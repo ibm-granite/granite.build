@@ -1257,7 +1257,25 @@ environment_configs:
                 # signal ends this script. The shape and the wording follow
                 # student-rollout-generator's hold loop, the sibling
                 # implementation of the same idea.
-                "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \
+                # The server runs as its OWN process group: run_vllm_serve
+                # execs trl, trl execs `vllm serve` with
+                # --data-parallel-size, and that starts one engine-core
+                # process per DP rank — grandchildren a kill of the direct
+                # child PID alone never reaches, which on the wedged-engine
+                # path below would leave them holding the GPUs after this
+                # script exits. setsid (util-linux, a required package in the
+                # image's Ubuntu base) execs in place for a backgrounded
+                # command — not a process-group leader — so $! stays the
+                # server PID and doubles as the group ID. Where setsid is
+                # missing anyway, the stop below falls back to signalling the
+                # server process alone and says so here.
+                if command -v setsid >/dev/null 2>&1; then
+                  VLLM_SERVE_SETSID=setsid
+                else
+                  VLLM_SERVE_SETSID=""
+                  echo "logit-distill: setsid not found; the stop path can signal only the vLLM server process, not its engine-core children" >&2
+                fi
+                $VLLM_SERVE_SETSID "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \
                   --host "$SERVE_HOST" \
                   --port "$VLLM_PORT" \
                   --model "{{ bindings.student.binding.path }}" \
@@ -1269,16 +1287,22 @@ environment_configs:
                 VLLM_SERVE_PID=$!
                 # TERM, then KILL after a short grace: vLLM exits on a TERM (the
                 # sibling's hold loop notes it exits 0 on one), but a wedged
-                # engine must not hold the allocation either. `wait` at the end,
-                # so the child is reaped however it died.
+                # engine must not hold the allocation either. Both signals go
+                # to the server's whole process group (-$VLLM_SERVE_PID) so
+                # the engine-core children per DP rank go down with it; where
+                # setsid was missing there is no such group and the fallback
+                # signals the server process alone. `wait` at the end, so the
+                # child is reaped however it died.
                 vllm_serve_stop() {
-                  kill "$VLLM_SERVE_PID" 2>/dev/null || true
+                  kill -TERM -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -TERM "$VLLM_SERVE_PID" 2>/dev/null || true
                   _grace=0
                   while kill -0 "$VLLM_SERVE_PID" 2>/dev/null && [ "$_grace" -lt 30 ]; do
                     sleep 1
                     _grace=$(( _grace + 1 ))
                   done
-                  kill -9 "$VLLM_SERVE_PID" 2>/dev/null || true
+                  kill -KILL -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -KILL "$VLLM_SERVE_PID" 2>/dev/null || true
                   wait "$VLLM_SERVE_PID" 2>/dev/null || true
                 }
                 # A signal to this script takes the server down with it and keeps
