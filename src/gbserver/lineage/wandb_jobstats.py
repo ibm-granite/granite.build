@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
+from gbcommon.types.constants import GB_PUBLIC_REPO_NAME, GB_PUBLIC_REPO_ORG
 from gbserver.lineage.jobstats import ILineageStore
 from gbserver.lineage.mem_artifacts import LineageView, lineage_view
 from gbserver.lineage.openlineage_service import LineageService, LineageServiceFactory
@@ -25,8 +25,8 @@ from gbserver.types.status import Status
 from gbserver.utils.redaction import redact_sensitive, scrub_url_credentials
 from gbserver.utils.utils import get_uuid
 
-_LINEAGE_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
-LINEAGE_PRODUCER_URL = f"https://{DEFAULT_GH_DOMAIN}/{_LINEAGE_REPO_ORG}/granite.build"
+# OpenLineage producer: the software emitting the event, whichever host deploys it.
+LINEAGE_PRODUCER_URL = f"https://github.com/{GB_PUBLIC_REPO_ORG}/{GB_PUBLIC_REPO_NAME}"
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)

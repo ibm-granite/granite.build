@@ -98,8 +98,8 @@ class SshTunnel:
         self.keepalive_interval = keepalive_interval
         self.keepalive_count_max = keepalive_count_max
         # Per-command execution timeout (asyncssh conn.run(timeout=...)). Bounds
-        # the phase that is actually slow on bluevela: connect+auth complete in
-        # ~1s, but SERVER-SIDE session/exec setup (networked home dir, login rc,
+        # the phase that is actually slow on busy HPC login nodes: connect+auth
+        # complete in ~1s, but SERVER-SIDE session/exec setup (networked home dir, login rc,
         # module init) can delay a command's first output by tens of seconds. This
         # must be generous enough to wait that out yet finite so a truly wedged
         # session can't hang forever; on expiry asyncssh raises TimeoutError, which

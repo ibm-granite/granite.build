@@ -188,7 +188,7 @@ _DEFAULT_POLL_INTERVAL_SECONDS = 300
 # When a job-status poll keeps failing, how long before the cluster is declared
 # gone and torn down. Time, not a count: a count shrinks with the poll interval,
 # and at a 30 s interval three failures were a ~90 s SSH blip -- which is what
-# killed healthy BlueVela training runs. Both are overridable per step through the
+# killed healthy SLURM training runs. Both are overridable per step through the
 # monitor config (``poll_failure_grace_seconds`` / ``poll_failure_max_seconds``).
 # The grace defaults on only for _SSH_HPC_CLOUDS, whose status polls ride an SSH
 # login node; elsewhere a lost cluster is usually a real preemption, and the
@@ -1177,8 +1177,8 @@ _SSH_HPC_CLOUDS = ("slurm", "lsf")
 # autostop=None handling in the launch path), so a cluster launched with
 # down=True is never removed and keeps its allocation. teardown_skypilot downs
 # its td- cluster explicitly on these. Deliberately separate from
-# _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM
-# (BlueVela); LSF included because it also has autostop forced off.
+# _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM;
+# LSF included because it also has autostop forced off.
 _CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
 
 # Clouds where SkyPilot supports auto-DOWN but not auto-STOP. A pod cannot be
@@ -1640,7 +1640,7 @@ def _is_transient_provision_error(
     if any(s in text for s in _TRANSIENT_PROVISION_SUBSTRINGS):
         return True
     # Callers pass the cloud already resolved from the launch infra; normalize
-    # defensively so a full infra string ("slurm/bluevela") or odd casing still
+    # defensively so a full infra string ("slurm/mycluster") or odd casing still
     # matches. This is NOT a licence to pass the env's default_cloud — a step can
     # override the cloud, and classifying against the override is the point.
     cloud_group = (cloud or "").strip().split("/", 1)[0].lower()
@@ -2118,7 +2118,7 @@ def _job_log_dir(
     Uses the native LSF layout (``build_workspace_sub_dir``) under
     ``shared_workdir``:
     ``<shared_workdir>/llm-build-<build_id>/target-<target>/target-run-<id>/
-    step-<step>/step-run-<id>/launch-<launch_id>/outputs``. On bluevela, where
+    step-<step>/step-run-<id>/launch-<launch_id>/outputs``. On a cluster where
     ``shared_workdir`` equals the LSF ``workspace.remote_dir``, a SkyPilot job's
     ``job.log`` lands exactly where an LSF job's does, so whatever collects LSF
     logs from there sees both. It is outside the per-run workdir
@@ -3391,7 +3391,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         silently reinterprets a bare ``--gres=gpu:h200:N`` as an H100 request
         unless a typed ``--gpus*`` directive is also present — see issue #510.
         Both follow from the step itself (it requested an accelerator and runs
-        a container image) — but the fixes encode site quirks (BlueVela's
+        a container image) — but the fixes encode site quirks (one site's
         submit filter and its driver library layout), so the generation is
         opt-in: an environment must set ``slurm_gpu_sbatch_directives: true``
         to receive them (environments rendered from the ``skypilot-slurm`` template
@@ -3416,8 +3416,8 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         :returns: the directives to merge into ``sbatch_options``, or ``{}``
             when they don't apply or the environment has not set
             ``slurm_gpu_sbatch_directives: true`` (off by default — the
-            generated values encode BlueVela's Pyxis/driver setup, so only a
-            BlueVela-like cluster opts in).
+            generated values encode one site's Pyxis/driver setup, so only a
+            cluster like it opts in).
         """
         if not accelerators or not image_id:
             return {}
@@ -4291,8 +4291,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         # SLURM clusters on CR_CPU/CR_Core don't track memory as a consumable
         # resource, so a --mem request can fail scheduling: apply the floor on
         # slurm only when the cluster tracks memory (issue #657 — without it
-        # SkyPilot sends its own 1 GB per CPU, which OOM-killed hfpull on
-        # BlueVela). LSF never
+        # SkyPilot sends its own 1 GB per CPU, which OOM-killed hfpull). LSF never
         # gets it (its cloud can't parse "N+", and an env-wide bsub M covers it).
         # An explicit launcher/build resources.memory still applies everywhere.
         apply_memory = cloud not in _SSH_HPC_CLOUDS or (
@@ -4418,7 +4417,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # image's NVMe mount, e.g. /opt/dlami/nvme/..., if you want that). Only
             # exported when a shared_filesystem provider is active: the provider
             # prologue creates it (mkdir -p "$GB_LOCAL_SCRATCH"); plain shared_workdir
-            # envs (bluevela/SLURM/k8s) have no provider, so must not see it.
+            # envs (LSF/SLURM/k8s) have no provider, so must not see it.
             if self._shared_fs_providers():
                 env["GB_LOCAL_SCRATCH"] = (
                     resolve_local_scratch(self.config) or "/tmp/gb-scratch"
@@ -4599,7 +4598,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 _warn_unrequested_gpus(compute_config, override_res)
 
             # Build infra string: supports 'cloud/cluster/partition' format
-            # (e.g., 'slurm/mycluster/gpu', 'lsf/bluevela/normal').
+            # (e.g., 'slurm/mycluster/gpu', 'lsf/mycluster/normal').
             infra, zone = self._resolve_infra_and_zone(cloud, override_res, config)
 
             # Normalized target cloud: the first infra segment, lowercased — the

@@ -155,16 +155,6 @@ Per-space or per-user secrets pulled by builds at runtime. See also
 | `gb secret update <name>` | Update. |
 | `gb secret delete <name>` | Delete. |
 
-### `model` — work with deployed models (RITS)
-
-| Subcommand | Purpose |
-|------------|---------|
-| `gb model list [--byom] [--uri]` | List standard and BYOM checkpoints deployed in RITS. |
-| `gb model prompt <msg> --model <name>` | Single-prompt completion. |
-| `gb model chat --model <name>` | Interactive chat. |
-
-Tuning flags: `--temp`, `--max`, `--top_p`, `--system`, `--chat_template`.
-
 ### `step` — work with step definitions
 
 | Subcommand | Purpose |
@@ -229,7 +219,6 @@ src/gbcli/
 │   ├── command_build.py
 │   ├── command_cleanup.py
 │   ├── command_dataset.py
-│   ├── command_model.py
 │   ├── command_secret.py
 │   ├── command_space.py
 │   ├── command_step.py

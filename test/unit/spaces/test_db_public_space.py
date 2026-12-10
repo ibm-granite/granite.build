@@ -22,6 +22,7 @@ from gbserver.storage.stored_space import RepoSnapshot, StoredSpace
 from gbserver.types import constants as c
 
 PUBLIC_GIT = "https://github.example.com/org/gbspace-public"
+FILES_ENV = "lsf-cluster"
 SPACE_YAML = "name: public\nsecret_manager:\n  type: env\n  config: {}\n"
 
 
@@ -29,7 +30,7 @@ def _snapshot() -> RepoSnapshot:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("space.yaml", SPACE_YAML)
-        zf.writestr("environments/bluevela/environment.yaml", "type: lsf\n")
+        zf.writestr(f"environments/{FILES_ENV}/environment.yaml", "type: lsf\n")
     snap = RepoSnapshot(source_uri=PUBLIC_GIT, source_ref="gbspace-config")
     snap.save_archive(buf.getvalue())
     return snap
@@ -40,6 +41,7 @@ def no_git(tmp_path, monkeypatch):
     """Snapshot cache under tmp_path; any git/GitHub access fails the test."""
     monkeypatch.setattr(c, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
     monkeypatch.setattr(create_spaces, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
+    monkeypatch.setattr(c, "SUPPORTED_ENV_FOR_FILES", FILES_ENV)
 
     def reached_git(*_a, **_k):
         raise AssertionError("git was reached for a db-backed public space")
@@ -66,7 +68,7 @@ def test_env_files_uri_from_snapshot(no_git):
     """A db:// URI the reader unpacks only while it reads environment.yaml."""
     _add_db_public(no_git)
     uri = c.get_supported_env_for_files_uri()
-    assert uri == "db://spaces/public#subdirectory=environments/bluevela"
+    assert uri == f"db://spaces/public#subdirectory=environments/{FILES_ENV}"
     with db_space.local_uri(uri) as local:
         path = Path(local[len("file://") :])
         assert (path / "environment.yaml").is_file()

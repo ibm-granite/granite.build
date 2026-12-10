@@ -103,7 +103,7 @@ def __get_registerable_uris(uris: Optional[list[str]]) -> Tuple[list[str], list[
     non_reg_uris = []
     reg_uris = []
     for item_uri in uris:
-        # Ignore origin uris that are from the local file system (e.g on BlueVela or other perhaps)
+        # Ignore origin uris on an environment's local file system (env://)
         if item_uri.startswith(ENV_URI_SCHEME + "://"):
             non_reg_uris.append(item_uri)
         else:
@@ -152,7 +152,7 @@ def _create_and_register_artifact(
         status=art_status,
     )
 
-    # Get the set of origin uris that are registerable in the artifact register.  Not to include env:// uris from BlueVela, etc.
+    # Get the set of origin uris that are registerable in the artifact register.  env:// uris (environment-local paths) are not registerable.
     reg_uris, non_reg_uris = __get_registerable_uris(artifact_request.origin_uris)
     if len(reg_uris) > 0:
         # When the artifact has a set of source data used to create it,

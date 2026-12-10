@@ -1,17 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from typing import Optional
-
-from requests.exceptions import ConnectionError
 
 from gbcli.utils.context import (
     github_domain,
     server_api,
-)
-from gbcli.utils.gbconstants import (
-    RITS_LIST_URL,
-    VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver import gbserver_get, make_gbserver_call
@@ -110,29 +103,3 @@ def sso_login(
     credentials.save()
 
     return login_name
-
-
-def rits_user_api_key():
-    return os.environ.get("RITS_API_KEY", None)
-
-
-def verify_rits_api_key(rits_api_key, callback=None):
-    try:
-        response = requests.get(
-            RITS_LIST_URL,
-            headers={"RITS_API_KEY": rits_api_key},
-            timeout=10,
-        )
-        if response.status_code == 200:
-            return True
-        else:
-            return False
-    except ConnectionError:
-        if callback is not None:
-            callback(
-                callback_event="error",
-                callback_args={
-                    "reason": f"RITS connection error. {VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE}"
-                },
-            )
-        return None

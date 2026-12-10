@@ -8,7 +8,6 @@ import logging
 import os
 from sys import platform
 
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
 from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
@@ -21,13 +20,6 @@ def hf_token() -> str:
 
     return HF_TOKEN
 
-
-# gbcli
-_GBCLI_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
-GBCLI_REPO_URL = os.environ.get(
-    "GBCLI_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{_GBCLI_REPO_ORG}/granite.build",
-)
 
 # templates
 TEMPLATES_REPO_BRANCH = "main"
@@ -62,20 +54,8 @@ BUILD_LOG_MAX_QUERY_RANGE = 8
 BUILD_LOG_MAX_LOG_LIFESPAN = 14
 
 # spaces
-SPACE_REPO_ORG = "granite-dot-build"
-SPACE_REPO_NAME = "gbspace-public"
 SPACE_REPO_BUILD_FOLDER = "experiments"
 SPACE_DEFAULT_NAME = "public"
-
-# Models/RITS
-RITS_URL = "https://rits.fmaas.res.ibm.com/"
-RITS_BASE_URL = (
-    "https://inference-3scale-apicast-production.apps.rits.fmaas.res.ibm.com/"
-)
-RITS_LIST_URL = "https://rits.fmaas.res.ibm.com/ritsapi/inferenceinfo"
-RITS_MAX_TOKENS = 512
-RITS_TEMP = 1.0
-RITS_TOP_P = 0.7
 
 HF_REVISION_DEFAULT = "main"
 
@@ -85,9 +65,6 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
 )
 
 VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
-VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE = (
-    "Make sure you are connected to the TUNNELALL VPN and try again."
-)
 
 ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.
 1. If the artifact was created from existing {PROJECT_NAME} artifacts: Use --origin or --origin-list
@@ -163,8 +140,6 @@ TEMPLATE_LIST_HEADERS = ["TEMPLATE NAME", "DESCRIPTION"]
 BUILD_DESCRIBE_ARTIFACTS_HEADERS = ["NAME", "URI"]
 BUILD_DESCRIBE_STEPS_HEADERS = ["URI", "CONFIG"]
 
-MODEL_LIST_HEADERS = ["MODEL", "FULL MODEL ID"]
-MODEL_LIST_URI_HEADERS = ["MODEL", "RITS BASE URI"]
 
 SECRET_SPACE_ADMIN_ERROR = "Only space admin can perform this operation. Run 'gb space list --all --refresh' if the space role was recently updated."
 

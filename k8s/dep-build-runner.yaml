@@ -69,22 +69,18 @@ spec:
           value: '{{ build_runner_image }}'
         - name: GBSERVER_SQL_SSLROOT_CERT
           value: ibm-cloud-databases.cert
-        - name: GBSERVER_LINEAGE_PROVIDER
-          value: wandb
-        - name: GBSERVER_WANDB_BASE_URL
-          value: https://ibm.wandb.io
         - name: GBSERVER_WANDB_API_KEY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_API_KEY
               name: '{{ main_secret_name }}'
-        - name: GBSERVER_WANDB_PROJECT
-          value: lineage-tracking
+              optional: true
         - name: GBSERVER_WANDB_ENTITY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_ENTITY
               name: '{{ main_secret_name }}'
+              optional: true
         - name: IBM_CLOUD_LOGS_API_KEY
           valueFrom:
             secretKeyRef:

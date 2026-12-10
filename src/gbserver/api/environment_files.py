@@ -5,8 +5,9 @@
 """REST endpoints for browsing folders on a supported environment's login nodes.
 
 The feature is environment-specific file interaction, not a filesystem concept:
-the ``{environment}`` segment selects a supported environment (today only
-``bluevela``, whose LSF login nodes mount ``/proj``), and ``{folder}`` names a
+the ``{environment}`` segment selects the supported environment (set by
+``GBSERVER_FILES_ENVIRONMENT``: an LSF environment whose login nodes mount the
+files base, ``/proj`` by default), and ``{folder}`` names a
 directory under that environment's fixed base. Three endpoints, mirroring the
 build-files API but rooted at an environment folder instead of a build root and
 authorized by POSIX group membership:
