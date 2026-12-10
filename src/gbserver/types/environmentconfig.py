@@ -24,8 +24,8 @@ class ClusterSshConfigs(Config):
     """Inline cluster SSH configs keyed by cloud.
 
     Each cloud holds a list of ``Host`` entries rendered verbatim into
-    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm/lsf provisioners
-    read). Each entry is a mapping whose keys are the **exact OpenSSH directive
+    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm provisioner
+    reads). Each entry is a mapping whose keys are the **exact OpenSSH directive
     names** from that file — ``Host``, ``HostName``, ``User``, ``Port``,
     ``IdentityFile``, ``IdentitiesOnly``, etc. — so the environment.yaml mirrors
     the config file 1:1 with no key translation.
@@ -53,11 +53,20 @@ class ClusterSshConfigs(Config):
 
     Attributes:
         slurm: Host entries rendered into ``~/.slurm/config``.
-        lsf: Host entries rendered into ``~/.lsf/config``.
     """
 
     slurm: Optional[List[Dict[str, Any]]] = None
-    lsf: Optional[List[Dict[str, Any]]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _warn_ignored_lsf(cls, data: Any) -> Any:
+        """Warn that an ``lsf`` section is ignored."""
+        if isinstance(data, dict) and "lsf" in data:
+            logger.warning(
+                "cluster_ssh_configs.lsf is ignored: it applied only to "
+                "SkyPilot-LSF, which is being removed (#741)."
+            )
+        return data
 
     @model_validator(mode="after")
     def _validate_identity_step_cert_bool(self) -> "ClusterSshConfigs":
@@ -69,17 +78,16 @@ class ClusterSshConfigs(Config):
         anything that is not a boolean or unset, the same treatment
         ``slurm_gpu_sbatch_directives`` gets on ``EnvironmentConfig``.
         """
-        for cloud in ("slurm", "lsf"):
-            for host in getattr(self, cloud) or []:
-                value = host.get("IdentityStepCert")
-                if value is None or isinstance(value, bool):
-                    continue
-                raise ValueError(
-                    f"cluster_ssh_configs.{cloud} host {host.get('Host')!r}: "
-                    "IdentityStepCert must be a YAML boolean (true/false, "
-                    f"unquoted), got {value!r}; a quoted 'no' is a truthy "
-                    "string and would enable the check instead of disabling it"
-                )
+        for host in self.slurm or []:
+            value = host.get("IdentityStepCert")
+            if value is None or isinstance(value, bool):
+                continue
+            raise ValueError(
+                f"cluster_ssh_configs.slurm host {host.get('Host')!r}: "
+                "IdentityStepCert must be a YAML boolean (true/false, "
+                f"unquoted), got {value!r}; a quoted 'no' is a truthy "
+                "string and would enable the check instead of disabling it"
+            )
         return self
 
 

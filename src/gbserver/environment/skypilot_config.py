@@ -1240,7 +1240,7 @@ def _resolve_cloud_hosts(
         or ``HostName`` resolves to no candidates (see
         :func:`_resolve_hostname_secrets`).
     """
-    hosts = {"slurm": ssh.slurm}.get(cloud)
+    hosts = ssh.slurm if cloud == "slurm" else None
     if not hosts:
         return []
     resolved = _materialize_identity_keys(hosts, cloud, secrets, _home(home))
@@ -1308,8 +1308,7 @@ def materialize(
     :param home: Home dir override (tests).
     """
     if ssh:
-        for cloud in ("slurm",):
-            materialize_ssh_for_cloud(env_name, ssh, secrets, cloud, home=home)
+        materialize_ssh_for_cloud(env_name, ssh, secrets, "slurm", home=home)
     if cloud_config:
         merge_cloud_config(cloud_config, env_name, home=home)
     if aws_credentials:

@@ -765,6 +765,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The native `type: Lsf` environment is unchanged. The last commit with the code is
   `e260ca9c`; read it with `git show e260ca9c:src/gbserver/environment/skypilot.py`.
 
+- **`cluster_ssh_configs.lsf` in SkyPilot environments (part of #741).** Only SkyPilot-LSF read
+  it, to write `~/.lsf/config`. An environment that still has the section loads, and the section
+  is ignored. The native `type: Lsf` environment does not use it.
+
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
