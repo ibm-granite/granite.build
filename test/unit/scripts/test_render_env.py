@@ -58,17 +58,29 @@ def _run(tmp_path, *args):
     return _run_env(tmp_path, {}, *args)
 
 
-def _run_env(tmp_path, extra_env, *args):
-    """Run the script on a throwaway GB home with extra_env added to its environment."""
+def _run_env(tmp_path, extra_env, *args, cwd=None):
+    """Run the script on a throwaway GB home with extra_env added to its environment.
+
+    Args:
+        tmp_path: The test's tmp dir; the GB home is its gbhome/ unless extra_env
+            sets GB_HOME_DIR.
+        extra_env: Variables added to (or overriding) the script's environment.
+        *args: The script's arguments.
+        cwd: The directory to run in; default the current one.
+
+    Returns:
+        The finished process, output captured.
+    """
     home = tmp_path / "gbhome"
     return subprocess.run(
         ["bash", str(_SCRIPT), *map(str, args)],
+        cwd=cwd,
         env={
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(tmp_path),
             "GB_HOME_DIR": str(home),
             "GB_PYTHON": sys.executable,
-            "GB_ENVIRONMENT": "STANDALONE",
+            "GBSERVER_MODE": "standalone",
         }
         | extra_env,
         capture_output=True,
@@ -260,17 +272,123 @@ def test_an_old_space_yaml_naming_the_home_unnormalized_is_recognized(tmp_path):
     assert (tmp_path / "gbhome" / "local-space.space.yaml.pre-886").is_file()
 
 
-def test_old_copy_is_removed_when_the_new_layout_has_the_file(tmp_path):
-    """A file the new layout already has wins; the old copy is dropped, not moved."""
+def test_a_differing_old_copy_is_kept_beside_the_new_one(tmp_path):
+    """Where the new layout already has the file and the old copy differs, the old copy
+    is kept as <path>.pre-886 and named, so no edit is lost."""
     t, s = _files(tmp_path)
-    _old_home(tmp_path)
-    kept = _assets(tmp_path) / "environments/skypilot-local/other/environment.yaml"
-    kept.parent.mkdir(parents=True)
-    kept.write_text("name: new\n")
+    old = _old_home(tmp_path)
+    new = _assets(tmp_path) / "environments/skypilot-local/other/environment.yaml"
+    new.parent.mkdir(parents=True)
+    new.write_text("name: new\n")
     proc = _setup(tmp_path, t, s)
     assert proc.returncode == 0, proc.stderr
-    assert kept.read_text() == "name: new\n"
-    assert "1 file(s) moved, 1 already there" in proc.stderr
+    assert new.read_text() == "name: new\n"
+    kept = new.with_name("environment.yaml.pre-886")
+    assert kept.read_text() == "name: other\n"
+    assert f"kept {old}/overlay/environments/skypilot-local/other/environment.yaml" in (
+        proc.stderr
+    )
+    assert "1 differing" in proc.stderr
+    assert not old.exists()
+
+
+def test_a_symlinked_overlay_is_moved_as_the_link(tmp_path):
+    """An overlay that is itself a symlink (to a private repo, say) is moved as the
+    link, so its environments still resolve under configurations/assets."""
+    t, s = _files(tmp_path)
+    private = tmp_path / "private"
+    env = private / "home/environments/y/environment.yaml"
+    env.parent.mkdir(parents=True)
+    env.write_text("name: y\n")
+    old = tmp_path / "gbhome" / "local-space"
+    old.mkdir(parents=True)
+    (old / "overlay").symlink_to(private)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert _assets(tmp_path).is_symlink()
+    assert (_assets(tmp_path) / "home/environments/y/environment.yaml").is_file()
+    assert env.is_file()
+    assert not old.exists()
+    assert "moved the symlink" in proc.stderr
+
+
+def test_a_symlinked_overlay_is_refused_when_the_assets_exist(tmp_path):
+    t, s = _files(tmp_path)
+    private = tmp_path / "private"
+    private.mkdir()
+    old = tmp_path / "gbhome" / "local-space"
+    old.mkdir(parents=True)
+    (old / "overlay").symlink_to(private)
+    _assets(tmp_path).mkdir(parents=True)
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode != 0
+    assert "is a symlink" in proc.stderr
+    assert (old / "overlay").is_symlink()
+    assert not _env_file(tmp_path).exists()
+
+
+def test_a_symlink_inside_the_overlay_is_moved_as_a_link(tmp_path):
+    """A relative link keeps resolving: local-space/overlay/ and configurations/assets/
+    are both two levels under the GB home, so a link in either climbs the same way."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    private = tmp_path / "gbhome" / "private-env"
+    private.mkdir()
+    (private / "environment.yaml").write_text("name: linked\n")
+    link = old / "overlay/environments/skypilot-local/linked"
+    # From <two levels>/environments/skypilot-local/ up to the GB home: four levels.
+    link.symlink_to("../../../../private-env")
+    assert (link / "environment.yaml").is_file()
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    moved = _assets(tmp_path) / "environments/skypilot-local/linked"
+    assert moved.is_symlink()
+    assert (moved / "environment.yaml").read_text() == "name: linked\n"
+
+
+def test_migrating_a_shipped_path_warns(tmp_path):
+    """An old environment at a path the checkout ships is moved, with a warning."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    shipped = old / "overlay/environments/skypilot/kubernetes/environment.yaml"
+    shipped.parent.mkdir(parents=True)
+    shipped.write_text("name: mine\n")
+    proc = _setup(tmp_path, t, s)
+    assert proc.returncode == 0, proc.stderr
+    assert (
+        "environments/skypilot/kubernetes/environment.yaml is also shipped"
+        in proc.stderr
+    )
+
+
+def test_migration_with_a_relative_trailing_slash_gb_home_dir(tmp_path):
+    """GB_HOME_DIR given relative and with a trailing slash still finds the old home."""
+    t, s = _files(tmp_path)
+    old = _old_home(tmp_path)
+    proc = _run_env(
+        tmp_path,
+        {"GB_HOME_DIR": "gbhome/"},
+        "--template",
+        t,
+        "--site",
+        s,
+        "--name",
+        "demo",
+        cwd=tmp_path,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not old.exists()
+    assert (
+        _assets(tmp_path) / "environments/skypilot-local/other/environment.yaml"
+    ).is_file()
+
+
+def test_migration_leaves_the_new_directories_private(tmp_path):
+    t, s = _files(tmp_path)
+    _old_home(tmp_path)
+    assert _setup(tmp_path, t, s).returncode == 0
+    for d in (_assets(tmp_path).parent, _assets(tmp_path)):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700, d
 
 
 def test_a_hand_written_old_space_yaml_is_kept(tmp_path):
@@ -299,13 +417,14 @@ def test_a_kept_space_yaml_listing_the_old_overlay_warns(tmp_path):
     assert f"file://{_assets(tmp_path)}" in proc.stderr
 
 
-def test_migration_runs_once_per_home_not_once_per_process(tmp_path):
-    """A GB_HOME_MIGRATED left by a run on another home doesn't skip this one."""
+def test_no_inherited_variable_skips_the_migration(tmp_path):
+    """Nothing in the environment turns migration off: the old GB_HOME_MIGRATED flag,
+    even naming this very home, has no effect."""
     t, s = _files(tmp_path)
     old = _old_home(tmp_path)
     proc = _run_env(
         tmp_path,
-        {"GB_HOME_MIGRATED": str(tmp_path / "another-home")},
+        {"GB_HOME_MIGRATED": str(tmp_path / "gbhome")},
         "--template",
         t,
         "--site",
