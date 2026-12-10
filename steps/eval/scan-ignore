@@ -87,6 +87,10 @@ GHSA-g5ff-637f-6q2m exp:2027-05-31 pkg:pypi/litellm@1.80.0 pkg:pypi/litellm@1.82
 # cache at run time; the advisories need a crafted archive, which npm would unpack only
 # from the npm registry. Issue: #874 (a fixed npm, or npm out of the run-time image).
 # Until 2027-03-31.
+CVE-2026-140118 exp:2027-03-31 pkg:npm/tar@7.5.22
+GHSA-343g-5v7x-x325 exp:2027-03-31 pkg:npm/tar@7.5.22
+CVE-2026-140119 exp:2027-03-31 pkg:npm/tar@7.5.22
+GHSA-5qxq-cgm8-6j7r exp:2027-03-31 pkg:npm/tar@7.5.22
 CVE-2026-140230 exp:2027-03-31 pkg:npm/tar@7.5.22
 GHSA-xm6h-2993-3ch9 exp:2027-03-31 pkg:npm/tar@7.5.22
 CVE-2026-140231 exp:2027-03-31 pkg:npm/tar@7.5.22
