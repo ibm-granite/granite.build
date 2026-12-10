@@ -313,6 +313,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
   accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
   still records vLLM's version, read from its venv without importing it.
+- **The eval bases were rebuilt from 1cb43cf5 and republished (#877).** The GPU
+  and CPU base images picked up Debian security fixes (glibc, util-linux and
+  kernel headers) and the enroot `.deb` sha256 check, and were published on
+  2026-12-10. `images/base/digests.mk` names the rebuilt bases by digest; the
+  family images build FROM them.
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
   lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
   where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
