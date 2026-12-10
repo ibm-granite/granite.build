@@ -119,19 +119,37 @@ class TestSelection:
         with pytest.raises(ContextError, match="Conflicting"):
             set_cli_context("b")
 
-    def test_gb_environment_is_rejected(self, monkeypatch):
+    def test_gb_environment_picks_the_context_with_that_deployment(
+        self, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(ctxmod, "_warned_gb_environment", False)
+        save_context("a", SERVER_A, _shared("production"))
+        save_context("b", SERVER_B, _shared("staging"))
+        set_current_context("b")
+        monkeypatch.setenv("GB_ENVIRONMENT", "prod")  # aliases resolve both ways
+        assert _select().name == "a"
+        assert "deprecated; using context 'a'" in capsys.readouterr().err
+
+    def test_gb_environment_matches_a_migrated_context_by_legacy_env(self, monkeypatch):
+        save_context("p", SERVER_A, legacy_env="PROD")  # not fetched yet
+        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        assert _select().name == "p"
+
+    def test_gb_environment_without_a_unique_match_fails(self, monkeypatch):
         monkeypatch.setenv("GB_ENVIRONMENT", "DEV")
-        with pytest.raises(ContextError, match="gb auth login --server"):
+        save_context("dev", SERVER_A)  # name alone doesn't match
+        with pytest.raises(ContextError, match="no longer supported"):
             _select()
-        save_context("dev", SERVER_A)
-        with pytest.raises(ContextError, match="GB_CONTEXT=dev"):
-            _select()  # the hint names the existing context
+        save_context("a", SERVER_A.replace("a.", "a1."), _shared("dev"))
+        save_context("b", SERVER_B, _shared("dev"))
+        with pytest.raises(ContextError, match="no longer supported"):
+            _select()  # ambiguous: no pick
 
     def test_gb_environment_standalone_is_tolerated(self, monkeypatch, capsys):
         monkeypatch.setattr(ctxmod, "_warned_gb_environment", False)
         monkeypatch.setenv("GB_ENVIRONMENT", "local")
         assert _select().name == "local"
-        assert "no longer needed" in capsys.readouterr().err
+        assert "standalone is the default" in capsys.readouterr().err
 
     def test_ephemeral_context_caches_spaces_per_host(self, monkeypatch):
         monkeypatch.setenv("GBSERVER_HOST", "https://Other.example.com")
@@ -194,13 +212,21 @@ class TestConfig:
         with pytest.raises(ContextError):
             _select().config
 
-    def test_local_fallback_is_retried(self):
+    def test_local_fallback_is_retried(self, monkeypatch):
         """A long-lived process sees its local server once it comes up."""
+        clock = [100.0]
+        monkeypatch.setattr(ctxmod.time, "monotonic", lambda: clock[0])
         ctx = _select()  # implicit local; the unit fixture makes fetches fail
         assert ctx.config_source is None and ctx.raw_config.is_standalone
         assert ctx.config_source == "fallback"
-        with patch.object(ctxmod, "fetch_deployment_config", return_value=_shared()):
+        with patch.object(
+            ctxmod, "fetch_deployment_config", return_value=_shared()
+        ) as fetch:
+            assert ctx.raw_config.is_standalone  # within the retry window
+            fetch.assert_not_called()
+            clock[0] += ctxmod._FALLBACK_RETRY_S
             assert ctx.raw_config.deployment.name == "a"
+            assert ctx.config_source == "server"
 
     def test_unknown_keys_and_missing_fields_load(self):
         cfg = DeploymentConfig.model_validate(

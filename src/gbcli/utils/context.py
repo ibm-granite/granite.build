@@ -8,8 +8,9 @@ at the top level); their credentials live under ``[contexts.<name>]`` in
 ``credentials``.
 
 Selection, highest first: ``--context``, ``GB_CONTEXT``, ``GBSERVER_HOST``
-(ephemeral), ``current-context``, implicit ``local``. ``GB_ENVIRONMENT`` is no
-longer supported (``STANDALONE`` is still tolerated, with a warning).
+(ephemeral), the deprecated ``GB_ENVIRONMENT``, ``current-context``, implicit
+``local``. ``GB_ENVIRONMENT`` picks the one saved context whose deployment has
+that name (``STANDALONE``: ``local``), with a warning.
 """
 
 import contextvars
@@ -17,6 +18,7 @@ import logging
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -46,6 +48,9 @@ _FROM_HOST_ENV = "env"  # GBSERVER_HOST, never written
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _FETCH_TIMEOUT_S = 10
+# How long the implicit local context keeps its standalone fallback before
+# trying the local server again: once per command, not on every lookup.
+_FALLBACK_RETRY_S = 5.0
 
 
 class ContextError(Exception):
@@ -244,6 +249,7 @@ class Context:
     """``server`` when ``config`` came from the server, else a fallback."""
     pending: bool = False
     """Not saved yet: a login saves it on success (see ``login_target``)."""
+    _fallback_until: float = field(default=0.0, repr=False)
 
     def api(self, path: str) -> str:
         return f"{self.server}/api/v1/{path}/"
@@ -256,15 +262,21 @@ class Context:
     def raw_config(self) -> DeploymentConfig:
         """The server's config as cached (no client overrides).
 
-        A standalone fallback is not kept: a long-lived process (gbmcp) fetches
-        again once its local server is up.
+        A standalone fallback is kept only for ``_FALLBACK_RETRY_S``, so a
+        long-lived process (gbmcp) sees its local server once it is up.
         """
-        if self._config is not None:
+        if self._config is not None and not self._fallback_expired():
             return self._config
-        config = self._resolve_config()
-        if self.config_source != "fallback":
-            self._config = config
-        return config
+        return self._resolve_config()
+
+    def _fallback_expired(self) -> bool:
+        # Only the built-in context refetches; a pending copy of it (login)
+        # keeps the fallback it was given.
+        return (
+            self.config_source == "fallback"
+            and self.origin == _BUILTIN
+            and time.monotonic() >= self._fallback_until
+        )
 
     @property
     def config(self) -> DeploymentConfig:
@@ -304,8 +316,10 @@ class Context:
                     entry["deployment_config"] = _dump_config(config, source)
 
             _config().update(apply)
-        self._config = None if source == "fallback" else config
+        self._config = config
         self.config_source = source
+        if source == "fallback":
+            self._fallback_until = time.monotonic() + _FALLBACK_RETRY_S
         return config
 
 
@@ -393,16 +407,51 @@ def reset_cache() -> None:
     _cache.clear()
 
 
-def _warn_gb_environment(legacy: str) -> None:
-    """Only ``STANDALONE`` reaches here; other values are rejected."""
+def _warn_gb_environment(message: str) -> None:
     global _warned_gb_environment
     if not _warned_gb_environment:
         _warned_gb_environment = True
-        print(
-            f"Warning: GB_ENVIRONMENT={legacy} is no longer needed (standalone is "
-            "the default); unset it.",
-            file=sys.stderr,
+        print(f"Warning: {message}", file=sys.stderr)
+
+
+def _deployment_name(entry: Dict[str, Any]) -> Optional[str]:
+    """A saved context's cached deployment name (``gb config get-contexts``).
+
+    A migrated context not fetched yet has none; its legacy env stands in.
+    """
+    deployment = (entry.get("deployment_config") or {}).get("deployment") or {}
+    return deployment.get("name") or entry.get("legacy_env")
+
+
+def _for_legacy_env(legacy: str, cfg) -> Context:
+    """The saved context whose deployment name is ``legacy`` (deprecated path).
+
+    Deployment names are the servers' own, so they may collide; anything but
+    exactly one match fails (a transition aid, not a selector).
+    """
+    raw = os.environ["GB_ENVIRONMENT"]
+    if legacy == "STANDALONE":
+        _warn_gb_environment(
+            f"GB_ENVIRONMENT={raw} is deprecated (standalone is the default); unset it."
         )
+        return _named(LOCAL_CONTEXT, cfg)
+    matches = sorted(
+        name
+        for name, entry in saved_contexts(cfg).items()
+        if _legacy_env_name(_deployment_name(entry)) == legacy
+    )
+    if len(matches) == 1:
+        name = matches[0]
+        _warn_gb_environment(
+            f"GB_ENVIRONMENT={raw} is deprecated; using context '{name}'. "
+            f"Use --context {name} or GB_CONTEXT={name} instead."
+        )
+        return _named(name, cfg)
+    raise ContextError(
+        f"GB_ENVIRONMENT={raw} is no longer supported; unset it and use "
+        "--context <name> or GB_CONTEXT=<name> (see 'gb config get-contexts'), "
+        "or 'gb auth login --server=<url>'."
+    )
 
 
 def _named(name: str, cfg) -> Context:
@@ -452,20 +501,8 @@ def _select() -> Context:
         return _for_server(normalize_server_url(host, allow_http=True), cfg)
 
     legacy = _legacy_env_name(os.environ.get("GB_ENVIRONMENT"))
-    if legacy == "STANDALONE":
-        _warn_gb_environment(legacy)
-        return _named(LOCAL_CONTEXT, cfg)
     if legacy:
-        name = legacy.lower()
-        hint = (
-            f"--context {name} or GB_CONTEXT={name}"
-            if name in saved_contexts(cfg)
-            else f"'gb auth login --server=<url> --context {name}'"
-        )
-        raise ContextError(
-            f"GB_ENVIRONMENT={os.environ['GB_ENVIRONMENT']} is no longer supported; "
-            f"unset it and use {hint}."
-        )
+        return _for_legacy_env(legacy, cfg)
 
     current = current_context_name(cfg)
     if current:

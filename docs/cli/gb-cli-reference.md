@@ -40,14 +40,16 @@ this machine.
 | `gb config view [NAME]` / `refresh [NAME]` | Show, or fetch again, the server's configuration cached for a context. |
 
 A command picks its context from, highest first: `--context`, `GB_CONTEXT`,
-`GBSERVER_HOST` (an unsaved context for that URL), `current-context`, then
-`local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
+`GBSERVER_HOST` (an unsaved context for that URL), the deprecated `GB_ENVIRONMENT`,
+`current-context`, then `local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
 
 The server's configuration (`GET /api/v1/deployment-config`) is cached at login
 and refreshed only by `gb config refresh` or another login.
 
-`GB_ENVIRONMENT` is no longer used: `PROD`/`STAGING`/`DEV` are rejected (use a
-context), and `STANDALONE` is ignored with a warning.
+`GB_ENVIRONMENT` is deprecated: `PROD`/`STAGING`/`DEV` select the one saved
+context whose DEPLOYMENT (in `gb config get-contexts`) has that name, with a
+warning, and fail otherwise (deployment names are the servers' own and may
+collide); `STANDALONE` selects `local`. Use `--context` or `GB_CONTEXT` instead.
 
 On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its
 space settings are copied, so an older `gb` keeps working on the same files;

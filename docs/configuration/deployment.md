@@ -114,8 +114,8 @@ server it now only supplies the deployment name and mode when `GBSERVER_DEPLOYME
 `GBSERVER_MODE` are unset (`STANDALONE` means standalone, anything else shared), and logs a warning.
 `PROD` also turns on `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS`, and `STAGING`/`DEV` set
 `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` to `staging`/`dev`, unless those are set.
-The CLI rejects `GB_ENVIRONMENT=PROD|STAGING|DEV` in favor of contexts, and ignores `STANDALONE` with a
-warning.
+The CLI still accepts `GB_ENVIRONMENT`, with a warning, when it names the deployment of exactly one saved
+context (see [Contexts](../cli/gb-cli-reference.md#contexts)).
 
 ## Standalone mode
 
