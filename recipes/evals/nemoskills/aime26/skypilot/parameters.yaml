@@ -1,4 +1,4 @@
-# aime26 on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# aime26 on SkyPilot/SLURM, nemoskills family image.
 # Data: https://huggingface.co/datasets/MathArena/aime_2026 @ d61f486805306e6e6b5913504c07763a99e1b112
 # (pinned in the image's code; fetch it into the HF cache with `make -C steps/eval prefetch HF_HOME=<cache>`).
 #
