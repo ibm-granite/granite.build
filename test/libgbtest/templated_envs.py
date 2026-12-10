@@ -3,7 +3,7 @@
 """Skip gates for build tests that run on a templated environment.
 
 A templated environment (configurations/templates/environments/<name>/) exists
-only once the developer renders it from their own parameter file into the home space
+only once the developer renders it from their own parameter file into the GB home's assets
 with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
 ``space://home/environments/<name>``, resolved through the spaces'
 ``file://$GB_HOME/configurations/assets`` base. A test on one skips, saying how to
@@ -25,7 +25,7 @@ _T = TypeVar("_T")
 
 
 def templated_env_dir(name: str) -> Path:
-    """The home-space directory a templated environment is rendered into.
+    """The GB home assets directory a templated environment is rendered into.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.

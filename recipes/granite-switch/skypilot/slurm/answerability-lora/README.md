@@ -89,7 +89,7 @@ environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`, such as the in-repo
 `configurations/spaces/local` (the default when you don't pass `--space-dir`).
 
 ```bash
-gbserver standalone --space-dir configurations/spaces/local
+gbserver standalone   # serves configurations/spaces/local
 ```
 
 `gb` talks to this local server by default (its `local` context); see

@@ -83,7 +83,7 @@ def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
     Writes ``dest/environment.yaml`` from ``TEMPLATES_DIR/<name>/environment.yaml``
     and its ``example-parameters.yaml``, and copies the rest of the template's
     directory (e.g. its own ``steps/``) into ``dest``, as ``make templated-envs`` lays
-    it out in the home space.
+    it out in the GB home's assets.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-lsf"``.

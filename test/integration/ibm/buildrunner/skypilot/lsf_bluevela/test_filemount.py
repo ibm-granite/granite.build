@@ -16,7 +16,7 @@ gives coverage that the feature works when the underlying cloud is BlueVela LSF.
 
 Runs against the real BlueVela cluster (like the sibling bluevela build tests):
 no local cluster probe. It runs on space://home/environments/skypilot-lsf, which
-``make templated-envs`` renders into the home space from the developer's
+``make templated-envs`` renders into the GB home's assets from the developer's
 skypilot-lsf.yaml parameter file; until then, and on SPS CI/CD hosts, it is skipped
 (``requires_templated_env``).
 

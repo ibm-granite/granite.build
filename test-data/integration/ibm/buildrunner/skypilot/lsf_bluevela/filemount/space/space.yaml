@@ -7,7 +7,7 @@
 # `space://steps/filemount-check` resolves here; assetstores and builtins come
 # from configurations/assets, and the templated
 # `space://home/environments/skypilot-lsf` (with its steps) from the developer's
-# home overlay (the last base_uri, written by `make templated-envs`).
+# GB home assets (the last base_uri, written by `make templated-envs`).
 name: filemount-bluevela-test
 secret_manager:
   type: local

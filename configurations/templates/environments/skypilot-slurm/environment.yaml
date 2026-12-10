@@ -2,7 +2,7 @@
 # space: every site-specific value is a placeholder filled from a private parameter
 # file that never enters this repo. example-parameters.yaml beside it lists every key
 # with a fake value. It is rendered, with every other template that has a
-# parameter file, into the developer's home space:
+# parameter file, into the developer's GB home assets:
 #
 #   make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
 #

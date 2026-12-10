@@ -15,7 +15,7 @@ resolution against the step.yaml dir AND the enroot/Pyxis container bind-mount o
 the per-run workdir on the BlueVela SLURM path.
 
 The co-located test space chains to ``configurations/assets`` for
-``assetstores/hf`` and to the developer's home overlay
+``assetstores/hf`` and to the developer's GB home assets
 (``file://$GB_HOME/configurations/assets``) for the templated
 ``space://home/environments/skypilot-slurm`` environment; the builtin
 ``monitors/skypilot`` is auto-resolved. It uses the ``local`` secret manager, so

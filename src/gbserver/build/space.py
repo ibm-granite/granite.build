@@ -59,7 +59,7 @@ def _resolve_base_uris(base_uris: List[str], space: "Space") -> List[str]:
             URI — there is no anchor to resolve it against.
     """
     space_dir = _space_dir_from_uri(space.uristr)
-    return [
+    resolved = [
         _resolve_one_base_uri(
             b,
             space_dir,
@@ -70,6 +70,41 @@ def _resolve_base_uris(base_uris: List[str], space: "Space") -> List[str]:
         )
         for b in base_uris
     ]
+    for base_uri in resolved:
+        _warn_if_pre_886_home_base(base_uri, space.uristr)
+    return resolved
+
+
+PRE_886_HOME_BASE_PARTS = ("local-space", "overlay")
+"""The last two parts of the GB home's assets base before #886
+(``$GB_HOME/local-space/overlay``), which is no longer written."""
+
+
+def _warn_if_pre_886_home_base(base_uri: str, space_uri: str) -> None:
+    """Log a warning when a resolved base_uri is the pre-#886 GB home overlay.
+
+    A space kept outside this repo may still list ``file://$GB_HOME/local-space/overlay``.
+    The setup scripts now write to ``$GB_HOME/configurations/assets`` and move an old
+    overlay there, so that base is missing and silently skipped, and its environments are
+    reported only later, as not found. The warning names the fix.
+
+    Args:
+        base_uri: A resolved entry of the space's base_uris.
+        space_uri: The space's URI, for the message.
+    """
+    parsed = urlparse(base_uri)
+    if parsed.scheme not in ("", "file"):
+        return
+    path = Path((parsed.netloc or "") + (parsed.path or ""))
+    if path.parts[-2:] != PRE_886_HOME_BASE_PARTS:
+        return
+    logger.warning(
+        "space %s lists the base %s, the GB home layout before #886, which is no longer"
+        " written: change it to file://$GB_HOME/configurations/assets (see"
+        " configurations/templates/environments/README.md, 'Moving an existing home')",
+        space_uri,
+        base_uri,
+    )
 
 
 def _space_dir_from_uri(space_uri: str) -> Optional[Path]:

@@ -130,7 +130,7 @@ It reads `FS` from your `.ids` file (step 2), looks up the GPU host image
 
 | File | What |
 |---|---|
-| `~/.granite.build/configurations/assets/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so it never shadows a shipped environment. |
+| `~/.granite.build/configurations/assets/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so no shipped environment shadows it. |
 | `~/.granite.build/local-env/granite-switch.params` | `ENVIRONMENT_URI=space://environments/skypilot-local/<name>`. Other lines in the file are kept. |
 
 It writes no space: `configurations/spaces/local`, the space `gbserver standalone`

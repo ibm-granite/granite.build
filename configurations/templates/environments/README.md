@@ -2,7 +2,7 @@
 
 These are **templates**, not environments. Each `<name>/environment.yaml` here describes a kind
 of cluster, with every site-specific value (hosts, partitions, accounts, paths) a `$${KEY}`
-placeholder. A developer renders them from their own **parameter files** into their home space,
+placeholder. A developer renders them from their own **parameter files** into their GB home's assets,
 where builds use them as `space://home/environments/<name>`. The site's values never enter this
 repo.
 
@@ -72,23 +72,45 @@ build.
 
 Before #886 the GB home kept the rendered environments in `$GB_HOME/local-space/overlay/` and
 the standalone space in `$GB_HOME/local-space/space.yaml`. Nothing reads that directory now.
-The setup scripts (`make templated-envs`, `scripts/render-env.sh`, the granite-switch AWS
-`setup-local-space.sh`) move it for you before they render, and report each step on lines
-starting `migrate:`:
+The setup scripts (`make templated-envs`, the granite-switch AWS `setup-local-space.sh`, and
+`scripts/render-env.sh` when it writes into the GB home, not with `--out`) move it for you
+before they render. `make templated-envs` does so only once it has a template to render. Each
+step is reported on a line starting `migrate:`, plus a `warning:` line for a shadowed
+environment:
 
-- Each file under `overlay/` moves to the same path under `$GB_HOME/configurations/assets/`. A
-  file the new layout already has wins, and the old copy is removed. The render that follows
-  rewrites the environments anyway. An environment at a path this checkout also ships (one
-  you rendered with `--path` to override a shipped environment) gets a warning: the spaces
-  list the GB home's assets last, so the shipped one is used.
-- A `space.yaml` that a setup script wrote is moved to `$GB_HOME/local-space.space.yaml.pre-886`,
-  and none is written in its place: the GB home has no space of its own any more. Copy any
-  variables you added to it into the space you run, then delete it. A `space.yaml` you wrote
-  yourself is kept, and the script says so, with a warning if it still lists the old overlay.
-- `local-space/` is removed once it's empty. If anything is left, the script lists it.
+- Each file and symlink under `overlay/` moves to the same path under
+  `$GB_HOME/configurations/assets/`. Where the new layout already has that path, an identical
+  old copy is removed, and a differing one is kept beside it as `<path>.pre-886` and named, so
+  no edit is lost. A symlinked `overlay/` (kept in a private repo, say) is moved as the link
+  itself, to `configurations/assets`, when that doesn't exist yet. Otherwise it is refused,
+  and you move its contents yourself.
+- An environment at a path this checkout also ships (one you rendered with `--path` to
+  override a shipped environment) gets a `warning:`. The spaces list the GB home's assets
+  last, so the shipped one is used. Render yours under another path, such as
+  `environments/skypilot-local/<name>`.
+- `space.yaml` is moved to `$GB_HOME/local-space.space.yaml.pre-886` when a setup script
+  wrote it (its first line says so) and it lists the old overlay. None is written in its
+  place: the GB home has no space of its own any more. Copy any variables you added to it into
+  the space you run, then delete it. Any other `space.yaml` is kept, and the script says so,
+  with a warning if it still lists the old overlay.
+- `local-space/` is removed once it's empty. If anything is left (a kept `space.yaml`, say),
+  the script lists it, and reports the old layout again on every run until you move or
+  remove what is left.
+
+A failed move stops the script, with a `migrate:` line naming the file, and leaves the rest of
+`local-space/` in place.
 
 A gbserver started with `--space-dir ~/.granite.build/local-space` must be restarted as plain
 `gbserver standalone`, whose default space reads `$GB_HOME/configurations/assets`.
+
+Two cases the scripts can't see, which you fix by hand:
+
+- **A space kept elsewhere** (in another repo, say) that lists `file://$GB_HOME/local-space/overlay`
+  as a base: change that base to `file://$GB_HOME/configurations/assets`. A missing `file://`
+  base is skipped without a message, so until then builds fail later, on an environment
+  "not found".
+- **A home space written with `--space-dir X`** (`X/overlay/`, `X/space.yaml`): move the
+  contents of `X/overlay/` into `$GB_HOME/configurations/assets/`, then remove `X`.
 
 ## Running the build tests on them
 

@@ -4,7 +4,7 @@
 # value.
 #
 # Render it, with every other template that has a parameter file, into the
-# developer's home space:
+# developer's GB home assets:
 #
 #   make templated-envs ENV_PARAMS_DIR=<dir>      # <dir>/skypilot-lsf.yaml pairs with this file
 #

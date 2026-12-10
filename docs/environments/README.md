@@ -62,7 +62,7 @@ Some environments are site-specific: they name a cluster's hosts, partitions, ac
 paths. Instead of committing them, the repo ships **templates** in
 [`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
 Each developer renders their own environments from **parameter files they provide**, into their
-home space:
+GB home's assets (`$GB_HOME/configurations/assets`):
 
 ```bash
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/

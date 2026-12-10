@@ -82,30 +82,34 @@ gb_home_warn_shadowed() {
 
 # gb_home_migrate HOME
 #   Move a GB home still in the old (pre-#886) layout to the current one, before a
-#   setup script renders into it. It does nothing without HOME/local-space, and
-#   only once per run per home: GB_HOME_MIGRATED is exported as HOME, so a script
-#   it calls on the same home skips it. Every action is reported on stderr:
-#     - each file under local-space/overlay/ moves to the same path under
-#       configurations/assets/. One the new layout already has is superseded
-#       and removed (the setup scripts re-render it anyway); one the checkout
-#       also ships is reported, as it is shadowed there (gb_home_warn_shadowed);
-#     - local-space/space.yaml, when a setup script wrote it (its header says so
-#       and it lists the old overlay), is saved as HOME/local-space.space.yaml.pre-886,
-#       keeping any edits: the GB home has no space of its own any more. Any other
-#       space.yaml is kept, with a warning if it lists the old overlay;
-#     - local-space/ is removed once empty; whatever is left is named.
-#   It returns 0 unless a move fails.
+#   setup script renders into it. It does nothing without HOME/local-space. A
+#   caller runs it once: setup-templated-envs.sh does, then runs render-env.sh with
+#   --no-migrate. Every action is reported on stderr, on lines starting migrate:
+#     - each file and symlink under local-space/overlay/ moves to the same path
+#       under configurations/assets/. Where the new layout already has the path,
+#       an identical old copy is removed and a differing one is kept beside it as
+#       <path>.pre-886, so no edit is lost. A symlinked overlay is moved as the
+#       link itself (see _gb_home_migrate_overlay). An environment the checkout
+#       also ships gets a warning: line, as it is shadowed (gb_home_warn_shadowed);
+#     - local-space/space.yaml, when a setup script wrote it (its first line says
+#       so) and it lists the old overlay, is saved as
+#       HOME/local-space.space.yaml.pre-886, keeping any edits: the GB home has no
+#       space of its own any more. Any other space.yaml is kept, with a warning if
+#       it lists the old overlay;
+#     - local-space/ is removed once empty; whatever is left is named. While it
+#       stays, every later run reports it again.
+#   It returns 0, or 1 when a move fails (said on a migrate: line).
 gb_home_migrate() {
   local home="$1" old="$1/local-space"
-  [ -d "$old" ] && [ "${GB_HOME_MIGRATED:-}" != "$home" ] || return 0
-  export GB_HOME_MIGRATED="$home"
+  [ -d "$old" ] || return 0
   echo "migrate: $old is the old GB home layout (#886); moving it" >&2
   _gb_home_migrate_overlay "$old/overlay" "$(gb_home_assets_dir "$home")" || return 1
   _gb_home_migrate_space_yaml "$home" || return 1
   if rmdir -- "$old" 2>/dev/null; then
     echo "migrate: removed $old" >&2
   else
-    echo "migrate: left $old in place; it still holds:" >&2
+    echo "migrate: left $old in place, so this is reported on every run until you" \
+      "move or remove what it still holds:" >&2
     find "$old" -mindepth 1 -maxdepth 2 | sed 's/^/migrate:   /' >&2
   fi
   echo "migrate: restart a gbserver started with --space-dir $old as plain" \
@@ -113,10 +117,18 @@ gb_home_migrate() {
 }
 
 # _gb_home_migrate_overlay SRC DEST
-#   Move every file and symlink under SRC to the same relative path under DEST,
-#   removing those DEST already has, then remove SRC's emptied directories.
+#   Move SRC's files and symlinks to the same relative paths under DEST (each by
+#   _gb_home_migrate_file), then remove SRC's emptied directories. A symlinked SRC
+#   (say, an overlay kept in a private repo) is moved as the link itself, to DEST,
+#   when DEST doesn't exist yet: both sit two levels under the GB home, so a
+#   relative target still resolves. With DEST already there, it is refused.
+#   Returns 1 when a move fails.
 _gb_home_migrate_overlay() {
-  local src="$1" dest="$2" f rel moved=0 superseded=0
+  local src="$1" dest="$2" f result moved=0 same=0 kept=0
+  if [ -L "$src" ]; then
+    _gb_home_migrate_overlay_link "$src" "$dest"
+    return
+  fi
   [ -d "$src" ] || return 0
   # The loop reads find through a process substitution, whose failure would go
   # unnoticed and report an empty move.
@@ -125,19 +137,77 @@ _gb_home_migrate_overlay() {
     return 1
   }
   while IFS= read -r -d '' f; do
-    rel="${f#"$src"/}"
-    if [ -e "$dest/$rel" ] || [ -L "$dest/$rel" ]; then
-      rm -f -- "$f" || return 1
-      superseded=$((superseded + 1))
-    else
-      mkdir -p -- "$(dirname -- "$dest/$rel")" && mv -- "$f" "$dest/$rel" || return 1
-      moved=$((moved + 1))
-    fi
-    case "$rel" in */environment.yaml) gb_home_warn_shadowed "$rel" ;; esac
+    result="$(_gb_home_migrate_file "$f" "$dest/${f#"$src"/}")" || return 1
+    case "$result" in
+      moved) moved=$((moved + 1)) ;;
+      same) same=$((same + 1)) ;;
+      kept) kept=$((kept + 1)) ;;
+    esac
+    case "$f" in */environment.yaml) gb_home_warn_shadowed "${f#"$src"/}" ;; esac
   done < <(find "$src" \( -type f -o -type l \) -print0)
   find "$src" -depth -type d -empty -delete
-  echo "migrate: $src -> $dest: $moved file(s) moved," \
-    "$superseded already there (old copy removed)" >&2
+  echo "migrate: $src -> $dest: $moved moved, $same already there (identical old" \
+    "copy removed), $kept differing (old copy kept as <path>.pre-886)" >&2
+}
+
+# _gb_home_migrate_overlay_link SRC DEST
+#   Move the symlink SRC to DEST, which must not exist yet. Returns 1 otherwise.
+_gb_home_migrate_overlay_link() {
+  local src="$1" dest="$2" target
+  target="$(readlink -- "$src")"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    echo "migrate: $src is a symlink (to $target) and $dest already exists, so it is" \
+      "not moved: move the contents of $target into $dest yourself, then remove $src" >&2
+    return 1
+  fi
+  mkdir -p -- "$(dirname -- "$dest")" && mv -- "$src" "$dest" || {
+    echo "migrate: could not move the symlink $src to $dest" >&2
+    return 1
+  }
+  echo "migrate: moved the symlink $src (to $target) to $dest" >&2
+}
+
+# _gb_home_migrate_file OLD NEW
+#   Move the file or symlink OLD to NEW, and print what happened: moved (NEW was
+#   free), same (NEW already there and identical, OLD removed) or kept (NEW
+#   already there and different, OLD kept as NEW.pre-886, said on a migrate:
+#   line). Returns 1, saying so, when a move or removal fails.
+_gb_home_migrate_file() {
+  local old="$1" new="$2" keep
+  if [ ! -e "$new" ] && [ ! -L "$new" ]; then
+    mkdir -p -- "$(dirname -- "$new")" && mv -- "$old" "$new" || {
+      echo "migrate: could not move $old to $new" >&2
+      return 1
+    }
+    echo moved
+  elif _gb_home_same_file "$old" "$new"; then
+    rm -f -- "$old" || {
+      echo "migrate: could not remove $old (the same as $new)" >&2
+      return 1
+    }
+    echo same
+  else
+    keep="$new.pre-886"
+    [ ! -e "$keep" ] && [ ! -L "$keep" ] || keep="$keep.$$"
+    mv -- "$old" "$keep" || {
+      echo "migrate: could not move $old to $keep" >&2
+      return 1
+    }
+    echo "migrate: kept $old as $keep: it differs from $new; compare them, then" \
+      "delete one" >&2
+    echo kept
+  fi
+}
+
+# _gb_home_same_file A B
+#   Whether A and B are the same: two symlinks with one target, or two regular
+#   files with the same bytes.
+_gb_home_same_file() {
+  if [ -L "$1" ] || [ -L "$2" ]; then
+    [ -L "$1" ] && [ -L "$2" ] && [ "$(readlink -- "$1")" = "$(readlink -- "$2")" ]
+  else
+    cmp -s -- "$1" "$2"
+  fi
 }
 
 # _gb_home_lists_old_overlay FILE
@@ -160,7 +230,10 @@ _gb_home_migrate_space_yaml() {
     grep -qE '^# Written by (scripts|recipes/granite-switch/skypilot/aws)/setup-local-space\.sh' &&
     _gb_home_lists_old_overlay "$y"; then
     [ ! -e "$saved" ] || saved="$saved.$$"
-    mv -- "$y" "$saved" || return 1
+    mv -- "$y" "$saved" || {
+      echo "migrate: could not move $y to $saved" >&2
+      return 1
+    }
     echo "migrate: moved $y, which a setup script wrote, to $saved: nothing reads it" \
       "now; copy any variables you added to it into the space you run, then delete it" >&2
   elif _gb_home_lists_old_overlay "$y"; then

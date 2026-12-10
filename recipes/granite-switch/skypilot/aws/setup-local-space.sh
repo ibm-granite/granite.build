@@ -118,8 +118,8 @@ SRC="$HERE/environment-template.yaml"
 grep -q 'file_system_id: fs-REPLACE-ME$' "$SRC" || die "$SRC has no fs-REPLACE-ME placeholder"
 grep -q 'host_image_id: AMI-REPLACE-ME' "$SRC" || die "$SRC has no AMI-REPLACE-ME placeholder"
 
-# 1. The environment, with the EFS id, under a skypilot-local/ name so it never
-#    shadows a shipped environment.
+# 1. The environment, with the EFS id, under a skypilot-local/ name so no shipped
+#    environment shadows it (the spaces list the GB home's assets last).
 gb_home_migrate "$GB_HOME" ||
   die "could not move the old GB home layout; see the migrate: lines above"
 A="$(gb_home_assets_dir "$GB_HOME")"

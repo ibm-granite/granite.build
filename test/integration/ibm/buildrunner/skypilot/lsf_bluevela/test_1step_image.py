@@ -35,7 +35,7 @@ pytestmark = pytest.mark.ibm
 # _slurm_cluster_supports_containers): enroot is declared enabled: true on the
 # bluevela environment, so the cluster is expected to support containers.
 #
-# Runs on space://home/environments/skypilot-lsf, rendered into the home space by
+# Runs on space://home/environments/skypilot-lsf, rendered into the GB home's assets by
 # `make templated-envs` from the developer's skypilot-lsf.yaml parameter file;
 # skipped until then, and on SPS CI/CD hosts (requires_templated_env).
 @requires_templated_env("skypilot-lsf")

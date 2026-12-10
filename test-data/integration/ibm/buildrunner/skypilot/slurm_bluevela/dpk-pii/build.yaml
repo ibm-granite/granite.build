@@ -37,7 +37,7 @@ granite.build:
 
     redact:
       # The templated skypilot-slurm env (BlueVela SLURM when rendered from its
-      # parameters), resolved through this repo's local space and the home overlay
+      # parameters), resolved through this repo's local space and the GB home's assets
       # (same space_uri the sibling 1step/2target fixtures use). This transform asks
       # for zero GPUs, and BlueVela rejects GPU-less jobs on its GPU partition
       # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work

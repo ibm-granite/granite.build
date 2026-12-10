@@ -2,7 +2,7 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-# Render the templated environments into the developer's home space.
+# Render the templated environments into the developer's GB home assets.
 #
 #   scripts/setup-templated-envs.sh --env-params-dir DIR
 #
@@ -88,13 +88,16 @@ for template in "$TEMPLATES"/*/environment.yaml; do
     skipped+=("$name")
     continue
   fi
-  # Only once there is something to render: a run that renders nothing (no
-  # parameter file matches) leaves an old home as it is. Once per run (see
-  # gb_home_migrate); render-env.sh then skips it.
-  gb_home_migrate "$GB_HOME" ||
-    die "could not move the old GB home layout; see the migrate: lines above"
+  # Only once there is something to render, so a run that renders nothing (no
+  # parameter file matches) leaves an old home as it is; and only once per run,
+  # here, so render-env.sh is told not to.
+  if [ ${#rendered[@]} -eq 0 ]; then
+    gb_home_migrate "$GB_HOME" ||
+      die "could not move the old GB home layout; see the migrate: lines above"
+  fi
   "$HERE/render-env.sh" --template "$template" --site "$params" --name "$name" \
-    --path "home/environments/$name" --env-key "" --extra-dir "$dir" >/dev/null ||
+    --path "home/environments/$name" --env-key "" --extra-dir "$dir" --no-migrate \
+    >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done

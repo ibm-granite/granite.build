@@ -25,6 +25,7 @@
 #
 #   scripts/render-env.sh --template T --site S --name NAME
 #                         [--out DIR] [--env-key KEY] [--path P] [--extra-dir D]
+#                         [--no-migrate]
 #
 #   --template T   the environment template; $${KEY} values and <% %> blocks,
 #                  the gb CLI's build.yaml parameter syntax. gbserver's own
@@ -46,18 +47,21 @@
 #                  example an environment's own steps/), except D's own
 #                  environment.yaml and example-parameters.yaml: D may be the
 #                  template's own directory
+#   --no-migrate   don't move an old GB home layout first (see below); for a
+#                  caller that has already done so, as setup-templated-envs.sh
 #
 # Without --out it writes
 #
 #   $GB_HOME/configurations/assets/P/environment.yaml
-#       T rendered with S; by default under a skypilot-local/ name so it never
-#       shadows a shipped environment
+#       T rendered with S; by default under a skypilot-local/ name so no shipped
+#       environment shadows it (the spaces list the GB home's assets last; a P the
+#       checkout also ships gets a warning)
 #
 # which configurations/spaces/local, the space `gbserver standalone` serves by
 # default, reaches through its file://$GB_HOME/configurations/assets base. No
 # space.yaml is written. A GB home still in the old $GB_HOME/local-space/ layout
 # is first moved to the current one, each step reported (gb_home_migrate,
-# scripts/gb-home.sh).
+# scripts/gb-home.sh), unless --no-migrate is given.
 #
 # In both cases it sets KEY in S to space://P,
 # leaving every other line of S as it was (scripts/set_site_key.py). A symlinked
@@ -81,14 +85,14 @@ warn() { echo "$PROG: warning: $*" >&2; }
 usage() {
   cat >&2 <<EOF
 usage: $0 --template T --site S --name NAME [--out DIR] [--env-key KEY]
-       [--path P] [--extra-dir D]
+       [--path P] [--extra-dir D] [--no-migrate]
 EOF
   [ $# -eq 0 ] || echo "$PROG: $*" >&2
   exit 2
 }
 
 TEMPLATE="" SITE="" NAME="" OUT="" ENV_KEY="ENVIRONMENT_URI"
-ENV_PATH="" EXTRA_DIR=""
+ENV_PATH="" EXTRA_DIR="" MIGRATE=1
 HAVE_NAME=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -104,6 +108,10 @@ while [ $# -gt 0 ]; do
         --extra-dir) EXTRA_DIR="$2" ;;
       esac
       shift 2
+      ;;
+    --no-migrate)
+      MIGRATE=0
+      shift
       ;;
     --space-dir)
       die "--space-dir was removed (#886): no space.yaml is written any more;" \
@@ -174,8 +182,10 @@ if [ -n "$OUT" ]; then
   OUT="$(cd "$OUT" && pwd)"
   DEST_DIR="$OUT/$ENV_PATH"
 else
-  gb_home_migrate "$GB_HOME" ||
-    die "could not move the old GB home layout; see the migrate: lines above"
+  if [ "$MIGRATE" -eq 1 ]; then
+    gb_home_migrate "$GB_HOME" ||
+      die "could not move the old GB home layout; see the migrate: lines above"
+  fi
   A="$(gb_home_assets_dir "$GB_HOME")"
   mkdir -p "$A"
   chmod 700 "$A"

@@ -7,7 +7,7 @@
 #   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
 #
 # renders space://home/environments/skypilot-lsf (with the environment's own steps/)
-# into your home space. See ../README.md.
+# into your GB home's assets. See ../README.md.
 
 # ─── Identity ────────────────────────────────────────────────────────
 # The rendered environment's `name`.
