@@ -6,7 +6,7 @@
 #
 #   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
 #
-# renders space://home/environments/lsf into your home space. See ../README.md.
+# renders space://home/environments/lsf into your GB home's assets. See ../README.md.
 
 # ─── Identity ────────────────────────────────────────────────────────
 # The rendered environment's `name`.
