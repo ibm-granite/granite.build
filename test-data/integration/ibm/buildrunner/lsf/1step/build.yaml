@@ -1,0 +1,41 @@
+granite.build:
+  name: lsf-1step-command
+  # Single command-step target on a native LSF cluster (type: Lsf): gbserver reaches a
+  # login node over SSH, stages the step under the environment's
+  # config.workspace.remote_dir and submits it with bsub. The environment is the
+  # developer's rendering of configurations/templates/environments/lsf/, so this file
+  # names no host, queue or group: the environment's config.lsf.bsub supplies them.
+  #
+  # The target uses hf:// URIs for its input and output, so buildrunner auto-queues
+  # REAL HuggingFace pull and push steps around the command: the input is downloaded
+  # into the environment's hf cache_path on the shared filesystem and bound, and the
+  # command must write a real file for its output to be pushed (hfpush refuses an
+  # empty or missing source). Requires HF_TOKEN with write access to the output repo.
+  targets:
+    lsf-run:
+      environment_uri: space://home/environments/lsf
+      inputs:
+        hf_input:
+          uri: hf:///datasets/ibm-research/vira-intents-live
+      outputs:
+        hf_output:
+          uri: hf://huggingface.co/datasets/ibm-research/test-output1_{{ binding.path | short_hash }}
+          type: fileset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            command_config:
+              # The LSF job wrapper (llmb_lsf_wrapper.sh) registers each
+              # sub-directory of $LLMB_LSF_OUTPUT_DIR as an output artifact named
+              # after it, so writing hf_output/ there is what binds the hf_output
+              # output: no GB_ARTIFACT marker is printed (it would register the
+              # artifact twice). $LLMB_LSF_OUTPUT_DIR is under the environment's
+              # remote_dir on the shared filesystem, so the separate hfpush job,
+              # which may run on another host, can read it.
+              command: >-
+                set -e;
+                test -e "{{ bindings.hf_input.binding.path }}";
+                mkdir -p "$LLMB_LSF_OUTPUT_DIR/hf_output";
+                echo "lsf-run target on native LSF";
+                echo "hf input path: {{ bindings.hf_input.binding.path }}";
+                echo '{"artifact": "hf_output", "produced_by": "lsf-run"}' > "$LLMB_LSF_OUTPUT_DIR/hf_output/result.json"
