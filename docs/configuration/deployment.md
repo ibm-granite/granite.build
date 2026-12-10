@@ -36,7 +36,7 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
 | `files_environment` | `GBSERVER_FILES_ENVIRONMENT` | — (API off) | The LSF environment the `/files` API serves (`environments/<name>` in the public space config repo). |
-| `files_base` | `GBSERVER_FILES_BASE` | `/proj` | Base directory of the `/files` API's folders on that environment. |
+| `files_base` | `GBSERVER_FILES_BASE` | `/proj` | Base directory of the `/files` API's folders on that environment. Access to `<base>/<folder>` is always checked against the POSIX group `proj_<folder>`. |
 | `files_space_name` | `GBSERVER_FILES_SPACE_NAME` | `public` | Space whose secrets hold the SSH key the `/files` API logs in with. |
 | `build_update` / `build_events` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` | `true` / `true` | Capabilities advertised to clients. |
 

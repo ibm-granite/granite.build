@@ -548,17 +548,6 @@ def origins_from_local(from_local: str) -> list:
     return origins
 
 
-def get_standard_model_prompt() -> list:
-    # It's useful to include the date in the system prompt. System prompt can be overridden in chat subcommand.
-    today = datetime.now().strftime("%A, %Y-%m-%d")
-    return [
-        {
-            "role": "system",
-            "content": f"You are an advanced chatbot and assistant. Today is {today}.",
-        }
-    ]
-
-
 def is_valid_name(name_string: str, validation_type=None):
     # returns is_valid boolean and any invalid characters
     #
