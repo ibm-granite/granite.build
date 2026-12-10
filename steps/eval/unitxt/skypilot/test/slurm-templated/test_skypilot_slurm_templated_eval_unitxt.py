@@ -29,8 +29,8 @@ ibm-research).
 
 IBM infrastructure through the local space, so marked ``ibm``; extended suite only.
 Skips unless the local space holds the ``BV_SSH_PRIVATE_KEY`` secret (the environment
-authenticates with it, not with the key file), and in SPS CI/CD. Run it by hand from the repo's IBM venv
-(``make ibm-venv``)::
+authenticates with it, not with the key file), and in CI/CD. Run it by hand from the
+IBM venv built by granite.build.internal's ``make venv``::
 
     make -C steps/eval/unitxt/skypilot space
     cd steps/eval/unitxt/skypilot
@@ -50,6 +50,7 @@ from libgbtest.buildrunner.buildtest import (
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin
+from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
@@ -86,6 +87,7 @@ def _templated_env_secret_present() -> bool:
     ),
 )
 @requires_templated_env("skypilot-slurm")
+@requires_env("HF_TOKEN")
 class TestSkypilotSlurmTemplatedUnitxtGpu(
     HfPushCleanupMixin, AbstractYamlBuildRunnerTest
 ):

@@ -808,8 +808,9 @@ endef
 # if that venv is absent, then activates it (sourced in the same shell as pytest,
 # since each recipe line is its own shell) before running the tests.
 #
-# The step tests get the repo's test/conftest.py (SPS secret loading from
-# GBTEST_SPS_IBMCLOUD_API_KEY, env restore, mock fixtures) via steps/conftest.py.
+# The step tests get the repo's test/conftest.py (secrets from the environment,
+# .env.test or a pytest_gbtest_load_test_env plugin; env restore, mock fixtures) via
+# steps/conftest.py.
 # GBTEST_STANDALONE_ENVIRONMENT=STAGING is defaulted here (only when the caller
 # hasn't set it): it sends a standalone hf:// push to the staging resource group,
 # not the production one (test/conftest.py also defaults it).

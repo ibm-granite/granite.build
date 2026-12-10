@@ -13,7 +13,7 @@ IBM infrastructure through the local space, so marked `ibm`. Skips unless
 ``BV_SSH_PRIVATE_KEY`` space secret is created from
 (``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
 the environment resolves the secret, never an on-host path, so the space this
-test runs in must hold that secret. Also skips in SPS CI/CD, which has no key on
+test runs in must hold that secret. Also skips in CI/CD, which has no key on
 the host. The image comes from the environment's shared .sqsh cache
 (slurm_image_cache): a cold cache imports it once in a CPU job before the
 GPU job starts.

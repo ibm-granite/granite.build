@@ -93,16 +93,15 @@ can succeed (see the last bullet). To run it:
 - A standalone server (the default, as `make extended-tests` runs). A shared
   server records lineage to WandB, which is not configured here, and the test fails
   with "created 0 JobStats".
-- For the Hub push: a write-capable `HF_TOKEN` plus
-  `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true`. Without both the test skips: the test
-  setup would replace the token with a read-only one, and the push would fail with
-  403 after the whole training run. The skip cannot check write access itself (no
-  network at collection time), so a read-only token still fails at the push.
+- For the Hub push: a write-capable `HF_TOKEN`. Without one the test skips, rather
+  than fail with 403 after the whole training run. The skip cannot check write
+  access itself (no network at collection time), so a read-only token still fails
+  at the push.
 
 ### slurm-sft (real BlueVela SLURM)
 
 Marked `ibm`. Skips unless the BlueVela key for the shared `granitebuild` functional
-ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on SPS CI. It
+ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on CI. It
 runs against `space://home/environments/skypilot-slurm` and needs:
 
 - The step's image in bluevela's shared image cache

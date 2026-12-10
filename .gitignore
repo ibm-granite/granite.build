@@ -148,6 +148,8 @@ celerybeat.pid
 
 # Environments
 .env
+# Local test secrets (libgbtest.live_env)
+.env.test
 .venv*
 env/
 venv/

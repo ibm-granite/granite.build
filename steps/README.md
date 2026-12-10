@@ -391,14 +391,12 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   with `OSError: [Errno 9] Bad file descriptor`. A single-launch test survives by luck, so
   the failure appears only in multi-target fixtures and looks intermittent.
   Step tests get the repo's [`test/conftest.py`](../test/conftest.py) through
-  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So
-  `GBTEST_SPS_IBMCLOUD_API_KEY` loads `IBM_CLOUD_API_KEY`, `HF_TOKEN` and the other test
-  secrets from SPS, exactly as for the repo suites (needs `make ibm-venv`), and the same
-  env-restore and mock fixtures apply. Unlike the repo suites, `ibm`-marked step tests
-  are not required to have IBM credentials: a test that needs one checks for it itself.
-  Their published copies under `test/steps/` are: they run under `test/conftest.py`'s
-  own check, which needs `IBM_CLOUD_API_KEY` and a GitHub token for `ibm` tests.
-  `GBTEST_SPS_IBMCLOUD_API_KEY` supplies both.
+  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So they take
+  `HF_TOKEN` and the other test secrets from the environment, `.env.test` or a
+  `pytest_gbtest_load_test_env` plugin, exactly as the repo suites do (see
+  [Live test secrets](../docs/testing/README.md#live-test-secrets)), and the same
+  env-restore and mock fixtures apply. A test that needs a secret declares it with
+  `@requires_env(...)` (`libgbtest.live_env`) or its own `skipif`, and skips without it.
   `make test` also defaults `GBTEST_STANDALONE_ENVIRONMENT=STAGING` (sends an `hf://`
   push to the staging resource group) if you haven't set it. Step tests run as a
   standalone server by default; a `GBSERVER_MODE=shared` (or an old `GB_ENVIRONMENT`)

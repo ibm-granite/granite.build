@@ -52,11 +52,10 @@ ENV_VAR_GBTEST_ENABLE_MANUAL_TESTS = TEST_ENV_VAR_PREFIX + "ENABLE_MANUAL_TESTS"
 GBTEST_SPACE_NAME = "public"
 GBTEST_USER_NAME = "Granite-Dot-Build-Test"
 
-# GB cluster configuration and settings (e.g., RIS3) - where gb servers and buildrunnerjob pod are run
-GBTEST_GB_CLUSTER_SERVER_URI = os.getenv(
-    ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI,
-    "https://c111-e.us-east.containers.cloud.ibm.com:30767",
-)
+# GB cluster configuration and settings - where gb servers and buildrunnerjob pod are run.
+# No default: the cluster is site-specific (set it in the environment, .env.test or a
+# pytest_gbtest_load_test_env plugin; see libgbtest.live_env).
+GBTEST_GB_CLUSTER_SERVER_URI = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI)
 GBTEST_GB_CLUSTER_PROJECT = DEPLOYMENT_SETTINGS.default_pod_namespace
 GBTEST_GB_CLUSTER_API_KEY = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_API_KEY)
 GBTEST_GB_CLUSTER_TOKEN = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_TOKEN)
@@ -65,10 +64,9 @@ GBTEST_SKIP_BUILD_TEARDOWN = (
     os.getenv(ENV_VAR_GBTEST_SKIP_BUILD_TEARDOWN, "false").lower() == "true"
 )
 
-# Compute cluster configuration and settings (e.g., Openshift) - where build steps are run
-GBTEST_COMPUTE_CLUSTER_SERVER_URI = os.getenv(
-    ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI, "https://api.dmf.dipc.res.ibm.com:6443"
-)
+# Compute cluster configuration and settings (e.g., Openshift) - where build steps are run.
+# No default, like the GB cluster's.
+GBTEST_COMPUTE_CLUSTER_SERVER_URI = os.getenv(ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI)
 GBTEST_COMPUTE_CLUSTER_PROJECT = os.getenv(
     ENV_VAR_GBTEST_COMPUTE_CLUSTER_PROJECT, "granite-build"
 )
@@ -99,8 +97,8 @@ BUILD_ID_PATTERN = r"\[Build: ([^\]]+)\]"
 extended_testing_only = pytest.mark.extended
 
 
-# kubernetes_asyncio ships only in the optional ``ibm`` extra and is absent from
-# the lightweight quick-test venv. Probe it once here so any test that imports
+# kubernetes_asyncio ships in the optional ``thirdparty`` extra and is absent from
+# a ``standalone``-only venv. Probe it once here so any test that imports
 # the K8s environment (or the kubernetes_asyncio client directly) can be gated
 # to skip cleanly there instead of erroring at import.
 #

@@ -41,22 +41,16 @@ def hf_push_skip_reason(env: Mapping[str, str]) -> str:
     """Why the Hub push in this fixture cannot succeed, or "" if it can.
 
     The fixture pushes to ``granite-build-test/nemo-rl-sft-smoke``, which needs a
-    write-capable ``HF_TOKEN``. The test setup (test/conftest.py) replaces
-    ``HF_TOKEN`` with the secret manager's read-only token unless
-    ``GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true``, so both must be set. Write
-    access itself is not checked here (that needs the network at collection
-    time); a token without it still fails at the push.
+    write-capable ``HF_TOKEN``. Write access itself is not checked here (that
+    needs the network at collection time); a token without it still fails at the
+    push. A ``pytest_gbtest_load_test_env`` plugin that supplies ``HF_TOKEN`` must leave
+    a write token in place for this test.
 
     :param env: The environment to inspect, normally ``os.environ``.
     :returns: A skip reason, or an empty string when the push can proceed.
     """
-    if not env.get("HF_TOKEN"):
+    if not env.get("HF_TOKEN", "").strip():
         return "no HF_TOKEN: the fixture pushes to the Hub and needs a write token"
-    if env.get("GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE", "").lower() != "true":
-        return (
-            "HF_TOKEN would be replaced by the read-only test token: set "
-            "GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true to keep a write token"
-        )
     return ""
 
 

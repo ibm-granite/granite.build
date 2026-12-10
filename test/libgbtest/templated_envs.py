@@ -8,8 +8,8 @@ with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
 ``space://home/environments/<name>``, resolved through the spaces'
 ``file://$GB_HOME/configurations/assets`` base. A test on one skips, saying how to
 create it, when it has not been rendered (checked at test setup, against the
-``GB_HOME_DIR`` the build will use), and on SPS CI/CD hosts, which have no cluster
-credentials.
+``GB_HOME_DIR`` the build will use), and on CI/CD hosts (``RUNNING_IN_CICD=true``),
+which have no cluster credentials.
 """
 
 import functools
@@ -89,7 +89,7 @@ def requires_templated_env(name: str):
     before its ``setup_method`` (so a skipped build test creates no storage); for a
     function, before its body. It then sees the ``GB_HOME_DIR`` the test's build
     will use, even when a fixture or the conftest changed it after import. Runs on
-    SPS CI/CD hosts (``RUNNING_IN_CICD=true``) are skipped too.
+    CI/CD hosts (``RUNNING_IN_CICD=true``) are skipped too.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
@@ -99,7 +99,7 @@ def requires_templated_env(name: str):
     """
     cicd = pytest.mark.skipif(
         os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-        reason="No cluster credentials on SPS CI/CD hosts",
+        reason="No cluster credentials on CI/CD hosts",
     )
 
     def decorate(test: _T) -> _T:
