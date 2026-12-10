@@ -323,7 +323,7 @@ def test_the_vllm_env_lock_agrees_with_its_label_and_the_distill_stack():
 
     # And it is the distill GPU image's stack, on purpose.
     distill = dict(_export(_DISTILL))
-    for name in ("torch", "transformers", "tokenizers", "triton"):
+    for name in ("vllm", "torch", "transformers", "tokenizers", "triton"):
         assert pins[name] == distill.get(name), (
             f"the vLLM env lock resolves {name}=={pins[name]}, the distill GPU "
             f"image's lock {distill.get(name)}: the two stacks have drifted"
