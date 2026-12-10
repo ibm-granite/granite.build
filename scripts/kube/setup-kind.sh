@@ -13,8 +13,9 @@
 #      than one per run: what SkyPilot's create_cluster.sh needs (docker, kind,
 #      kubectl — warning on Rancher Desktop's shim), plus socat and GNU netcat,
 #      without which SkyPilot leaves the Kubernetes cloud disabled. `make
-#      kube-setup` runs install-prereqs.sh first, which installs kind, socat and
-#      GNU netcat when it can, so this check mostly catches docker and kubectl
+#      kube-setup` runs install-prereqs.sh first, which installs pinned kind and
+#      kubectl into the venv, and socat and GNU netcat when it can, so this check
+#      mostly catches docker, and a run outside `make` with no venv tools on PATH
 #   2. Exports SKYPILOT_SERVER_PLUGINS_CONFIG (scripts/sky-plugins.sh), so an API
 #      server the `sky` calls start loads gbserver's sky_patches plugin (#937),
 #      then runs `sky local up --no-gpus`, which creates (or reuses) the kind
@@ -77,7 +78,9 @@ command -v kind >/dev/null 2>&1 ||
 # kubectl is already available to it. A client-only call never contacts a server,
 # so it passes even when the shim is about to fail; the failure surfaces only once
 # the kind cluster exists. Nothing before the cluster can test for that, so warn on
-# the shim here and name it again if the readiness check below fails.
+# the shim here and name it again if the readiness check below fails. Through `make
+# kube-setup` the shim doesn't arise: install-prereqs.sh puts a pinned kubectl in the
+# venv's bin/, which the activated venv puts ahead of Rancher Desktop's on PATH.
 kubectl_hint=""
 if ! command -v kubectl >/dev/null 2>&1; then
   missing+=("kubectl: run make kube-prereqs (pinned into the venv), or see https://kubernetes.io/docs/tasks/tools/")
@@ -86,7 +89,7 @@ elif ! kubectl version --client >/dev/null 2>&1; then
 else
   case "$(command -v kubectl) -> $(readlink "$(command -v kubectl)" 2>/dev/null || true)" in
     *'.rd/bin'*|*'Rancher Desktop'*)
-      kubectl_hint="kubectl resolves to Rancher Desktop's kuberlr shim ($(command -v kubectl)), which can fail fetching a client for a new cluster version; put a real kubectl first on PATH (brew install kubectl)"
+      kubectl_hint="kubectl resolves to Rancher Desktop's kuberlr shim ($(command -v kubectl)), which can fail fetching a client for a new cluster version; run make kube-prereqs (pins kubectl into the venv) and use the activated venv, or put another real kubectl first on PATH"
       echo "setup-kind: WARNING ${kubectl_hint}" >&2 ;;
   esac
 fi
