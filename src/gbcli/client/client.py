@@ -309,7 +309,6 @@ class GBClient:
             gh_access_token = token_obj.access_token[0]
             return gh_login(gh_access_token)
 
-
         def hf_token(self) -> str:
             import os
 
