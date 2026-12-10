@@ -237,6 +237,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
   the step log says so. An `Lsf` environment that relied on the old default keeps it with
   `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
+- **Defaults no longer name a specific deployment (#929)**: `GBSERVER_WANDB_BASE_URL` defaults
+  to `https://api.wandb.ai` (as `docs/builds/lineage.md` already documented), an unset
+  `GBSERVER_WANDB_ENTITY` uses the API key's default entity,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` defaults to
+  `granitebuild@users.noreply.github.com`, `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` defaults to
+  `gb-buildrunner-secret`, and the OpenLineage `producer` is always the public repo
+  (`GB_PUBLIC_REPO_ORG`/`GB_PUBLIC_REPO_NAME`). Build-runner pods now get the server's lineage
+  provider, W&B base URL and project instead of fixed values in `k8s/dep-build-runner.yaml`,
+  and the runner's `GBSERVER_WANDB_API_KEY`/`GBSERVER_WANDB_ENTITY` secret keys are optional.
+  **Upgrade:** a shared server that relied on the old defaults must set
+  `GBSERVER_WANDB_BASE_URL`, `GBSERVER_WANDB_ENTITY`,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` and `GBSERVER_BUILDRUNNERJOB_SECRET_NAME`.
+- **The `/files` API's environment is a deployment setting (#929)**: `files_environment`,
+  `files_base` and `files_space_name` (`GBSERVER_FILES_ENVIRONMENT`, `GBSERVER_FILES_BASE`,
+  `GBSERVER_FILES_SPACE_NAME`; see
+  [Deployment settings](docs/configuration/deployment.md)). The API is off unless
+  `GBSERVER_FILES_ENVIRONMENT` is set; before, one environment name was built in.
+  `files_environment` must be one path segment (letters, digits, `.`, `_`, `-`).
+  **Upgrade:** to keep `/files` on, set `GBSERVER_FILES_ENVIRONMENT` to that environment's name.
+  `GBSERVER_FILES_SPACE_NAME` replaces `GBSERVER_BLUEVELA_FILES_SPACE_NAME`, which is no longer
+  read (no fallback), so rename it if you set it.
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
   parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
@@ -726,6 +747,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
+  one specific inference service only. Use any OpenAI-compatible client instead.
+- **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
+  client they configured (never called), `GBCLI_REPO_URL`, `GBSERVER_FUNCTIONAL_IDS`, and an
+  unused log-ingestion handler.
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot

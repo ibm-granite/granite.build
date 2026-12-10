@@ -33,6 +33,18 @@ def test_defaults_are_standalone():
     assert missing_shared_settings(s) == []
 
 
+@pytest.mark.parametrize("name", ["", "lsf-cluster", "site_1.gpu"])
+def test_files_environment_accepts_one_segment(name):
+    s = load_deployment_settings(environ={"GBSERVER_FILES_ENVIRONMENT": name})
+    assert s.files_environment == name
+
+
+@pytest.mark.parametrize("name", [".", "..", "a/b", "a b", "env%2F"])
+def test_files_environment_rejects_other_values(name):
+    with pytest.raises(ValueError, match="files_environment"):
+        load_deployment_settings(environ={"GBSERVER_FILES_ENVIRONMENT": name})
+
+
 def test_every_field_has_an_env_var_or_is_yaml_only():
     fields = set(GBServerDeploymentSettings.model_fields)
     assert set(ENV_VARS) | YAML_ONLY_FIELDS == fields

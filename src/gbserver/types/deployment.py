@@ -20,11 +20,12 @@ import functools
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from gbcommon.utils.env import parse_boolean
 
@@ -39,6 +40,9 @@ MODE_SHARED = "shared"
 _MODES = (MODE_STANDALONE, MODE_SHARED)
 
 ServerMode = Literal["standalone", "shared"]
+
+# One path segment: it names environments/<name> in the public space config repo.
+_ENV_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
 class GBServerDeploymentSettings(BaseModel):
@@ -111,6 +115,16 @@ class GBServerDeploymentSettings(BaseModel):
     # Capabilities advertised to clients (they gate which APIs the CLI uses).
     build_update: bool = True
     build_events: bool = True
+
+    @field_validator("files_environment")
+    @classmethod
+    def _check_files_environment(cls, value: str) -> str:
+        if value and (not _ENV_NAME.fullmatch(value) or value in (".", "..")):
+            raise ValueError(
+                f"files_environment {value!r} must be one path segment of "
+                "letters, digits, '.', '_' or '-'"
+            )
+        return value
 
 
 # Field -> env var. Existing variable names are kept where one already existed.

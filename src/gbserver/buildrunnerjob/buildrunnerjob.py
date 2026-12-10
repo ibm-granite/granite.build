@@ -24,6 +24,7 @@ from gbcommon.types.testing import get_exported_gbtest_env_vars
 from gbserver.buildrunner.abstractbuildrunner import AbstractBuildRunner
 from gbserver.buildrunner.build_utils import finalize_build_status
 from gbserver.environment.k8s import AtomicApiClient
+from gbserver.lineage.jobstats import _resolve_lineage_provider
 from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.storage.stored_build import StoredBuild
 from gbserver.types import constants
@@ -37,10 +38,15 @@ from gbserver.types.constants import (
     BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     DEFAULT_GH_API_ENDPOINT,
     DEFAULT_ROOT_WORKSPACE_DIR,
+    ENV_VAR_LINEAGE_PROVIDER,
+    ENV_VAR_WANDB_BASE_URL,
+    ENV_VAR_WANDB_PROJECT,
     GBSERVER_GBSERVER_IMAGE_TAG,
     GBSERVER_GITHUB_TOKEN,
     GBSERVER_METRICS_AUTH_TOKEN,
     GBSERVER_METRICS_ENDPOINT,
+    GBSERVER_WANDB_BASE_URL,
+    GBSERVER_WANDB_PROJECT,
 )
 from gbserver.types.deployment import forwarded_settings_env
 from gbserver.types.status import Status
@@ -111,6 +117,10 @@ class BuildRunnerJob(AbstractBuildRunner):
         build_runner_extra_env_vars: dict[str, Any] = {
             # Not a deployment setting, but the runner talks to the same GitHub host.
             ENV_VAR_GH_DOMAIN: DEFAULT_GH_DOMAIN,
+            # The runner records lineage, so it uses this server's lineage settings.
+            ENV_VAR_LINEAGE_PROVIDER: _resolve_lineage_provider(),
+            ENV_VAR_WANDB_BASE_URL: GBSERVER_WANDB_BASE_URL,
+            ENV_VAR_WANDB_PROJECT: GBSERVER_WANDB_PROJECT,
             # The runner resolves the same deployment settings as this server.
             **forwarded_settings_env(constants.DEPLOYMENT_SETTINGS),
         }

@@ -1025,15 +1025,14 @@ GBSERVER_API_USER = os.getenv(ENV_VAR_API_USER, "standalone")
 # imported -- so a constant captured here would read "wandb" in a standalone
 # process and send lineage to W&B. Resolving at call time is what fixes that, and
 # keeping a second unconditional default here only invited the two to diverge.
+ENV_VAR_LINEAGE_PROVIDER = ENV_VAR_PREFIX + "_LINEAGE_PROVIDER"
+ENV_VAR_WANDB_PROJECT = ENV_VAR_PREFIX + "_WANDB_PROJECT"
+ENV_VAR_WANDB_BASE_URL = ENV_VAR_PREFIX + "_WANDB_BASE_URL"
 GBSERVER_WANDB_API_KEY = os.getenv(ENV_VAR_PREFIX + "_WANDB_API_KEY", "")
-GBSERVER_WANDB_PROJECT = os.getenv(
-    ENV_VAR_PREFIX + "_WANDB_PROJECT", "lineage-tracking"
-)
+GBSERVER_WANDB_PROJECT = os.getenv(ENV_VAR_WANDB_PROJECT, "lineage-tracking")
 # Unset uses the API key's default entity.
 GBSERVER_WANDB_ENTITY = os.getenv(ENV_VAR_PREFIX + "_WANDB_ENTITY") or None
-GBSERVER_WANDB_BASE_URL = os.getenv(
-    ENV_VAR_PREFIX + "_WANDB_BASE_URL", "https://api.wandb.ai"
-)
+GBSERVER_WANDB_BASE_URL = os.getenv(ENV_VAR_WANDB_BASE_URL, "https://api.wandb.ai")
 GBSERVER_WANDB_QUIET = getenv_boolean(ENV_VAR_PREFIX + "_WANDB_QUIET", True)
 GBSERVER_WANDB_LOG_LEVEL = os.getenv(ENV_VAR_PREFIX + "_WANDB_LOG_LEVEL", "warning")
 
