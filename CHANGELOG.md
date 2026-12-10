@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (queue, jobs group, extra flags, functional ID, user mapping file),
   `config.workload.python_env.env_dirs`, and hf and s3 pulls into shared-storage caches, and
   renders `QUEUE` and `GPU_MODEL` as environment `variables:`. `Lsf` also gets the builtin
-  `command` step (`space://steps/command`, a bsub job that exits with the command's status), and
+  `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
+  retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
   the native-LSF build test moved back from the internal repo as
   `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
   until the environment is rendered. The step-URI resolution unit test now also checks the IBM
@@ -182,13 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **LSF jobs no longer default to an IBM jobs group (#915)**: with no `lsf.bsub.jobs_group` in
-  the environment or the step, the LSF job-submit script passed `-G grp_granite_dot_build`. It
-  now passes no `-G`, so bsub charges the user's default group, and the step log says so. Set
-  `config.lsf.bsub.jobs_group` in the environment to keep a group. `docs/environments/lsf.md` now documents the env-wide
-  `lsf.bsub` and `workload.python_env` keys, and gives the real default of
-  `ssh_host_key_verification`: the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env var, else
-  false (the doc said true).
+- **Breaking: native-LSF jobs no longer default to an IBM jobs group (#915).** With no
+  `lsf.bsub.jobs_group` in the environment or the step, the LSF job-submit script passed
+  `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
+  the step log says so. An `Lsf` environment that relied on the old default keeps it with
+  `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
 
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
@@ -713,6 +712,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
 
 ### Fixed
+
+- **LSF `s3pull`/`s3push` steps could not run (#915)**: their `command.sh` scripts were not
+  executable, so the LSF job wrapper refused them. They now are, and a unit test checks every
+  builtin LSF step's script.
+- **`docs/environments/lsf.md` corrections (#915)**: it now documents the env-wide `lsf.bsub`
+  and `workload.python_env` keys, and corrects several statements:
+  - `ssh_host_key_verification` defaults to the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env
+    var, else false (the doc said true).
+  - The probe timeout key is `ssh_probe_timeout_s`, default 30 (the doc named `ssh_timeout`,
+    which nothing reads).
+  - `workload.python_env.env_dirs` are directories searched for a step's named venv or conda env,
+    not PYTHONPATH entries.
+  - The default retry strategies are `LsfTransientError` and `AsperaFailure`, and a
+    `strategies:` list replaces them.
 
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`

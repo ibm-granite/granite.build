@@ -25,6 +25,11 @@ from libgbtest.site_template import (
     undeclared_keys,
 )
 
+from gbserver.environment.lsf import Lsf
+from gbserver.resilience.strategies import AsperaRetryStrategy
+from gbserver.resilience.strategies.lsf_transient_error import (
+    LsfTransientErrorRetryStrategy,
+)
 from gbserver.types.environmentconfig import EnvironmentConfig
 
 _NAME = "lsf"
@@ -83,8 +88,6 @@ def _make_lsf(env: Dict[str, Any]):
     Returns:
         The ``Lsf`` instance.
     """
-    from gbserver.environment.lsf import Lsf
-
     cfg = EnvironmentConfig(**env)
     with patch(
         "gbserver.environment.environment.Environment.__init__", return_value=None
@@ -146,7 +149,15 @@ def test_bsub_and_workload_defaults(rendered: Dict[str, Any]) -> None:
         "use_functional_id": True,
     }
     assert config["workload"]["python_env"]["env_dirs"] == params["PYTHON_ENV_DIRS"]
-    assert config["retry"]["strategies"] == [{"type": "LsfTransientError"}]
+    assert config["retry"] == {"enabled": True, "max_retries": 3}
+
+
+def test_retry_keeps_lsf_default_strategies(rendered: Dict[str, Any]) -> None:
+    """No `strategies:` key, so Lsf's whole default list applies (not just one)."""
+    lsf = _make_lsf(rendered)
+    lsf.config = EnvironmentConfig(**rendered)  # set by the patched-out base __init__
+    types = [type(s) for s in lsf._get_retry_strategies()]
+    assert types == [LsfTransientErrorRetryStrategy, AsperaRetryStrategy]
 
 
 def test_empty_optional_keys_leave_settings_out(tmp_path: Path) -> None:
@@ -178,6 +189,11 @@ def test_free_text_values_stay_strings(tmp_path: Path) -> None:
         "BSUB_ADDITIONAL_ARGS": "-R \"span[hosts=1]\" -R 'select[mem>1&&x<2]'",
         "JOBS_GROUP": "0123",
         "QUEUE": "on",
+        # `: ` and ` #` would end or comment out an unquoted YAML scalar.
+        "LOGIN_HOSTS": ["login1.example.org", "a: b #c"],
+        "PYTHON_ENV_DIRS": ["/shared/envs: x", "/shared/py #2"],
+        "HF_CACHE_PATH": "/shared/hf: cache #1",
+        "S3_CACHE_PATH": "/shared/s3 #cache",
     }
     env = _render_with(params, tmp_path)
     bsub = env["config"]["lsf"]["bsub"]
@@ -185,6 +201,11 @@ def test_free_text_values_stay_strings(tmp_path: Path) -> None:
     assert bsub["jobs_group"] == "0123"
     assert bsub["queue"] == "on"
     assert env["variables"]["QUEUE"] == "on"
+    config = env["config"]
+    assert config["authentication"]["login_nodes"] == params["LOGIN_HOSTS"]
+    assert config["workload"]["python_env"]["env_dirs"] == params["PYTHON_ENV_DIRS"]
+    caches = [store["pull"][0]["config"]["cache_path"] for store in env["assetstores"]]
+    assert caches == [params["HF_CACHE_PATH"], params["S3_CACHE_PATH"]]
     EnvironmentConfig(**env)
 
 

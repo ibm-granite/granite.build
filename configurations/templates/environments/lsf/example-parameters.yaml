@@ -39,7 +39,8 @@ REMOTE_DIR: "/shared/gb/builds/"
 HF_CACHE_PATH: "/shared/gb/hfcache/"
 # Download directory for s3:// and cos:// pulls, on shared storage.
 S3_CACHE_PATH: "/shared/gb/s3cache/"
-# Directories added to PYTHONPATH in every job. [] for none.
+# Base directories searched for the venv or conda env a step names
+# (config.workload.python_env.venv / .conda). Not added to PYTHONPATH. [] for none.
 PYTHON_ENV_DIRS:
   - "/shared/gb/python_envs"
 
@@ -50,8 +51,9 @@ QUEUE: "normal"
 JOBS_GROUP: "my-group"
 # Extra flags appended to every bsub command. "" for none.
 BSUB_ADDITIONAL_ARGS: ""
-# Submit every job as SSH_USER with plain bsub (true), or map each build's user
-# through USER_MAPPING_FILE and submit with bsubmit (false).
+# Submit every job as SSH_USER with plain bsub (true). With false and a
+# USER_MAPPING_FILE, each build's user is mapped through it and jobs are submitted
+# with bsubmit; with false and no mapping file, plain bsub as SSH_USER again.
 USE_FUNCTIONAL_ID: true
 # JSON file on the cluster mapping build users to LSF users, used when
 # USE_FUNCTIONAL_ID is false. "" for none.
