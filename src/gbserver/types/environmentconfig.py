@@ -20,6 +20,50 @@ logger = logging.getLogger(__name__)
 ENVIRONMENT_FILENAME = "environment.yaml"
 
 
+def is_lsf_cloud(value: Any) -> bool:
+    """Whether a SkyPilot cloud or infra string selects LSF.
+
+    :param value: a cloud name (``lsf``) or infra string (``lsf/<cluster>``).
+    :returns: True when its first ``/`` segment is ``lsf``, in any case.
+    """
+    if not isinstance(value, str):
+        return False
+    return value.strip().split("/", 1)[0].strip().lower() == "lsf"
+
+
+def skypilot_lsf_fields(subtype: Optional[str], config: Any) -> List[str]:
+    """The fields of a SkyPilot environment that name the LSF cloud.
+
+    Checked: ``subtype``, ``config.default_cloud``, an ``lsf`` key in
+    ``config.cloud_config`` or in one of its ``workspaces``, and ``lsf`` in
+    ``config.cloud_config.allowed_clouds``.
+
+    :param subtype: the environment's ``subtype``.
+    :param config: the environment's ``config`` block.
+    :returns: the dotted paths of the fields that name LSF; empty when none do.
+    """
+    fields: List[str] = []
+    if is_lsf_cloud(subtype):
+        fields.append("subtype")
+    cfg = config if isinstance(config, dict) else {}
+    if is_lsf_cloud(cfg.get("default_cloud")):
+        fields.append("config.default_cloud")
+    cloud_config = cfg.get("cloud_config")
+    if not isinstance(cloud_config, dict):
+        return fields
+    if any(is_lsf_cloud(key) for key in cloud_config):
+        fields.append("config.cloud_config.lsf")
+    allowed = cloud_config.get("allowed_clouds")
+    if isinstance(allowed, list) and any(is_lsf_cloud(c) for c in allowed):
+        fields.append("config.cloud_config.allowed_clouds")
+    workspaces = cloud_config.get("workspaces")
+    if isinstance(workspaces, dict):
+        for ws_name, ws in workspaces.items():
+            if isinstance(ws, dict) and any(is_lsf_cloud(key) for key in ws):
+                fields.append(f"config.cloud_config.workspaces.{ws_name}.lsf")
+    return fields
+
+
 class ClusterSshConfigs(Config):
     """Inline cluster SSH configs keyed by cloud.
 
@@ -63,8 +107,8 @@ class ClusterSshConfigs(Config):
         """Warn that an ``lsf`` section is ignored."""
         if isinstance(data, dict) and "lsf" in data:
             logger.warning(
-                "cluster_ssh_configs.lsf is ignored: it applied only to "
-                "SkyPilot-LSF, which is being removed (#741)."
+                "cluster_ssh_configs.lsf is ignored: SkyPilot environments "
+                "do not run on LSF."
             )
         return data
 
@@ -194,8 +238,8 @@ class EnvironmentConfig(Config):
         assetstores: Per-environment assetstore mappings.
         subtype: Optional free-form discriminator distinguishing environments
             that share the same ``type`` (e.g. the skypilot endpoints are all
-            class ``Skypilot`` but differ by ``kubernetes``/``slurm``/``aws``/
-            ``lsf``).  Used by the ``SpaceURI`` resolver to gate steps that
+            class ``Skypilot`` but differ by ``kubernetes``/``slurm``/
+            ``aws``).  Used by the ``SpaceURI`` resolver to gate steps that
             declare a ``subtypes`` list on their ``environment_configs``: a step
             with a non-empty list matches only environments whose ``subtype`` is
             in it (exact string match).  Any string is accepted — there is no
@@ -226,6 +270,27 @@ class EnvironmentConfig(Config):
             from gbserver.environment._slurm_image_cache import parse_cache_config
 
             parse_cache_config(raw)
+        return self
+
+    @model_validator(mode="after")
+    def _reject_skypilot_lsf(self) -> "EnvironmentConfig":
+        """Reject a SkyPilot environment that names the LSF cloud.
+
+        The pinned SkyPilot has no LSF cloud, so such an environment fails at
+        launch, with an unknown-cloud error or ``Found unsupported field
+        'lsf'``. Failing at load names the cause and the replacements. The
+        fields checked are listed in :func:`skypilot_lsf_fields`. The native
+        ``type: Lsf`` environment is not affected.
+        """
+        if (self.type or "").strip().lower() not in ("skypilot", "skypilot_managed"):
+            return self
+        fields = skypilot_lsf_fields(self.subtype, self.config)
+        if fields:
+            raise ValueError(
+                f"environment {self.name!r}: SkyPilot environments do not run on LSF "
+                f"(LSF is named in {', '.join(fields)}). Use a native `type: Lsf` "
+                "environment or a SkyPilot SLURM environment."
+            )
         return self
 
     @model_validator(mode="after")

@@ -511,7 +511,7 @@ class TestConnectionFromEnvConfig:
 
 def test_non_slurm_asset_is_404():
     with pytest.raises(HTTPException) as exc:
-        eq.connection_from_env_config("x", _cfg(subtype="lsf"))
+        eq.connection_from_env_config("x", _cfg(subtype="kubernetes"))
     assert exc.value.status_code == 404 and exc.value.detail == "environment not found"
 
 

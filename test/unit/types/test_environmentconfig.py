@@ -456,3 +456,65 @@ def test_cluster_ssh_identity_step_cert_accepts_bool_or_unset():
             {"slurm": [{"Host": "mycluster", "IdentityStepCert": good}]}
         )
     ClusterSshConfigs.model_validate({"slurm": [{"Host": "mycluster"}]})
+
+
+@pytest.mark.parametrize(
+    "env_type, subtype, config",
+    [
+        ("Skypilot", "lsf", {}),
+        ("Skypilot", "LSF", {}),
+        ("Skypilot", None, {"default_cloud": "lsf"}),
+        ("Skypilot", "slurm", {"default_cloud": "lsf/mycluster"}),
+        ("skypilot", "lsf", {}),
+        ("Skypilot_managed", "lsf", {}),
+        ("skypilot_managed", None, {"default_cloud": "lsf"}),
+        ("Skypilot", "slurm", {"cloud_config": {"lsf": {"clusters": ["c"]}}}),
+        ("Skypilot", "slurm", {"cloud_config": {"allowed_clouds": ["slurm", "lsf"]}}),
+        ("Skypilot", "slurm", {"cloud_config": {"allowed_clouds": ["LSF"]}}),
+        (
+            "Skypilot",
+            "slurm",
+            {"cloud_config": {"workspaces": {"default": {"lsf": {}}}}},
+        ),
+    ],
+)
+def test_skypilot_lsf_is_rejected_at_load(env_type, subtype, config):
+    with pytest.raises(
+        ValidationError, match="SkyPilot environments do not run on LSF"
+    ):
+        EnvironmentConfig(name="old", type=env_type, subtype=subtype, config=config)
+
+
+def test_skypilot_lsf_error_names_every_field():
+    with pytest.raises(ValidationError) as exc:
+        EnvironmentConfig(
+            name="old",
+            type="Skypilot",
+            subtype="slurm",
+            config={
+                "default_cloud": "slurm",
+                "cloud_config": {"allowed_clouds": ["lsf"], "lsf": {}},
+            },
+        )
+    msg = str(exc.value)
+    assert "LSF is named in config.cloud_config.lsf, " in msg
+    assert "config.cloud_config.allowed_clouds" in msg
+    assert "subtype" not in msg.split("LSF is named in", 1)[1].split(")", 1)[0]
+
+
+@pytest.mark.parametrize(
+    "env_type, subtype, config",
+    [
+        ("Skypilot", "slurm", {"default_cloud": "slurm"}),
+        ("Skypilot", "aws", {"default_cloud": "aws"}),
+        ("Skypilot", "kubernetes", {"default_cloud": "kubernetes"}),
+        ("Skypilot", None, {}),
+        ("Skypilot", "slurm", {"cloud_config": {"allowed_clouds": ["slurm"]}}),
+        ("Skypilot", "slurm", {"cloud_config": {"slurm": {"lsf_like": 1}}}),
+        ("Lsf", None, {}),
+        ("Lsf", "lsf", {}),
+        ("Lsf", None, {"cloud_config": {"lsf": {}, "allowed_clouds": ["lsf"]}}),
+    ],
+)
+def test_other_environments_still_load(env_type, subtype, config):
+    EnvironmentConfig(name="ok", type=env_type, subtype=subtype, config=config)

@@ -70,7 +70,7 @@ from gbserver.types.constants import FILE_SCHEME, GBSERVER_LOG_RECORD_MAX_CHARS
 from gbserver.types.deployment import is_standalone_server
 from gbserver.types.environment.environment import EnvironmentVariableConfig
 from gbserver.types.environment.skypilot import StepSkypilotConfig
-from gbserver.types.environmentconfig import EnvironmentConfig
+from gbserver.types.environmentconfig import EnvironmentConfig, is_lsf_cloud
 from gbserver.types.errors import (
     ErrSkypilotInteractiveAuthFailed,
     WorkloadFailedException,
@@ -2475,11 +2475,26 @@ class SkypilotLaunchConfigCheck:  # pylint: disable=too-few-public-methods
         launcher_config: Dict,
         config: Dict,
     ) -> None:
-        """Resolve ``num_nodes`` as the launch will and enforce ``single_node``.
+        """Refuse an LSF target, then resolve ``num_nodes`` and enforce ``single_node``.
+
+        A ``resources.cloud`` or ``resources.infra`` that selects LSF, in the
+        step launcher or in build.yaml's ``launcher_config``, fails the step
+        here, before anything is provisioned: SkyPilot environments do not run
+        on LSF.
 
         See :meth:`Environment.validate_launch_config` and
         :func:`validate_launch_num_nodes`.
         """
+        override_res = _merged_override_resources(
+            launcher_config, config if isinstance(config, dict) else {}
+        )
+        lsf_keys = [k for k in ("cloud", "infra") if is_lsf_cloud(override_res.get(k))]
+        if lsf_keys:
+            raise ValueError(
+                "SkyPilot environments do not run on LSF (LSF is selected by "
+                f"{', '.join('resources.' + k for k in lsf_keys)}). Use a native "
+                "`type: Lsf` environment or a SkyPilot SLURM environment."
+            )
         validate_launch_num_nodes(
             step_env_config, launcher_config, config, env_type=self.type
         )
@@ -5231,8 +5246,8 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ssh_hpc = launch_id in self._ssh_hpc_launches
         if "poll_failure_max_seconds" in kwargs:
             logger.warning(
-                "Monitor setting poll_failure_max_seconds is ignored: it applied "
-                "only to SkyPilot-LSF, which is being removed (#741)."
+                "Monitor setting poll_failure_max_seconds is ignored: SkyPilot "
+                "environments do not run on LSF."
             )
         poll_failures = _PollFailureTracker(
             cluster_name,

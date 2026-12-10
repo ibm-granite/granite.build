@@ -114,3 +114,32 @@ class TestSkypilotEnvironments:
             skypilot_env.validate_launch_config(
                 _step_env(False), {}, {"compute_config": {"num_nodes": "many"}}
             )
+
+    @pytest.mark.parametrize(
+        "launcher_config,config,named",
+        [
+            ({"resources": {"infra": "lsf/mycluster"}}, {}, "resources.infra"),
+            ({"resources": {"cloud": "LSF"}}, {}, "resources.cloud"),
+            (
+                {},
+                {"launcher_config": {"resources": {"infra": "lsf/mycluster/q"}}},
+                "resources.infra",
+            ),
+        ],
+    )
+    def test_an_lsf_target_fails_at_creation(
+        self, skypilot_env, launcher_config, config, named
+    ):
+        with pytest.raises(ValueError, match="do not run on LSF") as exc:
+            skypilot_env.validate_launch_config(
+                _step_env(False), launcher_config, config
+            )
+        assert named in str(exc.value)
+
+    def test_a_slurm_infra_passes(self, skypilot_env):
+        assert (
+            skypilot_env.validate_launch_config(
+                _step_env(False), {"resources": {"infra": "slurm/mycluster"}}, {}
+            )
+            is None
+        )

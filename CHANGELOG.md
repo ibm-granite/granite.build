@@ -271,6 +271,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: SkyPilot environments on the LSF cloud now fail to load (#998).** A `type: Skypilot`
+  environment that names LSF in `subtype`, `default_cloud`, or its `cloud_config` (an `lsf` key,
+  at the top level or in a workspace, or `lsf` in `allowed_clouds`) raises a validation error. The
+  error lists those fields and names the native `type: Lsf` environment and SkyPilot SLURM as the
+  replacements. A step whose `resources.cloud` or `resources.infra` selects LSF on a SkyPilot
+  environment fails when the step is created, before anything is provisioned. Before, both failed
+  at launch with an unknown-cloud or `Found unsupported field 'lsf'` error from SkyPilot. gbserver
+  loads an environment only when a build target, the environment queue API, or the build-files API
+  uses it, one environment at a time; space sync and snapshots do not parse `environment.yaml`. A
+  SkyPilot-LSF environment left in a space fails the builds and requests that use it, and the
+  other environments in that space keep loading.
+
 - **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
   POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
   `proj_<folder>`. A `FolderResolver` registered in the
