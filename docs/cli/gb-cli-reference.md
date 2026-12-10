@@ -109,7 +109,7 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 |------------|---------|
 | `gb auth login [--server URL] [--context NAME] [--token \| --sso \| --api-key]` | Authenticate. Without a flag, uses the server's preferred flow; `--sso` uses single sign-on (see below); `--api-key` uses gbserver API credentials. `--server` adds (and switches to) a context for that server. |
 | `gb auth provider [--set <provider>]` | Show or change the default auth provider. |
-| `gb auth refresh` | Renew the SSO login now with its refresh token (SSO logins only). |
+| `gb auth refresh [--format json]` | Renew the SSO login now with its refresh token (SSO logins only). |
 
 #### SSO login (`--sso`)
 
@@ -145,7 +145,16 @@ token, run `gb auth login --sso` again.
 
 `gb auth refresh` refreshes right away, however long the id_token has left, and
 prints its new expiry. It exits with status 1 for a login that isn't SSO, has
-no refresh token, or whose refresh fails.
+no refresh token, or whose refresh fails. With `--format json` it prints one
+JSON object instead, with the expiry in ISO 8601 with the UTC offset:
+
+```json
+{"success": true, "login": "user@example.com", "server": "https://gbserver.example.com", "expires_at": "2026-12-10T13:55:11-08:00"}
+{"success": false, "reason": "rejected", "error": "The SSO login can't be renewed: ..."}
+```
+
+`reason` is `not_sso`, `not_logged_in`, `no_refresh_token`, `rejected` (log in
+again) or `failed` (a retry may work).
 
 | Variable | Default | Purpose |
 |----------|---------|---------|

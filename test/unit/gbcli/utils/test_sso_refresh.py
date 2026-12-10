@@ -354,10 +354,10 @@ class TestAutoRefresh:
 # ---------------------------------------------------------------------------
 
 
-def _invoke():
+def _invoke(*args):
     from gbcli.commands.command_auth import refresh
 
-    return CliRunner().invoke(refresh, [])
+    return CliRunner().invoke(refresh, list(args))
 
 
 class TestAuthRefreshCommand:
@@ -421,6 +421,52 @@ class TestAuthRefreshCommand:
         assert result.exit_code == 1
         assert "SSO refresh failed" in result.output
         assert _sso(gbhome)["id_token"] == FRESH
+
+
+class TestAuthRefreshJson:
+    def test_success(self, gbhome, server):
+        from datetime import datetime
+
+        _write_creds(gbhome, FRESH)
+        server.return_value = _result()
+
+        result = _invoke("--format", "json")
+
+        assert result.exit_code == 0, result.output
+        out = json.loads(result.output)
+        assert out["success"] is True
+        assert out["login"] == "user@example.com"
+        # ISO 8601 with the UTC offset, for the new token's exp.
+        expires_at = datetime.fromisoformat(out["expires_at"])
+        assert expires_at.utcoffset() is not None
+        assert expires_at.timestamp() == sso_refresh.id_token_expiry(NEW)
+
+    @pytest.mark.parametrize(
+        "setup, side_effect, reason",
+        [
+            ({"provider": "github"}, None, "not_sso"),
+            ({"refresh_token": None}, None, "no_refresh_token"),
+            ({}, SSORefreshRejected("rejected"), "rejected"),
+            ({}, SSORefreshError("gbserver returned 502"), "failed"),
+        ],
+    )
+    def test_failure(self, gbhome, server, setup, side_effect, reason):
+        _write_creds(gbhome, FRESH, **setup)
+        server.side_effect = side_effect
+
+        result = _invoke("--format", "json")
+
+        assert result.exit_code == 1
+        # Only the JSON object on stdout.
+        out = json.loads(result.stdout)
+        assert out["success"] is False
+        assert out["reason"] == reason
+        assert out["error"]
+
+    def test_not_logged_in(self, gbhome, server):
+        (gbhome / "credentials").write_text('[user]\ndefault_provider = "sso"\n')
+        out = json.loads(_invoke("--format", "json").stdout)
+        assert (out["success"], out["reason"]) == (False, "not_logged_in")
 
 
 # ---------------------------------------------------------------------------
