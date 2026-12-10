@@ -48,6 +48,7 @@ from gbserver.storage.stored_step_run import StoredStepRun
 from gbserver.storage.stored_target_run import StoredTargetRun
 from gbserver.types.api.builds import BuildValidateRequestType
 from gbserver.types.auth import User
+from gbserver.types.buildconfig import reject_host_file_uri
 from gbserver.types.status import Status
 from gbserver.types.validation import GBValidationErrors
 from gbserver.utils.archive import check_zip_safe
@@ -494,6 +495,13 @@ def validate_build(request: Request, req: BuildValidateRequest) -> JSONResponse:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="space_uri may not be a db:// URI; use space_name",
         )
+    try:
+        # A file: space_uri would load a server-host dir as a local space.
+        reject_host_file_uri(req.space_uri, "space_uri")
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
     errors = BuildValidation.validate_build_archive(
         build_archive=req.build_archive,

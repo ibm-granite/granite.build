@@ -828,6 +828,36 @@ def test_validate_build_rejects_db_space_uri():
         assert exc.value.status_code == 400
 
 
+@pytest.mark.parametrize("space_uri", ["file:///srv/gb-home", "/srv/gb-home"])
+def test_validate_build_rejects_host_file_space_uri(space_uri):
+    """A file: space_uri would load a gbserver-host directory as a local space."""
+    with (
+        _patched_storage(),
+        patch("gbserver.types.buildconfig.is_standalone", return_value=False),
+        _NO_OP_VALIDATION,
+    ):
+        with pytest.raises(HTTPException) as exc:
+            validate_build(
+                _fake_request(ATTACKER, f"{ATTACKER}@example.com"),
+                _validate_req(ATTACKER, space_uri=space_uri),
+            )
+        assert exc.value.status_code == 400
+        assert "standalone" in exc.value.detail
+
+
+def test_validate_build_allows_file_space_uri_on_standalone():
+    with (
+        _patched_storage(),
+        patch("gbserver.types.buildconfig.is_standalone", return_value=True),
+        _NO_OP_VALIDATION,
+    ):
+        resp = validate_build(
+            _fake_request(ATTACKER, f"{ATTACKER}@example.com"),
+            _validate_req(ATTACKER, space_uri="file:///home/me/space"),
+        )
+    assert resp.status_code == 200
+
+
 def _recording_storage(seen: list):
     storage = SimpleNamespace(
         get_by_where=lambda where=None, query_control=None: seen.append(where) or [],

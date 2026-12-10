@@ -594,6 +594,39 @@ def test_gb_home_entry_is_refused(env, tmp_path):
     assert "$GB_HOME" in result.output and "only a local space" in result.output
 
 
+# '"file:"' is quoted: unquoted, YAML reads it as a mapping, not a string.
+@pytest.mark.parametrize(
+    "entry", ["file:///srv/gb-home", "/srv/gb-home", '"file:"', "file://"]
+)
+def test_host_path_entry_is_refused(env, tmp_path, entry):
+    """An absolute entry would name a path on the serving gbserver's host."""
+    space_dir = tmp_path / "space-abs"
+    _repo(
+        space_dir,
+        {
+            "space.yaml": SPACE_YAML.replace(
+                "git+ssh://github.example.com/org/assets.git@gbspace-config", entry
+            )
+        },
+        "git@github.example.com:org/gbspace-x.git",
+        "gbspace-config",
+    )
+    result = CliRunner().invoke(
+        cmd.cli,
+        [
+            "--space-name",
+            "x",
+            "--create",
+            "--space-repo",
+            str(space_dir),
+            "--space-ref",
+            "gbspace-config",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "names a host path" in result.output
+
+
 ENTRY = "git+ssh://github.example.com/org/assets.git@gbspace-config"
 DB = "db://spaces/x/base_uri_0"
 

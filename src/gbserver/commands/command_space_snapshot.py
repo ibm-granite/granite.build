@@ -362,9 +362,9 @@ def _subdirectory(entry: str) -> str:
 def _check_local_entry(entry: str) -> None:
     """A relative file entry is served from inside the snapshot; refuse escapes.
 
-    ``file://$GB_HOME/...`` is refused too: it is not relative, and in a snapshot
-    served by a gbserver it would name the server's own GB home (its secrets and
-    database). gbserver refuses it in a db-backed space as well.
+    Absolute entries (``file:///...``, ``/...``, ``file://$GB_HOME/...``) are
+    refused too: served by a gbserver, they would name a server-host path (e.g.
+    its secrets and database). gbserver refuses them at load as well.
     """
     if is_gb_home_base_uri(entry):
         raise click.ClickException(
@@ -375,8 +375,12 @@ def _check_local_entry(entry: str) -> None:
     if parsed.scheme not in ("", "file"):
         return
     path = (parsed.netloc + parsed.path) if parsed.scheme == "file" else entry
+    # An empty path is the host root too: file: + etc/x joins as file:///etc/x.
     if not path or path.startswith("/"):
-        return  # absolute: a host path, as for any space
+        raise click.ClickException(
+            f"base_uri {entry!r} names a host path, which a snapshot can't use;"
+            " ship it in the space repo or name its repo as a git base_uri"
+        )
     if posixpath.normpath(path).split("/")[0] == "..":
         raise click.ClickException(
             f"base_uri {entry!r} is outside the space repo, so it can't be served"

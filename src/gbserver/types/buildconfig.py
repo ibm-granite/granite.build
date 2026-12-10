@@ -41,8 +41,8 @@ def reject_host_file_uri(uri: Optional[str], field: str) -> None:
     can come from the user's own git repo, so its ``validator_uri`` or monitor
     ``ref`` could otherwise name e.g. ``file:///home/gbserver/.kube`` and have it
     synced into the step. These are resolved with a ``file`` default scheme, so
-    a bare path counts too. ``space://`` refs are allowed (they resolve through
-    the space's admin-controlled base_uris, contained by SpaceURI).
+    a bare path counts too. ``space://`` refs are allowed: SpaceURI contains them
+    in the space's base_uris, and only a local space's may name host paths.
 
     Args:
         uri: The URI as written in step.yaml.

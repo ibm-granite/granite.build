@@ -289,6 +289,15 @@ def test_relative_entry_may_not_escape_the_snapshot(rows):
         create_space(rows["x"])
 
 
+def test_host_path_entry_is_refused_at_load(rows):
+    """A stored snapshot naming a host path (e.g. imported before the snapshot
+    command refused it) does not load: it would serve the server's own files."""
+    yaml_abs = SPACE_YAML.replace("db://spaces/x/base_uri_0", "file:///srv/gb-home")
+    rows["x"] = _row(space=_snapshot({"space.yaml": yaml_abs}, SOURCE))
+    with pytest.raises(ValueError, match="names a host path"):
+        create_space(rows["x"])
+
+
 def _counting(rows, monkeypatch):
     """Count row lookups made by db_space (the rows fixture's _get_row)."""
     calls = []

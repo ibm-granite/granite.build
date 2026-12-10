@@ -2017,6 +2017,45 @@ class TestResolveBaseUris:
         )
         assert out == "file:///abs/assets"
 
+    # file: and file:// have an empty path, which joins as the host root.
+    HOST_PATHS = (
+        "file:///srv/gb-home/space_secrets",
+        "file:/srv/gb-home",
+        "/srv",
+        "file:",
+        "file://",
+    )
+
+    def test_host_path_is_refused_in_a_git_space(self):
+        """A git space may be read by a shared gbserver: an absolute file base
+        would name a path on the server host."""
+        space_uri = "git+ssh://h/r.git@gbspace-config"
+        for entry in self.HOST_PATHS:
+            with pytest.raises(ValueError) as exc:
+                _resolve_one_base_uri(entry, None, space_uri)
+            assert "names a host path" in str(exc.value), entry
+            assert space_uri in str(exc.value)
+
+    def test_host_path_is_refused_in_a_db_backed_space(self, tmp_path):
+        """A snapshot is self-contained: an absolute file base is refused before
+        the escape check, which only sees relative entries."""
+        for entry in self.HOST_PATHS:
+            with pytest.raises(ValueError, match="names a host path"):
+                _resolve_one_base_uri(
+                    entry,
+                    tmp_path / "snapshot",
+                    "db://spaces/x",
+                    db_space_name="x",
+                    unpack_dir=lambda: tmp_path / "snapshot",
+                )
+
+    def test_host_path_is_allowed_in_a_local_space(self, tmp_path):
+        """A local space's directory was chosen by whoever reads it."""
+        space_uri = f"file://{tmp_path}"
+        assert _resolve_one_base_uri("/srv", tmp_path, space_uri) == "file:///srv"
+        assert _resolve_one_base_uri("file:/srv", tmp_path, space_uri) == "file:///srv"
+        assert _resolve_one_base_uri("file:", tmp_path, space_uri) == "file:"
+
     def test_non_file_scheme_passes_through(self):
         git_uri = "git://github.ibm.com/org/repo"
         assert _resolve_one_base_uri(git_uri, None, git_uri) == git_uri

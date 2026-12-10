@@ -40,8 +40,8 @@ SPACE_YAML = "space.yaml"
 def _resolve_base_uris(base_uris: List[str], space: "Space") -> List[str]:
     """Resolve relative file:// base_uris against the space's source directory.
 
-    Absolute URIs (any scheme, including file:///abs/path) pass through
-    unchanged.  Relative ``file://`` URIs and bare relative paths are
+    Non-file URIs pass through unchanged; absolute ``file://`` URIs too, but only
+    in a local space.  Relative ``file://`` URIs and bare relative paths are
     resolved against the directory implied by ``space_uri`` and returned as
     absolute ``file://`` URIs.
 
@@ -54,9 +54,8 @@ def _resolve_base_uris(base_uris: List[str], space: "Space") -> List[str]:
         A new list with relative entries resolved to absolute file:// URIs.
 
     Raises:
-        ValueError: A relative ``file://`` URI or bare relative path appears
-            in ``base_uris`` while the space URI is not a local ``file://``
-            URI — there is no anchor to resolve it against.
+        ValueError: A ``file://`` URI or bare path appears in ``base_uris``
+            while the space URI is not a local ``file://`` URI.
     """
     space_dir = _space_dir_from_uri(space.uristr)
     resolved = [
@@ -193,11 +192,12 @@ def _resolve_one_base_uri(
 
     ``db://`` URIs are unpacked and returned as ``file://``.  A leading
     ``file://$GB_HOME`` is expanded to the GB home dir (see ``GB_HOME_TOKEN``).
-    Other absolute URIs are returned unchanged.  Relative file:// URIs and bare
-    relative paths are resolved against ``space_dir``.  When ``space_dir``
-    is None (i.e. the space URI is non-local, such as ``git://...``), a
-    relative entry has no anchor to resolve against and a ``ValueError``
-    naming both the entry and the space URI is raised.
+    Other non-file URIs are returned unchanged.  An absolute ``file://`` URI or
+    bare path is allowed only in a local space: a git- or db-backed space may be
+    read by a shared gbserver, where it would name a server-host path (e.g. its
+    secrets and database).  Relative file:// URIs and bare relative paths are
+    resolved against ``space_dir``; when that is None (e.g. a ``git://`` space)
+    they have no anchor and a ``ValueError`` naming the entry and space is raised.
 
     Args:
         base_uri: A single entry from ``SpaceConfig.base_uris``.
@@ -207,9 +207,8 @@ def _resolve_one_base_uri(
             caller can identify which space rejected the entry.
 
     Raises:
-        ValueError: ``base_uri`` is a relative ``file://`` URI or bare
-            relative path while ``space_dir`` is None, or one that escapes a
-            db-backed space's snapshot.
+        ValueError: ``base_uri`` is a ``file://`` URI or bare path of a space
+            that isn't local, or escapes a db-backed space's snapshot.
     """
     if is_db_uri(base_uri):
         # A db-backed space's base_uris[i] snapshot (db://spaces/<n>/base_uri_<i>).
@@ -233,18 +232,22 @@ def _resolve_one_base_uri(
         path_str = (parsed.netloc or "") + (parsed.path or "")
     else:
         path_str = base_uri
-    if not path_str:
-        return base_uri
     p = Path(path_str)
-    if p.is_absolute():
-        return f"file://{p}"
+    # An empty path is the host root too: file: + etc/x joins as file:///etc/x.
+    if not path_str or p.is_absolute():
+        if not local:
+            raise ValueError(
+                f"base_uri {base_uri!r} of space {space_uri!r} names a host path,"
+                " which only a local (file://) space may; ship it in the space"
+                " repo or name its repo as a git base_uri"
+            )
+        return f"file://{p}" if path_str else base_uri
     if space_dir is None:
         raise ValueError(
             f"Cannot resolve relative base_uri {base_uri!r} for non-local "
             f"space URI {space_uri!r}: relative file:// or bare-path "
             f"base_uris require a local file:// space URI as their anchor. "
-            f"Use an absolute file:// URI or a non-file scheme "
-            f"(git://, hf://, etc.) instead."
+            f"Use a non-file scheme (git://, hf://, etc.) instead."
         )
     resolved = (space_dir / p).resolve()
     if db_space_name is not None and not resolved.is_relative_to(space_dir.resolve()):
