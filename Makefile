@@ -447,11 +447,11 @@ postgres-teardown: ## Stop the local PostgreSQL
 	bash scripts/postgres/teardown-postgres.sh
 
 # Local kind Kubernetes cluster (via `sky local up`) for the skypilot/kubernetes
-# build tests, with the shared volume its env mounts. Installs kind (pinned, into
-# the venv), socat and GNU netcat first if missing; needs docker and kubectl.
+# build tests, with the shared volume its env mounts. Installs kind and kubectl
+# (pinned, into the venv), plus socat and GNU netcat if missing; needs docker.
 # Leaves the current kube context as it was; see the scripts.
 .PHONY: kube-prereqs
-kube-prereqs: ## Install kind, socat and GNU netcat if missing
+kube-prereqs: ## Install kind and kubectl (pinned, into the venv), and socat and GNU netcat if missing
 	source .venv/bin/activate;\
 	bash scripts/kube/install-prereqs.sh
 

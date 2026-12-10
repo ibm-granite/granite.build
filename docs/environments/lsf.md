@@ -88,9 +88,8 @@ config:
   retry:
     enabled: true                   # Master switch. Default: true.
     max_retries: 3                  # Default: 3.
-    strategies:                     # Optional. Default: LsfTransientError and AsperaFailure. A list
-      - type: LsfTransientError     # here REPLACES the defaults: list every strategy you want.
-      - type: AsperaFailure
+    strategies:                     # Optional. Default: LsfTransientError. A list here
+      - type: LsfTransientError     # REPLACES the defaults: list every strategy you want.
 
   lsf:
     bsub:                           # Env-wide bsub defaults; a step's config.lsf.bsub overrides
