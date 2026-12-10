@@ -104,3 +104,14 @@ def test_the_check_accepts_the_environment_gpu_type():
         'accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"'
     )
     assert not _site_accelerators(line)
+
+
+@pytest.mark.parametrize("path", _PARAMS, ids=_rel)
+def test_comments_name_only_the_queues_a_recipe_has(path):
+    text = path.read_text(encoding="utf-8")
+    params = yaml.safe_load(text)
+    comments = "\n".join(
+        line for line in text.splitlines() if line.lstrip().startswith("#")
+    )
+    if "CPU_QUEUE" not in params:
+        assert "CPU_QUEUE" not in comments, f"{_rel(path)} has no CPU_QUEUE"

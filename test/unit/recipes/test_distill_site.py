@@ -294,7 +294,17 @@ def _gpu_constraint(cfg, cc):
 
 
 def _site_from_real_env(env):
-    """The site values that reproduce env, read from env itself."""
+    """The site values that reproduce env, read from env itself.
+
+    Raises:
+        pytest.fail.Exception: If env has no `variables:`, so it was rendered from the
+            template before #906; it can't be compared, and re-rendering fixes it.
+    """
+    if "variables" not in env:
+        pytest.fail(
+            "the rendered skypilot-slurm environment predates the template's "
+            "`variables:` (#906); re-run `make templated-envs ENV_PARAMS_DIR=<dir>`"
+        )
     cfg = env["config"]
     slurm = cfg["cloud_config"]["slurm"]
     (cluster,) = slurm["cluster_configs"]
@@ -424,3 +434,11 @@ def test_empty_gpu_constraint_drops_the_directive(tmp_path):
     assert "sbatch_options" not in cfg
     assert "launcher_config" not in cfg["steps"]["hfpull"]
     assert cfg["steps"]["hfpull"]["zone"] == site["CPU_PARTITION"]
+
+
+def test_a_render_without_variables_asks_for_a_re_render(tmp_path):
+    """A home environment rendered before the template had `variables:` (#906)."""
+    env = yaml.safe_load(_render(_ENV_EXAMPLE, tmp_path))
+    env.pop("variables")
+    with pytest.raises(pytest.fail.Exception, match="make templated-envs"):
+        _site_from_real_env(env)

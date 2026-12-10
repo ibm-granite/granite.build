@@ -194,7 +194,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `make templated-envs` *before* running the updated build tests or recipes: on an environment
   rendered earlier, their CPU steps still get the GPU constraint, which a site may reject on its
   CPU partition. A build that still sets `constraint: null` keeps working: on the CPU partition it
-  clears nothing, and on a GPU partition it still removes that partition's constraint.
+  clears nothing, and on a GPU partition it still removes that partition's constraint. **Behavior
+  change:** a GPU job on any other partition no longer gets the constraint either: one sent
+  elsewhere with `--param QUEUE=<partition>`, or an `EVAL_PARTITION` set without an `EVAL_QOS`
+  (whose entry, with its constraint, is rendered only with an `EVAL_QOS`). Such a partition may
+  have other GPUs; to pin it anyway, set `launcher_config.sbatch_options.constraint` in the build.
 - **The SLURM eval recipes take their GPU model and partitions from the environment (part of
   #876)**: `accelerators` is `"{{ environment.variables.GPU_TYPE }}:<tensor-parallel size>"`,
   and `QUEUE` and `CPU_QUEUE` default to the environment's `GPU_PARTITION` and `CPU_PARTITION`
