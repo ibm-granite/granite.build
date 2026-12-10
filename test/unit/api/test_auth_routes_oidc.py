@@ -616,8 +616,9 @@ class TestOIDCRefresh:
             "username": "user@example.com",
         }
         assert post.call_args.args[0] == ENDPOINTS.token_endpoint
-        # Shorter than the CLI's 15s, so a rotated refresh token isn't lost.
-        assert post.call_args.kwargs["timeout"] == 10
+        # (connect, read) within the 10s budget, under the CLI's read timeout.
+        connect, read = post.call_args.kwargs["timeout"]
+        assert connect + read <= 10
         # No scope: the provider keeps the login's.
         assert post.call_args.kwargs["data"] == {
             "grant_type": "refresh_token",
@@ -688,6 +689,22 @@ class TestOIDCRefresh:
     def test_unreachable_provider_is_retryable(self):
         resp, _ = self._refresh(side_effect=ConnectionError("down"))
         assert resp.status_code == 502
+
+    def test_slow_discovery_skips_the_provider_call(self):
+        """No time left for the CLI to get a rotated token: don't spend it."""
+        clock = iter([100.0, 109.0])
+        with patch.object(auth_routes, "monotonic", lambda: next(clock)):
+            resp, post = self._refresh(_provider_resp(200, {"id_token": _id_token()}))
+        assert resp.status_code == 502
+        assert "code" not in resp.json()
+        post.assert_not_called()
+
+    def test_discovery_time_counts_against_the_budget(self):
+        clock = iter([100.0, 104.0])
+        with patch.object(auth_routes, "monotonic", lambda: next(clock)):
+            resp, post = self._refresh(_provider_resp(200, {"id_token": _id_token()}))
+        assert resp.status_code == 200
+        assert post.call_args.kwargs["timeout"] == (3.0, 3.0)
 
     def test_no_usable_username(self):
         resp, _ = self._refresh(

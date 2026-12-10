@@ -30,7 +30,7 @@ import requests
 from pydantic import BaseModel
 
 from gbcli.utils.context import server_url
-from gbcli.utils.gbconstants import SSO_REDIRECT_PORT
+from gbcli.utils.gbconstants import SSO_REDIRECT_PORT, SSO_REFRESH_TIMEOUT_S
 from gbcli.utils.gbserver import _response_detail
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,19 @@ class RefreshResult(BaseModel):
     refresh_token: str = ""
     user_info: SSOUserInfo
     username: str = ""
+
+
+# gbserver's /oidc/refresh 400 codes for a refresh token that can't be used again.
+_REFRESH_SPENT_CODES = ("invalid_grant", "refresh_unsupported")
+
+
+def _error_code(resp) -> str:
+    """The ``code`` of a JSON error body, or ``""``."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    return str(body.get("code") or "") if isinstance(body, dict) else ""
 
 
 class SSORefreshError(Exception):
@@ -323,7 +336,11 @@ class SSOLoginClient:
             username=data.get("username") or "",
         )
 
-    def refresh(self, refresh_token: str, timeout: float = 15) -> RefreshResult:
+    def refresh(
+        self,
+        refresh_token: str,
+        timeout: tuple[float, float] = SSO_REFRESH_TIMEOUT_S,
+    ) -> RefreshResult:
         """Trade *refresh_token* for a new id_token via gbserver."""
         try:
             resp = requests.post(
@@ -336,9 +353,9 @@ class SSOLoginClient:
         # 404, or 401 from a server whose auth middleware doesn't exempt it.
         if resp.status_code in (401, 404):
             raise SSORefreshError("this gbserver doesn't support SSO refresh")
-        if resp.status_code == 400:
-            # Every 400 here means the refresh token is spent.
+        if resp.status_code == 400 and _error_code(resp) in _REFRESH_SPENT_CODES:
             raise SSORefreshRejected(_response_detail(resp))
+        # Any other 400 (e.g. from a proxy) leaves the refresh token alone.
         if resp.status_code != 200:
             raise SSORefreshError(
                 f"gbserver returned {resp.status_code}: {_response_detail(resp)}"

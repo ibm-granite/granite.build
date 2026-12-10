@@ -503,9 +503,27 @@ class TestClientRefresh:
         assert post.call_args.args[0] == f"{self.BASE}/oidc/refresh"
         assert post.call_args.kwargs["json"] == {"refresh_token": "rt"}
 
-    def test_400_is_rejected(self):
+    def test_timeout_outlasts_the_server_budget(self):
+        _, post = self._refresh(_http(200, {"id_token": NEW}))
+        connect, read = post.call_args.kwargs["timeout"]
+        assert read > 10  # gbserver's budget for the provider
+
+    @pytest.mark.parametrize("code", ["invalid_grant", "refresh_unsupported"])
+    def test_400_with_spent_code_is_rejected(self, code):
         with pytest.raises(SSORefreshRejected):
-            self._refresh(_http(400, {"detail": "no", "code": "invalid_grant"}))
+            self._refresh(_http(400, {"detail": "no", "code": code}))
+
+    @pytest.mark.parametrize(
+        "body", [{"detail": "Request Header Too Large"}, {"code": "other"}, None]
+    )
+    def test_400_without_spent_code_is_transient(self, body):
+        """E.g. a proxy's 400: the refresh token must survive it."""
+        resp = _http(400, body)
+        if body is None:
+            resp.json.side_effect = ValueError("HTML page")
+        with pytest.raises(SSORefreshError) as exc:
+            self._refresh(resp)
+        assert not isinstance(exc.value, SSORefreshRejected)
 
     @pytest.mark.parametrize("status", [401, 404])
     def test_older_server(self, status):

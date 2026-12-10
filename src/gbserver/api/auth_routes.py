@@ -39,6 +39,7 @@ import os
 import re
 import time
 import urllib.parse
+from time import monotonic
 from typing import Optional
 
 import jwt
@@ -569,6 +570,14 @@ def _client_credentials() -> tuple[str, str]:
     return client_id, client_secret
 
 
+# Less than this left after discovery: fail rather than call the provider.
+_MIN_PROVIDER_CALL_S = 2
+
+# /oidc/refresh's whole budget for the provider; the CLI's read timeout
+# (SSO_REFRESH_TIMEOUT_S in gbcli) must exceed it.
+_REFRESH_TIMEOUT_S = 10
+
+
 def _provider_token_call(
     data: dict,
     redact: str,
@@ -582,13 +591,29 @@ def _provider_token_call(
     credentials are wrong (502). With *rejected*, only ``invalid_grant`` is a
     400 (body *rejected*); other errors, e.g. a 429, are 502s. *redact* is kept
     out of error text; some providers echo it.
+
+    *timeout* bounds discovery plus the token call. requests' timeouts apply to
+    connect and to each read separately, so the rest is split between them.
     """
+    deadline = monotonic() + timeout
     try:
         token_url = oidc_endpoints().token_endpoint
     except OIDCDiscoveryError as e:
         raise _ErrorReply(_discovery_failed(e)) from e
+    remaining = deadline - monotonic()
+    if remaining < _MIN_PROVIDER_CALL_S:
+        # Don't start a call whose answer (e.g. a rotated token) can't be delivered.
+        logger.error("SSO %s skipped: provider discovery used the time budget", failure)
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=502,
+                content={"detail": "The SSO provider's discovery was too slow."},
+            )
+        )
     try:
-        token_resp = requests.post(token_url, data=data, timeout=timeout)
+        token_resp = requests.post(
+            token_url, data=data, timeout=(remaining / 2, remaining / 2)
+        )
     except Exception as e:
         logger.exception("SSO %s error", failure)
         raise _ErrorReply(
@@ -725,7 +750,7 @@ def oidc_refresh(body: OIDCRefreshRequest):
                 "code": REFRESH_REJECTED,
             },
             # Within the CLI's timeout: a rotated token it never receives is lost.
-            timeout=10,
+            timeout=_REFRESH_TIMEOUT_S,
         )
         id_token = tokens.get("id_token", "")
         if not id_token:

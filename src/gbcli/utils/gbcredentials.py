@@ -11,7 +11,10 @@ from toml import TomlDecodeError
 
 from gbcli.utils.cli_config import get_local_gb_config
 from gbcli.utils.context import cli_config, github_domain
-from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
+from gbcli.utils.gbconstants import (
+    SSO_REFRESH_TIMEOUT_S,
+    USER_NOT_LOGGED_IN_ERROR_MESSAGE,
+)
 from gbcommon.types.constants import get_gh_credentials_section
 
 logger = logging.getLogger(__name__)
@@ -25,7 +28,7 @@ _KNOWN_PROVIDERS = ("github", SSO_PROVIDER, "apikey")
 
 
 # Outlasts an SSO refresh, which holds the credentials lock during its HTTP call.
-_LOCK_TIMEOUT_S = 20
+_LOCK_TIMEOUT_S = sum(SSO_REFRESH_TIMEOUT_S) + 5
 
 
 class ConfigLockException(Exception):

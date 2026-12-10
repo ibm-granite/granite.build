@@ -25,7 +25,6 @@ ENV_AUTO_REFRESH = "GB_AUTH_AUTO_REFRESH"
 ENV_REFRESH_MARGIN_MINUTES = "GB_AUTH_REFRESH_MARGIN_MINUTES"
 DEFAULT_REFRESH_MARGIN_MINUTES = 15
 
-_HTTP_TIMEOUT_S = 15
 # Don't retry a failed automatic refresh of the same token sooner than this.
 _RETRY_AFTER_S = 60
 
@@ -156,7 +155,7 @@ def refresh_sso_login(force: bool, margin_s: int = 0) -> tuple[bool, str]:
         if not refresh_token:
             return False, id_token, NoRefreshToken()
         try:
-            result = SSOLoginClient().refresh(refresh_token, timeout=_HTTP_TIMEOUT_S)
+            result = SSOLoginClient().refresh(refresh_token)
         except SSORefreshRejected as e:
             creds.unset("refresh_token", section)
             return False, id_token, e

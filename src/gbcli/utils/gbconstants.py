@@ -168,3 +168,7 @@ CLIPBOARD_CHAR = "📋 " if platform == "darwin" else ""
 
 # Loopback port for `gb auth login --sso`; must match the SSO provider's registration.
 SSO_REDIRECT_PORT = 48731
+
+# (connect, read) for gbserver's /oidc/refresh. The read outlasts gbserver's 10s
+# budget for the provider, so a rotated refresh token always arrives.
+SSO_REFRESH_TIMEOUT_S = (5, 20)
