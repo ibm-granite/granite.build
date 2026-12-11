@@ -29,6 +29,9 @@ env:
 
 jobs:
   gitleaks:
+    # Same guard as ci.yml: skip runs in forks' own repos. PRs from forks into this repo still
+    # run, because for pull_request events github.event.repository is the base repo.
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
