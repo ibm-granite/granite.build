@@ -33,21 +33,24 @@ this machine.
 | Command | Purpose |
 |---------|---------|
 | `gb auth login --server https://… [--context NAME]` | Add a context for a server and switch to it. The name defaults to the server's deployment name; the login flow to the one the server prefers. |
-| `gb config get-contexts` | List contexts; `*` marks the current one. |
-| `gb config current-context` | Print the current context. |
+| `gb config get-contexts` (alias `list`) | List contexts; `*` marks the current one. |
+| `gb config current-context` (alias `status`) | Print the current context. |
 | `gb config use-context NAME` | Switch to a context. |
 | `gb config rename-context OLD NEW` / `delete-context NAME` | Rename or remove a context (its credentials and space cache go with it). |
 | `gb config view [NAME]` / `refresh [NAME]` | Show, or fetch again, the server's configuration cached for a context. |
 
 A command picks its context from, highest first: `--context`, `GB_CONTEXT`,
-`GBSERVER_HOST` (an unsaved context for that URL), `current-context`, then
-`local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
+`GBSERVER_HOST` (an unsaved context for that URL), the deprecated `GB_ENVIRONMENT`,
+`current-context`, then `local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
 
 The server's configuration (`GET /api/v1/deployment-config`) is cached at login
 and refreshed only by `gb config refresh` or another login.
 
-`GB_ENVIRONMENT` is no longer used: `PROD`/`STAGING`/`DEV` are rejected (use a
-context), and `STANDALONE` is ignored with a warning.
+`GB_ENVIRONMENT` is deprecated. Its value selects the one saved context whose
+DEPLOYMENT (in `gb config get-contexts`) has that name, or that was migrated
+from that env by an older `gb`, with a warning. Deployment names are the
+servers' own and may collide: anything but exactly one match fails.
+`STANDALONE` selects `local`. Use `--context` or `GB_CONTEXT` instead.
 
 On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its
 space settings are copied, so an older `gb` keeps working on the same files;

@@ -235,3 +235,23 @@ def test_runtime_config_file_doubles_as_deployment_config(tmp_path):
     assert (s.default_pod_namespace, s.default_sql_schema) == ("ns1", "schema1")
     assert s.space_config_branch_name == "cfg"
     assert (s.deployment_name, s.mode) == ("CUSTOM", "shared")  # `env` key, as before
+
+
+def test_gb_environment_warning_is_left_to_the_gbserver_command(monkeypatch):
+    """Loading the settings doesn't warn: the gb CLI loads them too and warns itself."""
+    from unittest.mock import patch
+
+    from gbserver.types import deployment
+
+    monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
+    for name in ("GBSERVER_MODE", "GBSERVER_DEPLOYMENT_NAME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(deployment, "_legacy_in_use", None)
+    monkeypatch.setattr(deployment, "_warned_gb_environment", False)
+    with patch.object(deployment, "logger") as log:
+        load_deployment_settings()
+        log.warning.assert_not_called()
+        deployment.warn_legacy_gb_environment()
+        deployment.warn_legacy_gb_environment()
+    log.warning.assert_called_once()
+    assert log.warning.call_args.args[1] == "STAGING"

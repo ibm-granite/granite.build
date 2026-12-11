@@ -2,6 +2,8 @@
 
 """`gb config`: list, select and manage contexts (kubectl-style)."""
 
+import copy
+
 import click
 import yaml
 from tabulate import tabulate
@@ -23,7 +25,7 @@ def cli():
 
 @cli.command("get-contexts")
 def get_contexts():
-    """List contexts; '*' marks the current one."""
+    """List contexts (alias: list); '*' marks the current one."""
     rows = [
         [
             "*" if row["current"] else "",
@@ -41,8 +43,25 @@ def get_contexts():
 
 @cli.command("current-context")
 def current_context():
-    """Print the current context's name."""
+    """Print the current context's name (alias: status)."""
     click.echo(service_context.current_context())
+
+
+def _alias(command: click.Command, name: str) -> None:
+    """Register ``command`` under ``name`` too, hidden from --help.
+
+    Args:
+        command: The command to alias.
+        name: The alias.
+    """
+    alias = copy.copy(command)
+    alias.hidden = True
+    cli.add_command(alias, name)
+
+
+# `list` and `status` match the other gb groups; the kubectl-style names stay.
+_alias(get_contexts, "list")
+_alias(current_context, "status")
 
 
 @cli.command("use-context")

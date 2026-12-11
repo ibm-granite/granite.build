@@ -8,8 +8,9 @@ at the top level); their credentials live under ``[contexts.<name>]`` in
 ``credentials``.
 
 Selection, highest first: ``--context``, ``GB_CONTEXT``, ``GBSERVER_HOST``
-(ephemeral), ``current-context``, implicit ``local``. ``GB_ENVIRONMENT`` is no
-longer supported (``STANDALONE`` is still tolerated, with a warning).
+(ephemeral), the deprecated ``GB_ENVIRONMENT``, ``current-context``, implicit
+``local``. ``GB_ENVIRONMENT`` picks the one saved context whose deployment has
+that name (``STANDALONE``: ``local``), with a warning.
 """
 
 import contextvars
@@ -19,7 +20,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
@@ -256,15 +257,17 @@ class Context:
     def raw_config(self) -> DeploymentConfig:
         """The server's config as cached (no client overrides).
 
-        A standalone fallback is not kept: a long-lived process (gbmcp) fetches
-        again once its local server is up.
+        Resolved once and kept; a standalone fallback lasts until the next
+        command (see ``forget_fallback_configs``).
         """
-        if self._config is not None:
-            return self._config
-        config = self._resolve_config()
-        if self.config_source != "fallback":
-            self._config = config
-        return config
+        if self._config is None:
+            self._config = self._resolve_config()
+        return self._config
+
+    def forget_fallback(self) -> None:
+        """Drop a standalone fallback so the next read tries the server again."""
+        if self.config_source == "fallback":
+            self._config, self.config_source = None, None
 
     @property
     def config(self) -> DeploymentConfig:
@@ -304,7 +307,7 @@ class Context:
                     entry["deployment_config"] = _dump_config(config, source)
 
             _config().update(apply)
-        self._config = None if source == "fallback" else config
+        self._config = config
         self.config_source = source
         return config
 
@@ -374,9 +377,20 @@ def set_cli_context(name: Optional[str]) -> None:
 
 
 def reset_cli_context() -> None:
-    """Forget ``--context`` (start of each invocation; matters in-process)."""
+    """Start of each command: forget ``--context`` and standalone fallbacks.
+
+    Matters in-process (tests, gbmcp): each command tries the local server
+    once, then keeps what it got until it ends.
+    """
     _override_name.set(None)
     _override_ctx.set(None)
+    forget_fallback_configs()
+
+
+def forget_fallback_configs() -> None:
+    """Make the cached contexts' standalone fallbacks retry the server."""
+    for ctx in list(_cache.values()):
+        ctx.forget_fallback()
 
 
 def use_context_object(ctx: Optional[Context]):
@@ -393,16 +407,72 @@ def reset_cache() -> None:
     _cache.clear()
 
 
-def _warn_gb_environment(legacy: str) -> None:
-    """Only ``STANDALONE`` reaches here; other values are rejected."""
+def _warn_gb_environment(message: str) -> None:
     global _warned_gb_environment
     if not _warned_gb_environment:
         _warned_gb_environment = True
-        print(
-            f"Warning: GB_ENVIRONMENT={legacy} is no longer needed (standalone is "
-            "the default); unset it.",
-            file=sys.stderr,
+        print(f"Warning: {message}", file=sys.stderr)
+
+
+def _legacy_names(entry: Dict[str, Any]) -> Set[str]:
+    """The env names a saved context answers to.
+
+    Its cached deployment name (``gb config get-contexts``) and, if migrated,
+    the legacy env it came from, so a match doesn't change once the context
+    fetches its config.
+
+    Args:
+        entry: The context's ``[contexts.<name>]`` entry.
+
+    Returns:
+        The names, upper-cased with aliases resolved.
+    """
+    deployment = (entry.get("deployment_config") or {}).get("deployment") or {}
+    raw = (deployment.get("name"), entry.get("legacy_env"))
+    return {_legacy_env_name(name) for name in raw if name}
+
+
+def _for_legacy_env(legacy: str, cfg) -> Context:
+    """The context the deprecated ``GB_ENVIRONMENT`` selects.
+
+    ``STANDALONE`` selects ``local``; any other value selects the one saved
+    context with that deployment name. Deployment names are the servers' own,
+    so they may collide; anything but exactly one match fails (a transition
+    aid, not a selector).
+
+    Args:
+        legacy: ``GB_ENVIRONMENT``, upper-cased with aliases resolved.
+        cfg: The loaded ``~/.gbcli/config``.
+
+    Returns:
+        The selected context.
+
+    Raises:
+        ContextError: No unique match.
+    """
+    raw = os.environ["GB_ENVIRONMENT"]
+    if legacy == "STANDALONE":
+        _warn_gb_environment(
+            f"GB_ENVIRONMENT={raw} is deprecated (standalone is the default); unset it."
         )
+        return _named(LOCAL_CONTEXT, cfg)
+    matches = sorted(
+        name
+        for name, entry in saved_contexts(cfg).items()
+        if legacy in _legacy_names(entry)
+    )
+    if len(matches) == 1:
+        name = matches[0]
+        _warn_gb_environment(
+            f"GB_ENVIRONMENT={raw} is deprecated; using context '{name}'. "
+            f"Use --context {name} or GB_CONTEXT={name} instead."
+        )
+        return _named(name, cfg)
+    raise ContextError(
+        f"GB_ENVIRONMENT={raw} is no longer supported; unset it and use "
+        "--context <name> or GB_CONTEXT=<name> (see 'gb config get-contexts'), "
+        "or 'gb auth login --server=<url>'."
+    )
 
 
 def _named(name: str, cfg) -> Context:
@@ -452,20 +522,8 @@ def _select() -> Context:
         return _for_server(normalize_server_url(host, allow_http=True), cfg)
 
     legacy = _legacy_env_name(os.environ.get("GB_ENVIRONMENT"))
-    if legacy == "STANDALONE":
-        _warn_gb_environment(legacy)
-        return _named(LOCAL_CONTEXT, cfg)
     if legacy:
-        name = legacy.lower()
-        hint = (
-            f"--context {name} or GB_CONTEXT={name}"
-            if name in saved_contexts(cfg)
-            else f"'gb auth login --server=<url> --context {name}'"
-        )
-        raise ContextError(
-            f"GB_ENVIRONMENT={os.environ['GB_ENVIRONMENT']} is no longer supported; "
-            f"unset it and use {hint}."
-        )
+        return _for_legacy_env(legacy, cfg)
 
     current = current_context_name(cfg)
     if current:
