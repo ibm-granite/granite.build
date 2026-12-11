@@ -9,7 +9,9 @@ before anything is queued, instead of on the cluster after queue time, where an
 unresolved `{{ bindings.<name>... }}` used to arrive as literal text.
 
 Each step with required inputs is resolved through the standalone `local` space, the
-same `space://steps/...` lookup a real build does, with nothing launched.
+same `space://steps/...` lookup a real build does, with nothing launched. Each step's
+environment is derived from the subtypes its published step.yaml declares, so a step
+whose subtypes change still resolves wherever they admit, without editing this file.
 """
 
 import pathlib
@@ -24,22 +26,47 @@ TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 
 _LSF_ENV = "space://home/environments/skypilot-lsf"
+_SLURM_ENV = "space://home/environments/skypilot-slurm"
 _BASH_ENV = "space://environments/bash"
+
+
+def _env_for(step: str) -> str:
+    """The environment a step resolves in, read from its published step.yaml.
+
+    The copy at configurations/assets/environments/skypilot/steps/<step>/ is the
+    environment-agnostic one the `space://steps/<step>` lookup serves, and its
+    `subtypes` say which skypilot environments may resolve the step. The
+    environment follows them — the lsf one while the step lists `lsf`, else the
+    slurm one — so a subtype dropped from a step needs no edit here: the step
+    keeps resolving wherever its remaining subtypes admit. A step with no copy
+    there is not a skypilot step and stays on the bash environment.
+    """
+    published = ASSETS_DIR / "environments" / "skypilot" / "steps" / step / "step.yaml"
+    if not published.is_file():
+        return _BASH_ENV
+    declared = yaml.safe_load(published.read_text(encoding="utf-8")) or {}
+    entry = (declared.get("environment_configs") or {}).get("Skypilot") or {}
+    subtypes = entry.get("subtypes") or []
+    return _LSF_ENV if "lsf" in subtypes else _SLURM_ENV
+
 
 # step path (under space://steps/) -> the environment it is resolved in
 STEPS = {
-    "train/distill/tokenizer-align": _LSF_ENV,
-    "train/distill/data-prep": _LSF_ENV,
-    "train/distill/data-validate": _LSF_ENV,
-    "train/distill/student-sft": _LSF_ENV,
-    "train/distill/logit-distill": _LSF_ENV,
-    "train/distill/teacher-divergence": _LSF_ENV,
-    "aux/hf-export": _LSF_ENV,
-    "train/distill/teacher-logits": _LSF_ENV,
-    "train/distill/student-rollout-generator": _LSF_ENV,
-    "inference": _BASH_ENV,
-    "inference-lora": _BASH_ENV,
-    "lora-finetune": _BASH_ENV,
+    step: _env_for(step)
+    for step in (
+        "train/distill/tokenizer-align",
+        "train/distill/data-prep",
+        "train/distill/data-validate",
+        "train/distill/student-sft",
+        "train/distill/logit-distill",
+        "train/distill/teacher-divergence",
+        "aux/hf-export",
+        "train/distill/teacher-logits",
+        "train/distill/student-rollout-generator",
+        "inference",
+        "inference-lora",
+        "lora-finetune",
+    )
 }
 
 
@@ -126,15 +153,18 @@ def _gold_beside(tmp_path, monkeypatch, gold_inputs: dict, producer: tuple):
     monkeypatch.setenv("GB_HOME_DIR", str(render_templated_home(tmp_path / "gb_home")))
     build_dir = tmp_path / "build"
     build_dir.mkdir()
+    gold_step = "train/distill/logit-distill"
+    gold_env = _env_for(gold_step)
     gold = {
-        "environment_uri": _LSF_ENV,
-        "inputs": {**_bound("train/distill/logit-distill", _LSF_ENV), **gold_inputs},
-        "steps": [{"step_uri": "space://steps/train/distill/logit-distill"}],
+        "environment_uri": gold_env,
+        "inputs": {**_bound(gold_step, gold_env), **gold_inputs},
+        "steps": [{"step_uri": f"space://steps/{gold_step}"}],
     }
     name, step, outputs = producer
+    producer_env = _env_for(step)
     produced = {
-        "environment_uri": _LSF_ENV,
-        "inputs": _bound(step, _LSF_ENV),
+        "environment_uri": producer_env,
+        "inputs": _bound(step, producer_env),
         "outputs": outputs,
         "steps": [{"step_uri": f"space://steps/{step}"}],
     }
