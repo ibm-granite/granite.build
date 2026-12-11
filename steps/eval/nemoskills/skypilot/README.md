@@ -44,6 +44,33 @@ steps:
 
 See `granite-evals list` for the current, authoritative set and sizes.
 
+## Third-party data and model licenses
+
+`flores200` and `wmt24pp` score with XCOMET-XXL (`Unbabel/XCOMET-XXL`). The model is
+**CC-BY-NC-SA-4.0** (non-commercial) and gated on Hugging Face. It is not part of this
+project or its image: the run downloads it at a pinned revision, which needs the
+`HF_TOKEN` of an account that accepted its terms. This project's Apache-2.0 license does
+not cover it. Its own license governs its use; check its terms before using it, including
+to score for commercial purposes.
+
+Some benchmark data is not under a permissive license either:
+
+- `aime26` (`MathArena/aime_2026`) and `hmmt-feb25` (`MathArena/hmmt_feb_2025`):
+  **CC-BY-NC-SA-4.0** (non-commercial), downloaded at run time.
+- `flores200` (`openlanguagedata/flores_plus`): CC-BY-SA-4.0 and gated, downloaded at run
+  time.
+- `livecodebench-v6` (`livecodebench/code_generation_lite`): declares only `cc`, with no
+  version or variant.
+- Baked into the image: the RULER (`ruler-*`) source data, SQuAD v2 and HotpotQA
+  (CC-BY-SA-4.0) and Paul Graham essays (no license found), and SciCode's `test_data.h5`
+  (no declared license).
+- Also in the image: the problem sets of `compute-eval`, which NeMo-Skills depends on, under
+  the NVIDIA Evaluation Dataset License (internal evaluation and benchmarking only). No
+  benchmark here uses them.
+
+The full inventory, for every step, is in docs/dependency-licenses.md ("Steps: Published
+Images and Run-time Downloads").
+
 ## Config
 
 | Field | Purpose |
