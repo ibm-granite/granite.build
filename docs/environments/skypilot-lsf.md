@@ -1,5 +1,8 @@
 # SkyPilot on LSF
 
+> **Being removed (#741).** gbserver no longer runs SkyPilot on LSF, so nothing on this page
+> works. For an LSF cluster, use the native `Lsf` environment ([lsf.md](lsf.md)).
+
 > **Audience:** operators configuring a `Skypilot` environment whose `default_cloud` is `lsf`.
 > Read [skypilot.md](skypilot.md) first for the compute model and config common to all clouds; this
 > page covers only what is LSF-specific. For the *native* LSF backend (gbserver submits `bsub`

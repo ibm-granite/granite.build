@@ -13,8 +13,7 @@
 # directory and docs/environments/lsf.md.
 #
 # This is the NATIVE LSF path: gbserver reaches a login node over SSH, stages each
-# step's scripts under config.workspace.remote_dir and submits it with bsub. For LSF
-# fronted by SkyPilot, see the skypilot-lsf template.
+# step's scripts under config.workspace.remote_dir and submits it with bsub.
 #
 # Site requirements this template can't set (see docs/environments/lsf.md#site-requirements):
 # the LSF job wrapper needs conda on the compute nodes (it sources

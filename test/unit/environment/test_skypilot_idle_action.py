@@ -12,7 +12,7 @@ for autostop, and WITH it as autodown — and the clouds disagree on which exist
   ``down=True`` every launch fails provisioning with "Auto-stop is not supported
   on Kubernetes", so the idle value must arrive WITH ``down=True`` — for both the
   ``kubernetes`` name and its ``k8s`` alias.
-* slurm/lsf support neither: the idle value is forced to None.
+* slurm supports neither: the idle value is forced to None.
 
 Asserted at the ``sky.launch`` call itself, since that is what SkyPilot sees.
 """

@@ -5,7 +5,7 @@
 Manages build step execution on SkyPilot-provisioned pods/VMs using
 sky.launch(). Each step gets its own cluster, torn down after the step; an
 idle timeout backstops a crash (autostop on VMs, autodown on Kubernetes pods,
-none on slurm/lsf). The sky SDK is lazy-imported so gbserver does not
+none on slurm). The sky SDK is lazy-imported so gbserver does not
 require it unless a Skypilot environment is actually configured.
 """
 
@@ -14,7 +14,6 @@ import concurrent.futures
 import contextvars
 import functools
 import glob
-import importlib.util
 import json
 import math
 import os
@@ -114,18 +113,18 @@ def _reload_skypilot_client_config() -> None:
     file ONCE, when ``sky`` is imported -- which is gbserver startup, via this
     module -- and every later request carries that in-memory copy to the API
     server as ``override_skypilot_config``, which the server applies over its
-    own. So without a reload, an edited environment.yaml ``cloud_config`` (an LSF
-    ``bsub_options`` host exclusion, say) reached the file on the next build but
-    never reached a job until gbserver was restarted. Worse, a restart loaded
+    own. So without a reload, an edited environment.yaml ``cloud_config`` (a
+    Kubernetes ``pod_config``, say) reached the file on the next build but never
+    reached a job until gbserver was restarted. Worse, a restart loaded
     whatever the PREVIOUS process had last written, so the first build after it
     still sent the pre-edit value.
 
     Not ``sky.reload_config()``: SkyPilot's client reload first resets the loaded
     config to an empty one and only sets the real one after parsing the files, and
     readers such as ``to_dict()`` do not take its file lock. A concurrent build's
-    request inside that window would send an empty ``override_skypilot_config`` --
-    for LSF, no ``bsub_options`` host exclusion -- and nothing would report it. So
-    this builds the same layered config (user file, then project file) first and
+    request inside that window would send an empty ``override_skypilot_config``,
+    so the job would run without the env's settings and nothing would report it.
+    So this builds the same layered config (user file, then project file) first and
     publishes it in one assignment, under SkyPilot's file lock so two reloads do
     not interleave. A request sees the old config or the new one, never an empty
     one. Falls back to SkyPilot's own reload when that config is not the plain
@@ -188,8 +187,8 @@ _DEFAULT_POLL_INTERVAL_SECONDS = 300
 # When a job-status poll keeps failing, how long before the cluster is declared
 # gone and torn down. Time, not a count: a count shrinks with the poll interval,
 # and at a 30 s interval three failures were a ~90 s SSH blip -- which is what
-# killed healthy SLURM training runs. Both are overridable per step through the
-# monitor config (``poll_failure_grace_seconds`` / ``poll_failure_max_seconds``).
+# killed healthy SLURM training runs. Overridable per step through the
+# monitor config (``poll_failure_grace_seconds``).
 # The grace defaults on only for _SSH_HPC_CLOUDS, whose status polls ride an SSH
 # login node; elsewhere a lost cluster is usually a real preemption, and the
 # RetryHandler should see it at once rather than after 15 minutes.
@@ -206,107 +205,10 @@ _LOG_TAIL_READ_BYTES = 64 * 1024
 # the log (no event parsers). Best-effort: past this the failure is reported
 # without a tail rather than waiting on SkyPilot's download retries.
 _FAILURE_LOG_DOWNLOAD_TIMEOUT_S = 60
-# For LSF clusters the grace is followed by a direct `bjobs` check, and a job LSF
-# still reports as alive -- or one LSF cannot be asked about -- is kept until this
-# ceiling. Bounded, because a cluster SkyPilot can no longer see is one this
-# monitor can never report on.
-_DEFAULT_POLL_FAILURE_MAX_SECONDS = 7200
-# How often that `bjobs` check may run while the failures last.
-_LSF_PROBE_INTERVAL_SECONDS = 300
-# How long one `bjobs` / `bkill` round trip may take. The SSH options only cover
-# a dead network; a login node that answers while LSF's scheduler is overloaded
-# keeps `bjobs` retrying ("LSF is processing your request...") indefinitely, and
-# the poll loop must not wait on it past its own ceiling.
-_LSF_COMMAND_TIMEOUT_SECONDS = 60
-# LSF states of a job that still holds (or is waiting for) its allocation.
-# UNKWN is what LSF reports when it loses contact with a running job's execution
-# host -- the same network trouble the grace exists to ride out -- so it must not
-# read as "gone". PROV is a job whose hosts are still being provisioned.
-_LSF_ALIVE_STATES = frozenset(
-    {"RUN", "PEND", "WAIT", "PROV", "PSUSP", "USUSP", "SSUSP", "UNKWN"}
-)
 # The clock the poll-failure tracker measures outages with. A module alias so
 # tests can drive it without replacing ``time.monotonic`` process-wide (which
 # asyncio's own ``loop.time()`` reads too).
 _poll_failure_clock = time.monotonic
-
-# Threads for the `bjobs` / `bkill` calls, kept off the loop's shared default
-# pool: a call that outlives _LSF_COMMAND_TIMEOUT_SECONDS is abandoned, not
-# killed, and must not hold a slot other offloaded work needs. One pool per LSF
-# cluster (~/.lsf/config host), so a login node that hangs every call fills only
-# its own pool and cannot starve another cluster's checks. Bounded, so that hung
-# login node cannot grow its pool without limit -- once all its workers are
-# stuck, its later calls time out in the queue and read as "unknown".
-_LSF_EXECUTORS: Dict[str, concurrent.futures.ThreadPoolExecutor] = {}
-_LSF_EXECUTOR_LOCK = threading.Lock()
-
-
-def _get_lsf_executor(lsf_cluster: str) -> concurrent.futures.ThreadPoolExecutor:
-    """Return the thread pool for one LSF cluster's login-node calls, creating
-    it once."""
-    with _LSF_EXECUTOR_LOCK:
-        executor = _LSF_EXECUTORS.get(lsf_cluster)
-        if executor is None:
-            executor = concurrent.futures.ThreadPoolExecutor(
-                max_workers=4, thread_name_prefix=f"gb-lsf-{lsf_cluster}"
-            )
-            _LSF_EXECUTORS[lsf_cluster] = executor
-    return executor
-
-
-async def _run_lsf_call(func: Callable[..., Any], lsf_cluster: str, *args: Any) -> Any:
-    """Run a blocking call against one LSF cluster's login node, on that
-    cluster's pool and with a time limit. ``lsf_cluster`` is also passed to
-    ``func`` as its first argument.
-
-    :raises asyncio.TimeoutError: if it takes over _LSF_COMMAND_TIMEOUT_SECONDS.
-        The worker thread is left to finish on its own.
-    """
-    loop = asyncio.get_running_loop()
-    return await asyncio.wait_for(
-        loop.run_in_executor(
-            _get_lsf_executor(lsf_cluster),
-            functools.partial(func, lsf_cluster, *args),
-        ),
-        timeout=_LSF_COMMAND_TIMEOUT_SECONDS,
-    )
-
-
-def _lsf_job_name(cluster_name: str) -> str:
-    """The LSF job name SkyPilot gives a cluster's allocation, recomputed here.
-
-    Only a fallback: the launch records the name SkyPilot actually used (the
-    handle's ``cluster_name_on_cloud``), which this process cannot get wrong.
-    SkyPilot submits the job as that ``cluster_name_on_cloud``: the display name
-    lowercased, with ``.``/``_`` turned into ``-``, plus the user hash (and
-    truncated if the cloud sets a length limit). Built with the same call
-    SkyPilot's backend uses.
-    """
-    from sky import clouds as sky_clouds
-    from sky.utils import common_utils
-
-    return common_utils.make_cluster_name_on_cloud(
-        cluster_name, max_length=sky_clouds.LSF.max_cluster_name_length()
-    )
-
-
-def _lsf_client(lsf_cluster: str):
-    """An ``LsfClient`` for one ``~/.lsf/config`` host, as SkyPilot's LSF cloud
-    builds it."""
-    from sky.adaptors import lsf as lsf_adaptor
-    from sky.provision.lsf import utils as lsf_utils
-
-    cfg = lsf_utils.get_lsf_ssh_config().lookup(lsf_cluster)
-    return lsf_adaptor.LsfClient(
-        cfg["hostname"],
-        int(cfg.get("port", 22)),
-        cfg["user"],
-        lsf_utils.get_identity_file(cfg),
-        ssh_proxy_command=cfg.get("proxycommand"),
-        ssh_proxy_jump=cfg.get("proxyjump"),
-        identities_only=lsf_utils.get_identities_only(cfg),
-    )
-
 
 # Bound on gbserver's SelectTypeParameters probe (_slurm_tracks_memory). SkyPilot
 # runs the underlying `scontrol show config` over SSH with no timeout, so a wedged
@@ -556,55 +458,9 @@ def _fit_slurm_cpus_to_memory(
     return (requested, needed) if needed > requested else None
 
 
-def _lsf_job_alive(lsf_cluster: str, job_name: str) -> Optional[bool]:
-    """Ask LSF directly whether the job behind a SkyPilot cluster is alive.
-
-    Runs one ``bjobs`` on the login node over the same ``~/.lsf/config`` entry
-    SkyPilot's LSF cloud uses. Blocking; callers bound it with
-    :func:`_run_lsf_call`.
-
-    :param job_name: the LSF job name (the cluster's ``cluster_name_on_cloud``).
-    :returns: ``True`` if LSF has an unfinished job by that name, ``False`` if
-        it has none, ``None`` if LSF could not be asked (SSH down, bad config).
-    """
-    try:
-        states = _lsf_client(lsf_cluster).get_jobs_state_by_name(job_name)
-    except Exception as e:  # pylint: disable=broad-except
-        logger.warning(
-            "Could not ask LSF (%s) about job %s: %s", lsf_cluster, job_name, e
-        )
-        return None
-    return any(state in _LSF_ALIVE_STATES for state in states)
-
-
-def _lsf_cancel_job(lsf_cluster: str, job_name: str) -> bool:
-    """``bkill`` the LSF job behind a SkyPilot cluster.
-
-    Used when the monitor gives up on a cluster SkyPilot can no longer see:
-    ``sky.down`` on a cluster with no SkyPilot record is a no-op, so without
-    this the job would keep its GPUs while a retry submits another. Blocking;
-    callers bound it with :func:`_run_lsf_call`.
-
-    :param job_name: the LSF job name (the cluster's ``cluster_name_on_cloud``).
-    :returns: ``True`` if LSF accepted the kill or has no such job, ``False`` if
-        LSF could not be asked.
-    """
-    try:
-        _lsf_client(lsf_cluster).cancel_jobs_by_name(job_name)
-    except Exception as e:  # pylint: disable=broad-except
-        logger.warning(
-            "Could not bkill the LSF (%s) job %s: %s", lsf_cluster, job_name, e
-        )
-        return False
-    return True
-
-
 # Verdicts of _PollFailureTracker.record.
 _POLL_KEEP = "keep"  # keep polling; the cluster may still be there
 _POLL_GONE = "gone"  # the cluster is gone: FAILED, and the RetryHandler decides
-# The ceiling was reached and the LSF job behind the cluster could not be
-# killed: FAILED with no retry, which would otherwise hold two allocations.
-_POLL_GONE_NO_RETRY = "gone_no_retry"
 
 
 class _PollFailureTracker:
@@ -616,50 +472,28 @@ class _PollFailureTracker:
     Off the _SSH_HPC_CLOUDS a "does not exist" poll is final at once; on them it
     is not, because SkyPilot's record of a cluster can vanish while the job
     behind it keeps running.
-
-    For an LSF cluster the grace is followed by a direct ``bjobs`` check every
-    _LSF_PROBE_INTERVAL_SECONDS: only a definite "no such job" is final before
-    ``ceiling``. At the ceiling the job is ``bkill``-ed, and if that fails too
-    the verdict is _POLL_GONE_NO_RETRY.
     """
 
     def __init__(
         self,
         cluster_name: str,
         grace: float,
-        ceiling: float,
         ssh_hpc: bool,
-        lsf_cluster: Optional[str],
-        lsf_job_name: Optional[str] = None,
     ) -> None:
         self.cluster_name = cluster_name
         self.grace = grace
-        self.ceiling = max(grace, ceiling)
         self.ssh_hpc = ssh_hpc
-        self.lsf_cluster = lsf_cluster
-        # The name SkyPilot submitted the LSF job under, as recorded at launch;
-        # recomputed (on first use) only when the launch did not record one.
-        self._lsf_job_name = lsf_job_name
         self.count = 0
         self.failing_for = 0.0
         self._first_at: Optional[float] = None
-        self._last_probe_at: Optional[float] = None
-
-    @property
-    def lsf_job_name(self) -> str:
-        """The LSF job name ``bjobs`` / ``bkill`` look up."""
-        if not self._lsf_job_name:
-            self._lsf_job_name = _lsf_job_name(self.cluster_name)
-        return self._lsf_job_name
 
     def reset(self) -> None:
         """A poll succeeded: the next failure starts a new run."""
         self.count = 0
         self.failing_for = 0.0
         self._first_at = None
-        self._last_probe_at = None
 
-    async def record(self, error: Exception) -> str:
+    def record(self, error: Exception) -> str:
         """Record one failed poll and return the verdict (``_POLL_*``)."""
         self.count += 1
         now = _poll_failure_clock()
@@ -670,58 +504,7 @@ class _PollFailureTracker:
             return _POLL_GONE
         if self.count < _MIN_POLL_FAILURES or self.failing_for < self.grace:
             return _POLL_KEEP
-        if not self.lsf_cluster:
-            return _POLL_GONE
-        if self.failing_for >= self.ceiling:
-            return await self._give_up_on_lsf_job(self.lsf_cluster)
-        if (
-            self._last_probe_at is not None
-            and now - self._last_probe_at < _LSF_PROBE_INTERVAL_SECONDS
-        ):
-            return _POLL_KEEP
-        self._last_probe_at = now
-        try:
-            alive = await _run_lsf_call(
-                _lsf_job_alive, self.lsf_cluster, self.lsf_job_name
-            )
-        except asyncio.TimeoutError:
-            logger.warning(
-                "bjobs on %s about cluster %s took over %ds; treating as unknown.",
-                self.lsf_cluster,
-                self.cluster_name,
-                _LSF_COMMAND_TIMEOUT_SECONDS,
-            )
-            alive = None
-        logger.warning(
-            "Cluster %s unreachable for %.0fs (%d polls); LSF says the job is %s.",
-            self.cluster_name,
-            self.failing_for,
-            self.count,
-            {True: "alive", False: "gone", None: "unknown"}[alive],
-        )
-        return _POLL_GONE if alive is False else _POLL_KEEP
-
-    async def _give_up_on_lsf_job(self, lsf_cluster: str) -> str:
-        """The ceiling is reached: kill the LSF job so a retry does not run
-        beside it."""
-        try:
-            killed = await _run_lsf_call(
-                _lsf_cancel_job, lsf_cluster, self.lsf_job_name
-            )
-        except asyncio.TimeoutError:
-            killed = False
-        logger.warning(
-            "Cluster %s unreachable for %.0fs, past the %.0fs ceiling; %s.",
-            self.cluster_name,
-            self.failing_for,
-            self.ceiling,
-            (
-                "bkill-ed its LSF job"
-                if killed
-                else "could not bkill its LSF job, so it will not be retried"
-            ),
-        )
-        return _POLL_GONE if killed else _POLL_GONE_NO_RETRY
+        return _POLL_GONE
 
 
 # Dedicated thread pool for the blocking SkyPilot provisioning submits that a
@@ -1164,22 +947,21 @@ def _download_logs_with_retry(cluster_name: str, job_id: int):
 # finally, so this should never actually trip.
 RETRY_RELAUNCH_TIMEOUT_SECONDS = 1800
 
-# SSH-provisioned bare HPC schedulers. They don't support SkyPilot autostop, and
+# SSH-provisioned bare HPC schedulers (SLURM). They don't support SkyPilot autostop, and
 # commonly don't track memory as a consumable resource (RealMemory unset in
 # slurm.conf), so a --memory request fails resource matching. Cloud-specific
 # handling groups them: skip the compute_config memory floor (on slurm, only when
 # the cluster doesn't track memory -- see _slurm_tracks_memory) and force
 # autostop off. Compared against the normalized first infra segment (lowercased).
-_SSH_HPC_CLOUDS = ("slurm", "lsf")
+_SSH_HPC_CLOUDS = ("slurm",)
 
 
 # Clouds whose schedulers don't honor SkyPilot autostop/autodown (see the
 # autostop=None handling in the launch path), so a cluster launched with
 # down=True is never removed and keeps its allocation. teardown_skypilot downs
 # its td- cluster explicitly on these. Deliberately separate from
-# _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM;
-# LSF included because it also has autostop forced off.
-_CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm", "lsf")
+# _SSH_HPC_CLOUDS: this tracks one capability, not HPC-ness. Observed on SLURM.
+_CLOUDS_NEEDING_MANUAL_TEARDOWN = ("slurm",)
 
 # Clouds where SkyPilot supports auto-DOWN but not auto-STOP. A pod cannot be
 # stopped, only deleted, so SkyPilot rejects any idle_minutes_to_autostop without
@@ -1268,14 +1050,13 @@ def _cpus_floor(cloud: str, n: int) -> Union[int, str]:
     Cloud catalogs take the ``"{n}+"`` *minimum* form so matching picks the
     smallest instance with at least ``n`` vCPUs; a bare int is an EXACT request
     no catalog satisfies for odd sizes ("Catalog does not contain any instances
-    satisfying the request"). SkyPilot's SLURM/LSF cloud matches CPUs directly
-    and crashes on the ``"+"`` form, so those take a bare int. Shared by
-    ``_resources_from_compute_config`` and the ``teardown_skypilot`` cleanup VM
-    so both gate the ``"+"`` the same way.
+    satisfying the request"). SkyPilot's SLURM cloud matches CPUs directly, so it
+    takes a bare int. Shared by ``_resources_from_compute_config`` and the
+    ``teardown_skypilot`` cleanup VM so both gate the ``"+"`` the same way.
 
     :param cloud: the normalized target cloud (lowercased first infra segment).
     :param n: the minimum number of vCPUs.
-    :returns: a bare int on slurm/lsf, else the ``"{n}+"`` minimum string.
+    :returns: a bare int on slurm, else the ``"{n}+"`` minimum string.
     """
     return n if cloud in _SSH_HPC_CLOUDS else f"{n}+"
 
@@ -1504,7 +1285,7 @@ _TRANSIENT_RESOURCE_SUBSTRINGS = (
     "in normal for",  # slurm partition acquisition failure tail
 )
 
-# HPC control-plane SSH flakiness (slurm/lsf): SkyPilot runs its precheck commands
+# HPC control-plane SSH flakiness (slurm): SkyPilot runs its precheck commands
 # over an un-retried `ssh` bounded only by ConnectTimeout (TCP leg), so a slow banner
 # or wedged session fails the launch with exit 255 as a bare ValueError. A blip on a
 # shared login node, not a bad request — retry, AND fail over to another candidate
@@ -1536,7 +1317,7 @@ _TRANSIENT_PROVISION_SUBSTRINGS = (
 # same wording also comes out of k8s/gcp/aws paths (registry blips, image pull,
 # cloud-API hiccups) where a *persistent* misconfig would then be retried with a
 # full teardown between attempts, burning the budget for nothing. So these are
-# matched only when the target cloud is slurm/lsf — see _is_transient_provision_error.
+# matched only when the target cloud is slurm (see _is_transient_provision_error).
 _TRANSIENT_SSH_ONLY_SUBSTRINGS = (
     "connection timed out",
     "connection closed by remote host",
@@ -1614,7 +1395,7 @@ def _is_transient_provision_error(
     Args:
         exc: The exception raised by the provisioning step.
         cloud: Target cloud (``default_cloud``). Generic TCP/DNS wording
-            (_TRANSIENT_SSH_ONLY_SUBSTRINGS) is retried only for slurm/lsf, where
+            (_TRANSIENT_SSH_ONLY_SUBSTRINGS) is retried only for slurm, where
             it means the control-plane SSH blipped; on other clouds the same text
             can come from a persistent misconfig that retrying will not fix. When
             None, only the cloud-independent substrings apply.
@@ -1664,7 +1445,7 @@ def _is_transient_ssh_error(exc: BaseException, cloud: Optional[str] = None) -> 
 
     :param exc: The exception raised by the provisioning step.
     :param cloud: Target cloud (as resolved from the launch infra). Generic TCP/DNS
-        wording counts as an SSH blip only on slurm/lsf; ``None`` restricts to the
+        wording counts as an SSH blip only on slurm; ``None`` restricts to the
         unambiguous SSH substrings.
     :returns: True when the failure indicates the current login node is unhealthy and
         another candidate is worth trying.
@@ -1707,7 +1488,7 @@ class _LoginNodeRotator:
     ) -> None:
         """Initialize a rotator over pre-resolved per-alias selections.
 
-        :param cloud: The HPC cloud being provisioned (``"slurm"``/``"lsf"``).
+        :param cloud: The HPC cloud being provisioned (``"slurm"``).
         :param env_name: The environment name (used in merge messages).
         :param secrets: Secret name -> value mapping for directive resolution.
         :param selected: ``{alias: host dict}`` — the current single-``HostName`` pick
@@ -1820,7 +1601,7 @@ def _is_interactive_auth_stdin_failure(exc: BaseException) -> bool:
     """Return True if ``exc`` is SkyPilot's interactive-auth fallback crashing on
     a non-interactive stdin, which masks an SSH key rejection.
 
-    SkyPilot's SLURM/LSF provisioners hardcode ``enable_interactive_auth=True``,
+    SkyPilot's SLURM provisioner hardcodes ``enable_interactive_auth=True``,
     so a rejected key triggers a client-side interactive password prompt. In a
     headless context (server/CI/pytest) ``sys.stdin`` has no real fd and
     ``os.isatty(sys.stdin.fileno())`` raises ``io.UnsupportedOperation``. We
@@ -1904,7 +1685,7 @@ def _reject_home_prefixed(path: str, role: str) -> None:
     This launcher never expands ``~``: a ``~`` *source* would resolve to a literal
     ``~`` directory under the step dir, and a ``~`` *destination* would sidestep
     the single relative/absolute destination convention (it lands outside the
-    per-run workdir and, on containerized LSF, outside the container). Both roles
+    per-run workdir and, in a container, outside the container). Both roles
     reject it so ``file_mounts`` has one consistent path model. Shared by the
     source and destination guards.
 
@@ -2024,13 +1805,6 @@ def _remap_relative_dest(dst: str, build_workdir: Optional[str]) -> str:
     rewritten to ``${build_workdir}/<dst>`` — an absolute path on the shared
     filesystem — so the payload is reachable at exactly ``./<dst>`` from the run
     script's CWD (``$GB_BUILD_WORKDIR``), giving implicit per-target isolation.
-
-    On the LSF/enroot backend the shared ``/proj`` tree is bind-mounted identity
-    into the step container, so a payload written to ``${build_workdir}`` on the
-    (sudo-less) login node is visible to the job at the same path; the SkyPilot
-    backend's symlink-wrap is exempted for these shared roots (the LSF
-    SkyPilot build's ``sky/provision/lsf`` runner hook), so no container staging or copy-back is
-    needed.
 
     Absolute destinations pass through unchanged (the author's explicit fixed
     location). When ``build_workdir`` is unset (envs without ``shared_workdir``) a
@@ -2221,8 +1995,9 @@ def _read_saved_log_tail(
     ``_LOCAL_LOG_ROOT/<cluster>/job-<id>/`` (preferring ``run.log``), falling back
     to the live-stream file ``_LOCAL_LOG_ROOT/<cluster>/job-<id>.log``. The tail
     lands in the build log, so it goes through the same
-    :func:`~gbserver.utils.redaction.sanitize_log_tail` as LSF's: secrets
-    redacted, size capped with a truncation marker, ``` fences defused.
+    :func:`~gbserver.utils.redaction.sanitize_log_tail` as the other
+    environments: secrets redacted, size capped with a truncation marker, ```
+    fences defused.
 
     It reads SkyPilot's log, not the persisted ``job.log``, because gbserver can
     only reach job output through the SkyPilot API, not the cluster's shared FS.
@@ -2546,7 +2321,7 @@ def _resolve_num_nodes(
     Precedence mirrors the cpus/memory layering:
 
     1. ``config.compute_config.num_nodes``: the portable surface. This key
-       already exists for k8s/lsf/runpod, so one build.yaml expresses a
+       already exists for the other environments, so one build.yaml expresses a
        multi-node request across environments.
     2. ``launcher_config.num_nodes``: the step's launcher block.
     3. ``config.launcher_config.num_nodes`` (from build.yaml).
@@ -2609,7 +2384,6 @@ def _num_nodes_from_configs(
     compute_config: Dict,
     launcher_config: Dict,
     config: Dict,
-    cloud: str = "",
 ) -> int:
     """Resolve the node count for a ``sky.Task``, at launch.
 
@@ -2620,14 +2394,11 @@ def _num_nodes_from_configs(
     :param compute_config: The step's raw ``compute_config`` dict.
     :param launcher_config: The resolved launcher config.
     :param config: The step config (its ``launcher_config`` wins).
-    :param cloud: Normalized target cloud, used only for the preflight check.
     :returns: Node count, at least 1.
     :raises ValueError: As :func:`_resolve_num_nodes`.
     """
     num_nodes, _ = _resolve_num_nodes(compute_config, launcher_config, config)
     _warn_misplaced_num_nodes(launcher_config, config, num_nodes)
-    if num_nodes > 1:
-        _check_multinode_supported(cloud, num_nodes)
     return num_nodes
 
 
@@ -2643,8 +2414,7 @@ def validate_launch_num_nodes(
     malformed count, or more than one node for a step that sets
     ``single_node``, fails the step before anything is launched or
     provisioned. The launch resolves the count again and leaves the
-    misplaced-``resources`` warning and the LSF multi-node preflight (which
-    needs the target cloud) to that pass.
+    misplaced-``resources`` warning to that pass.
 
     :param step_env_config: The step's environment config (``None``: no flag).
     :param launcher_config: The filled launcher block ``config``.
@@ -2707,7 +2477,7 @@ def _resolve_infra_and_zone(
     """Module-level body of :meth:`Skypilot._resolve_infra_and_zone`, shared
     with the managed launcher. See that method for the full contract.
 
-    :param cloud: resolved target cloud (e.g. ``"slurm"``, ``"lsf"``).
+    :param cloud: resolved target cloud (e.g. ``"slurm"``, ``"aws"``).
     :param override_res: merged step/build launcher ``resources`` dict.
     :param config: the step/build ``config`` dict.
     :param env_cfg: the environment.yaml ``config`` dict (``{}`` if none).
@@ -2802,40 +2572,6 @@ def _warn_unrequested_gpus(compute_config: Dict, override_res: Dict) -> None:
             value,
             shown,
         )
-
-
-def _check_multinode_supported(cloud: str, num_nodes: int) -> None:
-    """Fail fast when the installed SkyPilot cannot run multi-node on LSF.
-
-    LSF multi-node needs the driver-side task executor
-    (``sky.skylet.executor.lsf``). An older SkyPilot accepts ``num_nodes``,
-    allocates every node, then runs the task exactly once with
-    ``SKYPILOT_NUM_NODES=1`` — a build that reports success while having
-    trained on a fraction of the data it was given. Raising here turns the
-    worst available failure mode into a startup error.
-
-    :param cloud: Normalized target cloud.
-    :param num_nodes: Requested node count.
-    :raises RuntimeError: If the LSF multi-node executor is missing.
-    """
-    if cloud != "lsf":
-        return
-    # find_spec imports the parent package, so on a SkyPilot without
-    # sky.skylet.executor at all it raises instead of returning None. That is
-    # the oldest build this check exists for, so treat it as missing.
-    try:
-        spec = importlib.util.find_spec("sky.skylet.executor.lsf")
-    except ModuleNotFoundError:
-        spec = None
-    if spec is not None:
-        return
-    raise RuntimeError(
-        f"num_nodes={num_nodes} requested on the lsf cloud, but the installed "
-        "SkyPilot predates LSF multi-node support (sky.skylet.executor.lsf is "
-        "missing). Such a run would allocate every node and then execute the "
-        "task once, on one node, reporting success. Install a SkyPilot build "
-        "with LSF multi-node support."
-    )
 
 
 def _merge_sbatch_export_items(
@@ -2949,13 +2685,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         self._kube_lock = threading.Lock()
         self._kube_warned = False
         self._job_ids: Dict[str, int] = {}  # launch_id -> sky job_id
-        # launch_id -> LSF cluster name (the ~/.lsf/config host), for lsf launches
-        # only: what the poll loop asks `bjobs` before tearing a cluster down.
-        self._lsf_clusters: Dict[str, str] = {}
-        # launch_id -> the LSF job name SkyPilot submitted (the launch handle's
-        # cluster_name_on_cloud), so `bjobs` / `bkill` use the real name rather
-        # than one recomputed in this process.
-        self._lsf_job_names: Dict[str, str] = {}
         # launch_ids on an _SSH_HPC_CLOUDS cloud: the poll loop gives these the
         # poll-failure grace by default and does not trust "does not exist".
         self._ssh_hpc_launches: Set[str] = set()
@@ -3232,12 +2961,12 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         :class:`_LoginNodeRotator` primed on ``target_alias`` so the launch can fail
         over to another candidate login node on a transient SSH control-plane error.
 
-        When the infra names no cluster (a bare ``lsf``/``slurm`` infra, so
+        When the infra names no cluster (a bare ``slurm`` infra, so
         ``target_alias`` is ``None``) but the env declares exactly one host for this
         cloud, that host is the unambiguous launch target and becomes the rotation
         target, so its candidate login nodes can still fail over.
 
-        :param cloud: The HPC cloud being provisioned (``"slurm"``/``"lsf"``).
+        :param cloud: The HPC cloud being provisioned (``"slurm"``).
         :param target_alias: The cluster alias being launched (the second infra
             segment), whose candidate login nodes the returned rotator cycles; may be
             ``None`` (or unmatched), in which case the rotator cannot fail over unless
@@ -3299,7 +3028,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         """Materialize SSH config for an HPC launch, optionally resetting sockets.
 
         No-op (returns ``None``) for non-HPC clouds (k8s/aws have no shared SSH config
-        file). For a slurm/lsf launch: when ``GBTEST_SKY_SSH_RESET`` is set (manually,
+        file). For a slurm launch: when ``GBTEST_SKY_SSH_RESET`` is set (manually,
         during credential-change testing), first clear SkyPilot's cached SSH
         ControlMaster sockets so the next connection re-authenticates against the
         freshly materialized config instead of reusing a stale one; then merge this
@@ -3506,8 +3235,8 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         """Resolve the SkyPilot ``infra`` string and standalone ``zone`` arg.
 
         Supports the ``cloud/cluster/partition`` infra format. For HPC clouds
-        (``slurm``/``lsf`` — see ``_SSH_HPC_CLOUDS``), ``cluster``/``zone`` (the
-        SLURM partition / LSF queue) fall back through the step/build ``config``
+        (``slurm``, see ``_SSH_HPC_CLOUDS``), ``cluster``/``zone`` (the
+        SLURM partition) fall back through the step/build ``config``
         and then the environment.yaml ``config`` when not set on the resources
         override, so the partition/queue can be set at any of those layers
         (precedence: resources override > step or build ``config`` >
@@ -3515,7 +3244,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         when no ``zone`` resolves. For non-HPC clouds only the resources
         override is consulted (behavior unchanged).
 
-        :param cloud: resolved target cloud (e.g. ``"slurm"``, ``"lsf"``).
+        :param cloud: resolved target cloud (e.g. ``"slurm"``, ``"aws"``).
         :param override_res: merged step/build launcher ``resources`` dict.
         :param config: the step/build ``config`` dict.
         :returns: an ``(infra, zone)`` tuple. For the cluster/zone-composition
@@ -3845,14 +3574,14 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         # The cleanup VM only mounts the shared FS and rm's the per-run workdir,
         # so floor it to a tiny instance instead of SkyPilot's oversized default
         # (an unconstrained request lands an m6i.2xlarge just to run an `rm`).
-        # Request a single vCPU: on slurm/lsf that is the smallest schedulable
+        # Request a single vCPU: on slurm that is the smallest schedulable
         # allocation and the easiest to place when the cluster is near capacity —
         # a 2-CPU cleanup that cannot land just orphans the per-run tree. On cloud
         # catalogs 1 vCPU alone could match a sub-1-GiB t2.nano/micro too small
         # for SkyPilot's Ray runtime, so pair it with a 2-GiB memory floor there
-        # (slurm/lsf match CPUs directly and may not track memory, so it is
-        # skipped for them; a 1-vCPU rm needs no memory floor). _cpus_floor gates
-        # the "N+" minimum form (crashes LSF/SLURM). Issue #425.
+        # (slurm matches CPUs directly and may not track memory, so it is
+        # skipped there; a 1-vCPU rm needs no memory floor). _cpus_floor gates
+        # the "N+" minimum form to cloud catalogs. Issue #425.
         cloud = self._get_cloud()
         res_kwargs: Dict[str, Any] = {"infra": cloud}
         res_kwargs["cpus"] = _cpus_floor(cloud, 1)
@@ -4074,8 +3803,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         SkyPilot's SLURM catalog strips the ``+`` and requests ``--mem`` of that
         size. Formatted without an exponent and with trailing zeros stripped
         (1.0 -> ``"1+"``, 0.5 -> ``"0.5+"``); ``:g`` would switch large values to
-        scientific notation (``"1e+06+"``), which SkyPilot cannot parse. Not
-        valid for LSF, whose cloud calls ``float()`` on the value.
+        scientific notation (``"1e+06+"``), which SkyPilot cannot parse.
 
         :param compute_config: the step's ``config.compute_config`` dict.
         :returns: the ``"{n}+"`` GiB-minimum string, or ``None`` when
@@ -4259,23 +3987,22 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         SkyPilot minimums (``"{n}+"``) so catalog matching selects the smallest
         instance with *at least* that much CPU/RAM — a bare number is an EXACT
         match no cloud catalog satisfies for odd sizes ("Catalog does not contain
-        any instances satisfying the request: 1x AWS(mem=1.0)" / ``cpus=3``). The
-        ``"+"`` form crashes SkyPilot's LSF cloud, so on slurm/lsf ``cpus`` stays
-        a bare int (those schedulers match CPUs directly, not via a cloud
-        catalog). ``memory`` is skipped on LSF always, and on SLURM unless the
-        cluster tracks memory (``memory_tracked``, below).
+        any instances satisfying the request: 1x AWS(mem=1.0)" / ``cpus=3``). On
+        slurm ``cpus`` stays a bare int (SLURM matches CPUs directly, not via a
+        cloud catalog), and ``memory`` is skipped unless the cluster tracks
+        memory (``memory_tracked``, below).
 
         :param compute_config: the step's ``config.compute_config`` dict.
         :param cloud: the normalized target cloud (lowercased first infra
-            segment, e.g. ``"slurm"``, ``"lsf"``, ``"k8s"``).
+            segment, e.g. ``"slurm"``, ``"aws"``, ``"k8s"``).
         :param memory_tracked: for ``cloud == "slurm"``, whether the target
             cluster schedules memory as a consumable resource (see
             :func:`_slurm_tracks_memory`). Ignored on every other cloud.
         :returns: a dict optionally containing ``cpus`` (a ``"{n}+"`` minimum on
-            cloud catalogs, or a bare int on slurm/lsf, when ``num_cpus_per_node``
+            cloud catalogs, or a bare int on slurm, when ``num_cpus_per_node``
             > 0) and ``memory`` (a ``"{n}+"`` GiB-minimum string, when
-            ``total_memory_per_node`` parses and the cloud is not lsf, nor a
-            slurm cluster that doesn't track memory).
+            ``total_memory_per_node`` parses and the cloud is not a slurm
+            cluster that doesn't track memory).
         """
         resources: Dict = {}
         num_cpus = compute_config.get("num_cpus_per_node", 0)
@@ -4285,15 +4012,13 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # vCPUs, so SkyPilot dies with "Catalog does not contain any
             # instances satisfying the request". _cpus_floor emits a minimum
             # ("{n}+") so it picks the smallest instance with at least that many
-            # vCPUs; slurm/lsf keep the bare int (the "+" form crashes SkyPilot's
-            # LSF cloud, and those schedulers match CPUs directly).
+            # vCPUs; slurm keeps the bare int (SLURM matches CPUs directly).
             resources["cpus"] = _cpus_floor(cloud, num_cpus)
         # SLURM clusters on CR_CPU/CR_Core don't track memory as a consumable
         # resource, so a --mem request can fail scheduling: apply the floor on
-        # slurm only when the cluster tracks memory (issue #657 — without it
-        # SkyPilot sends its own 1 GB per CPU, which OOM-killed hfpull). LSF never
-        # gets it (its cloud can't parse "N+", and an env-wide bsub M covers it).
-        # An explicit launcher/build resources.memory still applies everywhere.
+        # slurm only when the cluster tracks memory (issue #657: without it
+        # SkyPilot sends its own 1 GB per CPU, which OOM-killed hfpull). An
+        # explicit launcher/build resources.memory still applies everywhere.
         apply_memory = cloud not in _SSH_HPC_CLOUDS or (
             cloud == "slurm" and memory_tracked
         )
@@ -4327,7 +4052,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ``config.skypilot.secrets.secret_names_to_use_as_env_variable`` are
         injected — never the whole secret bag, so a space's unrelated (and
         possibly non-identifier-named) secrets never reach the task
-        (least-privilege, matching LSF/K8s).
+        (least-privilege, matching the other environments).
 
         :param kwargs: the launch context; only ``config`` is read.
         :returns: the declared ``EnvironmentVariableConfig`` mappings.
@@ -4444,7 +4169,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         Concurrency: the cluster bring-up is gated by a class-level
         semaphore (see ``GBSERVER_SKYPILOT_LAUNCH_CONCURRENCY``, default
         4). Each launch opens a fresh SSH session to the cloud's login
-        node; LSF backends in particular trip sshd MaxAuthTries when
+        node; HPC login nodes in particular trip sshd MaxAuthTries when
         many evals fan out at once. Capping the in-flight count keeps
         the SSH multiplexer from rejecting bring-ups with "Too many
         authentication failures". The cap wraps the whole bring-up
@@ -4598,12 +4323,12 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 _warn_unrequested_gpus(compute_config, override_res)
 
             # Build infra string: supports 'cloud/cluster/partition' format
-            # (e.g., 'slurm/mycluster/gpu', 'lsf/mycluster/normal').
+            # (e.g., 'slurm/mycluster/gpu').
             infra, zone = self._resolve_infra_and_zone(cloud, override_res, config)
 
             # Normalized target cloud: the first infra segment, lowercased — the
             # single source of truth for cloud-specific resource handling (the
-            # slurm/lsf memory skip in the floor below, and autostop later). Using
+            # slurm memory skip in the floor below, and autostop later). Using
             # the resolved infra matches what SkyPilot actually provisions for
             # `infra: "slurm/..."`, an explicit `resources.cloud`, or non-canonical
             # casing — not just the env's default_cloud.
@@ -4671,7 +4396,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 # bare int is an EXACT request no catalog satisfies ("Catalog does
                 # not contain any instances satisfying ..."). The compute_config
                 # floor above converts for you, but this free-form passthrough of
-                # SkyPilot's own resources spec does not. (slurm/lsf match CPUs
+                # SkyPilot's own resources spec does not. (slurm matches CPUs
                 # directly, so a bare int is fine there.)
                 **override_res,
             }
@@ -4689,9 +4414,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # num_nodes is a sky.Task field, not a sky.Resources one, so it is
             # resolved separately from res_config above (a num_nodes key placed
             # under resources: is silently dropped by sky.Resources).
-            num_nodes = _num_nodes_from_configs(
-                compute_config, launcher_config, config, cloud=cloud_group
-            )
+            num_nodes = _num_nodes_from_configs(compute_config, launcher_config, config)
 
             # Build cluster config overrides (docker run_options, etc.)
             # SkyPilot's top-level `config:` section maps to
@@ -4795,7 +4518,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 zone=zone,
                 image_id=image_id,
                 # Build-tracking labels. SkyPilot applies these on k8s (pod
-                # labels) and cloud (instance tags); ignored on SLURM/LSF.
+                # labels) and cloud (instance tags); ignored on SLURM.
                 labels=task_metadata_labels(tracked) or None,
                 _cluster_config_overrides=cluster_config_overrides or None,
             )
@@ -4887,13 +4610,11 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
 
             # Compute file_mounts up front so relative destinations can be
             # remapped into $GB_BUILD_WORKDIR (an absolute path on the shared
-            # filesystem) before the task is built. On LSF/enroot that shared
-            # tree is bind-mounted identity into the step container, so the
-            # payload written on the login node is visible to the job at the same
-            # path; sky_patches' backend wrap-exemption keeps these shared-root
-            # destinations un-wrapped. Relative local sources resolve against
-            # targetsteprun_asset_dir (the dir holding the rendered step.yaml +
-            # siblings). See _build_skypilot_mounts / _resolve_local_mount_source.
+            # filesystem) before the task is built. On SLURM, sky_patches keeps
+            # destinations under the cluster's Slurm workdir un-wrapped. Relative
+            # local sources resolve against targetsteprun_asset_dir (the dir
+            # holding the rendered step.yaml and siblings). See
+            # _build_skypilot_mounts and _resolve_local_mount_source.
             file_mounts_raw = launcher_config.get("file_mounts") or config.get(
                 "file_mounts"
             )
@@ -4926,7 +4647,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             cli_prefix = _compose_step_prologue(
                 providers, resolved, workdir_mount, build_workdir
             )
-            # Tee setup and run output to one durable job.log in the LSF-layout
+            # Tee setup and run output to one durable job.log in the _job_log_dir
             # outputs/ dir, outside the per-run workdir, so it survives
             # teardown's rm -rf of that workdir. Both append: setup comes first.
             run_script = cli_prefix + _with_job_log(
@@ -4965,7 +4686,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 res_config,
             )
 
-            # SLURM and LSF do not support autostop; passing any non-None
+            # SLURM does not support autostop; passing any non-None
             # value (including 0) fails provisioning. Per-step `sky down`
             # cleanup handles teardown anyway, so force None on these
             # backends regardless of the user's config. Reuses cloud_group
@@ -4981,7 +4702,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # materialized — see above.)
 
             # Launch and wait for provisioning, retrying transient
-            # resource-acquisition failures (e.g. a just-torn-down slurm/lsf
+            # resource-acquisition failures (e.g. a just-torn-down slurm
             # allocation not yet released on retry). See _provision_with_retry.
             job_id, _handle = await self._provision_with_retry(
                 task, cluster_name, autostop, cloud_group, ssh_rotator
@@ -4992,9 +4713,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 self._job_ids[launch_id] = job_id
             if cloud_group in _SSH_HPC_CLOUDS:
                 self._ssh_hpc_launches.add(launch_id)
-            if cloud_group == "lsf" and target_alias:
-                self._on_lsf_launched(launch_id, target_alias, _handle)
-            elif cloud_group == "slurm" and run_metadata.get("build_id"):
+            if cloud_group == "slurm" and run_metadata.get("build_id"):
                 self._on_slurm_launched(launch_id, cluster_name, _handle, run_metadata)
 
             logger.info(
@@ -5061,7 +4780,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 # cloud_group may be unset if the failure preceded its
                 # assignment; the interactive-auth crash only occurs deep in
                 # provisioning, but fall back defensively.
-                cloud_name = locals().get("cloud_group") or "SLURM/LSF"
+                cloud_name = locals().get("cloud_group") or "SLURM"
                 msg = (
                     f"SSH authentication to the {cloud_name} login node failed "
                     f"for launch {launch_id}: SkyPilot fell back to interactive "
@@ -5089,20 +4808,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             raise
         finally:
             self._release_monitors(launch_id)
-
-    def _on_lsf_launched(
-        self: Self, launch_id: str, lsf_cluster: str, handle: Any
-    ) -> None:
-        """Record a launch's LSF cluster and job name for ``bjobs``/``bkill``.
-
-        :param launch_id: the launch to record.
-        :param lsf_cluster: the ``~/.lsf/config`` host the job was submitted to.
-        :param handle: the launch handle; ``cluster_name_on_cloud`` is the job name.
-        """
-        self._lsf_clusters[launch_id] = lsf_cluster
-        on_cloud = getattr(handle, "cluster_name_on_cloud", None)
-        if isinstance(on_cloud, str) and on_cloud:
-            self._lsf_job_names[launch_id] = on_cloud
 
     def _on_slurm_launched(
         self: Self,
@@ -5143,7 +4848,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         transient resource-acquisition failures.
 
         On a retry (RetryHandler tears the cluster down then relaunches the same
-        name), the backend (slurm/lsf) allocation may not be released yet, so the
+        name), the backend (slurm) allocation may not be released yet, so the
         relaunch can fail with "Failed to acquire resources". Rather than fail the
         whole build, retry the provisioning a bounded number of times with capped
         exponential backoff — the backoff gives the backend time to release. A
@@ -5155,7 +4860,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         Args:
             task: The ``sky.Task`` to launch.
             cluster_name: Deterministic cluster name for this launch.
-            autostop: idle_minutes_to_autostop (None on slurm/lsf). On
+            autostop: idle_minutes_to_autostop (None on slurm). On
                 kubernetes it is applied as autodown (see _CLOUDS_AUTODOWN_ONLY).
             cloud_group: Normalized target cloud, as resolved from the launch
                 infra by the caller — NOT the env's ``default_cloud``, which a
@@ -5505,6 +5210,11 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         )
         last_status = None
         ssh_hpc = launch_id in self._ssh_hpc_launches
+        if "poll_failure_max_seconds" in kwargs:
+            logger.warning(
+                "Monitor setting poll_failure_max_seconds is ignored: it applied "
+                "only to SkyPilot-LSF, which is being removed (#741)."
+            )
         poll_failures = _PollFailureTracker(
             cluster_name,
             grace=_coerce_seconds(
@@ -5512,14 +5222,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                 _DEFAULT_POLL_FAILURE_GRACE_SECONDS if ssh_hpc else 0.0,
                 "poll_failure_grace_seconds",
             ),
-            ceiling=_coerce_seconds(
-                kwargs.get("poll_failure_max_seconds"),
-                _DEFAULT_POLL_FAILURE_MAX_SECONDS,
-                "poll_failure_max_seconds",
-            ),
             ssh_hpc=ssh_hpc,
-            lsf_cluster=self._lsf_clusters.get(launch_id),
-            lsf_job_name=self._lsf_job_names.get(launch_id),
         )
 
         # Live log streaming state (only used in ``stream`` mode)
@@ -5535,7 +5238,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         while not stop_event.is_set():
             status = None
             poll_failed = False
-            no_retry = False
             try:
                 request_id = await asyncio.to_thread(
                     lambda: sky.job_status(
@@ -5554,8 +5256,8 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                     e,
                 )
                 poll_failed = True
-                verdict = await poll_failures.record(e)
-                if verdict in (_POLL_GONE, _POLL_GONE_NO_RETRY):
+                verdict = poll_failures.record(e)
+                if verdict == _POLL_GONE:
                     logger.warning(
                         "Cluster %s is gone (preempted or terminated) after %d "
                         "consecutive poll failures over %.0fs. Treating as FAILED "
@@ -5567,7 +5269,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                     )
                     status = sky.JobStatus.FAILED
                     poll_failed = False
-                    no_retry = verdict == _POLL_GONE_NO_RETRY
 
             # launch_skypilot_teardown downs this SERVICE's cluster on purpose,
             # so a poll seeing it "gone" (FAILED above) is success, not a crash.
@@ -5588,42 +5289,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
                     launch_id,
                 )
                 return
-            if no_retry:
-                # Raised even when a RetryHandler is deferring: it is never
-                # handed a FAILED event, so it cannot start a retry that would
-                # hold a second allocation beside the job LSF would not kill.
-                msg = (
-                    f"Cluster {cluster_name} unreachable for "
-                    f"{poll_failures.failing_for:.0f}s, past the "
-                    f"{poll_failures.ceiling:.0f}s ceiling, and its LSF job could "
-                    f"not be bkill-ed; failing without a retry. Check it with "
-                    f"`bjobs` and bkill it by hand (launch_id={launch_id})."
-                )
-                # No WORKLOAD_STATUS FAILED event: that is what a RetryHandler
-                # acts on. The raise below is what marks the step FAILED.
-                if log_stream_task is not None and not log_stream_task.done():
-                    log_stream_stop.set()
-                    log_stream_task.cancel()
-                    try:
-                        await log_stream_task
-                    except (asyncio.CancelledError, Exception):
-                        pass
-                if event_q and entityrun_metadata:
-                    from gbserver.types.buildevent import (
-                        BuildEvent,
-                        BuildEventMessagePayload,
-                        BuildEventType,
-                    )
-
-                    await event_q.put(
-                        BuildEvent(
-                            run_metadata=entityrun_metadata,
-                            type=BuildEventType.MESSAGE_EVENT,
-                            payload=BuildEventMessagePayload(msg=msg),
-                        )
-                    )
-                raise WorkloadFailedException(msg)
-
             # Skip change-detection on poll failures so a transient error
             # doesn't emit a spurious RUNNING -> None -> RUNNING flap event.
             if not poll_failed and status != last_status:
@@ -6149,8 +5814,6 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             logger.error("Failed to tear down SkyPilot cluster %s: %s", cluster_name, e)
         finally:
             self._cluster_names.pop(launch_id, None)
-            self._lsf_clusters.pop(launch_id, None)
-            self._lsf_job_names.pop(launch_id, None)
             self._ssh_hpc_launches.discard(launch_id)
             self._job_ids.pop(launch_id, None)
             self._launch_kwargs.pop(launch_id, None)
@@ -6172,7 +5835,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ``rm-server`` / ``code-server`` clusters are in ``self._cluster_names``
         here -- reuse ``cleanup_skypilot`` so monitoring/state is cleaned up too.
         Falls back to a direct ``sky.down`` for any name without a tracked
-        launch_id. SERVICE clusters on LSF never autostop and never get a
+        launch_id. SERVICE clusters on SLURM never autostop and never get a
         terminal-status cleanup, so this is how they get reclaimed.
         """
         config = kwargs.get("config") or {}
@@ -6238,7 +5901,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ``launch_skypilot`` with the kwargs stashed during the first launch.
         The relaunch provisions a *fresh, uniquely-named* cluster
         (``gb-<launch_id>-r<retry_count>``) rather than reusing the original
-        name: ``sky down`` returning does not guarantee the backend (slurm/lsf)
+        name: ``sky down`` returning does not guarantee the backend (slurm)
         allocation has drained, so reusing the name races the still-draining
         original and intermittently fails provisioning. A distinct name sidesteps
         that contention. Sets ``_skypilot_retry_complete_events[launch_id]`` in a
@@ -6633,7 +6296,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ``<run workdir>/.gb_inputs/<uri hash>``, a link s3pull points at the
         version this run leased, so every step of the run reads that one version
         even when other builds re-pull the URI. The shared cache entry is
-        ``<cache>/<uri hash>`` (a directory, as on K8s/LSF; a single object lands
+        ``<cache>/<uri hash>`` (a directory, as on K8s; a single object lands
         inside it under its basename), where ``<cache>`` is the storeload
         ``cache_path``, else ``{shared_workdir}/cos_cache``. The cache is shared
         across builds: the s3pull step serializes pulls of a URI with a lock and

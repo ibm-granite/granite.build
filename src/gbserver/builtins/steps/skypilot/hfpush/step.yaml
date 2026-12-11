@@ -36,10 +36,7 @@ environment_configs:
         - skypilot_monitor
         config:
           # The cpus floor lives in compute_config.num_cpus_per_node, not here.
-          # The engine turns it into the form each cloud accepts (_cpus_floor):
-          # a "{n}+" minimum on cloud catalogs, a bare int on slurm/lsf, whose
-          # SkyPilot cloud crashes on float("{n}+"). A literal "{n}+" in
-          # resources is passed through verbatim and broke this step on LSF.
+          # The engine turns it into the form each cloud accepts (_cpus_floor).
           resources: {}
           setup: |
             # Pin <2.0: hf 2.x pulls httpx2, whose BrotliDecoder calls

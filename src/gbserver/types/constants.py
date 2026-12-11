@@ -636,7 +636,7 @@ GBSERVER_LOG_RECORD_MAX_CHARS = int(
     os.getenv(ENV_VAR_LOG_RECORD_MAX_CHARS, "20000"), base=10
 )
 # Cap on simultaneous SkyPilot cluster bring-ups. Each launch opens a fresh
-# SSH session to the cloud's login node; LSF-backed clouds in particular
+# SSH session to the cloud's login node; SSH-reached clouds such as SLURM can
 # trip MaxAuthTries on sshd when many evals fan out at once. Default 4 is
 # safe for SSH-bottlenecked clusters; override to a higher value on clouds
 # that don't bottleneck on SSH (e.g. Kubernetes).
@@ -645,7 +645,7 @@ GBSERVER_SKYPILOT_LAUNCH_CONCURRENCY = int(
 )
 # Bounded retry of the sky.launch + stream_and_get provisioning step when it
 # fails with a transient resource-acquisition error (e.g. a just-torn-down
-# slurm/lsf allocation not yet released on retry). A few attempts with capped
+# SLURM allocation not yet released on retry). A few attempts with capped
 # exponential backoff bound the total wait so a genuinely full cluster still
 # fails promptly. Env-overridable (set backoff to 0 in tests).
 GBSERVER_SKYPILOT_PROVISION_MAX_ATTEMPTS = int(

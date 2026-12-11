@@ -756,6 +756,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
   client they configured (never called), `GBCLI_REPO_URL`, `GBSERVER_FUNCTIONAL_IDS`, and an
   unused log-ingestion handler.
+- **SkyPilot-LSF support in the SkyPilot environment (part of #741).** The pinned SkyPilot
+  (0.14.2) has no LSF cloud, so this code could not run. `slurm` is now the only SSH-reached
+  HPC cloud: `"lsf"` left `_SSH_HPC_CLOUDS` and `_CLOUDS_NEEDING_MANUAL_TEARDOWN`, and the
+  `bjobs` liveness probe and `bkill` at the poll-failure ceiling, the LSF job-name tracking
+  and the LSF multi-node executor check are gone. The `lsf` entries in the SkyPilot SSH config
+  helpers went with them. AWS, Kubernetes and SLURM behave as before; new unit tests pin it.
+  The native `type: Lsf` environment is unchanged. The last commit with the code is
+  `e260ca9c`; read it with `git show e260ca9c:src/gbserver/environment/skypilot.py`.
+
+- **`cluster_ssh_configs.lsf` in SkyPilot environments (part of #741).** Only SkyPilot-LSF read
+  it, to write `~/.lsf/config`. An environment that still has the section loads, and the section
+  is ignored. The native `type: Lsf` environment does not use it.
+
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
@@ -787,6 +800,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
+  for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
+  config that still sets it is not an error: the value is ignored.
 
 ### Fixed
 
