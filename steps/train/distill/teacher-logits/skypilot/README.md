@@ -45,10 +45,10 @@ The package and this step's `src/` are baked into the shared GPU image under `$D
 make space && make test && make publish-step && make check-published
 ```
 
-No `test-data/lsf/` fixture and no build test: this step is wired into no recipe, so there is
-nothing for a fixture to chain to. It was verified by a one-off build instead (`ed6894ee`,
-recorded in USAGE.md), which reused artifacts earlier runs left on /proj rather than re-running
-align and prep.
+No build test: this step is wired into no recipe, so there is
+nothing for a fixture to chain to. It was verified by a one-off cluster run instead (recorded
+in USAGE.md), which reused artifacts earlier runs left on the shared filesystem rather than
+re-running align and prep.
 
 ## Tests
 
