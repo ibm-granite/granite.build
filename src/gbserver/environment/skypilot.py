@@ -60,6 +60,7 @@ from gbserver.environment.shared_fs import (
     resolve_shared_workdir,
     resolve_workdir_mount,
 )
+from gbserver.environment.skypilot_sky_key import install_sky_key
 from gbserver.spaces.hf_push_config import (
     apply_hf_step_overlay,
     resolve_hfpush_resource_group_id,
@@ -1735,6 +1736,19 @@ class _LoginNodeRotator:
         if not self._target_candidates:
             return None
         return self._target_candidates[self._target_idx].get("HostName")
+
+    @property
+    def target_identity_file(self: Self) -> Optional[str]:
+        """The target alias's login ``IdentityFile`` (secret-resolved), if any."""
+        host = self._selected.get(self.target_alias) if self.target_alias else None
+        value = (host or {}).get("IdentityFile")
+        if isinstance(value, list):
+            value = value[0] if value else None
+        if not value:
+            return None
+        from gbserver.environment.skypilot_config import _resolve
+
+        return str(_resolve(value, self._secrets))
 
     async def materialize(self: Self) -> None:
         """Render + merge the current per-alias selections into ``~/.<cloud>/config``.
@@ -4623,6 +4637,11 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
             # a login-node rotator (or None) so a transient SSH control-plane
             # failure can fail over to another candidate login node on retry.
             ssh_rotator = await self._prepare_ssh_for_launch(cloud_group, target_alias)
+            if cloud_group == "slurm" and ssh_rotator is not None:
+                # Login key as sky-key: nothing new lands in authorized_keys.
+                await asyncio.to_thread(
+                    install_sky_key, ssh_rotator.target_identity_file
+                )
 
             # Materialize non-SSH inline config (cloud_config / AWS creds) before
             # the API server starts / sky.launch builds the per-request config

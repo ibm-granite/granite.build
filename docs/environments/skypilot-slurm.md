@@ -112,6 +112,26 @@ gbserver-managed block for the same alias is **overwritten** (so a stale or re-k
 (`SkypilotConfigCollisionError`) — gbserver never clobbers user-owned entries.
 See [Inline SkyPilot config](skypilot.md#inline-skypilot-config-cluster_ssh_configs--cloud_config--aws_credentials).
 
+#### The login key and `authorized_keys`
+
+SkyPilot reaches compute nodes through an `sshd` that trusts only the cluster user's
+`~/.ssh/authorized_keys`, so each launch makes sure SkyPilot's own key (`sky-key`) is listed there and
+appends it if not. On Kubernetes deployments every build runs in a fresh build-runner pod, so SkyPilot
+would generate a new key, and add a new `authorized_keys` line, on every build. To avoid that, build
+runners set `SKYPILOT_USER_ID=gb-runner` and, before a Slurm launch, install the launch target's
+`IdentityFile`/`IdentityKey` as `sky-key`. Since the login key is normally already in
+`authorized_keys`, nothing is appended. Limits:
+
+- If login does not go through `authorized_keys` (certificates such as `IdentityStepCert`, or an
+  `AuthorizedKeysCommand`), SkyPilot's key is appended, once per build-runner pod.
+- A build runner keeps the first `sky-key` it has (a Kubernetes step's, or the first Slurm cluster's
+  login key), so later launches to a cluster with a different login key still append once.
+- A standalone gbserver does not set `SKYPILOT_USER_ID` and keeps SkyPilot's own key, which persists
+  in `~/.sky`, so it adds one line per cluster in total.
+
+Keys added before this change stay in `authorized_keys` until removed by hand. SkyPilot keys are plain
+`ssh-rsa` lines, so check each against the keys that should be there before deleting it.
+
 #### Multiple login nodes (`HostName` list)
 
 `HostName` may be a single value (above) **or** a list of interchangeable candidate login hostnames
