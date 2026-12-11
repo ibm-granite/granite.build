@@ -871,6 +871,44 @@ class TestLaunchSkypilot:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        "infra, has_rotator, installs",
+        [
+            ("slurm/mycluster", True, True),
+            ("slurm/mycluster", False, False),
+            ("lsf/mycluster", True, False),
+            ("kubernetes", True, False),
+        ],
+    )
+    async def test_sky_key_installed_only_for_slurm_with_rotator(
+        self, skypilot_env, infra, has_rotator, installs
+    ):
+        """The login key becomes sky-key only on Slurm launches with SSH config."""
+        rotator = (
+            MagicMock(target_alias="mycluster", target_identity_file="/keys/login")
+            if has_rotator
+            else None
+        )
+        with (
+            patch.object(
+                skypilot_env, "_prepare_ssh_for_launch", AsyncMock(return_value=rotator)
+            ),
+            patch(
+                "gbserver.environment.skypilot._slurm_tracks_memory", return_value=False
+            ),
+            patch("gbserver.environment.skypilot.install_sky_key") as install,
+        ):
+            await self._launch_and_capture_resources(
+                skypilot_env,
+                launcher_config={"run": "echo hi", "resources": {"infra": infra}},
+                config={},
+            )
+        if installs:
+            install.assert_called_once_with("/keys/login")
+        else:
+            install.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         "memory, expected",
         [
             # An explicit size wins over the floor, so probing would be wasted.
