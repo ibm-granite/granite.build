@@ -255,8 +255,10 @@ endpoint:
   ```
 
 - **Match the partition's GPU type.** `accelerators` becomes a typed GRES request
-  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that any
-  environment-wide constraint allows (`bluevela` pins `h200`).
+  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that the
+  partition's GPU constraint allows: the environment's `GPU_TYPE`
+  (`accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`), the model the
+  GPU partition and its constraint schedule.
 - **Inputs are staged by their own steps.** SLURM endpoints stage `hf://` inputs
   with separate hfpull jobs onto shared storage, so a build shows one extra step per
   `hf://` input.
