@@ -7,7 +7,6 @@
 # - main_secret_name
 # - build_workspace_pvc_name
 # - configmap_name
-# - dev_staging_prod_env
 # - build_runner_labels
 # - build_runner_annotations
 # - termination_grace_period_seconds
@@ -66,30 +65,22 @@ spec:
         - name: '{{ k }}'
           value: '{{ v }}'
         {%- endfor %}
-        - name: GB_ENVIRONMENT
-          value: '{{ dev_staging_prod_env }}'
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
-        - name: DMF_CACHE
-          value: /tmp/dmf_cache
         - name: GBSERVER_SQL_SSLROOT_CERT
           value: ibm-cloud-databases.cert
-        - name: GBSERVER_LINEAGE_PROVIDER
-          value: wandb
-        - name: GBSERVER_WANDB_BASE_URL
-          value: https://ibm.wandb.io
         - name: GBSERVER_WANDB_API_KEY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_API_KEY
               name: '{{ main_secret_name }}'
-        - name: GBSERVER_WANDB_PROJECT
-          value: lineage-tracking
+              optional: true
         - name: GBSERVER_WANDB_ENTITY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_ENTITY
               name: '{{ main_secret_name }}'
+              optional: true
         - name: IBM_CLOUD_LOGS_API_KEY
           valueFrom:
             secretKeyRef:
@@ -109,16 +100,6 @@ spec:
           valueFrom:
             secretKeyRef:
               key: IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_TOKEN
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_ENVIRONMENT
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_ENVIRONMENT
               name: '{{ main_secret_name }}'
         - name: GBSERVER_GITHUB_TOKEN
           valueFrom:

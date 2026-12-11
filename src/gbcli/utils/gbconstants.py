@@ -6,42 +6,13 @@ All of the common constants.
 
 import logging
 import os
-import sys
 from sys import platform
 
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
-from gbcommon.types.gbenvconfig import (
-    gb_env_normalize,
-    gb_environment_config,
-    getenv_boolean,
-)
+from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
 
 PROJECT_NAME = "LLM.build"
-
-
-# environments
-GB_ENVIRONMENT_DEFAULT = "PROD"
-
-
-def gb_env_formating(value: str, type: str) -> str:
-    """Normalize env name with sys.exit on invalid input (CLI behavior)."""
-    try:
-        return gb_env_normalize(value, type)
-    except ValueError as e:
-        sys.exit(str(e))
-
-
-def gb_environment() -> str:
-    GB_ENVIRONMENT = gb_env_formating(
-        os.environ.get("GB_ENVIRONMENT"), "Environment variable GB_ENVIRONMENT"
-    )
-
-    if GB_ENVIRONMENT is None:
-        GB_ENVIRONMENT = GB_ENVIRONMENT_DEFAULT
-
-    return GB_ENVIRONMENT
 
 
 def hf_token() -> str:
@@ -49,29 +20,6 @@ def hf_token() -> str:
 
     return HF_TOKEN
 
-
-# HuggingFace defaults
-HF_ORGANIZATION_DEFAULT = gb_environment_config().hf_organization or "ibm-research"
-# HF orgs that use Enterprise resource groups. None means every org is treated as
-# Enterprise (the behavior from before the Enterprise/non-Enterprise split). Keep
-# in sync with config.enterprise_organizations in the hf asset store's store.yaml,
-# which the server-side push path reads (the CLI cannot read that file).
-HF_ENTERPRISE_ORGANIZATIONS = gb_environment_config().hf_enterprise_organizations
-
-# gbcli
-_GBCLI_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
-GBCLI_REPO_URL = os.environ.get(
-    "GBCLI_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{_GBCLI_REPO_ORG}/granite.build",
-)
-
-# assets
-ASSETS_REPO_ORG = os.environ.get("GBCLI_ASSETS_REPO_ORG", "granite-dot-build")
-ASSETS_REPO_NAME = os.environ.get("GBCLI_ASSETS_REPO_NAME", "assets")
-ASSETS_REPO_URL = os.environ.get(
-    "GBCLI_ASSETS_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{ASSETS_REPO_ORG}/{ASSETS_REPO_NAME}.git",
-)
 
 # templates
 TEMPLATES_REPO_BRANCH = "main"
@@ -106,51 +54,10 @@ BUILD_LOG_MAX_QUERY_RANGE = 8
 BUILD_LOG_MAX_LOG_LIFESPAN = 14
 
 # spaces
-SPACE_REPO_ORG = "granite-dot-build"
-SPACE_REPO_NAME = "gbspace-public"
 SPACE_REPO_BUILD_FOLDER = "experiments"
 SPACE_DEFAULT_NAME = "public"
 
-# Models/RITS
-RITS_URL = "https://rits.fmaas.res.ibm.com/"
-RITS_BASE_URL = (
-    "https://inference-3scale-apicast-production.apps.rits.fmaas.res.ibm.com/"
-)
-RITS_LIST_URL = "https://rits.fmaas.res.ibm.com/ritsapi/inferenceinfo"
-RITS_MAX_TOKENS = 512
-RITS_TEMP = 1.0
-RITS_TOP_P = 0.7
-
-# Lakehouse
-LAKEHOUSE_ENVIRONMENT = gb_environment_config().lakehouse_environment
-LAKEHOUSE_NAMESPACE = "granite_dot_build.public"
-LAKEHOUSE_MODEL_SHARED_TABLE = "model_shared"
-LAKEHOUSE_MODEL_TABLE = "model"
-LAKEHOUSE_FILESET_SHARED_TABLE_NAME = "fileset_shared"
-LAKEHOUSE_FILESET_TABLE_NAME = "fileset"
-REVISION_DEFAULT = "granite-dot-build"
 HF_REVISION_DEFAULT = "main"
-GB_DMF_USE_CLASSIC_LOADER = getenv_boolean(
-    "GB_DMF_USE_CLASSIC_LOADER", False
-)  # True to turn off aspera use
-GB_DMF_LOADER_BATCH_SIZE = 50000000
-GB_DMF_LOADER_SIZE_LIMIT = 1073741824  # 1GB limit
-
-# GBServer
-GBSERVER_INSTANCE = os.environ.get(
-    "GBSERVER_HOST", gb_environment_config().gbserver_host
-)
-GBSERVER_BUILD_API = f"{GBSERVER_INSTANCE}/api/v1/builds/"
-GBSERVER_ARTIFACT_API = f"{GBSERVER_INSTANCE}/api/v1/artifacts/"
-GBSERVER_SECRETS_API = f"{GBSERVER_INSTANCE}/api/v1/secrets/"
-GBSERVER_SPACES_API = f"{GBSERVER_INSTANCE}/api/v1/spaces/"
-GBSERVER_LINEAGE_API = f"{GBSERVER_INSTANCE}/api/v1/lineage/"
-
-GBSERVER_LOGS_API = f"{GBSERVER_INSTANCE}/api/v1/logs/"
-
-# Checksum
-DEFAULT_CHECKSUM_CONCURRENCY = 8
-
 
 # Error message
 USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
@@ -158,9 +65,6 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
 )
 
 VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
-VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE = (
-    "Make sure you are connected to the TUNNELALL VPN and try again."
-)
 
 ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.
 1. If the artifact was created from existing {PROJECT_NAME} artifacts: Use --origin or --origin-list
@@ -169,11 +73,6 @@ ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from model
 View the list of both unrestricted use and restricted-use models in the project documentation.
 For any help on how to use each option in more details see `gb artifact push --help`. For more information, ask a question in the `#llm-dot-build-users` channel."""
 
-
-# Paired with GBSERVER_HOST above: together they retarget the client (both the CLI
-# and GBClient) at an external deployment regardless of GB_ENVIRONMENT. Read at
-# import, so export before the first gbcli import — not just before the call.
-WEB_UI_URL = os.environ.get("GB_WEB_UI_URL", gb_environment_config().web_ui_url)
 
 ARTIFACT_LIST_HEADERS = [
     "UUID",
@@ -227,7 +126,7 @@ BUILD_STATUS_HISTORY_HEADERS = ["TIME", "DESCRIPTION"]
 SPACE_LIST_HEADERS = [
     "NAME",
     "GIT REPO URI",
-    "LAKEHOUSE NAMESPACE",
+    "HF DEFAULT RG",
     "HF DEFAULT RG ID",
     "ROLE",
 ]
@@ -242,8 +141,6 @@ TEMPLATE_LIST_HEADERS = ["TEMPLATE NAME", "DESCRIPTION"]
 BUILD_DESCRIBE_ARTIFACTS_HEADERS = ["NAME", "URI"]
 BUILD_DESCRIBE_STEPS_HEADERS = ["URI", "CONFIG"]
 
-MODEL_LIST_HEADERS = ["MODEL", "FULL MODEL ID"]
-MODEL_LIST_URI_HEADERS = ["MODEL", "RITS BASE URI"]
 
 SECRET_SPACE_ADMIN_ERROR = "Only space admin can perform this operation. Run 'gb space list --all --refresh' if the space role was recently updated."
 
@@ -272,3 +169,7 @@ CLIPBOARD_CHAR = "📋 " if platform == "darwin" else ""
 
 # Loopback port for `gb auth login --sso`; must match the SSO provider's registration.
 SSO_REDIRECT_PORT = 48731
+
+# (connect, read) for gbserver's /oidc/refresh. The read outlasts gbserver's 10s
+# budget for the provider, so a rotated refresh token always arrives.
+SSO_REFRESH_TIMEOUT_S = (5, 20)

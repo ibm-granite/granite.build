@@ -47,7 +47,6 @@ PORT=${GBSERVER_PORT:-8080}
 SPACE_DIR="test-data/standalone-environments"
 API="http://127.0.0.1:${PORT}/api/v1"
 LOG_FILE="/tmp/gbserver-slurm-demo-$(date +%Y%m%d-%H%M%S).log"
-export GB_ENVIRONMENT=STANDALONE
 export GBSERVER_HOST="http://127.0.0.1:${PORT}"
 export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-gbadmin}"
 export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-gbadmin}"
@@ -95,6 +94,12 @@ if ! ssh -i ~/.ssh/slurm_docker_key -p "${SLURM_SSH_PORT:-2222}" \
     exit 1
 fi
 ok "SLURM cluster is running"
+
+# `sky check` starts the SkyPilot API server when none is running. Point it at
+# gbserver's plugins config first, or the demo's builds refuse that server (#937).
+# shellcheck source=scripts/sky-plugins.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sky-plugins.sh"
+gb_sky_plugins_env
 
 if ! sky check slurm 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -q "Slurm.*enabled"; then
     echo "ERROR: SkyPilot does not see SLURM."

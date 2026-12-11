@@ -19,8 +19,8 @@ def check_build_input_artifacts_registered(
     ), f"expected artifact registry {type(artifact_registry)} {artifact_registry}"
     errors = GBValidationErrors()
     solution = (
-        "You can use the `gb artifact push` to push a new dataset/model to Lakehouse"
-        + " or the `gb artifact register` command to register something already in Lakehouse."
+        "You can use the `gb artifact push` to push a new dataset/model to HuggingFace"
+        + " or the `gb artifact register` command to register something already on HuggingFace."
         + " Use the `--help` option to learn more details."
     )
     for target_name, target in build_config.targets.items():

@@ -19,20 +19,22 @@ gbserver is the build orchestration server for LLM.Build (Granite.Build). It man
 ### Virtual Environment Setup
 ```shell
 make venv        # standalone: [standalone,thirdparty,dev], PyPI only
-make ibm-venv    # IBM: [all,dev]; requires ARTIFACTORY_USER and ARTIFACTORY_API_KEY
 source .venv/bin/activate
 ```
 
 ### Running Tests
-`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. The non-obvious make targets:
+`pytest -s test` runs the suite (live tests take their secrets from the environment or a git-ignored `.env.test`, and skip the ones that need a secret that isn't set; see `docs/testing/README.md#live-test-secrets`); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
 ```shell
-make cicd-pr-test     # abbreviated CI set (coverage + parallel)
-make cicd-merge-test  # extended CI set (the `extended` marker)
+make test-pr          # live PR selection: test/unit and test/e2e, not extended (coverage + parallel)
+make test-merge       # test-pr plus the `extended` tests
 # `-setup` targets provision the venv and infra first:
 make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not ibm and not extended"
-make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM and kind
-make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs kind, socat, GNU netcat
-                   # if missing; needs docker + kubectl; leaves your current kube context as it was)
+make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
+make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs pinned kind + kubectl into the venv,
+                   # socat + GNU netcat if missing; needs docker; leaves your current kube context as it was)
+make templated-envs ENV_PARAMS_DIR=<dir>  # render the site environments (space://home/environments/<name>)
+                   # the real-cluster (BlueVela) tests need; they skip without them.
+                   # See configurations/templates/environments/README.md
 make kube-teardown # delete the kind cluster and remove gbserver's cloud_config from ~/.sky/config.yaml
 ```
 
@@ -54,8 +56,8 @@ make imagex     # cross-platform (for Mac ARM → linux/x86_64)
 ```shell
 gbserver --help
 gbserver rest-server --help
-gbserver build-watch --build-dir <dir>
-gbserver build-runner ...
+GBSERVER_MODE=standalone gbserver build-watch --build-dir <dir>   # server components need a mode
+GBSERVER_MODE=standalone gbserver build-runner ...
 ```
 
 ## Architecture
@@ -69,12 +71,12 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 - **buildwatcher/** — Watches for pending builds (PRs or local dirs) and dispatches runners as k8s jobs, processes, or threads (`GBSERVER_DEFAULT_BUILDRUNNER_TYPE`).
 - **storage/** — Persistence layer; `storage_factory.py` selects the backend (`sql/` PostgreSQL, `sqlite/` local) from `GBSERVER_METADATA_STORAGE`. `singleton_storage.py` is the global access point.
 - **types/** — Pydantic models. `constants.py` is the central `GBSERVER_*` env-var registry; `gbserverenvconfig.py` handles DEV/STAGING/PROD config.
-- **builtins/** — Built-in step implementations (gbstep, hfpull, hfpush, lhpull, lhpush, cosrclone, s3pull, s3push).
+- **builtins/** — Built-in step implementations (gbstep, hfpull, hfpush, cosrclone, s3pull, s3push).
 - **api/** (FastAPI, routes under `/api/v1`), **spacesecretmanager/**, **github/**, **messaging/**, **resilience/**, **metrics/**, **monitoring/**, **environment/** (k8s, LSF) — self-explanatory by name.
 
 ### Test Layout (`test/`)
 
-- **conftest.py** — Session fixture fetching test secrets from IBM Cloud Secret Manager via `GBTEST_SPS_IBMCLOUD_API_KEY`; also dumps build state on pytest failure.
+- **conftest.py** — Session setup loading the live test secrets (environment, `.env.test`, and plugins implementing the `pytest_gbtest_load_test_env` hook in `libgbtest/hookspecs.py`); also dumps build state on pytest failure.
 - **unit/** — Mirrors source structure. `secret_manager`-marked tests need real IBM Cloud and are excluded by default.
 - Parallelism via `pytest-xdist` `--dist=loadgroup`.
 
@@ -82,12 +84,11 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 
 The central registry is `src/gbserver/types/constants.py`. All gbserver env vars use the `GBSERVER_` prefix. Key ones for development:
 
-- `GB_ENVIRONMENT` — DEV, STAGING, PROD, or STANDALONE (controls cluster, namespace, Lakehouse config, and standalone-mode defaults)
+- `GBSERVER_MODE` — `standalone` (default) or `shared`; a shared server sets its own settings (`GBSERVER_DEPLOYMENT_CONFIG` / `GBSERVER_*`, see docs/configuration/deployment.md). The `gb` CLI picks its server by context (`gb config use-context`, `--context`, `GB_CONTEXT`).
 - `GBSERVER_GITHUB_TOKEN` — GitHub Enterprise access token
 - `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` — `job` (k8s), `process`, or `thread` (useful for local dev: set to `thread` to avoid needing a cluster)
 - `GBSERVER_METADATA_STORAGE` — Storage backend selection (default: `sql`)
-- `GBTEST_SPS_IBMCLOUD_API_KEY` — IBM Cloud API key for test secret retrieval
-- `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY` — Required for `make ibm-venv` (dmf-lib installation)
+- `GBTEST_ENV_FILE` — env file for the live test secrets (default: `.env.test` at the repo root)
 
 ## Code Style
 
@@ -105,7 +106,7 @@ The `frontend/` directory is a yarn workspace: `frontend/packages/ui-core` holds
 The IBM-internal deployment (a separate repo, `gb-ui`) depends on both as external packages and layers its own auth/env-switcher/internal-only pages on top — see that repo's `CLAUDE.md`. Two independent distribution mechanisms exist:
 
 - **Frontend**: `scripts/publish-ui-core.sh` runs `git subtree split --prefix=frontend/packages/ui-core` and tags the result `ui-core-<tag>` per release (the subtree split's own temp branch is deleted once the tag exists), that `gb-ui`'s `package.json` depends on via yarn's git shorthand (e.g. `ibm-granite/granite.build#ui-core-v0.3.4`).
-- **Backend**: `src/gb_ui_backend/` carries its own nested `pyproject.toml` (distribution name `granite-build-analytics`), independent of the root `pyproject.toml`'s `analytics`/`standalone`/`chat` extras below. This lets `gb-ui` depend on `pip install "granite-build-analytics @ git+https://github.com/ibm-granite/granite.build.git@<tag>#subdirectory=src/gb_ui_backend"` without pulling in the whole granite.build distribution (gbserver, gbcli, etc.). `src/gbcommon/` (needed for one `parse_boolean` helper) is bundled into the same nested distribution rather than declared as its own dependency — pip does not reliably resolve a *nested* package's own relative `file:` dependency against that package's own directory, only against the top-level install's CWD, so bundling avoids the problem entirely. Since `gb_ui_backend` only touches `gbcommon.types.{gbenvconfig,constants}` (no `gbserver` dependency), the rest of `gbcommon` rides along inertly.
+- **Backend**: `src/gb_ui_backend/` carries its own nested `pyproject.toml` (distribution name `granite-build-analytics`), independent of the root `pyproject.toml`'s `analytics`/`standalone`/`chat` extras below. This lets `gb-ui` depend on `pip install "granite-build-analytics @ git+https://github.com/ibm-granite/granite.build.git@<tag>#subdirectory=src/gb_ui_backend"` without pulling in the whole granite.build distribution (gbserver, gbcli, etc.). `src/gbcommon/` (needed for one `parse_boolean` helper) is bundled into the same nested distribution rather than declared as its own dependency — pip does not reliably resolve a *nested* package's own relative `file:` dependency against that package's own directory, only against the top-level install's CWD, so bundling avoids the problem entirely. Since `gb_ui_backend` only touches `gbcommon.types.constants` (no `gbserver` dependency), the rest of `gbcommon` rides along inertly.
   - The nested distribution deliberately has no `chat`/`chat-anthropic` extras (unlike the root `pyproject.toml`'s, see "Agent Chat" below): Agent Chat's tool-calling loop spawns `gbmcp`, whose tools call `gbcli`'s `GBClient` — pulling in essentially all of `gbcli`'s `services/` layer and most of this repo's base dependency list (click, requests, PyYAML, GitPython, huggingface-hub, jsonschema, pandas, pyarrow, ...). Bundling that would defeat the point of the nested package. A `gb-ui`-style nested-only install therefore does not get Agent Chat; it would need a full `granite.build[chat]` install alongside `granite-build-analytics` for that feature to work.
   - Similarly, `gbserver` imports elsewhere in `gb_ui_backend` (e.g. build.yaml extraction from archives) are lazy and guarded, so a nested-only install doesn't fail loudly — it just silently loses that functionality. "No `gbserver` dependency" above is about `gbcommon` specifically, not a blanket guarantee for all of `gb_ui_backend`.
   - `gbcommon` ships in both the root distribution and this nested one. Functionally inert as described above, but a consumer who installs both `granite.build[...]` and `granite-build-analytics` into the same environment ends up with two copies contributing to one `gbcommon` import path — last-writer-wins by `sys.path` order.

@@ -178,6 +178,66 @@ class TestOnPolicyBlockGating:
         )
         assert all(k in config for k in self.ONLINE_KEYS)
 
+    @pytest.mark.parametrize("lmo", ["false", "true"])
+    def test_off_policy_refuses_the_sampled_opd_switch(self, tmp_path, lmo):
+        """use_sampled_opd_loss is one of these keys, so off-policy it was dropped with
+        exit 0 and the run trained plain JSD. It selects the objective, so it is refused
+        rather than dropped, as the distill recipe refuses it off-policy."""
+        result = _render(
+            tmp_path,
+            total_nodes=1,
+            extra=[
+                "--lmbda",
+                "0.0",
+                "--use-sampled-opd-loss",
+                "true",
+                "--last-message-only",
+                lmo,
+            ],
+            expect_rc=2,
+        )
+        assert "use_sampled_opd_loss" in result.stderr
+        assert "vllm_num_servers" in result.stderr
+
+    def test_on_policy_refuses_the_sampled_opd_switch_below_lmbda_1(self, tmp_path):
+        """CustomGOLDConfig requires lmbda 1.0 for it; the arm already refused other
+        values, the switch alone rendered them for the trainer to refuse at startup."""
+        on_policy = ["--vllm-num-servers", "1", "--last-message-only", "true"]
+        sopd = ["--use-sampled-opd-loss", "true"]
+        result = _render(
+            tmp_path, extra=[*on_policy, *sopd, "--lmbda", "0.5"], expect_rc=2
+        )
+        assert "use_sampled_opd_loss" in result.stderr and "1.0" in result.stderr
+        config = _render(tmp_path, extra=[*on_policy, *sopd, "--lmbda", "1.0"])
+        assert config["use_sampled_opd_loss"] is True and config["lmbda"] == 1.0
+
+    @pytest.mark.parametrize(
+        "extra, needle",
+        [
+            (["--last-message-only", "false"], "last_message_only"),
+            (
+                ["--last-message-only", "true", "--use-liger-fused-jsd", "true"],
+                "use_liger_fused_jsd",
+            ),
+        ],
+        ids=["last-message-only-false", "liger"],
+    )
+    def test_on_policy_refuses_the_sampled_opd_switch_as_custom_gold_config_does(
+        self, tmp_path, extra, needle
+    ):
+        """CustomGOLDConfig refuses use_sampled_opd_loss without last_message_only and
+        with use_liger_fused_jsd; LOSS_ARMS refused both for the arm, the switch alone
+        rendered them for the trainer to refuse at startup."""
+        on_policy = ["--vllm-num-servers", "1", "--lmbda", "1.0"]
+        sopd = ["--use-sampled-opd-loss", "true"]
+        result = _render(tmp_path, extra=[*on_policy, *sopd, *extra], expect_rc=2)
+        assert "use_sampled_opd_loss" in result.stderr and needle in result.stderr
+
+    def test_off_policy_takes_the_sampled_opd_switch_off(self, tmp_path):
+        """False is the default, and off-policy it is still not emitted."""
+        config = _render(tmp_path, extra=["--use-sampled-opd-loss", "false"])
+        assert "use_sampled_opd_loss" not in config
+
     def test_off_policy_still_carries_lmbda_and_beta(self, tmp_path):
         """These are loss knobs, not online-only ones; lmbda=0 IS off-policy."""
         config = _render(tmp_path)
@@ -196,6 +256,17 @@ class TestNodeSplitValidation:
 
     def test_rejects_servers_exceeding_node_count(self, tmp_path):
         _render(tmp_path, total_nodes=2, extra=["--vllm-num-servers", "3"], expect_rc=2)
+
+    @pytest.mark.parametrize("servers", ["-1", "-2"])
+    def test_rejects_a_negative_server_count(self, tmp_path, servers):
+        """A negative count compares as off-policy, so the renderer's split checks
+        never fire and the template's node arithmetic subtracts it instead:
+        accelerate would launch with --num_machines nodes+1 on a nodes allocation
+        and wait at rendezvous for a machine that never joins."""
+        result = _render(
+            tmp_path, total_nodes=2, extra=["--vllm-num-servers", servers], expect_rc=2
+        )
+        assert "vllm_num_servers must be >= 0" in result.stderr
 
     def test_rejects_on_policy_on_a_single_node(self, tmp_path):
         """The floor is 2: one server plus one trainer."""
@@ -571,8 +642,101 @@ class TestLossArms:
         result = _render(
             tmp_path, extra=["--loss-arm", "ce", "--lmbda", "0.5"], expect_rc=2
         )
-        assert "requires lmbda=0.0" in result.stderr
+        assert "requires lmbda=0.0 at every step" in result.stderr
         assert "not a control" in result.stderr
+
+    @pytest.mark.parametrize(
+        "arm, ramp",
+        [
+            ("sampled_opd", ["--lmbda", "1.0", "--lmbda-init", "0.0"]),
+            ("ce", ["--lmbda", "0.0", "--lmbda-init", "0.5"]),
+        ],
+        ids=["sampled_opd-0-to-1", "ce-0.5-to-0"],
+    )
+    def test_an_lmbda_eq_arm_refuses_a_linear_schedule(self, tmp_path, arm, ramp):
+        """#793: under lmbda_schedule linear, lmbda is the ramp's END value, so a 0 -> 1
+        ramp passed sampled_opd's lmbda_eq 1.0 and drew corpus batches until its end (and
+        a 0.5 -> 0 ramp passed ce's lmbda_eq 0.0 and generated). An lmbda_eq arm needs lmbda at its
+        value at every step: a ramp that moves is refused (one that does not, below)."""
+        extra = [
+            "--loss-arm",
+            arm,
+            "--vllm-num-servers",
+            "1",
+            "--lmbda-schedule",
+            "linear",
+        ]
+        extra += ["--last-message-only", "true", *ramp]
+        result = _render(tmp_path, total_nodes=2, extra=extra, expect_rc=2)
+        assert f"loss_arm='{arm}' requires lmbda=" in result.stderr
+        assert "at every step" in result.stderr
+        assert "linear from lmbda_init=" in result.stderr
+        assert "Set lmbda_schedule constant" in result.stderr
+
+    def test_the_sampled_opd_arm_accepts_a_linear_schedule_that_does_not_move(
+        self, tmp_path
+    ):
+        """lmbda 1.0 at every step is what the loss needs: a 1 -> 1 ramp is that."""
+        extra = ["--loss-arm", "sampled_opd", "--use-sampled-opd-loss", "true"]
+        extra += [
+            "--vllm-num-servers",
+            "1",
+            "--lmbda",
+            "1.0",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            "1.0",
+        ]
+        extra += ["--last-message-only", "true"]
+        cfg = _render(tmp_path, total_nodes=2, extra=extra)
+        assert cfg["use_sampled_opd_loss"] is True and cfg["lmbda_init"] == 1.0
+
+    def test_the_ce_arm_with_a_linear_schedule_that_does_not_move(self, tmp_path):
+        """ce 0 -> 0: lmbda is 0.0 at every step, so the arm's gate passes (the linear
+        schedule itself needs a vLLM server, as it always did)."""
+        extra = [
+            "--loss-arm",
+            "ce",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            "0.0",
+        ]
+        extra += ["--vllm-num-servers", "1"]
+        cfg = _render(tmp_path, extra=extra)
+        assert cfg["use_ce_loss"] is True and cfg["lmbda"] == 0.0
+
+    def test_the_sampled_opd_switch_refuses_a_linear_schedule(self, tmp_path):
+        """#793, the switch form (no arm): refused by the renderer, as CustomGOLDConfig
+        refuses it."""
+        lmbda_init = "0.0"
+        extra = ["--use-sampled-opd-loss", "true", "--vllm-num-servers", "1"]
+        extra += [
+            "--lmbda",
+            "1.0",
+            "--lmbda-schedule",
+            "linear",
+            "--lmbda-init",
+            lmbda_init,
+        ]
+        extra += ["--last-message-only", "true"]
+        result = _render(tmp_path, total_nodes=2, extra=extra, expect_rc=2)
+        assert "use_sampled_opd_loss requires lmbda 1.0 at every step" in result.stderr
+
+    def test_the_sampled_opd_arm_renders_at_a_constant_lmbda_one(self, tmp_path):
+        extra = [
+            "--loss-arm",
+            "sampled_opd",
+            "--vllm-num-servers",
+            "1",
+            "--lmbda",
+            "1.0",
+        ]
+        extra += ["--use-sampled-opd-loss", "true", "--last-message-only", "true"]
+        cfg = _render(tmp_path, total_nodes=2, extra=extra)
+        assert cfg["use_sampled_opd_loss"] is True and cfg["lmbda"] == 1.0
+        assert cfg.get("lmbda_schedule", "constant") == "constant"
 
     def test_ce_renders_at_lmbda_zero(self, tmp_path):
         assert _render(tmp_path, extra=["--loss-arm", "ce"])["use_ce_loss"] is True
@@ -701,7 +865,7 @@ class TestLossArms:
             extra=["--loss-arm", "sampled_opd", "--vllm-num-servers", "1"],
             expect_rc=2,
         )
-        assert "requires lmbda=1.0" in result.stderr
+        assert "requires lmbda=1.0 at every step" in result.stderr
 
 
 class TestTheArmTableCannotDeclareAnUnenforcedRequirement:
@@ -1123,6 +1287,15 @@ _GOLD_REQUIRED_ARGS = [
 _RENDERER_DEFAULTS_THE_TEMPLATE_DOES_NOT_PASS = {
     # Passed, but from the `vllm` input binding (empty when unbound), not from config.
     "--vllm-server-url",
+    # Passed only when some `tracking:` key is set, so a run that tracks nothing renders the
+    # run script it rendered before (golden_run_scripts.json). test_step_template.py's
+    # TestTracking renders the block both ways.
+    "--tracking-tool",
+    "--clearml-project",
+    "--clearml-run-name",
+    "--wandb-entity",
+    "--wandb-project",
+    "--wandb-run-name",
 }
 
 # Template defaults that deliberately differ from the renderer's, as (template, renderer).

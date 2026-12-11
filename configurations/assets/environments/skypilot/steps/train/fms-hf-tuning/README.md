@@ -338,7 +338,7 @@ check.
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
-`space://environments/skypilot/slurm/bluevela`):
+`space://home/environments/skypilot-slurm`):
 
 - **The image is cached automatically.** Environments with a `slurm_image_cache`
   (`bluevela` has one) import the registry image once into a shared `.sqsh`; the

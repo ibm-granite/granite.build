@@ -15,9 +15,9 @@ config:
   # the split). An explicit empty list treats no org as Enterprise.
   # Matching is case-insensitive exact match on the org name.
   #
-  # Keep in sync with hf_enterprise_organizations in
-  # src/gbcommon/types/gbenvconfig.py, which gbcli uses for `gb artifact push`
-  # (the CLI cannot read this file — it is loaded server-side only).
+  # A standalone server advertises this list to gbcli (`gb artifact push`) via
+  # /api/v1/deployment-config; a shared server advertises
+  # GBSERVER_HF_ENTERPRISE_ORGANIZATIONS instead.
   enterprise_organizations:
     - ibm-research
     - ibm-granite

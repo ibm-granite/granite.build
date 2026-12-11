@@ -195,7 +195,11 @@ LOSS_ARMS: Dict[str, Dict[str, Any]] = {
         # The dataclass's own rules, surfaced rather than coerced: quietly rewriting a
         # requested lmbda to satisfy a loss arm would change the experiment without saying so.
         "requires": {"lmbda_eq": 1.0, "last_message_only": True},
-        "why": "CustomGOLDConfig.__post_init__ demands both",
+        "why": (
+            "CustomGOLDConfig.__post_init__ demands both; lmbda 1.0 at every step, because "
+            "the loss is a policy gradient on the sampled token and scores a corpus batch "
+            "as if the student had sampled it (#793)"
+        ),
     },
     "uld": {
         "flags": {"use_uld_loss": True},
@@ -239,6 +243,8 @@ LOSS_ARMS: Dict[str, Dict[str, Any]] = {
 
 # Requirement kinds _validate_arm knows how to enforce. Named separately so a typo'd
 # requirement key is an error rather than a requirement that silently does not apply.
+# lmbda_eq means "lmbda is this value at EVERY step" (see _lmbda_always), not "the
+# lmbda argument, which under a linear schedule is only the ramp's end value, equals it".
 _REQUIREMENT_KINDS = frozenset(
     {"lmbda_eq", "lmbda_strictly_between", "beta_strictly_between", "last_message_only"}
 )
@@ -275,6 +281,30 @@ def _lmbda_range_enters(args: argparse.Namespace, bound: Tuple[float, float]) ->
     if lo == hi:
         return bound[0] < lo < bound[1]
     return lo < bound[1] and hi > bound[0]
+
+
+def _lmbda_always(args: argparse.Namespace, value: float) -> bool:
+    """Whether lmbda is ``value`` at every step.
+
+    A constant schedule is. A linear one is only when it never moves (lmbda_init equals
+    lmbda equals ``value``): ``lmbda`` is the ramp's END value, so a ramp that moves has
+    other values before it (#793). Judged by value, as _lmbda_range_enters does.
+    """
+    if args.lmbda != value:
+        return False
+    if args.lmbda_schedule == "linear":
+        return float(args.lmbda_init) == value
+    return True
+
+
+def _lmbda_fix(args: argparse.Namespace, value: float) -> str:
+    """How to satisfy an lmbda-at-every-step requirement, for the schedule `args` has."""
+    if args.lmbda_schedule == "linear":
+        return (
+            f"Set lmbda_schedule constant with lmbda {value} (and drop lmbda_init and the "
+            f"ramp window), or set lmbda_init and lmbda both to {value}"
+        )
+    return f"Set lmbda {value} explicitly rather than having it changed for you"
 
 
 def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
@@ -317,10 +347,18 @@ def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
     # to read it: a requirement that exists, reads as enforced, and is not. The final branch
     # makes that impossible.
     for kind, bound in arm.get("requires", {}).items():
-        if kind == "lmbda_eq" and args.lmbda != bound:
+        # lmbda at this value at every step: under a linear schedule lmbda is only the ramp's
+        # END value, and every step before the end draws at another value (#793).
+        if kind == "lmbda_eq" and not _lmbda_always(args, bound):
+            got = f"lmbda={args.lmbda}" + (
+                f" (linear from lmbda_init={args.lmbda_init})"
+                if args.lmbda_schedule == "linear"
+                else ""
+            )
             raise ValueError(
-                f"loss_arm={args.loss_arm!r} requires lmbda={bound}; got {args.lmbda}."
-                f"{tail} Set lmbda explicitly rather than having it changed for you"
+                f"loss_arm={args.loss_arm!r} requires lmbda={bound} at every step (a "
+                f"constant schedule, or a linear one that does not move); got {got}."
+                f"{tail} {_lmbda_fix(args, bound)}"
             )
         if kind == "beta_strictly_between" and not bound[0] < args.beta < bound[1]:
             raise ValueError(
@@ -386,6 +424,21 @@ def _validate_arm(args: argparse.Namespace, *, online: bool) -> Dict[str, Any]:
 
 def build_config(args: argparse.Namespace) -> Dict[str, Any]:
     """Assemble the gold config mapping from parsed arguments."""
+    # Before `online` below and everything keyed on it: a negative count compares as
+    # off-policy there, so the external-server refusal would call it "vllm_num_servers
+    # is 0" and the node-split checks would be skipped -- while the step's template
+    # still subtracts the count from the allocation, which is what actually breaks.
+    if args.vllm_num_servers < 0:
+        raise ValueError(
+            f"vllm_num_servers must be >= 0; got {args.vllm_num_servers}. A negative "
+            "count compares as off-policy here, but the step's template still "
+            "subtracts it from the node count, so it would launch accelerate with "
+            f"--num_machines {args.total_nodes - args.vllm_num_servers} on the "
+            f"{args.total_nodes}-node allocation and wait at rendezvous for a machine "
+            "that never joins, and the inflated resume world size would move complete "
+            "checkpoints aside as incomplete. Set 0 for off-policy or the number of "
+            "vLLM servers for on-policy"
+        )
     online = args.vllm_num_servers > 0
     # An EXTERNAL server (its URL arrives from another target's mem:// binding)
     # is not part of this allocation, so none of this allocation's nodes is taken
@@ -610,6 +663,39 @@ def build_config(args: argparse.Namespace) -> Dict[str, Any]:
             "the vLLM path's). Set vllm_num_servers > 0 for on-policy, or lmbda 0 for "
             "off-policy"
         )
+    # use_sampled_opd_loss is _ONLINE_ONLY, so off-policy it would be dropped like the other
+    # online keys. Unlike them it selects the objective: the run would train plain JSD while
+    # the config asks for the sampled-OPD loss. Refused, as the distill recipe refuses it.
+    # After _validate_arm, so loss_arm sampled_opd's own refusal is the one reported.
+    if args.use_sampled_opd_loss and not online:
+        raise ValueError(
+            "use_sampled_opd_loss is emitted only on the on-policy path (vllm_num_servers "
+            "> 0); off-policy it would be dropped and the run would train plain JSD instead "
+            "of the sampled-OPD loss. Set vllm_num_servers > 0 (the loss needs lmbda 1.0 "
+            "at every step), or leave use_sampled_opd_loss false"
+        )
+    # On-policy, the loss needs lmbda 1.0 at every step too. LOSS_ARMS refuses other values
+    # for the arm (_validate_arm); the switch alone left them for CustomGOLDConfig to refuse
+    # at startup. A linear schedule's lmbda is its END value: a ramp to 1.0 draws corpus
+    # batches, which the loss would score as if the student had sampled them (#793).
+    if args.use_sampled_opd_loss and not _lmbda_always(args, 1.0):
+        raise ValueError(
+            "use_sampled_opd_loss requires lmbda 1.0 at every step (a constant schedule, "
+            "or a linear one that does not move), as CustomGOLDConfig.__post_init__ does; "
+            f"got lmbda {args.lmbda}, lmbda_schedule {args.lmbda_schedule!r}, lmbda_init "
+            f"{args.lmbda_init}. {_lmbda_fix(args, 1.0)}"
+        )
+    # And its other two rules, for the same reason.
+    if args.use_sampled_opd_loss and not args.last_message_only:
+        raise ValueError(
+            "use_sampled_opd_loss requires last_message_only true, as "
+            "CustomGOLDConfig.__post_init__ does"
+        )
+    if args.use_sampled_opd_loss and args.use_liger_fused_jsd:
+        raise ValueError(
+            "use_sampled_opd_loss is incompatible with use_liger_fused_jsd, as "
+            "CustomGOLDConfig.__post_init__ says"
+        )
 
     # The one exception to _ONLINE_ONLY: keys an arm needs off-policy too. The trainer reads
     # last_message_only off-policy (the collator's labels), so dropping it there made the uld
@@ -633,7 +719,28 @@ def build_config(args: argparse.Namespace) -> Dict[str, Any]:
                 "opd_importance_sampling": args.opd_importance_sampling,
             }
         )
+
+    # Experiment tracking: emitted ONLY when non-empty, so a run that sets none renders the
+    # config it rendered before. Not validated here: gold.py hands these keys to tracking.py,
+    # which owns the rules (one tool, a complete config, credentials) and refuses a bad
+    # combination before the trainer is built.
+    for key in _TRACKING_KEYS:
+        value = (getattr(args, key) or "").strip()
+        if value:
+            config[key] = value
     return config
+
+
+# The tracking keys this renderer passes through, in tracking.py's ALL_CONFIG_FIELDS order.
+# They are CustomArguments fields in gold.py, so TrlParser accepts them.
+_TRACKING_KEYS = (
+    "tracking_tool",
+    "clearml_project",
+    "clearml_run_name",
+    "wandb_entity",
+    "wandb_project",
+    "wandb_run_name",
+)
 
 
 def _decode_escapes(value: str) -> str:
@@ -913,6 +1020,13 @@ def _parse_args(argv=None) -> argparse.Namespace:
     # the config file instead would bet on them being accepted config-file keys,
     # and TRL's parse_args_and_config rejects unknown top-level keys outright.
     p.add_argument("--vllm-server-url", default="")
+    # Experiment tracking (the step's `tracking:` block). Empty means unset.
+    p.add_argument("--tracking-tool", default="")
+    p.add_argument("--clearml-project", default="")
+    p.add_argument("--clearml-run-name", default="")
+    p.add_argument("--wandb-entity", default="")
+    p.add_argument("--wandb-project", default="")
+    p.add_argument("--wandb-run-name", default="")
     return p.parse_args(argv)
 
 

@@ -1,0 +1,102 @@
+# Entity relationships among a space and what it provides to a build.
+# Render: d2 --layout dagre --dagre-nodesep 120 --dagre-edgesep 40 docs/images/space-entities.d2 docs/images/space-entities.svg
+# Uses dagre, not elk: elk's top-down layout is about 0.7:1 (tall) and its left-to-right one
+# about 3:1. dagre, with the wider node and edge spacing above, gives about 1.35:1 and keeps
+# the larger labels from touching.
+# Each arrow points from the entity its label starts with to the one it ends with
+# (Target -> Output artifact reads "Target produces Output artifact"). The numbers at each end
+# give how many: 1 = exactly one, 0..1 = zero or one, 0..* = zero or more, 1..* = one or more.
+# Arrows leaving Space carry no number at the Space end: everything belongs to exactly one
+# space, and repeating "1" there only crowded the labels.
+# Fills show where an entity is defined: amber (build_part) is declared in a build.yaml, blue
+# (space_part) is provided by the space. Space itself is white with a heavier border. The
+# colour key is in the caption, not a d2-legend: d2 draws its legend text too small to read.
+# The order of the entity and relationship declarations below is deliberate: dagre places
+# boxes by declaration order, and this order gives 2 line crossings (the original gave 6).
+
+direction: down
+
+classes: {
+  space_box: {
+    style: {fill: "#ffffff"; stroke: "#2f5597"; stroke-width: 4; font-size: 34; bold: true}
+  }
+  build_part: {
+    style: {fill: "#fff4dc"; stroke: "#b58900"; stroke-width: 2; font-size: 34; bold: true}
+  }
+  space_part: {
+    style: {fill: "#e3edfa"; stroke: "#2f5597"; stroke-width: 2; font-size: 34; bold: true}
+  }
+  rel: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+  }
+  from_space: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    target-arrowhead.label: "0..*"
+  }
+  from_space_one: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    target-arrowhead.label: "1"
+  }
+  one_one: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "1"
+    target-arrowhead.label: "1"
+  }
+  one_many: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "1"
+    target-arrowhead.label: "0..*"
+  }
+  one_manyreq: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "1"
+    target-arrowhead.label: "1..*"
+  }
+  many_one: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "0..*"
+    target-arrowhead.label: "1"
+  }
+  many_manyreq: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "0..*"
+    target-arrowhead.label: "1..*"
+  }
+  many_optone: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "0..*"
+    target-arrowhead.label: "0..1"
+  }
+  many_many: {
+    style: {font-size: 28; stroke: "#5b6b7f"; stroke-width: 2}
+    source-arrowhead.label: "0..*"
+    target-arrowhead.label: "0..*"
+  }
+}
+
+input: "Input artifact" {class: build_part}
+asset_store: "Asset store" {class: space_part}
+environment: "Environment" {class: space_part}
+space: "Space" {class: space_box}
+step: "Step" {class: space_part}
+output: "Output artifact" {class: build_part}
+target: "Target" {class: build_part}
+build: "Build" {class: build_part}
+secret_manager: "Secret manager" {class: space_part}
+
+environment -> asset_store: "can pull/push via" {class: many_many}
+output -> asset_store: "located by URI in" {class: many_one}
+input -> output: "binds to (upstream)" {class: many_optone}
+space -> step: "provides" {class: from_space}
+space -> secret_manager: "resolves secrets via" {class: from_space_one}
+space -> environment: "provides" {class: from_space}
+target -> step: "executes in order" {class: many_manyreq}
+target -> environment: "runs in" {class: many_one}
+environment -> secret_manager: "names secrets in" {class: many_many}
+space -> build: "runs" {class: from_space}
+build -> target: "contains" {class: one_manyreq}
+step -> secret_manager: "declares secrets from" {class: many_many}
+input -> asset_store: "located by URI in" {class: many_one}
+space -> asset_store: "provides" {class: from_space}
+target -> input: "consumes" {class: one_many}
+target -> output: "produces" {class: one_many}

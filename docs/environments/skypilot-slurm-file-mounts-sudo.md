@@ -1,8 +1,7 @@
 # `file_mounts` on sudo-less SLURM (symlink wrap)
 
 **Status:** fixed by [`sky_patches.py`](../../src/gbserver/utils/sky_patches.py) until the fix
-lands in SkyPilot. Covered by `test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_dpk_pii.py`
-(green on BlueVela SLURM 2026-09-28).
+lands in SkyPilot. Verified with a bare `dpk` step on BlueVela SLURM (2026-09-28).
 
 **Affects:** a **bare (non-containerized)** step with an absolute or relative `file_mounts`
 destination on a `skypilot`/`slurm` environment that sets a SLURM `workdir` and whose SSH user

@@ -5,7 +5,10 @@ PORTED from the upstream gb-steps-collection-post-training step collection:
   path   steps/distill-sft/test/test_render_sft_config.py
   commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
 
-Divergences from upstream:
+Now edited here, not re-synced from upstream (steps/train/distill/src/VENDORED.md lists the
+local changes). Divergences from upstream:
+  - the step names, and the tracking tool and `report_to` handling (#752), as VENDORED.md
+    lists them.
   - upstream's sys.path inserts are removed. conftest.py resolves the step's own src/ and
     the shared distillation package (from the in-repo steps/train/distill/src).
   - the PARITY TESTS read the treatment from this repo: logit-distill's renderer
@@ -381,6 +384,7 @@ def test_student_and_corpus_land_on_the_keys_the_trainer_reads():
 def test_tracking_keys_are_omitted_when_empty():
     cfg = render(parse())
     for key in (
+        "tracking_tool",
         "clearml_project",
         "clearml_run_name",
         "wandb_entity",
@@ -391,7 +395,17 @@ def test_tracking_keys_are_omitted_when_empty():
 
 
 def test_tracking_keys_are_emitted_stripped_when_set():
-    cfg = render(parse("--clearml-project", " distill ", "--wandb-project", "kd"))
+    cfg = render(
+        parse(
+            "--tracking-tool",
+            " clearml ",
+            "--clearml-project",
+            " distill ",
+            "--wandb-project",
+            "kd",
+        )
+    )
+    assert cfg["tracking_tool"] == "clearml"
     assert cfg["clearml_project"] == "distill"
     assert cfg["wandb_project"] == "kd"
     assert "wandb_entity" not in cfg
@@ -411,6 +425,45 @@ def test_no_run_name_is_defaulted_here():
 def test_extra_yaml_can_add_a_key():
     cfg = render(parse("--extra-config-yaml", "bf16: true"))
     assert cfg["bf16"] is True
+
+
+@pytest.mark.parametrize("value", ["tensorboard", "[tensorboard]"])
+def test_extra_yaml_may_turn_on_tensorboard(value):
+    """TensorBoard writes local files only, and extra_config_yaml is the one way to ask for it
+    in this step; tracking.py keeps it in report_to beside the chosen tool."""
+    cfg = render(parse("--extra-config-yaml", f"report_to: {value}"))
+    assert cfg["report_to"] in ("tensorboard", ["tensorboard"])
+
+
+@pytest.mark.parametrize("value", ["none", "[none]", "[]", "[ ]"])
+def test_extra_yaml_may_turn_report_to_off(value):
+    """`none`, `[none]` and `[]` only turn integrations off, so they cannot conflict with the
+    tracking block. Configs use them to silence integrations; all come out as the empty list.
+    """
+    cfg = render(parse("--extra-config-yaml", f"report_to: {value}"))
+    assert cfg["report_to"] == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "all",
+        "wandb",
+        "[clearml, tensorboard]",
+        "[none, wandb]",
+        # transformers crashes on "none" next to another integration ("none is not supported").
+        "[none, tensorboard]",
+        "[tensorboard, none]",
+        "null",
+        "''",
+        "{a: 1}",
+    ],
+)
+def test_extra_yaml_cannot_set_report_to(value):
+    """The tracking block chooses the tool; `report_to: all` here would turn on every
+    installed integration, whatever tracking.tool says."""
+    with pytest.raises(ConfigError, match="tracking.tool"):
+        render(parse("--extra-config-yaml", f"report_to: {value}"))
 
 
 def test_extra_yaml_cannot_override_a_contract_key():
@@ -931,9 +984,10 @@ def test_the_keys_both_steps_take_include_the_batch_shape():
 
 
 def test_this_steps_tracking_keys_default_to_off():
-    """logit-distill renders no tracking keys, so there is no surface to compare. This step's
-    five default to empty, so a run tracks nothing unless the recipe says where."""
+    """Both steps pass the same six tracking keys (tracking.py's ALL_CONFIG_FIELDS), all
+    empty by default, so a run tracks nothing unless the recipe says where."""
     keys = {
+        "tracking_tool",
         "clearml_project",
         "clearml_run_name",
         "wandb_entity",

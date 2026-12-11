@@ -279,12 +279,15 @@ def test_a_selection_names_the_dir(step, tmp_path, options, name):
         "env_url=http://e:1",
         "env_port=2000",
         "max_judge_invalid_frac=0.2",
+        # bfcl's: BFCL's own flag, which only adds the prompt to the result
+        # logs; no checker reads an input log, so no score can change.
+        "include_input_log=true",
     ],
 )
 def test_an_operational_option_leaves_the_dir_alone(step, tmp_path, option):
     # Worker counts, the timeout and retries of a call whose failure is left
-    # out of the score and retried on resume, the environment's address and a
-    # failure threshold: none changes a reported score.
+    # out of the score and retried on resume, the environment's address, a
+    # failure threshold, and the input log: none changes a reported score.
     proc = _run_until_output_dir(
         step, tmp_path, benchmark="lm-eval", options=f"tasks=x {option}"
     )

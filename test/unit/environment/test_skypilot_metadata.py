@@ -9,9 +9,11 @@ Exercises the pure helpers in ``_skypilot_metadata`` that turn a step's
 ``--comment`` string. No cluster required.
 """
 
+import logging
+
 from gbserver.environment._skypilot_metadata import (
     _MAX_COMMENT_VALUE_LEN,
-    apply_slurm_comment_override,
+    merge_slurm_sbatch_options,
     normalize_run_metadata,
     task_metadata_comment,
     task_metadata_labels,
@@ -120,22 +122,53 @@ def test_step_uri_preserved_in_comment():
     assert task_metadata_comment(run_metadata) == "step_uri=space://steps/foo/bar"
 
 
-def test_apply_slurm_comment_override_sets_nested_key():
-    """The override helper writes slurm.sbatch_options.comment in place."""
+def test_merge_sets_comment_and_keeps_other_overrides():
+    """The comment lands under slurm.sbatch_options; other keys are untouched."""
     overrides: dict = {"docker": {"run_options": ["--gpus", "all"]}}
-    apply_slurm_comment_override(overrides, _FULL_RUN_METADATA)
+    merge_slurm_sbatch_options(overrides, {}, _FULL_RUN_METADATA)
     assert overrides["slurm"]["sbatch_options"]["comment"] == task_metadata_comment(
         _FULL_RUN_METADATA
     )
-    # Existing keys are left untouched.
     assert overrides["docker"] == {"run_options": ["--gpus", "all"]}
 
 
-def test_apply_slurm_comment_override_noop_when_empty():
-    """No comment -> no slurm section added to the overrides."""
+def test_merge_noop_when_nothing_to_set():
+    """No comment and no sbatch_options -> no slurm section added."""
     overrides: dict = {}
-    apply_slurm_comment_override(overrides, {})
+    merge_slurm_sbatch_options(overrides, {}, {})
     assert overrides == {}
+
+
+def test_merge_keeps_existing_slurm_options():
+    overrides: dict = {"slurm": {"sbatch_options": {"time": 60}, "other": 1}}
+    merge_slurm_sbatch_options(overrides, {"qos": "high"}, {"build_id": "b1"})
+    assert overrides["slurm"] == {
+        "sbatch_options": {"time": 60, "qos": "high", "comment": "build_id=b1"},
+        "other": 1,
+    }
+
+
+def test_merge_step_comment_cannot_replace_the_tag(caplog):
+    """The tag decides visibility and attribution, so a step's comment is ignored."""
+    overrides: dict = {}
+    with caplog.at_level(logging.WARNING):
+        merge_slurm_sbatch_options(
+            overrides,
+            {"comment": "build_id=forged;space=other", "time": 60},
+            {"build_id": "b1"},
+        )
+    assert overrides["slurm"]["sbatch_options"] == {
+        "comment": "build_id=b1",
+        "time": 60,
+    }
+    assert "sbatch_options.comment is ignored" in caplog.text
+
+
+def test_merge_step_comment_kept_when_there_is_no_tag():
+    """With nothing to track, a step's own comment passes through."""
+    overrides: dict = {}
+    merge_slurm_sbatch_options(overrides, {"comment": "operator-note"}, {})
+    assert overrides["slurm"]["sbatch_options"] == {"comment": "operator-note"}
 
 
 def test_normalize_run_metadata_passthrough_dict():

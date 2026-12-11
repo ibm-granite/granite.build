@@ -52,7 +52,7 @@ def skypilot_standalone():
     sources are passed through; elsewhere they are refused (see
     TestHostedMountSources).
     """
-    with patch("gbserver.environment.skypilot.is_standalone", return_value=True):
+    with patch("gbserver.environment.skypilot.is_standalone_server", return_value=True):
         yield
 
 
@@ -182,7 +182,9 @@ class TestHostedMountSources:
 
     @pytest.fixture(autouse=True)
     def _hosted(self):
-        with patch("gbserver.environment.skypilot.is_standalone", return_value=False):
+        with patch(
+            "gbserver.environment.skypilot.is_standalone_server", return_value=False
+        ):
             yield
 
     @pytest.mark.parametrize(
@@ -576,23 +578,20 @@ class TestLaunchSkypilot:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "infra, ssh_hpc, lsf_cluster",
+        "infra, ssh_hpc",
         [
-            ("lsf/bluevela/normal", True, "bluevela"),
-            ("slurm/mycluster/gpu", True, None),
-            ("k8s", False, None),
-            ("aws", False, None),
+            ("slurm/mycluster/gpu", True),
+            ("k8s", False),
+            ("aws", False),
         ],
     )
     async def test_launch_registers_the_poll_failure_grace(
-        self, skypilot_env, infra, ssh_hpc, lsf_cluster
+        self, skypilot_env, infra, ssh_hpc
     ):
-        """What switches the poll loop's grace and `bjobs` check on in
-        production: an SSH HPC launch registers for the grace, and an LSF one
-        also records the ~/.lsf/config host to ask."""
+        """What switches the poll loop's grace on in production: an SSH HPC
+        launch registers for the grace."""
         mock_sky = MagicMock()
         mock_sky.launch = MagicMock(return_value="req-123")
-        # The handle carries the name SkyPilot submitted the LSF job under.
         handle = MagicMock(cluster_name_on_cloud="gb-test-launch-hpc-0a1b2c3d")
         mock_sky.stream_and_get = MagicMock(return_value=(42, handle))
         launch_id = "test-launch-hpc"
@@ -607,10 +606,6 @@ class TestLaunchSkypilot:
                 config={},
             )
         assert (launch_id in skypilot_env._ssh_hpc_launches) is ssh_hpc
-        assert skypilot_env._lsf_clusters.get(launch_id) == lsf_cluster
-        assert skypilot_env._lsf_job_names.get(launch_id) == (
-            "gb-test-launch-hpc-0a1b2c3d" if lsf_cluster else None
-        )
 
     @pytest.mark.asyncio
     async def test_launch_embeds_target_and_build_in_cluster_name(self, skypilot_env):
@@ -873,6 +868,44 @@ class TestLaunchSkypilot:
             )
         probe.assert_called_once_with("onlyhost")
         assert kwargs.get("memory") == "10+"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "infra, has_rotator, installs",
+        [
+            ("slurm/mycluster", True, True),
+            ("slurm/mycluster", False, False),
+            ("lsf/mycluster", True, False),
+            ("kubernetes", True, False),
+        ],
+    )
+    async def test_sky_key_installed_only_for_slurm_with_rotator(
+        self, skypilot_env, infra, has_rotator, installs
+    ):
+        """The login key becomes sky-key only on Slurm launches with SSH config."""
+        rotator = (
+            MagicMock(target_alias="mycluster", target_identity_file="/keys/login")
+            if has_rotator
+            else None
+        )
+        with (
+            patch.object(
+                skypilot_env, "_prepare_ssh_for_launch", AsyncMock(return_value=rotator)
+            ),
+            patch(
+                "gbserver.environment.skypilot._slurm_tracks_memory", return_value=False
+            ),
+            patch("gbserver.environment.skypilot.install_sky_key") as install,
+        ):
+            await self._launch_and_capture_resources(
+                skypilot_env,
+                launcher_config={"run": "echo hi", "resources": {"infra": infra}},
+                config={},
+            )
+        if installs:
+            install.assert_called_once_with("/keys/login")
+        else:
+            install.assert_not_called()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1368,14 +1401,13 @@ class TestSkypilotComputeConfigResources:
         )
         # empty compute_config yields no floor.
         assert env._resources_from_compute_config({}) == {}
-        # On slurm/lsf the memory floor is dropped (bare HPC schedulers often
+        # On slurm the memory floor is dropped (bare HPC schedulers often
         # don't track memory as a consumable resource), and cpus stays a bare
-        # int (the "+" form crashes SkyPilot's LSF cloud).
-        for hpc_cloud in ("slurm", "lsf"):
-            assert env._resources_from_compute_config(
-                {"num_cpus_per_node": 3, "total_memory_per_node": "2Gi"},
-                cloud=hpc_cloud,
-            ) == {"cpus": 3}
+        # int (SLURM matches CPUs directly).
+        assert env._resources_from_compute_config(
+            {"num_cpus_per_node": 3, "total_memory_per_node": "2Gi"},
+            cloud="slurm",
+        ) == {"cpus": 3}
         # Non-HPC clouds keep both floors, each as a minimum.
         assert env._resources_from_compute_config(
             {"num_cpus_per_node": 3, "total_memory_per_node": "2Gi"}, cloud="k8s"
@@ -1384,7 +1416,7 @@ class TestSkypilotComputeConfigResources:
     def test_slurm_memory_floor_applied_when_cluster_tracks_memory(self):
         """Issue #657: on a SLURM cluster that tracks memory (CR_*_Memory) the
         memory floor is applied, so a step's total_memory_per_node becomes
-        #SBATCH --mem instead of SkyPilot's 1 GB per CPU. LSF ignores the flag."""
+        #SBATCH --mem instead of SkyPilot's 1 GB per CPU."""
         from gbserver.environment.skypilot import Skypilot
 
         env = Skypilot(event_q=asyncio.Queue())
@@ -1394,9 +1426,6 @@ class TestSkypilotComputeConfigResources:
         ) == {"cpus": 3, "memory": "2+"}
         assert env._resources_from_compute_config(
             cc, cloud="slurm", memory_tracked=False
-        ) == {"cpus": 3}
-        assert env._resources_from_compute_config(
-            cc, cloud="lsf", memory_tracked=True
         ) == {"cpus": 3}
 
     @pytest.mark.parametrize(
@@ -1441,8 +1470,8 @@ class TestSkypilotComputeConfigResources:
         type has exactly 3 vCPUs), so provisioning dies with the same "Catalog
         does not contain any instances satisfying the request" failure the
         memory floor hit. Emitting ``"3+"`` lets SkyPilot pick the smallest
-        instance with at least that many vCPUs. slurm/lsf keep the bare int (the
-        ``"+"`` form crashes SkyPilot's LSF cloud).
+        instance with at least that many vCPUs. slurm keeps the bare int (SLURM
+        matches CPUs directly).
         """
         from gbserver.environment.skypilot import Skypilot
 
@@ -1451,7 +1480,7 @@ class TestSkypilotComputeConfigResources:
             {"num_cpus_per_node": 3}, cloud="aws"
         ) == {"cpus": "3+"}
         assert env._resources_from_compute_config(
-            {"num_cpus_per_node": 3}, cloud="lsf"
+            {"num_cpus_per_node": 3}, cloud="slurm"
         ) == {"cpus": 3}
 
     @pytest.mark.parametrize(
@@ -1467,9 +1496,9 @@ class TestSkypilotComputeConfigResources:
         """The builtin transfer steps carry their floor in compute_config.
 
         A literal ``cpus: "1+"`` under the launcher's ``resources`` is passed to
-        sky.Resources verbatim and crashes the LSF cloud; dropping it instead
+        sky.Resources verbatim, but SLURM takes a bare int; dropping it instead
         left AWS on SkyPilot's large default VM. Routed through compute_config,
-        the floor is a minimum on cloud catalogs and a bare int on LSF.
+        the floor is a minimum on cloud catalogs and a bare int on SLURM.
         """
         from pathlib import Path
 
@@ -1491,9 +1520,9 @@ class TestSkypilotComputeConfigResources:
             "cpus": f"{cpus}+",
             "memory": memory,
         }
-        assert env._resources_from_compute_config(compute_config, cloud="lsf") == {
-            "cpus": cpus
-        }
+        assert env._resources_from_compute_config(
+            compute_config, cloud="slurm", memory_tracked=False
+        ) == {"cpus": cpus}
         # Issue #657: on a memory-tracking SLURM cluster the declared memory
         # reaches sbatch (hfpull/hfpush were OOM-killed at the 1 GB default).
         assert env._resources_from_compute_config(
@@ -1523,10 +1552,9 @@ class TestSkypilotComputeConfigResources:
 
     def test_cpus_floor_gates_the_plus_by_cloud(self):
         """``_cpus_floor`` emits the ``"{n}+"`` catalog-minimum on cloud
-        catalogs but a bare int on slurm/lsf.
+        catalogs but a bare int on slurm.
 
-        SkyPilot's SLURM/LSF cloud matches CPUs directly and rejects the ``"+"``
-        minimum form, so those backends take a bare int; cloud catalogs need the
+        SkyPilot's SLURM cloud matches CPUs directly, so it takes a bare int; cloud catalogs need the
         ``"{n}+"`` minimum (a bare int is an EXACT request no catalog satisfies
         for odd sizes). Shared by ``_resources_from_compute_config`` and the
         ``teardown_skypilot`` cleanup VM so both gate the ``"+"`` identically.
@@ -1535,8 +1563,7 @@ class TestSkypilotComputeConfigResources:
 
         assert _cpus_floor("aws", 2) == "2+"
         assert _cpus_floor("k8s", 3) == "3+"
-        for hpc_cloud in ("slurm", "lsf"):
-            assert _cpus_floor(hpc_cloud, 2) == 2
+        assert _cpus_floor("slurm", 2) == 2
 
 
 class TestMonitorSkypilotMonitor:
@@ -2796,11 +2823,11 @@ class TestApplyCloudConfig:
                 "gbserver.environment.skypilot._reload_skypilot_client_config"
             ) as reload,
         ):
-            sp._apply_cloud_config("A", {"lsf": {"q": 1}})  # file changed
+            sp._apply_cloud_config("A", {"slurm": {"q": 1}})  # file changed
             assert reload.call_count == 1
-            sp._apply_cloud_config("B", {"lsf": {"q": 2}})  # file same, other env
+            sp._apply_cloud_config("B", {"slurm": {"q": 2}})  # file same, other env
             assert reload.call_count == 2
-            sp._apply_cloud_config("B", {"lsf": {"q": 2}})  # nothing new
+            sp._apply_cloud_config("B", {"slurm": {"q": 2}})  # nothing new
             assert reload.call_count == 2
         assert written == ["A", "B", "B"]
 
@@ -2907,7 +2934,7 @@ class TestInlineConfigMaterialization:
         env = self._env(
             {
                 "cluster_ssh_configs": {"slurm": [{"Host": "c", "HostName": "h"}]},
-                "cloud_config": {"lsf": {"q": 1}},
+                "cloud_config": {"slurm": {"q": 1}},
                 "aws_credentials": [{"profile": "default", "aws_access_key_id": "K"}],
             }
         )
@@ -2924,7 +2951,7 @@ class TestInlineConfigMaterialization:
             # is applied separately (last-writer-wins, again per launch): only
             # aws is forwarded.
             assert args[1] is None and args[2] is None and args[3]
-            apply.assert_called_once_with("env-inline", {"lsf": {"q": 1}})
+            apply.assert_called_once_with("env-inline", {"slurm": {"q": 1}})
 
     def test_cloud_config_applied_even_when_absent(self):
         """An env without cloud_config still applies (removes) the previous one."""
@@ -3311,21 +3338,20 @@ class TestNumNodesResolution:
     """
 
     @staticmethod
-    def _resolve(compute_config=None, launcher_config=None, config=None, cloud=""):
+    def _resolve(compute_config=None, launcher_config=None, config=None):
         from gbserver.environment.skypilot import _num_nodes_from_configs
 
         return _num_nodes_from_configs(
             compute_config or {},
             launcher_config or {},
             config or {},
-            cloud=cloud,
         )
 
     def test_defaults_to_one(self):
         assert self._resolve() == 1
 
     def test_reads_compute_config(self):
-        """The portable surface: k8s/lsf/runpod already read this key, so one
+        """The portable surface: the other environments already read this key, so one
         build.yaml expresses a multi-node request across environments."""
         assert self._resolve(compute_config={"num_nodes": 4}) == 4
 
@@ -3453,76 +3479,6 @@ class TestNumNodesResolution:
         with caplog.at_level(logging.WARNING):
             assert self._resolve(compute_config={"num_nodes": 2}) == 2
         assert "resources.num_nodes" not in caplog.text
-
-
-class TestMultinodeSupportPreflight:
-    """LSF multi-node requires the driver-side task executor.
-
-    An older SkyPilot accepts ``num_nodes``, allocates every node, then runs the
-    task once with ``SKYPILOT_NUM_NODES=1`` and reports success — a build that
-    trained on a fraction of its allocation while looking healthy. The guard
-    converts that into a launch-time error.
-    """
-
-    @staticmethod
-    def _check(cloud, num_nodes=2, spec=object()):
-        from gbserver.environment.skypilot import _check_multinode_supported
-
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            return_value=spec,
-        ):
-            _check_multinode_supported(cloud, num_nodes)
-
-    def test_passes_when_the_executor_is_present(self):
-        self._check("lsf")
-
-    def test_raises_on_lsf_without_the_executor(self):
-        from gbserver.environment.skypilot import _check_multinode_supported
-
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            return_value=None,
-        ):
-            with pytest.raises(RuntimeError, match="LSF multi-node support"):
-                _check_multinode_supported("lsf", 2)
-
-    def test_raises_when_the_executor_package_is_missing(self):
-        """find_spec raises, rather than returning None, when the parent
-        package sky.skylet.executor does not exist -- the oldest SkyPilot."""
-        from gbserver.environment.skypilot import _check_multinode_supported
-
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            side_effect=ModuleNotFoundError("No module named 'sky.skylet.executor'"),
-        ):
-            with pytest.raises(RuntimeError, match="LSF multi-node support"):
-                _check_multinode_supported("lsf", 2)
-
-    @pytest.mark.parametrize("cloud", ["k8s", "aws", "slurm", ""])
-    def test_other_clouds_are_not_gated(self, cloud):
-        """Only the LSF cloud has this requirement."""
-        self._check(cloud, spec=None)
-
-    def test_single_node_lsf_never_reaches_the_check(self):
-        """num_nodes == 1 works on any SkyPilot build, so it must not be gated."""
-        from gbserver.environment.skypilot import _num_nodes_from_configs
-
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            return_value=None,
-        ):
-            assert _num_nodes_from_configs({}, {}, {}, cloud="lsf") == 1
-
-    def test_multinode_lsf_is_gated_through_the_resolver(self):
-        from gbserver.environment.skypilot import _num_nodes_from_configs
-
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            return_value=None,
-        ):
-            with pytest.raises(RuntimeError, match="predates LSF multi-node"):
-                _num_nodes_from_configs({"num_nodes": 2}, {}, {}, cloud="lsf")
 
 
 class TestValidateLaunchNumNodes:
@@ -3654,19 +3610,6 @@ class TestValidateLaunchNumNodes:
                 == 1
             )
         assert "resources.num_nodes" not in caplog.text
-
-    def test_leaves_the_lsf_preflight_to_the_launch(self):
-        """It has no target cloud; the launch runs the LSF check."""
-        with patch(
-            "gbserver.environment.skypilot.importlib.util.find_spec",
-            return_value=None,
-        ):
-            assert (
-                self._check(
-                    config={"compute_config": {"num_nodes": 2}}, single_node=False
-                )
-                == 2
-            )
 
 
 class TestNumNodesReachesSkyTask:

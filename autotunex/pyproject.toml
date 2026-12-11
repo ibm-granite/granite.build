@@ -38,6 +38,10 @@ dependencies = [
   "starlette==1.3.1",
   #   h11: uvicorn allows >=0.8 (CVE-2025-43859).
   "h11==0.16.0",
+  #   opentelemetry-api: fastapi allows >=1.44.0, but 1.46 made get_logger()'s
+  #   version/schema_url/attributes keyword-only and fastapi 0.144's telemetry passes
+  #   them positionally (a TypeError on every request). Bump with fastapi.
+  "opentelemetry-api==1.45.3",
   # OIDC bearer-token verification (RS256 needs the crypto extra).
   "pyjwt[crypto]==2.13.0",
   # Used by pyjwt (RS256) and asyncmy (caching_sha2_password); pinned identically

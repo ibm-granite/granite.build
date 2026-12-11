@@ -12,10 +12,11 @@ from gbcli.commands.common_options import (
     common_options,
     enforce_version_check,
 )
+from gbcli.services import service_context
+from gbcli.utils.context import github_domain
 from gbcli.utils.gbconstants import CLIPBOARD_CHAR
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.utils import check_runnable_browser
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
 
 @click.command()
@@ -36,6 +37,12 @@ from gbcommon.types.constants import DEFAULT_GH_DOMAIN
     help="Cleanup credentials. Set by env var GB_CONFIG. If not set, defaults to: (~/.gbcli/credentials).",
 )
 @click.option(
+    "--yes",
+    "-y",
+    is_flag=True,
+    help="Don't ask before removing contexts (with --config).",
+)
+@click.option(
     "--local-cache",
     is_flag=True,
     help="Cleanup local cache (~/.gbcli/workdir or a location specified by GB_CACHE).",
@@ -51,6 +58,7 @@ def cli(
     all,
     config,
     credentials,
+    yes,
     local_cache,
     space_repo_fork,
     skip_version_check,
@@ -70,7 +78,9 @@ def cli(
             pass  # Ignore unknown events
 
     try:
-        cleanup_client = GBClient.Cleanup(get_user_token())
+        # Only --space-repo-fork talks to GitHub. Removing local files must work
+        # logged out, e.g. after the "can't be parsed" error points here.
+        cleanup_client = GBClient.Cleanup(get_user_token() if space_repo_fork else "")
 
         if (
             not all
@@ -84,6 +94,15 @@ def cli(
             return
 
         if config or all:
+            try:
+                contexts = service_context.saved_context_names()
+            except SystemExit:  # unparsable config: nothing to confirm
+                contexts = []
+            if contexts and not yes:
+                click.confirm(
+                    f"This also deletes contexts: {', '.join(contexts)}. Continue?",
+                    abort=True,
+                )
             click.echo(f"{CLIPBOARD_CHAR}Cleanup config")
             config_output = cleanup_client.remove_config()
             if "Error" not in config_output:
@@ -123,7 +142,7 @@ def cli(
                 callback=echo_callback
             )
             if "Error" not in remove_fork_output:
-                settings_url = f"https://{DEFAULT_GH_DOMAIN}/{remove_fork_output}/settings#danger-zone"
+                settings_url = f"https://{github_domain()}/{remove_fork_output}/settings#danger-zone"
                 click.echo(
                     f"Navigate to {settings_url}, scroll to the bottom 'Danger Zone' section, and select 'Delete this repository'"
                 )

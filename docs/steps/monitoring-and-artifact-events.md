@@ -252,7 +252,7 @@ steps:
 Reference definitions that show both variants in real use:
 
 - [`builtins/monitors/bash/monitor.yaml`](../../src/gbserver/builtins/monitors/bash/monitor.yaml) — the shared bash monitor, carrying the `GB_ARTIFACT_PATH` and `GB_ARTIFACT_STATE` rules (dual-accepting the legacy `LLMB_` prefix) side by side. The [`builtins/steps/bash/command/step.yaml`](../../src/gbserver/builtins/steps/bash/command/step.yaml) step references it with `ref: space://monitors/bash`.
-- [`skypilot/.../rm-server/step.yaml`](../../configurations/assets/environments/skypilot/lsf/ibm-bluevela/steps/rm-server/step.yaml) — a long-lived service that keeps its monitor **inline** (its startup-log scraping is bespoke) and publishes its URL as a `mem://` `state` binding.
+- [`skypilot/.../rm-server/step.yaml`](../../configurations/templates/environments/skypilot-lsf/steps/rm-server/step.yaml) — a long-lived service that keeps its monitor **inline** (its startup-log scraping is bespoke) and publishes its URL as a `mem://` `state` binding.
 
 ## Per-environment monitor behaviour
 
@@ -319,4 +319,4 @@ reassigns `log_line` to the matched substring after the first matching rule. In 
 - [Steps overview](README.md) — step.yaml structure and built-in steps
 - [`environment.yaml` reference — `event_configs`](../environments/README.md#event_configs--log-line-parsing-rules) — the full field schema
 - [Asset stores](../asset-stores/README.md) — how `mem://`, `env://`, `file://` and other URI schemes are resolved
-- [`build.yaml` reference](../builds/build-yaml-reference.md) — declaring target inputs and outputs
+- [`build.yaml` specification](../builds/build-yaml-specification.md) — declaring target inputs and outputs

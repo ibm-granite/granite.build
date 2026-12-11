@@ -1,0 +1,48 @@
+granite.build:
+  name: skypilot-slurm-templated-mergekit
+  targets:
+    merge:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        model_1:
+          uri: hf:///HuggingFaceTB/SmolLM2-135M-Instruct
+        base_model:
+          uri: hf:///HuggingFaceTB/SmolLM2-135M
+      outputs:
+        # A relative env:// path: mergekit_config.output_path is unset, so the step
+        # writes ./model in the per-run workdir. A fixed path would be refused by the
+        # next build's run (USAGE.md, Limits).
+        model:
+          uri: "env:///model"
+          type: model
+      steps:
+        - step_uri: space://steps/merge/mergekit
+          config:
+            poll_interval_seconds: 5
+            # CPU-only: the site's CPU partition; a GPU partition may reject GPU-less jobs.
+            # It carries no GPU constraint, so there is nothing to clear.
+            zone: "{{ environment.variables.CPU_PARTITION }}"
+            # No launcher_config.resources.memory, so the job gets the partition's
+            # default. The merge peaks at about 1.25 GB (USAGE.md, Memory). The local
+            # Docker SLURM cluster refuses a request above its nodes' 1024 MB, which is
+            # below that peak, so one value cannot serve both it and a cluster that
+            # enforces per-job memory. On a cluster whose CPU partition default is below
+            # the peak, set launcher_config.resources.memory (e.g. "2").
+            mergekit_config:
+              merge_config:
+                slices:
+                  - sources:
+                      - model: base_model
+                        layer_range: [0, 30]
+                      - model: model_1
+                        layer_range: [0, 30]
+                merge_method: slerp
+                base_model: base_model
+                parameters:
+                  t:
+                    - filter: self_attn
+                      value: [0, 0.5, 0.3, 0.7, 1]
+                    - filter: mlp
+                      value: [1, 0.5, 0.7, 0.3, 0]
+                    - value: 0.5
+                dtype: bfloat16

@@ -11,7 +11,8 @@ API_BASE_PATH = f"/api/{API_VERSION}"
 ENV_VAR_PREFIX = "GB"
 ENV_VAR_PREFIX_SERVER = "GBSERVER"
 ENV_VAR_GH_DOMAIN = ENV_VAR_PREFIX + "_GH_DOMAIN"
-DEFAULT_GH_DOMAIN = os.getenv(ENV_VAR_GH_DOMAIN, "github.ibm.com")
+# A deployment on GitHub Enterprise sets its host here; the CLI takes it from the server.
+DEFAULT_GH_DOMAIN = os.getenv(ENV_VAR_GH_DOMAIN, "github.com")
 
 # Single base directory for per-user, server-side state (the standalone sqlite db,
 # user secrets, etc.); replaces the older ~/.llmb location with a clearer,
@@ -45,8 +46,6 @@ CURRENT_BUILD_YAML_KEY = "granite.build"
 BUILD_YAML_BASE_KEYS = ["llm.build", "granite.build"]
 CURRENT_BUILD_YAML_VERSION_KEY = "version"
 CURRENT_BUILD_YAML_VERSION = "0.0.1"
-ENV_VAR_IBM_SEC_MAN_ENDPOINT = ENV_VAR_PREFIX_SERVER + "_IBM_SEC_MAN_ENDPOINT"
-ENV_VAR_IBM_SEC_MAN_API_KEY = ENV_VAR_PREFIX_SERVER + "_IBM_SEC_MAN_API_KEY"
 ENV_VAR_DEFAULT_LOG_LEVEL = ENV_VAR_PREFIX_SERVER + "_DEFAULT_LOG_LEVEL"
 PR_TITLE_DRYRUN = "dryrun"
 PR_TITLE_IGNORE = "ignore"
@@ -62,7 +61,6 @@ DEFAULT_LOG_FORMAT = (
     + "[%(filename)20s:%(lineno)3s %(funcName)25s()] %(message)s"
 )
 # Admin storage-related constants
-GRANITE_DOT_BUILD_ADMIN_NAMESPACE = "granite_dot_build.admin"
 GB_SPACES_TABLE_NAME = "gb_spaces"
 GB_BUILDS_TABLE_NAME = "gb_builds"
 GB_STEP_RUNS_TABLE_NAME = "gb_steps"
@@ -78,8 +76,6 @@ GB_DEFAULT_LH_ARTIFACT_HOST = (
 
 
 # gbserver
-GRANITE_DOT_BUILD_PARENT_NAMESPACE = "granite_dot_build"
-GB_PUBLIC_ARTIFACT_NAMESPACE = f"{GRANITE_DOT_BUILD_PARENT_NAMESPACE}.public"
 
 # ---------------------------------------------------------------------------
 # GitHub domain helpers

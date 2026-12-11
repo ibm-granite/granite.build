@@ -21,7 +21,6 @@ from typing import Self
 import pytest
 import yaml
 from integration.environment.test_skypilot_slurm_e2e import _slurm_cluster_reachable
-from integration.ibm.buildrunner.skypilot.slurm_local.cluster import remove_from_shared
 from libgbtest.buildrunner.buildtest import (
     AbstractBuildTest,
     BuildTestSpecification,
@@ -31,6 +30,7 @@ from libgbtest.buildrunner.retry_wait import wait_for_last_attempt
 from libgbtest.buildrunner.utils import ExceptionRaisingThread
 from libgbtest.constants import GBTEST_USER_NAME, extended_testing_only
 from libgbtest.shared_paths import step_output_dir
+from libgbtest.slurm_cluster import remove_from_shared
 
 from gbserver.buildrunner.buildrunner import BuildRunner
 from gbserver.storage.stored_build import StoredBuild

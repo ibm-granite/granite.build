@@ -8,8 +8,8 @@ the cluster job for a given build:
 
   * :func:`task_metadata_labels` -> ``sky.Resources(labels=...)``. SkyPilot
     applies these only on Kubernetes (pod labels) and cloud backends (instance
-    tags); they are silently ignored on SLURM/LSF.
-  * :func:`task_metadata_comment` / :func:`apply_slurm_comment_override` -> a
+    tags); they are silently ignored on SLURM.
+  * :func:`task_metadata_comment` / :func:`merge_slurm_sbatch_options` -> a
     SLURM ``#SBATCH --comment=`` directive, via a ``slurm.sbatch_options.comment``
     entry in the ``_cluster_config_overrides`` dict. SkyPilot applies this only
     on the SLURM backend; the ``slurm`` config section is schema-valid (and
@@ -18,17 +18,15 @@ the cluster job for a given build:
 Both channels carry the same fields, defined once in :data:`_METADATA_FIELDS`
 so a new field is a one-line addition (mirrors the
 ``STANDARD_STEP_ENV_FROM_RUN_METADATA`` table in ``environment.py``).
-
-Note: an LSF backend (e.g. bluevela) receives neither channel. SkyPilot's LSF
-provisioner reads ``bsub_options`` only from the operator's persistent
-``~/.sky/config.yaml`` (``lsf.cluster_configs.<name>.bsub_options``), never from
-per-task ``_cluster_config_overrides``. Per-task LSF metadata would require
-operator config and is out of scope here.
 """
 
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping
+
+from gbserver.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 # Maximum length of a Kubernetes label value (also within cloud tag limits).
 _MAX_LABEL_VALUE_LEN = 63
@@ -91,6 +89,18 @@ _METADATA_FIELDS = (
     _MetaField("targetrun_id", "target_id", "gb-target-id"),
     _MetaField("targetsteprun_id", "step_id", "gb-step-id"),
 )
+
+
+# Public read side of the comment, for consumers that parse it back (the
+# environment queue API): the keys a tag can carry, the per-value cap, and the
+# sanitizer, so a reader compares in the writer's own spelling.
+COMMENT_KEYS = tuple(meta.comment_key for meta in _METADATA_FIELDS)
+MAX_COMMENT_VALUE_LEN = _MAX_COMMENT_VALUE_LEN
+
+
+def comment_value(value: str) -> str:
+    """Return ``value`` as it would appear in a comment tag (see ``_comment_value``)."""
+    return _comment_value(value)
 
 
 def tracking_metadata(run_metadata: Mapping, launch_kwargs: Mapping) -> Dict:
@@ -223,21 +233,34 @@ def task_metadata_comment(run_metadata: Mapping) -> str:
     return ";".join(parts)
 
 
-def apply_slurm_comment_override(overrides: Dict, run_metadata: Mapping) -> None:
-    """Attach a SLURM ``--comment`` directive to cluster config overrides.
+def merge_slurm_sbatch_options(
+    overrides: Dict, sbatch_options: Mapping, run_metadata: Mapping
+) -> None:
+    """Merge ``sbatch_options`` into ``overrides["slurm"]``, tracking comment last.
 
-    Mutates ``overrides`` in place, setting
-    ``overrides["slurm"]["sbatch_options"]["comment"]`` when the rendered
-    comment is non-empty. Only SkyPilot's SLURM backend consumes this; the
-    ``slurm`` section is schema-valid and inert on other backends. (LSF does
-    NOT read per-task overrides — see the module docstring.)
+    Mutates ``overrides`` in place. The ``--comment`` built from ``run_metadata``
+    is applied after the merge, so a ``comment`` in any ``sbatch_options`` layer
+    (environment, step or build) can't replace it: readers such as the
+    environment queue API use the tag for visibility and attribution. A
+    replaced ``comment`` is logged and ignored.
+
+    Only SkyPilot's SLURM backend consumes ``slurm.sbatch_options``; the section
+    is schema-valid and inert on other backends, so callers pass ``{}`` for
+    ``sbatch_options`` there and the comment is still set.
 
     Args:
         overrides: The ``_cluster_config_overrides`` dict to mutate.
-        run_metadata: The step's run metadata mapping.
+        sbatch_options: The merged per-step sbatch directives, or ``{}``.
+        run_metadata: The step's run metadata (with ``tracking_metadata`` added).
     """
     comment = task_metadata_comment(run_metadata)
+    slurm = overrides.get("slurm", {})
+    merged = {**slurm.get("sbatch_options", {}), **sbatch_options}
     if comment:
-        overrides.setdefault("slurm", {}).setdefault("sbatch_options", {})[
-            "comment"
-        ] = comment
+        if "comment" in sbatch_options:
+            logger.warning(
+                "sbatch_options.comment is ignored: gbserver sets the job comment"
+            )
+        merged["comment"] = comment
+    if merged:
+        overrides["slurm"] = {**slurm, "sbatch_options": merged}

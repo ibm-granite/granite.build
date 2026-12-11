@@ -56,7 +56,10 @@ _JOB_DETAIL_KEYS = (
 class WandBLineageService(LineageService):
 
     def __init__(self):
-        wandb.login(key=GBSERVER_WANDB_API_KEY, host=GBSERVER_WANDB_BASE_URL)
+        # verify=False: newer wandb verifies by default and raises when the server is unreachable
+        wandb.login(
+            key=GBSERVER_WANDB_API_KEY, host=GBSERVER_WANDB_BASE_URL, verify=False
+        )
         # Route wandb's Python-logger messages through gbserver's root handler
         # (CustomFormatter) so any that surface match the gbserver log format,
         # instead of wandb's own handler printing them raw. See issue #181 Task 1.
@@ -708,7 +711,7 @@ class WandBLineageService(LineageService):
             )
             # Bound the query to this scan's candidates: match only runs whose
             # target_id tag is one of ours. This is a set-membership ($in) filter,
-            # not the $regex the IBM wandb backend times out on, so it stays cheap
+            # not the $regex a self-hosted W&B backend can time out on, so it stays cheap
             # and reliable regardless of how many historical runs exist. A single
             # query serves all candidates; the counting below is a post-filter
             # over the fetched runs, never a per-target query.

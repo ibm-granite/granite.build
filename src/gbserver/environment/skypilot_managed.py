@@ -53,7 +53,7 @@ def _download_logs_with_retry(cluster_name: str, job_name: str):
 
 
 from gbserver.environment._skypilot_metadata import (
-    apply_slurm_comment_override,
+    merge_slurm_sbatch_options,
     normalize_run_metadata,
     task_metadata_labels,
     tracking_metadata,
@@ -131,7 +131,7 @@ class Skypilot_managed(SkypilotLaunchConfigCheck, Environment):
 
         Overrides :meth:`Environment._declared_secret_mappings` so only secrets
         declared in the step's ``config.skypilot.secrets`` allow-list are
-        injected (least-privilege, matching the unmanaged launcher and LSF/K8s);
+        injected (least-privilege, matching the unmanaged launcher and K8s);
         the full secret bag is never dumped.
 
         :param kwargs: the launch context; only ``config`` is read.
@@ -211,9 +211,9 @@ class Skypilot_managed(SkypilotLaunchConfigCheck, Environment):
 
             # Attach build-tracking metadata as a SLURM --comment (searchable via
             # sjob/squeue/sacct). Safe to set unconditionally: only the SLURM
-            # backend reads it; the slurm section is inert on k8s/cloud/LSF.
+            # backend reads it; the slurm section is inert on k8s/cloud.
             tracked = tracking_metadata(run_metadata, kwargs)
-            apply_slurm_comment_override(cluster_config_overrides, tracked)
+            merge_slurm_sbatch_options(cluster_config_overrides, {}, tracked)
 
             image_id = build_launcher_config.get("image_id") or launcher_config.get(
                 "image_id"
@@ -230,7 +230,7 @@ class Skypilot_managed(SkypilotLaunchConfigCheck, Environment):
                 zone=zone,
                 image_id=image_id,
                 # Build-tracking labels. SkyPilot applies these on k8s (pod
-                # labels) and cloud (instance tags); ignored on SLURM/LSF.
+                # labels) and cloud (instance tags); ignored on SLURM.
                 labels=task_metadata_labels(tracked) or None,
                 _cluster_config_overrides=cluster_config_overrides or None,
             )
@@ -253,7 +253,6 @@ class Skypilot_managed(SkypilotLaunchConfigCheck, Environment):
                 config.get("compute_config", {}) or {},
                 launcher_config,
                 config,
-                cloud=(str(cloud).split("/", 1)[0] or "").lower(),
             )
 
             # Build sky.Task

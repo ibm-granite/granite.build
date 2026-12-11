@@ -6,30 +6,10 @@
 
 import os
 
-from gbcommon.types.gbenvconfig import DEFAULT_GB_ENVIRONMENT  # noqa: F401
-from gbcommon.types.gbenvconfig import getenv_boolean  # noqa: F401
+from gbcommon.utils.env import getenv_boolean  # noqa: F401
 
 ENV_VAR_PREFIX = "GBSERVER"
 
-ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_PROD = (
-    ENV_VAR_PREFIX + "_BACKEND_SERVER_NAMESPACE_PROD"
-)
-ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING = (
-    ENV_VAR_PREFIX + "_BACKEND_SERVER_NAMESPACE_STAGING"
-)
-ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_DEV = (
-    ENV_VAR_PREFIX + "_BACKEND_SERVER_NAMESPACE_DEV"
-)
-
-BACKEND_SERVER_NAMESPACE_PROD = os.getenv(
-    ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_PROD, "llm-build-prod"
-)
-BACKEND_SERVER_NAMESPACE_STAGING = os.getenv(
-    ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_STAGING, "llm-build-staging"
-)
-BACKEND_SERVER_NAMESPACE_DEV = os.getenv(
-    ENV_VAR_GBSERVER_BACKEND_SERVER_NAMESPACE_DEV, "llm-build-dev"
-)
 
 # SSO (OIDC) authentication. Read these only through oidc_setting().
 _OIDC_PREFIX = ENV_VAR_PREFIX + "_OIDC_"

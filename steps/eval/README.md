@@ -8,7 +8,7 @@ benchmark runtime those images are built from, and the image recipes themselves.
 | Path | What it is |
 |---|---|
 | `<family>/skypilot/` | One step per benchmark family: `step-template.yaml` (the source of truth), `README.md` / `USAGE.md`, and the shared contract test. |
-| `<family>/Dockerfile.gpu`, `<family>/Dockerfile.cpu` | The family's image recipe(s). Every family has a GPU image; the families whose benchmarks split into GPU generate + CPU score (`--phase`) also have a CPU image. Both are tagged `<registry>/steps/eval/<family>/images/{gpu,cpu}:<version>`, the form the recipes pin. Families needing extra system setup carry an `extras.sh` (and `nemoskills` a pinned `comet-requirements.txt` for its COMET judge, `bfcl` a pinned `bfcl-v3-requirements.txt` for its BFCL v3 venv). |
+| `<family>/Dockerfile.gpu`, `<family>/Dockerfile.cpu` | The family's image recipe(s). Every family has a GPU image; the families whose benchmarks split into GPU generate + CPU score (`--phase`) also have a CPU image. Both are tagged `<registry>/steps/eval/<family>/images/{gpu,cpu}:<version>`, the form the recipes pin. Families needing extra system setup carry an `extras.sh` (and `nemoskills` a pinned `comet-requirements.txt` for its COMET judge, `bfcl` pinned `bfcl-v3-requirements.txt` / `bfcl-v4-requirements.txt` for its BFCL v3 / v4 side venvs). |
 | `src/core/` | The shared granite-evals runtime: harness adapters, vLLM serving, scoring, results. |
 | `<family>/src/`, `<family>/tests/` | The family's benchmark modules and their unit tests. `src/` is overlaid onto the core's `granite_evals/benchmarks/` package dir at image-build time (what each family contains: [VENDORED.md](VENDORED.md)). |
 | `shared/output_dir.j2` | The run-script block every family template shares (HF cache and warm-cache env, the options as words, the composed output dir), pulled into each `step-template.yaml` by `gb-include` (see [steps/README.md](../README.md#sharing-jinja-between-templates-gb-include)). |
@@ -127,7 +127,9 @@ each checked against the sources that read it: worker counts and pool sizes
 the score and retried on resume (`max_retries`, `retry_delay`, `request_timeout`,
 `llm_timeout`, `judge_timeout`, `judge_retries`, `env_start_timeout`); the failure
 thresholds, which decide only whether the run reports or fails (`max_failed_frac`,
-`max_judge_invalid_frac`); an environment's address and poll interval (`env_url`,
+`max_judge_invalid_frac`); the logging-only `include_input_log` (bfcl: BFCL's own
+flag, which adds the prompt to the result logs; no checker reads it); an
+environment's address and poll interval (`env_url`,
 `env_port`, `env_poll`); and the endpoint addresses (any `*_base_url`, `*_api_url`,
 `*_mcp_url` or `*_api_key_env`: `judge_base_url`, `user_base_url`, `search_mcp_url`,
 `critpt_api_url`, ...). A limit the score sees does name the dir: mcpatlas's

@@ -12,7 +12,7 @@ granite.build:
   # so pointing it at a run this build did not produce is safe on a shared account.
   targets:
     export:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # The step's named input: it reads the resolved path itself. env:// means
         # "already on a filesystem this environment can reach", so the pull is a no-op

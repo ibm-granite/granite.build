@@ -77,13 +77,10 @@ environment_configs:
         - skypilot_monitor
         config:
           # The cpus floor lives in compute_config.num_cpus_per_node, not here.
-          # The engine turns it into the form each cloud accepts (_cpus_floor):
-          # a "{n}+" minimum on cloud catalogs, a bare int on slurm/lsf, whose
-          # SkyPilot cloud crashes on float("{n}+"). A literal "{n}+" in
-          # resources is passed through verbatim and broke this step on LSF.
+          # The engine turns it into the form each cloud accepts (_cpus_floor).
           resources: {}
           # No container image: the AWS CLI is pip-installed so the step runs on
-          # every SkyPilot cloud (incl. SLURM without Pyxis, and LSF), as hfpull
+          # every SkyPilot cloud (incl. SLURM without Pyxis), as hfpull
           # does. Skipped when mocked or when `aws` is already on PATH.
           setup: |
             case "${GBTEST_MOCK_COS:-}" in [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) exit 0 ;; esac

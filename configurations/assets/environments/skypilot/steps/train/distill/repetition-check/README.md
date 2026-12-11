@@ -99,7 +99,7 @@ granite.build:
     # train, export-500, export-1000: elided.
 
     repetition-check:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         export_500:  {binding: export-500.hf_model}
         export_1000: {binding: export-1000.hf_model}
@@ -153,7 +153,7 @@ all of them.
 - The step runs with `HF_HUB_OFFLINE=1`. Each `<hf_model_dir>` must be a complete local
   export.
 - Needs one GPU, which the build supplies, and no trainer source. It runs in
-  `docker:quay.io/granitebuild/steps/train/distill/images/gpu:a6a41e9a` (whose venv carries
+  `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (whose venv carries
   torch and transformers), on SkyPilot's LSF and SLURM backends (`subtypes: [lsf, slurm]`).
 - One run covers the whole ladder rather than one per rung: for a 350m model, loading
   several checkpoints serially on one GPU is still minutes.

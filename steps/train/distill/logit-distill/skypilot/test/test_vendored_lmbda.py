@@ -7,7 +7,9 @@ the restored linear lmbda schedule, and the on-policy study's ramp window, gener
 (min_completion_length) and stop_at_step.
 
 The trainer module imports torch, trl and transformers at module scope, none of which the
-granite.build venv carries, so it cannot be imported here. Instead each method under test is
+granite.build venv carries, so it cannot be imported here. (The exceptions are the tests
+that import the real CustomGOLDConfig dataclass where trl is installed, skipped otherwise:
+the sampled-OPD rule's, #793 and #803.) Instead each method under test is
 lifted out of the vendored source with ``ast`` and executed against minimal stubs (``.args``,
 ``.state``). That runs the real code -- the source text the image bakes in -- without the
 heavy stack, and the structural checks below cover the call sites a stub cannot reach.
@@ -302,3 +304,127 @@ class TestConfigFields:
             "stop_at_step",
         ):
             assert name in post
+
+
+_FIX_CONSTANT = "Set lmbda=1.0."
+_FIX_LINEAR = "Set lmbda_schedule='constant' with lmbda=1.0, or set lmbda_init and lmbda both to 1.0."
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        {},
+        {"lmbda_schedule": "linear", "lmbda_init": 0.0},
+        {"lmbda_schedule": "linear", "lmbda_init": 1.0},
+    ],
+    ids=["constant", "linear-0-to-1", "linear-1-to-1"],
+)
+def test_the_sampled_opd_loss_needs_lmbda_1_at_every_step(tmp_path, schedule):
+    """#793: under lmbda_schedule linear, lmbda is the ramp's END value, so a 0 -> 1 ramp
+    passed `lmbda == 1.0` and drew corpus batches until its end, which the sampled-OPD
+    loss scored as if the student had sampled them. CustomGOLDConfig needs lmbda 1.0 at
+    every step: a constant schedule, or a linear one that does not move (1 -> 1). Needs
+    trl, so it runs where trl is installed (the GPU image's `make test-in-image`)."""
+    pytest.importorskip("trl")
+    from gb_steps_post_training.distillation.custom_gold_config import (
+        CustomGOLDConfig,
+    )
+
+    kwargs = dict(
+        output_dir=str(tmp_path),
+        report_to=[],
+        # CPU-only: CustomGOLDConfig defaults to bf16, which TrainingArguments refuses
+        # without a bf16 GPU unless use_cpu is set (the GPU image's test-in-image).
+        use_cpu=True,
+        use_sampled_opd_loss=True,
+        last_message_only=True,
+        lmbda=1.0,
+        **schedule,
+    )
+    if schedule.get("lmbda_init", 1.0) == 1.0:
+        assert CustomGOLDConfig(**kwargs).use_sampled_opd_loss is True
+        return
+    with pytest.raises(ValueError, match="requires lmbda=1.0 at every step") as err:
+        CustomGOLDConfig(**kwargs)
+    assert str(err.value).endswith(_FIX_LINEAR if schedule else _FIX_CONSTANT)
+
+
+@pytest.mark.parametrize(
+    "schedule, accepted",
+    [
+        ({}, True),
+        ({"lmbda_schedule": "linear", "lmbda_init": 1.0}, True),
+        ({"lmbda_schedule": "linear", "lmbda_init": 0.0}, False),
+        ({"lmbda_schedule": "linear", "lmbda_init": 0.5}, False),
+        ({"lmbda": 0.5}, False),
+    ],
+    ids=[
+        "constant-1",
+        "linear-1-to-1",
+        "linear-0-to-1",
+        "linear-0.5-to-1",
+        "constant-0.5",
+    ],
+)
+def test_the_hybrid_sampled_opd_term_needs_lmbda_1_at_every_step(
+    tmp_path, schedule, accepted
+):
+    """The hybrid ULD loss's sampled-OPD term (uld_hybrid_sampled_opd_weight) is the same
+    policy gradient on the sampled token and does not read inputs["on_policy"], so it scores
+    corpus tokens on any step the lmbda draw misses. CustomGOLDConfig applies #793's rule to
+    it (#803). Needs trl (the GPU image's `make test-in-image`); test_distill_recipe.py
+    covers the same rule without trl."""
+    pytest.importorskip("trl")
+    from gb_steps_post_training.distillation.custom_gold_config import (
+        CustomGOLDConfig,
+    )
+
+    kwargs = dict(
+        output_dir=str(tmp_path),
+        use_cpu=True,  # CPU-only host: CustomGOLDConfig defaults to bf16
+        report_to=[],
+        use_uld_loss=True,
+        uld_use_hybrid_loss=True,
+        last_message_only=True,
+        uld_hybrid_sampled_opd_weight=0.5,
+        **{"lmbda": 1.0, **schedule},
+    )
+    if accepted:
+        assert CustomGOLDConfig(**kwargs).uld_hybrid_sampled_opd_weight == 0.5
+        return
+    with pytest.raises(
+        ValueError, match="uld_hybrid_sampled_opd_weight>0 requires lmbda=1.0"
+    ) as err:
+        CustomGOLDConfig(**kwargs)
+    hint = _FIX_LINEAR if "lmbda_schedule" in schedule else _FIX_CONSTANT
+    assert str(err.value).endswith(hint + " Or set uld_hybrid_sampled_opd_weight to 0.")
+    # weight 0 is the default and stays free of the rule
+    kwargs["uld_hybrid_sampled_opd_weight"] = 0.0
+    assert CustomGOLDConfig(**kwargs).uld_hybrid_sampled_opd_weight == 0.0
+
+
+@pytest.mark.parametrize(
+    "off", ["use_uld_loss", "uld_use_hybrid_loss"], ids=["no-uld", "no-hybrid"]
+)
+def test_the_hybrid_sampled_opd_term_needs_the_hybrid_uld_loss(tmp_path, off):
+    pytest.importorskip("trl")
+    from gb_steps_post_training.distillation.custom_gold_config import (
+        CustomGOLDConfig,
+    )
+
+    kwargs = dict(
+        output_dir=str(tmp_path),
+        use_cpu=True,  # CPU-only host: CustomGOLDConfig defaults to bf16
+        report_to=[],
+        use_uld_loss=True,
+        uld_use_hybrid_loss=True,
+        last_message_only=True,
+        lmbda=1.0,
+        uld_hybrid_sampled_opd_weight=0.5,
+    )
+    kwargs[off] = False
+    with pytest.raises(ValueError) as err:
+        CustomGOLDConfig(**kwargs)
+    assert str(err.value).endswith(
+        "Set both, or set uld_hybrid_sampled_opd_weight to 0."
+    )

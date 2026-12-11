@@ -7,6 +7,7 @@ pytestmark = pytest.mark.standalone
 from libgbtest.storage.space_storage import SpaceStorageTestSupport
 from libgbtest.utils import AbstractSingletonStorageUsingTest
 
+from gbcommon.uri.hf import HfURI
 from gbserver.spaces.space_access_manager import set_space_access_manager
 from gbserver.spaces.storage_space_access_manager import StorageSpaceAccessManager
 from gbserver.spaces.user_spaces_list import user_spaces_list
@@ -20,7 +21,6 @@ _FAKE_EMAIL = "test@example.com"
 _PUBLIC_SPACE = StoredSpace(
     name=PUBLIC_SPACE_NAME,
     git_repo_uri="http://foo.bar/public",
-    lakehouse_namespace="lhnamespace_public",
 )
 
 
@@ -78,6 +78,10 @@ class TestUserSpacesList(AbstractSingletonStorageUsingTest):
         assert len(result) == 2
         assert is_admin_space == 1
         assert is_not_admin_space == 1
+        for space in result:
+            assert space["hf_default_resource_group_name"] == (
+                HfURI.space_name_to_resource_group_name(space["name"])
+            )
 
     def test_public_space_included_when_no_memberships(self):
         """User with no memberships should still get the public space."""

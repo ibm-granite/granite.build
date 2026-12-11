@@ -391,11 +391,12 @@ class CustomArguments:
         },
     )
 
-    # ---- Experiment tracking. ClearML is the DEFAULT backend; W&B is optional. The rules and
-    # the (measured) list of what each backend actually reads live in tracking.py -- read its
-    # docstring before changing any of this. In short: a backend needs a COMPLETE config to be
-    # enabled, a PARTIAL config aborts the launch, and a complete config with no credentials
-    # logs nothing and says so at full volume.
+    # ---- Experiment tracking. ONE tool per run, chosen by `tracking_tool` (wandb, clearml, or
+    # none, the default). The rules and the (measured) list of what each tool actually reads
+    # live in tracking.py -- read its docstring before changing any of this. In short: the
+    # chosen tool needs a COMPLETE config, a PARTIAL one or another tool's keys abort the
+    # launch, each tool talks to its public server unless the user set another, and a chosen
+    # tool with no credentials aborts the launch too (like a missing package).
     #
     # These are typed fields rather than a `clearml:` block in the yaml for the same
     # fail_with_unknown_args reason as above.
@@ -408,6 +409,13 @@ class CustomArguments:
     # dataclasses.fields(SFTConfig), which contains no wandb_* name at all -- so here they must
     # be declared or the rendered yaml key would be an unknown argument. Do not "make the two
     # files consistent" by copying gold.py's omission across; the asymmetry is upstream's.
+    tracking_tool: str | None = field(
+        default=None,
+        metadata={
+            "help": "Experiment tracking tool for this run: wandb, clearml, or none (the "
+            "default; empty means none). Only the chosen tool's keys may be set."
+        },
+    )
     clearml_project: str | None = field(
         default=None,
         metadata={
@@ -1567,13 +1575,13 @@ if __name__ == "__main__":
     pprint(vars(custom_args))
 
     ################
-    # Experiment tracking (ClearML default, W&B optional).
+    # Experiment tracking: one tool per run, chosen by `tracking_tool` (wandb, clearml or none).
     #
     # HERE, and not later, for two reasons: `training_args.report_to` has to be final before the
     # trainer is constructed, and a tracking config that cannot be honoured should end the run
-    # while it has cost nothing. run-sft.sh runs the same resolution in its preflight, before the
-    # allocation -- this pass is the authoritative one because it sees the PARSED dataclass rather
-    # than the yaml, so a `--clearml_project` on the command line counts.
+    # while it has cost nothing but the allocation. This is the only check: no launcher runs one
+    # before the allocation. It reads the PARSED dataclass, so a `--clearml_project` on the
+    # command line counts.
     ################
     from gb_steps_post_training.distillation.tracking import (
         ALL_CONFIG_FIELDS as _TRACK_FIELDS,
@@ -1615,19 +1623,15 @@ if __name__ == "__main__":
         },
         config_path=_cfg_path,
     )
-    # RANK rather than PartialState().is_main_process: PartialState() initialises the distributed
-    # state, and this file deliberately does that later (at the `state = PartialState()` below,
-    # after the tokenizer). Asking a question about logging must not move that.
-    if int(os.environ.get("RANK", "0")) == 0:
-        _track.report()
-    if _track.fatal:
-        # Every rank resolves the same config against the same env, so every rank aborts.
-        raise SystemExit(1)
+    # RANK rather than PartialState().is_main_process: which ranks print or refuse is read from
+    # the launcher's env, so it never depends on when the distributed state is initialised.
+    # Which ranks print, and the exit on a refusal, are in tracking.py (testable without torch).
+    _track.report_and_refuse()
     _track.apply(training_args)
 
     # ---- Declared batch shape. See CustomArguments.effective_batch_size for why this is a field.
-    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason the
-    # rank guard above reads RANK: touching training_args.world_size constructs the distributed
+    # WORLD_SIZE from the environment rather than training_args.world_size, for the same reason
+    # tracking.py's rank checks read RANK: touching training_args.world_size constructs the distributed
     # state. torchrun sets WORLD_SIZE, and on this step every rank is a trainer rank -- there are
     # no server processes carved off the allocation, so the count is simply nodes x gpus_per_node.
     if custom_args.effective_batch_size:

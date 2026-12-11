@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Self, Tuple, Type, Union
 from urllib.parse import ParseResult, urlparse
 
+from gbcommon.utils.template_refs import missing_variables
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.spaceconfig import SpaceConfig
 from gbserver.utils.logger import get_logger
@@ -61,8 +62,7 @@ class URI(ABC):
         """Whether this URI may be registered in the PROD environment.
 
         Default-deny: URI types with no production-safety notion are rejected
-        in PROD. Subclasses that are always safe (HfURI) or conditionally safe
-        (LhURI) override this.
+        in PROD. Subclasses that are always safe (HfURI) override this.
         """
         return False
 
@@ -157,9 +157,13 @@ class URI(ABC):
             raise ValueError("uri cannot be empty")
         if isinstance(uri, URI):
             uri = URI.get_uristr(uri)
+        check_space_variables(uri, URI.get_space_config())
         uri = fill_template(uri, URI.get_space_config(), True)
         parsed_uri = urlparse(uri, default_scheme)
         if parsed_uri.scheme not in cls.uri_handler_classes:
+            # After the registry lookup, so a plugin can still provide the scheme.
+            if parsed_uri.scheme == REMOVED_LH_SCHEME:
+                raise RemovedURIScheme(f"{LH_NO_LONGER_SUPPORTED} (uri: {uri})")
             logger.error("Unknown URI scheme %s uri: %s", parsed_uri.scheme, uri)
             raise UnknownURIScheme(f"Unknown URI scheme {parsed_uri.scheme} uri: {uri}")
         mycls = cls.uri_handler_classes[parsed_uri.scheme]
@@ -211,7 +215,7 @@ class URI(ABC):
         Subclasses should override this to provide type-specific mappings.
 
         Returns:
-            ArtifactType: UNDEFINED by default; overridden by LhURI and HfURI.
+            ArtifactType: UNDEFINED by default; overridden by HfURI.
         """
         return ArtifactType.UNDEFINED
 
@@ -236,3 +240,69 @@ class URI(ABC):
 
 class UnknownURIScheme(Exception):
     """Unknown URI Scheme exception"""
+
+
+class RemovedURIScheme(UnknownURIScheme):
+    """A scheme granite.build no longer supports (``lh://``).
+
+    A subclass so callers that tolerate leftovers (e.g. asset store loaders
+    skipping a stale ``lh://`` store) can tell it from a genuinely unknown scheme.
+    """
+
+
+# Lakehouse (dmf-lib) artifact storage was removed; lh:// gets a clear error.
+REMOVED_LH_SCHEME = "lh"
+LH_NO_LONGER_SUPPORTED = (
+    "lh:// URIs are no longer supported; Lakehouse artifact storage has been removed"
+)
+
+
+def is_removed_lh_uri(uri: Optional[str]) -> bool:
+    """Whether *uri* uses the removed ``lh://`` scheme (case-insensitive, like urlparse)."""
+    return bool(uri) and urlparse(uri.strip()).scheme == REMOVED_LH_SCHEME
+
+
+class UndefinedSpaceVariable(ValueError):
+    """A URI references a space variable that the build's space does not define."""
+
+
+def missing_space_variables(text: str, space_config: dict) -> List[str]:
+    """The space variables ``text`` references that ``space_config`` doesn't define.
+
+    Args:
+        text: A URI (or other template text) as written, before rendering.
+        space_config: The render context from ``URI.get_space_config()``. When it
+            is empty (no space is set), nothing is reported: there is no space to
+            check against.
+
+    Returns:
+        The missing variable names, sorted and without duplicates.
+    """
+    if not space_config:
+        return []
+    defined = (space_config.get("space") or {}).get("variables") or {}
+    return missing_variables([text], "space", defined)
+
+
+def check_space_variables(uri: str, space_config: dict) -> None:
+    """Fail clearly when a URI uses a space variable its space doesn't define.
+
+    Without this, the template fill fails with a generic "failed to use the data
+    to fill the template" that doesn't say which variable is missing.
+
+    Args:
+        uri: The URI as written.
+        space_config: The render context from ``URI.get_space_config()``.
+
+    Raises:
+        UndefinedSpaceVariable: ``uri`` references a variable the space lacks.
+    """
+    missing = missing_space_variables(uri, space_config)
+    if not missing:
+        return
+    space = (space_config.get("space") or {}).get("name") or "?"
+    raise UndefinedSpaceVariable(
+        f"URI {uri!r} uses the space variable(s) {', '.join(missing)}, which space "
+        f"{space!r} does not define: add them under `variables:` in the space's "
+        "space.yaml, or give the URI directly"
+    )

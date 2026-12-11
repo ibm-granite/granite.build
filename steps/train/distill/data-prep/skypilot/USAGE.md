@@ -4,7 +4,7 @@ Turns a conversation dataset into the GOLD training corpus: filter by rendered l
 think-tag policy, enforce the completion boundary, split deterministically, and record what was
 done in a manifest the trainer checks. It is a `data_processing` step that runs on the LSF
 and SLURM SkyPilot environments (`subtypes: [lsf, slurm]`), on CPU, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/cpu:a6a41e9a` image; it builds no image.
+`docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` image; it builds no image.
 
 > **Developing or testing this step?** See `steps/train/distill/data-prep/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published.
@@ -112,7 +112,7 @@ granite.build:
   name: data-prep-example
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         retagged_student:
           uri: "env://{{ binding.path }}"
@@ -137,7 +137,7 @@ granite.build:
               out_dir: "$${RUN_NAME}/align"
 
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         tokenizer:
           binding: align.retagged_student

@@ -13,7 +13,7 @@ granite.build:
 
     train:
       # BlueVela SLURM, gpu-mid partition, as the shared granitebuild functional ID.
-      environment_uri: space://environments/skypilot/slurm/bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
           # Public, tiny model so the hfpull runs anonymously. Overriding
@@ -50,8 +50,5 @@ granite.build:
               num_nodes: 1
             launcher_config:
               resources:
-                # SLURM-SPECIFIC: H200, not H100. The bluevela environment pins
-                # every job to H200 nodes (sbatch constraint h200), so an H100
-                # request would never schedule. gpu-mid also rejects a job that
-                # requests no GPUs. -> #SBATCH --gres=gpu:H200:1.
-                accelerators: "H200:1"
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"

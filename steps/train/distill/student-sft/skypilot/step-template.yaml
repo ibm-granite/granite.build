@@ -127,19 +127,25 @@ config:
     extra_config_yaml: ""
 
   # ─── Experiment tracking ──────────────────────────────────────────────────────
-  # ALL FIVE DEFAULT TO EMPTY, which means tracking off. A step that invented a project
-  # name would log every recipe's runs into one bucket named by whoever wrote this file.
+  # One tool per run: `tool` is wandb, clearml, or none (empty, the default: off). ALL
+  # DEFAULT TO EMPTY: a step that invented a project name would log every recipe's runs
+  # into one bucket named by whoever wrote this file.
   #
-  # A PARTIAL config aborts the run rather than being completed with a guess: neither
-  # backend fails on an incomplete config — they log to their own defaults — which is how a
-  # multi-day run ends up somewhere nobody looks.
+  # Only the chosen tool's keys may be set, and a PARTIAL config aborts the run rather
+  # than being completed with a guess: neither tool fails on an incomplete config — they
+  # log to their own defaults — which is how a multi-day run ends up somewhere nobody looks.
   #
-  # The shared GPU image (steps/train/distill/images/gpu/, replacing the opaque
-  # kd-sandbox-distill:0.1.0-uv) DOES carry clearml==2.1.12 and wandb==0.28.2 (both in
-  # steps/train/distill/images/gpu/pyproject.toml), so setting any of these five now works rather
-  # than failing at import. tracking.py still imports them lazily and only when a
-  # project is configured, so leaving all five empty (tracking off) stays safe either way.
+  # Each tool talks to its public server unless the job's environment or the tool's own
+  # config file names another: W&B to https://api.wandb.ai, ClearML to
+  # https://api.clear.ml (app.clear.ml, files.clear.ml). The shared GPU image carries
+  # clearml==2.1.12 and wandb==0.31.2 (steps/train/distill/images/gpu/pyproject.toml).
+  # With a tool chosen, no credentials aborts the run before any model loads: declare them
+  # under config.skypilot.secrets, or use the recipe's TRACKING_SECRETS. The values are pasted
+  # into a shell command, so they must not contain a double quote, $, a backtick, a backslash
+  # or a newline: the render refuses them.
+  # tracking.py (steps/train/distill/src) holds the rules; USAGE.md documents them.
   tracking:
+    tool: ""
     clearml_project: ""
     clearml_run_name: ""
     wandb_entity: ""
@@ -187,7 +193,7 @@ environment_configs:
         monitors:
           - skypilot_monitor
         config:
-          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/gpu:a6a41e9a"
+          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a"
           resources: {}
           envs:
             # The SLURM executor runs the task under `env -u PYTHONPATH` and without
@@ -223,7 +229,25 @@ environment_configs:
             PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
             DS_SKIP_CUDA_CHECK: "1"
             OMP_NUM_THREADS: "8"
+          # The run block opens with the tracking rules tracking.py applies in the trainer,
+          # checked when gbserver renders this block (strict, before anything is launched):
+          # #752 made the tool explicit, so a tracking block from before it (keys, no
+          # tool) is refused here, not at trainer start.
           run: |
+            {% set _trk = config.tracking | default({}) -%}
+            {% set _tool = _trk.tool | default("") | string | trim | lower -%}
+            {% set _cl = (_trk.clearml_project | default("") | string | trim) ~ (_trk.clearml_run_name | default("") | string | trim) -%}
+            {% set _wb = (_trk.wandb_entity | default("") | string | trim) ~ (_trk.wandb_project | default("") | string | trim) ~ (_trk.wandb_run_name | default("") | string | trim) -%}
+            {% if _tool not in ("", "none", "wandb", "clearml") %}{{ raise_error("student-sft: tracking.tool must be wandb, clearml or none, not '" ~ _trk.tool ~ "'.") }}{% endif -%}
+            {% if _tool in ("", "none") and (_cl or _wb) %}{{ raise_error("student-sft: tracking keys are set but tracking.tool is not. Since #752 the tool is chosen explicitly: add tracking.tool: clearml or wandb, or remove the keys.") }}{% endif -%}
+            {% if _tool == "wandb" and _cl %}{{ raise_error("student-sft: tracking.tool is wandb, but clearml keys are set too. One tool per run: remove them, or choose clearml.") }}{% endif -%}
+            {% if _tool == "clearml" and _wb %}{{ raise_error("student-sft: tracking.tool is clearml, but wandb keys are set too. One tool per run: remove them, or choose wandb.") }}{% endif -%}
+            {% if _tool == "wandb" and not ((_trk.wandb_entity | default("") | string | trim) and (_trk.wandb_project | default("") | string | trim)) %}{{ raise_error("student-sft: tracking.tool wandb needs tracking.wandb_entity and tracking.wandb_project.") }}{% endif -%}
+            {% if _tool == "clearml" and not (_trk.clearml_project | default("") | string | trim) %}{{ raise_error("student-sft: tracking.tool clearml needs tracking.clearml_project.") }}{% endif -%}
+            {% for _k in ["clearml_project", "clearml_run_name", "wandb_entity", "wandb_project", "wandb_run_name"] -%}
+            {% set _v = _trk[_k] | default("") | string -%}
+            {% if '"' in _v or '$' in _v or '`' in _v or '\\' in _v or '\n' in _v %}{{ raise_error("student-sft: tracking." ~ _k ~ " must not contain a double quote, $, a backtick, a backslash or a newline: it is pasted into a shell command.") }}{% endif -%}
+            {% endfor -%}
             echo "=== student-sft on $(hostname) ==="
 
             # The inputs used to be config keys. A recipe that still sets one would
@@ -370,6 +394,7 @@ environment_configs:
               --gpus-per-node {{ config.workload.gpus_per_node }} \
               --nodes {{ config.workload.nodes }} \
               --hf-home "{{ config.workload.hf_home }}" \
+              --tracking-tool "{{ config.tracking.tool }}" \
               --clearml-project "{{ config.tracking.clearml_project }}" \
               --clearml-run-name "{{ config.tracking.clearml_run_name }}" \
               --wandb-entity "{{ config.tracking.wandb_entity }}" \

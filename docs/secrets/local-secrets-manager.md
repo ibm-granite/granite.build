@@ -142,12 +142,12 @@ YAML example:
 spaces:
   public:
     secrets:
-      LAKEHOUSE_TOKEN_STAGING:
+      HF_TOKEN_STAGING:
         payload: <base64 encoded>
         labels:
           - encode:base64
         secret_group: gbspace-public
-      LAKEHOUSE_TOKEN_PROD:
+      HF_TOKEN_PROD:
         payload: <base64 encoded>
         labels:
           - encode:base64
@@ -161,14 +161,14 @@ JSON example:
   "spaces": {
     "public": {
       "secrets": {
-        "LAKEHOUSE_TOKEN_STAGING": {
+        "HF_TOKEN_STAGING": {
           "payload": "<base64 encoded>",
           "labels": [
             "encode:base64"
           ],
           "secret_group": "gbspace-public"
         },
-        "LAKEHOUSE_TOKEN_PROD": {
+        "HF_TOKEN_PROD": {
           "payload": "<base64 encoded>",
           "labels": [
             "encode:base64"

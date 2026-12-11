@@ -19,5 +19,7 @@ CLUSTER: "bluevela"
 QUEUE: "preemptable"
 MEMORY: "256"
 
-# BigCodeBench API server (external service)
-OE_EVAL_BCB_API_URL: "http://p2-r24-n4.bluevela.rmf.ibm.com:7860/evaluate/"
+# BigCodeBench API server (external service). Required: launch
+# recipes/granite4-350m/lsf/bcb-server/ and pass the URL from its build status
+# artifacts, e.g. --param OE_EVAL_BCB_API_URL=http://<host>:7860/evaluate/
+OE_EVAL_BCB_API_URL: "<bcb-server-url>"

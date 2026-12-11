@@ -6,15 +6,14 @@ from typing import Optional
 import requests
 from requests.exceptions import ConnectionError
 
+from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
-    GBSERVER_LOGS_API,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
     VPN_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbserver import gbserver_post
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.utils import convert_seconds_to_milliseconds
-from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -121,10 +120,10 @@ def run_logquery(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured), so only require a
     # non-empty token outside standalone mode.
-    if not username or (not github_token and not is_standalone()):
+    if not username or (not github_token and cli_config().requires_token):
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    url = f"{GBSERVER_LOGS_API}logquery"
+    url = f"{server_api('logs')}logquery"
     if query_server:
         url += "/server/admin" if is_admin else "/server/" + build_id
 

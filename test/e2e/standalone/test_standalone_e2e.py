@@ -10,55 +10,23 @@ and optionally the full BuildRunner + SQLite storage path.
 """
 
 import asyncio
-import os
-import shutil
-import tempfile
 from pathlib import Path
 
 import pytest
-from libgbtest.utils import AbstractSingletonStorageUsingTest
-
-from gbserver.storage.singleton_storage import reset_admin_storage
-from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
-from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
-from gbserver.storage.storage_factory import StorageFactory
+from libgbtest.utils import AbstractIsolatedSqliteStorageTest
 
 TEST_DATA_DIR = Path(__file__).parent.parent.parent.parent / "test-data"
 STANDALONE_BUILD_DIR = TEST_DATA_DIR / "e2e" / "standalone" / "standalone-quickstart"
 
 
-class TestStandaloneE2E(AbstractSingletonStorageUsingTest):
+class TestStandaloneE2E(AbstractIsolatedSqliteStorageTest):
     """Standalone end-to-end build tests — no cloud dependencies required.
 
-    Based on AbstractSingletonStorageUsingTest so each test gets its own prefixed
-    SQLite admin tables and the singleton is reset after. Follows
-    test_build_runner_cli.py: SQLite forced, GB_HOME_DIR isolated to a temp dir, and
-    the whole temp db discarded in teardown.
+    Based on AbstractIsolatedSqliteStorageTest so each test gets its own prefixed
+    SQLite admin tables in a private temp GB_HOME_DIR, discarded after.
     """
 
-    @classmethod
-    def _get_storage_factory(cls) -> StorageFactory:
-        """Force SQLite, whatever the session's default factory is."""
-        return SqliteStorageFactory()
-
-    def setup_method(self, method):
-        """Isolate GB_HOME_DIR before the base class builds the prefixed storage."""
-        self._prev_gb_home = os.environ.get("GB_HOME_DIR")
-        self._gb_home = tempfile.mkdtemp(prefix="gb_standalone_e2e_")
-        os.environ["GB_HOME_DIR"] = self._gb_home
-        super().setup_method(method)
-
-    def teardown_method(self, method):
-        """Discard the isolated db and restore GB_HOME_DIR (not the base per-table drop,
-        which can hang on a SQLite db a build runner wrote to)."""
-        get_singleton_engine_cache().dispose_all()
-        self.storage = None
-        reset_admin_storage()
-        if self._prev_gb_home is None:
-            os.environ.pop("GB_HOME_DIR", None)
-        else:
-            os.environ["GB_HOME_DIR"] = self._prev_gb_home
-        shutil.rmtree(self._gb_home, ignore_errors=True)
+    _gb_home_prefix = "gb_standalone_e2e_"
 
     def test_sample_build_dir_exists(self):
         """Verify the sample standalone build directory exists with expected files."""
@@ -106,7 +74,7 @@ class TestStandaloneE2E(AbstractSingletonStorageUsingTest):
         ), f"Build run did not succeed. Status: {build_run.status}"
 
     @pytest.mark.skip(
-        reason="This is failing in the DEV environment and SPS pipeline. "
+        reason="This is failing in the DEV environment and CI pipeline. "
         "It seems redundant if only to test sqlite.  "
         "We should be using git action matrix to use sqlite with the other mainline build integration tests."
     )
@@ -115,7 +83,7 @@ class TestStandaloneE2E(AbstractSingletonStorageUsingTest):
 
         This validates the full standalone stack: SQLite storage + Bash environment
         + BuildRunner event processing + Space with env secret manager.
-        No GitHub PRs, no cloud messaging, no lakehouse.
+        No GitHub PRs, no cloud messaging, no external artifact store.
         """
         from gbserver.storage.stored_build import StoredBuild
         from gbserver.storage.stored_space import StoredSpace
@@ -130,7 +98,6 @@ class TestStandaloneE2E(AbstractSingletonStorageUsingTest):
         stored_space = StoredSpace(
             name="standalone",
             git_repo_uri=space_uri,
-            lakehouse_namespace="",
         )
         storage.space_storage.add(stored_space)
 

@@ -1,0 +1,55 @@
+# EXAMPLE parameters for the template environment.yaml beside this file. Every value is fake.
+#
+# Copy it into your parameter directory under the same name (skypilot-lsf.yaml),
+# fill in your site's values, and keep the real one out of this repo: it names your
+# hosts, users, groups and paths. Secrets are named here, never given. Then:
+#
+#   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
+#
+# renders space://home/environments/skypilot-lsf (with the environment's own steps/)
+# into your GB home's assets. See ../README.md.
+
+# ─── Identity ────────────────────────────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "lsf-example"
+# LSF cluster name: the SSH Host alias, allowed_clusters entry and cluster_configs key.
+CLUSTER: "example-cluster"
+
+# ─── SSH to the login nodes ──────────────────────────────────────────
+# Interchangeable login nodes; gbserver picks one per launch and fails over.
+LOGIN_HOSTS:
+  - "login1.example.org"
+  - "login2.example.org"
+# The user the jobs are submitted as.
+SSH_USER: "my-user"
+# The SSH identity, one of the two: NAME of the space secret holding the private key
+# (preferred), or "" and a key file on the gbserver host in SSH_IDENTITY_FILE.
+SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_IDENTITY_FILE: ""
+
+# ─── Filesystems ─────────────────────────────────────────────────────
+# Shared root of the per-run build workdirs, bind-mounted identity into containers.
+SHARED_WORKDIR: "/shared/gb/builds/"
+# SkyPilot's cluster workdir.
+CLUSTER_WORKDIR: "/shared/gb/skypilot"
+# SkyPilot runtime dir on the compute node ($USER expands remotely).
+CLUSTER_TMPDIR: "/tmp/$USER/skypilot-tmp"
+# Shared directory for enroot's imported container images.
+ENROOT_SHARE_PATH: "/shared/gb"
+# A script sourced to tune NCCL for the site's interconnect.
+NCCL_TUNING_FILE: "/shared/gb/nccl-tuning.sh"
+# Extra enroot mounts, each "<host path> <container path> [options]".
+ENROOT_MOUNTS:
+  - "/dev/shm /dev/shm"
+# Hugging Face cache for hf:// pulls, on shared storage.
+HF_CACHE_PATH: "/shared/gb/hfcache"
+
+# ─── bsub ────────────────────────────────────────────────────────────
+# User group (-G) the jobs are charged to, and the per-job memory limit (-M).
+BSUB_GROUP: "my-group"
+BSUB_MEMORY: "64G"
+# Optional select[] host filter (-R), e.g. to exclude broken hosts:
+# "select[hname!='node1'&&hname!='node2']". No spaces, no extra quotes. "" for none.
+BSUB_SELECT: ""
+# User group for the `preemptable` queue.
+PREEMPTABLE_GROUP: "my-preemptable-group"

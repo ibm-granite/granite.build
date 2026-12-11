@@ -9,7 +9,9 @@ metadata:
   labels:
     'llmbuild/internal': '{{ $buildWsPvcName }}'
 spec:
-  storageClassName: '{{ .Values.pvcs.buildWorkspace.storageClassName }}'
+  {{- with .Values.pvcs.buildWorkspace.storageClassName }}
+  storageClassName: '{{ . }}'
+  {{- end }}
   accessModes:
   - ReadWriteMany
   resources:

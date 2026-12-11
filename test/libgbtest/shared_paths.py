@@ -5,8 +5,8 @@
 Build tests whose steps write to a fixed ``/shared`` path clear it before they run, so
 a re-run doesn't find the previous run's output. The removal itself is cluster
 specific (``libgbtest.kube.remove_from_shared`` for kind,
-``integration.ibm.buildrunner.skypilot.slurm_local.cluster.remove_from_shared`` for the
-Docker SLURM cluster); the path check, and the lookup of a test's directory from its
+``libgbtest.slurm_cluster.remove_from_shared`` for the Docker SLURM
+cluster); the path check, and the lookup of a test's directory from its
 fixture, are shared here, so they can't drift apart.
 """
 

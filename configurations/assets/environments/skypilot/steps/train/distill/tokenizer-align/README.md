@@ -6,7 +6,7 @@ onto the teacher's tokenizer with a chat template installed, and pinned tokenize
 overlays of the teacher and of the pre-retag student. It is a `data_processing` step,
 gated to SkyPilot on LSF or SLURM (`subtypes: [lsf, slurm]`), and needs no GPU: it loads two tokenizers
 and one embedding matrix on CPU. It runs in the prebuilt image
-`docker:quay.io/granitebuild/steps/train/distill/images/cpu:a6a41e9a` and builds none.
+`docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and builds none.
 
 > **Developing or testing this step?** See `steps/train/distill/tokenizer-align/skypilot/README.md`
 > in the granite.build repository for how the step is generated, tested, and published —
@@ -129,7 +129,7 @@ granite.build:
   version: 0.0.1
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         teacher:
           uri: "env:///proj/models/granite-4.2-30b"
@@ -165,7 +165,7 @@ granite.build:
               verify: true
               dry_run: false
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         tokenizer:
           binding: align.retagged_student

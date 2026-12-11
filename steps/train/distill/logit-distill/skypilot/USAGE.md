@@ -123,7 +123,7 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `vllm_mode` | string | `server` = talk to a vLLM HTTP server (the reference launcher's value). Passed to the trainer on the external-server path; every on-policy config also states `vllm_mode: server`, because trl 1.x's own default is `colocate`. Default: `server`. |
 | `vllm_sync_frequency` | integer | How often, in optimizer steps, the trainer pushes updated weights to the server; a larger value samples from a staler policy. Passed to the trainer only on the external-server path. Default: `1`. |
 | `top_p` | number | Rollout sampling `top_p`; emitted only on-policy. Default: `0.95`. |
-| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy. Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
+| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy, and `true` is refused off-policy, with `lmbda` other than 1.0, or under a `lmbda_schedule: linear` ramp that moves (it needs lmbda 1.0 at every step: a constant schedule, or a linear one that does not move). Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
 | `last_message_only` | boolean | Trainer `last_message_only`: supervise only the final assistant turn. Emitted on-policy, and off-policy only for `loss_arm: uld` (every other off-policy render leaves the trainer at its default, `false`). Required `true` by the `sampled_opd` and `uld` arms. Default: `false`. |
 | `clip_alpha` | number | Trainer `clip_alpha`; emitted only on-policy. Default: `0.1`. |
 | `opd_importance_sampling` | boolean | Truncated importance sampling for the sampled OPD loss; emitted only on-policy. Default: `false`. |
@@ -153,6 +153,105 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `poll_interval_seconds` | integer | Monitor poll interval. Default: `900`. |
 | `log_retrieval_mode` | string | Default: `periodic`, because a distillation run lasts hours and `on_completion` surfaces nothing until the end. |
 | `log_retrieval_interval_seconds` | integer | Periodic log retrieval interval. Default: `900`. |
+
+### Experiment tracking (top-level `config.tracking`)
+
+| Field | Type | Purpose |
+|---|---|---|
+| `tool` | string | `wandb`, `clearml`, or `none`. Default: `""` (none: tracking off). |
+| `clearml_project` | string | ClearML project; required with `tool: clearml`. Default: `""`. |
+| `clearml_run_name` | string | ClearML task name; derived when empty. Default: `""`. |
+| `wandb_entity` | string | W&B entity; required with `tool: wandb`. Default: `""`. |
+| `wandb_project` | string | W&B project; required with `tool: wandb`. Default: `""`. |
+| `wandb_run_name` | string | W&B run name; derived when empty. Default: `""`. |
+
+One tool per run. `tool` chooses it: `wandb`, `clearml`, or `none` (empty, the default, means
+none: tracking off). A step that invented a project name would log every recipe's runs into one
+bucket, so nothing is on unless the recipe says where.
+
+Refused when gbserver renders the step (before anything is launched; the distill recipe refuses
+the same at render time, from `TRACKING_TOOL`):
+- an unknown `tool`;
+- another tool's keys beside the chosen one, or any tool's keys with no tool chosen. Nothing is
+  inferred from which keys happen to be set;
+- a *partial* config: W&B needs `wandb_entity` and `wandb_project`, ClearML `clearml_project`.
+  Neither tool fails on an incomplete config, they log to their own defaults, which is how a
+  multi-day run ends up somewhere nobody looks;
+- a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
+  newline (the values are pasted into a shell command).
+
+Refused when the trainer starts, before it loads a model (only the node can see these):
+- the chosen tool's package missing from the image;
+- no credentials for the chosen tool (`WANDB_API_KEY` and the like, from `TRACKING_SECRETS` in the
+  recipe or the step's secrets; offline and disabled modes need none);
+- the credentials probe errored: ClearML's config could not be read (a broken `clearml.conf` or
+  `CLEARML_CONFIG_FILE`, or the interpreter cannot import it);
+- a W&B server address wandb rejects, checked with wandb's own validator, and a `WANDB_MODE`
+  wandb rejects (it is case-sensitive: `online`, `offline`, `shared`, `disabled`, `dryrun`,
+  `run`).
+
+The chosen tool is the only tracker the Trainer reports to: any other integration in
+`report_to` is dropped, with a message; local TensorBoard stays. In student-sft,
+`extra_config_yaml` may set `report_to` to `tensorboard` (or `[tensorboard]`), which is how to
+turn TensorBoard on there, or to `none`, `[none]` or `[]`, which only turn integrations off.
+Any other value is refused. logit-distill has no such passthrough. The run name is optional;
+left empty, it is derived from the student, the corpus and the arm.
+
+**Servers.** Each tool talks to its public server unless the user names another:
+- W&B: `https://api.wandb.ai`, unless the job's environment sets `WANDB_BASE_URL` or one of
+  wandb's settings files sets `base_url`: `wandb/settings` under the directory the trainer starts
+  in, then `~/.config/wandb/settings` (or `$WANDB_CONFIG_DIR/settings`). wandb 0.31 and later
+  default to `https://api.forge.coreweave.com` (CoreWeave Forge; W&B and CoreWeave say
+  `api.wandb.ai` keeps working with the same keys). The step sets
+  `WANDB_BASE_URL=https://api.wandb.ai` when nothing is set, as wandb before 0.31 defaulted.
+  An address with an `@` in it (a user or password; `%40` and a fullwidth `＠` count) is
+  refused and shown as `https://***@host`, in `WANDB_BASE_URL`, `WANDB_APP_URL` (or
+  `WANDB_APP_URL_OVERRIDE`, in any case) or a settings file (the global one, and
+  `<cwd>/wandb/settings`, or `<cwd>/.wandb/settings` when that directory exists): wandb itself
+  prints the addresses it is given. Name the host only, and give
+  the credentials as `WANDB_API_KEY` or in the netrc. Refused too, as wandb would print a
+  secret from them: a settings file with a `%` wandb cannot interpolate, an unparsable one with
+  an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); and a proxy
+  (`WANDB_HTTP(S)_PROXY`, `http(s)_proxy`) with an `@` that wandb rejects. A valid
+  authenticated proxy is kept. `WANDB_BASE_URL` must be spelled so: wandb also reads other
+  cases of it, which the check does not.
+- ClearML: the step sets nothing. clearml reads its server from its environment
+  (`CLEARML_API_HOST`) and its configuration (`api.api_server`), and falls back to
+  `https://api.clear.ml` (with `https://app.clear.ml` and `https://files.clear.ml`) on its own.
+  A self-hosted server named in `clearml.conf` is therefore kept, and its keys go to it. The log
+  says only "public" or "self-hosted", never the URL.
+
+**Credentials** are looked up on the node, the way each tool looks them up, for that server:
+- W&B: `WANDB_API_KEY`, or `WANDB_IDENTITY_TOKEN_FILE` (not both; in every mode but `disabled`,
+  a token path that is not a file is refused, as wandb would fail on it; wandb takes the path as
+  written, with no `~` expansion); else the netrc entry for the
+  server's host (`$NETRC`, else `~/.netrc`, else `~/_netrc`), which `wandb login` writes. For a
+  Forge server the entry for `api.wandb.ai` also counts, as wandb accepts it.
+- ClearML: clearml's own config loader decides, in a subprocess that reports only yes/no:
+  `CLEARML_AUTH_TOKEN`, or an access/secret key pair from `CLEARML_API_ACCESS_KEY`/
+  `CLEARML_API_SECRET_KEY` or from the configuration clearml merges: `~/clearml.conf` and
+  `~/trains.conf` (or `$CLEARML_CONFIG_FILE` in their place), together with
+  `$CLEARML_CONFIG_PATH/default/*.conf` when that is set, in any HOCON form. One key without
+  the other is not enough to log in.
+
+The distill recipe can pass these from space secrets (`TRACKING_SECRETS`); a step used on its own
+declares them under `config.skypilot.secrets`. With a tool chosen, none found ends the run
+before any model loads (like a missing package), and the message says what to set and where it
+looked. So does a ClearML configuration that cannot be read. Only `tool: none`, an empty tool or
+no `tracking` block is off. The ClearML check runs on local rank 0 of each node, once per node,
+and the other ranks do not repeat it.
+`WANDB_MODE=offline` or `CLEARML_OFFLINE_MODE=1` needs no credentials; `WANDB_MODE=disabled`
+turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
+the environment sets it. If ClearML cannot create its task, the run is refused, on global rank 0,
+before the model loads: at once for credentials it rejects, and for a server that does not answer
+only once clearml's own retries (`api.http.retries` in its config) give up, which with clearml's
+defaults takes hours.
+
+The shared GPU image carries both tools: clearml 2.1.12 and wandb 0.31.2
+(`steps/train/distill/images/gpu/pyproject.toml`). The rules live in
+`steps/train/distill/src/gb_steps_post_training/distillation/tracking.py`; its self-test runs in
+logit-distill's suite and in `make test-in-image`, not in CI.
 
 ### Source delivery
 
@@ -257,7 +356,7 @@ granite.build:
   name: logit-distill-example
   targets:
     train:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           uri: "env:///proj/.../student_overlays/granite-4.1-3b-base-hub"
@@ -406,9 +505,25 @@ it silently becomes a different arm.
 | `distillm2` | DistiLLM-2, comparative: reverse KL on on-policy tokens, forward KL off | `0 < lmbda < 1` |
 | `distillm2_like` | DistiLLM-2 shape, non-comparative; policy class per microbatch | `0 < lmbda < 1` |
 | `reversed_distillm2_like` | `distillm2_like` with the divergence roles exchanged | `0 < lmbda < 1` |
-| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0`, `last_message_only: true` |
+| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0` at every step (a constant schedule, or a linear one that does not move), `last_message_only: true` |
 | `uld` | Universal Logit Distillation over sorted logits; the cross-tokenizer arm | `last_message_only: true` (ULD's teacher is the last assistant turn; with `false` the student's span starts at the first, so no multi-turn row aligns and the loss is zero) |
-| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` |
+| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` at every step (a constant schedule, or a linear one that does not move) |
+
+An `lmbda ==` requirement means lmbda is that value at every step: a constant schedule at
+that value, or a linear one whose `lmbda_init` and `lmbda` are both that value (a ramp that
+never moves). Under `lmbda_schedule: linear`, `lmbda` is only the ramp's end value, so any
+ramp that moves is refused.
+
+- For `sampled_opd`, a ramp from `lmbda_init` 0 to `lmbda` 1 draws corpus batches until its
+  end, which the loss (a policy gradient on the sampled token) would score as if the student
+  had sampled them.
+- For `ce`, a ramp down to 0 generates on-policy before its end, and the trainer reads only
+  the end value to decide the run is off-policy (`custom_gold_trainer.py` filters the
+  dataset on `args.lmbda == 0.0`, and `gold.py` labels the run off-policy from `lmbda`). So
+  the run would be treated as off-policy while it trains on the student's own samples.
+
+To fix a refusal, use `lmbda_schedule: constant` (dropping `lmbda_init` and the ramp window),
+or set `lmbda_init` and `lmbda` both to the required value.
 
 Under `lmbda_schedule: linear`, `0 < lmbda < 1` is judged over the whole ramp: a ramp from
 `lmbda_init` 0 to `lmbda` 1 has both policy classes at every step but its two ends, so it
@@ -426,7 +541,7 @@ A row whose alignment yields no groups contributes no loss and is skipped. That 
 the rare row, but when the two renders disagree for every row, the run trains at exactly zero
 gradient and still checkpoints and reports success. So the trainer sums, over every rank, the
 rows that reached alignment and the ones that did not, at every optimizer step, and fails the
-run with a `RuntimeError` in two cases.
+run with a `RuntimeError` in three cases.
 
 When every row of an optimizer step is unaligned. The check runs at the optimizer step
 (`on_pre_optimizer_step`). Under this step's DeepSpeed ZeRO-3, accelerate's backward has
@@ -442,6 +557,15 @@ unaligned. The final, partial window is judged when training ends:
 
 ```
 RuntimeError: ULD steps <a>-<b>: <u> of <r> rows (<pct>) yielded no alignment groups and contributed no loss, more than uld_max_unaligned_fraction=0.5. ...
+```
+
+When any row of an optimizer step has a completion at position 0, where no logit predicts
+its first token. The loss skips such a row, and the check at the optimizer step fails the run
+on every rank together, as in the first case; a row evaluated after the last step fails it
+when training ends (`ULD, at train end: ...`). No layout this step builds produces one:
+
+```
+RuntimeError: ULD step <n>: <k> rows (regions, on the hybrid path) across all ranks have a completion at position 0, so no logit predicts their first token; they were skipped. ...
 ```
 
 A log line carries the counts since the previous line, summed over ranks:

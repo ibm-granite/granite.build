@@ -7,20 +7,12 @@ instead of scattering try/except ImportError blocks across the codebase.
 
 Usage::
 
-    from gbserver.utils.optional_imports import HAS_LAKEHOUSE
+    from gbserver.utils.optional_imports import HAS_SKYPILOT
 
-    if HAS_LAKEHOUSE:
-        from lakehouse import LakehouseIceberg
+    if HAS_SKYPILOT:
+        import sky
         ...
 """
-
-HAS_LAKEHOUSE: bool
-try:
-    import lakehouse  # noqa: F401
-
-    HAS_LAKEHOUSE = True
-except ImportError:
-    HAS_LAKEHOUSE = False
 
 HAS_SKYPILOT: bool
 try:

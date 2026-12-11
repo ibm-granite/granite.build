@@ -123,7 +123,7 @@ like `items` or `keys`, suggest another name, or read it as
 - Basenames must be unique across all cluster dirs (no `__init__.py`; duplicates
   fail collection), including other categories' published copies under `test/steps/`. Use
   `test_<env>_<cluster>[_<variant>]_<category>_<name>.py`, with every hyphen
-  turned into an underscore (`test_skypilot_slurm_bluevela_text_norm.py`).
+  turned into an underscore (`test_skypilot_slurm_templated_text_norm.py`).
 - Every build test gets `@extended_testing_only` and a skip gate for its infrastructure.
 - Mode-1 fixtures use `space_uri: ../../space`; `publish-step` rewrites it.
 - **A fixture whose `space_uri` points at `github.ibm.com` gets
@@ -208,9 +208,8 @@ End with this report. Build the placeholder lines from `grep -rn FIXME steps/<pa
       `TESTS` takes pytest paths or node ids relative to the step env dir, and
       `PYTEST_ARGS` takes extra pytest options (e.g. `-k`, `-x`).
 
-      `make test` sets `GB_ENVIRONMENT=STANDALONE` and
-      `GBTEST_STANDALONE_ENVIRONMENT=STAGING` unless you set them, so `hf://` pushes go
-      to the staging group (see steps/README.md, "`test`").
+      `make test` sets `GBTEST_STANDALONE_ENVIRONMENT=STAGING` unless you set it, so
+      `hf://` pushes go to the staging group (see steps/README.md, "`test`").
 
       Then calibrate each `step_count` marked `CALIBRATE` from the first green run, and
       format the test files (`isort --profile black`, `black`; `mypy` on any Python in

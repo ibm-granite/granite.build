@@ -10,6 +10,9 @@ Thank you for your interest in contributing to Granite.Build! This guide covers 
 
 ## Development Setup
 
+Run `make help` (or plain `make`) to list the Makefile's targets, each with a short
+description.
+
 1. Fork and clone the repository:
 
    ```bash
@@ -23,7 +26,7 @@ Thank you for your interest in contributing to Granite.Build! This guide covers 
    make venv
    ```
 
-   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. IBM developers who need the IBM-only dependencies use `make ibm-venv` instead (requires `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY`). `make venv` needs no IBM Artifactory access, but it does download from PyPI.
+   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. IBM developers who need the IBM-only dependencies use the internal add-on's `make venv` instead. `make venv` here does download from PyPI.
 
 3. Activate the virtual environment:
 
@@ -47,6 +50,11 @@ To run a specific test file or method directly:
 pytest -s test/unit/space/test_space_config.py
 pytest -s test/unit/space/test_space_config.py::TestSpaceConfig::test_load
 ```
+
+Build tests that run on a real SLURM or LSF cluster use a templated environment, which you
+render from your own parameter file with `make templated-envs ENV_PARAMS_DIR=<dir>`. Until then
+they skip. See
+[Tests on templated environments](docs/testing/README.md#tests-on-templated-environments).
 
 ## Project Structure
 

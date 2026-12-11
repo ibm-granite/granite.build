@@ -10,13 +10,13 @@ divergence reads and optional benchmark evals.
 | [`distill/`](distill/build.yaml) | The full pipeline: corpus, alignment, training in one of three λ modes, an export and a divergence read per rung, a repetition check, and optional benchmark evals. |
 | [`distill-eval/`](distill-eval/build.yaml) | Benchmark evals of models that are already exported: a ladder of a `distill` build's exports, failed evals re-run, or any model given by URI. Its eval targets are `distill`'s, text for text. |
 | [`distill/smoke.yaml`](distill/smoke.yaml) | A parameter layer, not a recipe: shrinks `distill` to a plumbing run (64 rows, 2 steps, 1 node with 2 GPUs) in any λ mode. |
-| [`site.example.yaml`](site.example.yaml) | Every site-specific key, with fake values. |
-| [`../environments/skypilot-slurm.template.yaml`](../environments/skypilot-slurm.template.yaml) | The SkyPilot-on-SLURM environment, as a template filled from the site file. Shared with the other SLURM recipes. |
+| [`site.example.yaml`](site.example.yaml) | The recipes' own site keys (paths, models, data, accelerators, eval settings), with fake values. |
+| [`skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | The SkyPilot-on-SLURM environment template the recipes run on, rendered by `make templated-envs` from your own parameter file. Shared with the other SLURM recipes. |
 
 The recipes need a SkyPilot environment, and are tested against SkyPilot on SLURM (render
-tests only; see the last section). They are scheduler-neutral: every launcher uses only SkyPilot's generic keys (`cluster`, `zone`,
-`accelerators`, `memory`). Everything SLURM-specific (partitions, account, QOS,
-constraint, sbatch options) lives in the environment template.
+tests only; see the last section). They are scheduler-neutral: every launcher uses only SkyPilot's generic keys (`zone`,
+`accelerators`, `memory`), and the cluster comes from the environment. Everything
+SLURM-specific (account, QOS, constraint, sbatch options) lives in the environment template.
 
 ### The `distill` targets
 
@@ -55,9 +55,37 @@ the site file, and the smoke run passes `smoke.yaml` too, as layers over the rec
 `parameters.yaml`. Without it, the site file replaces `parameters.yaml` instead of layering
 over it.
 
-**1. The site file.** Copy the example to a private location outside this repo (a private
-repo, or `~/.granite.build/local-env/`) and fill it in. The real one names your hosts,
-users, accounts and paths, so never commit it.
+**1. The environment.** The recipes run on the templated `skypilot-slurm` environment,
+which you render once into your GB home (`$GB_HOME_DIR`, or `~/.granite.build`) from your
+own parameter file:
+
+```bash
+mkdir -p ~/env-params        # anywhere outside this repo, e.g. a private repo
+cp configurations/templates/environments/skypilot-slurm/example-parameters.yaml \
+  ~/env-params/skypilot-slurm.yaml
+# fill in your cluster's values, then:
+make templated-envs ENV_PARAMS_DIR=~/env-params
+```
+
+- **The parameter file** must be named after the template, `skypilot-slurm.yaml`. It holds
+  your cluster's values: the cluster name, GPU and CPU partitions, GPU constraint, account
+  and QOS (and, for an eval partition with its own QOS, `EVAL_PARTITION` and `EVAL_QOS`),
+  shared paths and container mounts, image and HF caches, login nodes, the SSH user, and
+  the **name** of the space secret holding the SSH key (step 4). Its comments describe each
+  key. It names your hosts and accounts, so keep it out of this repo.
+- **`make templated-envs`** runs from the repo root with the repo's venv (`make venv`), and
+  renders every template it finds a parameter file for. It writes
+  `$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, which
+  `configurations/spaces/local` resolves as `space://home/environments/skypilot-slurm`. Run it
+  again after editing the parameter file or pulling a template change: it overwrites the
+  rendered copy, so don't edit that.
+
+One environment serves every recipe on the cluster. See
+[Environment templates](../../configurations/templates/environments/README.md).
+
+**2. The site file.** Copy the example to a private location outside this repo (a private
+repo, or `~/.granite.build/local-env/`) and fill it in. The real one names your paths,
+models and data, so never commit it.
 
 ```bash
 mkdir -p ~/.granite.build/local-env
@@ -65,58 +93,39 @@ cp recipes/distill/site.example.yaml ~/.granite.build/local-env/distill-site.yam
 SITE=~/.granite.build/local-env/distill-site.yaml
 ```
 
-The file's comments describe each key. The groups:
+It holds only the recipes' own site values: the keys their build files read that their
+`parameters.yaml` don't default. The file's comments describe each key. The groups:
 
-| Group | Keys describe | Read by |
-|---|---|---|
-| Environment: identity and scheduler | the SkyPilot cluster name, GPU and CPU partitions, GPU constraint, SLURM account and QOS | the template |
-| Environment: filesystems | shared workdir, SkyPilot workdir and tmpdir, container bind mounts, image cache, HF cache | the template |
-| Environment: SSH | login nodes, user, and the **name** of the secret holding the SSH key | the template |
-| Recipes: where they run | `ENVIRONMENT_URI`, `WORKDIR_ROOT` (the shared root of every output) | the recipes |
-| Recipes: models and data | teacher, student, dataset and its splits, smoke dataset, chat template | the recipes |
-| Recipes: compute | training and eval accelerator models, `NCCL_IB_HCA` | the recipes |
-| Recipes: evaluation | eval and export partitions, eval image registry, sage and BFCL output roots, the BigCodeBench server URL | the recipes |
+| Group | Keys describe |
+|---|---|
+| Where they run | `ENVIRONMENT_URI`, `WORKDIR_ROOT` (the shared root of every output, under one of the environment's container mounts) |
+| The cluster's partitions | `GPU_PARTITION`, `CPU_PARTITION`: the same values as in your parameter file. The cluster itself comes from the environment. |
+| Models and data | teacher, student, dataset and its splits, smoke dataset, chat template |
+| Compute | training and eval accelerator models, `NCCL_IB_HCA` |
+| Evaluation | eval and export partitions, eval image registry, sage and BFCL output roots, the BigCodeBench server URL. An eval partition with its own QOS also needs `EVAL_PARTITION` and `EVAL_QOS` in your parameter file. |
 
-Secrets are named, never stored: `SSH_KEY_SECRET` is the name of a space secret holding the
-private key. Define that secret in the space that runs the environment (see
-[Secrets in `cluster_ssh_configs`](../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs));
-with the space `setup-local-space.sh` writes, that is the `public` space.
+Leave `ENVIRONMENT_URI` as `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`: the
+space supplies the environment (`configurations/spaces/local` sets it to your templated
+one), and `--param ENVIRONMENT_URI=<uri>` overrides it for one build.
 
-**2. The environment.** Render the template with the site file:
-
-```bash
-scripts/setup-local-space.sh \
-  --template recipes/environments/skypilot-slurm.template.yaml \
-  --site "$SITE" --name <env-name>
-```
-
-For a standalone gbserver it writes:
-
-- `<space-dir>/overlay/environments/skypilot-local/<env-name>/environment.yaml`, the
-  rendered environment (mode 600; it holds site values, so keep it out of git);
-- `<space-dir>/space.yaml`, a standalone space named `public` that lists the overlay first,
-  then this checkout's `configurations/assets`. An existing `space.yaml` that already lists
-  the overlay is kept; one that does not is left unchanged, with a warning.
-
-`<space-dir>` defaults to `$GB_HOME/local-space` (`GB_HOME` is `$GB_HOME_DIR`, or
-`~/.granite.build`); `--space-dir DIR` changes it. For a private repo backing a shared
-gbserver, pass `--out DIR` instead: it writes only
-`DIR/environments/skypilot-local/<env-name>/environment.yaml`, for you to commit there, and
-touches neither `GB_HOME` nor `space.yaml`.
-
-Either way it sets `ENVIRONMENT_URI` in the site file to
-`space://environments/skypilot-local/<env-name>` and leaves every other line as it was,
-including a trailing `# comment` on that line (`--env-key KEY` names a different key). A
-site file that is a symlink, say from a private repo into `~/.granite.build/local-env/`,
-stays one: the real file is edited. It reads no secret and is safe to re-run. A template
-that fails to render writes nothing, and nor does a site file whose key it cannot replace
-on one line: a value spanning several lines, or the key given twice.
-
-**3. gbserver.** For the standalone case:
+**3. gbserver.** For the standalone case, on a local space that reaches the rendered
+environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`, such as the in-repo
+`configurations/spaces/local` (the default when you don't pass `--space-dir`).
 
 ```bash
-gbserver standalone --space-dir ~/.granite.build/local-space
+gbserver standalone   # serves configurations/spaces/local
 ```
+
+**4. Secrets**, with gbserver running. Both local spaces are named `public`, and keep their
+secrets under `$GB_HOME/space_secrets/public/`. The space needs the secret your parameter
+file's `SSH_KEY_SECRET` names, holding the SSH private key:
+
+```bash
+gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<your key> --space public
+```
+
+Secrets are named, never stored, in both files (see
+[Secrets in `cluster_ssh_configs`](../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs)).
 
 ## Running
 
@@ -135,6 +144,9 @@ D=recipes/distill/distill/build.yaml
 | Smoke, ramp | same, with `--param RUN_NAME=smoke-ramp-$TS --param LMBDA_MODE=ramp` |
 | Smoke, on-policy | same, with `--param RUN_NAME=smoke-on-$TS --param LMBDA_MODE=on-policy` |
 | With an SFT pass first | add `--param INCLUDE_SFT=true` |
+| With W&B tracking | add `--param TRACKING_TOOL=wandb --param TRACKING_WANDB_ENTITY=<entity> --param TRACKING_WANDB_PROJECT=<project>`; credentials are required (`TRACKING_SECRETS=WANDB_API_KEY`, below) or the run is refused when the trainer starts |
+| With ClearML tracking | add `--param TRACKING_TOOL=clearml --param TRACKING_CLEARML_PROJECT=<project>`; credentials are required (`TRACKING_SECRETS=...`, below) or the run is refused when the trainer starts |
+| ... with credentials from space secrets | add, for example, `--param TRACKING_SECRETS=WANDB_API_KEY` or `--param TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY` |
 | Reusing a corpus | add `--param CORPUS_DIR=<WORKDIR_ROOT>/<RUN_NAME>/<build-id>/corpus` |
 | With benchmark evals | add `--param SCREEN_EVALS=salad-bench,attaq,olmes-gsm8k,bfcl --param FULL_EVAL_RUNGS=8000` |
 
@@ -223,7 +235,9 @@ trains. `teardown` ends the server once `train` emits its final checkpoint.
 | `MIN_COMPLETION_LENGTH` | The rollouts' generation floor in tokens, sent by the trainer with every request. Empty (the default) means 16 in `ramp` and `on-policy`; `0` turns it off. Off-policy nothing generates, so the render fails if it is set above 0 there. |
 | `STOP_AT_STEP` | `0`: train to `GOLD_MAX_STEPS`. Otherwise save and stop there without changing `max_steps`, so a resumed run ends on its original LR schedule. The ladder must then end at `STOP_AT_STEP`; the step refuses a value past `GOLD_MAX_STEPS` at launch. |
 | `CKPT_LADDER` | The render fails unless `GOLD_MAX_STEPS` is positive and the rungs are strictly ascending multiples of `GOLD_SAVE_STEPS`, the last equals `GOLD_MAX_STEPS` (or `STOP_AT_STEP`), and `GOLD_SAVE_TOTAL_LIMIT` covers every save the trainer makes, ⌈last rung / `GOLD_SAVE_STEPS`⌉, not only the rungs: the trainer rotates out its oldest checkpoints past the limit, counting the saves between rungs, so a rung could be deleted before its export reads it, and a retry cannot re-emit a deleted rung. A resumed run is held to the same bound. A rung the trainer never writes would be a target that never dispatches. |
-| `LOSS_ARM` | Empty keeps jsd at `BETA`. The step validates the arm at launch; `distillm2_like` needs 0 < λ < 1 at some point in the run, which a 0 → 1 ramp satisfies and `on-policy` at 1.0 does not. `uld` needs `--param LAST_MESSAGE_ONLY=true` in every mode, and the render fails without it: ULD's teacher is the last assistant turn alone, so with `false` no multi-turn row aligns and the run trains at zero gradient. It is not set for you because it changes what is supervised (the final assistant turn only). `sampled_opd` (or `USE_SAMPLED_OPD_LOSS=true`) has the same requirement and the same refusal. |
+| `TRACKING_TOOL` | `none` (the default), `wandb` or `clearml`, for both training targets (`train`, and `train-sft`). `wandb` needs `TRACKING_WANDB_ENTITY` and `TRACKING_WANDB_PROJECT`, `clearml` needs `TRACKING_CLEARML_PROJECT`; the render fails on an unknown tool, a chosen tool without its project, or another tool's parameter set. The runs are named `<RUN_NAME>-distill` and `<RUN_NAME>-sft`. With a tool chosen, the project, entity and `RUN_NAME` may not contain a double quote, `$`, a backtick, a backslash or a newline (the render fails: they are pasted into shell commands). Each tool talks to its public server (W&B `https://api.wandb.ai`, ClearML `https://api.clear.ml`) unless the job's environment or the tool's own config file names another, and the credentials are read on the cluster node: see the logit-distill and student-sft READMEs, "Experiment tracking". |
+| `TRACKING_SECRETS` | Empty (the default): no space secret is declared, and the tool finds its credentials, if any, in the container. Otherwise a comma-separated list of variable names, each passed to both training targets from the space secret of the same name, as the granite-switch recipes pass theirs: `WANDB_API_KEY` and `WANDB_BASE_URL` with `wandb`; `CLEARML_API_HOST`, `CLEARML_WEB_HOST`, `CLEARML_FILES_HOST`, `CLEARML_API_ACCESS_KEY` and `CLEARML_API_SECRET_KEY` with `clearml`. Another tool's name, or any name with `TRACKING_TOOL=none`, fails the render; a declared secret the space does not hold fails the target. With a tool chosen and no credentials, from these secrets or from the container's own files, the training target ends before any model loads (only `TRACKING_TOOL=none` is off). `config.skypilot.secrets`, which this passes the secrets through, is for the SkyPilot environments the steps support; a K8s environment would need `config.k8s` instead. |
+| `LOSS_ARM` | Empty keeps jsd at `BETA`. The step validates the arm at launch; `distillm2_like` needs 0 < λ < 1 at some point in the run, which a 0 → 1 ramp satisfies and `on-policy` at 1.0 does not. `uld` needs `--param LAST_MESSAGE_ONLY=true` in every mode, and the render fails without it: ULD's teacher is the last assistant turn alone, so with `false` no multi-turn row aligns and the run trains at zero gradient. It is not set for you because it changes what is supervised (the final assistant turn only). `sampled_opd` (or `USE_SAMPLED_OPD_LOSS=true`) has the same requirement and the same refusal, and needs `LMBDA_MODE=on-policy` with `LMBDA` unset or 1 (lmbda 1.0 at every step; the recipe's ramp always moves, from `lmbda_init` 0.0): a `ramp` draws corpus batches until its end, which the loss would score as if the student had sampled them, so the render fails. |
 
 ## Failure and resume
 
@@ -375,11 +389,18 @@ the generation floor and `stop_at_step` are in the vendored trainer.
 
 | File | Holds | In this repo |
 |---|---|---|
-| your site file (from [`site.example.yaml`](site.example.yaml)) | every host, user, secret name, partition, account, QOS, path, model, dataset, accelerator model and registry | no; only the fake example |
-| [`../environments/skypilot-slurm.template.yaml`](../environments/skypilot-slurm.template.yaml) | how the site's SLURM values become an environment: sbatch options, the image cache, container mounts, SSH config | yes, with placeholders only |
+| your `skypilot-slurm` parameter file (from [`example-parameters.yaml`](../../configurations/templates/environments/skypilot-slurm/example-parameters.yaml)) | the cluster: hosts, user, secret name, partitions, account, QOS, shared paths, mounts and caches | no; only the fake example |
+| [the `skypilot-slurm` template](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | how those values become an environment: sbatch options, the image cache, container mounts, SSH config | yes, with placeholders only |
+| your site file (from [`site.example.yaml`](site.example.yaml)) | the recipes' paths, models, datasets, accelerator models, eval partitions and registry | no; only the fake example |
 | [`distill/parameters.yaml`](distill/parameters.yaml), [`distill-eval/parameters.yaml`](distill-eval/parameters.yaml) | the experiment's knobs; no key may also be a site key | yes |
 
 [`test_distill_site.py`](../../test/unit/recipes/test_distill_site.py) scans every file
 under `recipes/distill/` for site-specific tokens.
 
 ## Site-file validation
+
+[`test_distill_site.py`](../../test/unit/recipes/test_distill_site.py) checks that the
+example site file holds exactly the recipes' own keys, names the space's SLURM environment,
+and agrees with the template's example parameters on the cluster's names. A real site file
+is checked when you run a recipe: `parameters.yaml` defaults none of its keys, so one left
+out fails to render instead of running somewhere else.

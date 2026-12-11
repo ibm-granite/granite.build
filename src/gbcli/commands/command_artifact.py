@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Dict
 
 import click
-from click.core import ParameterSource
 from tqdm import tqdm
 
 from gbcli.client.client import GBClient
@@ -22,28 +21,17 @@ from gbcli.services.service_artifact import (
     ArtifactURIError,
     lookup_hf_resource_group_id,
 )
-from gbcli.utils.checksum import calculate_checksum_
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbconstants import (
     ARTIFACT_LIST_HEADERS,
     CLIPBOARD_CHAR,
-    DEFAULT_CHECKSUM_CONCURRENCY,
-    HF_ENTERPRISE_ORGANIZATIONS,
-    HF_ORGANIZATION_DEFAULT,
-    LAKEHOUSE_FILESET_SHARED_TABLE_NAME,
-    LAKEHOUSE_FILESET_TABLE_NAME,
-    LAKEHOUSE_MODEL_SHARED_TABLE,
-    LAKEHOUSE_MODEL_TABLE,
     ORIGIN_CERTIFY_MESSAGE,
     PROJECT_NAME,
     hf_token,
 )
 from gbcli.utils.gbcredentials import get_user_token
-from gbcli.utils.lh_auth import AuthException
-from gbcli.utils.lh_fileset import get_fileset_subforlder
-from gbcli.utils.lh_model import get_model_subforlder
 from gbcli.utils.spaceutil import resolve_space
 from gbcli.utils.utils import (
-    check_runnable_browser,
     combine_tags,
     get_artifact_uuid,
     humanize_iso_date,
@@ -56,33 +44,13 @@ from gbcli.utils.utils import (
     render_pretty,
     validate_tags,
 )
-from gbcommon.types.gbenvconfig import gb_environment_config
-from gbcommon.uri.uri import URI, UnknownURIScheme
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, UnknownURIScheme
 from gbcommon.utils.hf_utils import (
     convert_hf_uri_to_url,
     is_enterprise_hf_org,
 )
 
 logger = logging.getLogger(__name__)
-
-
-class _MissingLakehouseUnauthorizedException(Exception):
-    """Placeholder used when the optional `lakehouse` package is absent."""
-
-
-def _lakehouse_unauthorized() -> type[Exception]:
-    """``lakehouse.core.UnauthorizedException``, for use in ``except`` clauses.
-
-    Lakehouse is optional (only ``--store lh`` needs it) and importing it costs
-    over a second (pandas, numpy), so it is never imported here. An except
-    expression is only evaluated when an exception reaches it, and only lakehouse
-    code raises this class, so if ``lakehouse.core`` is not loaded yet the
-    exception cannot be one: the sentinel matches nothing.
-    """
-    lh_core = sys.modules.get("lakehouse.core")
-    return getattr(
-        lh_core, "UnauthorizedException", _MissingLakehouseUnauthorizedException
-    )
 
 
 def _reject_resource_group_for_non_enterprise(exit_fn, org: str) -> None:
@@ -112,85 +80,51 @@ def _reject_resource_group_for_non_enterprise(exit_fn, org: str) -> None:
 
 @dataclass
 class ResolvedURI:
-    """The store and identity fields decoded from an artifact ``--uri``.
+    """The identity fields decoded from an artifact ``--uri``.
 
-    ``_resolve_uri`` turns an ``lh://`` or ``hf://`` URI into this flat set of
-    values so each command can unpack the subset it has flags for. ``uri_env``
-    and ``force`` are only meaningful for the Lakehouse path (``force`` is a
-    passthrough of the caller's seed, raised to ``True`` when a prod artifact is
-    registered in a non-prod environment).
+    ``_resolve_uri`` turns an ``hf://`` URI into this flat set of values so each
+    command can unpack the subset it has flags for.
     """
 
-    store: str
     type: str
     hf_organization: str | None
     label: str | None
     revision: str | None
-    namespace: str | None
-    table: str | None
-    version: str | None
-    dataset: str | None
-    uri_env: str | None
-    force: bool
 
 
 def _resolve_uri(
     ctx,
     uri: str,
     *,
-    store: str,
     type: str | None,
     hf_organization: str | None,
     label: str | None,
     revision: str | None,
-    namespace: str | None,
-    table: str | None,
-    version: str | None,
-    dataset: str | None,
-    force: bool,
     hf_conflict_msg: str,
-    lh_conflict_msg: str,
 ) -> ResolvedURI:
-    """Decode an artifact ``--uri`` into its store and identity fields.
+    """Decode an artifact ``--uri`` into its identity fields.
 
     ``--uri`` is syntactic sugar: the store is inferred from the scheme
-    (``lh://`` or ``hf://``) and the identity is encoded in the URI, so the
-    individual flags that would otherwise supply those are redundant and are
-    rejected outright. Shared by ``artifact push`` and ``artifact register`` so
-    the parsing and mutual-exclusivity rules cannot drift between them.
+    (``hf://``) and the identity is encoded in the URI, so the individual flags
+    that would otherwise supply those are redundant and are rejected outright.
+    Shared by ``artifact push`` and ``artifact register`` so the parsing and
+    mutual-exclusivity rules cannot drift between them.
 
-    The two commands pass different ``*_conflict_msg`` strings because they do
-    not expose the same flags (push has no ``--revision``/``--namespace``/etc.);
-    those absent options are passed as ``None`` here so they can never trigger a
-    conflict.
+    The two commands pass different ``hf_conflict_msg`` strings because they do
+    not expose the same flags; those absent options are passed as ``None`` here
+    so they can never trigger a conflict.
 
     Args:
-        ctx: The Click context (for ``get_parameter_source`` and ``exit``).
-        uri: The ``lh://`` or ``hf://`` URI.
-        store: The current ``--store`` value; an explicit one conflicts with a
-            URI (the scheme already determines the store).
-        type, hf_organization, label, revision, namespace, table, version,
-            dataset: The current values of the individual flags; any truthy one
-            conflicts with a URI.
-        force: The command's current ``--force`` seed (Lakehouse only).
+        ctx: The Click context (for ``exit``).
+        uri: The ``hf://`` URI.
+        type, hf_organization, label, revision: The current values of the
+            individual flags; any truthy one conflicts with a URI.
         hf_conflict_msg: Error shown when an hf:// URI is combined with an
             identity flag; names only the calling command's flags.
-        lh_conflict_msg: Likewise for an lh:// URI.
 
     Returns:
         A :class:`ResolvedURI` with the decoded values.
     """
-    # The URI already determines the store, so an explicit --store conflicts.
-    # COMMANDLINE is the only non-default source today because --store has no
-    # envvar or default-map entry; if one is ever added, use `!= DEFAULT` here
-    # so an env-set --store is also caught rather than silently overwritten.
-    if ctx.get_parameter_source("store") == ParameterSource.COMMANDLINE:
-        click.echo(
-            "❌ Error: --store cannot be combined with --uri; the store is inferred from the URI scheme (lh:// or hf://).",
-            err=True,
-        )
-        ctx.exit(1)
-
     # Parse once: the store is the URI scheme, the identity comes from
     # get_metadata(). get_metadata() is inside the try because HfURI validates
     # lazily there; a bad URI surfaces as ValueError/RuntimeError, not a traceback.
@@ -201,104 +135,77 @@ def _resolve_uri(
     except (ValueError, RuntimeError, UnknownURIScheme) as e:
         click.echo(f"❌ Error: invalid artifact URI '{uri}': {e}", err=True)
         ctx.exit(1)
-    if store not in ("hf", "lh"):
+    if store != "hf":
         click.echo(
             f"❌ Error: unsupported artifact URI scheme '{store}' in '{uri}'; "
-            "expected an lh:// or hf:// URI.",
+            "expected an hf:// URI.",
             err=True,
         )
         ctx.exit(1)
 
-    uri_env = None
-    if store == "hf":
-        # type/owner/repo/revision come from the URI, so the flags that would
-        # supply them are rejected.
-        if type or hf_organization or label or revision:
-            click.echo(hf_conflict_msg, err=True)
-            ctx.exit(1)
+    # type/owner/repo/revision come from the URI, so the flags that would
+    # supply them are rejected.
+    if type or hf_organization or label or revision:
+        click.echo(hf_conflict_msg, err=True)
+        ctx.exit(1)
 
-        type = str(metadata["hf_type"])
-        hf_organization = metadata["owner"]
-        label = metadata["repo"]
-        # Buckets decode to revision ""; None lets the service default to "main".
-        revision = metadata["revision"] or None
-    else:  # store == "lh"
-        # The Lakehouse environment is the lh://<env> host, normalized to lower
-        # case once here and reused (it also flows to register_artifact lh_env).
-        uri_env = (uri_obj.uri.hostname or "").lower()
-        cli_env = str(gb_environment_config().lakehouse_environment).lower()
-
-        if uri_env == "prod" and cli_env != "prod":
-            click.echo(
-                f"⚠️{' '} Warning: You are registering a '{uri_env}' artifact in the '{cli_env}' environment."
-            )
-            force = True
-        elif uri_env != cli_env:
-            click.echo(
-                f"❌ The environment '{uri_env}' doesn't match the CLI environment '{cli_env}'. CLI doesn't support artifact register across environments except for 'prod' artifacts."
-            )
-            ctx.exit(1)
-
-        if type or table or label or revision or version or dataset or namespace:
-            click.echo(lh_conflict_msg)
-            ctx.exit(1)
-
-        type = metadata["type"]
-        namespace = metadata["namespace"]
-        table = metadata["table_name"]
-
-        if type == "model":
-            label = metadata["model_label"]
-            revision = metadata["model_revision"]
-
-        if type == "fileset":
-            label = metadata["fileset_label"]
-            version = metadata["fileset_version"]
-
-        if type == "dataset":
-            dataset = metadata["dataset_name"]
+    type = str(metadata["hf_type"])
+    hf_organization = metadata["owner"]
+    label = metadata["repo"]
+    # Buckets decode to revision ""; None lets the service default to "main".
+    revision = metadata["revision"] or None
 
     return ResolvedURI(
-        store=store,
         type=type,
         hf_organization=hf_organization,
         label=label,
         revision=revision,
-        namespace=namespace,
-        table=table,
-        version=version,
-        dataset=dataset,
-        uri_env=uri_env,
-        force=force,
     )
 
 
-# Artifact types each store accepts. Buckets are HuggingFace-only; Lakehouse
-# push additionally cannot push dataset content (register may still record an
-# existing lh dataset).
+# Artifact types the HuggingFace store accepts.
 _HF_ALLOWED_TYPES = ("model", "dataset", "bucket")
-_LH_ALLOWED_TYPES = ("model", "table", "fileset", "dataset")
-_LH_PUSH_ALLOWED_TYPES = ("model", "table", "fileset")
 
 
-def _validate_store_type(ctx, store: str, type: str | None, is_push: bool) -> None:
-    """Reject an artifact ``type`` incompatible with ``store``.
+def _validate_hf_type(ctx, type: str | None) -> None:
+    """Reject an artifact ``type`` HuggingFace does not accept.
 
-    The single place the store-vs-type matrix lives; shared by ``push`` and
-    ``register`` (``is_push`` selects the stricter Lakehouse rules).
+    ``-t`` is already limited by its ``click.Choice``; this catches a type decoded
+    from ``--uri`` (``hf:///spaces/...`` decodes to ``space``). Shared by ``push``
+    and ``register``.
     """
-    if store == "hf":
-        allowed = _HF_ALLOWED_TYPES
-    else:  # store == "lh"
-        allowed = _LH_PUSH_ALLOWED_TYPES if is_push else _LH_ALLOWED_TYPES
-    if type not in allowed:
-        allowed_str = ", ".join(f"'{t}'" for t in allowed)
+    if type not in _HF_ALLOWED_TYPES:
+        allowed_str = ", ".join(f"'{t}'" for t in _HF_ALLOWED_TYPES)
         click.echo(
-            f"❌ Error: store '{store}' is only allowed for artifact types "
-            f"{allowed_str}. Got type '{type}'.",
+            f"❌ Error: HuggingFace artifacts must be one of types {allowed_str}. "
+            f"Got type '{type}'.",
             err=True,
         )
         ctx.exit(1)
+
+
+def _deprecated_store_option(f):
+    """``--store``: kept so existing ``--store hf`` invocations keep working."""
+    return click.option(
+        "--store",
+        type=click.Choice(["hf", "lh"], case_sensitive=True),
+        default=None,
+        hidden=True,
+        help="Deprecated: HuggingFace is the only artifact store.",
+    )(f)
+
+
+def _check_deprecated_store(ctx, store: str | None) -> None:
+    """Warn on ``--store hf``; reject ``--store lh`` (Lakehouse was removed)."""
+    if store == "lh":
+        click.echo(f"❌ Error: --store lh: {LH_NO_LONGER_SUPPORTED}.", err=True)
+        ctx.exit(1)
+    if store == "hf":
+        click.echo(
+            "⚠️ Warning: --store is deprecated and can be omitted; HuggingFace is "
+            "the only artifact store.",
+            err=True,
+        )
 
 
 @click.group("artifact")
@@ -307,8 +214,8 @@ def cli(ctx):
     """Work with artifacts"""
     # The group itself is not standalone-guarded: gbserver-backed metadata commands
     # (list, describe, checksum, archive, unarchive, update) work in standalone mode.
-    # Subcommands that depend on Lakehouse/HuggingFace (push, register, download, copy,
-    # lineage) are guarded individually with @reject_standalone below.
+    # Subcommands that depend on HuggingFace (push, register, download) are
+    # guarded individually with @reject_standalone below.
     #
     # Unlike the secret/admin/template/step/model groups (guarded once at the group level),
     # artifact is deliberately guarded per-subcommand because only *some* of its commands
@@ -323,7 +230,7 @@ def cli(ctx):
 @click.option(
     "--from-local",
     required=True,
-    help="Path to the local file (for table or dataset) or directory (for model, fileset, dataset, or bucket).",
+    help="Path to the local directory with the artifact content.",
 )
 @click.option(
     "--format",
@@ -334,49 +241,24 @@ def cli(ctx):
 @click.option("--artifact-name", required=True, help="Artifact name to be registered.")
 @click.option(
     "--uri",
-    help="Lakehouse (lh://) or HuggingFace (hf://) URI of the artifact destination. The store is inferred from the scheme, so --store must not be combined with --uri. The URI also encodes the artifact's identity, so --type, --hf-organization, --label/--repo and --table cannot be combined with it -- put them in the URI (for hf://: hf:///[type/]owner/repo).",
+    help="HuggingFace (hf://) URI of the artifact destination. The store is inferred from the scheme. The URI also encodes the artifact's identity, so --type, --hf-organization and --label/--repo cannot be combined with it -- put them in the URI (hf:///[type/]owner/repo).",
 )
 @click.option(
     "--label",
     "--repo",
     "label",
-    help="Label for model or fileset artifacts, aka --repo. If not provided, the artifact name will be used as the label. For a HuggingFace artifact it is the 'repo' portion of the owner/repo id.",
+    help="Label for the artifact, aka --repo. If not provided, the artifact name will be used as the label. For a HuggingFace artifact it is the 'repo' portion of the owner/repo id.",
 )
 @click.option(
     "-t",
     "--type",
-    type=click.Choice(
-        ["model", "table", "fileset", "dataset", "bucket"], case_sensitive=True
-    ),
-    help="Artifact type to be saved. Options: model, fileset, table, dataset, bucket",
-)
-@click.option(
-    "-s",
-    "--size",
-    help="Specifies the size of the model. For example: 1b, 3b, etc. If --type = model, size is required. If it not given or it is not part of the name, for example: 'model_name-size-variant' to be infered, it will be requested during the execution. ",
-)
-@click.option(
-    "--variant",
-    help="Specifies the variant of the model. If --type = model, variant is required. If it not given or it is not part of the name, for example: 'model_name-size-variant' to be infered, it will be requested during the execution. ",
-)
-@click.option(
-    "--model-type",
-    help="Specifies the type of the model. Default: granite",
-)
-@click.option(
-    "--table",
-    help="Table name for table artifacts. If not provided, the artifact name will be used as the table name.",
+    type=click.Choice(["model", "dataset", "bucket"], case_sensitive=True),
+    help="Artifact type to be saved. Options: model, dataset, bucket",
 )
 @click.option(
     "--description",
     default="",
     help="Artifact description. Set a description for the artifact. This can be used to provide additional context or details. If the text contains spaces, enclose it in quotes.",
-)
-@click.option(
-    "--calculate-checksum",
-    is_flag=True,
-    default=False,
-    help="Calculate a checksum value for the artifact. Default: false.",
 )
 @click.option(
     "--tag",
@@ -419,16 +301,18 @@ def cli(ctx):
     help="Resource group ID. If omitted, resolved from the GB space name via the HF Enterprise API.",
 )
 @click.option(
-    "--store",
-    default="lh",
-    type=click.Choice(["lh", "hf"], case_sensitive=True),
-    help="Target artifact store: lh (Lakehouse, default) or hf (HuggingFace).",
-)
-@click.option(
     "--public",
     is_flag=True,
     default=False,
-    help="Make the HuggingFace repository public (default is private, only for --store hf).",
+    help="Make the HuggingFace repository public (default is private).",
+)
+@_deprecated_store_option
+@click.option(
+    "--calculate-checksum",
+    is_flag=True,
+    default=False,
+    hidden=True,
+    help="Deprecated: has no effect.",
 )
 @common_options
 def push(
@@ -439,12 +323,7 @@ def push(
     uri: str,
     label: str,
     type: str,
-    size: str,
-    variant: str,
-    model_type: str,
-    table: str,
     description: str,
-    calculate_checksum: bool,
     tag: tuple,
     tags: str,
     space: str,
@@ -454,45 +333,38 @@ def push(
     yes: bool,
     hf_organization: str,
     resource_group_id: str,
-    store: str,
     public: bool,
+    store: str | None,
+    calculate_checksum: bool,
     skip_version_check: bool,
     quiet: bool,
 ):
-    """A file (for a table) or a directory (for a model, fileset, dataset, or bucket) is uploaded and registered. Additional options will be required depending on the type of artifact."""
+    """A directory (for a model, dataset, or bucket) is uploaded to HuggingFace and registered."""
+    _check_deprecated_store(ctx, store)
+    if calculate_checksum:
+        click.echo(
+            "⚠️ Warning: --calculate-checksum is deprecated and has no effect.",
+            err=True,
+        )
 
-    # --uri is syntactic sugar: _resolve_uri decodes the store and identity.
-    # push has no --revision/--namespace/--version/--dataset/--force, so those
-    # are passed None/False and the decoded lh-only extras are discarded.
+    # --uri is syntactic sugar: _resolve_uri decodes the identity.
     if uri:
         resolved = _resolve_uri(
             ctx,
             uri,
-            store=store,
             type=type,
             hf_organization=hf_organization,
             label=label,
             revision=None,
-            namespace=None,
-            table=table,
-            version=None,
-            dataset=None,
-            force=False,
             hf_conflict_msg=(
                 "❌ Error: --type, --hf-organization and --label/--repo cannot be "
                 "used with an hf:// URI; encode them in the URI itself "
                 "(hf:///[type/]owner/repo)."
             ),
-            lh_conflict_msg=(
-                "❌ Error: artifact URI cannot be used along with type, label or "
-                "table arguments."
-            ),
         )
-        store = resolved.store
         type = resolved.type
         hf_organization = resolved.hf_organization
         label = resolved.label
-        table = resolved.table
 
     if not uri and not type:
         click.echo(
@@ -501,18 +373,10 @@ def push(
         )
         ctx.exit(1)
 
-    # Validate that --public is only used with HuggingFace
-    if public and store != "hf":
-        click.echo(
-            f"❌ Error: The --public flag is only valid for HuggingFace storage (--store hf). Got store '{store}'.",
-            err=True,
-        )
-        ctx.exit(1)
-
     # For HuggingFace, default is private unless --public flag is used
-    private = not public if store == "hf" else False
+    private = not public
 
-    _validate_store_type(ctx, store, type, is_push=True)
+    _validate_hf_type(ctx, type)
 
     enforce_version_check(ctx, skip_version_check)
 
@@ -525,18 +389,9 @@ def push(
 
     # `and not uri`: with a URI, type/label are URI-derived (a conflicting flag
     # was already rejected in _resolve_uri); only user-supplied combos are wrong.
-    if (
-        (type == "model" or type == "fileset" or type == "dataset" or type == "bucket")
-        and table
-        and not uri
-    ):
-        click.echo(
-            f"❌ The --table option is not valid for {type} artifacts. Please try again without the --table option.",
-            err=True,
-        )
-        ctx.exit(1)
-
-    if (type == "table" or type == "dataset" or type == "bucket") and label and not uri:
+    # The upload goes to the --artifact-name repo, so a different --label would
+    # register a repo that was never pushed.
+    if type in ("dataset", "bucket") and label and not uri:
         click.echo(
             f"❌ The --label option is not valid for {type} artifacts. Please try again without the --label option.",
             err=True,
@@ -554,22 +409,6 @@ def push(
 
     if format == "json":
         quiet = True
-
-    showModelTypePrompt = not model_type or model_type.strip() == ""
-    showSizePrompt = not size or size.strip() == ""
-    showVariantPrompt = not variant or variant.strip() == ""
-
-    if type == "table":
-        table = artifact_name if table is None else table
-
-    if table:
-        table_valid, table_invalid_chars = is_valid_name(table, "table_name")
-        if not table_valid:
-            click.echo(
-                f"❌ Table name contains invalid characters: {table_invalid_chars} Please try again.",
-                err=True,
-            )
-            ctx.exit(1)
 
     if label:
         label_valid, label_invalid_chars = is_valid_name(label, "label_name")
@@ -634,7 +473,7 @@ def push(
 
     artifact_id = None
 
-    def handle_lh_push_exception(artifact_id):
+    def handle_push_exception(artifact_id):
         if artifact_id:
             if not quiet:
                 click.echo(f"Updating artifact status")
@@ -642,7 +481,7 @@ def push(
             update_artifact_status(artifact_id, status)
 
     try:
-        total_steps = 6 if calculate_checksum else 5
+        total_steps = 5
 
         normalized_tags = []
         if bool(tag) or bool(tags):
@@ -684,334 +523,147 @@ def push(
 
         # Initialize tokens
         hf_token = None
-        lh_token = None
         revision = None
-        version = None
 
-        # === Lakehouse-specific setup ===
-        if store == "lh":
-            # Prompt for model properties if needed
-            if type == "model" and (
-                showSizePrompt or showVariantPrompt or showModelTypePrompt
-            ):
-                try:
-                    # try to infer it
-                    parts = artifact_name.split("-")
-                    size = parts[-2]  # get the size segment (8b), for this format
-                    variant = parts[-1]  # get the  (base)
-
-                except Exception:
-                    pass
-
-                # Prompts the user for model properties with default values.
-                model_type = (
-                    click.prompt("Type", default="granite", show_default=True).strip()
-                    if showModelTypePrompt
-                    else model_type
-                )
-                size = (
-                    click.prompt("Size", default=size, show_default=True).strip()
-                    if showSizePrompt
-                    else size
-                )
-                variant = (
-                    click.prompt("Variant", default=variant, show_default=True).strip()
-                    if showVariantPrompt
-                    else variant
-                )
-                if size == "" or variant == "" or model_type == "":
-                    click.echo(
-                        f"\n❌ Error: Either provide --size and --variant and --model-type, and/or inferable model label, for example 'model-x.x-size-variant'",
-                        err=True,
-                    )
-                    ctx.exit(1)  # Exit with a non-zero status
-
-            if not quiet:
-                click.echo(f"(2/{total_steps}) Obtaining Lakehouse token.")
-            lh_token = GBClient.Auth.lakehouse_token_for_space(
-                artifact_client.github_token, space=space, callback=echo_callback
+        # === HuggingFace setup ===
+        if not quiet:
+            click.echo(f"(2/{total_steps}) Obtaining HuggingFace token.")
+        hf_token = GBClient.Auth().hf_token()
+        if not hf_token:
+            click.echo(
+                "❌ HuggingFace authentication failed. Please check your HuggingFace credentials and try again.",
+                err=True,
             )
-            if not lh_token:
-                return
-            if not quiet:
-                click.echo(f"Lakehouse token obtained successfully!")
+            return
+        if not quiet:
+            click.echo(f"HuggingFace token obtained successfully!")
 
-        # === HuggingFace-specific setup ===
-        if store == "hf":
-            if not quiet:
-                click.echo(f"(2/{total_steps}) Obtaining HuggingFace token.")
-            hf_token = GBClient.Auth().hf_token()
-            if not hf_token:
-                click.echo(
-                    "❌ HuggingFace authentication failed. Please check your HuggingFace credentials and try again.",
-                    err=True,
-                )
-                return
-            if not quiet:
-                click.echo(f"HuggingFace token obtained successfully!")
+        # Resource groups exist only in HF Enterprise organizations, so a
+        # non-Enterprise org (an individual user namespace or a plain
+        # community org) skips resolution entirely — and rejects a pinned id,
+        # which cannot mean anything there.
+        org = hf_organization or (cli_config().huggingface.organization or "")
+        hf_is_enterprise = is_enterprise_hf_org(
+            org, cli_config().huggingface.enterprise_organizations
+        )
+        if resource_group_id and not hf_is_enterprise:
+            _reject_resource_group_for_non_enterprise(sys.exit, org)
 
-            # Resource groups exist only in HF Enterprise organizations, so a
-            # non-Enterprise org (an individual user namespace or a plain
-            # community org) skips resolution entirely — and rejects a pinned id,
-            # which cannot mean anything there.
-            org = hf_organization or HF_ORGANIZATION_DEFAULT
-            hf_is_enterprise = is_enterprise_hf_org(org, HF_ENTERPRISE_ORGANIZATIONS)
-            if resource_group_id and not hf_is_enterprise:
-                _reject_resource_group_for_non_enterprise(sys.exit, org)
+        # Resolve resource group id from the GB space only when the user did
+        # NOT pass --resource-group-id. An explicit id is used verbatim and is
+        # never reflected back into the cached space table (the user may be
+        # targeting a group other than the space's default).
+        if hf_is_enterprise and not resource_group_id:
 
-            # Resolve resource group id from the GB space only when the user did
-            # NOT pass --resource-group-id. An explicit id is used verbatim and is
-            # never reflected back into the cached space table (the user may be
-            # targeting a group other than the space's default).
-            if hf_is_enterprise and not resource_group_id:
+            # Resolve the space from the local cache (populated by
+            # `space list --all --refresh`) to read its cached default
+            # resource group id. Use a non-fatal callback here: if the space
+            # can't be resolved locally (e.g. no profile yet on a fresh CLI),
+            # we must NOT exit — we fall through to the server-side lookup
+            # below with the raw --space value, which works without a cache.
+            def _quiet_resolve_callback(callback_event: str, callback_args: Dict):
+                pass
 
-                # Resolve the space from the local cache (populated by
-                # `space list --all --refresh`) to read its cached default
-                # resource group id. Use a non-fatal callback here: if the space
-                # can't be resolved locally (e.g. no profile yet on a fresh CLI),
-                # we must NOT exit — we fall through to the server-side lookup
-                # below with the raw --space value, which works without a cache.
-                def _quiet_resolve_callback(callback_event: str, callback_args: Dict):
-                    pass
-
-                global_space = resolve_space(
-                    artifact_client.github_token,
-                    space,
-                    callback=_quiet_resolve_callback,
-                )
-                resolved_space_name = space
-                if global_space is not None:
-                    resolved_space_name = (
-                        global_space.get("name") or resolved_space_name
-                    )
-                    cached_rg_id = global_space.get("hf_default_resource_group_id")
-                    # resolve_space() fills unresolvable profile spaces with the
-                    # literal "<unknown>" (a truthy string), which would be sent
-                    # to create_repo as if it were a real id. Treat it as absent.
-                    if cached_rg_id and cached_rg_id != "<unknown>":
-                        resource_group_id = cached_rg_id
-                if not resource_group_id:
-                    if not resolved_space_name:
-                        click.echo(
-                            "❌ Could not determine GB space name to resolve the "
-                            "HuggingFace resource group id. Pass --space, set a "
-                            "default space, or pass --resource-group-id explicitly.",
-                            err=True,
-                        )
-                        sys.exit(1)
-                    resource_group_id = lookup_hf_resource_group_id(
-                        github_token=artifact_client.github_token,
-                        space_name=resolved_space_name,
-                        organization=org,
-                    )
-                if not resource_group_id:
+            global_space = resolve_space(
+                artifact_client.github_token,
+                space,
+                callback=_quiet_resolve_callback,
+            )
+            resolved_space_name = space
+            if global_space is not None:
+                resolved_space_name = global_space.get("name") or resolved_space_name
+                cached_rg_id = global_space.get("hf_default_resource_group_id")
+                # resolve_space() fills unresolvable profile spaces with the
+                # literal "<unknown>" (a truthy string), which would be sent
+                # to create_repo as if it were a real id. Treat it as absent.
+                if cached_rg_id and cached_rg_id != "<unknown>":
+                    resource_group_id = cached_rg_id
+            if not resource_group_id:
+                if not resolved_space_name:
                     click.echo(
-                        f"❌ Could not resolve HuggingFace resource group id for "
-                        f"space '{resolved_space_name}' in organization '{org}'. "
-                        f"Pass --resource-group-id explicitly, or ensure the "
-                        f"resource group exists.",
+                        "❌ Could not determine GB space name to resolve the "
+                        "HuggingFace resource group id. Pass --space, set a "
+                        "default space, or pass --resource-group-id explicitly.",
                         err=True,
                     )
                     sys.exit(1)
+                resource_group_id = lookup_hf_resource_group_id(
+                    github_token=artifact_client.github_token,
+                    space_name=resolved_space_name,
+                    organization=org,
+                )
+            if not resource_group_id:
+                click.echo(
+                    f"❌ Could not resolve HuggingFace resource group id for "
+                    f"space '{resolved_space_name}' in organization '{org}'. "
+                    f"Pass --resource-group-id explicitly, or ensure the "
+                    f"resource group exists.",
+                    err=True,
+                )
+                sys.exit(1)
 
         checksum = None
-        existing_registration = None
 
-        # === Lakehouse-specific checksum and existence check ===
-        if store == "lh" and calculate_checksum:
-            click.echo(f"(3/{total_steps}) Calculating artifact checksum value.")
-            checksum = calculate_checksum_(from_local, DEFAULT_CHECKSUM_CONCURRENCY)
-            click.echo(f"Calculated artifact checksum: {checksum}")
-
-            # Check for existing registration if checksums are being used
-            existing_registration = artifact_client.existing_checksum_artifacts(
-                space, checksum
-            )
-
-            # if existing artifact registration
-            if existing_registration:
-                artifact_id = existing_registration.get("uuid")
-                # This block only runs for the lh store, so the URI is lh:// and
-                # its metadata carries the fields read below.
-                existing_meta = URI.get_uri(
-                    existing_registration.get("uri")
-                ).get_metadata()
-                existing_type = existing_registration.get("type")
-                revision = (
-                    existing_meta.get("model_revision")
-                    if existing_type == "model"
-                    else None
-                )
-                version = (
-                    existing_meta.get("fileset_version")
-                    if existing_type == "fileset"
-                    else None
-                )
-
-                # check if artifact content exists in LH
-                artifact_existence = artifact_client.check_existence(
-                    lh_token=lh_token,
-                    type=existing_type,
-                    space=space,
-                    namespace=existing_meta.get("namespace"),
-                    table=existing_meta.get("table_name"),
-                    dataset=None,
-                    label=(
-                        existing_meta.get("model_label")
-                        if existing_type == "model"
-                        else (
-                            existing_meta.get("fileset_label")
-                            if existing_type == "fileset"
-                            else None
-                        )
-                    ),
-                    revision=revision,
-                    version=version,
-                )
-
-                match existing_registration.get("status", None):
-                    case "failed":
-                        # If artifact exists
-                        if artifact_existence.get("success"):
-                            click.echo(
-                                f"❌ An artifact with the same checksum value already exists in Lakehouse, but the status is 'failed' (uuid: {existing_registration.get('uuid')}). Please verify contents and contact a space admin to update the status or delete the artifact.",
-                                err=True,
-                            )
-                            sys.exit(1)
-                        # If artifact does not exist
-                        else:
-                            # If user is the owner
-                            if existing_registration.get("user_is_owner"):
-                                click.echo(
-                                    f"⚠️{'  '}An artifact with the same checksum value is already registered, but the status is 'failed' (uuid: {existing_registration.get('uuid')}).\n({total_steps-2}/{total_steps}) Skipping the registration step and retrying artifact push."
-                                )
-                            else:
-                                click.echo(
-                                    f"❌ An artifact with the same checksum value is already registered, but the status is 'failed' (uuid: {existing_registration.get('uuid')}). Please contact a space admin to update the status or delete the artifact.",
-                                    err=True,
-                                )
-                                sys.exit(1)
-
-                    case "pending":
-                        # If artifact exists
-                        if artifact_existence.get("success"):
-                            click.echo(
-                                f"❌ An artifact with the same checksum value already exists in Lakehouse, but the status is 'pending' (uuid: {existing_registration.get('uuid')}). Please verify contents and contact a space admin to update the status or delete the artifact.",
-                                err=True,
-                            )
-                            sys.exit(1)
-                        # If artifact does not exist
-                        else:
-                            # If user is the owner
-                            if existing_registration.get("user_is_owner"):
-                                click.echo(
-                                    f"⚠️{'  '}An artifact with the same checksum value is already registered, but the status is 'pending' (uuid: {existing_registration.get('uuid')}).\n({total_steps-2}/{total_steps}) Skipping the registration step and proceeding with artifact push."
-                                )
-                            else:
-                                click.echo(
-                                    f"❌ An artifact with the same checksum value is already registered, but the status is 'pending' (uuid: {existing_registration.get('uuid')}). Please contact a space admin to push the artifact."
-                                )
-                                sys.exit(1)
-
-                    case "success":
-                        click.echo(
-                            f"❌ An artifact with the same checksum value already exists. The uuid is {existing_registration.get('uuid')}.",
-                            err=True,
-                        )
-                        sys.exit(1)  # Exit with a non-zero status
-
-                    case _:
-                        click.echo(
-                            f"❌ An artifact with the same checksum value already exists.",
-                            err=True,
-                        )
-                        sys.exit(1)  # Exit with a non-zero status
-
-        # Only register if there was not an existing registration
-        if not existing_registration:
-            if not quiet:
-                click.echo(
-                    f"({total_steps-2}/{total_steps}) Registering the artifact with status 'pending'."
-                )
-
-            artifact_id = None
-            status = "pending"
-
-            # === Lakehouse-specific metadata ===
-            if store == "lh":
-                revision = "granite-dot-build"
-                version = "granite-dot-build"
-
-            response_register = (
-                artifact_client.register_artifact(
-                    artifact_name=artifact_name,
-                    description=description,
-                    checksum=checksum,
-                    type=type,
-                    label=label,
-                    table=table,
-                    revision=revision,
-                    version=version,
-                    tags=normalized_tags,
-                    status=status,
-                    space=space,
-                    origin_uris=normalized_origins,
-                    hf_organization=hf_organization,
-                    resource_group_id=resource_group_id,
-                    store=store,
-                    certified_no_restrictions=certify_no_restrictions,
-                    callback=echo_callback,
-                )
-                if quiet
-                else execute_with_spinner(
-                    artifact_client.register_artifact,
-                    artifact_name=artifact_name,
-                    description=description,
-                    checksum=checksum,
-                    tags=normalized_tags,
-                    status=status,
-                    type=type,
-                    label=label,
-                    table=table,
-                    revision=revision,
-                    version=version,
-                    space=space,
-                    origin_uris=normalized_origins,
-                    store=store,
-                    hf_organization=hf_organization,
-                    resource_group_id=resource_group_id,
-                    certified_no_restrictions=certify_no_restrictions,
-                    callback=echo_callback,
-                )
-            )
-
-            artifact_id = response_register["uuid"]
-            if not quiet:
-                click.echo(
-                    f"\nArtifact registered successfully with uuid {artifact_id}"
-                )
-
-        store_name = "HuggingFace" if store == "hf" else "Lakehouse"
         if not quiet:
             click.echo(
-                f"({total_steps-1}/{total_steps}) Pushing file/files to {store_name}. This may take a while, please wait..."
+                f"({total_steps-2}/{total_steps}) Registering the artifact with status 'pending'."
+            )
+
+        artifact_id = None
+        status = "pending"
+
+        response_register = (
+            artifact_client.register_artifact(
+                artifact_name=artifact_name,
+                description=description,
+                checksum=checksum,
+                type=type,
+                label=label,
+                revision=revision,
+                tags=normalized_tags,
+                status=status,
+                space=space,
+                origin_uris=normalized_origins,
+                hf_organization=hf_organization,
+                resource_group_id=resource_group_id,
+                certified_no_restrictions=certify_no_restrictions,
+                callback=echo_callback,
+            )
+            if quiet
+            else execute_with_spinner(
+                artifact_client.register_artifact,
+                artifact_name=artifact_name,
+                description=description,
+                checksum=checksum,
+                tags=normalized_tags,
+                status=status,
+                type=type,
+                label=label,
+                revision=revision,
+                space=space,
+                origin_uris=normalized_origins,
+                hf_organization=hf_organization,
+                resource_group_id=resource_group_id,
+                certified_no_restrictions=certify_no_restrictions,
+                callback=echo_callback,
+            )
+        )
+
+        artifact_id = response_register["uuid"]
+        if not quiet:
+            click.echo(f"\nArtifact registered successfully with uuid {artifact_id}")
+
+        if not quiet:
+            click.echo(
+                f"({total_steps-1}/{total_steps}) Pushing file/files to HuggingFace. This may take a while, please wait..."
             )
 
         response_push = (
             artifact_client.push(
-                lh_token,
                 from_local,
                 type,
                 label,
                 artifact_name,
-                size,
-                variant,
-                model_type,
-                version,
-                space,
-                table,
-                namespace=None,
-                store=store,
                 hf_token=hf_token,
                 hf_organization=hf_organization,
                 resource_group_id=resource_group_id,
@@ -1021,19 +673,10 @@ def push(
             if quiet
             else execute_with_spinner(
                 artifact_client.push,
-                lh_token,
                 from_local,
                 type,
                 label,
                 artifact_name,
-                size,
-                variant,
-                model_type,
-                version,
-                space,
-                table,
-                namespace=None,
-                store=store,
                 hf_token=hf_token,
                 hf_organization=hf_organization,
                 resource_group_id=resource_group_id,
@@ -1053,14 +696,12 @@ def push(
                 f"\n✅ Artifact/{type.title()} '{artifact_name}' was successfully pushed with uuid {artifact['uuid']} uri {artifact['uri']}"
             )
 
-            # Show HuggingFace URL if this was an HF push
-            if store == "hf":
-                try:
-                    uri = artifact["uri"]
-                    hf_url = convert_hf_uri_to_url(uri)
-                    click.echo(f"🔗 View on HuggingFace: {hf_url}")
-                except Exception as e:
-                    logger.debug(f"Could not generate HuggingFace URL: {e}")
+            try:
+                uri = artifact["uri"]
+                hf_url = convert_hf_uri_to_url(uri)
+                click.echo(f"🔗 View on HuggingFace: {hf_url}")
+            except Exception as e:
+                logger.debug(f"Could not generate HuggingFace URL: {e}")
 
         if format == "json":
             dict_format = json.dumps(
@@ -1076,24 +717,13 @@ def push(
 
     except ValueError as e:
         click.echo(f"\n❌ {e}", err=True)
-        handle_lh_push_exception(artifact_id)
+        handle_push_exception(artifact_id)
         ctx.exit(1)
-
-    # === Lakehouse-specific exception handlers ===
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        handle_lh_push_exception(artifact_id)
-        ctx.exit(1)  # Exit with a non-zero status
-    except _lakehouse_unauthorized() as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        handle_lh_push_exception(artifact_id)
-        ctx.exit(1)  # Exit with a non-zero status
 
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
-        store_name = "HuggingFace" if store == "hf" else "Lakehouse"
-        click.echo(f"❌ Artifact/{type.title()} push to {store_name} failed!", err=True)
-        handle_lh_push_exception(artifact_id)
+        click.echo(f"❌ Artifact/{type.title()} push to HuggingFace failed!", err=True)
+        handle_push_exception(artifact_id)
         ctx.exit(1)  # Exit with a non-zero status
 
 
@@ -1107,41 +737,23 @@ def push(
 )
 @click.option(
     "--uri",
-    help="Lakehouse (lh://) or HuggingFace (hf://) URI of the artifact. The store is inferred from the scheme, so --store must not be combined with --uri. The URI also encodes the artifact's identity, so --type, --hf-organization, --label/--repo and --revision cannot be combined with it either -- put them in the URI (for hf://: hf:///[type/]owner/repo[/revision]).",
+    help="HuggingFace (hf://) URI of the artifact. The URI encodes the artifact's identity, so --type, --hf-organization, --label/--repo and --revision cannot be combined with it -- put them in the URI (hf:///owner/repo/<revision>).",
 )
 @click.option(
     "-t",
     "--type",
-    type=click.Choice(
-        ["dataset", "model", "table", "fileset", "bucket"], case_sensitive=True
-    ),
-    help="Artifact type to be saved. Options: dataset, model, table (default), fileset, bucket",
-)
-@click.option(
-    "--namespace",
-    help="Namespace where artifact is located.",
-)
-@click.option(
-    "--table",
-    help=f"Table where artifact is located. Model artifact default: {LAKEHOUSE_MODEL_SHARED_TABLE}. Fileset artifact default: {LAKEHOUSE_FILESET_SHARED_TABLE_NAME}",
+    type=click.Choice(["dataset", "model", "bucket"], case_sensitive=True),
+    help="Artifact type to be saved. Options: dataset, model, bucket",
 )
 @click.option(
     "--label",
     "--repo",
     "label",
-    help="Artifact label, aka --repo. For a Lakehouse model this is the model label; for a fileset, the fileset label. For a HuggingFace artifact (model, dataset or bucket) it is the 'repo' portion of the owner/repo id. Distinct from --artifact-name, which is the registered artifact name.",
+    help="Artifact label, aka --repo. For a HuggingFace artifact (model, dataset or bucket) it is the 'repo' portion of the owner/repo id. Distinct from --artifact-name, which is the registered artifact name.",
 )
 @click.option(
     "--revision",
-    help="Artifact revision (a Lakehouse model, or a HuggingFace model/dataset). Only when registering without --uri; when --uri is given the revision comes from the URI (lh:// or hf:///owner/repo/<revision>) and --revision cannot be combined with it.",
-)
-@click.option(
-    "--version",
-    help="Fileset version.",
-)
-@click.option(
-    "--dataset",
-    help="Dataset name. Corresponds to the 'dataset' column in Lakehouse dataset objects.",
+    help="Artifact revision (a HuggingFace model/dataset). Only when registering without --uri; when --uri is given the revision comes from the URI (hf:///owner/repo/<revision>) and --revision cannot be combined with it.",
 )
 @click.option(
     "--description",
@@ -1152,12 +764,6 @@ def push(
     "--checksum",
     default="",
     help="Set a checksum for the artifact.",
-)
-@click.option(
-    "--force",
-    is_flag=True,
-    default=False,
-    help="Register artifact without verification. Default: False",
 )
 @click.option("--space", help="Space name.")
 @click.option(
@@ -1194,54 +800,43 @@ def push(
     help="HuggingFace organization name for artifact registration.",
 )
 @click.option(
-    "--store",
-    default="lh",
-    type=click.Choice(["lh", "hf"], case_sensitive=True),
-    help="Target artifact store: lh (Lakehouse, default) or hf (HuggingFace).",
-)
-@click.option(
     "--format",
     "format",
     default="simple",
     type=click.Choice(["simple", "json"], case_sensitive=True),
     help="Output format: simple (default), json",
 )
+@_deprecated_store_option
 @common_options
 def register(
     ctx,
     artifact_name: str,
     uri: str,
     type: str,
-    namespace: str,
-    table: str,
     label: str,
     revision: str,
-    version: str,
-    dataset: str,
     description: str,
     checksum: str,
     tag: tuple,
     tags: str,
     status: str,
-    force: bool,
-    store: str,
     space: str,
     origin: tuple,
     origin_list: str,
     certify_no_restrictions: bool,
     hf_organization: str,
     format: str,
+    store: str | None,
     skip_version_check: bool,
     quiet: bool,
 ):
     """
     Register a new artifact.
     """
+    _check_deprecated_store(ctx, store)
     if format == "json":
         quiet = True
 
-    # Validate store type compatibility with artifact type
-    # Note: type might be inferred from URI, so we validate after URI decoding below
     enforce_version_check(ctx, skip_version_check)
 
     # Check artifact name formatting
@@ -1273,44 +868,26 @@ def register(
                 )
                 ctx.exit(1)
 
-    # --uri is syntactic sugar: _resolve_uri decodes the store and identity
+    # --uri is syntactic sugar: _resolve_uri decodes the identity
     # (shared with `artifact push`).
-    uri_env = None
     if uri:
         resolved = _resolve_uri(
             ctx,
             uri,
-            store=store,
             type=type,
             hf_organization=hf_organization,
             label=label,
             revision=revision,
-            namespace=namespace,
-            table=table,
-            version=version,
-            dataset=dataset,
-            force=force,
             hf_conflict_msg=(
                 "❌ Error: --type, --hf-organization, --label/--repo and --revision "
                 "cannot be used with an hf:// URI; encode them in the URI itself "
                 "(hf:///[type/]owner/repo[/revision])."
             ),
-            lh_conflict_msg=(
-                "❌ Error: artifact URI cannot be used along with type, namespace, "
-                "table, label, revision, version or dataset arguments."
-            ),
         )
-        store = resolved.store
         type = resolved.type
         hf_organization = resolved.hf_organization
         label = resolved.label
         revision = resolved.revision
-        namespace = resolved.namespace
-        table = resolved.table
-        version = resolved.version
-        dataset = resolved.dataset
-        uri_env = resolved.uri_env
-        force = resolved.force
 
     if not uri and not type:
         click.echo(
@@ -1319,154 +896,7 @@ def register(
         )
         ctx.exit(1)
 
-    # HuggingFace has no namespace/table/version/dataset notion (only models,
-    # datasets and buckets); reject those flags for the HF store regardless of
-    # whether the store came from --uri or an explicit --store hf.
-    if store == "hf" and (table or namespace or version or dataset):
-        click.echo(
-            "❌ Error: --namespace, --table, --version and --dataset are Lakehouse-only "
-            "and cannot be used with the HuggingFace store.",
-            err=True,
-        )
-        ctx.exit(1)
-
-    _validate_store_type(ctx, store, type, is_push=False)
-
-    # === Type-specific handling ===
-    # Prompts, tables, revisions and filesets/tables are all Lakehouse
-    # concepts, so the entire block below is Lakehouse-only. For the HF store
-    # the type, org, repo and revision are already resolved (from the URI or
-    # the flags) and there is nothing to prompt for; keeping this under a
-    # single `store == "lh"` guard makes that explicit and removes any risk of
-    # a Lakehouse prompt leaking onto the HF path.
-    if store == "lh":
-        if type == "model":
-            dataset = None
-            version = None
-            if not label or label.strip() == "":
-                label = click.prompt("Model label", show_default=True).strip()
-
-            showRevisionPrompt = not revision or revision.strip() == ""
-            revision = (
-                click.prompt(
-                    "Revision", default=revision or "", show_default=False, type=str
-                ).strip()
-                if showRevisionPrompt
-                else revision
-            )
-            if not table or table.strip() == "":
-                table = click.prompt(
-                    "Model table",
-                    default=LAKEHOUSE_MODEL_SHARED_TABLE,
-                    show_default=True,
-                    type=click.Choice(
-                        [LAKEHOUSE_MODEL_SHARED_TABLE, LAKEHOUSE_MODEL_TABLE],
-                        case_sensitive=True,
-                    ),
-                ).strip()
-            elif table not in [LAKEHOUSE_MODEL_SHARED_TABLE, LAKEHOUSE_MODEL_TABLE]:
-                click.echo(
-                    f"❌ '{table}' is not a valid table for models. Please try again with a model from the '{LAKEHOUSE_MODEL_SHARED_TABLE}' or '{LAKEHOUSE_MODEL_TABLE}' tables.",
-                    err=True,
-                )
-                ctx.exit(1)
-
-            if not label:
-                click.echo(f"\n❌ Error: Please provide model label", err=True)
-                ctx.exit(1)  # Exit with a non-zero status
-
-        if type == "dataset":
-            version = None
-            revision = None
-            label = None
-            if not dataset or dataset.strip() == "":
-                dataset = click.prompt("Dataset name").strip()
-
-            if not table or table.strip() == "":
-                table = click.prompt("Table").strip()
-
-            if dataset == "" or table == "":
-                click.echo(
-                    f"\n❌ Error: Please provide both table and dataset name", err=True
-                )
-                ctx.exit(1)  # Exit with a non-zero status
-
-        if type == "fileset":
-            revision = None
-            dataset = None
-            showVersionPrompt = not version or version.strip() == ""
-            showLabelPrompt = not label or label.strip() == ""
-
-            label = (
-                click.prompt("Fileset label", default=label, show_default=True).strip()
-                if showLabelPrompt
-                else label
-            )
-            version = (
-                click.prompt(
-                    "Fileset version", default=version, show_default=False, type=str
-                ).strip()
-                if showVersionPrompt
-                else version
-            )
-
-            if not table or table.strip() == "":
-                table = click.prompt(
-                    "Fileset table",
-                    default=LAKEHOUSE_FILESET_SHARED_TABLE_NAME,
-                    show_default=True,
-                    type=click.Choice(
-                        [
-                            LAKEHOUSE_FILESET_SHARED_TABLE_NAME,
-                            LAKEHOUSE_FILESET_TABLE_NAME,
-                        ],
-                        case_sensitive=True,
-                    ),
-                ).strip()
-            elif table not in [
-                LAKEHOUSE_FILESET_SHARED_TABLE_NAME,
-                LAKEHOUSE_FILESET_TABLE_NAME,
-            ]:
-                click.echo(
-                    f"❌ '{table}' is not a valid table for filesets. Please try again with a fileset from the '{LAKEHOUSE_FILESET_SHARED_TABLE_NAME}'  or '{LAKEHOUSE_FILESET_TABLE_NAME}' tables.",
-                    err=True,
-                )
-                ctx.exit(1)
-
-            if label == "":
-                click.echo(f"\n❌ Error: Please provide fileset label", err=True)
-                ctx.exit(1)  # Exit with a non-zero status
-
-        if type == "table":
-            if not table or table.strip() == "":
-                table = click.prompt("Table").strip()
-
-            label = None
-            revision = None
-            dataset = None
-            version = None
-
-    elif type == "model":
-        # HF models: dataset/version are Lakehouse-only, so normalize them out.
-        dataset = None
-        version = None
-
-    elif type == "dataset":
-        # HF datasets: version is Lakehouse-only; revision/label are kept.
-        version = None
-
-    # HF buckets need no normalization arm: --table/--namespace/--version/--dataset
-    # are already rejected for the HF store by the guard above, and a bucket URI
-    # decodes revision to "" → None, so nothing is left to null out here.
-
-    if table:
-        table_valid, table_invalid_chars = is_valid_name(table, "table_name")
-        if not table_valid:
-            click.echo(
-                f"❌ Table name contains invalid characters: {table_invalid_chars} Please try again.",
-                err=True,
-            )
-            ctx.exit(1)
+    _validate_hf_type(ctx, type)
 
     if label:
         label_valid, label_invalid_chars = is_valid_name(label, "label_name")
@@ -1506,12 +936,6 @@ def register(
         else:
             pass  # Ignore unknown events
 
-    class TableVerificationException(Exception):
-        pass
-
-    class DatasetVerificationException(Exception):
-        pass
-
     try:
         normalized_tags = []
         if bool(tag) or bool(tags):
@@ -1529,7 +953,7 @@ def register(
                 sys.exit(1)  # Exit with a non-zero status
 
         normalized_origins = []
-        totalSteps = "3" if force else "4"
+        totalSteps = "3"
 
         if not quiet:
             click.echo(f"(1/{totalSteps}) Validating origins.")
@@ -1551,50 +975,8 @@ def register(
             click.echo(ORIGIN_CERTIFY_MESSAGE)
             sys.exit(1)  # Exit with a non-zero status
 
-        # === Lakehouse-specific token and verification ===
-        if store == "lh":
-            if not quiet:
-                click.echo(f"(2/{totalSteps}) Obtaining Lakehouse token.")
-
-            lh_token = GBClient.Auth.lakehouse_user_token(
-                artifact_client.github_token, callback=echo_callback
-            )
-            if not lh_token:
-                return
-            if not quiet:
-                click.echo(f"Lakehouse token obtained successfully!")
-
-            if not force:
-                if not quiet:
-                    click.echo(f"(3/{totalSteps}) Verifying artifact.")
-
-                # check if artifact exists
-                artifact_existence = artifact_client.check_existence(
-                    lh_token,
-                    type,
-                    space,
-                    namespace,
-                    table,
-                    dataset,
-                    label,
-                    revision,
-                    version,
-                )
-
-                if not artifact_existence["success"]:
-                    click.echo(artifact_existence["error"], err=True)
-                    sys.exit(1)
-
-                if not quiet:
-                    click.echo(f"\nArtifact verified sucessfully!")
-                    click.echo(f"(4/{totalSteps}) Registering the artifact/{type}")
-
-        if force:
-            if not quiet:
-                click.echo(f"(3/{totalSteps}) Registering the artifact/{type}")
-
-        # === Lakehouse-specific lh_env parameter ===
-        lh_env = uri_env if uri and store == "lh" else None
+        if not quiet:
+            click.echo(f"(2/{totalSteps}) Registering the artifact/{type}")
 
         if quiet:
             response = artifact_client.register_artifact(
@@ -1604,18 +986,11 @@ def register(
                 type=type,
                 label=label,
                 revision=revision,
-                version=version,
-                space=space,
-                namespace=namespace,
-                table=table,
-                dataset_name=dataset,
                 tags=normalized_tags,
                 status=status,
-                lh_env=lh_env,
                 origin_uris=normalized_origins,
                 certified_no_restrictions=certify_no_restrictions,
                 hf_organization=hf_organization,
-                store=store,
                 callback=echo_callback,
             )
         else:
@@ -1627,18 +1002,11 @@ def register(
                 type=type,
                 label=label,
                 revision=revision,
-                version=version,
-                space=space,
-                namespace=namespace,
-                table=table,
-                dataset_name=dataset,
                 tags=normalized_tags,
                 status=status,
-                lh_env=lh_env,
                 origin_uris=normalized_origins,
                 certified_no_restrictions=certify_no_restrictions,
                 hf_organization=hf_organization,
-                store=store,
                 callback=echo_callback,
             )
             click.echo(
@@ -1647,31 +1015,13 @@ def register(
         if format == "json" and response:
             click.echo(json.dumps({"uuid": response["uuid"], "uri": response["uri"]}))
 
-    # === Lakehouse-specific exception handlers ===
-    except DatasetVerificationException as e:
-        click.echo(
-            f"\n❌ Dataset {dataset} does not exist in {namespace}.{table}! Please verify artifact name and location.",
-            err=True,
-        )
-        ctx.exit(1)
-    except TableVerificationException as e:
-        click.echo(
-            f"\n❌ Table {namespace}.{table} does not exist! Please verify artifact location.",
-            err=True,
-        )
-        ctx.exit(1)
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
-
     except ValueError as e:
         click.echo(f"\n❌ {e}", err=True)
         ctx.exit(1)
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
-        store_name = "HuggingFace" if store == "hf" else "Lakehouse"
         click.echo(
-            f"❌ Artifact/{type.title()} register to {store_name} failed!", err=True
+            f"❌ Artifact/{type.title()} register to HuggingFace failed!", err=True
         )
         ctx.exit(1)  # Exit with a non-zero status
 
@@ -2136,8 +1486,6 @@ def download(
             pass  # Ignore unknown events
 
     try:
-        total_steps = 3
-        namespace = None
         directory_path = Path(directory).expanduser()
         if not directory_path.exists():
             directory_path.mkdir(parents=True, exist_ok=True)
@@ -2231,32 +1579,13 @@ def download(
                 if format == "json":
                     click.echo(json.dumps(result, indent=2, default=str))
 
-                return  # done, skip LH path below
+                return
 
-            # === LH-specific logic (grouped for future disable) ===
-            # Anything past the HF branch must be a Lakehouse URI; reject any
-            # other scheme as before.
-            if uri_store != "lh":
-                raise ValueError("Error: Artifact URI formatted incorrectly.")
-            namespace = uri_metadata["namespace"]
-            table_name = uri_metadata["table_name"]
-            type = uri_metadata["type"]
-
-            if type == "dataset":
-                selected_type = "dataset"
-
-            elif type == "model":
-                selected_type = "model"
-                model_label = uri_metadata["model_label"]
-                model_revision = uri_metadata["model_revision"]
-
-            elif type == "fileset":
-                selected_type = "fileset"
-                file_label = uri_metadata["fileset_label"]
-                version = uri_metadata["fileset_version"]
-
-            else:
-                selected_type = "table"
+            # Anything else is no longer a supported artifact store.
+            raise ValueError(
+                f"Error: artifacts with '{uri_store}' URIs are no longer supported; "
+                "only HuggingFace (hf://) artifacts can be downloaded."
+            )
 
         else:
             click.echo(
@@ -2265,138 +1594,6 @@ def download(
             )
             sys.exit(1)
 
-        if not quiet:
-            click.echo(f"(2/3) Obtaining Lakehouse token.")
-
-        lh_token = GBClient.Auth.lakehouse_user_token(artifact_client.github_token)
-        if not lh_token:
-            return
-        if not quiet:
-            click.echo(f"Lakehouse token obtained successfully!")
-
-        if not quiet:
-            click.echo(
-                f"({total_steps}/{total_steps}) Download artifact to folder '{directory_path}'"
-            )
-
-        if table_name != None:
-            if selected_type == "dataset" or selected_type == "table":
-                (
-                    artifact_client.download_table(
-                        lh_token,
-                        namespace,
-                        table_name,
-                        directory_path,
-                        format,
-                        space,
-                        echo_callback,
-                    )
-                    if quiet
-                    else execute_with_spinner(
-                        artifact_client.download_table,
-                        lh_token,
-                        namespace,
-                        table_name,
-                        directory_path,
-                        format,
-                        space,
-                        echo_callback,
-                    )
-                )
-
-                file_name = f"{table_name}.{format}.origin"
-                file_path = f"{directory_path}/{file_name}"
-                artifact_client.save_origin(file_path, artifact)
-
-                if not quiet:
-                    click.echo(
-                        f"\n\n✅ Artifact/{selected_type.title()} {id_format} '{artifact_id}' was successfully downloaded to '{directory_path}' directory."
-                    )
-            elif selected_type == "model":
-                (
-                    artifact_client.download_model(
-                        lh_token,
-                        namespace,
-                        table_name,
-                        model_label,
-                        model_revision,
-                        directory_path,
-                        space,
-                        echo_callback,
-                    )
-                    if quiet
-                    else execute_with_spinner(
-                        artifact_client.download_model,
-                        lh_token,
-                        namespace,
-                        table_name,
-                        model_label,
-                        model_revision,
-                        directory_path,
-                        space,
-                        echo_callback,
-                    )
-                )
-                file_name = f"{get_model_subforlder(model_label, model_revision)}/artifact.origin"
-                file_path = f"{directory_path}/{file_name}"
-                artifact_client.save_origin(file_path, artifact)
-
-                if not quiet:
-                    click.echo(
-                        f"\n\n✅ Artifact/{selected_type.title()} {id_format} '{artifact_id}' was successfully downloaded to '{directory_path}' directory."
-                    )
-            elif selected_type == "fileset":
-                (
-                    artifact_client.download_fileset(
-                        lh_token,
-                        namespace,
-                        table_name,
-                        file_label,
-                        version,
-                        directory_path,
-                        space,
-                        echo_callback,
-                    )
-                    if quiet
-                    else execute_with_spinner(
-                        artifact_client.download_fileset,
-                        lh_token,
-                        namespace,
-                        table_name,
-                        file_label,
-                        version,
-                        directory_path,
-                        space,
-                        echo_callback,
-                    )
-                )
-                file_name = (
-                    f"{get_fileset_subforlder( file_label, version)}/artifact.origin"
-                )
-                file_path = f"{directory_path}/{file_name}"
-                artifact_client.save_origin(file_path, artifact)
-
-                if not quiet:
-                    click.echo(
-                        f"\n\n✅ Artifact/{selected_type.title()} {id_format} '{artifact_id}' was successfully downloaded to '{directory_path}' directory."
-                    )
-            else:
-                click.echo(
-                    f"\n❌ Artifact type is unknown. Specify the artifact type with -t option.",
-                    err=True,
-                )
-                ctx.exit(1)  # Exit with a non-zero status
-
-        else:
-            click.echo(
-                f"❌ There is not content for {type} with id: {artifact_id}. Please provide --type argument.",
-                err=True,
-            )
-            # === end LH-specific logic ===
-
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except click.exceptions.Exit as e:
         raise e
     except Exception as e:
@@ -2405,7 +1602,7 @@ def download(
 
         else:
             click.echo(f"\n{str_exc_chain(e)}", err=True)
-        click.echo(f"❌ Artifact download from Lakehouse failed!", err=True)
+        click.echo(f"❌ Artifact download failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
 
 
@@ -2490,12 +1687,9 @@ def archive(ctx, artifact_id: str, format: str, skip_version_check: bool, quiet:
             click.echo(f"\n❌ Artifact archive failed. Please try again.", err=True)
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
-        click.echo(f"❌ Artifact archive from Lakehouse failed!", err=True)
+        click.echo(f"❌ Artifact archive failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
 
 
@@ -2581,238 +1775,9 @@ def unarchive(
             click.echo(f"\n❌ Artifact unarchive failed. Please try again.", err=True)
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
-        click.echo(f"❌ Artifact unarchive from Lakehouse failed!", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
-
-
-@cli.command()
-@click.pass_context
-@reject_standalone
-@click.argument("artifact_id")
-@click.option("--space-to", required=True, help="Destination space name.")
-@click.option(
-    "--artifact-name", required=False, help="New name for the copied artifact."
-)
-@common_options
-def copy(
-    ctx,
-    artifact_id: str,
-    space_to: str,
-    artifact_name: str,
-    skip_version_check: bool,
-    quiet: bool,
-):
-    """
-    Copy an artifact from one space to another. Currently, only model artifacts are supported.
-
-    artifact_id: The source artifact ID or URI.
-    """
-    enforce_version_check(ctx, skip_version_check)
-
-    artifact_client = GBClient.Artifact(get_user_token())
-
-    def echo_callback(callback_event: str, callback_args: Dict):
-        match callback_event:
-            case "error":
-                reason = callback_args.get("reason", "")
-                click.echo(
-                    f"\n❌ Artifact can't be copied at this moment... Reason: {reason}",
-                    err=True,
-                )
-                sys.exit(1)  # Exit with a non-zero status
-            case _:
-                pass  # Ignore unknown events
-
-    try:
-        id_format = parse_artifact_identifier(artifact_id)
-        if id_format in ["uuid", "uri"]:
-            if not quiet:
-                click.echo(f"(1/4) Obtaining artifact..")
-            artifact = (
-                artifact_client.fetch_artifact(artifact_id, callback=echo_callback)
-                if id_format == "uuid"
-                else artifact_client.fetch_artifact_uri(
-                    artifact_id, callback=echo_callback
-                )
-            )
-
-            if not artifact:
-                click.echo(
-                    f"❌ Artifact identifier formatted incorrectly. Please try again.",
-                    err=True,
-                )
-                sys.exit(1)  # Exit with a non-zero status
-
-            # --artifact-name is optional, the default is the current artifact name before copy.
-            artifact_name = artifact_name if artifact_name != None else artifact["name"]
-            description = artifact["description"]
-            checksum = artifact["checksum"]
-            origin_uris = artifact["origin_uris"]
-            tags = artifact["tags"]
-            status = artifact["status"]
-            certified_no_restrictions = artifact["certified_no_restrictions"]
-            uri = artifact["uri"]
-            table_name = artifact_name
-
-            # Detect artifact source via the shared URI layer: the store is the
-            # URI scheme. Parse once and reuse the metadata below.
-
-            uri_obj = URI.get_uri(uri)
-            uri_store = uri_obj.uri.scheme
-            uri_metadata = uri_obj.get_metadata()
-            is_hf_artifact = uri_store == "hf"
-        else:
-            # copy takes an artifact UUID or URI; a name-format identifier is
-            # unsupported (guarding the branch-local vars read below).
-            click.echo(
-                f"❌ Artifact identifier formatted incorrectly. Please try again with artifact UUID or URI.",
-                err=True,
-            )
-            sys.exit(1)  # Exit with a non-zero status
-
-        if is_hf_artifact:
-            click.echo(
-                f"❌ Copy is not supported for HuggingFace artifacts.",
-                err=True,
-            )
-            sys.exit(1)  # Exit with a non-zero status
-
-        # === Lakehouse-specific copy logic (can be disabled together) ===
-        # Anything not HF must be a Lakehouse URI; reject any other scheme.
-        if uri_store != "lh":
-            raise ValueError("Error: Artifact URI formatted incorrectly.")
-        type = uri_metadata["type"]
-
-        if type != "model":
-            click.echo(f"\n❌ Only model artifacts are supported for copy.", err=True)
-            sys.exit(1)  # Exit with a non-zero status
-
-        if bool(origin_uris) or not certified_no_restrictions:
-            certified_no_restrictions = click.confirm(
-                "Origin not found. Do you certify this artifact wasn't created with a restricted-use model?",
-                default=False,
-            )
-
-        if not certified_no_restrictions:
-            click.echo(
-                f"\n❌ Only artifacts created with models under non-restricted use can be copied.",
-                err=True,
-            )
-            sys.exit(1)  # Exit with a non-zero status
-
-        if not quiet:
-            click.echo(f"(2/4) Obtaining Lakehouse token.")
-
-        lh_token = GBClient.Auth.lakehouse_token_for_space(
-            artifact_client.github_token, space=space_to, callback=echo_callback
-        )
-        if not lh_token:
-            return
-        if not quiet:
-            click.echo(f"Lakehouse token obtained successfully!")
-
-        if not quiet:
-            click.echo(
-                f"(3/4) Copying artifact to Lakehouse. This may take a while, please wait..."
-            )
-
-        revision = uri_metadata["model_revision"]
-        namespace = uri_metadata["namespace"]
-        model_label = uri_metadata["model_label"]
-
-        # The source table is the URI's own table when it is the per-user model
-        # table; otherwise the copy reads from the shared model table.
-        source_table = (
-            LAKEHOUSE_MODEL_TABLE
-            if uri_metadata["table_name"] == LAKEHOUSE_MODEL_TABLE
-            else LAKEHOUSE_MODEL_SHARED_TABLE
-        )
-        target_table = LAKEHOUSE_MODEL_TABLE
-
-        resp = artifact_client.artifact_copy(
-            lh_token,
-            namespace,
-            source_table,
-            space_to,
-            model_label,
-            revision,
-            echo_callback,
-        )
-
-        if (
-            resp != None
-            and resp.get("copy_response")
-            and resp.get("copy_response").status == "SUCCESS"
-        ):
-            target_table = resp.get("target_table")
-            if not quiet:
-                click.echo(f"\n✅ Artifact copied successful!")
-                click.echo(f"(4/4) Registering the artifact.")
-        else:
-            click.echo(f"\n❌ Artifact copy failed. Please try again.", err=True)
-            sys.exit(1)  # Exit with a non-zero status
-        try:
-
-            response = (
-                artifact_client.register_artifact(
-                    artifact_name=artifact_name,
-                    description=description,
-                    checksum=checksum,
-                    type=type,
-                    label=model_label,
-                    space=space_to,
-                    table=target_table,
-                    revision=revision,
-                    tags=tags,
-                    status=status,
-                    origin_uris=origin_uris,
-                    certified_no_restrictions=certified_no_restrictions,
-                    callback=echo_callback,
-                )
-                if quiet
-                else execute_with_spinner(
-                    artifact_client.register_artifact,
-                    artifact_name=artifact_name,
-                    description=description,
-                    type=type,
-                    space=space_to,
-                    label=model_label,
-                    table=target_table,
-                    revision=revision,
-                    tags=tags,
-                    status=status,
-                    origin_uris=origin_uris,
-                    certified_no_restrictions=certified_no_restrictions,
-                    callback=echo_callback,
-                )
-            )
-        except Exception as e:
-            click.echo(f"\n❌ Artifact register failed! {str(e)}", err=True)
-            sys.exit(1)
-
-        if not quiet:
-            click.echo(
-                f"\n✅ Artifact/{type.title()} '{artifact_name}' was successfully copied with uuid {response['uuid']} uri {response['uri']}"
-            )
-        # === End Lakehouse-specific logic ===
-
-    except AuthException as e:
-        click.echo(f"\n❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
-    except ValueError as e:
-        click.echo(f"\n❌ Artifact copy failed! {str(e)}", err=True)
-        ctx.exit(1)
-    except _lakehouse_unauthorized() as e:
-        click.echo(f"\n❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
-    except Exception as e:
-        click.echo(f"\n{str_exc_chain(e)}", err=True)
-        click.echo(f"\n❌ Artifact copy failed! ", err=True)
+        click.echo(f"❌ Artifact unarchive failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
 
 
@@ -2918,9 +1883,6 @@ def describe(ctx, artifact_id: str, format: str, skip_version_check: bool, quiet
             click.echo(f"\n❌ Artifact wat not found. Please try again.", err=True)
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
         click.echo(f"❌ Artifact failed!", err=True)
@@ -3004,9 +1966,6 @@ def checksum(ctx, artifact_id: str, format: str, skip_version_check: bool, quiet
             )
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except ArtifactURIError as e:
         click.echo(f"❌ {str(e)}", err=True)
         ctx.exit(1)  # Exit with a non-zero status
@@ -3213,9 +2172,6 @@ def update(
             click.echo(f"\n❌ Artifact wat not found. Please try again.", err=True)
             sys.exit(1)  # Exit with a non-zero status
 
-    except AuthException as e:
-        click.echo(f"❌ {str(e)}", err=True)
-        ctx.exit(1)  # Exit with a non-zero status
     except Exception as e:
         click.echo(f"\n{str_exc_chain(e)}", err=True)
         click.echo(f"❌ Artifact failed!", err=True)

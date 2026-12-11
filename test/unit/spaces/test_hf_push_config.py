@@ -17,17 +17,42 @@ from gbserver.spaces.hf_push_config import (
     resolve_hfpush_resource_group_id,
     resolve_space_resource_group_id,
     sanitize_hf_step_overlay,
+    space_default_resource_group,
 )
 from gbserver.storage.stored_space import StoredSpace
 
 
-def _make_space(name="public", hf_default_resource_group_id=None):
+def _make_space(
+    name="public",
+    hf_default_resource_group_id=None,
+    hf_default_resource_group_name=None,
+):
     return StoredSpace(
         name=name,
         git_repo_uri="http://example/repo",
-        lakehouse_namespace="lh",
         hf_default_resource_group_id=hf_default_resource_group_id,
+        hf_default_resource_group_name=hf_default_resource_group_name,
     )
+
+
+class TestSpaceDefaultResourceGroup:
+    """The (name, cached id) pair the spaces API reports."""
+
+    NAME = HfURI.space_name_to_resource_group_name("public")
+
+    @pytest.mark.parametrize(
+        "stored_name,expected_id",
+        [(None, "rg-1"), (NAME, "rg-1"), ("gbspace-public-old", None)],
+    )
+    def test_id_only_for_the_current_name(self, stored_name, expected_id):
+        space = _make_space(
+            hf_default_resource_group_id="rg-1",
+            hf_default_resource_group_name=stored_name,
+        )
+        assert space_default_resource_group(space) == (self.NAME, expected_id)
+
+    def test_name_without_a_cached_id(self):
+        assert space_default_resource_group(_make_space()) == (self.NAME, None)
 
 
 class TestResolveSpaceResourceGroupId:
@@ -78,9 +103,43 @@ class TestResolveSpaceResourceGroupId:
 
         assert result == "resolved-id"
         mock_hf.assert_called_once()
-        # The resolved id is written back onto the (same) space object.
+        # The resolved id is written back onto the (same) space object,
+        # with the name it was resolved for.
         assert space.hf_default_resource_group_id == "resolved-id"
+        assert space.hf_default_resource_group_name == (
+            HfURI.space_name_to_resource_group_name("public")
+        )
         storage.space_storage.update.assert_called_once_with(space)
+
+    def test_id_cached_for_another_name_is_resolved_again(self):
+        """An id stored for a different default name (changed suffix) is stale."""
+        space = _make_space(
+            hf_default_resource_group_id="stale-id",
+            hf_default_resource_group_name="gbspace-public-old",
+        )
+        storage = MagicMock()
+        storage.space_storage.get_by_name.return_value = space
+
+        with (
+            patch(
+                "gbserver.spaces.hf_push_config.get_admin_storage",
+                return_value=storage,
+            ),
+            patch(
+                "gbserver.spaces.hf_push_config.HfURI.resolve_resource_group_id_for_org",
+                return_value="fresh-id",
+            ) as mock_hf,
+        ):
+            result = resolve_space_resource_group_id(
+                space_name="public", organization="ibm-research", token="tok"
+            )
+
+        assert result == "fresh-id"
+        mock_hf.assert_called_once()
+        assert (
+            space.hf_default_resource_group_id,
+            space.hf_default_resource_group_name,
+        ) == ("fresh-id", HfURI.space_name_to_resource_group_name("public"))
 
     def test_no_row_falls_back_without_write_back(self):
         """When no space row exists, resolve via HF but do not persist."""
@@ -919,14 +978,14 @@ class TestValidateOutputPush:
         return validate_output_push("out", self._output(**kwargs))
 
     @pytest.mark.parametrize(
-        "uri", ["file:///t", "lh://a/b", "env:///abs", "cos://b/k"]
+        "uri", ["file:///t", "mem://a/b", "env:///abs", "cos://b/k"]
     )
     def test_public_on_non_hf_output_errors(self, uri):
         assert self._check(uri=uri, public=True) is not None
 
     def test_hf_block_on_non_hf_output_errors(self):
         err = self._check(
-            uri="lh://a/b",
+            uri="mem://a/b",
             store_push={"config": {"hf": {"resource_group_name": "x"}}},
         )
         assert err is not None
@@ -957,7 +1016,7 @@ class TestValidateOutputPush:
 
     def test_retired_private_key_on_non_hf_output_errors(self):
         err = self._check(
-            uri="lh://a/b",
+            uri="mem://a/b",
             store_push={"config": {"hf": {"private": False}}},
         )
         assert err is not None

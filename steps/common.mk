@@ -251,6 +251,10 @@ TAG_STATUS    := sh $(COMMON_MK_DIR)scripts/registry-tag-status.sh
 # Override SPACE_BASE_URI if you nest SPACE_DIR or move the assets tree.
 STEP_TO_ROOT := $(COMMON_MK_DIR)..
 SPACE_BASE_URI ?= file://../$(STEP_TO_ROOT)/configurations/assets
+# Second base_uri, after SPACE_BASE_URI: the developer's templated environments
+# (make templated-envs), as in configurations/spaces/local. gbserver expands the
+# $GB_HOME token; a missing directory is skipped. Set it empty to leave it out.
+SPACE_HOME_URI ?= file://$$GB_HOME/configurations/assets
 
 # ---- Publish (render into the committed assets tree + copy build tests) ------
 # `make publish-step` promotes a step from this authoring dir into the repo's shared,
@@ -570,7 +574,8 @@ endef
 # Render a self-contained Space into $(SPACE_DIR)/:
 #   $(SPACE_DIR)/steps/$(STEP_PATH)/step.yaml   (+ bundled src/)
 #   $(SPACE_DIR)/steps/$(STEP_PATH)/.gbignore   (the step's own, copied)
-#   $(SPACE_DIR)/space.yaml                       (base_uris -> $(SPACE_BASE_URI))
+#   $(SPACE_DIR)/space.yaml                       (base_uris -> $(SPACE_BASE_URI),
+#                                                  then $(SPACE_HOME_URI))
 # step-template.yaml is rendered by render-step-template above (gb-include lines
 # expanded, then ONLY ${IMAGE_REF} substituted), so runtime Jinja ({{ ... }}) and
 # shell expansions (${VAR}, $(cmd)) in the run/setup blocks pass through
@@ -591,6 +596,9 @@ space:
 	$(call copy-gbignore,$(SPACE_DIR)/steps/$(STEP_PATH))
 	@printf 'name: %s\nsecret_manager:\n  type: local\n  config: {}\nbase_uris:\n  - %s\n' \
 		"$(SPACE_NAME)" "$(SPACE_BASE_URI)" > $(SPACE_DIR)/space.yaml
+	@if [ -n '$(SPACE_HOME_URI)' ]; then \
+		printf '  - %s\n' '$(SPACE_HOME_URI)' >> $(SPACE_DIR)/space.yaml; \
+	fi
 	@if [ -n "$(DEFAULT_ENVIRONMENT)" ]; then \
 		printf 'variables:\n  DEFAULT_ENVIRONMENT: %s\n' "$(DEFAULT_ENVIRONMENT)" >> $(SPACE_DIR)/space.yaml; \
 	fi
@@ -808,15 +816,12 @@ endef
 # if that venv is absent, then activates it (sourced in the same shell as pytest,
 # since each recipe line is its own shell) before running the tests.
 #
-# The step tests get the repo's test/conftest.py (SPS secret loading from
-# GBTEST_SPS_IBMCLOUD_API_KEY, env restore, mock fixtures) via steps/conftest.py.
-# Two variables the repo suites get from their Makefile targets are defaulted here,
-# each only when the caller hasn't set it:
-#   * GB_ENVIRONMENT=STANDALONE: unset, gbserver defaults to PROD and the build-test
-#     base refuses to run ("Refusing to run storage tests with GB_ENVIRONMENT=PROD").
-#   * GBTEST_STANDALONE_ENVIRONMENT=STAGING: sends a STANDALONE hf:// push to the
-#     staging resource group, not the production one (test/conftest.py also
-#     defaults it).
+# The step tests get the repo's test/conftest.py (secrets from the environment,
+# .env.test or a pytest_gbtest_load_test_env plugin; env restore, mock fixtures) via
+# steps/conftest.py.
+# GBTEST_STANDALONE_ENVIRONMENT=STAGING is defaulted here (only when the caller
+# hasn't set it): it sends a standalone hf:// push to the staging resource group,
+# not the production one (test/conftest.py also defaults it).
 # GBTEST_MODE is left alone: libgbtest already defaults it to live.
 #
 # YAML-only fixtures (test-data/<name>/ with no test/<name>/test_*.py; see
@@ -857,9 +862,8 @@ test: space image
 	fi; \
 	echo "[$(STEP_NAME)] activating venv $(VENV_DIR)"; \
 	. "$(VENV_DIR)/bin/activate"; \
-	export GB_ENVIRONMENT="$${GB_ENVIRONMENT:-STANDALONE}"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
-	echo "[$(STEP_NAME)] GB_ENVIRONMENT=$$GB_ENVIRONMENT GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
+	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
 	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(_TEST_PATHS)
 
 # ---- Optional pre-test setup hook ------------------------------------------

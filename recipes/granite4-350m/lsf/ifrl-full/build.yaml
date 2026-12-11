@@ -2,7 +2,7 @@
 # IFRL full recipe — the complete ~1-day Instruction-Following RL run.
 # Structurally identical to ifrl-smoke (same four targets, same 8-GPU topology); the only difference is
 # full-run training-length parameters instead of the smoke overrides.
-# Four targets on space://environments/skypilot/lsf:
+# Four targets on space://home/environments/skypilot-lsf:
 #   rm-server   — reward-model FastAPI service; emits rm_server_url binding
 #   code-server — code-execution FastAPI service; emits code_server_url binding
 #   ifrl-training — openinstruct-rl GRPO trainer; consumes both URLs, runs the
@@ -21,7 +21,7 @@ granite.build:
   targets:
     # ─── RM (reward model) server ─────────────────────────────────────
     rm-server:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         # mem:// store: the binding payload is a URL (http://host:8000). env://
         # would round-trip it through filesystem-path normalisation and mangle it
@@ -49,7 +49,7 @@ granite.build:
 
     # ─── Code-execution server ────────────────────────────────────────
     code-server:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         # mem:// store (see rm_server_url note above): avoids env://<URL> mangling;
         # the clean URL reaches the trainer via the verbatim binding["state"].
@@ -76,7 +76,7 @@ granite.build:
 
     # ─── IFRL GRPO training (consumes both server URLs) ───────────────
     ifrl-training:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         rm_url:
           binding: rm-server.rm_server_url
@@ -170,7 +170,7 @@ granite.build:
 
     # ─── Teardown: down the server clusters once training is done ──────
     teardown:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # `gate` is the ordering primitive: a target starts only once ALL its
         # input bindings resolve. checkpoint is emitted as the trainer's final

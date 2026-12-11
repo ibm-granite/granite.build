@@ -121,7 +121,7 @@ granite.build:
   name: teacher-logits-example
   targets:
     precompute:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         corpus:
           binding: corpus.corpus            # a space://steps/train/distill/data-prep target
@@ -156,7 +156,7 @@ granite.build:
 |---|---|
 | **Type** | `data_generation` — it samples from a model (the distinction the `space://steps/train/distill/data-prep` step draws from the other side) |
 | **Environment** | SkyPilot, LSF and SLURM (`subtypes: [lsf, slurm]`) |
-| **Image** | `docker:quay.io/granitebuild/steps/train/distill/images/gpu:a6a41e9a` (prebuilt; builds none) |
+| **Image** | `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (prebuilt; builds none) |
 | **GPU** | yes — this is the only step that holds the teacher without a student |
 | **Nodes** | 1 only; more is refused, and the reason is unusual (below) |
 | **Emits** | `teacher_logits` (`type: fileset`) → `<output_dir>/{shards/,index.jsonl,meta.json}` |

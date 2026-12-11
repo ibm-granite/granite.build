@@ -19,10 +19,13 @@ version: 0.1.0
 # WHAT RUNS. `granite-evals run <benchmark>` serves model_path with vLLM inside the job,
 # runs the pinned bfcl-eval release of that version against it, scores with its
 # checkers and writes one results.json (schema: granite_evals/results.py).
-# bfcl-v4: bfcl-eval 2026.3.23, 22 scoring categories, web search through IBM's search
-# MCP server instead of SerpAPI, Overall weighted 10/10/10/30/40. bfcl-v3: bfcl-eval
-# 2025.8.6.2 (the last v3 release, run from its own venv /opt/bfcl-v3 in the image),
-# 17 categories, Overall the mean of live, non-live and multi-turn, no web search.
+# bfcl-v4: bfcl-eval 2026.3.23, 22 scoring categories (memory_vector left out by
+# default, and refused when named: its embedding backend is not installed), web search
+# through IBM's search MCP server instead of SerpAPI, Overall weighted 10/10/10/30/40.
+# bfcl-v3: bfcl-eval 2025.8.6.2 (the last v3 release), 17 categories, Overall the mean
+# of live, non-live and multi-turn, no web search. Both harnesses run from their own
+# venvs in the image (/opt/bfcl-v4, /opt/bfcl-v3, beside the job venv: their pins
+# clash with the shared dependency lock's), as child processes.
 # Requests: function-calling mode (the checkpoint's chat template and vLLM tool
 # parser); bfcl-v3 also offers options="handler=legacy-granite", BFCL prompt mode with
 # the Granite 4.0 prompt format, as earlier Granite 4.0 BFCL v3 numbers were produced.
@@ -49,7 +52,8 @@ config:
   served_model_name: ""
   # Full output dir as given. Empty (the recipes' form): output_root composes
   # it as $output_root/$run_name/$benchmark, plus @key-value for each result-changing
-  # option (bfcl-v3: .../bfcl-v3@handler-fc), run_name empty = the model_path
+  # option (bfcl-v3 always names its handler, the default included:
+  # .../bfcl-v3@handler-fc), run_name empty = the model_path
   # basename (like served_model_name). Relative values -- output_dir itself or
   # an output_root so composed -- resolve against $GB_BUILD_WORKDIR. With
   # neither output_dir nor output_root set the run fails fast.
@@ -149,9 +153,15 @@ environment_configs:
             {#- granite_output_dir(config): the run-script block every granite-evals family
                 template shares (steps/eval/<family>/skypilot): the HF cache and warm-cache
                 env, the options read once as words (OPT_WORDS, never globbed), and the
-                composed, created $OUTPUT_DIR. After an edit, re-run make publish-step in
-                all eleven (CI's test_published_steps_match_their_templates.py fails until
-                then). Tested through every family by
+                composed, created $OUTPUT_DIR. A family that needs to see the options
+                before the name is composed and anything is created calls the macro as a
+                Jinja call block ({% call granite_output_dir(config) %}...{% endcall %}):
+                the block runs after OPT_WORDS is read and before OUTPUT_DIR is composed,
+                so it can refuse a bad option value with no dir left behind, or add a word
+                the name needs (bfcl's v3 handler does both); the other ten call the macro
+                plain and render byte-identically. After an edit, re-run make publish-step
+                in all eleven (CI's test_published_steps_match_their_templates.py fails
+                until then). Tested through every family by
                 test/unit/asset/test_eval_output_dir_block.py. -#}
             {%- macro granite_output_dir(config) -%}
             {#- hf_offline is a word, not a Jinja truth value ("0" and "false" are
@@ -173,7 +183,9 @@ environment_configs:
             # read -a keeps only the first); it then returns 1 at the end of input. A CR
             # (CRLF lines) separates words too.
             IFS=$' \t\r\n' read -r -d '' -a OPT_WORDS <<< '{{ config.options | replace("'", "'\"'\"'") }}' || true
-
+            {% if caller is defined %}
+            {{ caller() }}
+            {% endif %}
             OUTPUT_DIR="{{ config.output_dir }}"
             OUTPUT_ROOT="{{ config.output_root }}"
             RUN_NAME="{{ config.run_name }}"
@@ -193,8 +205,9 @@ environment_configs:
             # a resume extends a smaller run into a larger one. Only the
             # operational options leave the name alone: OPERATIONAL (worker counts,
             # retries and timeouts of a call whose failure is left out of the score,
-            # failure thresholds, an environment's address) and the endpoint
-            # addresses (*_base_url, *_api_url, *_mcp_url, *_api_key_env). E.g. lm-eval@tasks-hellaswag, tau3@domains-airline+2Cretail,
+            # failure thresholds, an environment's address, input logging) and the
+            # endpoint addresses (*_base_url, *_api_url, *_mcp_url, *_api_key_env). E.g.
+            # lm-eval@tasks-hellaswag, tau3@domains-airline+2Cretail,
             # mcpmark@service-filesystem@task_suite-easy, lm-eval@tasks-gsm8k@thinking-on.
             # The @ keeps it apart from every curated id's dir (no id has one). A
             # repeated key takes its last value, as the harness reads it. A key is
@@ -235,10 +248,12 @@ environment_configs:
             # the score and retried on resume (lm-eval's requests, the judges, mcpatlas's
             # model calls and environment start); a failure threshold, which decides
             # only whether the run reports or fails (registry.failure_policy); an
-            # environment's address or poll interval. Not here: a limit the score sees,
+            # environment's address or poll interval; include_input_log, which only adds
+            # the prompt to the result logs (bfcl passes BFCL's own flag through, and no
+            # checker reads an input log). Not here: a limit the score sees,
             # such as mcpatlas's task_timeout (an expired task is judged on its timeout
             # error) or tau's max_errors (tau2-bench ends the simulation).
-            OPERATIONAL=" max_failed_frac max_judge_invalid_frac max_retries retry_delay request_timeout llm_timeout judge_timeout judge_retries env_start_timeout env_poll env_url env_port grade_workers judge_workers judge_parallel concurrency comet_batch_size "
+            OPERATIONAL=" max_failed_frac max_judge_invalid_frac max_retries retry_delay request_timeout llm_timeout judge_timeout judge_retries env_start_timeout env_poll env_url env_port grade_workers judge_workers judge_parallel concurrency comet_batch_size include_input_log "
             SEL=""
             for key in $SELECTION; do
               if granite_val "$key"; then SEL="$SEL@$key-$(granite_enc "$GRANITE_VAL")"; fi
@@ -293,21 +308,29 @@ environment_configs:
             command -v granite-evals >/dev/null || { echo "granite: granite-evals not on PATH; is config.image set to a granite-evals image?"; exit 1; }
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
 
-            {{ granite_output_dir(config) }}
-            # bfcl-v3's handler: the last handler= in options wins, as --option does. Refuse an
-            # unknown or empty one here, with the choices, rather than after the GPU job has
-            # started (the harness would refuse it too, late). OPT_WORDS is the macro's
-            # reading of options. The output dir needs no handler code: the macro names every
-            # run by its result-changing options, so handler=legacy-granite lands in its own dir.
+            {% call granite_output_dir(config) -%}
+            # bfcl-v3's handler: the last handler= in options wins, as --option does. Refuse
+            # an unknown or empty one here, with the choices, before the run dir is composed
+            # and created (the harness would refuse it too, late; a typo'd handler must leave
+            # no empty run dir behind). This call block is the macro's hook between its reading
+            # of the options (OPT_WORDS, above) and the name it composes. A v3 run is named
+            # by its handler, the default included: no handler= and handler=fc are the same
+            # run (.../bfcl-v3@handler-fc, the dir the recipes and docs name), and
+            # legacy-granite keeps its own dir. The word this adds to OPT_WORDS reaches the
+            # harness call below as the default it is; every phase adds it, so generate and
+            # score resolve the same dir.
             if [ "$BENCHMARK" = bfcl-v3 ]; then
                 HANDLER=fc
+                HANDLER_SET=
                 for kv in "${OPT_WORDS[@]}"; do
-                    case "$kv" in handler=*) HANDLER="${kv#handler=}" ;; esac
+                    case "$kv" in handler=*) HANDLER="${kv#handler=}"; HANDLER_SET=1 ;; esac
                 done
                 case "$HANDLER" in fc|legacy-granite) ;;
                     *) echo "granite: bfcl-v3 handler '$HANDLER' is not one of fc, legacy-granite" >&2; exit 1 ;;
                 esac
+                [ -n "$HANDLER_SET" ] || OPT_WORDS+=("handler=$HANDLER")
             fi
+            {%- endcall %}
 
             {% if config.sandbox_cache %}
             # Sandboxes: enroot inside this job's container. Image squashfs files go to
@@ -324,7 +347,7 @@ environment_configs:
             # Nested enroot bind-mounts this job's cgroup path into each sandbox; SLURM's
             # step cgroup path carries ../.. segments that do not exist lexically, so the
             # enroot cgroup mount fails until the resolved source directory exists. Create
-            # it (validated as probe6, SLURM job 432842: REPRO_EXIT=1 -> FIX_EXIT=0).
+            # it (validated on a SLURM cluster: the mount failed before the fix and succeeds after it).
             CG=$(awk -F: '/^0::/{print $3}' /proc/self/cgroup)
             LEX=$(readlink -m "/sys/fs/cgroup/$CG")
             mkdir -p "$LEX" 2>/dev/null || true
@@ -342,10 +365,13 @@ environment_configs:
             # gets) or the checkpoint's own generation_config sets the output length. The
             # helper records its decision in the output dir's fc_budget.json (results.json
             # reports it, in either phase) and prints the vllm serve arguments, ahead of
-            # vllm_args. The score phase serves nothing.
+            # vllm_args. The score phase serves nothing. The options reach it as the
+            # macro's words ("${OPT_WORDS[*]}": the default IFS, in effect here, joins
+            # them on spaces), so a $, backtick or " in a value stays literal -- a
+            # double-quoted Jinja insertion would expand it.
             if [ "{{ config.phase }}" != "score" ]; then
               BUDGET_OUT=$(python -m granite_evals.benchmarks.bfcl_serving "$OUTPUT_DIR/fc_budget.json" "$BENCHMARK" \
-                "{{ config.model_path }}" "{{ config.base_url }}" "{{ config.options }}" "${USER_VLLM_ARGS[@]}") \
+                "{{ config.model_path }}" "{{ config.base_url }}" "${OPT_WORDS[*]}" "${USER_VLLM_ARGS[@]}") \
                 || { echo "granite: bfcl_serving failed" >&2; exit 1; }
               while IFS= read -r a; do
                 if [ -n "$a" ]; then VLLM_ARGS+=(--vllm-arg="$a"); fi

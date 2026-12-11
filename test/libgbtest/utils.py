@@ -6,10 +6,14 @@ import datetime
 import hashlib
 import os
 import random
+import shutil
+import tempfile
 from abc import abstractmethod
 from typing import Optional
 
 from gbserver.storage import singleton_storage
+from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
+from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
 from gbserver.storage.storage import BaseItemStorage, BaseStoredItem, IItemStorage
 from gbserver.storage.storage_factory import StorageFactory
 from gbserver.storage.stored_space import StoredSpace
@@ -24,10 +28,7 @@ from gbserver.types.constants import (
     GB_SPACES_TABLE_NAME,
     GB_STEP_RUNS_TABLE_NAME,
     GB_TARGET_RUNS_TABLE_NAME,
-    GBSERVER_GITHUB_TOKEN,
-    LAKEHOUSE_ENVIRONMENT,
     PUBLIC_SPACE_GIT_URI,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 from gbserver.utils.logger import get_logger
@@ -59,30 +60,6 @@ def check_env_var_set(varname: str, msg: Optional[str] = None):
 logger = get_logger(__name__)
 
 
-def check_cloud_config():
-    """Assert the IBM/cloud secret bundle needed by `ibm`-marked tests is present.
-
-    Covers the Lakehouse environment, IBM Cloud Secret Manager, and GitHub
-    Enterprise credentials.  Invoked from the ``_check_test_env`` autouse fixture only for
-    tests carrying the ``ibm`` marker.  No-op in mock mode (GBTEST_MODE != 'live'),
-    where credentials are intentionally absent.  The general ``GB_ENVIRONMENT !=
-    PROD`` guard is handled separately (the fixture + storage ``setup_class``),
-    not here.
-    """
-    from libgbtest.mode import is_mock_mode
-
-    if is_mock_mode():
-        return
-
-    assert (
-        LAKEHOUSE_ENVIRONMENT != "PROD"
-    ), f"LAKEHOUSE_ENVIRONMENT={LAKEHOUSE_ENVIRONMENT}, but should we one of STAGING or DEV"
-    check_env_var_set(
-        "IBM_CLOUD_API_KEY"
-    )  # Needed for ibm cloud secrets and maybe others
-    assert GBSERVER_GITHUB_TOKEN != ""
-
-
 class AbstractReadonlySingletonStorageUsingTest:
     """A helper class to enable running tests on a clean/empty set of admin tables that use a table name prefix to
     avoid wrecking the production/staging g.b tables.
@@ -94,11 +71,10 @@ class AbstractReadonlySingletonStorageUsingTest:
         # Safety anchor: these tests create and drop prefix-namespaced tables,
         # and setup_method() clears them — never let that run against PROD.
         # setup_class runs once before any setup_method, so this is the
-        # ordering-safe place to guard.  (The cloud-secret bundle for ibm tests
-        # is enforced separately by the conftest `_check_test_env` fixture.)
+        # ordering-safe place to guard.
         assert (
             GB_ENVIRONMENT != "PROD"
-        ), "Refusing to run storage tests with GB_ENVIRONMENT=PROD."
+        ), "Refusing to run storage tests as the PROD deployment."
         f = cls._get_storage_factory()
         assert isinstance(
             f, StorageFactory
@@ -248,10 +224,71 @@ class AbstractSingletonStorageUsingTest(AbstractReadonlySingletonStorageUsingTes
             )
 
 
+class AbstractIsolatedSqliteStorageTest(AbstractSingletonStorageUsingTest):
+    """Per-test prefixed SQLite admin tables in a private, throwaway GB_HOME_DIR.
+
+    For tests that run a server thread or subprocess that writes to the SQLite db
+    (the standalone tests). The storage factory is forced to SQLite, and GB_HOME_DIR
+    points at a fresh temp dir *before* the base class builds the prefixed storage,
+    so the test never touches the shared ``~/.granite.build`` db (which a running
+    ``gbserver standalone`` could hold locked).
+
+    Teardown deliberately does NOT call the base class ``teardown_method``: its
+    per-table DROP loop can wedge on a SQLite file another thread or process wrote
+    to concurrently (a FileLock/lock interaction that loop cannot clear). Instead it
+    disposes every cached SQL engine in the process (so no pooled connection keeps
+    an fd open on the temp db), resets the admin-storage singleton, restores
+    GB_HOME_DIR, and deletes the whole temp home (removing all prefixed tables at
+    once). ``self.storage`` is reset so the next ``setup_method`` (which asserts it
+    is None) is satisfied.
+
+    The temp home is available as ``self._gb_home``. Subclasses may set
+    ``_gb_home_prefix`` to name their temp dirs.
+    """
+
+    _gb_home_prefix: str = "gb_isolated_sqlite_"
+
+    @classmethod
+    def _get_storage_factory(cls) -> StorageFactory:
+        """Force SQLite, whatever the session's default factory is."""
+        return SqliteStorageFactory()
+
+    def setup_method(self, method):
+        """Isolate GB_HOME_DIR before the base class builds the prefixed storage.
+
+        If the base setup raises, pytest skips ``teardown_method``, so run the same
+        cleanup here before re-raising; otherwise GB_HOME_DIR would stay pointed at
+        the orphaned temp home for every later test in this worker.
+        """
+        self._prev_gb_home = os.environ.get("GB_HOME_DIR")
+        self._gb_home = tempfile.mkdtemp(prefix=self._gb_home_prefix)
+        os.environ["GB_HOME_DIR"] = self._gb_home
+        try:
+            super().setup_method(method)
+        except BaseException:
+            self._discard_isolated_home()
+            raise
+
+    def teardown_method(self, method):
+        """Discard the whole isolated db and restore GB_HOME_DIR."""
+        self._discard_isolated_home()
+
+    def _discard_isolated_home(self):
+        """Close engines, reset the singleton, restore GB_HOME_DIR, delete the temp home."""
+        get_singleton_engine_cache().dispose_all()
+        self.storage = None
+        # Don't leave a singleton pointing at the temp db we're about to delete.
+        singleton_storage.reset_admin_storage()
+        if self._prev_gb_home is None:
+            os.environ.pop("GB_HOME_DIR", None)
+        else:
+            os.environ["GB_HOME_DIR"] = self._prev_gb_home
+        shutil.rmtree(self._gb_home, ignore_errors=True)
+
+
 public_space = StoredSpace(
     name=PUBLIC_SPACE_NAME,
     git_repo_uri=PUBLIC_SPACE_GIT_URI,
-    lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
 )
 
 

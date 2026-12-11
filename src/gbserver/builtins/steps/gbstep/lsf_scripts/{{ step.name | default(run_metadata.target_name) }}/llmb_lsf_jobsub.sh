@@ -28,7 +28,8 @@ export LLMB_LSF_ASSET_DIR='LLMB_LSF_REPLACE_THIS_ASSET_DIR'
 
 {%- set extra_bsub_flags = env_lsf_bsub.additional_args if env_lsf_bsub.additional_args is defined else '' %}
 {%- set queue = env_lsf_bsub.queue if env_lsf_bsub.queue is defined and env_lsf_bsub.queue else 'normal' %}
-{%- set jobs_group = env_lsf_bsub.jobs_group if env_lsf_bsub.jobs_group is defined and env_lsf_bsub.jobs_group else 'grp_granite_dot_build' %}
+{#- No jobs_group => no -G flag, so bsub charges the user's default group. #}
+{%- set jobs_group = env_lsf_bsub.jobs_group if env_lsf_bsub.jobs_group is defined and env_lsf_bsub.jobs_group else '' %}
 {%- set use_functional_id = env_lsf_bsub.use_functional_id if env_lsf_bsub.use_functional_id is defined else False %}
 
 {#- user to use with bsubmit for running workloads #}
@@ -219,10 +220,15 @@ echo "${LLMB_LSF_JOB_NAME}: username '${LLMB_LSF_GH_USER}' mapped to LSF user '$
 
 # --------------------------------------------------------------------------
 
+{%- if jobs_group == '' %}
+echo "${LLMB_LSF_JOB_NAME}: no jobs group set (lsf.bsub.jobs_group in the environment or step): submitting without -G, so bsub charges the user's default group"
+{%- endif %}
 echo "${LLMB_LSF_JOB_NAME}: submitting job using wrapper around script ${LLMB_LSF_SCRIPT_PATH}"
 
 {{ bsub_entrypoint }} \
+    {%- if jobs_group != '' %}
     -G "${LLMB_LSF_JOBS_GROUP}" \
+    {%- endif %}
     -J "${LLMB_LSF_JOB_NAME}" \
     -q "${LLMB_LSF_QUEUE}" \
     -o "${LLMB_LSF_LOG_FILE_STDOUT}" \

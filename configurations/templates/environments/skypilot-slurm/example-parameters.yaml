@@ -1,0 +1,65 @@
+# EXAMPLE parameters for the template environment.yaml beside this file. Every value is fake.
+#
+# Copy it into your parameter directory under the same name (skypilot-slurm.yaml),
+# fill in your site's values, and keep the real one out of this repo: it names your
+# hosts, users, accounts and paths. Secrets are named here, never given. Then:
+#
+#   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
+#
+# renders space://home/environments/skypilot-slurm into your GB home's assets. See
+# ../README.md.
+
+# ─── Identity and scheduler ──────────────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "slurm-example"
+# SkyPilot cluster name (infra=slurm/<CLUSTER>); also the SSH Host alias and the cluster_configs key.
+CLUSTER: "example-cluster"
+# The GPU partition: the environment's default zone, and what GPU targets run on.
+GPU_PARTITION: "gpu"
+# The CPU-only partition: HF I/O steps, the image-cache import job and CPU-only targets.
+CPU_PARTITION: "cpu"
+# #SBATCH --constraint pinning GPU_PARTITION's jobs (and EVAL_PARTITION's) to one GPU node
+# type; CPU_PARTITION's jobs don't get it. "" leaves the directive out.
+GPU_CONSTRAINT: "a100"
+# The GPU model GPU targets request (accelerators: "<GPU_TYPE>:<count>"): the one the GPU
+# partition schedules, so it matches GPU_CONSTRAINT. Build files read it as
+# {{ environment.variables.GPU_TYPE }}.
+GPU_TYPE: "A100"
+# SLURM account (association) the jobs are billed to.
+SLURM_ACCOUNT: "my-account"
+# Env-wide SLURM QOS, accepted on GPU_PARTITION.
+SLURM_QOS: "normal"
+# QOS for jobs on CPU_PARTITION.
+CPU_QOS: "cpu"
+# Optional, and usually left out: a partition that refuses SLURM_QOS (a preemptible
+# one often admits only its own) and the QOS to use there. Uncomment both to add it;
+# EVAL_QOS unset or "" adds nothing, and EVAL_PARTITION is read only with an EVAL_QOS.
+# EVAL_PARTITION: "gpu-preemptible"
+# EVAL_QOS: "preemptible"
+
+# ─── Filesystems ─────────────────────────────────────────────────────
+# Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
+SHARED_WORKDIR: "/shared/gb/builds/"
+# SkyPilot's cluster workdir; an ancestor of SHARED_WORKDIR, bind-mounted into containers.
+CLUSTER_WORKDIR: "/shared/gb"
+# SkyPilot runtime dir, on storage every login node shares ($HOME expands remotely).
+CLUSTER_TMPDIR: "$HOME/skypilot-tmp"
+# Extra identity bind mounts into step containers: container_path, host_path, mode.
+CONTAINER_MOUNTS:
+  - container_path: "/shared"
+    host_path: "/shared"
+    mode: "rw"
+# Shared directory holding the imported .sqsh container images.
+IMAGE_CACHE_SHARE_PATH: "/shared/gb/image-cache"
+# Hugging Face cache for hf:// pulls, on shared storage.
+HF_CACHE_PATH: "/shared/gb/hfcache/"
+
+# ─── SSH to the login nodes ──────────────────────────────────────────
+# Interchangeable login nodes; gbserver picks one per launch and fails over.
+LOGIN_HOSTS:
+  - "login1.example.org"
+  - "login2.example.org"
+# The user the jobs are submitted as.
+SSH_USER: "my-user"
+# NAME of the space secret holding that user's SSH private key (not the key).
+SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"

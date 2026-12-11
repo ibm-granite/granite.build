@@ -4,17 +4,15 @@
 
 A step's Mode-1 tests run under ``steps/<path>/<env>/test/``, outside the repo's
 ``test/`` tree, so pytest never loads ``test/conftest.py`` for them. Without help
-from ``common.mk`` that leaves two traps:
+from ``common.mk`` that leaves a trap:
 
-* ``GB_ENVIRONMENT`` unset means gbserver defaults to PROD, and the build-test base
-  refuses to run ("Refusing to run storage tests with GB_ENVIRONMENT=PROD").
 * An ``hf://`` push resolves its HF Enterprise resource group from the space name
   (``gbspace-<space>``) plus the ``GBTEST_STANDALONE_ENVIRONMENT`` suffix. The
   generated Mode-1 space was named after the step, so the push looked for a
   ``gbspace-<step>`` group that does not exist, and the suffix (which
   ``test/conftest.py`` would have defaulted to STAGING) was missing.
 
-So ``make test`` defaults the two variables when unset and names the Mode-1 space
+So ``make test`` defaults the suffix when unset and names the Mode-1 space
 like the shared one Mode 2 uses. An explicit value from the caller still wins.
 
 The test runs the real steps/common.mk against a throwaway step in a temp tree, with
@@ -119,9 +117,9 @@ def _run_make_test(tmp_path: pathlib.Path, extra_env: dict[str, str]) -> dict:
 
 
 def test_defaults_when_unset(tmp_path):
-    """With nothing set, the test sees STANDALONE, STAGING, and the shared space name."""
+    """With nothing set, the test sees STAGING, no GB_ENVIRONMENT, and the shared space."""
     seen = _run_make_test(tmp_path, {})
-    assert seen["GB_ENVIRONMENT"] == "STANDALONE"
+    assert seen["GB_ENVIRONMENT"] is None  # standalone is the default
     assert seen["GBTEST_STANDALONE_ENVIRONMENT"] == "STAGING"
     assert seen["space_name"] == SHARED_SPACE_NAME
 
@@ -130,9 +128,8 @@ def test_caller_values_win(tmp_path):
     """Values from the caller's environment are passed through, not overwritten."""
     seen = _run_make_test(
         tmp_path,
-        {"GB_ENVIRONMENT": "DEV", "GBTEST_STANDALONE_ENVIRONMENT": "PROD"},
+        {"GBTEST_STANDALONE_ENVIRONMENT": "PROD"},
     )
-    assert seen["GB_ENVIRONMENT"] == "DEV"
     assert seen["GBTEST_STANDALONE_ENVIRONMENT"] == "PROD"
 
 

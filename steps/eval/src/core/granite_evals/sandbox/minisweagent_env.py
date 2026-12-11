@@ -47,17 +47,44 @@ class SandboxEnvironment:
         return output
 
     def _check_finished(self, output: dict) -> None:
-        # Same protocol as upstream's docker/singularity environments.
-        lines = output.get("output", "").lstrip().splitlines(keepends=True)
-        if lines and lines[0].strip() == SUBMIT_MARKER and output["returncode"] == 0:
-            submission = "".join(lines[1:])
-            raise Submitted(
-                {
-                    "role": "exit",
-                    "content": submission,
-                    "extra": {"exit_status": "Submitted", "submission": submission},
-                }
-            )
+        # Upstream's protocol (its docker/singularity environments): the output's
+        # first line is the marker, and the submission is everything after it.
+        # But swebench.yaml sets BASH_ENV=/root/.bashrc, and in some images that
+        # file prints on every shell start, ahead of the command's own output
+        # (stderr shares the pipe): the SWE-bench_Multilingual druid images print
+        # three "conda.sh: No such file or directory" lines. So that exact text,
+        # measured as a no-op command's output once a marker is seen, is skipped
+        # first. Not a pattern for noise lines: conda's own errors, stty, tput
+        # and banners are not in bash's "file: line N:" form, and a missed line
+        # would hide the submission. A marker after any other output (a cat of a
+        # file holding it) still does not submit.
+        if output["returncode"] != 0:
+            return
+        text = output.get("output", "").lstrip()
+        lines = text.splitlines(keepends=True)
+        if not (lines and lines[0].strip() == SUBMIT_MARKER):
+            if SUBMIT_MARKER not in text:
+                return
+            preamble = self._preamble()
+            if not preamble or not text.startswith(preamble):
+                return
+            lines = text[len(preamble) :].lstrip().splitlines(keepends=True)
+            if not (lines and lines[0].strip() == SUBMIT_MARKER):
+                return
+        submission = "".join(lines[1:])
+        raise Submitted(
+            {
+                "role": "exit",
+                "content": submission,
+                "extra": {"exit_status": "Submitted", "submission": submission},
+            }
+        )
+
+    def _preamble(self) -> str:
+        """What the sandbox's shell prints before any command runs (BASH_ENV's
+        output, stderr included), as the output of a no-op command."""
+        r = self.sandbox.execute(":", cwd=self.config.cwd, timeout=self.config.timeout)
+        return "" if r.timed_out else r.output.lstrip()
 
     def get_template_vars(self, **kwargs) -> dict[str, Any]:
         return recursive_merge(self.config.model_dump(), kwargs)

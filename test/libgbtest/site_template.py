@@ -2,17 +2,20 @@
 
 """The shared SkyPilot-on-SLURM environment template, for the recipe site tests.
 
-recipes/environments/skypilot-slurm.template.yaml is rendered from a private
-site file by scripts/setup-local-space.sh. Each recipe that uses it ships a
-site.example.yaml with fake values and a test that renders the template from
-that example and scans the recipe for site-specific tokens. These helpers are
-what those tests share: the paths, the renderer run as setup-local-space.sh
-runs it, the template's keys and the leak guard.
+configurations/templates/environments/skypilot-slurm/environment.yaml is rendered from a private
+parameter file by make templated-envs (scripts/setup-templated-envs.sh, which runs
+scripts/render-env.sh per template). example-parameters.yaml beside it has a
+fake value for every key. Each recipe that runs on it ships a site.example.yaml
+holding only the recipe's own keys, and a test that renders the template from its
+example parameters and scans the recipe for site-specific tokens. These helpers are
+what those tests share: the paths, the renderer run as render-env.sh runs
+it, the template's keys and the leak guard.
 """
 
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from typing import List, Set
@@ -21,8 +24,21 @@ import jinja2
 from jinja2 import meta
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-SLURM_TEMPLATE = REPO_ROOT / "recipes" / "environments" / "skypilot-slurm.template.yaml"
+SLURM_TEMPLATE = (
+    REPO_ROOT
+    / "configurations"
+    / "templates"
+    / "environments"
+    / "skypilot-slurm"
+    / "environment.yaml"
+)
 RENDER_ENV_TEMPLATE = REPO_ROOT / "scripts" / "render_env_template.py"
+# The templated environments (make templated-envs): one directory per template,
+# TEMPLATES_DIR/<name>/, holding environment.yaml, example-parameters.yaml and any
+# files copied beside the rendered environment (e.g. skypilot-lsf/steps/).
+TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
+TEMPLATE_FILE = "environment.yaml"
+EXAMPLE_PARAMETERS_FILE = "example-parameters.yaml"
 
 # Tokens that identify one site's infrastructure. Case-insensitive. The
 # project's public image org, quay.io/granitebuild, is not one: the step
@@ -36,7 +52,7 @@ LEAK = re.compile(
     re.IGNORECASE,
 )
 
-# Keys a site file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
+# Keys a parameter file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
 # is read only when EVAL_QOS is set. A recipe with no eval lane omits both.
 OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION"})
 
@@ -57,8 +73,66 @@ def render(site_path, out_path, template=SLURM_TEMPLATE) -> subprocess.Completed
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "GB_ENVIRONMENT": "STANDALONE"},
+        env={**os.environ, "GBSERVER_MODE": "standalone"},
     )
+
+
+def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
+    """Render a templated environment with its example parameters, as a test fixture.
+
+    Writes ``dest/environment.yaml`` from ``TEMPLATES_DIR/<name>/environment.yaml``
+    and its ``example-parameters.yaml``, and copies the rest of the template's
+    directory (e.g. its own ``steps/``) into ``dest``, as ``make templated-envs`` lays
+    it out in the GB home's assets.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-lsf"``.
+        dest: The environment directory to create.
+
+    Returns:
+        ``dest``.
+
+    Raises:
+        RuntimeError: If the template does not render.
+    """
+    src = TEMPLATES_DIR / name
+    dest.mkdir(parents=True, exist_ok=True)
+    proc = render(
+        src / EXAMPLE_PARAMETERS_FILE,
+        dest / TEMPLATE_FILE,
+        template=src / TEMPLATE_FILE,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"cannot render {name}: {proc.stderr.strip()}")
+    for entry in src.iterdir():
+        if entry.name in (TEMPLATE_FILE, EXAMPLE_PARAMETERS_FILE):
+            continue
+        if entry.is_dir():
+            shutil.copytree(entry, dest / entry.name, dirs_exist_ok=True)
+        else:
+            shutil.copy2(entry, dest / entry.name)
+    return dest
+
+
+def render_templated_home(gb_home: pathlib.Path) -> pathlib.Path:
+    """Render every templated environment into a GB home, as ``make templated-envs``.
+
+    Each ``TEMPLATES_DIR/<name>/`` template is rendered with its example parameters into
+    ``gb_home/configurations/assets/home/environments/<name>/``, where the public
+    space's ``file://$GB_HOME/configurations/assets`` base finds it as
+    ``space://home/environments/<name>``. Point ``GB_HOME_DIR`` at ``gb_home``.
+
+    Args:
+        gb_home: The GB home directory to populate.
+
+    Returns:
+        ``gb_home``.
+    """
+    envs = gb_home / "configurations" / "assets" / "home" / "environments"
+    for template in sorted(TEMPLATES_DIR.glob(f"*/{TEMPLATE_FILE}")):
+        name = template.parent.name
+        render_templated_env(name, envs / name)
+    return gb_home
 
 
 def value_keys(template=SLURM_TEMPLATE) -> Set[str]:

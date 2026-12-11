@@ -10,13 +10,12 @@ For a variant on the same cluster, suffix the dir: `slurm-pii`, `aws-tok`.
 | `slurm` | `space://environments/skypilot/slurm/local` | `../../space` | `pytest.mark.skypilot_integration` | `_slurm_cluster_reachable()` from `integration.environment.test_skypilot_slurm_e2e` | `test-setup` → `$(MAKE) -C $(REPO_ROOT) slurm-setup` | Local Docker SLURM. **No Pyxis**: custom-image steps can't run. `hf://` input is a separate hfpull step (+1 `step_count`). Each step is its own node, so cross-step paths must be shared (`env:///shared/...`). |
 | `aws` | `space://environments/skypilot/aws` | `../../space` | `pytest.mark.skypilot_integration` | `aws_credentials_present()` from `gbserver.environment.skypilot` | export AWS creds | Real EC2 (costs money). `hf://` pull is **inline** (no extra step). Custom-image steps OK (image must be in a pullable registry). |
 | `kube` | `space://environments/skypilot/kubernetes/local` | `../../space` | `pytest.mark.skypilot_integration` | `kind_cluster_reachable()`, reason `kind_skip_reason()`, plus `@KUBE_XDIST_GROUP` (all from `libgbtest.kube`) | `test-setup-kube` → `$(MAKE) -C $(REPO_ROOT) kube-setup` | Local kind cluster. Shared volume at `/shared`. hfpull is separate. |
-| `lsf-bluevela` | `space://environments/skypilot/lsf/ibm-bluevela` | `../../space` | `pytest.mark.ibm` | `RUNNING_IN_CICD` skip (see below) + `@pytest.mark.xdist_group(name="buildtest_bv")` | `~/.ssh/ibm-bluevela.key` locally | IBM infra through the local space, so still `ibm`. Enroot for images. |
-| `slurm-bluevela` | `space://environments/skypilot/slurm/bluevela` (or `file:.` for a custom copy, see below) | `../../space` | `[pytest.mark.skypilot_integration, pytest.mark.ibm]` | `RUNNING_IN_CICD` skip + an SSH-key `skipif`; **no** `xdist_group` (`skypilot_integration` already serializes it, and another group is a `UsageError` under `--dist=loadgroup`) | `~/.ssh/ibm-bluevela.key` locally | The step resolves from **your source**. To test environment changes, ship a copy as a custom test environment. CPU-only steps need `zone: cpu` + `launcher_config.sbatch_options.constraint: null` (gpu-mid rejects GPU-less jobs). Shared partition queueing, so use a long `timeout_minutes` and the timeout override. hfpull is separate. |
+| `slurm-templated` | `space://home/environments/skypilot-slurm` (or `file:.` for a custom copy, see below) | `../../space` | `[pytest.mark.skypilot_integration, pytest.mark.ibm]` | `@requires_templated_env("skypilot-slurm")` from `libgbtest.templated_envs`: skips until the environment is rendered, and in SPS CI. **No** `xdist_group` (`skypilot_integration` already serializes it, and another group is a `UsageError` under `--dist=loadgroup`) | `make templated-envs ENV_PARAMS_DIR=<dir>` with your `<dir>/skypilot-slurm.yaml`, and the space secret its `SSH_KEY_SECRET` names | Your SLURM cluster, described by your parameter file. The step resolves from **your source**. To test environment changes, ship a copy as a custom test environment. GPU targets use `accelerators: "{{ environment.variables.GPU_TYPE }}:N"`. CPU-only targets use `zone: "{{ environment.variables.CPU_PARTITION }}"` (a GPU partition may reject GPU-less jobs), and nothing else: the template puts the GPU constraint on the GPU partition only, and `test/unit/test_slurm_build_tests_use_env_variables.py` rejects a literal zone or any `constraint`. Shared partitions queue, so use a long `timeout_minutes` and the timeout override. hfpull is separate. |
 
 **`hf://` outputs, on every cluster.** Each one is pushed by its own hfpush step, so the
 run needs an `HF_TOKEN` that can write `GBTEST_HF_PUSH_ORG` (default `ibm-research`;
-locally set it to your own HF user, plus `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true` so the
-secret manager's token doesn't replace yours). On aws, no step fixture in this repo
+locally set it to your own HF user). Gate the test with `@requires_env("HF_TOKEN")`
+(`libgbtest.live_env`), so it skips without a token. On aws, no step fixture in this repo
 pushes `hf://` yet (dpk's aws fixtures use `env://`), so treat aws push counts as
 unverified until calibrated.
 
@@ -40,7 +39,7 @@ The BlueVela CI skip used by existing tests:
 ```python
 @pytest.mark.skipif(
     os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until the bluevela environment.yaml references BV_SSH_PRIVATE_KEY in the space repos",
+    reason="Skip in CI/CD until the bluevela environment.yaml references BV_SSH_PRIVATE_KEY in the space repos",
 )
 ```
 
@@ -56,21 +55,23 @@ The BlueVela CI skip used by existing tests:
 |---|---|---|---|---|
 | `bash` | `space://environments/bash` | `../../space` | none needed | none (runs locally) |
 
-## Custom test environment (`slurm-bluevela`, or any cluster that needs one)
+## Custom test environment (`slurm-templated`, or any cluster that needs one)
 
 Copy the environment into the fixture as `test-data/<cluster>/environment.yaml`, right
 next to `build.yaml`, and set the target's `environment_uri: file:.`. `file:.` always
 means the build's own directory, so it resolves in both test modes. Keep
 `space_uri: ../../space`.
 
-For BlueVela SLURM, copy
-`configurations/assets/environments/skypilot/slurm/bluevela/environment.yaml`, and
+For SLURM, copy your rendered
+`~/.granite.build/configurations/assets/home/environments/skypilot-slurm/environment.yaml`
+(written by `make templated-envs` from the template
+`configurations/templates/environments/skypilot-slurm/environment.yaml`), and
 replace its header comment with one saying it's a build-test copy and where it came
-from. `steps/aux/byoc/skypilot/test-data/slurm-bluevela/` ships such a copy as an
+from. `steps/aux/byoc/skypilot/test-data/slurm-templated/` ships such a copy as an
 example, though its own `build.yaml` uses the shared environment.
 
 ## Any other IBM space
 
 If the user gives a different `github.ibm.com` space for a cluster, use it as the
-`space_uri` and apply the same rules as `slurm-bluevela`: mark it `ibm`, and say the
+`space_uri` and apply the same rules as `slurm-templated`: mark it `ibm`, and say the
 step resolves from that space.

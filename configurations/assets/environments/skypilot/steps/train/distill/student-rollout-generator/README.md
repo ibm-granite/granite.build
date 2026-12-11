@@ -56,7 +56,7 @@ the same as `logit-distill`. There is no per-run clone to configure.
 | Field | Type | Purpose |
 |---|---|---|
 | `compute_config` | mapping | Node count, e.g. `{num_nodes: 1}`; the server runs on one node. Request its GPUs with `launcher_config.resources.accelerators` (e.g. `"H100:8"`), since the SkyPilot launcher does not read `num_gpus_per_node`. The node's GPU count sets the default data-parallel size. |
-| `launcher_config` | mapping | SkyPilot launcher overrides: `image_id` (default `docker:quay.io/granitebuild/steps/train/distill/images/gpu:a6a41e9a`) and `resources` (`accelerators`, `memory`, `cluster`, `zone`). |
+| `launcher_config` | mapping | SkyPilot launcher overrides: `image_id` (default `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a`) and `resources` (`accelerators`, `memory`, `cluster`, `zone`). |
 | `poll_interval_seconds` | integer | Monitor status-poll interval. Default: `300`. |
 | `log_retrieval_mode` | string | Monitor log-retrieval mode. Default: `periodic` (see [log_retrieval.mode](#log_retrievalmode-is-periodic-not-startup_window)). |
 | `log_retrieval_interval_seconds` | integer | How often the monitor retrieves the log, and so how soon after `/health` the URL is seen. Default: `15`. |
@@ -134,7 +134,7 @@ granite.build:
   name: gold-onpolicy-example
   targets:
     rollout-server:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         model:
           uri: "env:///proj/.../student"          # the STUDENT, for on-policy GOLD
@@ -154,7 +154,7 @@ granite.build:
               max_lifetime_seconds: 18000             # backstop; must outlast the run
               stop_file: "/proj/.../<build>/rollout.stop"  # = the trainer's rollout_stop_file
     train:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           uri: "env:///proj/.../student"
@@ -176,7 +176,7 @@ granite.build:
               # ... the rest of the trainer's config
               vllm_num_servers: 1
     teardown:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         gate: {binding: train.checkpoint}            # ordering only
         vllm_cluster: {binding: rollout-server.cluster_name}

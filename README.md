@@ -16,7 +16,7 @@ _This repository is currently in alpha. The code and documentation are under act
 ## Contents
 
 - [What is Granite.Build?](#what-is-granitebuild)
-- [Quick start](#quick-start)
+- [Quick start](#quick-start-standalone)
 - [Example `build.yaml`](#example-buildyaml)
 - [Repository layout](#repository-layout)
 - [Features](#features)
@@ -92,7 +92,7 @@ In a new terminal, run the following:
 git clone https://github.com/ibm-granite/granite.build.git
 cd granite.build
 
-# 2. Create the venv and install (no Artifactory or cloud creds needed)
+# 2. Create the venv and install (no cloud creds needed)
 make venv PYTHON=python3.13
 source .venv/bin/activate
 
@@ -111,7 +111,6 @@ In a second terminal, submit a build:
 # 5. Activate the venv and submit the sample build
 cd granite.build
 source .venv/bin/activate
-export GB_ENVIRONMENT=STANDALONE
 gb build start -f samples/standalone/standalone-quickstart/build.yaml
 
 # 6. Watch progress
@@ -178,7 +177,7 @@ llm.build:
         - step_uri: space://steps/my-eval
 ```
 
-For the full schema, see [`docs/builds/build-yaml-reference.md`](docs/builds/build-yaml-reference.md).
+For the full schema, see [`docs/builds/build-yaml-specification.md`](docs/builds/build-yaml-specification.md).
 
 ## Repository layout
 
@@ -190,12 +189,12 @@ For the full schema, see [`docs/builds/build-yaml-reference.md`](docs/builds/bui
 | `docs/` | User, operator, and contributor docs — start at [`docs/README.md`](docs/README.md). |
 | `samples/` | Sample build configs, environments, and steps. The [`standalone-quickstart`](samples/standalone/standalone-quickstart/) is the canonical first build. |
 | `steps/` | Source for the repo's steps: the [step framework](steps/README.md). Each step is authored under `steps/<category>/<name>/<env>/` (a `step-template.yaml`, `Makefile`, `src/`, and per-cluster build tests), and `make publish-step` promotes it into `configurations/assets/`, with its tests into `test/steps/`. Start a new one with the [`create-framework-step`](#coding-agent-skills) skill. |
-| `configurations/` | Space, environment, step, and assetstore configurations consumed by builds. [`configurations/assets/`](configurations/assets/) holds the reusable assetstores, environments, and steps; steps sourced in `steps/` are generated here and shouldn't be edited in place. [`configurations/spaces/local/`](configurations/spaces/local/) is the user-facing space for `GB_ENVIRONMENT=STANDALONE` and ships the build templates. |
+| `configurations/` | Space, environment, step, and assetstore configurations consumed by builds. [`configurations/assets/`](configurations/assets/) holds the reusable assetstores, environments, and steps; steps sourced in `steps/` are generated here and shouldn't be edited in place. [`configurations/spaces/local/`](configurations/spaces/local/) is the user-facing space for a standalone server and ships the build templates. Site-specific environments (your SLURM or LSF cluster) aren't committed: [`configurations/templates/environments/`](configurations/templates/environments/README.md) holds templates you render with your own values (`make templated-envs`). |
 | `test/` | Test suites for all components. |
 | `scripts/` | Helper scripts including the standalone and SLURM demos. |
 | `k8s/` | Helm charts for production Kubernetes deployment. |
 | `.claude/` | Coding-agent config: [`skills/`](.claude/skills/) (Agent Skills a coding agent uses to drive granite.build — see [below](#coding-agent-skills)) and [`commands/`](.claude/commands/) (repo slash commands). |
-| `Makefile` | `make venv` (standalone) / `make ibm-venv`, `make image`, format/lint targets. |
+| `Makefile` | `make venv`, `make image`, format/lint targets. |
 
 ## Features
 
@@ -380,7 +379,7 @@ still has to click through — never a direct mutation.
 
 The [`docs/`](docs/) directory has complete reference material. Three reading paths from the [docs index](docs/README.md):
 
-- **Writing a build** → [`build.yaml` reference](docs/builds/build-yaml-reference.md), [CLI reference](docs/cli/gb-cli-reference.md), [HuggingFace push](docs/builds/hf-push.md), [build features](docs/builds/README.md#advanced) (retry, target reuse, lineage), [gbtest](docs/cli/gbtest-cli-reference.md).
+- **Writing a build** → [`build.yaml` specification](docs/builds/build-yaml-specification.md), [CLI reference](docs/cli/gb-cli-reference.md), [HuggingFace push](docs/builds/hf-push.md), [build features](docs/builds/README.md#advanced) (retry, target reuse, lineage), [gbtest](docs/cli/gbtest-cli-reference.md).
 - **Running gbserver** → [environments](docs/environments/README.md), [configuration](docs/configuration/README.md), [REST API](docs/rest-api/README.md), [troubleshooting](docs/help/troubleshooting.md).
 - **Changing gbserver** → [architecture diagram](docs/architecture/arch-diagram.md), [environment classes](docs/architecture/environment-classes.md).
 

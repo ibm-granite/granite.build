@@ -10,8 +10,18 @@ base_uris:
   # Pull assetstores, environments, and steps from configurations/assets/.
   # Relative paths resolve against this space.yaml's directory.
   - file://../../assets
+  # The developer's templated environments (make templated-envs), e.g.
+  # space://home/environments/skypilot-slurm. After assets, so they add URIs and
+  # never shadow a committed environment; skipped when the directory is absent.
+  # See configurations/templates/environments/README.md.
+  - file://$GB_HOME/configurations/assets
 variables:
   DEFAULT_ENVIRONMENT: skypilot/kubernetes
+  # The SkyPilot SLURM environment the eval recipes run on (their ENVIRONMENT_URI):
+  # each developer's templated skypilot-slurm environment, rendered into
+  # ~/.granite.build by `make templated-envs`. The same for everyone, so leave it;
+  # a shared space sets its own. Override one build with --param ENVIRONMENT_URI=.
+  SKYPILOT_SLURM_ENVIRONMENT_URI: space://home/environments/skypilot-slurm
   S3_DIGIT_INPUT_URI: "s3://<your-bucket>/digit/input"
   S3_DIGIT_OUTPUT_URI: "s3://<your-bucket>/digit/output"
   S3_SAGE_OUTPUT_URI: "s3://<your-bucket>/sage/output"

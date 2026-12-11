@@ -156,9 +156,15 @@ environment_configs:
             {#- granite_output_dir(config): the run-script block every granite-evals family
                 template shares (steps/eval/<family>/skypilot): the HF cache and warm-cache
                 env, the options read once as words (OPT_WORDS, never globbed), and the
-                composed, created $OUTPUT_DIR. After an edit, re-run make publish-step in
-                all eleven (CI's test_published_steps_match_their_templates.py fails until
-                then). Tested through every family by
+                composed, created $OUTPUT_DIR. A family that needs to see the options
+                before the name is composed and anything is created calls the macro as a
+                Jinja call block ({% call granite_output_dir(config) %}...{% endcall %}):
+                the block runs after OPT_WORDS is read and before OUTPUT_DIR is composed,
+                so it can refuse a bad option value with no dir left behind, or add a word
+                the name needs (bfcl's v3 handler does both); the other ten call the macro
+                plain and render byte-identically. After an edit, re-run make publish-step
+                in all eleven (CI's test_published_steps_match_their_templates.py fails
+                until then). Tested through every family by
                 test/unit/asset/test_eval_output_dir_block.py. -#}
             {%- macro granite_output_dir(config) -%}
             {#- hf_offline is a word, not a Jinja truth value ("0" and "false" are
@@ -180,7 +186,9 @@ environment_configs:
             # read -a keeps only the first); it then returns 1 at the end of input. A CR
             # (CRLF lines) separates words too.
             IFS=$' \t\r\n' read -r -d '' -a OPT_WORDS <<< '{{ config.options | replace("'", "'\"'\"'") }}' || true
-
+            {% if caller is defined %}
+            {{ caller() }}
+            {% endif %}
             OUTPUT_DIR="{{ config.output_dir }}"
             OUTPUT_ROOT="{{ config.output_root }}"
             RUN_NAME="{{ config.run_name }}"
@@ -200,8 +208,9 @@ environment_configs:
             # a resume extends a smaller run into a larger one. Only the
             # operational options leave the name alone: OPERATIONAL (worker counts,
             # retries and timeouts of a call whose failure is left out of the score,
-            # failure thresholds, an environment's address) and the endpoint
-            # addresses (*_base_url, *_api_url, *_mcp_url, *_api_key_env). E.g. lm-eval@tasks-hellaswag, tau3@domains-airline+2Cretail,
+            # failure thresholds, an environment's address, input logging) and the
+            # endpoint addresses (*_base_url, *_api_url, *_mcp_url, *_api_key_env). E.g.
+            # lm-eval@tasks-hellaswag, tau3@domains-airline+2Cretail,
             # mcpmark@service-filesystem@task_suite-easy, lm-eval@tasks-gsm8k@thinking-on.
             # The @ keeps it apart from every curated id's dir (no id has one). A
             # repeated key takes its last value, as the harness reads it. A key is
@@ -242,10 +251,12 @@ environment_configs:
             # the score and retried on resume (lm-eval's requests, the judges, mcpatlas's
             # model calls and environment start); a failure threshold, which decides
             # only whether the run reports or fails (registry.failure_policy); an
-            # environment's address or poll interval. Not here: a limit the score sees,
+            # environment's address or poll interval; include_input_log, which only adds
+            # the prompt to the result logs (bfcl passes BFCL's own flag through, and no
+            # checker reads an input log). Not here: a limit the score sees,
             # such as mcpatlas's task_timeout (an expired task is judged on its timeout
             # error) or tau's max_errors (tau2-bench ends the simulation).
-            OPERATIONAL=" max_failed_frac max_judge_invalid_frac max_retries retry_delay request_timeout llm_timeout judge_timeout judge_retries env_start_timeout env_poll env_url env_port grade_workers judge_workers judge_parallel concurrency comet_batch_size "
+            OPERATIONAL=" max_failed_frac max_judge_invalid_frac max_retries retry_delay request_timeout llm_timeout judge_timeout judge_retries env_start_timeout env_poll env_url env_port grade_workers judge_workers judge_parallel concurrency comet_batch_size include_input_log "
             SEL=""
             for key in $SELECTION; do
               if granite_val "$key"; then SEL="$SEL@$key-$(granite_enc "$GRANITE_VAL")"; fi
@@ -292,9 +303,10 @@ environment_configs:
             # fail with "libcuda.so cannot found!". Refreshing the cache is a per-step runtime
             # job (no image can do it; pyxis bypasses ENTRYPOINT). Harmless where it is not needed.
             ldconfig 2>/dev/null || true
-            # The image's ENV PATH can be lost on BlueVela: the LSF provider flattens
-            # enroot's layers in reverse order, so enroot's layer 0 (/etc/environment)
-            # ends up under the base image's. The venv path is fixed by the image.
+            # The image's ENV PATH can be lost when a provider flattens enroot's
+            # layers in reverse order, so enroot's layer 0 (/etc/environment) ends up
+            # under the base image's (seen on LSF; belt-and-braces under SLURM). The
+            # venv path is fixed by the image.
             export PATH="/opt/granite-evals/.venv/bin:$PATH"
             command -v granite-evals >/dev/null || { echo "granite: granite-evals not on PATH; is config.image set to a granite-evals image?"; exit 1; }
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
@@ -316,7 +328,7 @@ environment_configs:
             # Nested enroot bind-mounts this job's cgroup path into each sandbox; SLURM's
             # step cgroup path carries ../.. segments that do not exist lexically, so the
             # enroot cgroup mount fails until the resolved source directory exists. Create
-            # it (validated as probe6, SLURM job 432842: REPRO_EXIT=1 -> FIX_EXIT=0).
+            # it (validated on a SLURM cluster: the mount failed before the fix and succeeds after it).
             CG=$(awk -F: '/^0::/{print $3}' /proc/self/cgroup)
             LEX=$(readlink -m "/sys/fs/cgroup/$CG")
             mkdir -p "$LEX" 2>/dev/null || true

@@ -225,7 +225,7 @@ def _is_retryable_api_status(exc: BaseException, method: Optional[str] = None) -
     the full transient set — the install site always passes the real verb, so
     write-gating holds there; None is for classification without a request.
 
-    ``kubernetes_asyncio`` is in the optional ``ibm`` extra, so its exception
+    ``kubernetes_asyncio`` is in the optional ``thirdparty`` extra, so its exception
     type is imported lazily.
     """
     try:
@@ -362,8 +362,8 @@ def install_transport_retries() -> None:
 
     Each seam is wrapped independently and skipped if its library is not
     installed. ``kubernetes_asyncio`` in particular lives in the optional
-    ``ibm`` extra, so it is absent in lightweight environments (e.g. the
-    quick-test CI matrix); a missing library is logged and ignored rather than
+    ``thirdparty`` extra, so it is absent in lightweight environments (e.g. a
+    ``standalone``-only install); a missing library is logged and ignored rather than
     raised, since there is nothing to wrap.
     """
     global _INSTALLED  # pylint: disable=global-statement

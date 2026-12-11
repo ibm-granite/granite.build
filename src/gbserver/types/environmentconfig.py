@@ -24,8 +24,8 @@ class ClusterSshConfigs(Config):
     """Inline cluster SSH configs keyed by cloud.
 
     Each cloud holds a list of ``Host`` entries rendered verbatim into
-    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm/lsf provisioners
-    read). Each entry is a mapping whose keys are the **exact OpenSSH directive
+    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm provisioner
+    reads). Each entry is a mapping whose keys are the **exact OpenSSH directive
     names** from that file — ``Host``, ``HostName``, ``User``, ``Port``,
     ``IdentityFile``, ``IdentitiesOnly``, etc. — so the environment.yaml mirrors
     the config file 1:1 with no key translation.
@@ -53,11 +53,20 @@ class ClusterSshConfigs(Config):
 
     Attributes:
         slurm: Host entries rendered into ``~/.slurm/config``.
-        lsf: Host entries rendered into ``~/.lsf/config``.
     """
 
     slurm: Optional[List[Dict[str, Any]]] = None
-    lsf: Optional[List[Dict[str, Any]]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _warn_ignored_lsf(cls, data: Any) -> Any:
+        """Warn that an ``lsf`` section is ignored."""
+        if isinstance(data, dict) and "lsf" in data:
+            logger.warning(
+                "cluster_ssh_configs.lsf is ignored: it applied only to "
+                "SkyPilot-LSF, which is being removed (#741)."
+            )
+        return data
 
     @model_validator(mode="after")
     def _validate_identity_step_cert_bool(self) -> "ClusterSshConfigs":
@@ -69,17 +78,16 @@ class ClusterSshConfigs(Config):
         anything that is not a boolean or unset, the same treatment
         ``slurm_gpu_sbatch_directives`` gets on ``EnvironmentConfig``.
         """
-        for cloud in ("slurm", "lsf"):
-            for host in getattr(self, cloud) or []:
-                value = host.get("IdentityStepCert")
-                if value is None or isinstance(value, bool):
-                    continue
-                raise ValueError(
-                    f"cluster_ssh_configs.{cloud} host {host.get('Host')!r}: "
-                    "IdentityStepCert must be a YAML boolean (true/false, "
-                    f"unquoted), got {value!r}; a quoted 'no' is a truthy "
-                    "string and would enable the check instead of disabling it"
-                )
+        for host in self.slurm or []:
+            value = host.get("IdentityStepCert")
+            if value is None or isinstance(value, bool):
+                continue
+            raise ValueError(
+                f"cluster_ssh_configs.slurm host {host.get('Host')!r}: "
+                "IdentityStepCert must be a YAML boolean (true/false, "
+                f"unquoted), got {value!r}; a quoted 'no' is a truthy "
+                "string and would enable the check instead of disabling it"
+            )
         return self
 
 
@@ -127,7 +135,7 @@ class KubeConfigEntry(Config):
 class StoreLoad(Config):
     # Type of the ``pull`` entries on an assetstore (the input side). ``mode``
     # selects *how* an asset is loaded, but this is only meaningful in k8s
-    # (afm_mount/cos_mount/cos_pull/dmf_pull/hf_pull branch there). Every other
+    # (afm_mount/cos_mount/cos_pull/hf_pull branch there). Every other
     # environment dispatches by store *type* and ignores ``mode``; the preferred
     # value is ``"default"`` (or unset), and non-default values are accepted for
     # backwards compatibility but log a deprecation warning
@@ -194,6 +202,11 @@ class EnvironmentConfig(Config):
             in it (exact string match).  Any string is accepted — there is no
             predefined set.  When unset, the environment matches only steps that
             declare no ``subtypes`` (steps with an empty list are universal).
+        variables: Optional string values a build's step config can reference as
+            ``{{ environment.variables.NAME }}``, like a space's ``variables``. They
+            let a build name site values (a partition, a GPU type) without hard-coding
+            them. A reference to a name the environment doesn't define fails the
+            target before launch.
     """
 
     name: str
@@ -201,6 +214,7 @@ class EnvironmentConfig(Config):
     config: Dict = Field(default_factory=dict)
     assetstores: List[AssetStoreEnvironmentConfig] = Field(default_factory=list)
     subtype: Optional[str] = None
+    variables: Optional[Dict[str, str]] = Field(default=None)
 
     @model_validator(mode="after")
     def _validate_slurm_image_cache(self) -> "EnvironmentConfig":
@@ -219,8 +233,8 @@ class EnvironmentConfig(Config):
     def _validate_slurm_gpu_sbatch_directives(self) -> "EnvironmentConfig":
         """Reject a non-boolean ``slurm_gpu_sbatch_directives`` at load time.
 
-        The key is optional (off by default; the ibm-bluevela environment sets
-        it true), but when set it must be a bool — a typo like ``flase`` would
+        The key is optional (off by default; the ``skypilot-slurm`` environment
+        template sets it true), but when set it must be a bool — a typo like ``flase`` would
         otherwise silently never opt the environment in.
         """
         raw = (self.config or {}).get("slurm_gpu_sbatch_directives")

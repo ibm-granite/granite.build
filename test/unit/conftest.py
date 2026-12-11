@@ -98,3 +98,26 @@ def _isolate_gb_home_dir(tmp_path_factory, monkeypatch):
     # engines under live-storage tests (and logs INFO lines per engine); that is
     # expected and harmless, they are recreated on demand.
     get_singleton_engine_cache().dispose_all()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_gbcli_contexts(request, monkeypatch, tmp_path_factory):
+    """A fresh ~/.gbcli per test, and no fetches from a real local gbserver.
+
+    Contexts then use their fallback config. Mark a test
+    ``live_deployment_config`` to fetch for real (or patch the fetch yourself).
+    """
+    from gbcli.utils import context
+
+    monkeypatch.setenv("GB_CONFIG", str(tmp_path_factory.mktemp("gbcli_config")))
+    context.reset_cache()
+    context.reset_cli_context()
+    if request.node.get_closest_marker("live_deployment_config") is None:
+
+        def unavailable(server):
+            raise context.ContextError(f"(unit tests) no deployment config: {server}")
+
+        monkeypatch.setattr(context, "fetch_deployment_config", unavailable)
+    yield
+    context.reset_cache()
+    context.reset_cli_context()

@@ -391,20 +391,17 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   with `OSError: [Errno 9] Bad file descriptor`. A single-launch test survives by luck, so
   the failure appears only in multi-target fixtures and looks intermittent.
   Step tests get the repo's [`test/conftest.py`](../test/conftest.py) through
-  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So
-  `GBTEST_SPS_IBMCLOUD_API_KEY` loads `IBM_CLOUD_API_KEY`, `HF_TOKEN` and the other test
-  secrets from SPS, exactly as for the repo suites (needs `make ibm-venv`), and the same
-  env-restore and mock fixtures apply. Unlike the repo suites, `ibm`-marked step tests
-  are not required to have IBM credentials: a test that needs one checks for it itself.
-  Their published copies under `test/steps/` are: they run under `test/conftest.py`'s
-  own check, which needs `IBM_CLOUD_API_KEY` and a GitHub token for `ibm` tests.
-  `make ibm-extended-tests`, the suite that selects them, gets both from
-  `GBTEST_SPS_IBMCLOUD_API_KEY`.
-  `make test` also defaults `GB_ENVIRONMENT=STANDALONE` (unset, gbserver defaults to
-  PROD and the build-test base refuses to run) and `GBTEST_STANDALONE_ENVIRONMENT=STAGING`
-  (sends an `hf://` push to the staging resource group), each only if you haven't set
-  it. A `GB_ENVIRONMENT=STAGING` left in your shell sends the test to the hosted staging
-  database instead, so unset it for step tests.
+  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So they take
+  `HF_TOKEN` and the other test secrets from the environment, `.env.test` or a
+  `pytest_gbtest_load_test_env` plugin, exactly as the repo suites do (see
+  [Live test secrets](../docs/testing/README.md#live-test-secrets)), and the same
+  env-restore and mock fixtures apply. A test that needs a secret declares it with
+  `@requires_env(...)` (`libgbtest.live_env`) or its own `skipif`, and skips without it.
+  `make test` also defaults `GBTEST_STANDALONE_ENVIRONMENT=STAGING` (sends an `hf://`
+  push to the staging resource group) if you haven't set it. Step tests run as a
+  standalone server by default; a `GBSERVER_MODE=shared` (or an old `GB_ENVIRONMENT`)
+  left in your shell points them at a shared server's settings instead, so unset it
+  for step tests.
   With `TESTS` at its default, the run also includes the step's
   [YAML-only fixtures](#wrapped-and-yaml-only-fixtures) (a `test-data/<name>/` with no
   `test/<name>/test_*.py`), one test per fixture; select one with
@@ -790,8 +787,8 @@ pytest node id (`.../yaml_only_runner.py::TestYamlOnlyFixture::test_runner[<name
 Test Explorer, or `gbtest test-data/<name>/buildtest.yaml` (which works for a wrapped
 fixture too).
 
-**Remote-space (IBM) build tests.** A cluster that only an IBM space defines (e.g.
-BlueVela SLURM, `space://environments/skypilot/slurm/bluevela`) needs a fixture whose
+**Remote-space (IBM) build tests.** A cluster whose environment only a remote IBM space
+defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
 `git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config`. Mark such a
 test `pytestmark = pytest.mark.ibm`. `publish-step` copies a **remote** `space_uri`
@@ -821,18 +818,21 @@ both test modes: `make publish-step` copies the whole `test-data/<cluster>/` fol
 environment included. The step still comes from the generated space, so the test
 exercises your local source.
 
-The example is [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/).
-Its `build.yaml` runs on the shared BlueVela SLURM environment by default; the
-`environment.yaml` beside it is a ready-made copy to edit when testing environment
-changes, by switching to `environment_uri: file:.`. Notes:
+For example, [`aux/byoc/skypilot/test-data/slurm-templated/`](aux/byoc/skypilot/test-data/slurm-templated/)
+runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
+that environment, copy your rendered one
+(`$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, from
+`make templated-envs`) beside its `build.yaml`, edit it, and switch to
+`environment_uri: file:.`. Don't commit a copy of a templated environment: it holds your
+site's hosts, users and paths. Notes:
 
 * The fixture folder is what's loaded as the environment, so it must hold exactly one
   `environment.yaml`. To ship several, give each its own folder (`environments/<name>/`)
   and reference it with a relative path, `file:environments/<name>`: a relative path is
   looked up from the current directory first, then in the build's own directory.
-* Start from the shared environment (`configurations/assets/environments/...`) and
-  edit the copy; the shared one is unaffected. Say in its header comment where it came
-  from.
+* Start from the shared environment (`configurations/assets/environments/...`, or your
+  rendered templated one) and edit the copy; the shared one is unaffected. Say in its
+  header comment where it came from.
 * `file:` environment URIs work only on a standalone server, which `make test` uses.
 * The same rule applies to a relative `file:` `step_uri`, so a fixture can also ship a
   small helper step (`file:steps/<name>`). Don't use it for the step under test: that

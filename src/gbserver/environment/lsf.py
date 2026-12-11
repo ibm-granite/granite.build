@@ -21,14 +21,12 @@ from pydantic import BaseModel
 
 from gbcommon.uri.cos import CosURI
 from gbcommon.uri.hf import HfURI
-from gbcommon.uri.lh import LhURI
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
 from gbserver.asset.cosstore import Cosstore
 from gbserver.asset.hfstore import Hfstore
-from gbserver.asset.lhstore import Lhstore
 from gbserver.environment.environment import (
     BINDING_KEY,
     Environment,
@@ -38,7 +36,6 @@ from gbserver.monitoring.logfile_monitor import LogFileMonitor
 from gbserver.monitoring.lsf_bsub_monitor import LSFBsubMonitor
 from gbserver.monitoring.streams.log_stream_base import LogStreamSource
 from gbserver.monitoring.streams.stream_factory import make_stream
-from gbserver.resilience.strategies.aspera_failure import AsperaRetryStrategy
 from gbserver.spaces.hf_push_config import resolve_hfpush_resource_group_id
 from gbserver.types.buildconfig import BuildTargetOutputConfig, BuildTargetStepConfig
 from gbserver.types.buildevent import (
@@ -58,7 +55,6 @@ from gbserver.types.constants import (
     GBSERVER_LSF_SSH_KEEPALIVE_INTERVAL_S,
     GBSERVER_LSF_SSH_LOGIN_TIMEOUT_S,
     GBSERVER_LSF_SSH_PROBE_TIMEOUT_S,
-    LSF_USE_ASPERA,
     STEP_FILE_NAME,
 )
 from gbserver.types.environment.environment import (
@@ -100,8 +96,6 @@ SSH_ESTABLISH_CANCEL_POLL_S = 2.0
 # `<builtins>/steps/lsf/<name>/`.
 HFPULL_STEP_NAME = "hfpull"
 HFPUSH_STEP_NAME = "hfpush"
-LHPULL_STEP_NAME = "lhpull"
-LHPUSH_STEP_NAME = "lhpush"
 COSRCLONE_STEP_NAME = "cosrclone"
 
 
@@ -248,7 +242,7 @@ class Lsf(Environment):
         # Per-attempt bounds on the SSH banner/login phase. Distinct from the sweep
         # budget above: these bound how long one login node may hang (banner never
         # arriving, or a connected-but-silent session) before we fail over. See the
-        # constants for the bluevela symptom this addresses.
+        # constants for the slow-login-node symptom this addresses.
         self.ssh_login_timeout_s = int(
             authentication.get("ssh_login_timeout_s", GBSERVER_LSF_SSH_LOGIN_TIMEOUT_S)
         )
@@ -268,7 +262,7 @@ class Lsf(Environment):
             )
         )
         # Per-command execution timeout: bounds the slow server-side session/exec
-        # setup that is the true bluevela bottleneck (connect+auth are ~1s).
+        # setup that is the true login-node bottleneck (connect+auth are ~1s).
         self.ssh_command_timeout_s = int(
             authentication.get(
                 "ssh_command_timeout_s", GBSERVER_LSF_SSH_COMMAND_TIMEOUT_S
@@ -310,7 +304,7 @@ class Lsf(Environment):
             LsfTransientErrorRetryStrategy,
         )
 
-        return [LsfTransientErrorRetryStrategy(), AsperaRetryStrategy()]
+        return [LsfTransientErrorRetryStrategy()]
 
     def _get_retry_test_scenario(self: Self) -> Optional[str]:
         return "lsf_transient_error"
@@ -815,7 +809,7 @@ class Lsf(Environment):
                 **kwargs,
             )
         )
-        # Build the full env to inject for LhPull and LhPush. GBTEST_ test-control
+        # Build the full env to inject for the workload. GBTEST_ test-control
         # vars, GB_BUILD_ID (and any future standard var), and injected space
         # secrets all come from Environment.get_launch_env_vars(); the standard
         # set is authoritative over secret-derived vars. Reaches the job on the SSH
@@ -1427,49 +1421,6 @@ class Lsf(Environment):
         assert uri.uri is not None, f"unresolved space URI for step {step_name!r}"
         return Path(uri.uri.path) / STEP_FILE_NAME
 
-    def _load_builtin_lh_lsf_section(
-        self: Self, step_name: str, lh_metadata: dict
-    ) -> Tuple[dict, dict]:
-        """Read a builtin LH step YAML and return (lsf_section_dict, workload_section_dict)
-        with the LAKEHOUSE_TOKEN secret injected into the LSF section.
-
-        Args:
-            step_name: Builtin step name (e.g. ``"lhpull"`` or ``"lhpush"``);
-                resolved via SpaceURI to the LSF env-keyed copy.
-            lh_metadata: Lakehouse metadata dict; must contain 'token_secretname'.
-        Returns:
-            Tuple of (lsf_dict, workload_dict) ready for BuildTargetStepConfig config.
-        Raises:
-            AssertionError: if the step YAML is missing or 'token_secretname' is absent.
-        """
-        step_path = self._resolve_builtin_step_yaml(step_name)
-        assert step_path.is_file(), f"step yaml is missing: {step_path}"
-        step_config = StepConfig.from_yaml(path=step_path)
-        lhpc = step_config.config
-        assert isinstance(
-            lhpc, dict
-        ), f"invalid step config type: {type(lhpc).__name__}"
-        step_config_section = StepConfigSection.model_validate(lhpc)
-        logger.info("step_config_section: %s", step_config_section)
-        lsf_dict = step_config_section.lsf.model_dump(exclude_unset=True)
-        workload_dict = step_config_section.workload.model_dump(exclude_unset=True)
-        assert isinstance(
-            lh_metadata, dict
-        ), f"invalid lh_metadata type: {type(lh_metadata).__name__}"
-        assert (
-            "token_secretname" in lh_metadata
-        ), "token_secretname is missing in lh_metadata"
-        lsf_dict["secrets"] = {
-            "secret_names_to_use_as_env_variable": [
-                {
-                    "env_name": "LAKEHOUSE_TOKEN",
-                    "secret_name": lh_metadata["token_secretname"],
-                }
-            ]
-        }
-        lsf_dict["skip_finding_output_artifacts"] = True
-        return lsf_dict, workload_dict
-
     def _load_builtin_hf_lsf_section(
         self: Self, step_name: str, hf_metadata: dict
     ) -> Tuple[dict, dict]:
@@ -1512,132 +1463,6 @@ class Lsf(Environment):
         }
         lsf_dict["skip_finding_output_artifacts"] = True
         return lsf_dict, workload_dict
-
-    async def pullasset_lhstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs: Dict,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Allow for a asset from lh to be made available in k8s
-        """
-        assert isinstance(
-            assetstore, Lhstore
-        ), f"invalid type assetstore: {type(assetstore).__name__} (expected 'Lhstore')"
-        assert storeload_config is not None, "storeload_config is None"
-        self._warn_non_default_mode(storeload_config, uri)
-        cache_path = storeload_config.config.get("cache_path", None)
-        assert isinstance(cache_path, str), f"invalid cache_path: {cache_path}"
-        assert cache_path != "", f"invalid cache_path: {cache_path}"
-        lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(lhuri, LhURI), f"invalid lhuri: {lhuri}"
-        binding_path = Path(cache_path) / lhuri.hash()
-        lhuristr = URI.get_uristr(lhuri)
-        lh_metadata = Asset(uri=lhuri).get_metadata()
-        logger.info("lh_metadata: %s", lh_metadata)
-        logger.info("LSF_USE_ASPERA %s", LSF_USE_ASPERA)
-        lhpull_config = {
-            "use_aspera": LSF_USE_ASPERA,
-            "path": str(binding_path),
-            "uri": lhuristr,
-            "lh": lh_metadata,
-        }
-        logger.info("lhpull_config: %s", lhpull_config)
-        lhpull_stepuri = f"space://steps/{LHPULL_STEP_NAME}"
-        if (
-            storeload_config is not None
-            and storeload_config.config is not None
-            and "step_uri" in storeload_config.config
-        ):
-            lhpull_stepuri = storeload_config.config["step_uri"]
-            assert isinstance(
-                lhpull_stepuri, str
-            ), f"invalid lhpull_stepuri: {lhpull_stepuri}"
-        final_binding_path = binding_path / assetstore.get_subdir(uri)
-        binding_config = {BINDING_KEY: {"path": str(final_binding_path)}}
-        lsf_dict, workload_dict = self._load_builtin_lh_lsf_section(
-            LHPULL_STEP_NAME, lh_metadata
-        )
-        return binding_config, BuildTargetStepConfig(
-            step_uri=lhpull_stepuri,
-            config={
-                "lsf": lsf_dict,
-                "workload": workload_dict,
-                "lhpull_config": lhpull_config,
-            },
-        )
-
-    async def pushasset_lhstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs: Dict,
-    ) -> BuildTargetStepConfig:
-        """
-        Allow for a random folder/file to be copied from any mounted storage in the cluster to a lh bucket
-        """
-        self._warn_non_default_mode(storepush_config, uri)
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-        lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(lhuri, LhURI), f"invalid lhuri: {lhuri}"
-        logger.info("binding type %s value %s", type(binding), binding)
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, actual: {type(binding).__name__} {binding}"
-        assert (
-            "path" in binding
-        ), f"expected 'path' to be in the binding, actual: {binding}"
-        binding_path = binding["path"]
-        logger.info("binding_path: %s", binding_path)
-        binding_path_path = Path(binding_path)
-        logger.info("binding_path_path: %s", binding_path_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"expected at least 2 parts to the path: {binding_path_path}"
-        volume = str(binding_path_path.parts[1])
-        logger.info("volume: %s", volume)
-        lhuristr = URI.get_uristr(lhuri)
-        lh_metadata = Asset(lhuri).get_metadata()
-        logger.info("lh_metadata: %s", lh_metadata)
-        logger.info("LSF_USE_ASPERA %s", LSF_USE_ASPERA)
-        lhpush_config = {
-            "use_aspera": LSF_USE_ASPERA,
-            "path": binding_path,
-            "volume": volume,
-            "uri": lhuristr,
-            "binding_id": binding_id,
-            "lh": lh_metadata,
-        }
-        logger.info("lhpush_config: %s", lhpush_config)
-        lhpush_stepuri = f"space://steps/{LHPUSH_STEP_NAME}"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            lhpush_stepuri = storepush_config.config["step_uri"]
-            assert isinstance(
-                lhpush_stepuri, str
-            ), f"invalid lhpush_stepuri: {lhpush_stepuri}"
-        lsf_dict, workload_dict = self._load_builtin_lh_lsf_section(
-            LHPUSH_STEP_NAME, lh_metadata
-        )
-        return BuildTargetStepConfig(
-            step_uri=lhpush_stepuri,
-            config={
-                "lsf": lsf_dict,
-                "workload": workload_dict,
-                "lhpush_config": lhpush_config,
-            },
-        )
 
     async def pullasset_hfstore(
         self: Self,

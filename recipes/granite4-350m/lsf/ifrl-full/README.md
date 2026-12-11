@@ -7,7 +7,7 @@ this recipe runs it to convergence.
 
 ## What it runs
 
-Four targets on `space://environments/skypilot/lsf`:
+Four targets on `space://home/environments/skypilot-lsf`:
 
 - **rm-server** — reward-model FastAPI service (`phi4-multilingual`); publishes
   its URL as the `rm_server_url` binding.

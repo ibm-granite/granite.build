@@ -32,6 +32,7 @@ test/                       unit tests at the root; one dir per cluster build te
   test_dockerfile.py
   test_exemplar_build.py
   test_finetune_flags_in_image.py   run in the image; skips without its Open-Instruct source
+  test_image_pins_in_image.py       run in the image; skips without its Open-Instruct venv
   test_finetune_local_model_patch.py
   test_finetune_no_abbrev_patch.py
   test_openinstruct_sft_guard_sh.py
@@ -39,14 +40,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_openinstruct_sft_setup_sh.py
   test_skypilot_train_openinstruct_sft_render.py
   aws/test_skypilot_aws_train_openinstruct_sft.py                   real EC2 (A10G:1)
-  slurm-bluevela/test_skypilot_slurm_bluevela_train_openinstruct_sft.py  real BlueVela (H200:1)
+  slurm-templated/test_skypilot_slurm_templated_train_openinstruct_sft.py  real BlueVela (H200:1)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture
   aws/buildtest.yaml        aws build test expectations
-  slurm-bluevela/build.yaml       BlueVela build test fixture
-  slurm-bluevela/buildtest.yaml   BlueVela build test expectations
+  slurm-templated/build.yaml       BlueVela build test fixture
+  slurm-templated/buildtest.yaml   BlueVela build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -77,7 +78,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 
 ## Image
 
-`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-9`. It holds:
+`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-10`. It holds:
 
 | Part | Pin |
 |---|---|
@@ -86,7 +87,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 | Open-Instruct | allenai/open-instruct tag v0.3.0, commit `26de99604002d6a7b25a2c5f2ee880e388a21dca` (Apache-2.0), at `/opt/open-instruct`. The build fetches exactly that commit and fails if `HEAD` differs. |
 | Training stack | `uv sync --frozen` from Open-Instruct's own `uv.lock` into `/opt/open-instruct/.venv`. |
 | clearml | `clearml==2.1.12`, installed into the same venv. |
-| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it); `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `wandb` upgraded to their first fixed releases, except `Authlib`: 1.9.5, the newest when it was pinned (the first fixed one is 1.9.1). Versions are pinned in the Dockerfile and `test/test_dockerfile.py`. `litellm` and `wandb` therefore leave upstream's pins. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
+| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it); `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography` upgraded to their first fixed releases, except `Authlib`: 1.9.5, the newest when it was pinned (the first fixed one is 1.9.1). `wandb` is 0.31.2, whose bundled `wandb-core` binary has no trivy findings (0.31.0's carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786). `oi-v0.3.0-10` is the first tag with these pins (`oi-v0.3.0-9` had `wandb` 0.31.0 and `nltk` 3.10.3). Versions are pinned in the Dockerfile and `test/test_dockerfile.py`, and `test/test_image_pins_in_image.py` checks the built image's venv holds them. `litellm` and `wandb` leave upstream's pins: `litellm` for the first fixed release, `wandb` for its bundled `wandb-core` binary. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
 | Step scripts | `src/` at `/opt/openinstruct-sft/`. |
 
 Why `finetune.py`: it is deprecated upstream in favour of `olmo_core_finetune.py`,
@@ -161,7 +162,19 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
-Result for `oi-v0.3.0-9`, the shipped image:
+Result for `oi-v0.3.0-10`, the shipped image (trivy 0.76.2, vulnerability DB updated
+2026-11-27 07:06 UTC, scanned when built):
+
+- trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 26 CRITICAL have no fix, all in Ubuntu's
+  `linux-libc-dev` (kernel UAPI headers, needed by DeepSpeed's JIT build). 621 HIGH,
+  95 of them fixable, tracked in #567. The bundled `wandb-core` binary has no findings.
+- Same-DB comparison with `-9`: rescanned with that DB, `-9` had 29 CRITICAL (3 fixable)
+  and 708 HIGH (182 fixable); `-10` has 26 CRITICAL (0 fixable) and 621 HIGH (95
+  fixable) (measured in #791, same trivy and same DB for both images). The `-9`
+  numbers below were taken with an older DB, so they do not compare directly with these.
+- The OSV and quay checks were not re-run for `-10`.
+
+Result for `oi-v0.3.0-9`, the previous image:
 
 - trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 18 CRITICAL have no fix, all in Ubuntu's
   `linux-libc-dev` (kernel UAPI headers, needed by DeepSpeed's JIT build). 562 HIGH,
@@ -175,7 +188,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
 
-The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-9`), not the
+The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-10`), not the
 per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
@@ -199,7 +212,7 @@ credentials"), then:
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot image publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-9
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-10
 ```
 
 `publish-image` refuses a tag that already exists, so bump `IMAGE_VERSION` (see
@@ -260,6 +273,7 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 |---|---|
 | `test_dockerfile.py` | every `FROM` digest-pinned; Open-Instruct pinned to a full commit and checked after fetch; `uv sync --frozen` and an exact `clearml==` pin; no `USER` and no `useradd` (runs as root); `OPEN_INSTRUCT_COMMIT` set and no `GIT_COMMIT`; every script the template calls exists in `src/`; every file under `patches/` runs, before `uv sync` |
 | `test_finetune_flags_in_image.py` | run in the image (it skips without `/opt/open-instruct`; see its docstring for the `podman run` line): no `finetune.py` flag is a prefix of a step-owned one, every step-owned flag still exists, and the real `HfArgumentParser` built with the patched arguments refuses `--learning_rat` and parses `--learning_rate`. Run it after building the image and after any Open-Instruct pin bump |
+| `test_image_pins_in_image.py` | run in the image (it skips without `/opt/open-instruct/.venv`; see its docstring for the `podman run` line): every `name==version` the Dockerfile passes to `uv pip install` (clearml and the security pins, which upstream's lock does not cover) is the version installed in the venv, and `vllm` is absent. Run it after building the image |
 | `test_finetune_local_model_patch.py` | the build-time pre-fetch patch applies once, refuses an upstream change, refuses a second apply |
 | `test_finetune_no_abbrev_patch.py` | the build-time `allow_abbrev` patch, run on a stand-in of upstream's `__main__`: an abbreviation is expanded before the patch and refused after it, full flags still parse; it refuses an upstream change and a second apply |
 | `test_skypilot_train_openinstruct_sft_render.py` | the template rendered with gbserver's strict renderer: identity and I/O schema, the shared monitor and its `Step:` rule (a real `finetune.py` progress line through gbserver's log parser gives the whole line as the message), no GPU request, both blocks pull in the shared macros, the `single_node` declaration (gbserver refuses 2 nodes; the template leaves `num_nodes` to it), the `docker:` prefix (including `.sqsh`), valid bash, every `raise_error` (data source, mixer and splits shape, `output`, no GPU request, `deepspeed_config`, `clearml_enabled`, step-owned flags and their `no_*` forms, any other `no_*` key, abbreviations of step-owned flags, non-bare keys, map and empty-list `args`), flags sharing a step-owned stem still pass, and the guard and run argv (defaults, bound dataset, splits, `args` rendering, ClearML mode, output path) |
@@ -275,15 +289,15 @@ credentials or the BlueVela key present they provision real clusters:
 ```bash
 cd steps/train/openinstruct-sft/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE pytest test -m "not extended"
+  pytest test -m "not extended"
 ```
 
 The two build tests are marked `extended` and train three steps on a real GPU. Both
 need the image published first.
 
-| | aws | slurm-bluevela |
+| | aws | slurm-templated |
 |---|---|---|
-| environment | `skypilot/aws` | `skypilot/slurm/bluevela` |
+| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | GPU | `A10G:1` | `H200:1` (the environment pins `h200`), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
@@ -302,24 +316,24 @@ generated space's secrets, per `docs/environments/skypilot-aws.md`.
 ```bash
 export AWS_PROFILE=gb-skypilot
 make -C steps/train/openinstruct-sft/skypilot space
-cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
   python -m pytest -s test/aws -k test_runner    # with the repo .venv active
 ```
 
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
 reuses the published image.
 
-### slurm-bluevela
+### slurm-templated
 
 Marked `ibm`. Skips unless the BlueVela key for the `granitebuild` functional ID is
-at `~/.ssh/ibm-bluevela.key`, and skips in SPS CI. A cold image cache adds an
+at `~/.ssh/ibm-bluevela.key`, and skips in CI. A cold image cache adds an
 import job before the GPU job (about 10 minutes, plus CPU-partition queueing; see
 [BlueVela image cache](#bluevela-image-cache)).
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot space
-cd steps/train/openinstruct-sft/skypilot && GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
-  python -m pytest -s test/slurm-bluevela -k test_runner    # with the repo .venv active
+cd steps/train/openinstruct-sft/skypilot && PYTHONPATH=src \
+  python -m pytest -s test/slurm-templated -k test_runner    # with the repo .venv active
 ```
 
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
@@ -338,7 +352,7 @@ reuses the published image.
   `PUBLISH_REQUIRE_IMAGE=false`.
 - **Legacy recipe compatibility (#569).** The 8 `recipes/granite4-350m/{lsf,aws}/sft*`
   builds use the hand-authored `space://steps/openinstruct-sft` (the
-  `skypilot/lsf/ibm-bluevela` and `skypilot/aws` assets, unchanged here). They
+  `home/environments/skypilot-lsf` and `skypilot/aws` assets, unchanged here). They
   depend on:
   - fork-only `finetune.py` flags: `--tokenized_data` (pre-tokenized data),
     `--padfree`, `--reduce_loss`, `--hf_dir`, `--chat_template <file>`;

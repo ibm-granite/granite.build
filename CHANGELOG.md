@@ -9,6 +9,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Native-LSF environment template and `command` step (#915)**: a template for the native
+  `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
+  `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
+  `example-parameters.yaml`) into `space://home/environments/lsf`. It covers the workspace, SSH
+  login nodes (the key by space secret name), retry, the env-wide `config.lsf.bsub` defaults
+  (queue, jobs group, extra flags, functional ID, user mapping file),
+  `config.workload.python_env.env_dirs`, and hf and s3 pulls into shared-storage caches, and
+  renders `QUEUE` and `GPU_MODEL` as environment `variables:`. `Lsf` also gets the builtin
+  `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
+  retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
+  the native-LSF build test moved back from the internal repo as
+  `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
+  until the environment is rendered. The step-URI resolution unit test now also checks the IBM
+  buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  (#916).
+
+- **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
+  (string values, like a space's), and a build's step `config` references them as
+  `{{ environment.variables.NAME }}`, for example
+  `zone: "{{ environment.variables.CPU_PARTITION }}"` or
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:2"`. That lets a build file name site
+  values without hard-coding them, so it runs on any environment that defines the same names.
+  They are rendered with the rest of the step config, not in URIs or the environment's own
+  `config:`. A reference to a name the environment doesn't define fails the target before launch,
+  naming the variable and the environment. References in `{{ … }}` and in `{% … %}` tags (such as
+  `{% if %}`) are checked; one guarded by a `| default(...)` fallback or an `is defined` test is
+  not. The values of the variables a target's steps reference, in build.yaml or step.yaml, are
+  part of its reuse hash, so changing one in the environment re-runs the target rather than
+  reusing an earlier result. See
+  [Environment variables](docs/environments/README.md#environment-variables).
+- **The undefined-space-variable check accepts guarded references (#905)**: it shares the
+  environment check's scanner, so a URI's `{{ space.variables.X | default('y') }}`, or a
+  reference tested with `is defined`, is no longer reported when the space lacks `X`: the render
+  uses the fallback. References in `{% … %}` tags are still reported, as before.
+- **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
+  `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required
+  parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
+  **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
+  `make templated-envs`, which otherwise fails naming it.
+- **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
+  SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
+  no longer name BlueVela's partitions or GPU. A CPU-only target sets
+  `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
+  environment's GPU partition applies) and requests
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
+  zones and accelerators out of them. The LSF tests are unchanged.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support
@@ -19,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HuggingFace Hub integration — download models and datasets via `hf://` URIs
 - REST API — FastAPI-based build management at `/api/v1`
 - Pipeline orchestration — multi-step builds defined in `build.yaml`
-- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `lhpull`, `lhpush`, `cosrclone`
+- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `cosrclone`
 - **Run a step's build tests from another repository, against its own environment
   (#864).** A downstream repo with granite.build as a submodule mirrors a step's
   directory. Each test is a fixture of its own: a `build.yaml` copied from upstream and
@@ -146,8 +192,159 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can't log in to an older gbserver, and says so before opening the browser. An older CLI
   still works with a new gbserver, through the legacy endpoints, which still need a single
   rest-server worker.
+- **Templated environments (#875, #879)**: site-specific environments are no longer committed.
+  The repo ships templates in `configurations/templates/environments/<name>/`
+  (`skypilot-slurm`, `skypilot-lsf`), and each developer renders their own from parameter files
+  they keep elsewhere, with `make templated-envs ENV_PARAMS_DIR=<dir>`. The result goes into
+  `$GB_HOME/configurations/assets/home/environments/<name>/` (#886), where builds use it as
+  `space://home/environments/<name>`. Build tests on a missing environment skip, saying how to
+  render it. See `configurations/templates/environments/README.md`.
+- **`$GB_HOME` token in a space's `base_uris` (#879)**: a `file://` base may start with
+  `$GB_HOME`, which gbserver expands to the absolute GB home (`$GB_HOME_DIR`, or
+  `~/.granite.build`). It works only in local (`file://`) spaces: a git- or
+  db-backed space and `gbserver space-snapshot` refuse it. The in-repo spaces use it to reach the templated
+  environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
+  multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
+  defaults to a site's host) and stops before scp when it is empty.
+
+- **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
+  #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
+  sends with every job, to `cloud_config.slurm...partition_configs.<GPU_PARTITION>` (and an eval
+  partition's entry, when there is one). A job on the CPU partition no longer gets it, so a
+  CPU-only target sets only `zone: "{{ environment.variables.CPU_PARTITION }}"`, with no
+  `sbatch_options.constraint: null`. The template's `hfpull`/`hfpush`/`dpk` defaults, the SLURM
+  step build tests, the `slurm_templated` fixtures and the granite-switch answerability-lora
+  recipe drop it, and a unit test keeps `constraint` out of the build tests. **Upgrade:** re-run
+  `make templated-envs` *before* running the updated build tests or recipes: on an environment
+  rendered earlier, their CPU steps still get the GPU constraint, which a site may reject on its
+  CPU partition. A build that still sets `constraint: null` keeps working: on the CPU partition it
+  clears nothing, and on a GPU partition it still removes that partition's constraint. **Behavior
+  change:** a GPU job on any other partition no longer gets the constraint either: one sent
+  elsewhere with `--param QUEUE=<partition>`, or an `EVAL_PARTITION` set without an `EVAL_QOS`
+  (whose entry, with its constraint, is rendered only with an `EVAL_QOS`). Such a partition may
+  have other GPUs; to pin it anyway, set `launcher_config.sbatch_options.constraint` in the build.
+- **The SLURM eval recipes take their GPU model and partitions from the environment (part of
+  #876)**: `accelerators` is `"{{ environment.variables.GPU_TYPE }}:<tensor-parallel size>"`,
+  and `QUEUE` and `CPU_QUEUE` default to the environment's `GPU_PARTITION` and `CPU_PARTITION`
+  (not BlueVela's `H200`, `gpu-mid` and `cpu`). `--param` still overrides them. On an environment
+  that doesn't define those variables, the target now fails before launch, naming the variable.
+  The `slurm_templated/filemount` fixture's `env://` output is a `/tmp` path, not a BlueVela GPFS
+  one.
+- **The GB home holds only assets, under `configurations/assets/` (#886)**: the rendered
+  environments move from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`,
+  and the setup scripts no longer write a space of their own. `configurations/spaces/local`,
+  the space `gbserver standalone` serves by default, already reaches the home's assets, so
+  start gbserver with plain `gbserver standalone`, not `--space-dir ~/.granite.build/local-space`.
+  The in-repo spaces, the `make space` render and the BlueVela fixture spaces read the new base,
+  `file://$GB_HOME/configurations/assets`. URIs don't change (`space://home/environments/<name>`,
+  `space://environments/skypilot-local/<name>`), so builds and parameter files need no edits.
+  `scripts/setup-local-space.sh` is renamed `scripts/render-env.sh`, since it no longer
+  sets up a space, and drops `--space-dir`: passing it fails, saying why.
+  An existing `$GB_HOME/local-space/` is no longer read, and there is no fallback. The setup
+  scripts (`make templated-envs`, the granite-switch AWS `setup-local-space.sh`, and
+  `scripts/render-env.sh` when it writes into the GB home, not with `--out`) move it before
+  they render, reporting each step. The files in its `overlay/` move to
+  `$GB_HOME/configurations/assets/`. Where a file is already there, an identical old copy is
+  removed and a differing one is kept beside it as `<path>.pre-886`. A symlinked `overlay/` is
+  moved as the link. A `space.yaml` that a setup script wrote is saved as
+  `$GB_HOME/local-space.space.yaml.pre-886`; one you wrote yourself is kept, with a warning if
+  it still lists the old overlay. The directory is removed once it's empty. Since the spaces
+  list the GB home's assets after the shipped ones, an environment rendered at a path the
+  checkout also ships is now shadowed by it, and `render-env.sh` and the migration warn when
+  that happens. Two cases need a hand edit: a space kept elsewhere that lists
+  `file://$GB_HOME/local-space/overlay` (change it to `file://$GB_HOME/configurations/assets`;
+  gbserver now logs a warning for that base), and a home written with `--space-dir X` (move
+  `X/overlay/*` into `$GB_HOME/configurations/assets/`). See
+  [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
+- **Breaking: native-LSF jobs no longer default to an IBM jobs group (#915).** With no
+  `lsf.bsub.jobs_group` in the environment or the step, the LSF job-submit script passed
+  `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
+  the step log says so. An `Lsf` environment that relied on the old default keeps it with
+  `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
+- **Defaults no longer name a specific deployment (#929)**: `GBSERVER_WANDB_BASE_URL` defaults
+  to `https://api.wandb.ai` (as `docs/builds/lineage.md` already documented), an unset
+  `GBSERVER_WANDB_ENTITY` uses the API key's default entity,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` defaults to
+  `granitebuild@users.noreply.github.com`, `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` defaults to
+  `gb-buildrunner-secret`, and the OpenLineage `producer` is always the public repo
+  (`GB_PUBLIC_REPO_ORG`/`GB_PUBLIC_REPO_NAME`). Build-runner pods now get the server's lineage
+  provider, W&B base URL and project instead of fixed values in `k8s/dep-build-runner.yaml`,
+  and the runner's `GBSERVER_WANDB_API_KEY`/`GBSERVER_WANDB_ENTITY` secret keys are optional.
+  **Upgrade:** a shared server that relied on the old defaults must set
+  `GBSERVER_WANDB_BASE_URL`, `GBSERVER_WANDB_ENTITY`,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` and `GBSERVER_BUILDRUNNERJOB_SECRET_NAME`.
+- **The `/files` API's environment is a deployment setting (#929)**: `files_environment`,
+  `files_base` and `files_space_name` (`GBSERVER_FILES_ENVIRONMENT`, `GBSERVER_FILES_BASE`,
+  `GBSERVER_FILES_SPACE_NAME`; see
+  [Deployment settings](docs/configuration/deployment.md)). The API is off unless
+  `GBSERVER_FILES_ENVIRONMENT` is set; before, one environment name was built in.
+  `files_environment` must be one path segment (letters, digits, `.`, `_`, `-`).
+  **Upgrade:** to keep `/files` on, set `GBSERVER_FILES_ENVIRONMENT` to that environment's name.
+  `GBSERVER_FILES_SPACE_NAME` replaces `GBSERVER_BLUEVELA_FILES_SPACE_NAME`, which is no longer
+  read (no fallback), so rename it if you set it.
+- **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
+  eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
+  parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
+  build tests no longer set `cluster: "bluevela"`. The environment's own `config.cluster` (from
+  its parameter file's `CLUSTER`) applies instead, so on another site they run on that site's
+  cluster. A `--param CLUSTER=` passed to an eval recipe is now ignored: set the cluster in the
+  environment's parameter file. Only the cluster moved: the eval recipes still default their
+  partitions to BlueVela's (`QUEUE: "gpu-mid"`, `CPU_QUEUE: "cpu"`), so on another site pass
+  `--param QUEUE=<gpu partition> --param CPU_QUEUE=<cpu partition>`, and the step build tests
+  keep their `zone` settings for now. The LSF tests and recipes are unchanged: the
+  `skypilot-lsf` template sets no `config.cluster`.
+- **granite-switch `answerability-lora` (SLURM) runs on the templated environment (#899)**:
+  its `site.example.yaml` holds only the recipe's own keys (`ENVIRONMENT_URI`,
+  `CPU_PARTITION`, `SOURCE_DATA_URI`, `DATA_ROOT`, `ADAPTER_ROOT`, `GPU_ACCELERATOR`), with
+  `ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"`. The cluster's keys
+  come from your `skypilot-slurm` parameter file (`make templated-envs`) instead of a
+  `setup-local-space.sh` render of the site file. An existing site file still works, but its
+  environment keys are no longer read: drop them, and point `ENVIRONMENT_URI` at the space
+  variable.
+- **The distill recipes run on the templated environment (#899)**: `recipes/distill/site.example.yaml`
+  drops the 15 environment-only keys (`ENV_NAME`, `GPU_CONSTRAINT`, `SLURM_ACCOUNT`,
+  `SLURM_QOS`, `CPU_QOS`, `EVAL_QOS`, the shared paths, mounts and caches, `LOGIN_HOSTS`,
+  `SSH_USER`, `SSH_KEY_SECRET`) and `CLUSTER`, and keeps the recipes' own, with
+  `ENVIRONMENT_URI` set to the `SKYPILOT_SLURM_ENVIRONMENT_URI` space variable. The distill
+  targets no longer set `cluster:`: the environment's `config.cluster` applies, as for the
+  eval recipes, and a `CLUSTER` left in an existing site file is ignored. `GPU_PARTITION`
+  and `CPU_PARTITION` stay, and should match your `skypilot-slurm` parameter file. The README's setup uses `make templated-envs`, and `recipes/README.md` no longer
+  points to the removed `recipes/environments/`.
+
+- **BlueVela builds use the templated environments (#879)**: the BlueVela integration tests,
+  step build tests and recipes now use `space://home/environments/skypilot-slurm` and
+  `space://home/environments/skypilot-lsf`, in place of the committed
+  `space://environments/skypilot/slurm/bluevela` and `space://environments/skypilot/lsf/ibm-bluevela`.
+  Render them first (see Added). The `skypilot-slurm` template also runs the `dpk` step on its
+  CPU partition by default (`config.steps.dpk`), as it does `hfpull`/`hfpush`, so the dpk
+  fixtures no longer set a zone. The five `slurm_bluevela` tests that used the remote `gb-test`
+  space now use the local space.
+- **The eval recipes take their SLURM environment from the space (#879)**: their
+  `ENVIRONMENT_URI` defaults to `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`, so each
+  space names its own. `configurations/spaces/local` sets it to
+  `space://home/environments/skypilot-slurm`; a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
+  for one build. A space that uses an undefined space variable in a URI now fails with an
+  error naming the variable, instead of a generic template error.
+- **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
+  lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
+  where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
+  filelock>=3.29.4), so no one pin works for every family and the bfcl image would fork
+  the lock. `bfcl-v4` now runs the way `bfcl-v3` always has: the harness lives in a
+  hash-locked side venv, `/opt/bfcl-v4` (built by `bfcl/extras.sh` from
+  `bfcl/bfcl-v4-requirements.txt`, at the versions the job venv's bfcl fork resolved
+  before the move — no version changes), and `granite_evals.benchmarks.bfcl` runs it as
+  a child process (`python -I`) through `GRANITE_BFCL_V4_PYTHON`. The job venv carries
+  no bfcl-eval, and `results.json` records the harness versions from the side venv under
+  `details.harness_versions`. sentence-transformers and faiss-cpu — only the
+  `memory_vector` category's embedding backend, and with them torch, transformers and
+  the CUDA stack — are left out of the venv: naming `memory_vector` in
+  `--option categories=` is refused with the reason (collections keep excluding it, as
+  the reference run does). The lock lost the bfcl fork (30 packages) and its conflicts;
+  no other family's resolution changed on the images' CPython 3.12.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
@@ -189,6 +386,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `details.pass_at_k` and `details.per_category` were read right). The name has no comma now;
   in bfcl-v4 and bfcl-v3 a `served_model_name`'s commas, double quotes and line breaks become
   spaces, and a row with too many or too few cells is refused.
+- **Breaking: student-sft's `tracking` block needs `tool` (#752).** A block that sets `clearml_project` or the
+  `wandb_*` keys without `tracking.tool` turned that tool on before; it is now refused when gbserver renders the step,
+  before anything is launched. Add `tool: clearml` or `tool: wandb`.
+- **Breaking: a chosen tracking tool without credentials, or a ClearML task that cannot be created, ends the
+  run (#752).** With `tracking.tool` (or the recipe's `TRACKING_TOOL`) set to `wandb` or `clearml`, the trainer
+  now stops before any model loads when it finds no credentials, the way it already did for a missing package,
+  and so when the ClearML config cannot be read or ClearML cannot create its task (credentials it rejects, or a
+  server that stays unreachable through clearml's own retries). Before, missing credentials let the run go on
+  untracked with a log line, and a failed `Task.init` was left to transformers' callback, which retried it with
+  upstream's defaults (reusing, and so deleting, the last task). The message names what to set: `TRACKING_SECRETS` in
+  the recipe, or `config.skypilot.secrets` on a step (a config that cannot be read gets its own message, which
+  names the config file instead). Only `tool: none`, an empty tool or no `tracking` block is off.
+  `WANDB_MODE=offline`, `WANDB_MODE=disabled` and `CLEARML_OFFLINE_MODE=1` are unchanged. The ClearML check
+  runs on local rank 0 of each node only. Rollout: the fix reaches a run once the distill images are rebuilt
+  and the steps repinned.
+- **Breaking: a W&B address with an `@` in it is refused (#823).** wandb prints the addresses it is given,
+  password included, so the trainer refuses `https://user:password@host` in `WANDB_BASE_URL`, `WANDB_APP_URL`
+  (or `WANDB_APP_URL_OVERRIDE`, in any case) or a wandb settings file (the global one, and `<cwd>/wandb/settings`,
+  or `<cwd>/.wandb/settings` when that directory exists) before anything prints it, and shows it as `https://***@host`. Any `@` counts
+  (`%40` and a fullwidth `＠` too), in the path or query as well: a password may hold `/`, `?` or `#`, so no
+  position can be trusted. Name the host only, and give the credentials as `WANDB_API_KEY` or in the netrc.
+  Refused too, as wandb would print a secret from them: a settings file with a `%` wandb cannot interpolate, an
+  unparsable one with an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); a proxy with an `@` that wandb
+  rejects (a valid authenticated proxy is kept); and `WANDB_BASE_URL` in another case, which wandb reads as
+  its server but the check does not. Rollout: the fix reaches a run once the distill images are rebuilt and
+  the steps repinned.
+- **Breaking: tracking values with shell characters are refused at render (#752).** The step templates, and the
+  recipe when a tracking tool is chosen, refuse a project, entity or run name containing a double quote, `$`, a
+  backtick, a backslash or a newline, since the values are pasted into a shell command.
+- **Breaking: student-sft's `extra_config_yaml` can only set `report_to` to `tensorboard`, `none` or `[]` (#752).**
+  `none`, `[none]` and `[]` all mean `[]`. Any other value (`all`, `wandb`, `[clearml, tensorboard]`) now fails
+  at render; choose the tool with `tracking.tool` instead.
+- **distill: experiment tracking is one chosen tool per run (#752).** logit-distill and student-sft take a
+  `tracking` block whose `tool` is `wandb`, `clearml` or `none` (the default; logit-distill had no tracking
+  keys before), and the distill recipe takes `TRACKING_TOOL`. A config that sets a tool's keys without
+  choosing it, or both tools' keys, is refused; before, each tool was switched on by its own keys. W&B now
+  talks to `https://api.wandb.ai` unless `WANDB_BASE_URL` or wandb's settings file names another server
+  (wandb 0.31's own default is `https://api.forge.coreweave.com`); ClearML is left to resolve its own server,
+  which is `https://api.clear.ml` unless its environment or `clearml.conf` names another. The credential check,
+  when the trainer starts, looks up W&B's netrc entry the way wandb 0.31.2 does (the entry's own password,
+  `default` entries, quoted names, the server's host, `WANDB_IDENTITY_TOKEN_FILE`) and validates the server with
+  wandb's own validator; ClearML's is decided by clearml's own config loader. The chosen tool is the only remote
+  tracker in `report_to`. The recipe can pass the credentials from space secrets (`TRACKING_SECRETS`).
+- **distill images: wandb 0.31.2, filelock 4.2.11 (#752).** The GPU image moves from wandb 0.28.2 and
+  filelock 3.32.7, and its `scan-ignore` lists no advisory any more. filelock stays below 4.2.12 (#788):
+  nothing needs a newer release, and a move to 4.3.x needs a two-account shared-cache test first. The CPU
+  image no longer installs wandb or clearml, which nothing in it imports.
+
 - **The granite-switch SLURM answerability-lora recipe runs on any SLURM cluster, from a
   site file (#737).** It shipped in v0.3.9 as `recipes/granite-switch/slurm/answerability-lora`,
   moved to `recipes/granite-switch/skypilot/slurm-bluevela/answerability-lora` in #639 (the
@@ -529,6 +775,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
+  one specific inference service only. Use any OpenAI-compatible client instead.
+- **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
+  client they configured (never called), `GBCLI_REPO_URL`, `GBSERVER_FUNCTIONAL_IDS`, and an
+  unused log-ingestion handler.
+- **SkyPilot-LSF support in the SkyPilot environment (part of #741).** The pinned SkyPilot
+  (0.14.2) has no LSF cloud, so this code could not run. `slurm` is now the only SSH-reached
+  HPC cloud: `"lsf"` left `_SSH_HPC_CLOUDS` and `_CLOUDS_NEEDING_MANUAL_TEARDOWN`, and the
+  `bjobs` liveness probe and `bkill` at the poll-failure ceiling, the LSF job-name tracking
+  and the LSF multi-node executor check are gone. The `lsf` entries in the SkyPilot SSH config
+  helpers went with them. AWS, Kubernetes and SLURM behave as before; new unit tests pin it.
+  The native `type: Lsf` environment is unchanged. The last commit with the code is
+  `e260ca9c`; read it with `git show e260ca9c:src/gbserver/environment/skypilot.py`.
+
+- **`cluster_ssh_configs.lsf` in SkyPilot environments (part of #741).** Only SkyPilot-LSF read
+  it, to write `~/.lsf/config`. An environment that still has the section loads, and the section
+  is ignored. The native `type: Lsf` environment does not use it.
+
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
@@ -551,9 +815,146 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `distill-sft-gold`, `gold-blend-smoke`, `gold-onpolicy-smoke`, `gold-onpolicy-full-smoke`,
     `gold-smoke`, `gold-sweep-100`, `gold-sweep-smoke`);
   - `recipes/granite4-350m/lsf/distill-{probe,smoke,stage1,stage1-v2,onpolicy-v2,checkpoint-eval}`.
+- **The committed BlueVela environments (#879)**:
+  `configurations/assets/environments/skypilot/{slurm/bluevela,lsf/ibm-bluevela}`, the byoc
+  step's example BlueVela `environment.yaml`, and `recipes/environments/` (its SLURM template
+  moved to `configurations/templates/environments/skypilot-slurm/`). Builds that referenced the
+  old URIs should use the templated environments instead (see Added).
+- **Build tests that need internal-only environments or steps (#879)**, moved to IBM's internal
+  repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
+  and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
+  `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
+  for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
+  config that still sets it is not an error: the value is ignored.
 
 ### Fixed
 
+- **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
+  gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
+  when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
+  any cloud failed with "The SkyPilot API server was started without gbserver's sky_patches
+  plugin". `scripts/kube/setup-kind.sh`, `scripts/kube/teardown-kind.sh` and
+  `scripts/demo-slurm.sh` now export `SKYPILOT_SERVER_PLUGINS_CONFIG` first, through the new
+  `scripts/sky-plugins.sh` library and `python -m gbserver.utils.sky_plugin_env`, which registers
+  the plugin with the same config gbserver uses and prints its path. When a server is already
+  running without the plugin, or can't be asked which plugins it loaded, setup and the demo stop
+  with the fix (`sky api stop`) and teardown warns; without a Python that can run gbserver, they
+  say to activate the venv.
+- **The native-LSF template test and docs named a removed retry strategy**: after #912 removed
+  `AsperaRetryStrategy`, `test/unit/environment/test_lsf_template.py` (#917) failed to import,
+  and `docs/environments/lsf.md` and the `lsf` template's comments still listed `AsperaFailure` as
+  a default. They now give `LsfTransientError` as `Lsf`'s only default.
+- **LSF `s3pull`/`s3push` steps could not run (#915)**: their `command.sh` scripts were not
+  executable, so the LSF job wrapper refused them. They now are, and a unit test checks every
+  builtin LSF step's script.
+- **`docs/environments/lsf.md` corrections (#915)**: it now documents the env-wide `lsf.bsub`
+  and `workload.python_env` keys, and corrects several statements:
+  - `ssh_host_key_verification` defaults to the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env
+    var, else false (the doc said true).
+  - The probe timeout key is `ssh_probe_timeout_s`, default 30 (the doc named `ssh_timeout`,
+    which nothing reads).
+  - `workload.python_env.env_dirs` are directories searched for a step's named venv or conda env,
+    not PYTHONPATH entries.
+  - The default retry strategies are `LsfTransientError` and `AsperaFailure`, and a
+    `strategies:` list replaces them.
+
+- **distill: an evaluation pass no longer leaks into the next training log line (#810).**
+  `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
+  guard, and trl's evaluation runs `compute_loss`, so after an evaluation the next training
+  line averaged the evaluation batches in: `sampled_opd_loss`, `matched_loss`,
+  `unmatched_loss`, `hidden_loss`, the `train/hybrid_opd_reward_*` and `train/hybrid_opd_group_*`
+  statistics, `train/alignment_total`, `_truncated` and `_truncation_rate`, and the `uld/*`
+  per-turn counters. Evaluation batches now go to trl's per-mode `_metrics["eval"]` (logged as
+  `eval_sampled_opd_loss`, `eval_matched_loss`, `eval_unmatched_loss`) or to nothing, and the
+  loss object's counters are put back after an evaluation call (also when the loss raises).
+  The `eval_*` values are rank-local, so `log()` averages them over ranks with one fixed-length
+  sum/count all-reduce, gated on the config only. Training lines are unchanged on a run with no
+  evaluation. `test_eval_log_isolation.py` runs the real trainer on CPU and
+  `test_log_accumulator_sites.py` checks, from the source, that plain assignments,
+  augmented assignments and the named mutating calls in `compute_loss` and the `CustomULDLoss`
+  methods are guarded, restored or listed as exempt.
+  The tests need trl, so they run in the GPU image (`make test-in-image`). Rollout: the fix
+  reaches a run once the distill images are rebuilt and the steps repinned.
+
+- **distill: the hybrid ULD loss's sampled-OPD term needs lmbda 1.0 at every step (#803).**
+  `uld_hybrid_sampled_opd_weight` > 0 adds a policy gradient on the sampled token to the
+  hybrid ULD loss. The loss does not read whether the batch was sampled by the student, and a
+  corpus step has no vLLM logprobs, so under lmbda below 1 or a moving linear ramp the term
+  scored corpus tokens, the same defect as #793. `CustomGOLDConfig` now refuses it unless
+  lmbda is 1.0 at every step (a constant schedule, or a linear one with `lmbda_init` equal to
+  `lmbda`), the rule `use_sampled_opd_loss` has. Not reachable from `logit-distill` or the
+  distill recipe, which have no key for it; only a hand-written gold config could set it.
+  A positive weight without `use_uld_loss` and `uld_use_hybrid_loss` is refused too.
+  Rollout: the fix reaches a run once the distill images are rebuilt and the steps repinned.
+  The tests need trl, so they run in the GPU image (`make test-in-image`), except a guard in
+  `test/unit/recipes` that runs the config's real `__post_init__` without trl.
+
+- **distill: the ULD loss scores a base student's stop position (#804).** When the
+  student's EOS token is not the turn-end token (Qwen2.5 base, EOS `<|endoftext|>`, with an
+  instruct teacher), the student's completion region ends `<|im_end|>`, newline, while the
+  teacher's render had that suffix stripped and no EOS appended. The alignment left those two
+  student tokens unconsumed, counted the row as truncated, and gave them no ULD term. The
+  guard did not see it: the row still had groups, so it is not "unaligned", and only
+  `train/alignment_truncation_rate` rose. The teacher now keeps the turn suffix for a row whose
+  labelled student region ends with it; rows ending in the student's EOS, and rows cut short
+  by `max_length` (including an on-policy completion cut right after a generated suffix, which
+  keeps one copy), are unchanged. Scope: a base student and a teacher with the same
+  newline-terminated turn-suffix text (ChatML-style). Pairs whose suffixes differ (the suffix
+  is only the teacher's EOS, or one suffix is a prefix of the other) are not fixed and still
+  show in `train/alignment_truncation_rate`. The single-region render only;
+  `uld_per_turn_regions` does not reach the helper. The hybrid path's stop-position term
+  relies on #794's mapping of the teacher's EOS. ULD values for affected pairs differ from
+  earlier runs. The tests need trl, so they run in the GPU image (`make test-in-image`), and
+  the fix reaches a run once the distill images are rebuilt and the steps repinned.
+
+- **distill: the sampled-OPD loss needs lmbda 1.0 at every step (#793).** Under
+  `lmbda_schedule: linear`, `lmbda` is the ramp's end value, so a 0 → 1 ramp passed the
+  `lmbda == 1.0` rule and drew corpus batches until its end, which the loss (a policy
+  gradient on the sampled token) scored as if the student had sampled them.
+  `CustomGOLDConfig`, `render_gold_config.py` (the switch and `loss_arm: sampled_opd`) and
+  the distill recipe now refuse it. The step-side rule is lmbda 1.0 at every step, judged by
+  value as the `0 < lmbda < 1` rule is: a constant schedule, or a linear one whose
+  `lmbda_init` equals `lmbda` (a ramp that never moves). The recipe's ramp always moves
+  (`lmbda_init` is fixed at 0.0 and `LMBDA` is above 0), so it takes the loss with
+  `LMBDA_MODE=on-policy` only
+  (`LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss`, which replaces
+  `LMBDA_MODE_must_be_ramp_or_on_policy_for_the_sampled_OPD_loss`).
+  - The renderer's `lmbda_eq` arm requirement means "lmbda is this value at every step", so
+    `loss_arm: ce` (lmbda 0.0) also refuses a linear ramp that moves, such as 0.5 → 0. With
+    `lmbda_init` above 0 that ramp generates on-policy before its end, and the trainer reads
+    only the end value to decide the run is off-policy (`custom_gold_trainer.py` dataset
+    filter on `args.lmbda == 0.0`, `gold.py` run label). A ramp with `lmbda_init` 0 and
+    `lmbda` 0 never generates and is accepted.
+  - A new test in `test/unit/recipes` calls the renderer in-process for the arm, the switch
+    and `ce`, so CI (which runs only the root `test/`) covers the gates.
+  - Rollout: the recipe refusal is live at once. The step-side gates
+    (`CustomGOLDConfig`, `render_gold_config.py`) take effect when the distill images are
+    rebuilt and the steps repinned.
+
+- **distill: the hybrid ULD loss keeps the vocabularies' mapping of the teacher's EOS
+  (#794).** `CustomULDLoss` overwrote trl's entry for the teacher's EOS with the student's
+  EOS id unless that entry already pointed there. For two tokenizers of one family with
+  equal vocabularies and different EOS (a base student, an instruct teacher), the matched
+  block then counted the student's `<|endoftext|>` column twice and left its `<|im_end|>`
+  column out. The EOS entry is now added only when the teacher's EOS token is absent from
+  the student's vocabulary. That is unchanged where the token is absent, but not for
+  different vocabularies that both contain the teacher's EOS token, which now map it to
+  the student's id for that token instead of the student's EOS. Hybrid-loss values for
+  affected pairs differ from earlier runs. Only `uld_use_hybrid_loss`, set in a gold
+  config gold.py reads, uses the mapping; the logit-distill step does not render it. The
+  tests need trl, so they run in the GPU image (`make test-in-image`), and the fix reaches
+  a run once the distill images are rebuilt and the steps repinned.
+
+- **bfcl-v3's run dir and handler check (#798 follow-up).** A typo'd `handler=` is refused before
+  the run dir is created; it used to leave an empty `bfcl-v3@handler-<typo>` dir. A run with no
+  `handler=` now writes `.../bfcl-v3@handler-fc`, the same dir as `handler=fc`, and records
+  `handler=fc` in its options; it wrote `.../bfcl-v3`, so such a run made since #798 resumes only
+  with `output_dir` set to that dir. bfcl's `include_input_log`, which only adds the prompt to the
+  result logs, no longer names the run dir. The FC budget helper gets the options as the step read
+  them, so a `$`, backtick or `"` in a value stays literal. The eval families' shared output-dir
+  macro takes a call block for such checks, run after the options are read and before the run dir
+  is named.
 - **logit-distill: `loss_arm: uld` trains on what it aligns, or fails loudly (#754, #760).**
   It had never run end to end, and at the step's defaults it could not align a single
   multi-turn row (or, on a ChatML template, any row).
@@ -582,6 +983,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `sampled_opd` instead of reporting it.
   - Separately, the checkpoint watcher's `sleep` no longer holds rank 0's output open for
     up to 60 s after the script exits.
+- **distill: ULD edge cases off the logit-distill step's path (#781).** The trainer's new
+  refusals cannot be reached through that step, whose renderer exposes no `uld_*` option
+  and builds no layout with a completion at position 0. They matter for `gold.py` run with
+  a hand-written config. The guard's bookkeeping does run on every `loss_arm: uld` run
+  through the step: its per-step all-reduce carries one more count, and train end adds one
+  more all-reduce. The two sampled-OPD refusals at the end are on the step's and the
+  recipe's path.
+  - A ULD completion at position 0 no longer raises `ValueError` in the loss, on the one
+    rank whose row it is, which left the other ranks waiting in backward's collective until
+    the NCCL timeout. The loss skips the row and counts it, and the alignment guard raises
+    `RuntimeError` on every rank together, whatever `uld_max_unaligned_fraction` is: at the
+    optimizer step, or at train end for a row evaluated after the last step.
+  - `uld_reuse_student_input` cropped the teacher at the batch's longest prompt, which cut
+    into any row whose completion starts earlier (at a batch above 1), and cut the earlier
+    turns of a multi-turn row under `last_message_only: false` (at any batch). It now crops
+    at the earliest completion, so every row's completion is kept whole.
+  - `CustomGOLDConfig` and `masking.py check-config` no longer refuse
+    `uld_rebuild_student_input_with_teacher_template` without `last_message_only: true`:
+    that mode rebuilds the student's labels from the teacher's last-turn texts.
+  - `masking.py check-config` takes the config's form: `--form trainer` (the default, a
+    gold config gold.py reads) or `--form step` (a logit-distill step's gold_config block).
+    For `last_message_only`, the two switches and the three ULD modes it passes exactly the
+    ULD configs that start as configured. A table covers {`use_uld_loss`, `loss_arm: uld`}
+    × {no mode, rebuild, reuse, per-turn regions} × `last_message_only` {unset, false,
+    true, `"true"`, `"false"`, 1, 0}, checked against the step, the renderer, gold.py's
+    `TrlParser` and `CustomGOLDConfig`. A second table covers every switch value in both
+    forms. It does not check lmbda or any other key.
+    - The ULD exemptions apply to `use_uld_loss` only. In a step block, `use_uld_loss`
+      and the ULD modes are reported, because the step's template passes none of them to
+      its renderer, so they are dropped.
+    - In an exempt mode, `last_message_only: true` is no longer reported as the
+      response_template scan bypass. `uld_per_turn_regions` with true is reported as
+      `CustomGOLDConfig`'s refusal, where before it was reported as the bypass.
+    - Each of those booleans is read with its form's parser (`TrlParser`, or the
+      renderer's `_bool`), so `"true"` and 1 now satisfy the uld and sampled_opd rule
+      (they were reported), `"true"` is reported as the scan bypass for every other arm
+      (it was not), and a value its parser refuses is reported for each key that parser
+      reads. A step block's value is read as the step's template renders it, so null and
+      an empty value, which the renderer refuses, are reported.
+    - A `loss_arm` key in a trainer config is reported: `TrlParser` refuses it.
+    - In a step block, `last_message_only: true` off-policy is no longer reported as the
+      scan bypass for an arm other than uld: the renderer drops it there, so it is
+      reported as a setting with no effect (#795). Every other `uld_*` key in a step
+      block is reported as having no effect unless it is null or `CustomGOLDConfig`'s
+      default for the field (#795).
+    - In a step block, check-config reports three of the step's renderer refusals, and
+      then makes no scan-bypass or no-effect report for
+      `last_message_only` (#795; a requiring arm's own problem is still reported): a
+      `loss_arm` that is not exactly one of its arms (`" uld"`, `"Uld"`, `"ULD"`; the
+      template passes the value as written; a rejected arm such as `adaptive_kld` with
+      the renderer's reason for refusing it), a `vllm_num_servers` that argparse does
+      not read as an integer (null, `""`, `1.5`, `"1.0"`, `true`), and a negative
+      `vllm_num_servers`, which the renderer also refuses at render: it compared as
+      off-policy while the step's template still subtracted it from the node count, so
+      `accelerate` waited at rendezvous for a machine that never joined and the
+      inflated resume world size moved complete checkpoints aside as incomplete. The
+      defaults table is compared with `CustomGOLDConfig` where trl is installed (the
+      GPU image's `make test-in-image`); the arm list with the renderer's `LOSS_ARMS`
+      in CI. It still reads no lmbda key. `masking.py` is baked into both distill
+      images, so the change reaches a step run once the images are rebuilt and the
+      steps repinned.
+  - The distill recipe refuses, before submission, every arm configuration the step's
+    renderer refuses: an unknown or rejected arm, a switch set against the arm
+    (`USE_LIGER_FUSED_JSD`, `USE_SAMPLED_OPD_LOSS`), ce off its lmbda 0, the distillm2
+    arms without both policy classes, and the kl_interpolation arms with `BETA` at 0 or 1.
+    It passes the arm trimmed and lowercased, and `use_liger_fused_jsd: true` with a
+    liger arm (the two liger arms failed at launch at their defaults).
+  - `uld_reuse_student_input` without `uld_use_hybrid_loss` no longer fails at trainer
+    init with `AttributeError: ... 'jaccard'` (#785). Its tokenizer check now compares the
+    two vocabularies and requires them to be equal, since the teacher reads the student's
+    token ids. The old check, a Jaccard index of 1.0, also passed a teacher with other ids.
+  - The distill recipe refuses `USE_SAMPLED_OPD_LOSS=true` and `LOSS_ARM=sampled_opd` with
+    `LMBDA_MODE=off-policy` before submission, and the logit-distill step's renderer
+    refuses `use_sampled_opd_loss: true` off-policy. Off-policy the switch was dropped, and
+    the run trained plain JSD.
+  - The sampled-OPD loss with an `LMBDA` other than 1 under `LMBDA_MODE` on-policy is
+    refused by the recipe before submission, for both forms (a ramp is refused whatever
+    `LMBDA` is, #793), and the step's
+    renderer refuses `use_sampled_opd_loss: true` with `lmbda` other than 1.0. Before, the
+    switch form failed at trainer start in `CustomGOLDConfig` and the arm form at the
+    step's launch, both once the allocation was up. Likewise the renderer now refuses the
+    switch without `last_message_only` or with `use_liger_fused_jsd`, and the recipe
+    refuses either form with `USE_LIGER_FUSED_JSD=true`, as `CustomGOLDConfig` does.
+  - `LOSS_ARM=sampled_opd` in the distill recipe failed at the step's launch whatever
+    `LMBDA` was: the recipe passed `use_sampled_opd_loss: false` beside the arm, which the
+    step's renderer refuses. It now passes true with either form. A new test renders the
+    recipe through the step's template and runs its renderer.
 - **Bash, Docker and SkyPilot: `hf://` inputs that differ only in type, host or bucket path no
   longer share a pull dir (#715).** `<cache>/<owner>/<repo>/<revision>` ignored all three, so a
   model and a same-named dataset overwrote each other's files, two paths of one bucket synced into
@@ -693,3 +1181,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other package or version. `osv-gate.py` reads the same optional `exp:` / `pkg:`
   fields, and bare ids keep their old meaning. It also counts an OSV range that ends
   in `last_affected` as fixable when a later release exists.
+- **The gbserver image's wandb moves to 0.31.2 (#787).** The bundled `wandb-core` binary of
+  0.27.2, which the image shipped before, had HIGH trivy findings; this one has none.
+  SkyPilot still caps `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
+  an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
+  indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
+- **The `space://steps/train/openinstruct-sft` Dockerfile moves wandb from 0.31.0 to 0.31.2,
+  and nltk from 3.10.3 to 3.10.4 (#786).** 0.31.0's bundled `wandb-core` binary carries
+  CVE-2026-78661 (`golang.org/x/net`) and CVE-2026-111943 (Go stdlib), both HIGH, and
+  GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
+  The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
+  from this Dockerfile.

@@ -127,7 +127,7 @@ Setting both on the same output with **conflicting** values is an error (it is
 almost always a copy-paste mistake); equal values are fine.
 
 > `public` is HuggingFace-only. Setting it (or any `store_push.config.hf.*` key)
-> on a non-`hf://` output — `lh://`, `env://`, `file://`, `cos://` — fails
+> on a non-`hf://` output — `env://`, `file://`, `cos://` — fails
 > validation at load time, since those stores have no notion of repo visibility.
 
 ### `public` vs HuggingFace's `private`
@@ -239,11 +239,13 @@ or wildcard support — `ibm-*` matches nothing, and `"*"` is a literal name.
 space, edit `assetstores/hf/store.yaml` **in that space repo** and add the
 `enterprise_organizations` key shown above. There is no CLI or API to set it.
 
-> **Two places to keep in sync.** The CLI (`gb artifact push/register --store hf`)
-> cannot read `store.yaml` — it is server-side only — so it reads the same list
-> from `hf_enterprise_organizations` in
-> [`src/gbcommon/types/gbenvconfig.py`](../../src/gbcommon/types/gbenvconfig.py).
-> When you change one, change the other.
+> **Two places to keep in sync.** The CLI (`gb artifact push/register`) cannot
+> read `store.yaml` — it is server-side only — so it uses the list the server
+> advertises: the `hf_enterprise_organizations` deployment setting
+> (`GBSERVER_HF_ENTERPRISE_ORGANIZATIONS`, see
+> [deployment settings](../configuration/deployment.md)). A standalone server
+> without that setting advertises its bundled hf store's list. When you change
+> one, change the other.
 
 ### Opting an Enterprise org out
 
@@ -303,7 +305,7 @@ must agree (the resolver raises `ValueError` on mismatch).
 | 1 | `store_push.config.hf.resource_group_id` (build.yaml) | Per-output pre-resolved id. No HF API call. |
 | 2 | `store_push.config.hf.resource_group_name` (build.yaml) | Per-output name. Resolved via HF API. |
 | 3 | `environment.yaml` → `assetstores[].push[].config.hf.resource_group_id` / `resource_group_name` | Environment-level fallback. |
-| 4 | Build `space_name` (automatic) | Populated at runtime from the g.b space. The server first uses the `hf_default_resource_group_id` **cached on the space row** (`gb_spaces` table); if absent, the space name is converted to a resource group name by prepending `gbspace-` and resolved via the HF API, then the resolved id is written back onto the space row. Only the space's **default** group is cached — an explicit `resource_group_name` for a *different* group bypasses the cache and is resolved (and cross-checked) via the HF API without being cached. This is the default that makes `store_push` unnecessary in most cases. |
+| 4 | Build `space_name` (automatic) | Populated at runtime from the g.b space. The space name is converted to a resource group name by prepending `gbspace-` (plus the deployment's `GBSERVER_HF_RESOURCE_GROUP_SUFFIX`, if set). The server first uses the `hf_default_resource_group_id` **cached on the space row** (`gb_spaces` table), unless its `hf_default_resource_group_name` is a different name; otherwise the name is resolved via the HF API, and the id is written back onto the space row with that name. The spaces API reports both. Only the space's **default** group is cached — an explicit `resource_group_name` for a *different* group bypasses the cache and is resolved (and cross-checked) via the HF API without being cached. This is the default that makes `store_push` unnecessary in most cases. |
 
 If none of the above yield a value, no resource group is attached to the push.
 

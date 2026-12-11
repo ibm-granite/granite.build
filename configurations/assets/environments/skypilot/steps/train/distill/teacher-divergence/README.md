@@ -136,7 +136,7 @@ granite.build:
     # align, corpus, train, export: elided.
 
     eval-transfer-baseline:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: align.retagged_student
@@ -167,7 +167,7 @@ granite.build:
               max_length: 4096          # same budget as corpus prep and training
 
     eval-transfer:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         student:
           binding: export.hf_model
@@ -318,7 +318,7 @@ Worth applying to any result before believing it:
 ### Runtime
 
 - **Type** `custom`; **environment** SkyPilot, LSF and SLURM (`subtypes: [lsf, slurm]`).
-- **Image** `docker:quay.io/granitebuild/steps/train/distill/images/gpu:a6a41e9a`, prebuilt; this
+- **Image** `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a`, prebuilt; this
   step builds none.
 - **GPU required** — two models' forward passes. Accelerators come from the build.yaml, so one
   step serves a 3B-teacher smoke run and a 30B-teacher reference run.

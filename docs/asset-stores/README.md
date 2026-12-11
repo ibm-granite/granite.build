@@ -9,7 +9,7 @@ the data itself. Given an artifact **URI** (chosen by scheme — `hf://`, `cos:/
 maps it to a concrete location (`get_relpath`), classifies the artifact (model, dataset, …), and supplies
 the credentials to access it. The actual transfer — pulling inputs before a step runs and pushing outputs
 after — is performed by the **environment**'s `pullasset_*` / `pushasset_*` methods, which typically
-inject a built-in transfer step (`hfpull`, `cosrclone`, `lhpull` / `lhpush`) or mount a volume.
+inject a built-in transfer step (`hfpull`, `cosrclone`) or mount a volume.
 
 Each environment declares the stores it can reach in its `environment.yaml` `assetstores` block, and
 builds refer to them via `space://assetstores/<name>` URIs resolved through the space's `base_uris`.
@@ -46,7 +46,6 @@ builds refer to them via `space://assetstores/<name>` URIs resolved through the 
 | Git | `git+https://`, `git+ssh://`, `git+git://` | a cloned repo (optional `#subdirectory=`, `@ref`) | `GIT_TOKEN_<HOST>` (https, per host; see [Secrets](../secrets/README.md)) or `GIT_SSH_KEY` (ssh) |
 | COS / S3 | `cos://`, `s3://` | a bucket + object path | `COS_ACCESS_KEY_ID`, `COS_SECRET_ACCESS_KEY` |
 | HuggingFace | `hf://` | `owner/repo[/revision][/path]` | `HF_TOKEN` |
-| Lakehouse | `lh://` | a Lakehouse asset → its backing COS path | `LAKEHOUSE_TOKEN` |
 | Env-local | `env://` | a path on the environment's own filesystem | none |
 | In-memory | `mem://` | an opaque key in the build's shared memory | none |
 
@@ -81,15 +80,10 @@ Notes:
     to recognize the `GB_ARTIFACT_STATE` marker the workload prints — the shipped `bash`, `skypilot`,
     and `docker` library monitors carry that rule; other environments' monitors need it added (see
     [Value outputs (`mem://`)](../steps/monitoring-and-artifact-events.md#value-outputs-mem)).
-- **Lakehouse (`lh://`)** pushes never replace existing content. The built-in `lhpush` step doesn't
-  delete, append to, or `--overwrite` an existing table, model revision, fileset, or dataset. If the
-  target already exists, the push fails, so give each output a unique URI (e.g. with a
-  `{{ run_metadata.targetsteprun_id | short_hash }}` suffix). The table names `model`, `model_shared`,
-  `fileset`, and `fileset_shared` are **reserved**: every namespace uses these physical tables to store
-  model and fileset metadata. So `lh://<env>/<namespace>/tables/<reserved name>` is rejected wherever
-  it is parsed: at build-config load for a literal URI, at push/pull time for a templated one, and by
-  `gb artifact push --type table`. Model and fileset URIs such as
-  `lh://…/models/model_shared/<label>/<revision>` still work normally.
+- **Lakehouse (`lh://`)** storage has been removed. Build validation and artifact
+  registration reject `lh://` URIs with a "no longer supported" error; artifacts
+  registered with `lh://` URIs before the removal remain listed in the registry
+  but can no longer be pushed to or pulled from.
 
 The store implementations live in [`src/gbserver/asset/`](../../src/gbserver/asset/); the matching URI
 parsers in [`src/gbcommon/uri/`](../../src/gbcommon/uri/).
@@ -98,7 +92,7 @@ parsers in [`src/gbcommon/uri/`](../../src/gbcommon/uri/).
 
 A store reads the credentials it needs **by name** from the space's secret manager — nothing sensitive is
 inlined in the store config. Defaults are shown above (`HF_TOKEN`, `COS_ACCESS_KEY_ID` /
-`COS_SECRET_ACCESS_KEY`, `LAKEHOUSE_TOKEN`, `GIT_SSH_KEY`); each name is **configurable** in the
+`COS_SECRET_ACCESS_KEY`, `GIT_SSH_KEY`); each name is **configurable** in the
 store's `store.yaml` (e.g. `token_secretname`, `cos_access_key_id_secret_name`). The git https token
 is the exception: it is always the per-host `GIT_TOKEN_<HOST>`.
 If a secret isn't found in the space, stores fall back to the same-named environment variable. See
@@ -111,7 +105,7 @@ that declares which URIs it handles and any store-specific settings:
 
 - `base_uri` or `uri_regex` — the URIs this store handles (used to route a URI to the right store).
 - `config` — store-specific settings: the secret names above, plus e.g. COS `cos_endpoint` / `cos_region`,
-  Lakehouse `env`, and HuggingFace `enterprise_organizations`.
+  and HuggingFace `enterprise_organizations`.
 
 For a COS / S3 store:
 
@@ -179,7 +173,7 @@ Only **k8s** genuinely branches on `mode` — it selects mounting vs. copying vs
 |-------------------|-----------|--------|
 | `afm_mount` / `cos_mount` | load | Mount the asset into the pod instead of copying it. |
 | `hf_pull` | load | Download from a HuggingFace repo. |
-| `cos_pull` / `dmf_pull` | load | Queue a COS/DMF transfer step. |
+| `cos_pull` | load | Queue a COS transfer step. |
 
 For every **other** environment (skypilot, lsf, bash, docker, runpod, and the base mem/env handlers),
 `mode` is ignored (dispatch is by store *type*). Declare `mode: default` (or omit it); a non-`default`
@@ -187,7 +181,7 @@ value is still accepted for backwards compatibility but logs a deprecation warni
 (via `Environment._warn_non_default_mode`).
 
 Each store type is implemented by a `pullasset_*` / `pushasset_*` method on the environment class — some
-pull/push inline, others inject a built-in step (e.g. `hfpull`, `cosrclone`, `s3pull` / `s3push`, `lhpull`). Which methods an
+pull/push inline, others inject a built-in step (e.g. `hfpull`, `cosrclone`, `s3pull` / `s3push`). Which methods an
 environment provides, and whether they mount volumes or queue steps, is environment-specific: see
 [environments](../environments/README.md#asset-stores) for the `environment.yaml` config and
 [environment classes](../architecture/environment-classes.md) for the per-environment implementations.

@@ -2,7 +2,7 @@
 
 > **Audience:** operators setting up a space, and anyone who needs to understand how `space://` URIs,
 > secrets, and template variables are configured. For how a build references a space see the
-> [build.yaml reference](../builds/build-yaml-reference.md); for how `space://steps/<name>` resolves to
+> [build.yaml specification](../builds/build-yaml-specification.md); for how `space://steps/<name>` resolves to
 > an implementation see [step-resolution.md](../environments/step-resolution.md).
 
 ## What is a space?
@@ -39,7 +39,7 @@ variables:                        # Optional. Template values exposed to build.y
 |-------|------|----------|---------|
 | `name` | string | — (default `""`) | Space identifier, used in secret grouping and logs. |
 | `secret_manager` | `{type, config}` | **yes** | Backend that resolves the build's secrets. `type` is one of `local`, `env`, `hybrid`, `ibmcloud`; `config` is type-specific. |
-| `base_uris` | list of URIs | no | Base locations searched to resolve `space://…` URIs. Relative `file://`/bare paths resolve against the space directory; absolute URIs (any scheme, e.g. `git://`) pass through unchanged. |
+| `base_uris` | list of URIs | no | Base locations searched to resolve `space://…` URIs. Relative `file://`/bare paths resolve against the space directory; absolute URIs (any scheme, e.g. `git://`) pass through unchanged. A `file://` entry may start with the [`$GB_HOME` token](#the-gb_home-token-in-base_uris). |
 | `variables` | map of string→string | no | Space-level template variables, referenced in `build.yaml` as `${variables.<key>}` (or `space.variables.<key>`). |
 
 ### `base_uris` and `space://` resolution
@@ -57,11 +57,13 @@ algorithm, including how copies inside one base are ranked, is in
 A space doesn't inline environments or asset stores — it points `base_uris` at a directory that holds
 them, and refers to them by `space://` URI. The in-repo `local` space
 ([`configurations/spaces/local/space.yaml`](../../configurations/spaces/local/space.yaml)) sets
-`base_uris: [file://../../assets]`, which resolves to `configurations/assets/`:
+`base_uris: [file://../../assets, file://$GB_HOME/configurations/assets]`. The first resolves to
+`configurations/assets/`. The second is the developer's own
+[templated environments](#the-gb_home-token-in-base_uris), searched after it:
 
 ```
-configurations/spaces/local/space.yaml         # base_uris: [file://../../assets]
-configurations/assets/                          # ← what base_uris points at
+configurations/spaces/local/space.yaml         # base_uris: [file://../../assets, file://$GB_HOME/...]
+configurations/assets/                          # ← what the first base points at
 ├── environments/   bash · docker · runpod · skypilot · skypilot-managed   → space://environments/<name>
 ├── assetstores/    env-local · hf · local · mem · s3                      → space://assetstores/<name>
 └── steps/          per-environment step impls (e.g. k8s/)                 → space://steps/<name>
@@ -82,6 +84,29 @@ step locally and have it take effect before — or instead of — the published/
 same order runs through the rest of the chain: an earlier base's copy outranks a later one's (for
 steps, among copies that match the environment; see
 [step-resolution.md](../environments/step-resolution.md#resolution-order)).
+
+#### The `$GB_HOME` token in `base_uris`
+
+A `file://` entry may start with the token `$GB_HOME`, as in `file://$GB_HOME/configurations/assets`.
+gbserver expands it to the GB home directory when it resolves the space:
+
+- **The value.** `$GB_HOME_DIR`, or `~/.granite.build` when that is unset, made absolute. A leading
+  `~` is expanded, and a relative `GB_HOME_DIR` is taken against gbserver's working directory.
+- **Only that token.** It must be the whole entry (`file://$GB_HOME`) or be followed by `/`.
+  `file://$GB_HOMEX`, a `$GB_HOME` later in the path, and any other `$VAR` are left as written, so
+  they resolve as an ordinary relative path.
+- **Local spaces only**, ones loaded from a `file://` directory. Any other space may be read by a
+  shared gbserver, where the token would name the *server's* home (its space secrets and its
+  database), so gbserver refuses it with an error: in a git space (`space_uri: git+ssh://...`) and
+  in a db-backed one (`space_uri: db://spaces/<name>`). `gbserver space-snapshot` refuses it as
+  well, rather than storing an entry the server would read from its own home.
+- **A missing directory is skipped**, as for any `file://` base, so a space can list it before the
+  developer has created anything there.
+
+The in-repo spaces use it to reach each developer's templated environments
+(`space://home/environments/<name>`), which `make templated-envs` renders into
+`$GB_HOME/configurations/assets/`. See
+[Environment templates](../../configurations/templates/environments/README.md).
 
 **`base_uris` is optional.** Because the space's own directory is always searched, a **self-contained**
 space can drop the `environments/`, `assetstores/`, and `steps/` directories right next to its
@@ -109,7 +134,7 @@ consumed.
 
 `variables` are space-scoped template values available to every build in the space. A `build.yaml`
 references them as `${variables.<key>}` / `space.variables.<key>` (see the
-[build.yaml reference](../builds/build-yaml-reference.md)). A common use is `DEFAULT_ENVIRONMENT` and
+[build.yaml specification](../builds/build-yaml-specification.md)). A common use is `DEFAULT_ENVIRONMENT` and
 deployment-specific bucket URIs, so builds stay portable across spaces.
 
 ## Creating a space
@@ -233,5 +258,5 @@ metadata); `GET /api/v1/spaces/<name>` returns them.
 - [Secrets](../secrets/README.md) — the `secret_manager` backends and how secrets are resolved
 - [Step resolution](../environments/step-resolution.md) — how `space://` URIs route via `base_uris`
 - [Environments overview](../environments/README.md) — the environments a space provides
-- [build.yaml reference](../builds/build-yaml-reference.md) — referencing a space and its variables
+- [build.yaml specification](../builds/build-yaml-specification.md) — referencing a space and its variables
 - [Glossary](../glossary.md)

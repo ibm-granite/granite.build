@@ -18,6 +18,7 @@
 # gb_steps_post_training/distillation/custom_gold_trainer.py, which carries the HuggingFace
 # notice above. Local patches are listed in steps/train/distill/src/VENDORED.md.
 
+import copy
 import html
 import json
 import math
@@ -286,6 +287,43 @@ def build_teacher_inputs_from_texts_with_eos_control(
         teacher_attention_mask,
         teacher_prompt_length,
     )
+
+
+def vocab_jaccard(student_vocab: dict, teacher_vocab: dict) -> float:
+    """The Jaccard index of two vocabularies' token strings, |S & T| / |S | T|.
+
+    CustomULDLoss._initialize_vocabulary_mapping used to report it from trl's mapping, which
+    pairs the teacher and student ids of every token string the two share, keyed by teacher
+    id (trl's ULDLoss._initialize_vocabulary_mapping). That has |S & T| entries unless the
+    teacher's vocabulary gives two shared strings one id, which the mapping counts once and
+    this counts twice; the report now uses this.
+    """
+    matched = len(student_vocab.keys() & teacher_vocab.keys())
+    union = len(student_vocab) + len(teacher_vocab) - matched
+    return matched / union if union > 0 else 0.0
+
+
+def earliest_completion_column(labels: torch.Tensor, ignore_index: int = -100) -> int:
+    """`teacher_prompt_length` for a teacher that reuses the student's input
+    (uld_reuse_student_input): the first column any row labels, and at least 1.
+
+    The crop keeps `teacher_prompt_length - 1` onward, the logit before each row's first
+    completion token included, so no row's completion is cut into and none starts at
+    position 0 unless its own input has no prompt. The batch's longest prompt is the
+    wrong column here: the collator left-pads input_ids, so the rows END together and
+    each completion starts at the width less its own length, before that column for any
+    row whose completion is longer than the width less the longest prompt. And with
+    last_message_only false the collator labels every assistant turn while `prompts` is
+    everything before the last one, so even a single row lost its earlier turns.
+    Cropping every row at the earliest completion is also no wider than a per-row crop padded to one
+    width: for rows that end together, both are the longest completion plus one; for the
+    on-policy batch, whose completions start at one column, the two are the same crop. A
+    batch with no labelled position gets its last column, a crop of one unlabelled column.
+    """
+    labelled = (labels != ignore_index).any(dim=0).nonzero()
+    if labelled.numel() == 0:
+        return labels.shape[1]
+    return max(int(labelled[0]), 1)
 
 
 def contiguous_label_spans(
@@ -677,7 +715,8 @@ class CustomULDLoss(ULDLoss):
       trainer's ULDAlignmentGuard drains both at each optimizer step, reduces them across
       ranks, and raises when a whole step, or too much of a window, trained on nothing.
     - A completion that starts at position 0 has no logit predicting its first token; both
-      paths raise on it (`_require_predictable_start`).
+      paths skip it and count it in `_alignment_unpredictable` (`_unpredictable_start`),
+      and ULDAlignmentGuard refuses the step on every rank.
     """
 
     def __init__(
@@ -793,11 +832,67 @@ class CustomULDLoss(ULDLoss):
         # ranks before it checks or logs them (`train/alignment_unaligned_rate`).
         self._alignment_rows = 0
         self._alignment_unaligned = 0
+        # Rows (regions) skipped because a completion starts at position 0. Not a data
+        # condition like the two above: the guard refuses any, on every rank alike, which
+        # a raise here, on the one rank whose row it is, could not do.
+        self._alignment_unpredictable = 0
 
         self._opd_batch_norm_stats_accum = {"mean": 0.0, "std": 0.0}
         self._opd_batch_norm_stats_count = 0
 
         self._reward_html_buffer = []
+
+    # The accumulators log() reads and resets on a training log line. An evaluation pass runs
+    # this loss too (trl's prediction_step -> compute_loss), and none of these writes knows which
+    # mode it is in, so compute_loss brackets an evaluation call with snapshot/restore. The
+    # alignment guard's own counters are not here: its on_evaluate resets only `_alignment_rows`
+    # and `_alignment_unaligned`; `_alignment_unpredictable` deliberately survives an evaluation,
+    # so the guard refuses an evaluated completion at position 0 at the next step. None of the
+    # three is restored here.
+    _TRAIN_LOG_STATS = (
+        "_opd_is_stats_accum",
+        "_opd_is_stats_count",
+        "_opd_reward_stats_accum",
+        "_opd_reward_stats_count",
+        "_opd_reward_1to1_stats_accum",
+        "_opd_reward_1to1_stats_count",
+        "_opd_reward_multi_stats_accum",
+        "_opd_reward_multi_stats_count",
+        "_opd_reward_1toN_stats_accum",
+        "_opd_reward_1toN_stats_count",
+        "_opd_reward_Nto1_stats_accum",
+        "_opd_reward_Nto1_stats_count",
+        "_opd_reward_NtoN_stats_accum",
+        "_opd_reward_NtoN_stats_count",
+        "_opd_group_type_accum",
+        "_opd_batch_norm_stats_accum",
+        "_opd_batch_norm_stats_count",
+        "_alignment_total",
+        "_alignment_truncated",
+        "_uld_span_mismatch_rows",
+        "_uld_regions_seen",
+        "_uld_rows_seen",
+        "_uld_scaffold_tokens_trimmed",
+        "_uld_scaffold_regions_trimmed",
+        "_uld_region_chunks",
+        "_reward_html_buffer",
+    )
+
+    def snapshot_train_log_stats(self) -> dict:
+        """A copy of the accumulators in _TRAIN_LOG_STATS (those not created yet are absent)."""
+        return {
+            name: copy.copy(getattr(self, name))
+            for name in self._TRAIN_LOG_STATS
+            if hasattr(self, name)
+        }
+
+    def restore_train_log_stats(self, snapshot: dict) -> None:
+        """Put the accumulators back as `snapshot` had them, dropping any made since."""
+        for name in self._TRAIN_LOG_STATS:
+            if name in snapshot:
+                setattr(self, name, copy.copy(snapshot[name]))
+            elif name in vars(self):
+                delattr(self, name)
 
     def _initialize_vocabulary_mapping(self):
         super()._initialize_vocabulary_mapping()
@@ -805,23 +900,24 @@ class CustomULDLoss(ULDLoss):
         student_vocab = self.student_tokenizer.get_vocab()
         teacher_vocab = self.teacher_tokenizer.get_vocab()
         matched = len(self._vocab_mapping)
-        self.jaccard = (
-            matched / (len(student_vocab) + len(teacher_vocab) - matched)
-            if (len(student_vocab) + len(teacher_vocab) - matched) > 0
-            else 0.0
-        )
+        self.jaccard = vocab_jaccard(student_vocab, teacher_vocab)
         print(f"Student Vocab: {len(student_vocab)}")
         print(f"Teacher Vocab: {len(teacher_vocab)}")
         print(f"Matched Vocab: {matched}")
         print(f"Jaccard Index: {self.jaccard:.4f}")
 
-        # Force EOS mapping so EOS-only completions produce aligned groups
+        # Map the teacher's EOS onto the student's only when trl's mapping has no entry for
+        # it, i.e. its token is absent from the student's vocabulary, so the hybrid loss
+        # compares the two EOS columns. When the token is in both vocabularies the mapping
+        # already pairs it with the student's id for the same token, and that entry is kept
+        # (#794). This used to overwrite it whenever the teacher's EOS did not already map
+        # to the student's EOS id, which pointed the teacher's EOS at the student's EOS
+        # instead of the student's copy of the same token. With equal vocabularies and
+        # different EOS ids (a base student, an instruct teacher), the student's
+        # `<|im_end|>` column was then left out of the matched block and its
+        # `<|endoftext|>` column counted twice.
         if self._teacher_eos_id is not None and self._student_eos_id is not None:
-            already_mapped = (
-                self._teacher_eos_id in self._vocab_mapping
-                and self._vocab_mapping[self._teacher_eos_id] == self._student_eos_id
-            )
-            if not already_mapped:
+            if self._teacher_eos_id not in self._vocab_mapping:
                 self._vocab_mapping[self._teacher_eos_id] = self._student_eos_id
                 self._teacher_matched_ids.add(self._teacher_eos_id)
                 self._student_matched_ids.add(self._student_eos_id)
@@ -845,8 +941,18 @@ class CustomULDLoss(ULDLoss):
                 )
             else:
                 print(
-                    f"EOS mapping already present: teacher {self._teacher_eos_id} -> student {self._student_eos_id}"
+                    f"EOS mapping from the vocabularies: teacher {self._teacher_eos_id} "
+                    f"-> student {self._vocab_mapping[self._teacher_eos_id]}"
                 )
+
+        if (
+            self._student_eos_id is not None
+            and self._student_eos_id not in self._vocab_mapping.values()
+        ):
+            print(
+                f"Student EOS {self._student_eos_id} is not in the vocabulary mapping: "
+                "it has no matched-block column"
+            )
 
         # self._inverse_vocab_mapping = {v:k for k,v in self._vocab_mapping.items()} # for degub; remove later
 
@@ -1867,10 +1973,13 @@ class CustomULDLoss(ULDLoss):
             teacher_start = teacher_answer_index[i]
             teacher_size = teacher_answer_size[i]
 
-            if student_size <= 0 or teacher_size <= 0:
+            if (
+                student_size <= 0
+                or teacher_size <= 0
+                or self._unpredictable_start(student_start, teacher_start)
+            ):
                 distillation_losses.append(student_logits[i].sum() * 0.0)
                 continue
-            self._require_predictable_start(i, student_start, teacher_start)
 
             # Fix 1: logits at start-1 .. start+size-2, so probs[k] predicts token_ids[k].
             student_probs = F.softmax(
@@ -1921,24 +2030,28 @@ class CustomULDLoss(ULDLoss):
 
         return self.distillation_weight * torch.stack(distillation_losses).mean()
 
-    @staticmethod
-    def _require_predictable_start(i, student_start, teacher_start, region=False):
-        """Raise unless both completions start at position 1 or later.
+    def _unpredictable_start(self, student_start, teacher_start) -> bool:
+        """Whether either completion starts at position 0; if so, count it, and the caller
+        skips the row (region) with a zero loss.
 
         Both ULD paths read the logits at start-1 .. start+size-2, because logits[t] predict
         token t + 1. A completion at position 0 has no predictor, and start-1 = -1 would
         silently slice from the END of the row instead. Every layout this trainer builds has
         a prompt: the collator's spans start after the response template or the rendered
-        prompt, the single-region teacher crop keeps `teacher_prompt_length - 1`, and the
-        per-turn teacher pack puts each region at block offset + 1. So this is a
-        construction error, not a data condition to degrade over.
+        prompt, the single-region teacher crop keeps `teacher_prompt_length - 1` (the
+        builder's common prompt length, or, for a teacher reusing the student's input, the
+        batch's earliest completion: `earliest_completion_column`), and the per-turn
+        teacher pack puts each region at block offset + 1. So a completion reaches
+        position 0 only when its row's own input has no prompt: a construction error, not
+        a data condition to degrade over, and ULDAlignmentGuard refuses any such row at
+        the optimizer step, on every rank alike. It is not raised here: this runs on one
+        rank's rows, and the other ranks would wait in backward's collective until the
+        NCCL timeout.
         """
         if student_start < 1 or teacher_start < 1:
-            kind = "region" if region else "row"
-            raise ValueError(
-                f"ULD {kind} {i}: completion starts at position 0 (student {student_start}, "
-                f"teacher {teacher_start}), so no logit predicts its first token"
-            )
+            self._alignment_unpredictable += 1
+            return True
+        return False
 
     def _merge_probabilities_with_alignment_groups(
         self, probs, alignment_groups, token_ids=None
@@ -2213,17 +2326,19 @@ class CustomULDLoss(ULDLoss):
                         getattr(self, "_uld_scaffold_regions_trimmed", 0) + 1
                     )
 
-            if student_size <= 0 or teacher_size <= 0:
+            # The start check before every start-1 read below (the full-vocab softmax, the
+            # chunked region terms, the OPD slices). The scaffold trim above only moves a
+            # start forward.
+            if (
+                student_size <= 0
+                or teacher_size <= 0
+                or self._unpredictable_start(student_start, teacher_start)
+            ):
                 uld_losses.append(student_logits[row].sum() * 0.0)
                 uld_token_counts.append(0)
                 opd_losses.append(student_logits[row].sum() * 0.0)
                 opd_token_counts.append(0)
                 continue
-            # Before every start-1 read below (the full-vocab softmax, the chunked region
-            # terms, the OPD slices). The scaffold trim above only moves a start forward.
-            self._require_predictable_start(
-                i, student_start, teacher_start, region=True
-            )
 
             # Logits at positions start-1 .. start+size-2: probs[k] predicts token_ids[k]
             # (includes first answer token, excludes prediction after EOS)
@@ -2781,6 +2896,17 @@ def _all_reduce_sum(values, device, distributed: bool) -> list[float]:
     return vec.tolist()
 
 
+def _guard_reduce(accelerator):
+    """ULDAlignmentGuard's `reduce` for this accelerator: _all_reduce_sum over its ranks,
+    or the values as they are when it is not distributed."""
+    distributed = (
+        getattr(accelerator, "distributed_type", DistributedType.NO)
+        != DistributedType.NO
+    )
+    device = getattr(accelerator, "device", torch.device("cpu"))
+    return lambda values: _all_reduce_sum(values, device, distributed)
+
+
 class ULDAlignmentGuard:
     """Refuse to let skipped ULD rows become a run that trains on nothing.
 
@@ -2795,6 +2921,11 @@ class ULDAlignmentGuard:
     So the counts are checked, after being summed over every rank (a rank-local count is
     wrong on N GPUs, and a rank-local raise would hang the other ranks):
 
+    - at every optimizer step: if any row (region), on any rank, was skipped because a
+      completion starts at position 0 (`_alignment_unpredictable`), raise. That is a
+      construction error, not a rate to tolerate; it is counted rather than raised in the
+      loss so that every rank raises here together. Rows counted after the last step (an
+      evaluation) are reduced and refused at train end (`end_train`).
     - at every optimizer step: if every row that reached alignment, on every rank, was
       unaligned, raise. No loss term was computed for the step at all.
     - over each window of `window_steps` optimizer steps (default: the logging window's
@@ -2836,10 +2967,16 @@ class ULDAlignmentGuard:
         `window_steps` is the window to use when the guard was built with 0 (the trainer
         passes its logging window). Raises RuntimeError, on every rank alike, as above.
         """
-        local = [loss_fn._alignment_unaligned, loss_fn._alignment_rows]
+        local = [
+            loss_fn._alignment_unaligned,
+            loss_fn._alignment_rows,
+            loss_fn._alignment_unpredictable,
+        ]
         loss_fn._alignment_unaligned = 0
         loss_fn._alignment_rows = 0
-        unaligned, rows = (int(round(v)) for v in reduce(local))
+        loss_fn._alignment_unpredictable = 0
+        unaligned, rows, unpredictable = (int(round(v)) for v in reduce(local))
+        self._refuse_unpredictable(unpredictable, f"ULD step {step}")
         self._log_unaligned += unaligned
         self._log_rows += rows
         if rows > 0 and unaligned == rows:
@@ -2861,12 +2998,33 @@ class ULDAlignmentGuard:
         if self._win_steps >= window:
             self._judge_window()
 
-    def end_train(self) -> None:
-        """Judge the final, partial window, if training ended inside one. The counts are
-        already summed over ranks, so this needs no collective and raises on every rank
-        alike."""
+    def end_train(self, loss_fn=None, reduce=None) -> None:
+        """Judge what no optimizer step has: the position-0 completions counted since the
+        last one (an evaluation after it), and the final, partial window, if training
+        ended inside one.
+
+        With `loss_fn`, its `_alignment_unpredictable` is drained and summed over ranks with
+        `reduce`, as in end_step. The trainer calls this on every rank, once, at train end,
+        so that reduction is rank-uniform; it runs before either check can raise. The
+        window's counts are already summed over ranks. Raises on every rank alike."""
+        if loss_fn is not None:
+            local = [loss_fn._alignment_unpredictable]
+            loss_fn._alignment_unpredictable = 0
+            (unpredictable,) = (int(round(v)) for v in reduce(local))
+            self._refuse_unpredictable(unpredictable, "ULD, at train end")
         if self._win_steps:
             self._judge_window()
+
+    @staticmethod
+    def _refuse_unpredictable(unpredictable: int, where: str) -> None:
+        if unpredictable > 0:
+            raise RuntimeError(
+                f"{where}: {unpredictable} rows (regions, on the hybrid path) across all "
+                "ranks have a completion at position 0, so no logit predicts their first "
+                "token; they were skipped. Every layout the trainer builds puts a prompt "
+                "before the completion, so these inputs were built wrongly (a row with no "
+                "prompt, for one). Rows evaluated since the previous step count too."
+            )
 
     def _judge_window(self) -> None:
         win_unaligned, win_rows = self._win_unaligned, self._win_rows
@@ -2915,13 +3073,17 @@ class _ULDAlignmentGuardCallback(TrainerCallback):
         return control
 
     def on_train_end(self, args, state, control, **kwargs):
-        # The steps after the last full window, or a run shorter than one.
-        self._trainer._uld_alignment_guard.end_train()
+        # The steps after the last full window, or a run shorter than one, and an
+        # evaluation's position-0 rows after the last optimizer step.
+        self._trainer._uld_alignment_train_end()
         return control
 
     def on_evaluate(self, args, state, control, **kwargs):
         # Rows the loss counted during evaluation are not a training step's; the training
-        # counters were drained at the step that preceded the evaluation.
+        # counters were drained at the step that preceded the evaluation. Not
+        # `_alignment_unpredictable`: a completion at position 0 is refused wherever it
+        # came from, so an evaluated one is left for the guard to refuse at the next step,
+        # or at train end after the last one.
         loss_fn = self._trainer.uld_loss_fn
         loss_fn._alignment_unaligned = 0
         loss_fn._alignment_rows = 0
@@ -3256,11 +3418,26 @@ class CustomGOLDTrainer(GOLDTrainer):
                 teacher_tokenizer=self.teacher_tokenizer,
                 trainer=self,
             )
-            if self.args.uld_reuse_student_input and self.uld_loss_fn.jaccard != 1.0:
-                raise ValueError(
-                    f"uld_reuse_student_input requires identical tokenizers (jaccard=1.0), "
-                    f"but got jaccard={self.uld_loss_fn.jaccard}"
-                )
+            # Computed here, not read from the loss: CustomULDLoss sets `jaccard` only when it
+            # builds the hybrid loss's vocabulary mapping, so without uld_use_hybrid_loss the
+            # check raised AttributeError (#785). And the teacher reads the student's token
+            # ids as its own, so it needs the same id for every token, which a Jaccard index
+            # of 1.0 over the token strings does not imply.
+            if self.args.uld_reuse_student_input:
+                student_vocab = self.processing_class.get_vocab()
+                teacher_vocab = self.teacher_tokenizer.get_vocab()
+                if student_vocab != teacher_vocab:
+                    moved = sum(
+                        1
+                        for tok, i in student_vocab.items()
+                        if tok in teacher_vocab and teacher_vocab[tok] != i
+                    )
+                    raise ValueError(
+                        "uld_reuse_student_input requires identical tokenizers: the teacher "
+                        "reads the student's token ids as its own. Got jaccard="
+                        f"{vocab_jaccard(student_vocab, teacher_vocab):.4f} over the token "
+                        f"strings, and {moved} shared tokens with a different id."
+                    )
 
         # Gated on configuration alone (the loss class), so every rank registers it and the
         # guard's per-step all-reduce runs on every rank alike.
@@ -5288,19 +5465,21 @@ class CustomGOLDTrainer(GOLDTrainer):
         """One optimizer step of ULDAlignmentGuard, from _ULDAlignmentGuardCallback. The
         window defaults to the logging window's length (see ULDAlignmentGuard for when the
         two cover different steps)."""
-        distributed = (
-            getattr(self.accelerator, "distributed_type", DistributedType.NO)
-            != DistributedType.NO
-        )
-        device = getattr(self.accelerator, "device", torch.device("cpu"))
         self._uld_alignment_guard.end_step(
             self.uld_loss_fn,
             state.global_step
             + 1,  # the step being taken; global_step counts completed ones
-            lambda values: _all_reduce_sum(values, device, distributed),
+            _guard_reduce(self.accelerator),
             window_steps=int(
                 getattr(state, "logging_steps", 0) or self.args.logging_steps or 1
             ),
+        )
+
+    def _uld_alignment_train_end(self) -> None:
+        """ULDAlignmentGuard's train-end judgement, from _ULDAlignmentGuardCallback's
+        on_train_end, which every rank reaches once."""
+        self._uld_alignment_guard.end_train(
+            self.uld_loss_fn, _guard_reduce(self.accelerator)
         )
 
     def _student_rows_end_with_eos(self, inputs) -> list[bool]:
@@ -5323,6 +5502,49 @@ class CustomGOLDTrainer(GOLDTrainer):
             else:
                 out.append(False)
         return out
+
+    def _strip_teacher_turn_suffix(self, completion, inputs, row, append_eos) -> str:
+        """Drop the turn suffix (`<|im_end|>\\n`) from the teacher's completion text.
+
+        It is dropped because the student's region ends at its EOS token, and the teacher gets
+        its own EOS appended in its place (`append_eos`). The one case it is kept: the
+        student's labelled region itself ends with the suffix, which happens when the student's
+        EOS is some other token (Qwen2.5 base's `<|endoftext|>` against `<|im_end|>\\n`): the
+        tokenizer cuts a row after its last EOS, so with no EOS in the row nothing is cut, and
+        the collator labels `<|im_end|>` and the newline. Stripping then left both tokens with
+        no teacher counterpart, the alignment left them unconsumed, and the row counted as
+        truncated, so the student's stop position got no ULD term. Keeping the suffix makes
+        both regions end alike. A row ending in the student's EOS is stripped and gets the
+        teacher's EOS.
+
+        A row cut short by max_length is stripped as before, even though the cut can land right
+        after a suffix the student itself generated (on-policy, base student, cut after a
+        generated `<|im_end|>\\n`): then the render ends with two copies, the generated one and
+        the template's, and only the template's is dropped, so the teacher keeps exactly the
+        student's one copy.
+
+        Scope: the fix covers a base student and a teacher whose turn suffix is the same
+        newline-terminated text (ChatML-style). Pairs whose suffixes differ (the suffix is only
+        the teacher's EOS, or one suffix is a prefix of the other) are not fixed and still show
+        in `train/alignment_truncation_rate`. `uld_per_turn_regions` does not reach this helper.
+        """
+        suffix = self._teacher_turn_suffix
+        if not suffix or not completion.endswith(suffix):
+            return completion
+        stripped = completion[: -len(suffix)]
+        labels = inputs.get("labels")
+        if (
+            labels is not None
+            and not (append_eos is not None and append_eos[row])
+            and not stripped.endswith(suffix)
+        ):
+            ids = inputs["input_ids"][row][labels[row] != -100].tolist()
+            text = self.processing_class.decode(
+                ids, skip_special_tokens=False, clean_up_tokenization_spaces=False
+            )
+            if text.endswith(suffix):
+                return completion
+        return stripped
 
     def _pack_teacher_regions(
         self, hidden, teacher_input_ids, teacher_labels, teacher_spans
@@ -5397,7 +5619,10 @@ class CustomGOLDTrainer(GOLDTrainer):
                 teacher_input_ids = inputs["input_ids"]
                 teacher_labels = inputs["labels"]
                 teacher_attention_mask = inputs["attention_mask"]
-                teacher_prompt_length = inputs["prompts"].shape[1]
+                # Not inputs["prompts"].shape[1], the batch's longest prompt: these rows are
+                # left-padded, so a row's completion can start before that column, and the
+                # crop below would cut into it.
+                teacher_prompt_length = earliest_completion_column(inputs["labels"])
             elif (
                 "messages" in inputs
                 and inputs["messages"] is not None
@@ -5490,7 +5715,9 @@ class CustomGOLDTrainer(GOLDTrainer):
                         # <think>...</think> -> full.startswith(prompt) is False -> the slice below is
                         # corrupted -> teacher labels misalign -> ULD loss 0. Gated by config; default
                         # False preserves prior (non-thinking) behavior. The turn-suffix (computed with
-                        # enable_thinking=False) still matches the completion tail and strips <|im_end|>\n.
+                        # enable_thinking=False) still matches the completion tail and strips <|im_end|>\n
+                        # (kept when a base student's labelled region ends with it, see
+                        # _strip_teacher_turn_suffix).
                         # Per ROW, not per run: the corpus is bimodal and one global value renders the
                         # other half wrong. The config flag stays the gate, so an arm that leaves it
                         # false renders exactly as it did before this line existed.
@@ -5531,9 +5758,10 @@ class CustomGOLDTrainer(GOLDTrainer):
                                     stats=_turn_stats,
                                 )
                             )
-                            self._uld_relaxed_boundaries = getattr(
-                                self, "_uld_relaxed_boundaries", 0
-                            ) + _turn_stats.get("relaxed_ws_boundaries", 0)
+                            if self.model.training:  # logged on train lines only
+                                self._uld_relaxed_boundaries = getattr(
+                                    self, "_uld_relaxed_boundaries", 0
+                                ) + _turn_stats.get("relaxed_ws_boundaries", 0)
                             continue
                         teacher_prompt = self.teacher_tokenizer.apply_chat_template(
                             prompt_msgs,
@@ -5558,12 +5786,9 @@ class CustomGOLDTrainer(GOLDTrainer):
                         # confirmed directly, and 94.0% of student answer tokens covered by the trainer's own matcher
                         # against 0.0% before, confirmed by a separate direct measurement. Re-adding the move would offset the teacher by
                         # two tokens and overflow every alignment group again.
-                        if self._teacher_turn_suffix and teacher_completion.endswith(
-                            self._teacher_turn_suffix
-                        ):
-                            teacher_completion = teacher_completion[
-                                : -len(self._teacher_turn_suffix)
-                            ]
+                        teacher_completion = self._strip_teacher_turn_suffix(
+                            teacher_completion, inputs, i, append_eos
+                        )
 
                     prompt_texts.append(teacher_prompt)
                     completion_texts.append(teacher_completion)
@@ -5907,9 +6132,11 @@ class CustomGOLDTrainer(GOLDTrainer):
                     loss = (
                         loss + self.args.hidden_loss_gamma * lmbda_weight * hidden_loss
                     )
-                    ga = max(1, int(self.args.gradient_accumulation_steps))
-                    self._hidden_loss_total += hidden_loss.item()
-                    self._hidden_loss_step_equiv += 1.0 / ga
+                    # Train lines read these; an evaluation pass must not feed them.
+                    if self.model.training:
+                        ga = max(1, int(self.args.gradient_accumulation_steps))
+                        self._hidden_loss_total += hidden_loss.item()
+                        self._hidden_loss_step_equiv += 1.0 / ga
             else:
                 # Original behavior for same tokenizer or when teacher_tokenizer is not provided
                 _need_hidden = self.args.use_hidden_loss
@@ -5964,14 +6191,15 @@ class CustomGOLDTrainer(GOLDTrainer):
 
                     if isinstance(opd_result, tuple):
                         loss, is_stats = opd_result
-                        self._is_stats_accum["mean"] += is_stats["mean"]
-                        self._is_stats_accum["std"] += is_stats["std"]
-                        self._is_stats_accum["min"] += is_stats["min"]
-                        self._is_stats_accum["max"] += is_stats["max"]
-                        self._is_stats_accum["masked_fraction"] += is_stats[
-                            "masked_fraction"
-                        ]
-                        self._is_stats_count += 1
+                        if self.model.training:  # logged on train lines only
+                            self._is_stats_accum["mean"] += is_stats["mean"]
+                            self._is_stats_accum["std"] += is_stats["std"]
+                            self._is_stats_accum["min"] += is_stats["min"]
+                            self._is_stats_accum["max"] += is_stats["max"]
+                            self._is_stats_accum["masked_fraction"] += is_stats[
+                                "masked_fraction"
+                            ]
+                            self._is_stats_count += 1
                     else:
                         loss = opd_result
                 elif self.args.use_distillm2:
@@ -6016,9 +6244,11 @@ class CustomGOLDTrainer(GOLDTrainer):
                     )
 
                     # Track for logging
-                    ga = max(1, int(self.args.gradient_accumulation_steps))
-                    self._hidden_loss_total += hidden_loss.item()
-                    self._hidden_loss_step_equiv += 1.0 / ga
+                    # Train lines read these; an evaluation pass must not feed them.
+                    if self.model.training:
+                        ga = max(1, int(self.args.gradient_accumulation_steps))
+                        self._hidden_loss_total += hidden_loss.item()
+                        self._hidden_loss_step_equiv += 1.0 / ga
 
                     # Free hidden states
                     del outputs_student, outputs_teacher
@@ -6076,7 +6306,19 @@ class CustomGOLDTrainer(GOLDTrainer):
             )
             if isinstance(self.uld_loss_fn, CustomULDLoss):
                 uld_kwargs["vllm_logprobs"] = vllm_lp
-            loss = self.uld_loss_fn(**uld_kwargs)
+            # The loss object's counters feed train log lines only: an evaluation call leaves
+            # them as they were (see CustomULDLoss._TRAIN_LOG_STATS).
+            eval_stats = (
+                None
+                if self.model.training
+                or not hasattr(self.uld_loss_fn, "snapshot_train_log_stats")
+                else self.uld_loss_fn.snapshot_train_log_stats()
+            )
+            try:
+                loss = self.uld_loss_fn(**uld_kwargs)
+            finally:
+                if eval_stats is not None:
+                    self.uld_loss_fn.restore_train_log_stats(eval_stats)
 
             # If ULD hybrid mode produced per-step matched/unmatched components, accumulate them for logging.
             # Use gradient_accumulation_steps to mirror Trainer's windowing behavior.
@@ -6106,12 +6348,24 @@ class CustomGOLDTrainer(GOLDTrainer):
                     else 0.0
                 )
 
-                self._matched_sum += matched_val * step_eq
-                self._unmatched_sum += unmatched_val * step_eq
-                self._sampled_opd_sum += sampled_opd_val * step_eq
-                self._matched_step_eq += step_eq
-                self._unmatched_step_eq += step_eq
-                self._sampled_opd_step_eq += step_eq
+                if self.model.training:
+                    self._matched_sum += matched_val * step_eq
+                    self._unmatched_sum += unmatched_val * step_eq
+                    self._sampled_opd_sum += sampled_opd_val * step_eq
+                    self._matched_step_eq += step_eq
+                    self._unmatched_step_eq += step_eq
+                    self._sampled_opd_step_eq += step_eq
+                else:
+                    # trl's convention (GOLDTrainer.log): a per-mode list, averaged and
+                    # prefixed `eval_` on the evaluation log line, then cleared. The train
+                    # accumulators above are summed over a window and all-reduced, so an
+                    # evaluation batch added to them lands in the NEXT training log line.
+                    self._metrics["eval"]["matched_loss"].append(matched_val)
+                    self._metrics["eval"]["unmatched_loss"].append(unmatched_val)
+                    if self.args.uld_hybrid_sampled_opd_weight > 0:
+                        self._metrics["eval"]["sampled_opd_loss"].append(
+                            sampled_opd_val
+                        )
 
         empty_cache()
 
@@ -6458,5 +6712,31 @@ class CustomGOLDTrainer(GOLDTrainer):
             and self.uld_loss_fn._reward_html_buffer
         ):
             self.uld_loss_fn._flush_reward_html(self.state.global_step)
+
+        # The eval_* values appended in compute_loss are rank-local (eval_loss is gathered by the
+        # Trainer), so average them over ranks here. Sum/count rather than a gather in
+        # compute_loss: that call site sits behind state (`hasattr(last_matched_loss)`, a
+        # per-row loop), and one rank skipping it would hang the others. Here the vector has a
+        # fixed length and the gate is the config only, so every rank makes this one call;
+        # a rank with no values contributes zeros. The result replaces each list with its
+        # global mean, which is what trl's per-mode average then logs.
+        if mode == "eval" and getattr(self, "use_uld_loss", False):
+            keys = ("matched_loss", "unmatched_loss", "sampled_opd_loss")
+            vals = [self._metrics["eval"].get(k, []) for k in keys]
+            device = (
+                self.accelerator.device
+                if hasattr(self.accelerator, "device")
+                else torch.device("cpu")
+            )
+            reduced = _all_reduce_sum(
+                [sum(v) for v in vals] + [len(v) for v in vals],
+                device,
+                getattr(self.accelerator, "distributed_type", DistributedType.NO)
+                != DistributedType.NO,
+            )
+            sums, counts = reduced[:3], reduced[3:]
+            for k, total, n in zip(keys, sums, counts):
+                if n > 0:
+                    self._metrics["eval"][k] = [total / n]
 
         super().log(logs, start_time)

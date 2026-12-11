@@ -22,6 +22,9 @@ import pytest
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _ASSETS = _REPO / "configurations" / "assets"
+# A templated environment's own steps (e.g. skypilot-lsf/steps/), copied beside it
+# when it is rendered into the GB home's assets.
+_TEMPLATES = _REPO / "configurations" / "templates" / "environments"
 _BUILTINS = _REPO / "src" / "gbserver" / "builtins" / "steps"
 _STEP_URI = re.compile(r"step_uri:\s*[\"']?space://steps/([\w./-]+?)[\"']?\s*$", re.M)
 
@@ -34,8 +37,10 @@ def _recipe_step_uris():
 
 def _step_exists(path: str) -> bool:
     """A published step at any environment level, or a gbserver builtin."""
-    return any(_ASSETS.glob(f"**/steps/{path}/step.yaml")) or any(
-        _BUILTINS.glob(f"*/{path}/step.yaml")
+    return (
+        any(_ASSETS.glob(f"**/steps/{path}/step.yaml"))
+        or any(_TEMPLATES.glob(f"*/steps/{path}/step.yaml"))
+        or any(_BUILTINS.glob(f"*/{path}/step.yaml"))
     )
 
 

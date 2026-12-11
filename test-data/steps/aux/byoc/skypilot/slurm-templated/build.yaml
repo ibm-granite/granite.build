@@ -1,0 +1,44 @@
+granite.build:
+  name: skypilot-slurm-templated-byoc-test
+  targets:
+    byoc-run:
+      # The templated skypilot-slurm environment, rendered by `make templated-envs`.
+      environment_uri: space://home/environments/skypilot-slurm
+      # To test environment changes, copy your rendered one
+      # ($GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml)
+      # next to this build.yaml, edit it, and use the build's own directory instead.
+      # Don't commit the copy: it holds your site's values.
+      # environment_uri: file:.   # ./environment.yaml
+      inputs:
+        # env:// input: a no-op pull; it just flows to the command as a binding.
+        env_input:
+          uri: "env:///tmp/gb-env-input.txt"
+      outputs:
+        # env:// output: registered inline from the command's GB_ARTIFACT marker.
+        env_output:
+          uri: "env:///tmp/gb-byoc-output.txt"
+          type: fileset
+      steps:
+        # The byoc step from the Space rendered by `make space` (the local source).
+        - step_uri: space://steps/aux/byoc
+          config:
+            poll_interval_seconds: 5
+            # CPU-only: the environment's CPU partition (a GPU partition may reject GPU-less
+            # jobs). It carries no GPU constraint, so there is nothing to clear.
+            zone: "{{ environment.variables.CPU_PARTITION }}"
+            byoc_config:
+              # Bare launcher node (no container).
+              image: ""
+              repo: "https://github.com/octocat/Hello-World.git"
+              ref: ""
+              workdir: "code"
+              # run requires this sentinel, so SUCCESS proves setup_command ran.
+              setup_command: >-
+                echo byoc-setup-ran > code/setup_marker
+              command: >-
+                test -f code/setup_marker;
+                echo "setup marker: $(cat code/setup_marker)";
+                echo "env input path: {{ bindings.env_input.binding.path }}";
+                echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:/tmp/gb-byoc-output.txt"
+            compute_config:
+              num_gpus_per_node: 0

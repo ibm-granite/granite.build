@@ -8,18 +8,18 @@ released step as its `README.md`.
 | | Where | Change it where? |
 |---|---|---|
 | `step-template.yaml` | here | here |
-| `src/run-sft.sh`, `src/render_sft_config.py` | here, near-verbatim ports (the renderer carries most of the 94 tests) | **upstream**, then re-sync |
+| `src/run-sft.sh` | here, a near-verbatim port | **upstream**, then re-sync |
+| `src/render_sft_config.py` | here; began as an upstream port, edited since (local changes in `steps/train/distill/src/VENDORED.md`); the renderer carries most of the tests | here |
 | `test/test_step_template.py` | here | here |
-| `test/test_render_sft_config.py` | here, near-verbatim port | **upstream**, then re-sync |
+| `test/test_render_sft_config.py` | here; began as an upstream port, edited since (see `VENDORED.md`) | here |
 | `sft.py`, `render_common`, `tracking.py` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## The newline compensation lives here, not in the ported files
 
 `response_template`'s trailing newline cannot cross gbserver's config fill as a real character
 (see USAGE.md). That is a property of **granite.build's transport**, so the decode is in this
-step's `run:` block rather than in `render_sft_config.py` — which stays verbatim. `logit-distill`
-solved the same problem in its own renderer because that renderer is ours to change; this one is
-not.
+step's `run:` block rather than in `render_sft_config.py`, which stays free of a transport
+workaround. `logit-distill` solved the same problem in its own renderer.
 
 ## What the ported test suite changed
 

@@ -22,7 +22,8 @@ from gbserver.utils.template import fill_template
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SKYPILOT = REPO_ROOT / "configurations/assets/environments/skypilot"
-LSF = SKYPILOT / "lsf/ibm-bluevela/steps"
+# The BlueVela LSF environment is pluggable (space://home/environments/skypilot-lsf).
+LSF = REPO_ROOT / "configurations/templates/environments/skypilot-lsf/steps"
 # The evals are shared by every SkyPilot env (#664); the openinstruct steps are LSF's.
 SHARED = SKYPILOT / "steps"
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for SkyPilot HPC (slurm/lsf) control-plane SSH resilience.
+"""Tests for SkyPilot HPC (slurm) control-plane SSH resilience.
 
 Covers the defenses added after a bluevela launch failed with
 ``ValueError: Failed to get partitions for cluster bluevela`` whose real cause was
@@ -81,7 +81,7 @@ _GENERIC_NETWORK_MSGS = [
 
 
 @pytest.mark.parametrize("msg", _GENERIC_NETWORK_MSGS)
-@pytest.mark.parametrize("cloud", ["slurm", "lsf", "slurm/bluevela", "LSF"])
+@pytest.mark.parametrize("cloud", ["slurm", "slurm/bluevela", "SLURM"])
 def test_generic_network_error_is_transient_on_hpc(msg, cloud):
     """On the HPC SSH path these mean the control-plane SSH blipped — retry.
 
@@ -207,7 +207,7 @@ class TestIsTransientSshError:
         assert _is_transient_ssh_error(ValueError(msg), cloud="k8s") is True
 
     @pytest.mark.parametrize("msg", _GENERIC_NETWORK_MSGS)
-    @pytest.mark.parametrize("cloud", ["slurm", "lsf", "slurm/bluevela", "LSF"])
+    @pytest.mark.parametrize("cloud", ["slurm", "slurm/bluevela", "SLURM"])
     def test_generic_network_error_fails_over_on_hpc(self, msg, cloud):
         """Generic TCP/DNS wording is an SSH blip only on the HPC path — fail over."""
         assert _is_transient_ssh_error(ValueError(msg), cloud=cloud) is True
@@ -227,7 +227,7 @@ class TestIsTransientSshError:
             "Resources unavailable",
         ],
     )
-    @pytest.mark.parametrize("cloud", ["slurm", "lsf", None])
+    @pytest.mark.parametrize("cloud", ["slurm", None])
     def test_capacity_error_does_not_fail_over(self, msg, cloud):
         assert _is_transient_ssh_error(ValueError(msg), cloud=cloud) is False
         # Sanity: the provision classifier still treats capacity as retriable.

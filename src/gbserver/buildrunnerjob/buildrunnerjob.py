@@ -19,12 +19,16 @@ import yaml
 from kubernetes_asyncio import client
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from gbcommon.types.constants import DEFAULT_GH_DOMAIN, ENV_VAR_GH_DOMAIN
 from gbcommon.types.testing import get_exported_gbtest_env_vars
 from gbserver.buildrunner.abstractbuildrunner import AbstractBuildRunner
 from gbserver.buildrunner.build_utils import finalize_build_status
 from gbserver.environment.k8s import AtomicApiClient
+from gbserver.environment.skypilot_sky_key import REUSE_LOGIN_KEY_ENV_VAR
+from gbserver.lineage.jobstats import _resolve_lineage_provider
 from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.storage.stored_build import StoredBuild
+from gbserver.types import constants
 from gbserver.types.constants import (
     BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
     BUILDRUNNERJOB_CONFIGMAP_NAME,
@@ -35,16 +39,17 @@ from gbserver.types.constants import (
     BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     DEFAULT_GH_API_ENDPOINT,
     DEFAULT_ROOT_WORKSPACE_DIR,
-    ENV_VAR_GBSERVER_K8S_USE_ASPERA,
-    ENV_VAR_GBSERVER_LSF_USE_ASPERA,
-    GB_ENVIRONMENT_CONFIG,
+    ENV_VAR_LINEAGE_PROVIDER,
+    ENV_VAR_WANDB_BASE_URL,
+    ENV_VAR_WANDB_PROJECT,
     GBSERVER_GBSERVER_IMAGE_TAG,
     GBSERVER_GITHUB_TOKEN,
     GBSERVER_METRICS_AUTH_TOKEN,
     GBSERVER_METRICS_ENDPOINT,
-    K8S_USE_ASPERA,
-    LSF_USE_ASPERA,
+    GBSERVER_WANDB_BASE_URL,
+    GBSERVER_WANDB_PROJECT,
 )
+from gbserver.types.deployment import forwarded_settings_env
 from gbserver.types.status import Status
 from gbserver.utils.logger import get_logger
 from gbserver.utils.template import fill_template
@@ -91,26 +96,36 @@ class BuildRunnerJob(AbstractBuildRunner):
         # it (and its build) running, since the runner pod outlives the watcher.
         self.is_detach_requested = False
         self.is_running = False
-        curr_env = GB_ENVIRONMENT_CONFIG
         # The exact image tag with commit will be specified in env var in the container
         self.override_image = BUILDRUNNERJOB_IMAGE_OVERRIDE
-        assert self.override_image != "", "invalid build-runner image"
-        image_namespace = f"/gb-{curr_env.env.lower()}/"
-        self.override_image = self.override_image.replace("/gb-prod/", image_namespace)
+        assert self.override_image, (
+            "no build-runner image: set GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE "
+            "or GBSERVER_IMAGE_REPOSITORY"
+        )
         if GBSERVER_GBSERVER_IMAGE_TAG is not None:
             image_without_tag, _ = self.override_image.split(":")
             self.override_image = image_without_tag + ":" + GBSERVER_GBSERVER_IMAGE_TAG
         logger.info("self.override_image: %s", self.override_image)
         # Load the deployment yaml template
-        deployment_path = Path(curr_env.buildwatcher_deployment_yaml).resolve()
+        deployment_path = Path(
+            constants.DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml
+        ).resolve()
         assert deployment_path.is_file(), f"expected '{deployment_path}' to be a file"
         with open(deployment_path, "r", encoding="utf-8") as f:
             self.deployment_yaml_template = f.read()
         logger.info("self.deployment_yaml_template: %s", self.deployment_yaml_template)
         # Data common across builds, used to fill the template
         build_runner_extra_env_vars: dict[str, Any] = {
-            ENV_VAR_GBSERVER_K8S_USE_ASPERA: K8S_USE_ASPERA,
-            ENV_VAR_GBSERVER_LSF_USE_ASPERA: LSF_USE_ASPERA,
+            # Not a deployment setting, but the runner talks to the same GitHub host.
+            ENV_VAR_GH_DOMAIN: DEFAULT_GH_DOMAIN,
+            # The runner records lineage, so it uses this server's lineage settings.
+            ENV_VAR_LINEAGE_PROVIDER: _resolve_lineage_provider(),
+            ENV_VAR_WANDB_BASE_URL: GBSERVER_WANDB_BASE_URL,
+            ENV_VAR_WANDB_PROJECT: GBSERVER_WANDB_PROJECT,
+            # The runner resolves the same deployment settings as this server.
+            **forwarded_settings_env(constants.DEPLOYMENT_SETTINGS),
+            # Fresh ~/.sky per pod: reuse the Slurm login key as sky-key.
+            REUSE_LOGIN_KEY_ENV_VAR: "true",
         }
 
         # Make sure the test env vars are copied to the buildrunner for testing.
@@ -129,7 +144,6 @@ class BuildRunnerJob(AbstractBuildRunner):
             "build_workspace_pvc_name": BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
             "configmap_name": BUILDRUNNERJOB_CONFIGMAP_NAME,
             "termination_grace_period_seconds": BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
-            "dev_staging_prod_env": curr_env.env,
             "build_runner_extra_env_vars": build_runner_extra_env_vars,
         }
         logger.info("self.build_runner_data: %s", self.build_runner_data)

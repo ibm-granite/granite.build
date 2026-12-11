@@ -6,7 +6,7 @@
 # code-server target is sufficient: the trainer takes only the rm_server_url
 # binding, and teardown downs only the rm-server cluster.
 #
-# Three targets on space://environments/skypilot/lsf:
+# Three targets on space://home/environments/skypilot-lsf:
 #   rm-server          — reward-model FastAPI service; emits rm_server_url binding
 #   identityrl-training — openinstruct-rl GRPO trainer; consumes the RM URL, runs
 #                         ~2 optimizer updates, emits a checkpoint output.
@@ -24,7 +24,7 @@ granite.build:
   targets:
     # ─── RM (reward model) server ─────────────────────────────────────
     rm-server:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       outputs:
         # mem:// store: the binding payload is a URL (http://host:8000). env://
         # would round-trip it through filesystem-path normalisation and mangle it
@@ -53,7 +53,7 @@ granite.build:
     # ─── Identity-RL GRPO training (consumes the RM server URL) ────────
     # No code_url input: identity RL runs without a code-server.
     identityrl-training:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         rm_url:
           binding: rm-server.rm_server_url
@@ -146,7 +146,7 @@ granite.build:
 
     # ─── Teardown: down the rm-server cluster once training is done ────
     teardown:
-      environment_uri: space://environments/skypilot/lsf
+      environment_uri: space://home/environments/skypilot-lsf
       inputs:
         # `gate` is the ordering primitive: a target starts only once ALL its
         # input bindings resolve. checkpoint is emitted as the trainer's final

@@ -179,7 +179,9 @@ VLLM_HEALTH_TIMEOUT_SECONDS: 1800
 # must cover the trainer's queue wait plus its run. Raise it for a longer one.
 VLLM_MAX_LIFETIME_SECONDS: 43200
 TOP_P: 0.95
-# The sampled-OPD (REINFORCE-style) loss is a different objective; off.
+# The sampled-OPD (REINFORCE-style) loss is a different objective; off. It needs
+# LMBDA_MODE on-policy, with LMBDA unset or 1 (lmbda 1.0 at every step); the render fails
+# otherwise, ramp included: a ramp draws corpus batches until its end.
 USE_SAMPLED_OPD_LOSS: false
 # Supervise the final assistant turn only. Required true by LOSS_ARM uld (in every
 # mode) and by the sampled-OPD loss (LOSS_ARM sampled_opd or USE_SAMPLED_OPD_LOSS); the
@@ -251,6 +253,36 @@ RESUME_FROM_CHECKPOINT_DIR: ""
 # true: seeded rungs are announced again and their exports re-run, which a ladder
 # still naming them needs. false: CKPT_LADDER must name only the rungs to come.
 RESUME_EMIT_SEEDED: true
+
+# ─── Experiment tracking ──────────────────────────────────────────────
+# One tool per run, for both training targets (train, and train-sft with
+# INCLUDE_SFT): none (the default), wandb, or clearml. wandb needs
+# TRACKING_WANDB_ENTITY and TRACKING_WANDB_PROJECT; clearml needs
+# TRACKING_CLEARML_PROJECT. The render fails on an unknown tool, a chosen tool
+# without its project, or another tool's parameter set. The runs are named
+# <RUN_NAME>-distill and <RUN_NAME>-sft. Each tool talks to its public server
+# (W&B https://api.wandb.ai, ClearML https://api.clear.ml) unless the job's
+# environment or the tool's own config file names another, and the credentials
+# are looked up on the cluster node, the way the tool does: WANDB_API_KEY or a
+# ~/.netrc entry for W&B; CLEARML_API_ACCESS_KEY/SECRET_KEY, CLEARML_AUTH_TOKEN
+# or clearml.conf for ClearML. TRACKING_SECRETS passes them from space secrets.
+# With a tool chosen, none found ends the target before any model loads, and its
+# log says what to set. The project, entity and RUN_NAME may not contain a double
+# quote, $, a backtick, a backslash or a newline: the render fails.
+TRACKING_TOOL: "none"
+TRACKING_WANDB_ENTITY: ""
+TRACKING_WANDB_PROJECT: ""
+TRACKING_CLEARML_PROJECT: ""
+# The credentials, from space secrets: a comma-separated list of variable names, each passed
+# to both training targets from the space secret of the same name, as the granite-switch
+# recipes pass theirs. Only the chosen tool's: WANDB_API_KEY and WANDB_BASE_URL for wandb;
+# CLEARML_API_HOST, CLEARML_WEB_HOST, CLEARML_FILES_HOST, CLEARML_API_ACCESS_KEY and
+# CLEARML_API_SECRET_KEY for clearml. Empty (the default) declares none, and the tool then
+# finds its credentials in the container's $HOME, and a chosen tool with none there ends
+# the target. A declared secret the space does not hold fails the target. For example:
+#   --param TRACKING_SECRETS=WANDB_API_KEY
+#   --param TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY
+TRACKING_SECRETS: ""
 
 # ─── Monitoring ───────────────────────────────────────────────────────
 POLL_INTERVAL_SECONDS: 30

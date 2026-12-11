@@ -7,9 +7,9 @@
 ## Compute environment
 
 With `default_cloud: aws`, SkyPilot **provisions EC2 instances** in your AWS account for each step,
-runs the job, and tears them down on cleanup. Unlike the SSH-provisioned HPC backends
-([SLURM](skypilot-slurm.md), [LSF](skypilot-lsf.md)), there is no SSH reachability file — AWS is
-API-provisioned and reached through AWS credentials.
+runs the job, and tears them down on cleanup. Unlike the SSH-provisioned
+[SLURM](skypilot-slurm.md) backend, there is no SSH reachability file: AWS is API-provisioned and
+reached through AWS credentials.
 
 ## AWS-specific configuration
 
@@ -615,10 +615,10 @@ env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY sky check aws   # expect: AWS:
 ### 4. Run the build standalone
 
 ```bash
-export GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live
+export GBTEST_MODE=live
 # e.g. the fixture test that provisions one t3.medium in us-east-2:
 pytest -s -m extended --strict-markers \
-  test/integration/ibm/buildrunner/skypilot/aws/test_1step_image.py
+  test/integration/standalone/buildrunner/skypilot_aws/test_1step_image.py
 ```
 
 ### How it works / gotchas
@@ -745,4 +745,4 @@ assetstores:
 ## See also
 
 - [SkyPilot overview](skypilot.md) — compute model, launcher fields, inline-config rules
-- [SkyPilot on Kubernetes](skypilot-kubernetes.md) · [SLURM](skypilot-slurm.md) · [LSF](skypilot-lsf.md)
+- [SkyPilot on Kubernetes](skypilot-kubernetes.md) · [SLURM](skypilot-slurm.md)

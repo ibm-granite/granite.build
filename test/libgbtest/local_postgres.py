@@ -7,7 +7,7 @@
 ``make postgres-setup`` (scripts/postgres/setup-postgres.sh) starts a local server
 and writes its GBSERVER_SQL_* settings, plus GBTEST_LOCAL_POSTGRES=true, to
 ``$GBTEST_POSTGRES_DIR/postgres.env`` (default <repo>/.cache/gbtest-postgres/).
-Importing this module loads that file in GB_ENVIRONMENT=STANDALONE runs.
+Importing this module loads that file in standalone runs.
 
 gbserver.types.constants reads GBSERVER_SQL_* once, at import, so this module must
 be imported before gbserver is: test/conftest.py imports it first. It deliberately
@@ -31,7 +31,7 @@ import pytest
 from libgbtest.mode import is_live  # imports only os
 
 # gbcommon only: it doesn't import gbserver, so GBSERVER_SQL_* aren't read yet.
-from gbcommon.types.gbenvconfig import is_standalone
+from gbserver.types.deployment import is_standalone_server
 
 _DEFAULT_POSTGRES_DIR = (
     Path(__file__).resolve().parents[2] / ".cache" / "gbtest-postgres"
@@ -55,7 +55,7 @@ def load_local_postgres_env() -> Optional[Path]:
         UserWarning: if the file, which holds the password, is readable or
             writable by group or others (setup writes it 0600).
     """
-    if not is_standalone():
+    if not is_standalone_server():
         return None
     if os.getenv("GBTEST_LOCAL_POSTGRES", "").lower() == "false":
         return None
@@ -106,12 +106,12 @@ def _local_postgres_skip_reason() -> Optional[str]:
     if not GBTEST_LOCAL_POSTGRES:
         return (
             "local test PostgreSQL not configured: run `make postgres-setup` and run "
-            "with GB_ENVIRONMENT=STANDALONE (e.g. `make extended-tests`)"
+            "in standalone runs (e.g. `make extended-tests`)"
         )
     if not HAS_PSYCOPG:
         return (
             "psycopg (PostgreSQL driver) not installed: install the `thirdparty` "
-            "extra, e.g. `make venv` or `make ibm-venv`"
+            "extra, e.g. `make venv`"
         )
     host = os.getenv("GBSERVER_SQL_HOST", "")
     port = os.getenv("GBSERVER_SQL_PORT", "")
@@ -149,11 +149,11 @@ def _hosted_postgres_skip_reason() -> Optional[str]:
     Returns:
         A skip reason, or None when the tests can run.
     """
-    if is_standalone():
+    if is_standalone_server():
         return (
-            'GB_ENVIRONMENT=STANDALONE: its SQL schema ("standalone") doesn\'t exist '
+            'standalone mode: its SQL schema ("standalone") doesn\'t exist '
             "in the hosted database, and the local test PostgreSQL's settings may be "
-            "loaded; run these with GB_ENVIRONMENT=STAGING or DEV"
+            "loaded; run these against a shared server (GBSERVER_MODE=shared)"
         )
     if not is_live("storage"):
         return (
@@ -189,7 +189,6 @@ LOCAL_POSTGRES_TEST_MARKS = [
 PostgreSQL (test/unit/storage/postgres)."""
 
 HOSTED_POSTGRES_TEST_MARKS = [
-    pytest.mark.ibm,
     requires_hosted_postgres,
     pytest.mark.skipif(
         os.environ.get("SKIP_SQL_ADMIN_TESTS", "False").lower() == "true",
@@ -199,5 +198,6 @@ HOSTED_POSTGRES_TEST_MARKS = [
     # conftest would otherwise swap in SQLite.
     pytest.mark.live("storage"),
 ]
-"""``pytestmark`` for SQL storage test modules that run against the hosted PostgreSQL
-(test/integration/ibm/storage/sql)."""
+"""``pytestmark`` for SQL storage test modules that run against a hosted PostgreSQL,
+the one a DEV or STAGING deployment's GBSERVER_SQL_* settings name. Not marked
+``ibm``: a module that also needs IBM infrastructure adds that itself."""

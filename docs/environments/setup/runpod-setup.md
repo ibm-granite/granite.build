@@ -92,7 +92,6 @@ The `--host 0.0.0.0` flag is required so the API is accessible via RunPod's HTTP
 On your laptop, configure gbcli to point at the RunPod proxy URL:
 
 ```bash
-export GB_ENVIRONMENT=STANDALONE
 export GBSERVER_HOST=https://<pod-id>-8080.proxy.runpod.net
 export GBSERVER_API_KEY=<same-key-as-server>
 

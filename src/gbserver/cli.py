@@ -64,6 +64,57 @@ class GraniteBuildServerCLI(click.Group):
         return mod.cli
 
 
+# Long-running server components: they run only in a deployment or under
+# `gbserver standalone` (which passes the mode down), so a missing mode is a
+# misconfiguration, not a request for standalone. Not rest-server-worker: it
+# only re-runs this init in each REST worker, which inherits rest-server's env.
+_SERVER_COMPONENTS = {
+    "rest-server",
+    "build-watch",
+    "build-runner",
+    "lineage-watch",
+    "lineage-indexer",
+}
+
+
+def _require_explicit_mode() -> None:
+    """Refuse to start a server component whose mode nothing names."""
+    ctx = click.get_current_context()
+    if ctx.invoked_subcommand not in _SERVER_COMPONENTS or "--help" in ctx.args:
+        return
+    from gbserver.types.deployment import mode_is_explicit
+
+    if not mode_is_explicit():
+        raise click.UsageError(
+            f"'gbserver {ctx.invoked_subcommand}' needs an explicit mode: set "
+            "GBSERVER_MODE=shared (or standalone), or use 'gbserver standalone'."
+        )
+
+
+def _require_shared_settings() -> None:
+    """Refuse to run a shared server on standalone defaults (e.g. the SQL schema),
+    and warn about the expected settings it leaves at them."""
+    subcommand = click.get_current_context().invoked_subcommand
+    if subcommand == "standalone":
+        return  # it forces standalone mode itself
+    from gbserver.types import constants
+    from gbserver.types.deployment import (
+        defaulted_shared_settings,
+        missing_shared_settings,
+    )
+
+    missing = missing_shared_settings(constants.DEPLOYMENT_SETTINGS)
+    if missing:
+        raise click.UsageError(
+            f"Shared mode requires {', '.join(missing)} (env var, or a "
+            "GBSERVER_DEPLOYMENT_CONFIG file)."
+        )
+    if subcommand in _SERVER_COMPONENTS:  # not for one-off admin commands
+        defaulted = defaulted_shared_settings(constants.DEPLOYMENT_SETTINGS)
+        for name, value in defaulted.items():
+            logger.warning("Shared mode: %s is unset; using %r.", name, value)
+
+
 @click.command(cls=GraniteBuildServerCLI, context_settings=CONTEXT_SETTINGS)
 @click.option(
     "--log-level",
@@ -122,8 +173,12 @@ def gbserver(
     # current and future commands. No-op outside STANDALONE; idempotent within it.
     # command_standalone makes its own call with the space_dir it alone knows.
     from gbserver.commands.utils import check_and_init_for_standalone
+    from gbserver.types.deployment import warn_legacy_gb_environment
 
+    warn_legacy_gb_environment()
+    _require_explicit_mode()  # before any standalone setup
     check_and_init_for_standalone()
+    _require_shared_settings()
 
     if gb_admin_table_prefix is not None:
         logger.warning(
