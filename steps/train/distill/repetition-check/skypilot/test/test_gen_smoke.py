@@ -140,10 +140,10 @@ def test_the_prompts_are_raw_completions():
 
 def test_decoding_is_greedy():
     """Sampling would hide the failure. Temperature is what lets a narrowed
-    distribution still look varied, and df8512e0's MultiPL-E ran at temperature 0.2 on
-    a model with an effective branching factor of 1.49 -- effectively greedy already,
-    which is why it degenerated there and not elsewhere. generate_rung needs a GPU, so
-    this reads its source."""
+    distribution still look varied, and the MultiPL-E run that caught the collapse ran
+    at temperature 0.2 on a model with an effective branching factor of 1.49 --
+    effectively greedy already, which is why it degenerated there and not elsewhere.
+    generate_rung needs a GPU, so this reads its source."""
     import inspect
 
     import gen_smoke

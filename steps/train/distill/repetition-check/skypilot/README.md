@@ -5,8 +5,8 @@ released step as its `README.md`.
 
 Greedy-decodes eight raw prompts (code in five languages, three short prose prompts)
 from each exported checkpoint of a ladder and measures the fraction of generated lines
-inside a run of three or more identical lines. That is the failure build df8512e0's
-distilled model showed ("// (true)" about fifty times running), which no training-time
+inside a run of three or more identical lines. That is the failure a distilled model
+showed in a test run ("// (true)" about fifty times running), which no training-time
 metric saw. The detector, the reason it gates on runs rather than on adjacent repeats,
 and the measurements behind both are in [`src/gen_smoke.py`](src/gen_smoke.py).
 

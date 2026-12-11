@@ -4,7 +4,7 @@
 
 The run script is rendered with gbserver's own template filler and executed against a
 stand-in interpreter that records its argv, so a rung list that does not reach the
-script whole (build bb779f1f) fails here.
+script whole (a failure found in a test run) fails here.
 """
 
 import json
@@ -55,9 +55,9 @@ def launcher(step):
     return step["environment_configs"]["Skypilot"]["launchers"]["gen_smoke"]["config"]
 
 
-def test_it_is_an_lsf_skypilot_step(step):
+def test_it_is_a_slurm_skypilot_step(step):
     assert step["name"] == "repetition-check"
-    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
 
 def test_it_declares_the_output_it_registers(step):

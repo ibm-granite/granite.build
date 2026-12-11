@@ -46,7 +46,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: gen_smoke
     launchers:
@@ -69,10 +68,10 @@ environment_configs:
           # backslash-continued argument list. Jinja block tags are not trimmed here, so
           # every one of them leaves a blank line where it stood, and a blank line after
           # a `\` ends the command -- bash then runs the next rung as a program name.
-          # That is build bb779f1f: `line 26: 500:/proj/.../export-500: No such file or
-          # directory`, python reached with no rungs, and `bash -n` green throughout,
-          # because `500:/path` is a valid command. Blank lines BETWEEN array appends
-          # are inert, which is the whole point.
+          # That failure was found in a test run: `line 26: 500:<shared-fs>/export-500:
+          # No such file or directory`, python reached with no rungs, and `bash -n`
+          # green throughout, because `500:/path` is a valid command. Blank lines
+          # BETWEEN array appends are inert, which is the whole point.
           run: |
             set -euo pipefail
             echo "=== repetition-check on $(hostname) ==="
