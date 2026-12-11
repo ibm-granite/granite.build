@@ -11,11 +11,11 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
 from gbserver.environment.skypilot import _LoginNodeRotator
 from gbserver.environment.skypilot_sky_key import (
-    SKYPILOT_USER_ID_ENV_VAR,
+    REUSE_LOGIN_KEY_ENV_VAR,
     install_sky_key,
 )
 
-USER_ID = "gb-runner"
+USER_HASH = "abc12345"
 
 
 def _ed25519_key() -> tuple[str, str]:
@@ -53,7 +53,7 @@ def _rsa_pem_key() -> tuple[str, str]:
 
 
 def _key_dir(home: Path) -> Path:
-    return home / ".sky" / "clients" / USER_ID / "ssh"
+    return home / ".sky" / "clients" / USER_HASH / "ssh"
 
 
 def _write_login_key(tmp_path: Path, private: str, name: str = "login.key") -> Path:
@@ -65,7 +65,8 @@ def _write_login_key(tmp_path: Path, private: str, name: str = "login.key") -> P
 
 @pytest.fixture(name="home")
 def fixture_home(tmp_path, monkeypatch) -> Path:
-    monkeypatch.setenv(SKYPILOT_USER_ID_ENV_VAR, USER_ID)
+    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "true")
+    monkeypatch.setattr("sky.utils.common_utils.get_user_hash", lambda: USER_HASH)
     h = tmp_path / "home"
     h.mkdir()
     return h
@@ -87,20 +88,19 @@ def test_installs_login_key_as_sky_key(home, tmp_path, make_key):
     assert stat.S_IMODE(key_dir.stat().st_mode) == 0o700
 
 
-def test_noop_without_user_id(home, tmp_path, monkeypatch):
-    monkeypatch.delenv(SKYPILOT_USER_ID_ENV_VAR)
+def test_noop_without_flag(home, tmp_path, monkeypatch):
+    monkeypatch.delenv(REUSE_LOGIN_KEY_ENV_VAR)
     login = _write_login_key(tmp_path, _ed25519_key()[0])
 
     assert install_sky_key(str(login), home=home) is False
     assert not (home / ".sky").exists()
 
 
-def test_rejects_invalid_user_id(home, tmp_path, monkeypatch):
-    monkeypatch.setenv(SKYPILOT_USER_ID_ENV_VAR, "../evil")
+def test_write_failure_does_not_raise(home, tmp_path):
     login = _write_login_key(tmp_path, _ed25519_key()[0])
+    (home / ".sky").write_text("not a directory")
 
     assert install_sky_key(str(login), home=home) is False
-    assert not (home / ".sky").exists()
 
 
 @pytest.mark.parametrize("identity_file", [None, ""])

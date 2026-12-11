@@ -115,22 +115,19 @@ See [Inline SkyPilot config](skypilot.md#inline-skypilot-config-cluster_ssh_conf
 #### The login key and `authorized_keys`
 
 SkyPilot reaches compute nodes through an `sshd` that trusts only the cluster user's
-`~/.ssh/authorized_keys`, so each launch makes sure SkyPilot's own key (`sky-key`) is listed there and
-appends it if not. On Kubernetes deployments every build runs in a fresh build-runner pod, so SkyPilot
-would generate a new key, and add a new `authorized_keys` line, on every build. To avoid that, build
-runners set `SKYPILOT_USER_ID=gb-runner` and, before a Slurm launch, install the launch target's
-`IdentityFile`/`IdentityKey` as `sky-key`. Since the login key is normally already in
-`authorized_keys`, nothing is appended. Limits:
+`~/.ssh/authorized_keys`, and each launch appends SkyPilot's own key (`sky-key`) there if it is
+missing. Build-runner pods start with an empty `~/.sky`, so SkyPilot would add a new key on every
+build. Build runners therefore install the launch target's `IdentityFile`/`IdentityKey` as `sky-key`
+before a Slurm launch; the login key is already listed, so nothing is appended. Limits:
 
-- If login does not go through `authorized_keys` (certificates such as `IdentityStepCert`, or an
-  `AuthorizedKeysCommand`), SkyPilot's key is appended, once per build-runner pod.
-- A build runner keeps the first `sky-key` it has (a Kubernetes step's, or the first Slurm cluster's
-  login key), so later launches to a cluster with a different login key still append once.
-- A standalone gbserver does not set `SKYPILOT_USER_ID` and keeps SkyPilot's own key, which persists
-  in `~/.sky`, so it adds one line per cluster in total.
+- If login does not go through `authorized_keys` (`IdentityStepCert`, `AuthorizedKeysCommand`),
+  SkyPilot's key is appended once per build.
+- A runner keeps the first `sky-key` it has (from a Kubernetes step, or the first Slurm cluster), so
+  a later launch to a cluster with a different login key appends once.
+- A standalone gbserver keeps SkyPilot's own key, which persists in `~/.sky`.
 
-Keys added before this change stay in `authorized_keys` until removed by hand. SkyPilot keys are plain
-`ssh-rsa` lines, so check each against the keys that should be there before deleting it.
+Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
+so check each against the keys that should be there before deleting it.
 
 #### Multiple login nodes (`HostName` list)
 
