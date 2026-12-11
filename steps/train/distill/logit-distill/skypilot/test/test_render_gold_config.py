@@ -22,9 +22,9 @@ import yaml
 _RENDER = Path(__file__).resolve().parent.parent / "src" / "render_gold_config.py"
 
 _REQUIRED = {
-    "--model-name-or-path": "/proj/kd/student_overlays/granite-4.1-3b-base-hub",
-    "--teacher-model-name-or-path": "/proj/kd/teacher_overlays/granite-4.2-30b",
-    "--dataset-name": "/proj/kd/data/subsampled_0.4_shuffled_nothink.jsonl",
+    "--model-name-or-path": "/shared/models/student_overlays/granite-4.1-3b-base-hub",
+    "--teacher-model-name-or-path": "/shared/models/teacher_overlays/granite-4.2-30b",
+    "--dataset-name": "/shared/data/subsampled_0.4_shuffled_nothink.jsonl",
 }
 
 
@@ -383,7 +383,7 @@ class TestTrainerContract:
 
 
 class TestSchemaMatchesTheValidatedConfigs:
-    """The emitted key set must match kd-sandbox/configs/gold/, exactly.
+    """The emitted key set must match the validated reference configs, exactly.
 
     The trainer parses its config with TRL's ``parse_args_and_config``, which
     rejects unknown top-level keys rather than ignoring them. So an extra or
@@ -395,12 +395,12 @@ class TestSchemaMatchesTheValidatedConfigs:
 
         ValueError: Unknown arguments from config file: ['--min_lr', '1e-06']
 
-    after 52 minutes. These lists are transcribed from the validated configs on
-    /proj, so a drift in either direction fails here in milliseconds instead.
+    after 52 minutes. These lists are transcribed from the validated reference
+    configs, so a drift in either direction fails here in milliseconds instead.
     """
 
-    # Off-policy keys, from
-    # kd-sandbox/configs/gold/granite-4.1-3b_from-4.2-30b_*_node2.yaml
+    # Off-policy keys, from the validated reference configs
+    # (granite-4.1-3b from granite-4.2-30b, node2)
     # minus its on-policy block.
     EXPECTED_OFF_POLICY = {
         "model_name_or_path",
@@ -1064,8 +1064,8 @@ class TestTrainerKeyCheck:
     """--verify-trainer-accepts-keys imports the delivered CustomGOLDConfig, and through it
     TRL. Faked here so the suite needs neither. The fake TRL stores a plain bool guard, as
     trl 1.x does: trl 0.26's (bool, version) tuple for _vllm_ascend_available, which made
-    the import fail and read as a missing package (the ck2500 lmbda-ramp arms, fe650626,
-    ae922fd7), is gone upstream, and the renderer no longer unwraps it (#676)."""
+    the import fail and read as a missing package (twice, on the lmbda-ramp arms),
+    is gone upstream, and the renderer no longer unwraps it (#676)."""
 
     _RAMP = [
         "--vllm-num-servers",

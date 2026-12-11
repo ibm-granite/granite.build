@@ -20,14 +20,6 @@ released step as its `README.md`.
 The package and this step's `src/` are baked into the shared CPU image under `$DISTILL_HOME`
 (`/opt/distill`); nothing is cloned or mounted at launch.
 
-## The fixture is two targets, and that is forced
-
-`test-data/lsf/build.yaml` runs align -> corpus rather than testing this step alone, because no
-pre-existing tokenizer on BlueVela has a `{% generation %}` block tag (see USAGE.md). A
-single-target fixture pointed at any `/proj` overlay fails with an empty assistant mask — the
-step refusing correctly. So the align target is the only source of a usable tokenizer, and the
-fixture proves the cross-target binding as a side effect.
-
 ## Tests
 
 ```bash
