@@ -5,9 +5,10 @@ granite.build:
   # (same as build.yaml); `multi-challenge-fetch` copies its output dir (generation.json and the
   # per-item responses under items/, which the score phase reads) back with scp on the local Bash
   # environment; `multi-challenge` scores it in the CPU image on the local Docker environment.
-  # Needs a standalone gbserver (Bash, Docker), `ssh -F ~/$${SCORE_SSH_CONFIG} $${SCORE_REMOTE_HOST}`
-  # working for the gbserver user, and the EVAL_JUDGE_API_KEY gb secret. Shares
-  # parameters.yaml with build.yaml.
+  # Needs a standalone gbserver (Bash, Docker), `ssh -F ~/$${SCORE_SSH_CONFIG} <cluster>` working
+  # for the gbserver user, and the EVAL_JUDGE_API_KEY gb secret. SCORE_REMOTE_HOST is required:
+  # the `Host` alias in SCORE_SSH_CONFIG (the SLURM environment's CLUSTER name), passed with
+  # --param SCORE_REMOTE_HOST=<cluster>. Shares parameters.yaml with build.yaml.
   retries:
     max_retries: $${MAX_RETRIES}
     target_reuse_enabled: true
@@ -62,6 +63,7 @@ granite.build:
                 HOME_DIR=$(/usr/bin/getent passwd "$(/usr/bin/id -u)" | /usr/bin/cut -d: -f6);
                 SRC="{{ bindings.generation.binding.path }}"; SRC_DIR="${SRC%/*}";
                 DEST="$GB_BASH_OUTPUT_DIR/${SRC_DIR##*/}"; /usr/bin/rm -rf "$DEST";
+                test -n "$${SCORE_REMOTE_HOST}" || { echo "fetch: SCORE_REMOTE_HOST is empty: pass --param SCORE_REMOTE_HOST=<the SSH Host alias in SCORE_SSH_CONFIG>"; exit 1; };
                 /usr/bin/scp -r -F "$HOME_DIR/$${SCORE_SSH_CONFIG}" -o BatchMode=yes
                 "$${SCORE_REMOTE_HOST}:$SRC_DIR" "$GB_BASH_OUTPUT_DIR/";
                 test -s "$DEST/generation.json" || { echo "fetch: no $DEST/generation.json"; exit 1; };

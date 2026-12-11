@@ -60,9 +60,13 @@ LOG_RETRIEVAL_INTERVAL_SECONDS: 300
 #   gb build start -f recipes/evals/judged/multi-challenge/skypilot/build-local.yaml --space <space> \
 #     --param OUTPUT_ROOT=<root> \
 #     --param JUDGE_BASE_URL=<judge-base-url> \
-#     --param JUDGE_MODEL=<judge-model> --param LIMIT=5
+#     --param JUDGE_MODEL=<judge-model> --param LIMIT=5 \
+#     --param SCORE_REMOTE_HOST=<cluster>
 # SCORE_CPUS / SCORE_MEMORY above size the local container.
-SCORE_REMOTE_HOST: "bluevela"
+# Required by build-local.yaml: the `Host` alias in SCORE_SSH_CONFIG (in gbserver's ~/.slurm/config
+# that is the SLURM environment's CLUSTER name). Pass it with --param SCORE_REMOTE_HOST=<cluster>;
+# build-local.yaml stops before scp when it is empty.
+SCORE_REMOTE_HOST: ""
 # ssh config for SCORE_REMOTE_HOST, relative to the gbserver user's home (the step gets no HOME).
 SCORE_SSH_CONFIG: ".slurm/config"
 
