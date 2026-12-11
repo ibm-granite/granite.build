@@ -472,7 +472,9 @@ class TargetStep(BuildEntity):
 
         # --- Render template ---
         raw_text = step_default_file_path.read_text()
-        rendered_text = fill_template(raw_text, full_config, strict=False)
+        rendered_text = fill_template(
+            raw_text, full_config, strict=False, source=str(step_default_file_path)
+        )
         step_cfg_base = yaml.safe_load(rendered_text) or {}
 
         self.step_default_file_path = step_default_file_path
