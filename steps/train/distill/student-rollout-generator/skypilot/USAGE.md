@@ -1,4 +1,4 @@
-# student-rollout-generator (SkyPilot: LSF, SLURM)
+# student-rollout-generator (SkyPilot: SLURM)
 
 Serves a model under vLLM as a long-lived **SERVICE** target and publishes its URL as a
 `mem://` binding, so a training target in a *separate* allocation can reach it. The URL
@@ -109,7 +109,7 @@ directory if that is unset). It:
   `PYTHONPATH` already set by the image itself) — no clone;
 - runs the server with the image's interpreter, `/stage/.venv/bin/python`, with
   `/stage/.venv/bin` prepended to `PATH`;
-- sets `VLLM_RPC_BASE_PATH` and `TMPDIR` to `/tmp/vllm-<user>-<LSF job id>`, created on
+- sets `VLLM_RPC_BASE_PATH` and `TMPDIR` to `/tmp/vllm-<user>-<job id>`, created on
   start (see [The RPC socket path](#the-rpc-socket-path));
 - sets `HF_HOME=/opt/hf-cache`, `VLLM_ATTENTION_BACKEND=FLASH_ATTN`,
   `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` and `OMP_NUM_THREADS=8`, carried
@@ -134,10 +134,10 @@ granite.build:
   name: gold-onpolicy-example
   targets:
     rollout-server:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         model:
-          uri: "env:///proj/.../student"          # the STUDENT, for on-policy GOLD
+          uri: "env://<shared-fs>/models/student"    # the STUDENT, for on-policy GOLD
           type: model
       outputs:
         vllm_url:     {uri: "mem://gold-onpolicy-vllm"}
@@ -147,20 +147,20 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 8}
             launcher_config:
-              resources: {accelerators: "H100:8", cluster: "bluevela", zone: "normal"}
+              resources: {accelerators: "H100:8"}
             vllm_config:
               max_model_len: 16384                    # >= the trainer's max_length
               health_timeout_seconds: 1800
               max_lifetime_seconds: 18000             # backstop; must outlast the run
-              stop_file: "/proj/.../<build>/rollout.stop"  # = the trainer's rollout_stop_file
+              stop_file: "<shared-fs>/builds/<build>/rollout.stop"  # = the trainer's rollout_stop_file
     train:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
-          uri: "env:///proj/.../student"
+          uri: "env://<shared-fs>/models/student"
           type: model
         teacher:
-          uri: "env:///proj/.../teacher"
+          uri: "env://<shared-fs>/models/teacher"
           type: model
         vllm: {binding: rollout-server.vllm_url}
       outputs:
@@ -170,13 +170,13 @@ granite.build:
       steps:
         - step_uri: space://steps/train/distill/logit-distill
           config:
-            rollout_stop_file: "/proj/.../<build>/rollout.stop"
+            rollout_stop_file: "<shared-fs>/builds/<build>/rollout.stop"
             gold_config:
               max_length: 16384
               # ... the rest of the trainer's config
               vllm_num_servers: 1
     teardown:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         gate: {binding: train.checkpoint}            # ordering only
         vllm_cluster: {binding: rollout-server.cluster_name}
@@ -196,16 +196,22 @@ of this graph (its `rollout-server`, `train` and `teardown` targets, in the `ram
 
 ### Status
 
-The shape has run on LSF; it has not yet run on SLURM. In LSF build `9973e766`
-(2026-09-15, the since-retired `gold-onpolicy-smoke` recipe) the trainer synced all 362 parameter tensors to this server over **NCCL** across two
-separate LSF allocations, on both of its steps, and the teardown target ended the
-server. That was the open question this step left: the trainer pushes updated student
-weights over NCCL, not HTTP — the reference launcher's `VLLM_NCCL_COORDINATOR_PORT` — so
-a separate server target means a NCCL process group spanning two allocations. Two
-steps measure plumbing, not distillation quality. The fallback, had it failed, was the
+The shape has run end to end once, on a non-SLURM (LSF) cluster: in a smoke run
+(2026-09-15, the since-retired `gold-onpolicy-smoke` recipe) the trainer synced all
+362 parameter tensors to this server over **NCCL** across two separate allocations, on
+both of its steps, and the teardown target ended the server. That was the open question
+this step left: the trainer pushes updated student weights over NCCL, not HTTP — the
+reference launcher's `VLLM_NCCL_COORDINATOR_PORT` — so a separate server target means
+a NCCL process group spanning two allocations. Two steps measure plumbing, not
+distillation quality. The fallback, had it failed, was the
 `space://steps/train/distill/logit-distill` step's in-allocation role split.
 
-An earlier build, `d77546a9`, allocated this server, health-checked it and wired its
+On SLURM the step has passed its build test (2026-12-08): a single-node, single-GPU
+server launched, passed its health gate, published its URL and cluster name, and was
+torn down by the teardown target. That test runs no trainer, so the cross-allocation
+NCCL check has so far run only on the non-SLURM cluster above.
+
+An earlier run allocated this server, health-checked it and wired its
 address in, but the trainer generated locally (`--use_vllm` was not passed), leaving 8
 H100s idle; the `space://steps/train/distill/logit-distill` step now passes that flag positively in
 both directions.
@@ -215,12 +221,12 @@ both directions.
 | | |
 |---|---|
 | deps + server code | baked into the shared GPU image (`/stage/.venv` + `/opt/distill`), the same image the `space://steps/train/distill/logit-distill` step uses |
-| bsub, enroot, node topology | SkyPilot's LSF provisioner |
+| job submission, container runtime, node topology | SkyPilot's provisioner |
 | readiness, address publication, teardown hook | this step |
 
-The step declares `subtypes: [lsf, slurm]`: it reads only SkyPilot's generic topology
-variables, so one step serves both. The image is an SM90 (H100) build, which is why other
-subtypes are not listed. It has run on LSF, not yet on SLURM.
+The step declares `subtypes: [slurm]`: it reads only SkyPilot's generic topology
+variables, and no LSF cluster remains that could select it. The image is an SM90
+(H100) build, which is why other subtypes are not listed.
 
 ### Why it is a separate target
 
@@ -237,7 +243,7 @@ Splitting the server out dissolves all three:
   step publishes its URL only *after* `/health` passes — so the dependency graph is the
   health gate;
 - a `teardown` target gated on the trainer's checkpoint downs the cluster. That is not
-  optional on LSF: `idle_minutes_to_autostop` is rejected for SSH/HPC clouds, so a
+  optional on an HPC cluster: `idle_minutes_to_autostop` is rejected for SSH/HPC clouds, so a
   SERVICE cluster never autostops and never gets a terminal-status cleanup.
 
 ### Network exposure
@@ -348,9 +354,9 @@ hand.
 
 Teardown is gated on the consumer's output (`binding: <train>.checkpoint`), which a
 failed consumer never emits, and gbserver's schema has no on-failure semantics — so a
-crashed trainer strands this server. LSF SERVICE clusters never autostop either, so
-nothing underneath reclaims it. Build `d77546a9` held 8 H100s that way until they were
-downed by hand. [`stop_file`](#stopping-when-the-trainer-fails) closes that hole for a
+crashed trainer strands this server. SERVICE clusters on HPC clouds never autostop
+either, so nothing underneath reclaims it. A stranded run once held 8 H100s that way
+until they were downed by hand. [`stop_file`](#stopping-when-the-trainer-fails) closes that hole for a
 trainer that exits non-zero; one killed outright (its rank 0 never runs its exit trap)
 still strands the server. `max_lifetime_seconds` is the backstop, not the normal path: the
 `recipes/distill/distill` sets it from `VLLM_MAX_LIFETIME_SECONDS`.
