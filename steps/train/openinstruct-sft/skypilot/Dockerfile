@@ -99,6 +99,9 @@ RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_i
 # upstream's <1.75.2 pin; finetune.py imports it only through optional helpers.
 # wandb is upgraded past upstream's ==0.23.1 pin for its bundled wandb-core Go
 # binary; the step runs it with WANDB_MODE=disabled (see README.md).
+# aiohttp 3.13.4 fixes GHSA-63hf-3vf5-4wqf (CRITICAL in OSV, which quay uses for
+# Python). ray also vendors aiohttp 3.13.2 for its runtime-env agent, which SFT
+# never starts; that copy is deleted, so the agent would import the venv's.
 RUN uv sync --frozen \
  && uv pip install --python .venv/bin/python "clearml==2.1.12" \
  && uv pip uninstall --python .venv/bin/python vllm \
@@ -106,6 +109,9 @@ RUN uv sync --frozen \
       "pillow==13.0.0" "nltk==3.10.4" "litellm==1.84.0" "PyJWT==2.14.0" \
       "Authlib==1.9.5" "fastmcp==3.2.0" "anyio==4.14.2" "GitPython==3.1.59" \
       "certifi==2026.10.19" "cryptography==46.0.7" "wandb==0.31.2" \
+      "aiohttp==3.13.4" \
+ && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
+      .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
  && chmod -R a+rX /opt/open-instruct /opt/uv-python
 
 # The step's scripts. step.yaml's setup:/run: call them at /opt/openinstruct-sft/.

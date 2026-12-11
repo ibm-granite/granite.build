@@ -69,12 +69,20 @@ _PATCHED = {
     "certifi": "2026.10.19",
     "cryptography": "46.0.7",
     "wandb": "0.31.2",
+    "aiohttp": "3.13.4",
 }
 
 
 def test_security_patches_pinned():
     for pkg, version in _PATCHED.items():
         assert f'"{pkg}=={version}"' in _DOCKERFILE, pkg
+
+
+def test_ray_vendored_aiohttp_removed():
+    # ray's runtime-env agent vendors an older aiohttp; the venv's patched one replaces it.
+    agent = ".venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files"
+    assert f"rm -rf {agent}/aiohttp \\\n" in _DOCKERFILE
+    assert f"{agent}/aiohttp-*.dist-info" in _DOCKERFILE
 
 
 def test_nsight_profiler_purged():

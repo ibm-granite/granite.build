@@ -74,6 +74,14 @@ def test_pinned_version_installed(pkg):
     assert importlib.metadata.version(pkg) == _PINS[pkg]
 
 
+def test_ray_vendored_aiohttp_removed():
+    import ray
+
+    agent = pathlib.Path(ray.__file__).parent / "_private/runtime_env/agent/thirdparty_files"
+    assert agent.is_dir()
+    assert not list(agent.glob("aiohttp*"))
+
+
 def test_vllm_removed():
     with pytest.raises(importlib.metadata.PackageNotFoundError):
         importlib.metadata.version("vllm")
