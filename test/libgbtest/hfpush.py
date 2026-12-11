@@ -6,7 +6,8 @@ A fixture's build.yaml names its pushed datasets with two placeholders:
 
   ``hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/<name>___GBTEST_HF_PUSH_RUN__``
 
-Before the build runs, :class:`HfPushCleanupMixin` replaces them with the push
+Before the build runs, :class:`HfPushCleanupMixin` (or ``hf_push_cleanup: true``
+in the buildtest.yaml, for a fixture with no wrapper) replaces them with the push
 org (``GBTEST_HF_PUSH_ORG``, default ``ibm-research`` — the org the nightly's
 token writes, as the slurm tests' pushes do) and a fresh per-run suffix, and runs
 the rendered copy. So the test knows each dataset's exact id: after a successful
@@ -25,7 +26,6 @@ A token that may push but not delete only logs a warning: cleanup is best effort
 import logging
 import os
 import re
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Self
@@ -48,6 +48,21 @@ def hf_push_org() -> str:
     return os.environ.get(ENV_VAR_GBTEST_HF_PUSH_ORG) or DEFAULT_GBTEST_HF_PUSH_ORG
 
 
+def fill_push_placeholders(text: str, source: str) -> tuple[str, list[str]]:
+    """Fill a build.yaml's push placeholders with the org and a fresh run suffix.
+
+    :param text: The build.yaml text.
+    :param source: Where the text came from, for the error message.
+    :returns: The filled text and the dataset ids it pushes to.
+    :raises AssertionError: If the text pushes to no placeholder-named dataset.
+    """
+    run = uuid.uuid4().hex[:8]
+    text = text.replace(ORG_PLACEHOLDER, hf_push_org()).replace(RUN_PLACEHOLDER, run)
+    repos = sorted({m for m in _DATASET_URI.findall(text) if m.endswith(run)})
+    assert repos, f"{source} has no hf:// dataset output named with {RUN_PLACEHOLDER}"
+    return text, repos
+
+
 def render_push_build_yaml(src: Path, dest_dir: Path) -> tuple[Path, list[str]]:
     """Write ``src`` with the push placeholders filled into ``dest_dir``.
 
@@ -56,14 +71,56 @@ def render_push_build_yaml(src: Path, dest_dir: Path) -> tuple[Path, list[str]]:
     :returns: The rendered build.yaml and the dataset ids it pushes to.
     :raises AssertionError: If ``src`` pushes to no placeholder-named dataset.
     """
-    text = src.read_text(encoding="utf-8")
-    run = uuid.uuid4().hex[:8]
-    text = text.replace(ORG_PLACEHOLDER, hf_push_org()).replace(RUN_PLACEHOLDER, run)
-    repos = sorted({m for m in _DATASET_URI.findall(text) if m.endswith(run)})
-    assert repos, f"{src} has no hf:// dataset output named with {RUN_PLACEHOLDER}"
+    text, repos = fill_push_placeholders(src.read_text(encoding="utf-8"), str(src))
     dest = dest_dir / src.name
     dest.write_text(text, encoding="utf-8")
     return dest, repos
+
+
+class HfPushRun:
+    """One build test run's ``hf://`` pushes: fill the names, verify, then delete.
+
+    ``render`` is a text hook for ``build_prep.prepare_build_dir``. After the build,
+    ``verify`` asserts every pushed dataset exists, and ``cleanup`` deletes them.
+    """
+
+    def __init__(self: Self, source: str) -> None:
+        """Create an empty run.
+
+        :param source: The fixture's build.yaml path, for error messages.
+        """
+        self.source = source
+        self.repos: list[str] = []
+
+    def render(self: Self, text: str) -> str:
+        """Fill the push placeholders in ``text`` and record the dataset ids."""
+        text, self.repos = fill_push_placeholders(text, self.source)
+        return text
+
+    def _api(self: Self):
+        from huggingface_hub import HfApi
+
+        return HfApi(token=os.environ.get("HF_TOKEN") or None)
+
+    def verify(self: Self) -> None:
+        """Assert each pushed dataset is on the Hub (a full, uncancelled run only).
+
+        :raises AssertionError: If a dataset is missing.
+        """
+        api = self._api()
+        missing = [r for r in self.repos if not api.repo_exists(r, repo_type="dataset")]
+        assert not missing, f"hf:// outputs not on the Hub: {missing}"
+
+    def cleanup(self: Self) -> None:
+        """Delete the pushed datasets; a failed delete only logs a warning."""
+        if not self.repos:
+            return
+        api = self._api()
+        for repo in self.repos:
+            try:
+                api.delete_repo(repo, repo_type="dataset", missing_ok=True)
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                logger.warning("could not delete test dataset %s: %s", repo, e)
 
 
 class HfPushCleanupMixin(AbstractYamlBuildRunnerTest):
@@ -71,30 +128,8 @@ class HfPushCleanupMixin(AbstractYamlBuildRunnerTest):
 
     Put it before the test's base class. The fixture's build.yaml must name its
     pushed datasets with :data:`ORG_PLACEHOLDER` and :data:`RUN_PLACEHOLDER`.
+    The same behavior is available without a wrapper class through
+    ``hf_push_cleanup: true`` in the buildtest.yaml.
     """
 
-    def _run_yaml_spec(self: Self, test_key: str, test_cancel: bool) -> None:
-        from huggingface_hub import HfApi
-
-        with tempfile.TemporaryDirectory(prefix="gbtest-hfpush-") as tmp:
-            build_yaml, repos = render_push_build_yaml(
-                self._get_yaml_spec_dir() / "build.yaml", Path(tmp)
-            )
-            self._build_yaml_override = str(build_yaml)
-            api = HfApi(token=os.environ.get("HF_TOKEN") or None)
-            try:
-                super()._run_yaml_spec(test_key, test_cancel)
-                if not test_cancel:
-                    # A cancelled build may stop before or after a push, so only
-                    # the full run asserts.
-                    missing = [
-                        r for r in repos if not api.repo_exists(r, repo_type="dataset")
-                    ]
-                    assert not missing, f"hf:// outputs not on the Hub: {missing}"
-            finally:
-                del self._build_yaml_override
-                for repo in repos:
-                    try:
-                        api.delete_repo(repo, repo_type="dataset", missing_ok=True)
-                    except Exception as e:  # pylint: disable=broad-exception-caught
-                        logger.warning("could not delete test dataset %s: %s", repo, e)
+    HF_PUSH_CLEANUP = True

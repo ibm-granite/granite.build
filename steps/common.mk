@@ -25,6 +25,11 @@
 #                 (via `image`; no-op/no publish for non-custom-image steps), then run
 #                 the step's Python tests in $(TEST_DIR)/ (adjacent to src/,
 #                 organised in per-cluster subdirs; not bundled)
+#                 Fixtures with no pytest wrapper (YAML-only) run too, through
+#                 the YAML-only runner, when TESTS is left at its default
+#   buildtests    run each YAML-only fixture in test-data/ as its own target
+#                 (buildtests-<name>), from steps/downstream.mk, which this file
+#                 includes; downstream repos include that file directly
 #   test-setup    OPTIONAL per-step hook: stand up any infrastructure the step's
 #                 tests need (e.g. a local Docker SLURM cluster). Run it once
 #                 before `make test`; it is deliberately NOT a prerequisite of
@@ -361,6 +366,9 @@ help:
 	@echo "  all            $(if $(filter true,$(STEP_USES_IMAGE)),image + publish-image + space,space (this step builds no image))"
 	@echo "  test           render the Space + build the image locally, then run the step's tests in $(TEST_DIR)/ (no-op when absent)"
 	@echo "                 narrow with TESTS=<paths|node ids> (e.g. TESTS=test/slurm) and/or PYTEST_ARGS='-k ...'"
+	@echo "                 YAML-only fixtures (test-data/<name>/ with no test/<name>/test_*.py) run too when TESTS is the default"
+	@echo "  buildtests     run each YAML-only fixture as its own target: buildtests-<name>; 'make -k buildtests' runs past failures"
+	@echo "  buildtests-list  list the YAML-only fixtures, and those a wrapper owns"
 	@echo "  test-setup     stand up infra the step's tests need (run once before 'make test'; no-op unless the step defines it)"
 	@echo "  clean          remove the generated Space $(SPACE_DIR)/"
 	@echo "  help           show this message"
@@ -815,8 +823,16 @@ endef
 # hasn't set it): it sends a standalone hf:// push to the staging resource group,
 # not the production one (test/conftest.py also defaults it).
 # GBTEST_MODE is left alone: libgbtest already defaults it to live.
+#
+# YAML-only fixtures (test-data/<name>/ with no test/<name>/test_*.py; see
+# steps/downstream.mk) run in the same pytest session, through the YAML-only
+# runner, when TESTS is left at its default; BUILDTEST_EXCLUDE leaves fixtures out
+# here too. Select one with PYTEST_ARGS='-k <name>', or run it alone with
+# `make buildtests-<name>`.
+_TEST_RUNS_YAML_ONLY = $(if $(BUILDTEST_NAMES),$(if $(filter-out $(TEST_DIR),$(TESTS)),,true))
+_TEST_PATHS = $(if $(_TEST_RUNS_YAML_ONLY),$(wildcard $(TEST_DIR)) $(BUILDTEST_RUNNER) --yaml-fixture-root=$(BUILDTEST_DIR) --yaml-fixture-wrapper-root=$(TEST_DIR) $(if $(strip $(BUILDTEST_EXCLUDE)),'--yaml-fixture-exclude=$(strip $(BUILDTEST_EXCLUDE))'),$(TESTS))
 test: space image
-	@if [ ! -d "$(TEST_DIR)" ] || [ -z "$$(ls -A $(TEST_DIR) 2>/dev/null)" ]; then \
+	@if [ -z "$(_TEST_RUNS_YAML_ONLY)" ] && { [ ! -d "$(TEST_DIR)" ] || [ -z "$$(ls -A $(TEST_DIR) 2>/dev/null)" ]; }; then \
 		echo "[$(STEP_NAME)] no tests in $(TEST_DIR)/; nothing to run."; \
 		exit 0; \
 	fi; \
@@ -848,7 +864,7 @@ test: space image
 	. "$(VENV_DIR)/bin/activate"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
 	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
-	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
+	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(_TEST_PATHS)
 
 # ---- Optional pre-test setup hook ------------------------------------------
 # `test-setup` is where a step brings up the infrastructure its tests need (a
@@ -870,3 +886,11 @@ endif
 
 clean:
 	rm -rf $(SPACE_DIR)
+
+# ---- YAML build tests (buildtests, buildtests-<name>) -----------------------
+# Shared with downstream repositories, which include steps/downstream.mk
+# directly. A step's wrappers live in $(TEST_DIR)/, so that is where ownership
+# is looked up. Included last so COMMON_MK_DIR (taken from MAKEFILE_LIST above)
+# still names this file.
+BUILDTEST_WRAPPER_DIR ?= $(TEST_DIR)
+include $(COMMON_MK_DIR)downstream.mk

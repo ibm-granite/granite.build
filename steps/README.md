@@ -402,6 +402,22 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   standalone server by default; a `GBSERVER_MODE=shared` (or an old `GB_ENVIRONMENT`)
   left in your shell points them at a shared server's settings instead, so unset it
   for step tests.
+  With `TESTS` at its default, the run also includes the step's
+  [YAML-only fixtures](#wrapped-and-yaml-only-fixtures) (a `test-data/<name>/` with no
+  `test/<name>/test_*.py`), one test per fixture; select one with
+  `PYTEST_ARGS='-k <name>'`.
+* **`buildtests`** — run each [YAML-only fixture](#wrapped-and-yaml-only-fixtures) in
+  `test-data/` as its own make target, `buildtests-<name>`, through pytest and the
+  YAML-only runner. `make buildtests` stops at the first failing fixture; `make -k
+  buildtests` runs them all; either way it exits non-zero if any failed, and a run in
+  which every test **skipped** (an unmet `requires`) fails too, unless
+  `BUILDTEST_ALLOW_SKIPS=true`. `make buildtests-list` shows which fixtures are
+  YAML-only and which a wrapper owns. Extra pytest args go in `BUILDTEST_ARGS` (e.g.
+  `--junitxml=report.xml`, `--keep-build-dir=/tmp/builds`). Don't use `-j` for SkyPilot
+  fixtures: parallel launches on one cluster race. These targets come from
+  [`downstream.mk`](downstream.mk), which `common.mk` includes and which another
+  repository can include on its own (see
+  [Running a step's build tests from another repository](#running-a-steps-build-tests-from-another-repository)).
 * **`test-setup`** — optional per-step hook that stands up the infrastructure a
   step's tests need (e.g. a local Docker SLURM cluster). It is a **separate
   target, deliberately not a prerequisite of `test`**, so the (often slow) infra
@@ -725,6 +741,52 @@ subdirs) are copied — `src/` and cluster-agnostic unit tests at `test/`'s root
 [`eval/eval-example/skypilot/test/test_eval.py`](eval/eval-example/skypilot/test/test_eval.py)) stay Mode-1
 only.
 
+### Wrapped and YAML-only fixtures
+
+A fixture is a `test-data/<name>/` directory holding a `buildtest.yaml` (and usually its
+`build.yaml`). `<name>` may be a nested path (`slurm/cpu`); a `buildtest.yaml` directly in
+`test-data/`, or under a `site-env`, `__pycache__` or dot directory, is not a fixture.
+`BUILDTEST_EXCLUDE` leaves fixtures out of `make buildtests` and `make test` alike.
+Exactly one runner owns it:
+
+* **Wrapped:** `test/<name>/` holds a `test_*.py`, a pytest class
+  (`AbstractYamlBuildRunnerTest`) that runs the fixture. The wrapper owns it.
+* **YAML-only:** no wrapper. The YAML-only runner
+  ([`yaml_only_runner.py`](../test/libgbtest/buildrunner/yaml_only_runner.py)) finds it
+  when pytest collects and yields one test per fixture, with id `<name>` (in Mode 2,
+  the fixture's path under `test-data/steps/`). No `.py` file is written or generated:
+  adding the `buildtest.yaml` is all it takes. It runs in Mode 1 (`make test`, and
+  `make buildtests`), in Mode 2 (collected by
+  [`test/steps/test_yaml_only_fixtures.py`](../test/steps/test_yaml_only_fixtures.py),
+  so it shows in VSCode's Test Explorer and runs in `make extended-tests`), and from a
+  downstream repository.
+
+What a wrapper's decorators do, a YAML-only fixture says in its `buildtest.yaml` (fields:
+[`gbtest-cli-reference.md`](../docs/cli/gbtest-cli-reference.md)):
+
+| Wrapper | `buildtest.yaml` |
+|---|---|
+| `pytestmark = pytest.mark.skypilot_integration` | `markers: [skypilot_integration]` |
+| `@extended_testing_only` | `extended_only: true` |
+| `@pytest.mark.timeout(...)` on `test_runner` | derived from `timeout_minutes` (`* 60 + 300`) |
+| a `skipif` on a key file or secret, `RUNNING_IN_CICD` | `requires: {secrets: [...], env: [...], not_in_cicd: true}` |
+| `HfPushCleanupMixin` | `hf_push_cleanup: true` |
+
+`requires` is checked when the test runs, for wrapped fixtures, YAML-only ones and
+`gbtest` alike; `markers` and `extended_only` are applied by the YAML-only runner
+(gbtest runs one spec explicitly and ignores them).
+
+**Write a wrapper only for logic a `buildtest.yaml` can't express**, e.g. mergekit's
+[`slurm-retry`](merge/mergekit/skypilot/test/slurm-retry/) test, which drives a retry and
+checks it. Otherwise prefer a YAML-only fixture. Converting the existing thin wrappers
+(a `_get_yaml_spec_dir` and a timeout, nothing else) is optional.
+
+To run one fixture: `make buildtests-<name>`, `make test PYTEST_ARGS='-k <name>'`, the
+pytest node id (`.../yaml_only_runner.py::TestYamlOnlyFixture::test_runner[<name>]`, or
+`test/steps/test_yaml_only_fixtures.py::TestYamlOnlyFixture::test_runner[<path>]`), the
+Test Explorer, or `gbtest test-data/<name>/buildtest.yaml` (which works for a wrapped
+fixture too).
+
 **Remote-space (IBM) build tests.** A cluster whose environment only a remote IBM space
 defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
@@ -792,6 +854,73 @@ site's hosts, users and paths. Notes:
 > `IMAGE_VERSION` (e.g. `IMAGE_VERSION=local`) on both the build and the publish-step so the
 > committed assets don't drift. Mode 1 (`make test`) is immune: it builds and renders
 > at HEAD together. Public-image steps (e.g. byoc) have no such coupling.
+
+## Running a step's build tests from another repository
+
+A repository with its own cluster (one whose environment can't be committed here) can
+run a step's build tests against it. It includes granite.build as a git submodule and
+mirrors the step's directory. Each of its tests is a complete fixture of its own, a
+[custom test environment](#custom-test-environments): a `build.yaml` copied from the
+upstream fixture and then owned downstream (edit it to fit your cluster, and let it
+diverge from the upstream one when your test needs to), its `environment.yaml`
+(`environment_uri: file:.`), and a `buildtest.yaml`. The step under test still comes
+from granite.build, through `space_uri`.
+
+```
+<downstream repo>/
+  granite.build/                               # the submodule
+  steps/aux/byoc/skypilot/Makefile
+  steps/aux/byoc/skypilot/test-data/mycluster/
+    build.yaml                                 # from upstream test-data/slurm-bluevela/; environment_uri: file:.
+    buildtest.yaml
+    environment.yaml                           # your environment
+```
+
+`steps/aux/byoc/skypilot/Makefile`:
+
+```make
+GB_ROOT := $(abspath ../../../../granite.build)
+export GB_CHECKOUT := $(GB_ROOT)
+include $(GB_ROOT)/steps/downstream.mk
+```
+
+`test-data/mycluster/buildtest.yaml`:
+
+```yaml
+# The published step under test, at the submodule's commit.
+space_uri: ${GB_CHECKOUT}/configurations/spaces/local
+requires:
+  secrets: [MY_CLUSTER_SSH_KEY]   # the IdentityKey your environment.yaml names
+targets: [byoc-run]
+target_expectations:              # what this cluster runs (e.g. a separate hfpull step)
+  - target_name: byoc-run
+    step_count: 1
+    input_artifact_count: 1
+    output_artifact_count: 1
+timeout_minutes: 30
+tests: [runner]
+simulate_step_failure: false
+```
+
+Then `make -C steps/aux/byoc/skypilot buildtests` (or `buildtests-mycluster`). How it fits
+together:
+
+* **`${VAR}` and `~`** are expanded in `space_uri` and `build_yaml`, so the paths follow
+  wherever the submodule (or a local checkout, `GB_CHECKOUT=~/granite.build`) is. An
+  unset variable is an error.
+* **Which step is tested:** `configurations/spaces/local` resolves the **published** step
+  at the submodule's commit. To test the step's source instead, run `make -C
+  $(GB_ROOT)/steps/aux/byoc/skypilot space` first and point `space_uri` at its
+  `space/`.
+* **The copied `build.yaml` doesn't follow upstream.** When the step changes (a config
+  key renamed, a new required input), the downstream test fails and its `build.yaml` is
+  updated by hand. Compare it with the upstream fixture to see what changed.
+* **Requirements and skips:** an unmet `requires` skips the test with a reason, and
+  `make buildtests` fails a run in which every test skipped, so a CI job can't pass
+  without building anything (`BUILDTEST_ALLOW_SKIPS=true` accepts it).
+* **Variables and targets** are listed in [`downstream.mk`](downstream.mk)'s header.
+  `common.mk`'s own targets (`space`, `publish-step`, `test`, ...) need a step's source
+  tree and aren't available downstream.
 
 ## Generated artifacts and drift
 

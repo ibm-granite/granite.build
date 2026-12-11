@@ -136,6 +136,16 @@ like `items` or `keys`, suggest another name, or read it as
 - `timeout_minutes` above 20 needs an override, because pyproject's global pytest
   timeout is 1200s: `@pytest.mark.timeout(<minutes*60+300>)` on a `test_runner` that
   calls `super().test_runner()`.
+- **The wrapper is optional.** A `test-data/<cluster>/` with no `test/<cluster>/test_*.py`
+  is a YAML-only fixture: the YAML-only runner runs it in `make test`, `make buildtests`
+  and Mode 2, and derives the timeout from `timeout_minutes`. Put the gating in its
+  `buildtest.yaml` instead (`markers: [skypilot_integration]`, `extended_only: true`,
+  `requires: {secrets: [...], env: [...], not_in_cicd: true}`, `hf_push_cleanup: true`;
+  see templates.md). Offer it when the wrapper would hold only `_get_yaml_spec_dir` and a
+  timeout; keep a wrapper for custom logic, or a gate `requires` can't express (e.g. a
+  reachability probe such as `_slurm_cluster_reachable()`).
+- In an exemplar `build.yaml` that uses `$${NAME}` parameters, never write `$${` in a
+  YAML comment: `gb build start` renders comments too, and `$${...}` is a syntax error.
 - Assert what the build set (`expected_steps[].config`), not template defaults; those
   aren't persisted. To assert the step's actual result (the mixin only checks that
   each `hf://` output landed, not what's in it), have the run script emit

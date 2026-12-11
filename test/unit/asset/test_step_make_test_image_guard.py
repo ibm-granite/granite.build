@@ -64,6 +64,8 @@ def step(tmp_path: pathlib.Path) -> pathlib.Path:
     steps = tmp_path / "steps"
     (steps / "scripts").mkdir(parents=True)
     shutil.copy(COMMON_MK, steps / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", steps / "downstream.mk")
     shutil.copy(RENDER_SCRIPT, steps / "scripts" / RENDER_SCRIPT.name)
     status = steps / "scripts" / "registry-tag-status.sh"
     status.write_text(_FAKE_STATUS)

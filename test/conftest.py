@@ -201,6 +201,58 @@ def pytest_addoption(parser):
         help="Override the build.yaml a buildtest uses (gbtest's `-f`); resolves "
         "against CWD instead of the buildtest.yaml's directory.",
     )
+    _addoption_build_test_options(parser)
+
+
+def _addoption_build_test_options(parser):
+    """Register the YAML build-test options shared by gbtest, make and the runner.
+
+    --keep-build-dir: keep each prepared build (a fixture copy whose build.yaml
+    was rewritten, e.g. hf:// push names; see libgbtest.buildrunner.build_prep)
+    under this directory.
+    --fail-if-all-skipped: fail the session when every test skipped
+    (libgbtest.skip_guard).
+    --yaml-fixture-root / --yaml-fixture-wrapper-root: where the YAML-only
+    runner (libgbtest.buildrunner.yaml_only_runner) finds fixtures, and where it
+    looks for the pytest wrappers that own some of them.
+    --yaml-fixture-exclude: fixtures the runner leaves out (BUILDTEST_EXCLUDE).
+    """
+    parser.addoption(
+        "--keep-build-dir",
+        action="store",
+        default=None,
+        metavar="DIR",
+        help="Keep each YAML build test's prepared build in a new subdirectory of DIR.",
+    )
+    parser.addoption(
+        "--fail-if-all-skipped",
+        action="store_true",
+        default=False,
+        help="Fail the session if every test skipped and none passed.",
+    )
+    parser.addoption(
+        "--yaml-fixture-root",
+        action="store",
+        default=None,
+        metavar="DIR",
+        help="Directory of <name>/buildtest.yaml fixtures for the YAML-only runner.",
+    )
+    parser.addoption(
+        "--yaml-fixture-wrapper-root",
+        action="store",
+        default=None,
+        metavar="DIR",
+        help="Directory of <name>/test_*.py wrappers; a fixture with one is skipped "
+        "by the YAML-only runner (its wrapper owns it).",
+    )
+    parser.addoption(
+        "--yaml-fixture-exclude",
+        action="store",
+        default=None,
+        metavar="IDS",
+        help="Fixture ids (paths under --yaml-fixture-root) the YAML-only runner "
+        "leaves out, separated by spaces or commas (make's BUILDTEST_EXCLUDE).",
+    )
 
 
 def _default_mock_in_mock_mode(mock_var: str, live_var: str) -> None:
@@ -412,6 +464,13 @@ def pytest_configure(config):
     """
     _arm_stall_watchdog()
     _PREVIOUS_SIGNAL_HANDLERS.update(abort_cleanup.map_termination_signals_to_sigint())
+    if config.getoption("--fail-if-all-skipped", False) and not hasattr(
+        config, "workerinput"
+    ):
+        # The controller sees every report (xdist workers forward theirs).
+        from libgbtest.skip_guard import SkipGuard
+
+        config.pluginmanager.register(SkipGuard(), "gbtest-skip-guard")
     # Run tests against the SkyPilot gbserver ships: patched, as in its API server.
     # This also fails the run early if an edit no longer matches the pin.
     if _can_import("sky"):

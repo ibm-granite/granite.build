@@ -62,6 +62,8 @@ def _make_step(root: pathlib.Path) -> pathlib.Path:
     """
     (root / "steps").mkdir()
     shutil.copy(COMMON_MK, root / "steps" / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", root / "steps" / "downstream.mk")
     (root / "steps" / "scripts").mkdir()
     shutil.copy(RENDER_SCRIPT, root / "steps" / "scripts" / RENDER_SCRIPT.name)
     step = root / "steps" / "fake" / "skypilot"
@@ -134,3 +136,57 @@ def test_caller_values_win(tmp_path):
 def test_gbtest_mode_is_left_alone(tmp_path):
     """GBTEST_MODE is not set by make; libgbtest already defaults it to live."""
     assert _run_make_test(tmp_path, {})["GBTEST_MODE"] is None
+
+
+def _dry_run_test(tmp_path: pathlib.Path, *args: str) -> str:
+    """``make -n test`` on a step with one YAML-only fixture; returns the output.
+
+    Args:
+        tmp_path: per-test temp directory.
+        args: extra make arguments (e.g. ``TESTS=...``).
+
+    Returns:
+        The printed recipe, with make's variables expanded.
+    """
+    if shutil.which("make") is None:
+        pytest.skip("make not installed")
+    step = _make_step(tmp_path)
+    (step / "test-data" / "yaml-only").mkdir(parents=True)
+    (step / "test-data" / "yaml-only" / "buildtest.yaml").write_text("space_uri: .\n")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES")
+    }
+    result = subprocess.run(
+        ["make", "-n", "test", f"VENV_DIR={tmp_path / 'venv'}", *args],
+        cwd=step,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    return result.stdout
+
+
+def test_yaml_only_fixtures_join_the_default_run(tmp_path):
+    """With TESTS at its default, the YAML-only runner is appended to the run."""
+    out = _dry_run_test(tmp_path)
+    assert (
+        "test/libgbtest/buildrunner/yaml_only_runner.py "
+        "--yaml-fixture-root=test-data --yaml-fixture-wrapper-root=test"
+    ) in out
+
+
+def test_a_narrowed_run_leaves_yaml_only_fixtures_out(tmp_path):
+    """TESTS=<path> runs exactly that; the runner is not appended."""
+    out = _dry_run_test(tmp_path, "TESTS=test/test_probe.py")
+    assert "yaml_only_runner.py" not in out
+    assert "test/test_probe.py" in out
+
+
+def test_excluded_fixtures_stay_out_of_the_default_run(tmp_path):
+    """BUILDTEST_EXCLUDE reaches the runner, not only the buildtests targets."""
+    out = _dry_run_test(tmp_path, "BUILDTEST_EXCLUDE=other more")
+    assert "'--yaml-fixture-exclude=other more'" in out

@@ -256,6 +256,8 @@ def _make_tree(tmp_path, template):
     steps = tmp_path / "steps"
     (steps / "scripts").mkdir(parents=True)
     shutil.copy(COMMON_MK, steps / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", steps / "downstream.mk")
     shutil.copy(SCRIPT, steps / "scripts" / SCRIPT.name)
     _write(steps / "train" / "shared" / "m.j2", "{%- macro hi() -%}hi{%- endmacro %}\n")
     step = steps / "train" / "foo" / "skypilot"

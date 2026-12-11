@@ -50,7 +50,7 @@ granite.build:
               config_name: sft.yaml
               output: model
               # Hydra overrides, rendered after `--` as key=value. A per-run
-              # value comes from a $${...} param, resolved at render time.
+              # value comes from a build parameter, resolved at render time.
               overrides:
                 sft.max_num_steps: "$${MAX_STEPS}"
               # Optional ClearML grouping; only used if ClearML is enabled.

@@ -66,6 +66,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - REST API — FastAPI-based build management at `/api/v1`
 - Pipeline orchestration — multi-step builds defined in `build.yaml`
 - Built-in steps: `gbstep`, `hfpull`, `hfpush`, `cosrclone`
+- **Run a step's build tests from another repository, against its own environment
+  (#864).** A downstream repo with granite.build as a submodule mirrors a step's
+  directory. Each test is a fixture of its own: a `build.yaml` copied from upstream and
+  owned there, its `environment.yaml` (`environment_uri: file:.`) and a
+  `buildtest.yaml` whose `space_uri` names the submodule. The repo includes the new
+  [`steps/downstream.mk`](steps/downstream.mk) (`make buildtests`, `buildtests-<name>`,
+  `buildtests-list`).
+  - **YAML-only fixtures:** a fixture with no pytest wrapper now runs, one generated test
+    per fixture, in `make test`, `make buildtests`, Mode 2 (`test/steps/`) and VSCode.
+  - **New `buildtest.yaml` fields:**
+    - `requires: {secrets, env, not_in_cicd}` skips a test whose prerequisites are
+      missing.
+    - `hf_push_cleanup`, `markers` and `extended_only` do what the wrappers' mixin and
+      decorators do.
+    - `${VAR}` and `~` expand in `build_yaml` and `space_uri`.
+    - An unknown field now fails at load time.
+  - **`gbtest` defaults:** it sets `--timeout` from `timeout_minutes`, so a long build is
+    no longer killed at 20 minutes. It also fails a run in which every test skipped
+    (`--allow-skips` accepts one). `--keep-build-dir` keeps a prepared build for
+    inspection.
+  - **Fixes:**
+    - The nemo-rl SLURM build test had no timeout override for its 90-minute spec.
+    - The nemo-rl exemplar `build.yaml` had a `$${...}` in a comment, which made
+      `gb build start` on it fail.
 - **`openinstruct-sft` step (#229)**, `space://steps/train/openinstruct-sft`: SFT with upstream
   Open-Instruct `finetune.py` (v0.3.0, accelerate + DeepSpeed) on any SkyPilot endpoint, single
   node, with ClearML tracking (`auto` when `CLEARML_API_*` creds are present). Custom image

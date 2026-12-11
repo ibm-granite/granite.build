@@ -41,6 +41,8 @@ def _make_step(root: pathlib.Path, gbignore: str | None) -> pathlib.Path:
     """
     (root / "steps").mkdir()
     shutil.copy(COMMON_MK, root / "steps" / "common.mk")
+    # common.mk includes downstream.mk (the buildtests targets).
+    shutil.copy(COMMON_MK.parent / "downstream.mk", root / "steps" / "downstream.mk")
     (root / "steps" / "scripts").mkdir()
     shutil.copy(RENDER_SCRIPT, root / "steps" / "scripts" / RENDER_SCRIPT.name)
     step = root / "steps" / "fake" / "skypilot"

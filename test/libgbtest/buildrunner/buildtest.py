@@ -8,13 +8,25 @@ End-to-end build tests.
 
 import os
 import re
+import string
+import tempfile
 import threading
 from abc import abstractmethod
+from contextlib import contextmanager
 from datetime import timedelta
 from enum import Enum
 from pathlib import Path
 from time import monotonic, sleep, time
-from typing import TYPE_CHECKING, Any, ClassVar, List, Optional, Self, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Iterator,
+    List,
+    Optional,
+    Self,
+    Union,
+)
 
 import pytest
 import yaml
@@ -45,7 +57,7 @@ from libgbtest.utils import (
     AbstractSingletonStorageUsingPreloadedSpaceTest,
     is_pytest_running_parallel,
 )
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from gbcommon.types.testing import (
     disable_failure_simulation,
@@ -160,7 +172,30 @@ class ExpectedTarget(BaseModel):
         return v
 
 
+class BuildTestRequirements(BaseModel):
+    """What a build test needs before it can run; unmet requirements skip the test.
+
+    Checked at test time for every YAML-driven test (pytest wrappers, gbtest and
+    the YAML-only runner) by ``libgbtest.buildrunner.build_prep.spec_skip_reason``.
+    The defaults require nothing, so existing specs are unaffected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    secrets: list[str] = []
+    """Secrets the local build-test space must hold (e.g. the SSH key secret an
+    environment's ``cluster_ssh_configs`` names as ``IdentityKey``)."""
+    env: list[str] = []
+    """Environment variables that must be set and non-empty (e.g. ``HF_TOKEN``)."""
+    not_in_cicd: bool = False
+    """Skip when ``RUNNING_IN_CICD=true`` (no cluster credentials on CI hosts)."""
+
+
 class BuildTestSpecification(BaseModel):
+    # A misspelled field (e.g. ``param_file:``) fails at load time instead of
+    # being silently ignored.
+    model_config = ConfigDict(extra="forbid")
+
     build_yaml: str
     """Path to build.yaml file to run"""
     expected_status: Status = Status.SUCCESS
@@ -191,6 +226,18 @@ class BuildTestSpecification(BaseModel):
     a new key requires both a new ``test_<key>`` method on
     AbstractYamlBuildRunnerTest AND adding the key to ``KNOWN_TEST_KEYS``
     below so YAML typos are caught at load time."""
+
+    hf_push_cleanup: bool = False
+    """Fill the build.yaml's ``hf://`` push placeholders with a per-run name, check
+    the datasets landed on the Hub, and delete them (see ``libgbtest.hfpush``)."""
+    markers: list[str] = []
+    """pytest markers (e.g. ``skypilot_integration``) the YAML-only runner applies
+    to this fixture's tests. Ignored by gbtest, which runs one spec explicitly."""
+    extended_only: bool = False
+    """Mark this fixture's tests ``extended`` in the YAML-only runner, so they run
+    only in the extended suite. Ignored by gbtest."""
+    requires: BuildTestRequirements = BuildTestRequirements()
+    """Requirements checked at test time; an unmet one skips the test."""
 
     KNOWN_TEST_KEYS: ClassVar[set[str]] = {"runner", "runner_cancellation"}
     """Valid values for the ``tests`` field.  Kept in sync with the
@@ -250,15 +297,20 @@ class BuildTestSpecification(BaseModel):
           - ``space_uri`` (required): a relative ``file://`` URI or a bare relative filesystem
             path is resolved against the YAML's parent directory and returned as
             an absolute ``file://`` URI. Other URI schemes pass through unchanged.
+          - ``${VAR}`` / ``$VAR`` and a leading ``~`` are expanded in both, so a
+            downstream repo can write
+            ``space_uri: ${GB_CHECKOUT}/configurations/spaces/local``.
 
         Args:
             path: Path to the buildtest.yaml file.
+            build_yaml_override: A ``-f`` build.yaml, resolved against the CWD.
 
         Returns:
             A validated BuildTestSpecification.
 
         Raises:
             AssertionError: if the path does not exist or YAML is not a mapping.
+            ValueError: if a path field names an unset environment variable.
             pydantic.ValidationError: if required fields are missing/invalid.
         """
         path = Path(path).resolve()
@@ -267,17 +319,63 @@ class BuildTestSpecification(BaseModel):
             data = yaml.safe_load(f) or {}
         assert isinstance(data, dict), f"expected a dict, actual: {data}"
 
-        yaml_dir = path.parent
-        if build_yaml_override is not None:
-            # An explicit `-f` override resolves against CWD (where gbtest was
-            # run), not the buildtest.yaml dir.
-            data["build_yaml"] = str(Path(build_yaml_override).resolve())
-        else:
-            data["build_yaml"] = _resolve_build_yaml(data.get("build_yaml"), yaml_dir)
-        space_uri = data.get("space_uri")
-        if isinstance(space_uri, str) and space_uri.strip() != PLACEHOLDER:
-            data["space_uri"] = _resolve_space_uri(data["space_uri"], yaml_dir)
+        _resolve_path_fields(data, path.parent, build_yaml_override)
         return cls.model_validate(data)
+
+
+def _resolve_path_fields(
+    data: dict, yaml_dir: Path, build_yaml_override: Optional[str]
+) -> None:
+    """Expand and resolve a buildtest.yaml's path fields in place.
+
+    Args:
+        data: The loaded buildtest.yaml mapping (mutated).
+        yaml_dir: The buildtest.yaml's directory, the base for relative paths.
+        build_yaml_override: A ``-f`` build.yaml, resolved against the CWD.
+
+    Raises:
+        ValueError: if a field names an unset environment variable.
+    """
+    if build_yaml_override is not None:
+        # An explicit `-f` override resolves against CWD (where gbtest was
+        # run), not the buildtest.yaml dir.
+        data["build_yaml"] = str(Path(build_yaml_override).resolve())
+    else:
+        build_yaml = data.get("build_yaml")
+        if isinstance(build_yaml, str):
+            build_yaml = _expand_vars(build_yaml, "build_yaml")
+        data["build_yaml"] = _resolve_build_yaml(build_yaml, yaml_dir)
+    space_uri = data.get("space_uri")
+    if isinstance(space_uri, str) and space_uri.strip() != PLACEHOLDER:
+        data["space_uri"] = _resolve_space_uri(
+            _expand_vars(space_uri, "space_uri"), yaml_dir
+        )
+
+
+def _expand_vars(value: str, field: str) -> str:
+    """Expand ``${VAR}`` / ``$VAR`` and a leading ``~`` in a buildtest.yaml path.
+
+    Args:
+        value: The field's value.
+        field: The field name, for the error message.
+
+    Returns:
+        The expanded value. ``$$`` stands for a literal ``$``.
+
+    Raises:
+        ValueError: if a referenced variable is unset (a silent empty string would
+            point the test somewhere unexpected).
+    """
+    try:
+        expanded = string.Template(value).substitute(os.environ)
+    except KeyError as e:
+        raise ValueError(
+            f"buildtest.yaml {field}: environment variable {e.args[0]} is not set "
+            f"(in {value!r})"
+        ) from None
+    except ValueError as e:
+        raise ValueError(f"buildtest.yaml {field}: {e} (in {value!r})") from None
+    return os.path.expanduser(expanded)
 
 
 def _resolve_build_yaml(value: Optional[str], yaml_dir: Path) -> str:
@@ -1740,20 +1838,121 @@ class AbstractYamlBuildRunnerTest(AbstractBuildRunnerTest):
             build_yaml_override=getattr(self, "_build_yaml_override", None),
         )
 
+    HF_PUSH_CLEANUP: ClassVar[bool] = False
+    """Set by ``libgbtest.hfpush.HfPushCleanupMixin``; ``hf_push_cleanup: true`` in
+    the buildtest.yaml does the same for one spec."""
+
+    @pytest.fixture(autouse=True)
+    def _capture_keep_build_dir(self: Self, request: pytest.FixtureRequest):
+        """Read ``--keep-build-dir`` so ``_build_workdir`` can keep the prepared build.
+
+        Args:
+            request: The pytest request; gives the option and the test's name.
+        """
+        self._keep_build_dir = request.config.getoption("--keep-build-dir", None)
+        self._test_node_name = request.node.name
+
     def _run_yaml_spec(self: Self, test_key: str, test_cancel: bool) -> None:
         """Shared body for the YAML-driven test_<key> methods.
 
-        Loads the spec, skips if ``test_key`` is not in the spec's ``tests``
-        list, and otherwise dispatches to ``_run_build_test``.
+        Loads the spec, skips if ``test_key`` is not in the spec's ``tests`` list
+        or a ``requires`` entry is unmet, prepares the build (the hf:// push
+        names; see ``build_prep``), and dispatches to
+        ``_run_build_test``. With ``hf_push_cleanup``, a full run asserts the
+        pushed datasets landed, and they are deleted pass or fail.
         """
+        from libgbtest.buildrunner.build_prep import spec_skip_reason
+
         spec = self._get_test_specification()
         if test_key not in spec.tests:
             pytest.skip(f"YAML did not list '{test_key}' in tests: {spec.tests}")
+        reason = spec_skip_reason(spec)
+        if reason:
+            pytest.skip(reason)
+        hf_run = self._hf_push_run(spec)
+        try:
+            # Only a rewritten build is worth keeping; without hooks the fixture
+            # runs as is and the workdir stays empty.
+            with self._build_workdir(keepable=hf_run is not None) as workdir:
+                self._run_prepared_spec(spec, workdir, hf_run, test_cancel)
+        finally:
+            if hf_run is not None:
+                hf_run.cleanup()
+
+    def _hf_push_run(self: Self, spec: BuildTestSpecification):
+        """An ``HfPushRun`` when this test verifies and deletes its hf:// pushes.
+
+        Args:
+            spec: The loaded spec.
+
+        Returns:
+            An ``HfPushRun`` for the spec's build.yaml when the class
+            (``HF_PUSH_CLEANUP``) or the spec (``hf_push_cleanup``) asks for it,
+            else None.
+        """
+        if not (self.HF_PUSH_CLEANUP or spec.hf_push_cleanup):
+            return None
+        from libgbtest.hfpush import HfPushRun
+
+        return HfPushRun(spec.build_yaml)
+
+    def _run_prepared_spec(
+        self: Self,
+        spec: BuildTestSpecification,
+        workdir: Path,
+        hf_run,
+        test_cancel: bool,
+    ) -> None:
+        """Prepare the spec's build in ``workdir`` and run it.
+
+        Args:
+            spec: The loaded spec.
+            workdir: An empty directory for the prepared build.
+            hf_run: An ``HfPushRun`` to fill and verify, or None.
+            test_cancel: Whether this is the cancellation variant.
+        """
+        from libgbtest.buildrunner.build_prep import prepare_build_dir
+
+        hooks = [hf_run.render] if hf_run is not None else []
+        build_yaml = prepare_build_dir(spec, workdir, hooks)
+        if str(build_yaml) != spec.build_yaml:
+            logger.info(f"build test runs the prepared build {build_yaml}")
+            spec = spec.model_copy(update={"build_yaml": str(build_yaml)})
         self._run_build_test(
             tested_class=ClassTestedEnum.TEST_BUILDRUNNER,
             test_spec=spec,
             test_cancel=test_cancel,
         )
+        if hf_run is not None and not test_cancel:
+            # A cancelled build may stop before or after a push, so only the full
+            # run asserts.
+            hf_run.verify()
+
+    @contextmanager
+    def _build_workdir(self: Self, keepable: bool = True) -> Iterator[Path]:
+        """An empty directory for the prepared build.
+
+        A temp dir that is deleted afterwards, or, with ``--keep-build-dir=<dir>``
+        and ``keepable``, a new ``<dir>/<test name>-XXXX`` directory that is kept
+        for inspection.
+
+        Args:
+            keepable: Whether ``--keep-build-dir`` applies; False when nothing is
+                prepared (no hooks), so no empty directory is kept.
+
+        Yields:
+            The directory.
+        """
+        keep = getattr(self, "_keep_build_dir", None) if keepable else None
+        if not keep:
+            with tempfile.TemporaryDirectory(prefix="gbtest-build-") as tmp:
+                yield Path(tmp)
+            return
+        Path(keep).mkdir(parents=True, exist_ok=True)
+        name = re.sub(r"[^\w.-]+", "_", getattr(self, "_test_node_name", "build"))
+        kept = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=keep))
+        logger.info(f"keeping the prepared build in {kept}")
+        yield kept
 
     def test_runner(self):
         """Run the basic build (test_cancel=False).
