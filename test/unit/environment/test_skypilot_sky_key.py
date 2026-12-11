@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 
@@ -132,6 +133,39 @@ def test_encrypted_key_is_skipped(home, tmp_path):
 
     assert install_sky_key(str(login), home=home) is False
     assert not (_key_dir(home) / "sky-key").exists()
+
+
+def test_unsupported_key_type_is_skipped(home, tmp_path, monkeypatch):
+    """e.g. FIDO ``sk-ssh-ed25519`` keys: cryptography raises UnsupportedAlgorithm."""
+
+    def unsupported(*_args, **_kwargs):
+        raise UnsupportedAlgorithm("sk-ssh-ed25519 private keys cannot be loaded")
+
+    monkeypatch.setattr(serialization, "load_ssh_private_key", unsupported)
+    monkeypatch.setattr(serialization, "load_pem_private_key", unsupported)
+    login = _write_login_key(tmp_path, _ed25519_key()[0])
+
+    assert install_sky_key(str(login), home=home) is False
+    assert not _key_dir(home).exists()
+
+
+def test_binary_identity_file_is_skipped(home, tmp_path):
+    login = tmp_path / "login.key"
+    login.write_bytes(b"\xff\xfe\x00binary")
+
+    assert install_sky_key(str(login), home=home) is False
+    assert not _key_dir(home).exists()
+
+
+def test_user_hash_failure_does_not_raise(home, tmp_path, monkeypatch):
+    def boom():
+        raise RuntimeError("no user hash")
+
+    monkeypatch.setattr("sky.utils.common_utils.get_user_hash", boom)
+    login = _write_login_key(tmp_path, _ed25519_key()[0])
+
+    assert install_sky_key(str(login), home=home) is False
+    assert not (home / ".sky").exists()
 
 
 def test_same_key_is_idempotent(home, tmp_path):

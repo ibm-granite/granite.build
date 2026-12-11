@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 from typing import Optional, Tuple
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from filelock import FileLock
 
@@ -50,7 +51,7 @@ def _public_key_line(private_key: str) -> Optional[str]:
     ):
         try:
             key = load(data, password=None)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, UnsupportedAlgorithm):
             continue
         try:
             return (
@@ -60,7 +61,7 @@ def _public_key_line(private_key: str) -> Optional[str]:
                 )
                 .decode("ascii")
             )
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, UnsupportedAlgorithm):
             return None
     return None
 
@@ -70,7 +71,7 @@ def _read_login_key(identity_file: str) -> Optional[Tuple[str, str]]:
     src = Path(os.path.expanduser(identity_file))
     try:
         private_key = src.read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         logger.warning("Cannot read login key %s (%s); not installing sky-key.", src, e)
         return None
     public_key = _public_key_line(private_key)
@@ -99,17 +100,24 @@ def install_sky_key(identity_file: Optional[str], home: Optional[Path] = None) -
     enabled = os.environ.get(REUSE_LOGIN_KEY_ENV_VAR, "").lower() == "true"
     if not enabled or not identity_file:
         return False
+    try:
+        return _install_sky_key(
+            identity_file, home if home is not None else Path.home()
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        # Best-effort: on any failure SkyPilot just uses its own key.
+        logger.warning(
+            "Could not install %s as SkyPilot sky-key.", identity_file, exc_info=True
+        )
+        return False
+
+
+def _install_sky_key(identity_file: str, home: Path) -> bool:
+    """Body of :func:`install_sky_key`; may raise."""
     login_key = _read_login_key(identity_file)
     if login_key is None:
         return False
-    private_key, public_key = login_key
-
-    key_dir = _sky_key_dir(home if home is not None else Path.home())
-    try:
-        return _write_sky_key(key_dir, private_key, public_key)
-    except OSError as e:  # includes filelock.Timeout
-        logger.warning("Could not install sky-key in %s: %s", key_dir, e)
-        return False
+    return _write_sky_key(_sky_key_dir(home), *login_key)
 
 
 def _write_sky_key(key_dir: Path, private_key: str, public_key: str) -> bool:

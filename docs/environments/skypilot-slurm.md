@@ -124,6 +124,8 @@ before a Slurm launch; the login key is already listed, so nothing is appended. 
   SkyPilot's key is appended once per build.
 - A runner keeps the first `sky-key` it has (from a Kubernetes step, or the first Slurm cluster), so
   a later launch to a cluster with a different login key appends once.
+- The installed `sky-key` has the login key's type (often ed25519, not RSA), so a later launch from
+  the same runner to a cloud that accepts only RSA keys may fail.
 - A standalone gbserver keeps SkyPilot's own key, which persists in `~/.sky`.
 
 Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
