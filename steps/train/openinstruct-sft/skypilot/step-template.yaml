@@ -12,13 +12,23 @@ config:
     # path in the output's env:/// uri.
     output_path: ""
     # HF dataset id -> fraction (<= 1.0) or sample count, rendered as
-    # --dataset_mixer_list <id> <value> ... . Exactly one of this or a bound
-    # `dataset` input supplies the training data.
+    # --dataset_mixer_list <id> <value> ... . Exactly one of this, a bound
+    # `dataset` input or a bound `tokenized_dataset` input supplies the training
+    # data.
     dataset_mixer_list: {}
     dataset_mixer_list_splits: ["train"]
     # A file under the image's /opt/open-instruct/configs/ds_configs/. Empty =
     # plain accelerate (no DeepSpeed).
     deepspeed_config: "stage3_no_offloading_accelerate.conf"
+    # An accelerate config file under the image's /opt/openinstruct-sft/accelerate/
+    # (fsdp_full_shard.yaml: FSDP full sharding, the hybrid Mamba models' setup),
+    # passed as accelerate launch --config_file. Set deepspeed_config to "" with it.
+    accelerate_config: ""
+    # A chat template file on the node (a Jinja file), passed as
+    # --chat_template_name: the template the training rows are formatted with and
+    # saved with the model. Empty = the base model's own template (or
+    # args.chat_template_name, one of upstream's built-in names).
+    chat_template_path: ""
     mixed_precision: "bf16"
     # Any other finetune.py flag, rendered as --<key> <value>: a list becomes
     # repeated values, a bool true/false, null is omitted. Flags the step sets
@@ -56,6 +66,12 @@ inputs:
     dataset:
       type: dataset
       accept: [uri, binding]
+    # Already-tokenized training data: a dataset saved with datasets.save_to_disk
+    # whose rows hold input_ids, attention_mask and labels. Passed as
+    # --tokenized_data; no tokenization runs.
+    tokenized_dataset:
+      type: dataset
+      accept: [uri, binding]
 outputs:
   allow_unknown: true
   optional:
@@ -90,10 +106,12 @@ environment_configs:
             {#- gb-include macros/validate.j2 -#}
             {%- set c = config.openinstruct_sft_config %}
             {%- set b = bindings if bindings is defined else {} %}
-            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}) }}
+            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}, "tokenized_dataset" in b) }}
             bash /opt/openinstruct-sft/openinstruct_sft_guard.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
-              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}'
+              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
+              --tokenized-dataset '{{ q(b.tokenized_dataset.binding.path if "tokenized_dataset" in b else "") }}' \
+              --chat-template '{{ q(c.chat_template_path) }}'
             bash /opt/openinstruct-sft/openinstruct_sft_setup.sh
           # Each block is filled on its own (no shared Jinja scope across YAML
           # keys), so both pull in the macros; make space / make publish-step
@@ -106,28 +124,38 @@ environment_configs:
             {#- gb-include macros/validate.j2 -#}
             {%- set c = config.openinstruct_sft_config %}
             {%- set b = bindings if bindings is defined else {} %}
-            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}) }}
+            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}, "tokenized_dataset" in b) }}
             {%- set ce = c.clearml_enabled | string | lower %}
             {%- set clearml_mode = "on" if ce in ["true", "on", "1"] else ("off" if ce in ["false", "off", "0"] else "auto") %}
             bash /opt/openinstruct-sft/openinstruct_sft_guard.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
-              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}'
+              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
+              --tokenized-dataset '{{ q(b.tokenized_dataset.binding.path if "tokenized_dataset" in b else "") }}' \
+              --chat-template '{{ q(c.chat_template_path) }}'
             bash /opt/openinstruct-sft/openinstruct_sft_run.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
               --output-id '{{ q(c.output) }}' \
               --output-path '{{ q(c.output_path if c.output_path else "./model_output") }}' \
               --mixed-precision '{{ q(c.mixed_precision) }}' \
               --deepspeed-config '{{ q(c.deepspeed_config) }}' \
+              --accelerate-config '{{ q(c.accelerate_config) }}' \
               --clearml-mode '{{ clearml_mode }}' \
               --clearml-project '{{ q(c.clearml_project) }}' \
               --clearml-task '{{ q(c.clearml_task_name) }}' \
               -- \
+              {%- if "tokenized_dataset" in b %}
+              '--tokenized_data' '{{ q(b.tokenized_dataset.binding.path) }}' \
+              {%- else %}
               {%- if "dataset" in b %}
               '--dataset_mixer_list' '{{ q(b.dataset.binding.path) }}' '1.0' \
               {%- else %}
               '--dataset_mixer_list' {% for k, v in c.dataset_mixer_list.items() %}'{{ q(k) }}' '{{ q(v) }}' {% endfor %}\
               {%- endif %}
               '--dataset_mixer_list_splits' {% for s in c.dataset_mixer_list_splits %}'{{ q(s) }}' {% endfor %}\
+              {%- endif %}
+              {%- if c.chat_template_path %}
+              '--chat_template_name' '{{ q(c.chat_template_path) }}' \
+              {%- endif %}
               {{ render_args(c.args) }}
     monitors:
       skypilot_monitor:

@@ -72,11 +72,23 @@ RUN git init -q . \
 # `args: {learning_rat: ...}` would silently set learning_rate; the second patch
 # turns prefix matching off. Each patch fails the build if its upstream line ever
 # changes.
+#
+# Three more patches add what the IBM fork of finetune.py offered, so recipes need
+# no fork image: --tokenized_data (train on a dataset tokenized ahead of time),
+# --reduce_loss mean|sum (sum: every target token weighs the same under gradient
+# accumulation), and --chat_template_name naming a template file
+# (dataset_transformation.py). See README.md, "Patches".
 COPY patches/finetune_local_model.py /tmp/finetune_local_model.py
 COPY patches/finetune_no_abbrev.py /tmp/finetune_no_abbrev.py
+COPY patches/finetune_tokenized_data.py /tmp/finetune_tokenized_data.py
+COPY patches/finetune_reduce_loss.py /tmp/finetune_reduce_loss.py
+COPY patches/chat_template_file.py /tmp/chat_template_file.py
 RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_instruct/finetune.py \
  && uv run --no-project --python 3.12 python /tmp/finetune_no_abbrev.py open_instruct/finetune.py \
- && rm /tmp/finetune_local_model.py /tmp/finetune_no_abbrev.py
+ && uv run --no-project --python 3.12 python /tmp/finetune_tokenized_data.py open_instruct/finetune.py \
+ && uv run --no-project --python 3.12 python /tmp/finetune_reduce_loss.py open_instruct/finetune.py \
+ && uv run --no-project --python 3.12 python /tmp/chat_template_file.py open_instruct/dataset_transformation.py \
+ && rm /tmp/finetune_local_model.py /tmp/finetune_no_abbrev.py /tmp/finetune_tokenized_data.py /tmp/finetune_reduce_loss.py /tmp/chat_template_file.py
 
 # Security patches on top of the frozen lock (CRITICAL with a fix, from trivy or
 # quay's scanner; see README.md "Scanning"). vllm is REMOVED, not upgraded: the fixed vllm needs

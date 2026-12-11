@@ -157,6 +157,37 @@ class TestLaunch:
         _, rec = _run(node, deepspeed_config="")
         assert "--use_deepspeed" not in rec["argv"]
 
+    def test_accelerate_config_file(self, node):
+        proc, rec = _run(node, deepspeed_config="", accelerate_config="fsdp_full_shard.yaml")
+        assert proc.returncode == 0, proc.stderr
+        argv = rec["argv"]
+        cfg = str(_SCRIPT.parent / "accelerate" / "fsdp_full_shard.yaml")
+        # The file first, so the command-line flags override its keys.
+        assert argv[: argv.index("open_instruct/finetune.py")] == [
+            "launch",
+            "--config_file",
+            cfg,
+            "--mixed_precision",
+            "bf16",
+            "--num_machines",
+            "1",
+            "--num_processes",
+            "1",
+        ]
+
+    def test_accelerate_and_deepspeed_refused(self, node):
+        proc, rec = _run(node, accelerate_config="fsdp_full_shard.yaml")
+        assert proc.returncode == 1
+        assert "both set" in proc.stderr
+        assert rec is None
+
+    @pytest.mark.parametrize("bad", ["missing.yaml", "../x.yaml"])
+    def test_bad_accelerate_config_refused(self, node, bad):
+        proc, rec = _run(node, deepspeed_config="", accelerate_config=bad)
+        assert proc.returncode == 1
+        assert "openinstruct-sft: ERROR" in proc.stderr
+        assert rec is None
+
     def test_gpu_count_from_skypilot(self, node):
         _, rec = _run(node, env={"SKYPILOT_NUM_GPUS_PER_NODE": "4"})
         assert _opt(rec["argv"], "--num_processes") == "4"

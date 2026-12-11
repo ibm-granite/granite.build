@@ -13,12 +13,15 @@
 # CONTRACT
 #   openinstruct_sft_run.sh --base-model <dir> --output-id <id> --output-path <dir>
 #       --mixed-precision <mp> --deepspeed-config <file-or-empty>
+#       [--accelerate-config <file-or-empty>]
 #       --clearml-mode <auto|on|off> --clearml-project <p-or-empty>
 #       --clearml-task <t-or-empty> -- <finetune.py args...>
 #
 #   --output-path  where the HF model ends up; relative paths are taken from the
 #                  step's working dir. Replaced on a re-run, so it must be absent,
 #                  empty, or a previous model (config.json at its root).
+#   --accelerate-config  a file under accelerate/ next to this script, passed as
+#                  accelerate launch --config_file; exclusive with --deepspeed-config.
 #   --             everything after it goes to finetune.py verbatim.
 #   env OPEN_INSTRUCT_HOME (default /opt/open-instruct): the source tree; cwd for
 #                  the launch so configs/ds_configs/ resolves.
@@ -31,6 +34,7 @@ output_id=""
 output_path=""
 mixed_precision=""
 deepspeed_config=""
+accelerate_config=""
 clearml_mode=""
 clearml_project=""
 clearml_task=""
@@ -41,6 +45,7 @@ while [ "$#" -gt 0 ]; do
     --output-path)      output_path="$2";      shift 2 ;;
     --mixed-precision)  mixed_precision="$2";  shift 2 ;;
     --deepspeed-config) deepspeed_config="$2"; shift 2 ;;
+    --accelerate-config) accelerate_config="$2"; shift 2 ;;
     --clearml-mode)     clearml_mode="$2";     shift 2 ;;
     --clearml-project)  clearml_project="$2";  shift 2 ;;
     --clearml-task)     clearml_task="$2";     shift 2 ;;
@@ -56,6 +61,14 @@ fail() { echo "openinstruct-sft: ERROR $*" >&2; exit 1; }
 : "${output_id:?--output-id is required}"
 : "${output_path:?--output-path is required}"
 : "${mixed_precision:?--mixed-precision is required}"
+if [ -n "$deepspeed_config" ] && [ -n "$accelerate_config" ]; then
+  fail "--deepspeed-config and --accelerate-config are both set; use one."
+fi
+case $accelerate_config in */*) fail "--accelerate-config must be a file name under accelerate/, got '${accelerate_config}'." ;; esac
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "$accelerate_config" ] && [ ! -f "${script_dir}/accelerate/${accelerate_config}" ]; then
+  fail "accelerate config '${accelerate_config}' not found under ${script_dir}/accelerate/."
+fi
 case $clearml_mode in auto|on|off) ;; *) fail "--clearml-mode must be auto, on or off, got '${clearml_mode}'." ;; esac
 # The marker is space-delimited, so the ID must be one word.
 case $output_id in *[[:space:]]*|*'"'*) fail "output id contains whitespace or a double quote: '${output_id}'." ;; esac
@@ -155,6 +168,10 @@ fi
 launch=(--mixed_precision "$mixed_precision" --num_machines 1 --num_processes "$num_gpus")
 if [ -n "$deepspeed_config" ]; then
   launch+=(--use_deepspeed --deepspeed_config_file "configs/ds_configs/${deepspeed_config}")
+elif [ -n "$accelerate_config" ]; then
+  # The command-line flags above (mixed precision, one machine, the GPU count)
+  # override the same keys in the file.
+  launch=(--config_file "${script_dir}/accelerate/${accelerate_config}" "${launch[@]}")
 fi
 # Step-owned flags first, then the build's (template-validated) args.
 ft=(

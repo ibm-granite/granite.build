@@ -14,9 +14,11 @@ _SCRIPT = (
 )
 
 
-def _run(base_model: str, dataset: str = "") -> subprocess.CompletedProcess:
+def _run(
+    base_model: str, dataset: str = "", *extra: str
+) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", str(_SCRIPT), "--base-model", base_model, "--dataset", dataset],
+        ["bash", str(_SCRIPT), "--base-model", base_model, "--dataset", dataset, *extra],
         capture_output=True,
         text=True,
         env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
@@ -84,3 +86,54 @@ def test_unknown_option_refused():
     )
     assert proc.returncode == 1
     assert "unknown option" in proc.stderr
+
+
+def _saved_dataset(tmp_path: pathlib.Path, marker: str = "dataset_info.json") -> pathlib.Path:
+    d = tmp_path / "tok"
+    d.mkdir()
+    (d / marker).write_text("{}")
+    return d
+
+
+def test_tokenized_dataset_passes(tmp_path):
+    for marker in ("dataset_info.json", "dataset_dict.json"):
+        sub = tmp_path / marker
+        sub.mkdir()
+        ds = _saved_dataset(sub, marker)
+        proc = _run(str(_model(sub)), "", "--tokenized-dataset", str(ds))
+        assert proc.returncode == 0, proc.stderr
+
+
+def test_tokenized_dataset_not_saved_with_datasets_refused(tmp_path):
+    ds = tmp_path / "tok"
+    ds.mkdir()
+    proc = _run(str(_model(tmp_path)), "", "--tokenized-dataset", str(ds))
+    assert proc.returncode == 1
+    assert "not a dataset saved with datasets.save_to_disk" in proc.stderr
+
+
+def test_tokenized_dataset_missing_refused(tmp_path):
+    proc = _run(str(_model(tmp_path)), "", "--tokenized-dataset", str(tmp_path / "nope"))
+    assert proc.returncode == 1
+    assert "is not a directory" in proc.stderr
+
+
+def test_unrendered_tokenized_dataset_refused(tmp_path):
+    proc = _run(
+        str(_model(tmp_path)), "", "--tokenized-dataset", "{{ bindings.x.binding.path }}"
+    )
+    assert proc.returncode == 1
+    assert "unrendered Jinja" in proc.stderr
+
+
+def test_chat_template_file_passes(tmp_path):
+    tmpl = tmp_path / "t.jinja"
+    tmpl.write_text("{{ messages }}")
+    proc = _run(str(_model(tmp_path)), "", "--chat-template", str(tmpl))
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_chat_template_missing_refused(tmp_path):
+    proc = _run(str(_model(tmp_path)), "", "--chat-template", str(tmp_path / "t.jinja"))
+    assert proc.returncode == 1
+    assert "chat_template_path" in proc.stderr

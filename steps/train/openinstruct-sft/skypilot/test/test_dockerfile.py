@@ -95,20 +95,32 @@ def test_patches_run_after_the_frozen_sync():
     assert sync < _DOCKERFILE.index('"pillow==13.0.0"')
 
 
-@pytest.mark.parametrize("patch", ["finetune_local_model.py", "finetune_no_abbrev.py"])
-def test_finetune_patch_applied_before_install(patch):
+# Each patch and the upstream file it edits.
+_PATCH_TARGETS = {
+    "finetune_local_model.py": "finetune.py",
+    "finetune_no_abbrev.py": "finetune.py",
+    "finetune_tokenized_data.py": "finetune.py",
+    "finetune_reduce_loss.py": "finetune.py",
+    "chat_template_file.py": "dataset_transformation.py",
+}
+
+
+@pytest.mark.parametrize("patch,target", sorted(_PATCH_TARGETS.items()))
+def test_finetune_patch_applied_before_install(patch, target):
     assert f"COPY patches/{patch} /tmp/{patch}" in _DOCKERFILE
-    assert f"python /tmp/{patch} open_instruct/finetune.py" in _DOCKERFILE
-    assert _DOCKERFILE.index(f"{patch} open_instruct/finetune.py") < _DOCKERFILE.index(
-        "uv sync --frozen"
-    )
+    run = f"python /tmp/{patch} open_instruct/{target}"
+    assert run in _DOCKERFILE
+    assert _DOCKERFILE.index(run) < _DOCKERFILE.index("uv sync --frozen")
 
 
 def test_every_patch_is_applied_before_install():
-    # A patch file left out of the Dockerfile would ship an unpatched finetune.py.
-    patches = sorted((_STEP_DIR / "patches").glob("*.py"))
-    assert patches
-    for patch in patches:
-        run = f"python /tmp/{patch.name} open_instruct/finetune.py"
-        assert run in _DOCKERFILE, patch.name
-        assert _DOCKERFILE.index(run) < _DOCKERFILE.index("uv sync --frozen")
+    # A patch file left out of the Dockerfile would ship an unpatched trainer.
+    patches = sorted(p.name for p in (_STEP_DIR / "patches").glob("*.py"))
+    assert patches == sorted(_PATCH_TARGETS)
+
+
+def test_patches_applied_in_a_fixed_order():
+    # Two patches insert a FlatArguments field before `packing`; a fixed order
+    # keeps the image's finetune.py the same on every build.
+    order = [_DOCKERFILE.index(f"python /tmp/{p} ") for p in _PATCH_TARGETS]
+    assert order == sorted(order)

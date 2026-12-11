@@ -25,9 +25,14 @@ src/                        baked into the image at /opt/openinstruct-sft/
   openinstruct_sft_guard.sh   on-node checks of the staged base_model/dataset paths
   openinstruct_sft_setup.sh   image sanity check: finetune.py present, training stack imports
   openinstruct_sft_run.sh     GPU count, ClearML on/off, accelerate launch, swap, markers
-patches/                    build-time patches applied to upstream finetune.py
+  accelerate/                 accelerate configs accelerate_config can name
+    fsdp_full_shard.yaml        FSDP full shard, transformer-based wrap
+patches/                    build-time patches applied to upstream Open-Instruct
   finetune_local_model.py     skip the Hub pre-fetch for a local model dir
   finetune_no_abbrev.py       turn off argparse's prefix matching (allow_abbrev)
+  finetune_tokenized_data.py  --tokenized_data: load a save_to_disk dir
+  finetune_reduce_loss.py     --reduce_loss mean|sum
+  chat_template_file.py       chat_template_name may be a template file
 test/                       unit tests at the root; one dir per cluster build test
   test_dockerfile.py
   test_exemplar_build.py
@@ -35,6 +40,7 @@ test/                       unit tests at the root; one dir per cluster build te
   test_image_pins_in_image.py       run in the image; skips without its Open-Instruct venv
   test_finetune_local_model_patch.py
   test_finetune_no_abbrev_patch.py
+  test_fork_parity_patches.py
   test_openinstruct_sft_guard_sh.py
   test_openinstruct_sft_run_sh.py
   test_openinstruct_sft_setup_sh.py
@@ -78,7 +84,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 
 ## Image
 
-`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-10`. It holds:
+`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-11`. It holds:
 
 | Part | Pin |
 |---|---|
@@ -108,8 +114,9 @@ Choices in the Dockerfile that look odd, and why:
   venv's interpreter is a symlink into it) and the scripts are readable by any uid.
 - **The venv is first on `PATH`.** That also provides the `hf` CLI the aws
   environment's inline `hf download` uses.
-- **finetune.py is patched at build time**, by two scripts under `patches/`. The
-  build fails if either upstream line changes.
+- **Open-Instruct is patched at build time** (the Patches section of this list), by
+  five scripts under `patches/`, applied in a fixed order. The build fails if any
+  upstream anchor is missing or appears more than once.
   - `finetune_local_model.py`: upstream pre-fetches `--model_name_or_path` with
     `snapshot_download()`, which rejects a local directory, so the pre-fetch is
     skipped when the path is a local dir (the step always passes the staged
@@ -124,6 +131,25 @@ Choices in the Dockerfile that look odd, and why:
     rule relies on no other `finetune.py` flag being a prefix of a step-owned
     one, which `test_finetune_flags_in_image.py` checks against the image's own
     source. Run it after any Open-Instruct pin bump (see Tests).
+  - `finetune_tokenized_data.py`: adds `--tokenized_data <dir>`, which loads a
+    `datasets.save_to_disk` dir (a `Dataset`, or a `DatasetDict`'s `train` split)
+    with `load_from_disk` in place of tokenizing `dataset_mixer_list`, and keeps only
+    the columns training reads (missing ones fail). The step passes it for a bound
+    `tokenized_dataset` input, so it is step-owned.
+  - `finetune_reduce_loss.py`: adds `--reduce_loss mean|sum`. `mean` (the default)
+    keeps upstream's `outputs.loss`; `sum` computes the shifted cross-entropy summed
+    over the micro-batch's non-`-100` labels, in fp32. `sum` is refused with
+    `sequence_parallel_size > 1`, whose loss path differs, and with
+    `use_liger_kernel` (its fused cross-entropy yields no logits; also refused at
+    render time).
+  - `chat_template_file.py` (`dataset_transformation.py`): a `chat_template_name`
+    that is not a built-in name but an existing file is read as the template. The
+    tokenizer cache key hashes the resulting template, so a changed file
+    re-tokenizes.
+
+  These three bring the step to parity with recipes written for a forked
+  `finetune.py`; USAGE.md maps the fork's flags. `src/accelerate/` holds the
+  accelerate configs `accelerate_config` can name (FSDP full shard).
 
 **Security trade-off.** The base is Ubuntu, not UBI or a minimal image. SkyPilot
 bootstraps itself by running `apt-get` inside the container, so a UBI/RPM base fails
@@ -162,8 +188,9 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
-Result for `oi-v0.3.0-10`, the shipped image (trivy 0.76.2, vulnerability DB updated
-2026-11-27 07:06 UTC, scanned when built):
+Result for `oi-v0.3.0-10`, the last scanned image (trivy 0.76.2, vulnerability DB
+updated 2026-11-27 07:06 UTC, scanned when built; `-11` is scanned before it is
+published):
 
 - trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 26 CRITICAL have no fix, all in Ubuntu's
   `linux-libc-dev` (kernel UAPI headers, needed by DeepSpeed's JIT build). 621 HIGH,
@@ -188,7 +215,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
 
-The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-10`), not the
+The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-11`), not the
 per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
@@ -212,7 +239,7 @@ credentials"), then:
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot image publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-10
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-11
 ```
 
 `publish-image` refuses a tag that already exists, so bump `IMAGE_VERSION` (see
@@ -275,12 +302,13 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 | `test_finetune_flags_in_image.py` | run in the image (it skips without `/opt/open-instruct`; see its docstring for the `podman run` line): no `finetune.py` flag is a prefix of a step-owned one, every step-owned flag still exists, and the real `HfArgumentParser` built with the patched arguments refuses `--learning_rat` and parses `--learning_rate`. Run it after building the image and after any Open-Instruct pin bump |
 | `test_image_pins_in_image.py` | run in the image (it skips without `/opt/open-instruct/.venv`; see its docstring for the `podman run` line): every `name==version` the Dockerfile passes to `uv pip install` (clearml and the security pins, which upstream's lock does not cover) is the version installed in the venv, and `vllm` is absent. Run it after building the image |
 | `test_finetune_local_model_patch.py` | the build-time pre-fetch patch applies once, refuses an upstream change, refuses a second apply |
+| `test_fork_parity_patches.py` | the `tokenized_data`, `reduce_loss` and chat-template-file patches, run on stand-ins of upstream's code: each applies, behaves (load and column selection, sum vs mean and the `sequence_parallel_size` and `use_liger_kernel` refusals, a file read as the template), refuses an upstream change and a second apply; the summed-loss value test needs torch and skips without it |
 | `test_finetune_no_abbrev_patch.py` | the build-time `allow_abbrev` patch, run on a stand-in of upstream's `__main__`: an abbreviation is expanded before the patch and refused after it, full flags still parse; it refuses an upstream change and a second apply |
 | `test_skypilot_train_openinstruct_sft_render.py` | the template rendered with gbserver's strict renderer: identity and I/O schema, the shared monitor and its `Step:` rule (a real `finetune.py` progress line through gbserver's log parser gives the whole line as the message), no GPU request, both blocks pull in the shared macros, the `single_node` declaration (gbserver refuses 2 nodes; the template leaves `num_nodes` to it), the `docker:` prefix (including `.sqsh`), valid bash, every `raise_error` (data source, mixer and splits shape, `output`, no GPU request, `deepspeed_config`, `clearml_enabled`, step-owned flags and their `no_*` forms, any other `no_*` key, abbreviations of step-owned flags, non-bare keys, map and empty-list `args`), flags sharing a step-owned stem still pass, and the guard and run argv (defaults, bound dataset, splits, `args` rendering, ClearML mode, output path) |
-| `test_openinstruct_sft_guard_sh.py` | staged-path checks: empty or unrendered `base_model`, missing dir, no `config.json`, missing dataset, unknown option; valid paths pass silently |
+| `test_openinstruct_sft_guard_sh.py` | staged-path checks: empty or unrendered `base_model`, missing dir, no `config.json`, missing dataset, a `tokenized_dataset` that is missing, unrendered or not a `save_to_disk` dir, a missing `chat_template_path`, unknown option; valid paths pass silently |
 | `test_openinstruct_sft_setup_sh.py` | the image check: passes on a good image, fails without `finetune.py` or when the training stack does not import |
-| `test_openinstruct_sft_run_sh.py` | the `accelerate launch` argv and cwd, step-owned flags before build args, no-DeepSpeed, GPU count (SkyPilot, `nvidia-smi` fallback, none), ClearML off/on/auto and default names with `WANDB_MODE=disabled`, the staging swap and re-run, refusing a non-model `output_path` or one overlapping `base_model` (same, inside, containing, via a symlink, or at the staging dir), no marker without a model, and the markers last and absolute |
-| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested, no step-owned `args` (parsed from the template's `owned` list, 19 names), single node, the BlueVela GPU matching the environment's constraint, every exemplar parameter defined |
+| `test_openinstruct_sft_run_sh.py` | the `accelerate launch` argv and cwd, step-owned flags before build args, no-DeepSpeed, GPU count (SkyPilot, `nvidia-smi` fallback, none), ClearML off/on/auto and default names with `WANDB_MODE=disabled`, the staging swap and re-run, refusing a non-model `output_path` or one overlapping `base_model` (same, inside, containing, via a symlink, or at the staging dir), no marker without a model, and the markers last and absolute, an `accelerate_config` passed as `--config_file` and refused with DeepSpeed, a `/` or a missing file |
+| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested, no step-owned `args` (parsed from the template's `owned` list, 20 names), single node, the BlueVela GPU matching the environment's constraint, every exemplar parameter defined |
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.
 `make test` and a plain `pytest test` do not deselect `extended`, so with AWS

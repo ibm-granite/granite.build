@@ -35,17 +35,20 @@ Inputs are assetstore bindings (portable across endpoints), not `file_mounts`.
 |---|---|---|---|---|
 | `base_model` | input | **yes** | model | The model to fine-tune. Must be a Hugging Face model directory with a `config.json` at its root. An `hf://` URI or a prior-step model binding. Passed as `--model_name_or_path <path>`. |
 | `dataset` | input | no | dataset | Training data as a staged dataset dir (for example an `hf:///datasets/...` URI). Passed as `--dataset_mixer_list <path> 1.0`. |
+| `tokenized_dataset` | input | no | dataset | Training data already tokenized: a directory written by `datasets.save_to_disk` (a `Dataset`, or a `DatasetDict` with a `train` split) whose columns include `input_ids`, `attention_mask` and `labels`. Passed as `--tokenized_data <path>`; the step skips tokenization and `dataset_mixer_list_splits`. |
 | `model` | output | no | model | The trained HF model. Registered under the name in `openinstruct_sft_config.output` (default `model`). |
 
-**Exactly one data source.** Either bind a `dataset` input or set
-`openinstruct_sft_config.dataset_mixer_list`. Setting both, or neither, fails the
-build at step creation, before any node is provisioned.
+**Exactly one data source.** Bind a `dataset` input, bind a `tokenized_dataset`
+input, or set `openinstruct_sft_config.dataset_mixer_list`. Setting more than one, or
+none, fails the build at step creation, before any node is provisioned.
 
 The step accepts extra inputs and outputs (`allow_unknown: true`), so a recipe can
 bind other inputs purely to order targets.
 
 Before training, the step checks on the node that `base_model` is a directory with
-a `config.json`, that a bound `dataset` exists, and that neither path still holds an
+a `config.json`, that a bound `dataset` exists, that a bound `tokenized_dataset` is a directory
+holding `dataset_info.json` or `dataset_dict.json`, that a `chat_template_path` is a
+file, and that no path still holds an
 unrendered `{{ ... }}` (a misspelled binding name).
 
 ## Config contract (openinstruct_sft_config)
@@ -56,9 +59,11 @@ All fields live under the step's `config.openinstruct_sft_config`.
 |---|---|---|---|
 | `output` | string | `model` | Name of the declared target output (type `model`) to register: the artifact marker's ID. Must be one word with no double quote. |
 | `output_path` | string | `""` | Where the trained HF model is written and registered from. Empty means `./model_output` in the per-target workdir, which teardown removes. See [When a downstream target reads the model](#when-a-downstream-target-reads-the-model). |
-| `dataset_mixer_list` | map | `{}` | HF dataset id to a fraction (`<= 1.0`) or a sample count, rendered as `--dataset_mixer_list <id> <value> ...`. Exactly one of this or a bound `dataset` input supplies the training data. |
+| `dataset_mixer_list` | map | `{}` | HF dataset id to a fraction (`<= 1.0`) or a sample count, rendered as `--dataset_mixer_list <id> <value> ...`. Exactly one of this, a bound `dataset` or a bound `tokenized_dataset` supplies the training data. |
 | `dataset_mixer_list_splits` | list | `["train"]` | Split names, rendered as `--dataset_mixer_list_splits <split> ...`. Must be a non-empty list. |
 | `deepspeed_config` | string | `stage3_no_offloading_accelerate.conf` | A file under the image's `/opt/open-instruct/configs/ds_configs/`. Empty means plain accelerate (no DeepSpeed). A value containing `/` is refused. |
+| `accelerate_config` | string | `""` | A file under the image's `/opt/openinstruct-sft/accelerate/`, passed as `accelerate launch --config_file`; the step's own launch flags (processes, mixed precision) override its keys. The image ships `fsdp_full_shard.yaml` (FSDP full shard, transformer-based wrap). Requires `deepspeed_config: ""`. A value containing `/` is refused. |
+| `chat_template_path` | string | `""` | A Jinja chat-template file on the node, passed as `--chat_template_name <path>`; the image's `finetune.py` reads a `chat_template_name` that is an existing file as the template itself. Do not also set `args.chat_template_name`. |
 | `mixed_precision` | string | `bf16` | Passed to `accelerate launch --mixed_precision`. |
 | `args` | map | `{}` | Any other `finetune.py` flag, rendered as `--<key> <value>`. Keys are full `finetune.py` flag names: an abbreviation of a step-owned flag is refused at step creation, any other fails the run. See [Passing finetune.py flags (args)](#passing-finetunepy-flags-args). |
 | `image_id` | string | the step's published image | The step's image, filled in when the step is generated. Override it with another image or, on SLURM, optionally a `.sqsh` path (SLURM environments with a `slurm_image_cache` cache the registry image themselves). `docker:` is added when missing. |
@@ -69,7 +74,10 @@ All fields live under the step's `config.openinstruct_sft_config`.
 Config errors fail the build at step creation, with a message that starts
 `openinstruct-sft:`. Examples:
 
-- both or neither data source;
+- more than one data source, or none;
+- an `accelerate_config` containing `/`, or set together with a `deepspeed_config`;
+- `chat_template_path` together with `args.chat_template_name`;
+- `args.reduce_loss: sum` together with `args.use_liger_kernel: true`;
 - an empty or multi-word `output`;
 - a bad `clearml_enabled`;
 - in `args`: a key that is not a bare flag name (it holds `=`, a leading `-` or
@@ -119,10 +127,11 @@ model_name_or_path, output_dir, dataset_name, dataset_mixer, dataset_mixer_list,
 dataset_mixer_list_splits, with_tracking, report_to, wandb_entity, push_to_hub,
 try_launch_beaker_eval_jobs, try_auto_save_to_beaker, do_not_randomize_output_dir,
 resume_from_checkpoint, dataset_local_cache_dir, dataset_cache_mode,
-no_push_to_hub, no_try_launch_beaker_eval_jobs, no_try_auto_save_to_beaker
+no_push_to_hub, no_try_launch_beaker_eval_jobs, no_try_auto_save_to_beaker,
+tokenized_data
 ```
 
-Use the `base_model`/`dataset` inputs, `output_path`, `dataset_mixer_list(_splits)`
+Use the `base_model`/`dataset`/`tokenized_dataset` inputs, `output_path`, `dataset_mixer_list(_splits)`
 or `clearml_*` instead. The step always passes `--push_to_hub false`,
 `--try_launch_beaker_eval_jobs false`, `--try_auto_save_to_beaker false`,
 `--do_not_randomize_output_dir` and `--dataset_cache_mode local`
@@ -329,7 +338,45 @@ To train on your own data, bind a `dataset` input and remove `dataset_mixer_list
           uri: hf:///datasets/my-org/my-sft-data
 ```
 
+## Pre-tokenized data, summed loss, FSDP and a chat-template file
+
+Four build-time patches (see the README's Patches section) add what recipes written
+for a forked `finetune.py` relied on. The fork's flags map onto this step as follows:
+
+| Fork flag | This step |
+|---|---|
+| `--tokenized_data <dir>` | the `tokenized_dataset` input |
+| `--reduce_loss sum` | `args.reduce_loss: sum` (default `mean`: upstream's per-token mean). `sum` adds the token losses of each micro-batch, ignoring `-100` labels; it is refused with `sequence_parallel_size > 1`, and with `use_liger_kernel: true` (liger's fused cross-entropy returns the mean and no logits; the fork turned the fused loss off instead) |
+| `--padfree` | `args.packing: true` (padding-free collator; it labels each sequence boundary `-100`, so `sum` stays per-sequence) |
+| `--chat_template <file>` | `chat_template_path` |
+| FSDP via accelerate | `accelerate_config: fsdp_full_shard.yaml` with `deepspeed_config: ""` |
+
+Example:
+
+```yaml
+      inputs:
+        base_model:
+          uri: $${BASE_MODEL_URI}
+        tokenized_dataset:
+          uri: $${TOKENIZED_DATA_URI}
+      config:
+        openinstruct_sft_config:
+          deepspeed_config: ""
+          accelerate_config: fsdp_full_shard.yaml
+          chat_template_path: $${CHAT_TEMPLATE_PATH}
+          args:
+            packing: true
+            reduce_loss: sum
+            max_seq_length: 4096
+```
+
 ## Notes and limitations
+
+- **Hybrid Mamba models and `packing`.** The image has no `mamba_ssm` or
+  `causal_conv1d` kernels, so a hybrid model's Mamba layers (Granite 4.0 "H"
+  models, for example) run transformers' slower PyTorch path, which does not keep
+  packed sequences apart. Leave `args.packing` off for such a model. Models whose
+  layers are all attention, such as the dense Granite 4.0 models, are unaffected.
 
 - **Single node only.** The step sets `single_node: true`, so gbserver refuses, when it
   creates the step, a resolved `num_nodes` other than 1 (`1.0` and `"01"` count as 1): of
@@ -341,7 +388,7 @@ To train on your own data, bind a `dataset` input and remove `dataset_mixer_list
   `26de99604002d6a7b25a2c5f2ee880e388a21dca`), so upstream changes do not reach you
   unannounced. The commit is recorded as the step metadata `open_instruct_commit`.
 - **A model without a chat template needs `args.chat_template_name`** (for example
-  `tulu`).
+  `tulu`) or a `chat_template_path`.
 - **Every run starts fresh.** There is no resume. `resume_from_checkpoint` is
   step-owned, and each run trains into a fresh staging dir, so a warm-cluster re-run
   never resumes an earlier run.

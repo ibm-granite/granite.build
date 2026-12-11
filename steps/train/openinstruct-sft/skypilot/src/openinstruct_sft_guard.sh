@@ -14,15 +14,20 @@
 #
 # CONTRACT
 #   openinstruct_sft_guard.sh --base-model <path> --dataset <path-or-empty>
+#       [--tokenized-dataset <path-or-empty>] [--chat-template <file-or-empty>]
 set -euo pipefail
 export LC_ALL=C
 
 base_model=""
 dataset=""
+tokenized_dataset=""
+chat_template=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --base-model) base_model="$2"; shift 2 ;;
     --dataset)    dataset="$2";    shift 2 ;;
+    --tokenized-dataset) tokenized_dataset="$2"; shift 2 ;;
+    --chat-template)     chat_template="$2";     shift 2 ;;
     *) echo "openinstruct-sft: ERROR openinstruct_sft_guard.sh: unknown option '$1'." >&2; exit 1 ;;
   esac
 done
@@ -45,4 +50,19 @@ check_rendered base_model "$base_model"
 if [ -n "$dataset" ]; then
   check_rendered dataset "$dataset"
   [ -e "$dataset" ] || fail "dataset '${dataset}' does not exist on this node."
+fi
+
+if [ -n "$tokenized_dataset" ]; then
+  check_rendered tokenized_dataset "$tokenized_dataset"
+  [ -d "$tokenized_dataset" ] || fail "tokenized_dataset '${tokenized_dataset}' is not a directory on this node."
+  # datasets.save_to_disk writes dataset_info.json (a Dataset) or
+  # dataset_dict.json (a DatasetDict) at the root.
+  if [ ! -f "$tokenized_dataset/dataset_info.json" ] && [ ! -f "$tokenized_dataset/dataset_dict.json" ]; then
+    fail "tokenized_dataset '${tokenized_dataset}' has no dataset_info.json or dataset_dict.json; it is not a dataset saved with datasets.save_to_disk."
+  fi
+fi
+
+if [ -n "$chat_template" ]; then
+  check_rendered chat_template_path "$chat_template"
+  [ -f "$chat_template" ] || fail "chat_template_path '${chat_template}' is not a file on this node."
 fi

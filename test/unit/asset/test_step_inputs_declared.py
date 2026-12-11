@@ -67,9 +67,10 @@ EXPECTED = {
     # NeMo-RL training: new, so base_model is required outright; dataset is optional
     # (omit it to use the NeMo-RL config's built-in dataset).
     f"{_SKY}/train/nemo-rl": ({"base_model"}, {"dataset"}),
-    # Open-Instruct SFT: new, so base_model is required outright; dataset is optional
-    # (omit it to train on openinstruct_sft_config.dataset_mixer_list instead).
-    f"{_SKY}/train/openinstruct-sft": ({"base_model"}, {"dataset"}),
+    # Open-Instruct SFT: new, so base_model is required outright; dataset and
+    # tokenized_dataset are optional (bind one, or train on
+    # openinstruct_sft_config.dataset_mixer_list instead).
+    f"{_SKY}/train/openinstruct-sft": ({"base_model"}, {"dataset", "tokenized_dataset"}),
     # HF-PEFT SFT: new, so base_model is required outright; dataset is optional
     # (omit it to train on hf_peft_sft_config.dataset_name instead).
     f"{_SKY}/train/hf-peft-sft": ({"base_model"}, {"dataset"}),

@@ -111,3 +111,16 @@ def test_patched_parser_refuses_abbreviations():
     )
     with pytest.raises(ValueError, match="not used by the HfArgumentParser"):
         parser.parse_args_into_dataclasses(["--learning_rat", "0.5"])
+
+
+def test_fork_parity_fields_are_patched_in():
+    # patches/finetune_tokenized_data.py and finetune_reduce_loss.py.
+    fields = _fields(_FINETUNE, "FlatArguments")
+    assert fields["tokenized_data"][0] == "str | None"
+    assert fields["reduce_loss"][0] == "str"
+    assert "'mean'" in fields["reduce_loss"][1] or '"mean"' in fields["reduce_loss"][1]
+
+
+def test_chat_template_file_patch_is_in():
+    # patches/chat_template_file.py.
+    assert "granite.build patch: a chat_template_name that is a file" in _DATASETS.read_text()
