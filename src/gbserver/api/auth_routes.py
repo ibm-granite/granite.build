@@ -583,7 +583,7 @@ def _provider_token_call(
     redact: str,
     failure: str,
     rejected: Optional[dict] = None,
-    timeout: float = 30,
+    budget: Optional[float] = None,
 ) -> dict:
     """The provider token endpoint's JSON body for *data*.
 
@@ -592,28 +592,34 @@ def _provider_token_call(
     400 (body *rejected*); other errors, e.g. a 429, are 502s. *redact* is kept
     out of error text; some providers echo it.
 
-    *timeout* bounds discovery plus the token call. requests' timeouts apply to
-    connect and to each read separately, so the rest is split between them.
+    *budget*, if given, bounds discovery plus the token call; else the call gets
+    30s to connect and 30s per read.
     """
-    deadline = monotonic() + timeout
+    deadline = None if budget is None else monotonic() + budget
     try:
         token_url = oidc_endpoints().token_endpoint
     except OIDCDiscoveryError as e:
         raise _ErrorReply(_discovery_failed(e)) from e
-    remaining = deadline - monotonic()
-    if remaining < _MIN_PROVIDER_CALL_S:
-        # Don't start a call whose answer (e.g. a rotated token) can't be delivered.
-        logger.error("SSO %s skipped: provider discovery used the time budget", failure)
-        raise _ErrorReply(
-            JSONResponse(
-                status_code=502,
-                content={"detail": "The SSO provider's discovery was too slow."},
+    timeout: tuple[float, float] = (30, 30)
+    if deadline is not None:
+        remaining = deadline - monotonic()
+        if remaining < _MIN_PROVIDER_CALL_S:
+            # Don't start a call whose answer (e.g. a rotated token) can't be delivered.
+            logger.error(
+                "SSO %s skipped: provider discovery used the time budget", failure
             )
-        )
+            raise _ErrorReply(
+                JSONResponse(
+                    status_code=502,
+                    content={"detail": "The SSO provider's discovery was too slow."},
+                )
+            )
+        # Connecting is quick; the answer gets the rest. requests' read timeout
+        # is per socket read, so this bounds a stall, not the total.
+        connect = min(3, remaining / 3)
+        timeout = (connect, remaining - connect)
     try:
-        token_resp = requests.post(
-            token_url, data=data, timeout=(remaining / 2, remaining / 2)
-        )
+        token_resp = requests.post(token_url, data=data, timeout=timeout)
     except Exception as e:
         logger.exception("SSO %s error", failure)
         raise _ErrorReply(
@@ -750,7 +756,7 @@ def oidc_refresh(body: OIDCRefreshRequest):
                 "code": REFRESH_REJECTED,
             },
             # Within the CLI's timeout: a rotated token it never receives is lost.
-            timeout=_REFRESH_TIMEOUT_S,
+            budget=_REFRESH_TIMEOUT_S,
         )
         id_token = tokens.get("id_token", "")
         if not id_token:

@@ -80,7 +80,10 @@ def refresh_margin_seconds() -> int:
 
 
 def needs_refresh(id_token: Optional[str], margin_s: int) -> bool:
-    """True if the id_token expires within *margin_s* (or has no readable exp)."""
+    """True if the id_token expires within *margin_s* or has no readable exp.
+
+    gbserver rejects an id_token without exp, so refreshing is its only fix.
+    """
     exp = id_token_expiry(id_token)
     return exp is None or exp - time.time() <= margin_s
 
@@ -202,12 +205,14 @@ def auto_refresh(creds: GBCredentials, id_token: str) -> str:
     try:
         refreshed, new_token = refresh_sso_login(force=False, margin_s=margin_s)
         _last_failure.pop(creds.sso_section, None)
-        new_exp = id_token_expiry(new_token)
-        logger.debug(
-            "SSO login %s automatically; id_token valid until %s",
-            "refreshed" if refreshed else "already refreshed by another process",
-            format_expiry(new_exp) if new_exp is not None else "unknown",
-        )
+        # format_expiry switches the process locale: only when it's logged.
+        if logger.isEnabledFor(logging.DEBUG):
+            new_exp = id_token_expiry(new_token)
+            logger.debug(
+                "SSO login %s automatically; id_token valid until %s",
+                "refreshed" if refreshed else "already refreshed by another process",
+                format_expiry(new_exp) if new_exp is not None else "unknown",
+            )
         return new_token
     except (SSORefreshRejected, NoRefreshToken) as e:
         _last_failure[creds.sso_section] = (id_token, time.monotonic())

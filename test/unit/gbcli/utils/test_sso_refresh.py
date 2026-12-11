@@ -117,6 +117,14 @@ def _get_user_token():
 # ---------------------------------------------------------------------------
 
 
+def test_cli_outwaits_gbserver_on_refresh():
+    """gbserver must give up first, or a rotated refresh token it got is lost."""
+    from gbcli.utils.gbconstants import SSO_REFRESH_TIMEOUT_S
+    from gbserver.api.auth_routes import _REFRESH_TIMEOUT_S
+
+    assert SSO_REFRESH_TIMEOUT_S[1] > _REFRESH_TIMEOUT_S
+
+
 class TestExpiry:
     def test_reads_exp(self):
         assert sso_refresh.id_token_expiry(_jwt(exp=1234)) == 1234.0
@@ -244,6 +252,17 @@ class TestAutoRefresh:
         assert record.levelname == "DEBUG"
         assert "SSO login refreshed automatically" in record.getMessage()
         assert NEW not in record.getMessage() and "rt_old" not in caplog.text
+
+    def test_no_expiry_formatting_unless_debug(self, gbhome, server, caplog):
+        """format_expiry switches the process locale; skip it when not logged."""
+        _write_creds(gbhome, NEAR)
+        server.return_value = _result()
+        with (
+            caplog.at_level("INFO", logger=sso_refresh.__name__),
+            patch.object(sso_refresh, "format_expiry") as fmt,
+        ):
+            assert _get_user_token() == NEW
+        fmt.assert_not_called()
 
     def test_rotated_refresh_token_is_stored(self, gbhome, server):
         _write_creds(gbhome, EXPIRED)
@@ -546,7 +565,12 @@ class TestClientRefresh:
             self._refresh(resp)
         assert not isinstance(exc.value, SSORefreshRejected)
 
-    @pytest.mark.parametrize("status", [404, 422, 500, 502])
+    def test_422_is_rejected(self):
+        """gbserver's own validation (e.g. an over-long token) never passes."""
+        with pytest.raises(SSORefreshRejected):
+            self._refresh(_http(422, {"detail": [{"msg": "too long"}]}))
+
+    @pytest.mark.parametrize("status", [404, 500, 502])
     def test_other_errors_are_transient(self, status):
         with pytest.raises(SSORefreshError) as exc:
             self._refresh(_http(status, {"detail": "x"}))

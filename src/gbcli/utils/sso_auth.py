@@ -355,6 +355,9 @@ class SSOLoginClient:
             raise SSORefreshError("this gbserver doesn't support SSO refresh")
         if resp.status_code == 400 and _error_code(resp) in _REFRESH_SPENT_CODES:
             raise SSORefreshRejected(_response_detail(resp))
+        # Failed gbserver's validation (e.g. too long): no retry can pass.
+        if resp.status_code == 422:
+            raise SSORefreshRejected("gbserver can't accept this refresh token")
         # Any other 400 (e.g. from a proxy) leaves the refresh token alone.
         if resp.status_code != 200:
             raise SSORefreshError(

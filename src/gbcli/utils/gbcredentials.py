@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import logging
 import os
 import sys
@@ -70,15 +71,25 @@ class GBTomlConfig:
         os.makedirs(self._config_dir, exist_ok=True)
         # Sidecar lock: the file itself is replaced on every write, so a lock on
         # its inode would not exclude the next writer.
+        lock = portalocker.Lock(f"{self._config_path}.lock", "a")
         try:
-            with portalocker.Lock(
-                f"{self._config_path}.lock", "a", timeout=_LOCK_TIMEOUT_S
-            ):
-                yield
+            try:
+                lock.acquire(timeout=0, fail_when_locked=True)
+            except portalocker.AlreadyLocked:
+                # The holder may be an SSO refresh: say why this may take a while.
+                print(
+                    f"Waiting for another gb process to update {self._config_path}...",
+                    file=sys.stderr,
+                )
+                lock.acquire(timeout=_LOCK_TIMEOUT_S, fail_when_locked=False)
         except portalocker.LockException as e:
             raise ConfigLockException(
                 f"Error: {self._config_path} is being modified by another process: {str(e)}"
             )
+        try:
+            yield
+        finally:
+            lock.release()
 
     def _write_atomic(self):
         if self._config_path.endswith("credentials"):
@@ -115,15 +126,17 @@ class GBTomlConfig:
         """Run ``fn(self)`` on freshly read content under the lock, then write it.
 
         For read-modify-write changes that must not interleave with another
-        process; ``save()`` alone is last-writer-wins per key. If ``fn`` raises,
-        nothing is written.
+        process; ``save()`` alone is last-writer-wins per key. Nothing is
+        written if ``fn`` raises or changes nothing.
         """
         with self._locked():
             self._pending = []
             self.load()
+            before = copy.deepcopy(self._config)
             result = fn(self)
             self._pending = []
-            self._write_atomic()
+            if self._config != before:
+                self._write_atomic()
         return result
 
     def _apply(self, op, section, key, value):

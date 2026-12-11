@@ -289,6 +289,8 @@ class TestOIDCToken:
             "username": "user@example.com",
         }
         assert post.call_args.args[0] == ENDPOINTS.token_endpoint
+        # Login has no budget: 30s to connect, 30s per read, as before refresh.
+        assert post.call_args.kwargs["timeout"] == (30, 30)
         sent = post.call_args.kwargs["data"]
         assert sent == {
             "grant_type": "authorization_code",
@@ -616,9 +618,9 @@ class TestOIDCRefresh:
             "username": "user@example.com",
         }
         assert post.call_args.args[0] == ENDPOINTS.token_endpoint
-        # (connect, read) within the 10s budget, under the CLI's read timeout.
+        # Within the 10s budget, mostly for the provider's answer.
         connect, read = post.call_args.kwargs["timeout"]
-        assert connect + read <= 10
+        assert connect + read <= 10 and connect <= 3 and read > 6
         # No scope: the provider keeps the login's.
         assert post.call_args.kwargs["data"] == {
             "grant_type": "refresh_token",
@@ -704,7 +706,8 @@ class TestOIDCRefresh:
         with patch.object(auth_routes, "monotonic", lambda: next(clock)):
             resp, post = self._refresh(_provider_resp(200, {"id_token": _id_token()}))
         assert resp.status_code == 200
-        assert post.call_args.kwargs["timeout"] == (3.0, 3.0)
+        # 6s left: a third to connect, the rest to read.
+        assert post.call_args.kwargs["timeout"] == (2.0, 4.0)
 
     def test_no_usable_username(self):
         resp, _ = self._refresh(
