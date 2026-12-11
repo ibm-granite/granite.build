@@ -3,8 +3,8 @@
 import os
 import uuid as uuid_module
 
-import integration.ibm.storage.sql.test_sql_kv_pair_storage as HIDE_FROM_PYTEST
 import pytest
+import unit.storage.postgres.test_postgres_kv_pair_storage as HIDE_FROM_PYTEST
 
 from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
 
@@ -13,7 +13,7 @@ from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
     os.environ.get("SKIP_SQL_ADMIN_TESTS", "False").lower() == "true",
     reason="Don't want to run this in CICD.",
 )
-class TestSqliteKeyValuePairStorage(HIDE_FROM_PYTEST.TestSQLKeyValuePairStorage):
+class TestSqliteKeyValuePairStorage(HIDE_FROM_PYTEST.SQLKeyValuePairStorageTests):
 
     @classmethod
     def _get_storage_factory(cls):
@@ -25,7 +25,7 @@ class TestSqliteKeyValuePairStorage(HIDE_FROM_PYTEST.TestSQLKeyValuePairStorage)
     reason="Don't want to run this in CICD.",
 )
 class TestSqliteKeyValuePairValueMethods(
-    HIDE_FROM_PYTEST.TestSQLKeyValuePairValueMethods
+    HIDE_FROM_PYTEST.SQLKeyValuePairValueMethodsTests
 ):
 
     @classmethod

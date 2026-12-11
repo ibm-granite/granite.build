@@ -362,8 +362,8 @@ class DBLineageStore(ILineageStore):
     ) -> None:
         """Store one job record, merging into one another writer already stored.
 
-        The same execution can arrive from more than one source -- a target run the
-        Lakehouse importer wrote first, say -- so a collision on ``job_id`` fills
+        The same execution can arrive from more than one source -- a target run an
+        external importer wrote first, say -- so a collision on ``job_id`` fills
         what the stored copy lacks rather than being dropped. See
         :mod:`gbserver.lineage.merge`.
 
@@ -572,7 +572,7 @@ class DBLineageStore(ILineageStore):
     def recorded_by_self(self, job_ids: Iterable[str]) -> Set[str]:
         """Narrow ``job_ids`` to those already holding a job record.
 
-        A target run another source imported first -- Lakehouse keeps granite.build
+        A target run another source imported first -- an importer keeping granite.build
         runs under ``job_id = targetrun.uuid`` -- may already be recorded without
         this system's view of it: no namespace, which the read path needs to
         authorize it. The write merges into the imported copy rather than

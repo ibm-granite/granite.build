@@ -13,6 +13,8 @@ from libgbtest.kube import KUBE_XDIST_GROUP
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 # An uncommented environment_uri naming a SkyPilot environment.
 _SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot/", re.M)
+# The `ibm` marker (IBM infrastructure), not `ibm_extra` (an optional dependency).
+_IBM_MARK = re.compile(r"\bpytest\.mark\.ibm\b")
 
 
 class _Item:
@@ -93,11 +95,11 @@ def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
 
 
 def test_every_extended_skypilot_build_test_is_grouped():
-    """ibm-marked tests run only in ibm-extended-tests, never in CI, so are skipped."""
+    """ibm-marked tests need IBM infrastructure and never run in CI, so are skipped."""
     modules = [
         m
         for m in _skypilot_fixture_test_modules()
-        if "pytest.mark.ibm" not in m.read_text()
+        if not _IBM_MARK.search(m.read_text())
     ]
     assert len(modules) > 15, modules  # the fixture scan still finds them
     unmarked = [

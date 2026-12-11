@@ -9,15 +9,14 @@ from libgbtest.storage.space_user_storage import BaseSpaceUserStorageTest
 from gbserver.storage.storage import UUID_COLUMN_NAME, BaseItemStorage, BaseStoredItem
 from gbserver.storage.stored_space_user import StoredSpaceUser
 
-# The test bodies are mixins (SQL*Tests) shared with the IBM copy in
-# test/integration/ibm/storage/sql/test_sql_space_user_storage.py,
-# which runs them against the hosted PostgreSQL; here they run against the
-# local test PostgreSQL.
+# The test bodies are mixins (SQL*Tests), so another suite can run them against
+# another PostgreSQL by subclassing them; here they run against the local test
+# PostgreSQL.
 pytestmark = LOCAL_POSTGRES_TEST_MARKS
 
 
 class SQLSpaceUserStorageTests(PostgresStorageTestMixin, BaseSpaceUserStorageTest):
-    """SQLSpaceUserStorage tests, shared with the IBM copy (see TestSQLSpaceUserStorage below)."""
+    """SQLSpaceUserStorage tests, as a mixin (see TestSQLSpaceUserStorage below)."""
 
     def _get_where_test_item(self, index: int) -> StoredSpaceUser:
         # Give each call a unique (space_name, username) pair to avoid the unique

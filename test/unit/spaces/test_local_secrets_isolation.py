@@ -32,7 +32,7 @@ def _space(tmp_path: Path, dirname: str, yaml_name: str, sm: str = LOCAL_DEFAULT
 
 
 def _stored(name: str, uri: str) -> StoredSpace:
-    return StoredSpace(name=name, git_repo_uri=uri, lakehouse_namespace="")
+    return StoredSpace(name=name, git_repo_uri=uri)
 
 
 def test_same_yaml_name_different_space_rejected(tmp_path):

@@ -4,12 +4,10 @@
 
 """Standalone BuildWatcher tests on the in-process Bash environment.
 
-The standalone counterpart of the Vela BuildWatcher test (now in granite.build.internal,
-tests/integration/buildwatcher/test_buildwatcher.py):
-the same run/cancel/invalid/multi-build cases, but the builds run in the local
-Bash environment through a thread BuildRunner, against the repo's local space,
-with no GitHub token (so no PRs). No IBM cloud, cluster, or image-tag
-dependencies. There is no GPU variant (Bash has no GPU).
+Run, cancel, invalid and multi-build cases. The builds run in the local Bash
+environment through a thread BuildRunner, against the repo's local space, with no
+GitHub token (so no PRs), and need no cloud, cluster, or image tags. There is no
+GPU variant (Bash has no GPU).
 """
 
 from abc import abstractmethod
@@ -27,7 +25,7 @@ from libgbtest.constants import extended_testing_only
 from gbserver.buildwatcher.buildwatcher import BuildWatcher
 
 # These run the Bash environment in-process, which refuses to start outside
-# STANDALONE; the test suite runs as GB_ENVIRONMENT=DEV.
+# STANDALONE; the test suite may run as a shared server.
 pytestmark = [
     pytest.mark.standalone,
     pytest.mark.usefixtures("allow_bash_environment"),

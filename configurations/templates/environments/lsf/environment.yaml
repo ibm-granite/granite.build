@@ -1,0 +1,143 @@
+# Native LSF (`type: Lsf`) environment TEMPLATE. It is not an environment and is in no
+# space: every site-specific value is a placeholder filled from a private parameter
+# file that never enters this repo. example-parameters.yaml beside it lists every key
+# with a fake value.
+#
+# Render it, with every other template that has a parameter file, into the
+# developer's GB home assets:
+#
+#   make templated-envs ENV_PARAMS_DIR=<dir>      # <dir>/lsf.yaml pairs with this file
+#
+# which writes $GB_HOME/configurations/assets/home/environments/lsf/environment.yaml.
+# Builds reference it as space://home/environments/lsf. See README.md in this
+# directory and docs/environments/lsf.md.
+#
+# This is the NATIVE LSF path: gbserver reaches a login node over SSH, stages each
+# step's scripts under config.workspace.remote_dir and submits it with bsub. For LSF
+# fronted by SkyPilot, see the skypilot-lsf template.
+#
+# Site requirements this template can't set (see docs/environments/lsf.md#site-requirements):
+# the LSF job wrapper needs conda on the compute nodes (it sources
+# /opt/share/miniconda/etc/profile.d/conda.sh when `conda` isn't on PATH), and a
+# step that ships values.yaml files needs the helm-merge conda env
+# (LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV).
+#
+# Syntax: the gb CLI's build.yaml parameter syntax, rendered under StrictUndefined,
+# so a key missing from the parameter file is an error. Free-text values go through
+# `| tojson`, which renders a double-quoted YAML string, so quotes in a value (bsub
+# flags often have them) can't break the YAML and a value like `on` or `0123` stays
+# a string. A value is two dollar signs
+# and the key in braces; a block is a Jinja statement between less-than-percent and
+# percent-greater-than. gbserver's own Jinja templates (double braces, brace-percent)
+# are left as they are.
+name: $${ENV_NAME}
+type: Lsf
+# Site values that build files reference as {{ environment.variables.NAME }}, so a
+# build test names no queue or GPU model of its own and runs on any site's rendering
+# of this template (see docs/environments/README.md#environment-variables), e.g. in a
+# step's config:
+#   lsf: { bsub: { queue: "{{ environment.variables.QUEUE }}" } }
+#   compute_config: { gpu_model: "{{ environment.variables.GPU_MODEL }}" }
+variables:
+  QUEUE: $${QUEUE | tojson}
+  GPU_MODEL: $${GPU_MODEL | tojson}
+config:
+  workspace:
+    # Directory on the cluster's shared filesystem under which gbserver stages every
+    # step run (scripts, outputs, job.log). It must be visible from the login nodes
+    # and every compute node, so one step's outputs are visible to the next step
+    # (e.g. the hfpush after a command), which may run on a different host.
+    remote_dir: $${REMOTE_DIR | tojson}
+  authentication:
+    use_ssh: true
+    # Interchangeable login nodes. gbserver starts at a random one and rotates
+    # through them, skipping any that are unreachable.
+    login_nodes:
+<%- for host in LOGIN_HOSTS %>
+      - $${host | tojson}
+<%- endfor %>
+    login_node_username: $${SSH_USER | tojson}
+    # The NAME of the space secret holding the SSH private key (PEM), never the key
+    # itself. Define that secret in the space the builds run in. Native LSF reads
+    # the key only from a secret; there is no key-file option.
+    login_node_ssh_key: $${SSH_KEY_SECRET | tojson}
+    ssh_port: $${SSH_PORT}
+    ssh_max_sessions: $${SSH_MAX_SESSIONS}
+    # How step assets are copied to remote_dir: scp or rsync.
+    copy_method: $${COPY_METHOD | tojson}
+    ssh_host_key_verification: $${SSH_HOST_KEY_VERIFICATION}
+  # Retry a step whose bsub job fails with a transient error (see
+  # docs/builds/retry.md). enabled and max_retries are the defaults, spelled out.
+  # No `strategies:` key, so Lsf's default list applies (LsfTransientError);
+  # listing strategies here would replace that whole list.
+  retry:
+    enabled: true
+    max_retries: 3
+  # Env-wide bsub defaults, read by the LSF job-submit script
+  # (builtins/steps/gbstep/lsf_scripts/.../llmb_lsf_jobsub.sh). A step's own
+  # config.lsf.bsub overrides queue, jobs_group, additional_args and
+  # use_functional_id, with these exceptions: an empty queue or jobs_group in the
+  # step keeps the environment's (a step can't clear the group); a step's
+  # additional_args replaces the environment's rather than adding to it; and
+  # user_mapping_file is read only from here.
+  lsf:
+    bsub:
+      # The queue (-q) jobs are submitted to.
+      queue: $${QUEUE | tojson}
+<%- if JOBS_GROUP | default("") %>
+      # The user group (-G) jobs are charged to. Unset, bsub uses the user's
+      # default group.
+      jobs_group: $${JOBS_GROUP | tojson}
+<%- endif %>
+<%- if BSUB_ADDITIONAL_ARGS | default("") %>
+      # Extra flags appended to every bsub command.
+      additional_args: $${BSUB_ADDITIONAL_ARGS | tojson}
+<%- endif %>
+<%- if USE_FUNCTIONAL_ID | default(false) %>
+      # Submit every job as login_node_username (a functional ID) with plain bsub,
+      # ignoring user_mapping_file.
+      use_functional_id: true
+<%- endif %>
+<%- if USER_MAPPING_FILE | default("") %>
+      # A JSON file on the cluster mapping build users to LSF users. With it, and
+      # without use_functional_id, jobs are submitted with
+      # `bsubmit --user <mapped user>`; with neither, plain bsub as
+      # login_node_username.
+      user_mapping_file: $${USER_MAPPING_FILE | tojson}
+<%- endif %>
+<%- if PYTHON_ENV_DIRS | default([]) %>
+  # Base directories searched for the venv or conda env a step names in
+  # config.workload.python_env.venv / .conda: the first <dir>/<name> that exists
+  # is activated. Nothing is added to PYTHONPATH. A step can override the list
+  # with its own config.workload.python_env.env_dirs.
+  workload:
+    python_env:
+      env_dirs:
+<%- for dir in PYTHON_ENV_DIRS %>
+        - $${dir | tojson}
+<%- endfor %>
+<%- endif %>
+assetstores:
+  - store_uri: space://assetstores/hf
+    pull:
+      - mode: default
+        config:
+          # On the shared filesystem, not a compute node's local /tmp, so the
+          # pulled data is visible to the step that reads it.
+          cache_path: $${HF_CACHE_PATH | tojson}
+    push:
+      - mode: default
+        config: {}
+  # s3:// and cos:// URIs, pulled and pushed with the cosrclone step. Credentials are
+  # the store's own defaults (COS_ACCESS_KEY_ID / COS_SECRET_ACCESS_KEY, see
+  # configurations/assets/assetstores/s3/store.yaml), resolved from the space's
+  # secret manager.
+  - store_uri: space://assetstores/s3/
+    pull:
+      - mode: default
+        config:
+          cache_path: $${S3_CACHE_PATH | tojson}
+    push:
+      - mode: default
+        config: {}
+  # mem:// and env:// are registered for every environment by the base class.

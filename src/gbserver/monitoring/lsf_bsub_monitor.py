@@ -507,7 +507,7 @@ class LSFBsubMonitor(MonitorBase):
 
         Sits on the critical failure-emission path, so it must not hang: it prefers
         the reused SSH tunnel (like monitor(), inheriting its connect/login/command
-        timeouts) and bounds the whole read with wait_for, so a wedged bluevela
+        timeouts) and bounds the whole read with wait_for, so a wedged login-node
         banner/login can't block the Failed event (see the SSH banner-timeout work).
         The sanitizing (secret redaction) runs in a worker thread for the same
         reason."""

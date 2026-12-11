@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Tuple, cast
 import click
 import yaml
 
-from gbcommon.types.gbenvconfig import DEFAULT_GH_DOMAIN
+from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbserver.build.space import GB_HOME_TOKEN, is_gb_home_base_uri
 from gbserver.spaces.db_space import (
     SNAPSHOT_MAX_ENTRIES,
@@ -462,7 +462,6 @@ def _load_row(
     space_name: str,
     create: bool,
     space_repo: Optional[str],
-    lakehouse_namespace: Optional[str],
 ) -> Tuple[StoredSpace, bool]:
     """The row to snapshot, and whether it is new (--create).
 
@@ -481,9 +480,7 @@ def _load_row(
             )
         if space_repo is None:
             raise click.ClickException("--space-repo is required with --create")
-        row = StoredSpace(
-            name=space_name, git_repo_uri="", lakehouse_namespace=lakehouse_namespace
-        )
+        row = StoredSpace(name=space_name, git_repo_uri="")
     try:
         check_own_space_uri(row)
     except ValueError as e:
@@ -654,9 +651,6 @@ def _snapshot_base_uris(
     help="Create the row if it does not exist.",
 )
 @click.option(
-    "--lakehouse-namespace", default=None, help="For --create: lakehouse namespace."
-)
-@click.option(
     "--git-timeout",
     type=float,
     default=DEFAULT_GIT_TIMEOUT,
@@ -677,7 +671,6 @@ def cli(
     no_base_uris: bool,
     switch: bool,
     create: bool,
-    lakehouse_namespace: Optional[str],
     git_timeout: float,
     dry_run: bool,
 ):
@@ -690,9 +683,7 @@ def cli(
     """
     _git_timeout.set(git_timeout)
     storage = singleton_storage.get_admin_storage().space_storage
-    row, is_new = _load_row(
-        storage, space_name, create, space_repo, lakehouse_namespace
-    )
+    row, is_new = _load_row(storage, space_name, create, space_repo)
     space_src, space_zip, space_sha = _snapshot_space(
         row, is_new, space_repo, space_ref, space_source_uri, use_https
     )

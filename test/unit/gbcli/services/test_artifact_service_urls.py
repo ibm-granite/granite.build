@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""The artifact service builds its server URLs without shadowing ``server_api``.
+
+The command tests mock ``GBClient``, so they never reach these functions; a local
+``server_api = server_api(...)`` there raised ``UnboundLocalError`` on every call.
+Only the HTTP layer is mocked here.
+"""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+import gbcli.services.service_artifact as sa
+
+_BASE = "https://gb.example/api/v1/artifacts/"
+
+
+@pytest.fixture
+def http():
+    with (
+        patch.object(sa, "server_api", return_value=_BASE),
+        patch.object(sa, "make_gbserver_call", side_effect=lambda f, cb: f()),
+        patch.object(sa, "gbserver_get") as get,
+        patch.object(sa, "gb_server_request") as request,
+        patch.object(sa, "archive_artifact") as archive,
+        patch.object(sa, "unarchive_artifact") as unarchive,
+        patch.object(sa, "get_user", return_value=MagicMock(login="u")),
+        patch.object(sa, "cli_config"),
+    ):
+        yield get, request, archive, unarchive
+
+
+def test_get_artifact(http):
+    get, *_ = http
+    get.return_value = {"artifact": {"uuid": "a1"}}
+    assert sa.get_artifact("tok", "a1") == {"uuid": "a1"}
+    get.assert_called_once_with("tok", f"{_BASE}a1")
+
+
+def test_get_artifact_uri(http):
+    get, *_ = http
+    get.return_value = {"artifacts": [{"uuid": "a1"}]}
+    assert sa.get_artifact_uri("tok", "hf:///o/r") == {"uuid": "a1"}
+    get.assert_called_once_with("tok", f"{_BASE}?uri=hf:///o/r")
+
+
+def test_register_artifact_gbserver_hf(http):
+    _, request, *_ = http
+    request.return_value = {"registered": {"uuid": "a1", "uri": "hf:///o/r"}}
+    result = sa.register_artifact_gbserver_hf(
+        "tok",
+        artifact_name="r",
+        type="model",
+        description="",
+        checksum="",
+        tags=[],
+        status="success",
+        hf_organization="o",
+    )
+    assert result == {"uuid": "a1", "uri": "hf:///o/r"}
+    assert request.call_args.kwargs["url"] == f"{_BASE}hf/model"
+    assert "env" not in request.call_args.kwargs["body"]
+
+
+@pytest.mark.parametrize("archive_flag", [True, False])
+def test_artifact_archive(http, archive_flag):
+    _, _, archive, unarchive = http
+    sa.artifact_archive("tok", "a1", archive_flag)
+    called = archive if archive_flag else unarchive
+    called.assert_called_once_with("tok", "a1", _BASE)

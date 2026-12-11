@@ -1,4 +1,4 @@
-# flores200 on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# flores200 on SkyPilot/SLURM, nemoskills family image.
 # Data: https://huggingface.co/datasets/openlanguagedata/flores_plus @ 1147e2dc59f37fbb5c22fd8478770de02cd399f9
 # (pinned in the image's code; fetch it into the HF cache with `make -C steps/eval prefetch HF_HOME=<cache>`).
 #
@@ -34,9 +34,12 @@ TENSOR_PARALLEL_SIZE: 1
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (QUEUE) and the CPU-only score targets' (CPU_QUEUE) default
+# to the environment's GPU_PARTITION and CPU_PARTITION, and the GPU model to its GPU_TYPE
+# (docs/environments/README.md#environment-variables). Override with --param QUEUE=<partition>.
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_QUEUE: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

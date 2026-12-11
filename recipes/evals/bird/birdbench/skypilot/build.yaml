@@ -33,7 +33,7 @@ granite.build:
             dataset_revision: "$${DATASET_REVISION}"
             launcher_config:
               resources:
-                accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}
     birdbench:

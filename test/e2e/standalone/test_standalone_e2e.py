@@ -74,7 +74,7 @@ class TestStandaloneE2E(AbstractIsolatedSqliteStorageTest):
         ), f"Build run did not succeed. Status: {build_run.status}"
 
     @pytest.mark.skip(
-        reason="This is failing in the DEV environment and SPS pipeline. "
+        reason="This is failing in the DEV environment and CI pipeline. "
         "It seems redundant if only to test sqlite.  "
         "We should be using git action matrix to use sqlite with the other mainline build integration tests."
     )
@@ -83,7 +83,7 @@ class TestStandaloneE2E(AbstractIsolatedSqliteStorageTest):
 
         This validates the full standalone stack: SQLite storage + Bash environment
         + BuildRunner event processing + Space with env secret manager.
-        No GitHub PRs, no cloud messaging, no lakehouse.
+        No GitHub PRs, no cloud messaging, no external artifact store.
         """
         from gbserver.storage.stored_build import StoredBuild
         from gbserver.storage.stored_space import StoredSpace
@@ -98,7 +98,6 @@ class TestStandaloneE2E(AbstractIsolatedSqliteStorageTest):
         stored_space = StoredSpace(
             name="standalone",
             git_repo_uri=space_uri,
-            lakehouse_namespace="",
         )
         storage.space_storage.add(stored_space)
 

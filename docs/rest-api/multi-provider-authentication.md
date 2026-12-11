@@ -114,7 +114,7 @@ class User(BaseModel):
     token_expires_at: Optional[datetime]  # The token's expiry, when it has one (SSO); bounds caching
 ```
 
-The `auth_provider` field defaults to `"github"` for backward compatibility. Downstream code uses it to determine provider-specific behavior (e.g., Lakehouse token exchange).
+The `auth_provider` field defaults to `"github"` for backward compatibility. Downstream code uses it to determine provider-specific behavior.
 
 ---
 
@@ -186,7 +186,7 @@ gbcli auth login --sso
 gbcli auth login --sso --remote # CLI can't receive the browser redirect (e.g. over SSH)
 
 # Standalone gbserver (static API key)
-gbcli auth login --gbserver
+gbcli auth login --api-key
 ```
 
 The `--token`, `--gbserver`, and `--sso` options are mutually exclusive. `--remote` and `--redirect-port` require `--sso` and exclude each other.
@@ -269,14 +269,6 @@ It is set automatically by each `auth login` command and can be changed manually
 
 ---
 
-## Lakehouse Integration
-
-The Lakehouse token exchange (`generate_lakehouse_key_from_user_token`) currently only works with GitHub tokens. When `auth_provider` is `"oidc"`, the system calls `generate_lakehouse_key_from_oidc_token()` instead, which is a stub awaiting the Lakehouse endpoint details for SSO tokens. Until then, SSO-authenticated users fall back to the `StorageSpaceAccessManager` for space membership checks.
-
-See `src/gbserver/api/utils.py` (`get_lh_token_if_needed()`) and `src/gbserver/utils/lakehouse_token_generator.py`.
-
----
-
 ## Adding a New Provider
 
 To add a new OAuth provider:
@@ -295,8 +287,6 @@ To add a new OAuth provider:
    - Add a new `--sso` choice value to `src/gbcli/commands/command_auth.py`
    - Add credential storage section to `src/gbcli/utils/gbcredentials.py`
    - Add the provider name to `_PROVIDER_TO_INTERNAL` / `_INTERNAL_TO_DISPLAY` in `command_auth.py` and the `--set` choices for `auth provider`
-
-5. **Handle Lakehouse integration** — update `get_lh_token_if_needed()` if the new provider requires a different token exchange
 
 ---
 

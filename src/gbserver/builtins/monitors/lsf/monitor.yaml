@@ -27,7 +27,7 @@
 #     payload ({"path": <path>}) that downstream targets dereference as
 #     {{ bindings.<x>.binding.path }}; it enables retry-transparent NEWARTIFACT
 #     deduplication. This form is NOT env://-specific: it is consumed by every
-#     filesystem-backed store — file://, hf://, cos://, lh://, env:// — with the
+#     filesystem-backed store — file://, hf://, cos://, env:// — with the
 #     output's uri scheme in build.yaml (not this marker) selecting the handler.
 #   * mem:// artifact — GB_ARTIFACT_ID:<id> GB_ARTIFACT_STATE:<value>
 #     registers <value> as the output's `state` (no path normalisation). PATH and
@@ -51,7 +51,7 @@ type: bsub_monitor
 config:
   event_configs:
     # filesystem-path artifact: registers <path> for the named output. Consumed by
-    # any filesystem-backed store (file://, hf://, cos://, lh://, env://); the
+    # any filesystem-backed store (file://, hf://, cos://, env://); the
     # output's uri scheme in build.yaml picks the handler, not this marker.
     - event_type: NEWARTIFACT_IN_ENVIRONMENT_EVENT
       line_regex: "(?:GB_|LLMB_)ARTIFACT_ID:.* (?:GB_|LLMB_)ARTIFACT_PATH:.*"

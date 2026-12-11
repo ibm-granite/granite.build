@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import psutil
+import pytest
 from filelock import FileLock
 from pydantic import BaseModel, Field
 
@@ -94,8 +95,10 @@ class ProcessLock:
 
 from libgbtest.constants import (
     ENV_VAR_GBTEST_COMPUTE_CLUSTER_API_KEY,
+    ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI,
     ENV_VAR_GBTEST_COMPUTE_CLUSTER_TOKEN,
     ENV_VAR_GBTEST_GB_CLUSTER_API_KEY,
+    ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI,
     ENV_VAR_GBTEST_GB_CLUSTER_TOKEN,
     GBTEST_COMPUTE_CLUSTER_API_KEY,
     GBTEST_COMPUTE_CLUSTER_PROJECT,
@@ -325,11 +328,16 @@ def cluster_logout():
 
 def gb_cluster_login() -> bool:
     """Try setting to the needed project (allowing user to manually login and need the env vars).
-    If this fails, then Login and verify with gb cluster (RIS3) using api key or token from GBTEST_GB_CLUSTER_API_KEY or GBTEST_GB_CLUSTER_TOKEN env vars.
+    If this fails, then Login and verify with the gb cluster using api key or token from GBTEST_GB_CLUSTER_API_KEY or GBTEST_GB_CLUSTER_TOKEN env vars.
+    Skips the calling test if GBTEST_GB_CLUSTER_SERVER_URI is not set.
     Returns: True if already logged in.
     """
-    server_uri = GBTEST_GB_CLUSTER_SERVER_URI
-    project_name = GBTEST_GB_CLUSTER_PROJECT  # RIS3
+    server_uri = GBTEST_GB_CLUSTER_SERVER_URI or os.getenv(
+        ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI
+    )
+    if not server_uri:
+        pytest.skip(f"{ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI} not set: no gb cluster")
+    project_name = GBTEST_GB_CLUSTER_PROJECT
     if not _set_oc_project(
         server_uri=server_uri, project_name=project_name
     ):  # Try this in case the user (running locally) is already logged in.
@@ -356,11 +364,18 @@ def gb_cluster_login() -> bool:
 
 def compute_cluster_login():
     """Try setting to the needed project (allowing user to manually login and need the env vars).
-    If this fails, then Login and verify with compute cluster (Vela) using api key or token from GBTEST_COMPUTE_CLUSTER_API_KEY or GBTEST_COMPUTE_CLUSTER_TOKEN env vars.
+    If this fails, then Login and verify with the compute cluster using api key or token from GBTEST_COMPUTE_CLUSTER_API_KEY or GBTEST_COMPUTE_CLUSTER_TOKEN env vars.
+    Skips the calling test if GBTEST_COMPUTE_CLUSTER_SERVER_URI is not set.
     Returns: True if already logged in.
     """
-    server_uri = GBTEST_COMPUTE_CLUSTER_SERVER_URI  # Vela, for example.
-    project_name = GBTEST_COMPUTE_CLUSTER_PROJECT  # Vela
+    server_uri = GBTEST_COMPUTE_CLUSTER_SERVER_URI or os.getenv(
+        ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI
+    )
+    if not server_uri:
+        pytest.skip(
+            f"{ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI} not set: no compute cluster"
+        )
+    project_name = GBTEST_COMPUTE_CLUSTER_PROJECT
     if not _set_oc_project(
         server_uri=server_uri, project_name=project_name
     ):  # Try this in case the user (running locally) is already logged in.

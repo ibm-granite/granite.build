@@ -34,7 +34,8 @@
 # distinct BETWEEN builds, which is a correctness setting: gbserver refuses to
 # register an artifact URI another build already registered, the target still
 # reports SUCCESS with an EMPTY output list, and on a retry every consumer of it
-# waits forever while the build reports SUCCESS having skipped them (b5f030cd).
+# waits forever while the build reports SUCCESS having skipped them (found in a
+# test run).
 ######
 <%- set YES = ("true", "yes", "1", "on") %>
 <%- set SFT = INCLUDE_SFT | string | trim | lower in YES %>
@@ -623,9 +624,9 @@ $${ corpus_inputs() }
     # ─── rollout-server (ramp, on-policy, or LMBDA set) ─────────────────────
     # Serves the STUDENT for on-policy rollouts in its OWN allocation: the trainer
     # reaches it through the mem:// URL below, every trainer node trains, and the
-    # trainer pushes its weights to it every VLLM_SYNC_FREQUENCY steps. This is the
-    # topology that has run (9973e766); the in-allocation split vllm_num_servers
-    # alone selects is never used here.
+    # trainer pushes its weights to it every VLLM_SYNC_FREQUENCY steps. This is
+    # the topology that has run (in an earlier build); the in-allocation split
+    # vllm_num_servers alone selects is never used here.
     #
     # The model is the SAME binding the trainer's student is, so the copy served and
     # the copy trained cannot be different weights.
@@ -666,7 +667,7 @@ $${ corpus_inputs() }
               # The backstop for teardown's one hole: teardown is gated on the
               # trainer's checkpoint, which a FAILED trainer never emits. stop_file
               # below covers a trainer that exits; this ceiling covers a rank 0
-              # killed outright, which writes nothing (d77546a9).
+              # killed outright, which writes nothing (seen on a cluster run).
               max_lifetime_seconds: $${VLLM_MAX_LIFETIME_SECONDS}
               # The trainer's rollout_stop_file, the same path: its appearance means
               # the trainer failed, so the server stops instead of waiting for a

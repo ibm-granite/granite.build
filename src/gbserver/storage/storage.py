@@ -343,7 +343,7 @@ class IItemStorage(BaseModel, Generic[BASE_ITEM_TYPE]):
 
 class BaseItemStorage(IItemStorage[BASE_ITEM_TYPE], Generic[BASE_ITEM_TYPE]):
     """
-    Provides CRUD capabilities over pydantic BASE_ITEM_TYPE objects in underlying Lakehouse storage.
+    Provides CRUD capabilities over pydantic BASE_ITEM_TYPE objects in the underlying storage.
     A given instance of this class is intended to be used with only one class of BASE_ITEM_TYPE
     (e.g., Space, Artifact, etc).
     """
@@ -352,16 +352,16 @@ class BaseItemStorage(IItemStorage[BASE_ITEM_TYPE], Generic[BASE_ITEM_TYPE]):
     item_class: Type[BASE_ITEM_TYPE]
     # Item fields that should be unique within the items placed in storage.
     # These are enforced via get_by_where() calls so these names should match the searchable column names.
-    # This was originally provided for LH which did not support uniquess checks in the columns.
+    # This predates SQL backends, which had no uniqueness checks in the columns.
     # For performance reasons, SQL or other storage should probably use another mechanism in the DB to enforce uniqueness.
     unique_fields: list[str] = []
     logger: Any = None  # set in the initializer
     # If the storage schema adjustment/initialization has been done
     __is_storage_initialized: bool = False
     __storage_modification_lock: Any
-    """ 
-    optional path to a yaml file holding lakehouse configuration.  If not specified, both the
-    environment and lh-conf.yaml will be searched, in that order, for configuration.
+    """
+    optional path to a yaml file holding storage configuration. If not specified,
+    the environment is searched for configuration.
     """
 
     def __init__(self, **kwargs):
@@ -945,7 +945,7 @@ class BaseItemStorage(IItemStorage[BASE_ITEM_TYPE], Generic[BASE_ITEM_TYPE]):
         self, items: Union[BASE_ITEM_TYPE, list[BASE_ITEM_TYPE]]
     ) -> None:
         """Enforce uniqueness of fields as defined by the sub-class, including uuid.
-        LH had no in-db enforcement of uniqueness, so list of unique fields are set of LH storage sub-classes.
+        Storage backends without in-db uniqueness enforcement set a list of unique fields here.
         SQL can enforce uniqueness in the DB, so generally these sub-classes have self.unique_fields=[] and thus disable this check.
 
         Args:

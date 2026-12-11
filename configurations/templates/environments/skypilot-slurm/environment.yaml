@@ -2,11 +2,11 @@
 # space: every site-specific value is a placeholder filled from a private parameter
 # file that never enters this repo. example-parameters.yaml beside it lists every key
 # with a fake value. It is rendered, with every other template that has a
-# parameter file, into the developer's home space:
+# parameter file, into the developer's GB home assets:
 #
 #   make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-slurm.yaml pairs with this file
 #
-# which writes $GB_HOME/local-space/overlay/home/environments/skypilot-slurm/.
+# which writes $GB_HOME/configurations/assets/home/environments/skypilot-slurm/.
 # Build tests and recipes reference it as space://home/environments/skypilot-slurm,
 # the recipes through the SKYPILOT_SLURM_ENVIRONMENT_URI space variable. A recipe's
 # own site file (recipes/distill/, recipes/granite-switch/skypilot/slurm/<recipe>/)
@@ -22,12 +22,22 @@
 #
 # Everything SLURM-specific (partitions, account, QOS, constraint, sbatch
 # options) lives here, so the recipes use the generic SkyPilot launcher keys
-# (zone, accelerators, memory) and take the cluster from config.cluster. A CPU-only target may also clear the
-# GPU constraint (sbatch_options.constraint: null), as the hfpull/hfpush/dpk
-# defaults below do.
+# (zone, accelerators, memory) and take the cluster from config.cluster. The GPU
+# constraint applies to the GPU (and eval) partition only (partition_configs below),
+# so a CPU-only target sets just its zone, as the hfpull/hfpush/dpk defaults do.
 name: $${ENV_NAME}
 type: Skypilot
 subtype: slurm
+# Site values that build files reference as {{ environment.variables.NAME }}, so a
+# build test or recipe names no partition or GPU model of its own and runs on any
+# site's rendering of this template (see docs/environments/README.md#environment-variables):
+#   zone: "{{ environment.variables.CPU_PARTITION }}"          # a CPU-only target
+#   accelerators: "{{ environment.variables.GPU_TYPE }}:2"     # a GPU target
+# A GPU target needs no zone: config.zone below is already GPU_PARTITION.
+variables:
+  GPU_PARTITION: "$${GPU_PARTITION}"
+  CPU_PARTITION: "$${CPU_PARTITION}"
+  GPU_TYPE: "$${GPU_TYPE}"
 config:
   default_cloud: slurm
   # SLURM has no cluster autostop; gbserver forces idle_minutes_to_autostop=None
@@ -53,37 +63,16 @@ config:
     provision_backoff_max: 180
   # The auto-queued HF I/O steps, and the dpk data-processing step (CPU-only
   # unless a build asks for GPUs), need no GPU, so send them to the CPU partition
-  # (keyed by step-type slug; a build can still override). A GPU-less job has no
-  # business being pinned to the constrained GPU subset (a site may even reject
-  # GPU-less jobs on its GPU partition), so they also drop the GPU constraint
-  # below: `null` removes the directive, where "" would emit a bare
-  # `--constraint=`. With an empty GPU_CONSTRAINT there is nothing to drop.
+  # (keyed by step-type slug; a build can still override). A site may reject
+  # GPU-less jobs on its GPU partition. The CPU partition carries no GPU
+  # constraint (see partition_configs below), so there is nothing to clear.
   steps:
     hfpull:
       zone: $${CPU_PARTITION}
-<%- if GPU_CONSTRAINT %>
-      launcher_config: { sbatch_options: { constraint: null } }
-<%- endif %>
     hfpush:
       zone: $${CPU_PARTITION}
-<%- if GPU_CONSTRAINT %>
-      launcher_config: { sbatch_options: { constraint: null } }
-<%- endif %>
     dpk:
       zone: $${CPU_PARTITION}
-<%- if GPU_CONSTRAINT %>
-      launcher_config: { sbatch_options: { constraint: null } }
-<%- endif %>
-<%- if GPU_CONSTRAINT %>
-  # Pin every job to the GPU nodes matching this constraint (#SBATCH
-  # --constraint=...). A step requesting GPUs must then ask for the matching
-  # model (gpu_model), or clear this per build with
-  # config.launcher_config.sbatch_options.constraint: null. Set GPU_CONSTRAINT
-  # to "" in the parameter file to leave the directive out entirely. See
-  # docs/environments/skypilot-slurm.md#sbatch_options--slurm-sbatch-directives.
-  sbatch_options:
-    constraint: $${GPU_CONSTRAINT}
-<%- endif %>
   # Import each container image once into a shared .sqsh and launch from that, instead
   # of Pyxis importing it inside every job (tens of minutes per launch for a
   # multi-GB image, with the GPU idle). share_path must be on storage every
@@ -184,13 +173,37 @@ config:
               host_path: $${mount.host_path}
               mode: $${mount.mode}
 <%- endfor %>
+          # Per-partition #SBATCH options, merged over the cluster-wide ones below
+          # (global < cluster < partition).
+          #
+          # The GPU constraint (#SBATCH --constraint=GPU_CONSTRAINT) pins jobs to the
+          # GPU nodes of one model. It is set per partition, not in
+          # config.sbatch_options: gbserver sends config.sbatch_options with every job
+          # as a task-level override, which beats these, so every CPU-only job would
+          # have to clear it. Here it reaches only jobs on the GPU partition (and the
+          # eval partition), and a CPU-only target just sets `zone` to the CPU
+          # partition. A step requesting GPUs asks for the matching model (GPU_TYPE).
+          # A build can still set or clear `constraint` for one step in its
+          # launcher_config.sbatch_options. GPU_CONSTRAINT "" leaves the directive
+          # out. See docs/environments/skypilot-slurm.md#sbatch_options--slurm-sbatch-directives.
+          #
           # The CPU-only lane. A cluster's submission filter may refuse a job with
           # no GPUs on a GPU partition, so CPU-only targets set `zone` to the CPU
-          # partition and get its QOS here rather than the env-wide one below.
+          # partition and get its QOS here rather than the env-wide one below. A site
+          # whose CPU and GPU partitions are one gets the constraint here too.
           partition_configs:
             $${CPU_PARTITION}:
               sbatch_options:
                 qos: $${CPU_QOS}
+<%- if GPU_CONSTRAINT and CPU_PARTITION == GPU_PARTITION %>
+                constraint: $${GPU_CONSTRAINT}
+<%- endif %>
+<%- if GPU_CONSTRAINT and CPU_PARTITION != GPU_PARTITION %>
+            # The GPU lane: config.zone, the partition GPU targets run on.
+            $${GPU_PARTITION}:
+              sbatch_options:
+                constraint: $${GPU_CONSTRAINT}
+<%- endif %>
           # The eval lane. A preemptible partition often admits only its own QOS
           # (`AllowQos` in `scontrol show partition`), and SkyPilot merges sbatch
           # options global < cluster < partition, so this overrides the env-wide
@@ -202,6 +215,9 @@ config:
             $${EVAL_PARTITION}:
               sbatch_options:
                 qos: $${EVAL_QOS}
+<%- if GPU_CONSTRAINT %>
+                constraint: $${GPU_CONSTRAINT}
+<%- endif %>
 <%- endif %>
       # Env-wide #SBATCH defaults, forwarded verbatim to sbatch (keys without the
       # leading --). `account` is the SLURM association of the user the jobs run

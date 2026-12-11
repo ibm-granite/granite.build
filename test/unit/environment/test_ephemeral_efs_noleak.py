@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Unit tests for the real-AWS no-leak helpers used by the gated ephemeral-EFS
-integration test (``test/integration/.../skypilot/aws/test_shared_fs.py``).
+integration test (``test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py``).
 
 The helpers take an injected boto3-like ``session`` so the tag discovery, the
 pagination, and the best-effort reap can be exercised here with a fake session,

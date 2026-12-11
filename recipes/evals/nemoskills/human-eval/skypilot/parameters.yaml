@@ -1,4 +1,4 @@
-# human-eval on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# human-eval on SkyPilot/SLURM, nemoskills family image.
 # Data: https://huggingface.co/datasets/openai/openai_humaneval @ 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544
 # (164 problems, MIT, not gated; pinned in the image's code — fetch it into the HF cache with
 # `make -C steps/eval prefetch HF_HOME=<cache>`). Scoring runs HumanEval's own execution harness
@@ -49,9 +49,12 @@ SANDBOX_CACHE: ""
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (QUEUE) and the CPU-only score targets' (CPU_QUEUE) default
+# to the environment's GPU_PARTITION and CPU_PARTITION, and the GPU model to its GPU_TYPE
+# (docs/environments/README.md#environment-variables). Override with --param QUEUE=<partition>.
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_QUEUE: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

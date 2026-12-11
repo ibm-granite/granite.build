@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from libgbtest.templated_envs import skip_unless_gpu_fits_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
@@ -20,7 +19,7 @@ _TEMPLATE_TEXT = (_HERE.parent / "step-template.yaml").read_text()
 _VALIDATE_TEXT = (_HERE.parent / "macros" / "validate.j2").read_text()
 _DEFAULTS = yaml.safe_load(_TEMPLATE_TEXT)["config"]["hf_peft_sft_config"]
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-BUILDS = ["build.yaml", "aws/build.yaml", "slurm-bluevela/build.yaml"]
+BUILDS = ["build.yaml", "aws/build.yaml", "slurm-templated/build.yaml"]
 _OWNED = frozenset(
     re.findall(
         r'"([a-z_0-9]+)"', re.findall(r"set owned = \[(.*?)\]", _VALIDATE_TEXT)[0]
@@ -125,13 +124,13 @@ def test_fixtures_cover_every_method_and_sharding_mode():
     }
 
 
-def test_bluevela_fixture_stages_a_small_base_model():
+def test_templated_fixture_stages_a_small_base_model():
     # BlueVela's hfpull runs in the cpu partition's 1 GiB cgroup (gbserver drops
     # compute_config memory on slurm) and downloads the whole repo with parallel
     # workers. SmolLM2-135M-Instruct also ships 1.7 GB of onnx exports and is
     # OOM-killed there (probe jobs 563715/563716); the base repo is 272 MB. The
     # Instruct chat template is cloned at train time instead (same vocab).
-    for target in _targets("slurm-bluevela/build.yaml"):
+    for target in _targets("slurm-templated/build.yaml"):
         assert (
             target["inputs"]["base_model"]["uri"] == "hf:///HuggingFaceTB/SmolLM2-135M"
         )
@@ -142,13 +141,12 @@ def test_bluevela_fixture_stages_a_small_base_model():
         )
 
 
-def test_bluevela_fixture_matches_the_environment():
-    for target in _targets("slurm-bluevela/build.yaml"):
+def test_templated_fixture_asks_for_the_environments_gpu():
+    for target in _targets("slurm-templated/build.yaml"):
         assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
         acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-        skip_unless_gpu_fits_env(
-            acc.split(":")[0], "slurm-bluevela/build.yaml", "skypilot-slurm"
-        )
+        # The environment's own GPU model, so it runs on any site's environment.
+        assert acc.startswith("{{ environment.variables.GPU_TYPE }}:"), acc
 
 
 def test_every_referenced_param_is_defined():

@@ -14,7 +14,7 @@
 #      to an env file readable only by you
 #
 # The tests load the env file themselves (test/libgbtest/local_postgres.py) in
-# GB_ENVIRONMENT=STANDALONE runs, which `make extended-tests` sets.
+# standalone runs (e.g. `make extended-tests`).
 # Re-running replaces the container and regenerates the password and certs.
 # Stop it with scripts/postgres/teardown-postgres.sh.
 #
@@ -218,4 +218,4 @@ wait_ready "${RUNTIME}" "${PASSWORD}"
 
 write_env_file "${PASSWORD}"
 log "Ready. Connection settings written to ${ENV_FILE}"
-log "Test runs with GB_ENVIRONMENT=STANDALONE load them automatically."
+log "Standalone test runs load them automatically."

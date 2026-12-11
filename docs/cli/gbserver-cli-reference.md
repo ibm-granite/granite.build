@@ -26,8 +26,8 @@ Behaviour is driven largely by environment variables (see [below](#key-environme
 
 | Command | Purpose |
 |---------|---------|
-| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces `GB_ENVIRONMENT=STANDALONE` and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. |
-| `gbserver rest-server [--port 8080]` | Start just the REST API server (`/api/v1`). |
+| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces standalone mode (`GBSERVER_MODE=standalone`) and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. |
+| `gbserver rest-server [--port 8080]` | Start just the REST API server (`/api/v1`). Like the other server components below, it needs an explicit [mode](../configuration/deployment.md#server-mode-gbserver_mode) (`GBSERVER_MODE`). |
 | `gbserver build-watch [--gh-token <t>] [--config <f>] [--watch/--no-watch]` | Watch for pending builds (from PRs or a config) and dispatch build runners. |
 | `gbserver build-runner (--build-id <id> \| --build-dir <dir>) [...]` | Execute a single build — either a `PENDING` build from storage (`--build-id`) or one loaded from a directory (`--build-dir`). `--build-id` and `--build-dir` are mutually exclusive. |
 
@@ -61,7 +61,7 @@ Both accept `--cancel_on_error` and `--user-name`.
 | Command | Purpose |
 |---------|---------|
 | `gbserver add-users <users_file>` | Add users to spaces from a YAML file (`spaces: <name>: [{username, role}]`). |
-| `gbserver create-spaces [--spaces-path <f>] [--clear] [--replace] [--force]` | Create the predefined spaces (registers them in the `gb_spaces` table). Each space in the YAML accepts `name`, `git_repo_uri`, `lakehouse_namespace`, and an optional `hf_default_resource_group_id` (the HF Enterprise resource group id for the space's default group, cached for HF pushes; no HF API lookup is done here). Refuses a space that would share another registered space's default local secrets directory (same space.yaml `name`; see [local-secrets-manager.md](../secrets/local-secrets-manager.md#default-location-no-secrets_dir)). |
+| `gbserver create-spaces [--spaces-path <f>] [--clear] [--replace] [--force]` | Create the predefined spaces (registers them in the `gb_spaces` table). Each space in the YAML accepts `name`, `git_repo_uri`, and an optional `hf_default_resource_group_id` (the HF Enterprise resource group id for the space's default group, cached for HF pushes; no HF API lookup is done here). Refuses a space that would share another registered space's default local secrets directory (same space.yaml `name`; see [local-secrets-manager.md](../secrets/local-secrets-manager.md#default-location-no-secrets_dir)). |
 | `gbserver space-snapshot --space-name <n> [--space-repo <url\|dir>] [--checkout [<repo>=]<dir>]... [--https] [--base-uri-path <p>]... [--create] [--no-switch] [--dry-run]` | Store the latest snapshots of a space repo and of each git repo its `base_uris` names (`steps/` and `templates/` only, no git history) in the space's `gb_spaces` row, and serve the space from them (`space_uri: db://spaces/<n>`; `git_repo_uri` is unchanged). `--https` clones over https with `GBSERVER_GITHUB_TOKEN` whatever form the URIs are written in. See [Storing a space in the database](../spaces/README.md#storing-a-space-in-the-database-no-git-access). |
 | `gbserver admin-tables --operation <op> [--dry-run]` | Repair admin metadata: `fail-zombie-builds`, `fix-zombie-targets`, `fix-zombie-steps`, `fail-pending-without-pr`. Prompts for confirmation. |
 
@@ -71,13 +71,13 @@ workers; it is not invoked directly.
 ## Key environment variables
 
 `gbserver`'s behaviour is driven mostly by `GBSERVER_*` / `GB_*` env vars. The full grouped reference,
-the config files, and the `GB_ENVIRONMENT` / standalone mechanics live in
+the config files, and the deployment settings / standalone mechanics live in
 **[Configuration](../configuration/README.md)** (source of truth:
 [`constants.py`](../../src/gbserver/types/constants.py)). A few that most directly affect these commands:
 
 | Variable | Purpose |
 |----------|---------|
-| `GB_ENVIRONMENT` | `DEV` / `STAGING` / `PROD` / `STANDALONE` — the profile every command runs under (`standalone` forces `STANDALONE`). |
+| `GBSERVER_MODE` | `standalone` (default; one user's own server) or `shared` (several users; see [Server mode](../configuration/deployment.md#server-mode-gbserver_mode)); a shared server sets its own [deployment settings](../configuration/deployment.md) (`standalone` forces standalone). |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` (k8s), `process`, or `thread` — how `build-watch` / `build-runner` execute builds. |
 | `GBSERVER_GITHUB_TOKEN` | Default GitHub token for the watchers/runner (overridable per-command with `--gh-token`). |
 

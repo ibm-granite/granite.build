@@ -63,14 +63,12 @@ once before that, as part of the step config, which is why USAGE.md asks for
 ## Running the tests
 
 The step's tests split the way dpk's do. What lives in this directory is what anyone can
-run, and what `make publish-step` ships. Tests that need IBM infrastructure live in the
-repo's IBM tree and never ship.
+run, and what `make publish-step` ships.
 
 | Kind | Where | Runs in | Ships? |
 |---|---|---|---|
 | Unit tests | `test/*.py` here | `make test` (Mode 1) | No: only per-cluster subdirs are copied |
 | Open build tests: no keys, no IBM network | `test/<cluster>/` + `test-data/<cluster>/` here | `make test`, then `test/steps/...` (Mode 2) | **Yes** |
-| IBM-only tests: RITS, BlueVela | `test/integration/ibm/buildrunner/skypilot/...` | IBM suites (`pytest.mark.ibm`) | No |
 
 The open build tests use `local_model` (Ollama on the node), so they need no key, no
 secret and no model endpoint. `slurm-ollama` and `kube-ollama` exist; aws is next.
@@ -178,7 +176,7 @@ There are 193 tests in all:
   - **Timing:** green on 2026-10-21, 4m39s with a cold cache and 3m04s warm. No Ollama
     process was left on any node afterwards.
 
-  Run with `GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live make test TEST_DIR=test/slurm-ollama`.
+  Run with `GBTEST_MODE=live make test TEST_DIR=test/slurm-ollama`.
 
 - **kube-ollama**: the same fixture in a pod on `skypilot/kubernetes/local`, the local
   kind cluster (`make test-setup-kube`, once). It self-skips unless that cluster and its
@@ -191,53 +189,9 @@ There are 193 tests in all:
   - **Timing:** green on 2026-10-21 in 3m53s with a cold cache. The workdir-teardown pod
     (`-td-`) removed itself about 50s later, leaving no data-designer pods behind.
 
-  Run with `GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live make test TEST_DIR=test/kube-ollama`.
+  Run with `GBTEST_MODE=live make test TEST_DIR=test/kube-ollama`.
 
-### IBM-only tests (`test/integration/ibm/buildrunner/skypilot/slurm_local/`)
-
-These run against RITS (IBM-internal) on the local Docker SLURM cluster, and are marked
-`pytest.mark.ibm`. Fixtures are under the matching `test-data/...` directory.
-
-| Test | What it proves |
-|---|---|
-| `test_data_designer_runner_rits.py` | `src/dd_run.py` in-process against RITS: header auth, generation, export, marker. No cluster. Fastest check. |
-| `test_data_designer_rits.py` | A 4-row build reaches SUCCESS: install, spec hand-off, space secret → header, live generation, marker. |
-| `test_data_designer_rits_keep.py` | 6 rows into `/shared/data-designer-test/slurm-rits-keep`, which survives teardown. Reads them back: 3 row groups, every `question` non-empty, no key in any file; lineage metadata `records_generated: 6`, `resumed_records: 0`. |
-| `test_data_designer_rits_resume.py` | Two builds: the first cancelled after ≥2 row groups, the second resubmitted. The second must keep those row groups byte-identical and generate only the rest. |
-
-**Before running:**
-
-1. **Cluster:** `make slurm-setup` from the repo root, once.
-2. **Space:** `make -C steps/data/data-designer/skypilot space`. The fixtures resolve the
-   unpublished step from that rendered Space, whose space name is `public` (the
-   `common.mk` default since #513, the same name as `configurations/spaces/local`).
-3. **Secret:** store the RITS key in that space, with `gb secret create RITS_API_KEY
-   --value "$RITS_API_KEY" --space public` (needs a running gbserver). Without
-   gbserver, the file must be the local secret manager's own YAML format under
-   `~/.granite.build/space_secrets/public/`. A hand-written plain JSON file is
-   silently ignored, and the build then fails with "declared secret 'RITS_API_KEY' ...
-   was not found among the 0 available secret(s)".
-4. **Skip gate:** export `RITS_API_KEY`. That only decides whether the tests run; the
-   builds read the space secret.
-
-```
-GB_ENVIRONMENT=STANDALONE GBTEST_MODE=live \
-  .venv/bin/python -m pytest -s test/integration/ibm/buildrunner/skypilot/slurm_local/test_data_designer_rits.py
-```
-
-`test_data_designer_runner_rits.py` imports nothing from gbserver, but needs
-`data-designer`, which is deliberately not in the repo venv: installing it there
-replaces the repo's pinned duckdb, fsspec, pyarrow and opentelemetry. Run it with a
-separate venv: `<venv>/bin/python -m pytest -c /dev/null --noconftest <file>`.
-
-**Cancellation and the resume test.** Cancelling a SkyPilot SLURM build didn't stop its
-task with the previously pinned SkyPilot
-(https://github.com/ibm-granite/granite.build/issues/533). The current pin includes the
-upstream fix (skypilot-org/skypilot PR 10296); until a run confirms it, the resume test also
-`scancel`s the step's SLURM job after requesting cancellation. With
-`GBTEST_DD_BUILD_CANCEL_ONLY=true` it relies on the build cancellation alone, which
-passes only against a SkyPilot carrying the fix. The fix was verified that way on
-2026-10-21: the task step was CANCELLED at the signal, and nothing was written after it.
+### Resume history
 
 Measured history: resume was first checked off-cluster against RITS (8 rows,
 `buffer_size: 2`). These cases are now covered without a model by `TestRunEndToEnd`:
@@ -264,8 +218,8 @@ Measured history: resume was first checked off-cluster against RITS (8 rows,
 - **More open build tests**: `aws-ollama` (a copy of `slurm-ollama` with another
   `environment_uri`, gated on AWS credentials), then keep-output and resume variants.
   These ship with the step.
-- **BlueVela**: siblings under `slurm_bluevela/`, once the step is in the gb-test assets
-  repo.
+- **BlueVela**: a `test/slurm-templated/` build test, like the other steps', once the step
+  is in the gb-test assets repo.
 
 ## Known gaps
 

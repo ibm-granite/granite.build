@@ -4,7 +4,7 @@
 AI analysis prompt templates.
 
 Ported from gb_dashboard/services/ai_prompts.py.
-GitHub prompt hot-reload and IBM-specific repo references abstracted.
+GitHub prompt hot-reload and deployment-specific repo references abstracted.
 Prompts are loaded from ai_system_prompts.md in this directory.
 """
 

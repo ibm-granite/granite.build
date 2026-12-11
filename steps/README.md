@@ -391,20 +391,17 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   with `OSError: [Errno 9] Bad file descriptor`. A single-launch test survives by luck, so
   the failure appears only in multi-target fixtures and looks intermittent.
   Step tests get the repo's [`test/conftest.py`](../test/conftest.py) through
-  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So
-  `GBTEST_SPS_IBMCLOUD_API_KEY` loads `IBM_CLOUD_API_KEY`, `HF_TOKEN` and the other test
-  secrets from SPS, exactly as for the repo suites (needs `make ibm-venv`), and the same
-  env-restore and mock fixtures apply. Unlike the repo suites, `ibm`-marked step tests
-  are not required to have IBM credentials: a test that needs one checks for it itself.
-  Their published copies under `test/steps/` are: they run under `test/conftest.py`'s
-  own check, which needs `IBM_CLOUD_API_KEY` and a GitHub token for `ibm` tests.
-  `make ibm-extended-tests`, the suite that selects them, gets both from
-  `GBTEST_SPS_IBMCLOUD_API_KEY`.
-  `make test` also defaults `GB_ENVIRONMENT=STANDALONE` (unset, gbserver defaults to
-  PROD and the build-test base refuses to run) and `GBTEST_STANDALONE_ENVIRONMENT=STAGING`
-  (sends an `hf://` push to the staging resource group), each only if you haven't set
-  it. A `GB_ENVIRONMENT=STAGING` left in your shell sends the test to the hosted staging
-  database instead, so unset it for step tests.
+  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So they take
+  `HF_TOKEN` and the other test secrets from the environment, `.env.test` or a
+  `pytest_gbtest_load_test_env` plugin, exactly as the repo suites do (see
+  [Live test secrets](../docs/testing/README.md#live-test-secrets)), and the same
+  env-restore and mock fixtures apply. A test that needs a secret declares it with
+  `@requires_env(...)` (`libgbtest.live_env`) or its own `skipif`, and skips without it.
+  `make test` also defaults `GBTEST_STANDALONE_ENVIRONMENT=STAGING` (sends an `hf://`
+  push to the staging resource group) if you haven't set it. Step tests run as a
+  standalone server by default; a `GBSERVER_MODE=shared` (or an old `GB_ENVIRONMENT`)
+  left in your shell points them at a shared server's settings instead, so unset it
+  for step tests.
 * **`test-setup`** — optional per-step hook that stands up the infrastructure a
   step's tests need (e.g. a local Docker SLURM cluster). It is a **separate
   target, deliberately not a prerequisite of `test`**, so the (often slow) infra
@@ -759,10 +756,10 @@ both test modes: `make publish-step` copies the whole `test-data/<cluster>/` fol
 environment included. The step still comes from the generated space, so the test
 exercises your local source.
 
-For example, [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/)
+For example, [`aux/byoc/skypilot/test-data/slurm-templated/`](aux/byoc/skypilot/test-data/slurm-templated/)
 runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
 that environment, copy your rendered one
-(`$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, from
+(`$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, from
 `make templated-envs`) beside its `build.yaml`, edit it, and switch to
 `environment_uri: file:.`. Don't commit a copy of a templated environment: it holds your
 site's hosts, users and paths. Notes:

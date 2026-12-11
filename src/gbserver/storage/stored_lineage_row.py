@@ -7,7 +7,7 @@
 A row is an ``(input, job_id, output)`` triple where the two endpoints are
 **normalized URIs**. The URI is the identity: two rows describe the same artifact
 exactly when their endpoint strings are equal, which is what lets lineage from a
-source with no per-artifact uuid (Lakehouse, dmf-ng) be a first-class citizen
+source with no per-artifact uuid be a first-class citizen
 instead of something an alias table has to compensate for.
 
 The graph has no node table. Its nodes are the distinct ``input``/``output``
@@ -22,7 +22,7 @@ the split is exactly "what a query filters on" versus "what a response carries".
 which is all any lineage source has; there is deliberately no ``build_id`` or
 ``target_run_uuid`` column, because a build and a target run are granite.build's
 process concepts and every imported source leaves them empty -- an indexed column
-that is blank on most rows indexes nothing. Lakehouse, for instance, has a job id
+that is blank on most rows indexes nothing. An importer, for instance, has a job id
 and no notion of either. Callers that need a process-scoped view resolve that
 scope in their own system first and seed the walk with the URIs it produced, so
 the index only ever answers one question: what is the lineage of this artifact.
@@ -67,7 +67,7 @@ TERMINAL = ""
 # characters is up to 5120 bytes, and MySQL is not a backend this schema targets.)
 #
 # It is wider than the generic 256 a promoted string column gets because real
-# artifact URIs have already overrun that: a Lakehouse dataset name long enough to
+# artifact URIs have already overrun that: a dataset name long enough to
 # pass 256 on its own has been observed (a red-teaming dataset whose name repeats
 # as its table name).
 #
@@ -96,7 +96,7 @@ MAX_LINEAGE_INDEX_ROW_BYTES = 2600
 class JobStore(str, Enum):
     """Where a row's full job data lives; the index itself only carries labels.
 
-    Names the store to look in, not the system that produced the job: a Lakehouse
+    Names the store to look in, not the system that produced the job: an
     job imported into ``gb_lineage_job`` is ``LINEAGE_JOB``. The key to look it up
     by is in the row's ``attributes.retrieve``.
 

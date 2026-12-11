@@ -3,19 +3,19 @@
 """Skip gates for build tests that run on a templated environment.
 
 A templated environment (configurations/templates/environments/<name>/) exists
-only once the developer renders it from their own parameter file into the home space
+only once the developer renders it from their own parameter file into the GB home's assets
 with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
 ``space://home/environments/<name>``, resolved through the spaces'
-``file://$GB_HOME/local-space/overlay`` base. A test on one skips, saying how to
+``file://$GB_HOME/configurations/assets`` base. A test on one skips, saying how to
 create it, when it has not been rendered (checked at test setup, against the
-``GB_HOME_DIR`` the build will use), and on SPS CI/CD hosts, which have no cluster
-credentials.
+``GB_HOME_DIR`` the build will use), and on CI/CD hosts (``RUNNING_IN_CICD=true``),
+which have no cluster credentials.
 """
 
 import functools
 import os
 from pathlib import Path
-from typing import Any, Callable, Optional, TypeVar, cast
+from typing import Any, Callable, TypeVar, cast
 
 import pytest
 
@@ -25,18 +25,18 @@ _T = TypeVar("_T")
 
 
 def templated_env_dir(name: str) -> Path:
-    """The home-space directory a templated environment is rendered into.
+    """The GB home assets directory a templated environment is rendered into.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
 
     Returns:
-        ``$GB_HOME/local-space/overlay/home/environments/<name>``, with the GB home
+        ``$GB_HOME/configurations/assets/home/environments/<name>``, with the GB home
         made absolute as gbserver expands ``file://$GB_HOME`` (``~`` expanded, a
         relative ``GB_HOME_DIR`` taken against the current directory).
     """
     home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
-    return Path(home) / "local-space" / "overlay" / "home" / "environments" / name
+    return Path(home) / "configurations" / "assets" / "home" / "environments" / name
 
 
 def skip_unless_templated_env(name: str) -> None:
@@ -57,7 +57,29 @@ def skip_unless_templated_env(name: str) -> None:
             f"templated environment {name} not rendered ({env_yaml} missing): run "
             "`make templated-envs ENV_PARAMS_DIR=<dir>` with a parameter file "
             f"<dir>/{name}.yaml (see configurations/templates/environments/README.md)"
+            + _old_layout_hint(name)
         )
+
+
+def _old_layout_hint(name: str) -> str:
+    """A skip-reason suffix for a GB home still in the old (pre-#886) layout.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        A sentence naming the old copy when
+        ``$GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml``
+        exists (re-running ``make templated-envs`` moves it), else ``""``.
+    """
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    old = Path(home) / "local-space/overlay/home/environments" / name
+    if not (old / "environment.yaml").is_file():
+        return ""
+    return (
+        f". It was rendered in the old GB home layout, {old}: re-running "
+        "`make templated-envs` moves it (see 'Moving an existing home' in that README)"
+    )
 
 
 def requires_templated_env(name: str):
@@ -67,7 +89,7 @@ def requires_templated_env(name: str):
     before its ``setup_method`` (so a skipped build test creates no storage); for a
     function, before its body. It then sees the ``GB_HOME_DIR`` the test's build
     will use, even when a fixture or the conftest changed it after import. Runs on
-    SPS CI/CD hosts (``RUNNING_IN_CICD=true``) are skipped too.
+    CI/CD hosts (``RUNNING_IN_CICD=true``) are skipped too.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
@@ -77,7 +99,7 @@ def requires_templated_env(name: str):
     """
     cicd = pytest.mark.skipif(
         os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-        reason="No cluster credentials on SPS CI/CD hosts",
+        reason="No cluster credentials on CI/CD hosts",
     )
 
     def decorate(test: _T) -> _T:
@@ -151,43 +173,3 @@ def load_templated_env(name: str) -> dict:
     skip_unless_templated_env(name)
     env_yaml = templated_env_dir(name) / "environment.yaml"
     return yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
-
-
-def gpu_constraint(env: dict) -> Optional[str]:
-    """The ``#SBATCH --constraint`` a rendered SLURM environment pins every job to.
-
-    Args:
-        env: A rendered environment, as ``load_templated_env`` returns it.
-
-    Returns:
-        The constraint, lower-cased, or None when the environment sets none (the
-        template leaves ``sbatch_options`` out when ``GPU_CONSTRAINT`` is "").
-    """
-    options = (env.get("config") or {}).get("sbatch_options") or {}
-    constraint = options.get("constraint")
-    return str(constraint).lower() if constraint else None
-
-
-def skip_unless_gpu_fits_env(gpu_type: str, fixture: str, name: str) -> None:
-    """Skip unless a fixture's GPU type can run on the rendered environment ``name``.
-
-    The step build test fixtures ask for BlueVela's GPU (#876), while the rendered
-    environment carries the developer's own parameters. With no constraint any GPU
-    type fits; with a different one the fixture's build test could not run there
-    either, so the check skips rather than fails.
-
-    Args:
-        gpu_type: The GPU type the fixture requests (e.g. ``"H200"``).
-        fixture: The fixture's name, for the skip message.
-        name: The templated environment's basename, e.g. ``"skypilot-slurm"``.
-
-    Raises:
-        pytest.skip.Exception: The environment is not rendered, or pins another GPU.
-    """
-    constraint = gpu_constraint(load_templated_env(name))
-    if constraint is not None and gpu_type.lower() != constraint:
-        pytest.skip(
-            f"{fixture} requests {gpu_type}, but your rendered {name} environment pins "
-            f"jobs to {constraint} (GPU_CONSTRAINT): the fixture targets BlueVela "
-            "until its resources are generalized (#876)"
-        )

@@ -15,12 +15,45 @@ gbserver's REST API at `/api/v1`.
 | `--format`   | `simple` (default), `json`, or `plain` — varies by command. |
 | `--quiet`    | Suppress informational output. |
 | `--skip-version-check` | Skip the client/server version check at startup. The check's result is cached for 6 hours (`GBCLI_VERSION_CHECK_TTL`, in seconds); `gb version --check-updates` always checks live. |
+| `--context NAME` | Use this [context](#contexts) for this command only (also accepted after the subcommand). |
 
-Server target and credentials are picked up from environment variables
-configured during `gb auth login`. See
-[Authentication](#auth--authentication) and the
-[REST API docs](../rest-api/README.md#authentication)
-for the full credential model.
+The server a command talks to, and the credentials it uses, come from the
+active [context](#contexts). See [Authentication](#auth--authentication) and the
+[REST API docs](../rest-api/README.md#authentication) for the full credential model.
+
+## Contexts
+
+A **context** is a named gbserver plus the identity you use there, as in kubectl.
+Contexts live in `~/.gbcli/config` (`[contexts.<name>]`, plus `current-context`)
+and their credentials in `~/.gbcli/credentials`. With no configuration, the CLI
+uses the implicit `local` context: a standalone server at
+`http://127.0.0.1:$GBSERVER_PORT` (default 8080). The name `local` is reserved for a server on
+this machine.
+
+| Command | Purpose |
+|---------|---------|
+| `gb auth login --server https://… [--context NAME]` | Add a context for a server and switch to it. The name defaults to the server's deployment name; the login flow to the one the server prefers. |
+| `gb config get-contexts` | List contexts; `*` marks the current one. |
+| `gb config current-context` | Print the current context. |
+| `gb config use-context NAME` | Switch to a context. |
+| `gb config rename-context OLD NEW` / `delete-context NAME` | Rename or remove a context (its credentials and space cache go with it). |
+| `gb config view [NAME]` / `refresh [NAME]` | Show, or fetch again, the server's configuration cached for a context. |
+
+A command picks its context from, highest first: `--context`, `GB_CONTEXT`,
+`GBSERVER_HOST` (an unsaved context for that URL), `current-context`, then
+`local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
+
+The server's configuration (`GET /api/v1/deployment-config`) is cached at login
+and refreshed only by `gb config refresh` or another login.
+
+`GB_ENVIRONMENT` is no longer used: `PROD`/`STAGING`/`DEV` are rejected (use a
+context), and `STANDALONE` is ignored with a warning.
+
+On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its
+space settings are copied, so an older `gb` keeps working on the same files;
+`gb cleanup --all` removes everything, old entries included. If the server address
+can't be determined, commands stop with a `gb auth login --server` hint; that
+login carries the space settings over.
 
 ## Command groups
 
@@ -60,8 +93,8 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 
 | Subcommand | Purpose |
 |------------|---------|
-| `gb artifact push --from-local <path> --artifact-name <name> --type <type>` | Upload and register a local artifact. `--type` is one of `model`, `table`, `fileset`, `dataset`, `bucket`. Add `--store hf` to push to HuggingFace (`--hf-organization` selects the org; `--resource-group-id` applies to HF Enterprise orgs only — see [HuggingFace push](../builds/hf-push.md#enterprise-vs-non-enterprise-organizations)). |
-| `gb artifact register --artifact-name <name>` | Register an existing artifact at Lakehouse or HuggingFace without uploading. |
+| `gb artifact push --from-local <path> --artifact-name <name> --type <type>` | Upload a local artifact to HuggingFace and register it. `--type` is one of `model`, `dataset`, `bucket` (`--hf-organization` selects the org; `--resource-group-id` applies to HF Enterprise orgs only — see [HuggingFace push](../builds/hf-push.md#enterprise-vs-non-enterprise-organizations)). |
+| `gb artifact register --artifact-name <name>` | Register an existing artifact on HuggingFace without uploading. |
 | `gb artifact list` | List artifacts; filter by build, space, user, tag, or checksum. |
 | `gb artifact download <artifact-id>` | Download by UUID or URI. |
 | `gb artifact describe <artifact-id>` | Show description and tags. |
@@ -74,7 +107,7 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 
 | Subcommand | Purpose |
 |------------|---------|
-| `gb auth login [--token \| --sso \| --gbserver]` | Authenticate. Default is GitHub; `--sso` uses single sign-on (see below); `--gbserver` uses an API-key gbserver. |
+| `gb auth login [--server URL] [--context NAME] [--token \| --sso \| --api-key]` | Authenticate. Without a flag, uses the server's preferred flow; `--sso` uses single sign-on (see below); `--api-key` uses gbserver API credentials. `--server` adds (and switches to) a context for that server. |
 | `gb auth provider [--set <provider>]` | Show or change the default auth provider. |
 
 #### SSO login (`--sso`)
@@ -122,16 +155,6 @@ Per-space or per-user secrets pulled by builds at runtime. See also
 | `gb secret update <name>` | Update. |
 | `gb secret delete <name>` | Delete. |
 
-### `model` — work with deployed models (RITS)
-
-| Subcommand | Purpose |
-|------------|---------|
-| `gb model list [--byom] [--uri]` | List standard and BYOM checkpoints deployed in RITS. |
-| `gb model prompt <msg> --model <name>` | Single-prompt completion. |
-| `gb model chat --model <name>` | Interactive chat. |
-
-Tuning flags: `--temp`, `--max`, `--top_p`, `--system`, `--chat_template`.
-
 ### `step` — work with step definitions
 
 | Subcommand | Purpose |
@@ -157,7 +180,7 @@ Tuning flags: `--temp`, `--max`, `--top_p`, `--system`, `--chat_template`.
 | Subcommand | Purpose |
 |------------|---------|
 | `gb cleanup --all` | Clean everything below. |
-| `gb cleanup --config` | Remove `~/.gbcli/config`. |
+| `gb cleanup --config [--yes]` | Remove `~/.gbcli/config`, including contexts (asks first unless `--yes`). |
 | `gb cleanup --credentials` | Remove `~/.gbcli/credentials`. |
 | `gb cleanup --local-cache` | Clear `~/.gbcli/workdir`. |
 | `gb cleanup --space-repo-fork` | Print instructions to delete a fork repo. |
@@ -196,7 +219,6 @@ src/gbcli/
 │   ├── command_build.py
 │   ├── command_cleanup.py
 │   ├── command_dataset.py
-│   ├── command_model.py
 │   ├── command_secret.py
 │   ├── command_space.py
 │   ├── command_step.py

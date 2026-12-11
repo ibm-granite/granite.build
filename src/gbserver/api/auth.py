@@ -47,6 +47,8 @@ _PUBLIC_EXACT_PATHS = frozenset(
         "/openapi.json",
         "/redoc",
         "/docs/oauth2-redirect",
+        # Clients read it before they can log in; see api/deployment_config.py.
+        "/api/v1/deployment-config",
     }
 )
 

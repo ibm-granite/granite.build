@@ -28,10 +28,7 @@ from gbserver.types.constants import (
     GB_SPACES_TABLE_NAME,
     GB_STEP_RUNS_TABLE_NAME,
     GB_TARGET_RUNS_TABLE_NAME,
-    GBSERVER_GITHUB_TOKEN,
-    LAKEHOUSE_ENVIRONMENT,
     PUBLIC_SPACE_GIT_URI,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 from gbserver.utils.logger import get_logger
@@ -63,30 +60,6 @@ def check_env_var_set(varname: str, msg: Optional[str] = None):
 logger = get_logger(__name__)
 
 
-def check_cloud_config():
-    """Assert the IBM/cloud secret bundle needed by `ibm`-marked tests is present.
-
-    Covers the Lakehouse environment, IBM Cloud Secret Manager, and GitHub
-    Enterprise credentials.  Invoked from the ``_check_test_env`` autouse fixture only for
-    tests carrying the ``ibm`` marker.  No-op in mock mode (GBTEST_MODE != 'live'),
-    where credentials are intentionally absent.  The general ``GB_ENVIRONMENT !=
-    PROD`` guard is handled separately (the fixture + storage ``setup_class``),
-    not here.
-    """
-    from libgbtest.mode import is_mock_mode
-
-    if is_mock_mode():
-        return
-
-    assert (
-        LAKEHOUSE_ENVIRONMENT != "PROD"
-    ), f"LAKEHOUSE_ENVIRONMENT={LAKEHOUSE_ENVIRONMENT}, but should we one of STAGING or DEV"
-    check_env_var_set(
-        "IBM_CLOUD_API_KEY"
-    )  # Needed for ibm cloud secrets and maybe others
-    assert GBSERVER_GITHUB_TOKEN != ""
-
-
 class AbstractReadonlySingletonStorageUsingTest:
     """A helper class to enable running tests on a clean/empty set of admin tables that use a table name prefix to
     avoid wrecking the production/staging g.b tables.
@@ -98,11 +71,10 @@ class AbstractReadonlySingletonStorageUsingTest:
         # Safety anchor: these tests create and drop prefix-namespaced tables,
         # and setup_method() clears them — never let that run against PROD.
         # setup_class runs once before any setup_method, so this is the
-        # ordering-safe place to guard.  (The cloud-secret bundle for ibm tests
-        # is enforced separately by the conftest `_check_test_env` fixture.)
+        # ordering-safe place to guard.
         assert (
             GB_ENVIRONMENT != "PROD"
-        ), "Refusing to run storage tests with GB_ENVIRONMENT=PROD."
+        ), "Refusing to run storage tests as the PROD deployment."
         f = cls._get_storage_factory()
         assert isinstance(
             f, StorageFactory
@@ -317,7 +289,6 @@ class AbstractIsolatedSqliteStorageTest(AbstractSingletonStorageUsingTest):
 public_space = StoredSpace(
     name=PUBLIC_SPACE_NAME,
     git_repo_uri=PUBLIC_SPACE_GIT_URI,
-    lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
 )
 
 

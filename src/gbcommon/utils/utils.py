@@ -77,13 +77,6 @@ def short_alphanumeric_lower_hash(input_string):
 #     return "".join(random.choice(characters) for i in range(length))
 
 
-# def get_lineage_link(build_id: str) -> str:
-#     """Get the link to the lineage given the build ID."""
-#     WEB_UI_URL = gb_environment_config()["web_ui_url"]
-#     build_lineage_url = f"{WEB_UI_URL}/builds/{build_id}/lineage"
-#     return build_lineage_url
-
-
 # def unwrap_errors(e: Exception) -> str:
 #     """Unwrap nested Exception(Group)s to create a readable message."""
 #     assert isinstance(

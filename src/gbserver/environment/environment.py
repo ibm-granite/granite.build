@@ -48,7 +48,7 @@ from gbcommon.types.testing import (
     is_failure_simulated,
 )
 from gbcommon.uri.file import absolutize_file_uri
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import URI, RemovedURIScheme
 from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
 from gbserver.messaging.messaging_base import MessagingBase
@@ -690,9 +690,15 @@ class Environment(ABC):
         """
         if self.config is not None and self.config.assetstores is not None:
             for storeenv in self.config.assetstores:
-                assetstore = Asset.get_assetstore_from_store_uri(
-                    store_uri=storeenv.store_uri, context=self.context
-                )
+                try:
+                    assetstore = Asset.get_assetstore_from_store_uri(
+                        store_uri=storeenv.store_uri, context=self.context
+                    )
+                except RemovedURIScheme as e:
+                    # A declared store for a removed scheme (lh://) is skipped, not
+                    # fatal, so builds that never touch it keep working.
+                    logger.warning("Skipping asset store %s: %s", storeenv.store_uri, e)
+                    continue
                 self.supported_assetstores[assetstore] = storeenv
         else:
             logger.warning("No asset stores found!")
@@ -1566,12 +1572,17 @@ class Environment(ABC):
         :returns: store -> its environment.yaml entry.
         """
         config, _ = cls.load_environment_config(environment_uri, context=context)
-        return {
-            Asset.get_assetstore_from_store_uri(
-                store_uri=s.store_uri, context=context
-            ): s
-            for s in (config.assetstores or [])
-        }
+        stores: Dict[Assetstore, AssetStoreEnvironmentConfig] = {}
+        for s in config.assetstores or []:
+            try:
+                store = Asset.get_assetstore_from_store_uri(
+                    store_uri=s.store_uri, context=context
+                )
+            except RemovedURIScheme as e:
+                logger.warning("Skipping asset store %s: %s", s.store_uri, e)
+                continue
+            stores[store] = s
+        return stores
 
     def _get_storeconfig(
         self: Self, uri: URI, raise_exceptions: bool = False
@@ -1594,7 +1605,7 @@ class Environment(ABC):
         by store *type*, not ``mode``, so any value behaves identically. The
         preferred value is ``"default"`` (or unset); anything else is accepted for
         backwards compatibility with existing space configs (which may still carry
-        legacy values like ``hf_pull``/``dmf_pull``/``cos_pull``) but logs a
+        legacy values like ``hf_pull``/``cos_pull``) but logs a
         deprecation warning recommending ``"default"``. Mode-specific behavior only
         exists in k8s.
 
@@ -1750,7 +1761,7 @@ class Environment(ABC):
         uristr = URI.get_uristr(uri)
         assert run_metadata is not None, "run_metadata is None"
         # The artifact type from the output's build.yaml config. The BuildRunner
-        # prefers the type implied by the URI scheme (e.g. hf/lh) and only falls
+        # prefers the type implied by the URI scheme (e.g. hf) and only falls
         # back to this when the scheme implies nothing (e.g. env_local), so a
         # `type` set on a typed-store output is ignored, not conflicting.
         artifact_type = (

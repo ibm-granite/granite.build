@@ -97,7 +97,7 @@ which puts them, base64-encoded, in
 **Hugging Face token**, under the name `HF_TOKEN`, with gbserver running (step 5):
 
 ```bash
-export GB_ENVIRONMENT=STANDALONE GBSERVER_HOST=http://127.0.0.1:8080
+export GBSERVER_HOST=http://127.0.0.1:8080
 gb secret create HF_TOKEN --personal --value "$HF_TOKEN" --skip-version-check
 gb secret list --personal --skip-version-check       # -> HF_TOKEN
 ```
@@ -130,12 +130,13 @@ It reads `FS` from your `.ids` file (step 2), looks up the GPU host image
 
 | File | What |
 |---|---|
-| `~/.granite.build/local-space/overlay/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so it never shadows a shipped environment. |
-| `~/.granite.build/local-space/space.yaml` | A standalone space named `public` (so it reads the `space_secrets/public/` secrets): the overlay first, then this checkout's `configurations/assets`. An existing one that already lists the overlay is kept. |
+| `~/.granite.build/configurations/assets/environments/skypilot-local/aws-gb-shared*/environment.yaml` | The template with your EFS id, region and GPU host AMI, named for the region as in step 1. Under `skypilot-local/`, so no shipped environment shadows it. |
 | `~/.granite.build/local-env/granite-switch.params` | `ENVIRONMENT_URI=space://environments/skypilot-local/<name>`. Other lines in the file are kept. |
 
-It reads no secret; it is safe to re-run, and `ENVIRONMENT_URI` points at the
-region set up last. It ends by printing what is left to do, and warns about
+It writes no space: `configurations/spaces/local`, the space `gbserver standalone`
+serves by default, reaches the environment through its
+`file://$GB_HOME/configurations/assets` base. It reads no secret; it is safe to
+re-run, and `ENVIRONMENT_URI` points at the region set up last. It ends by printing what is left to do, and warns about
 any environment written before the GPU host image existed (re-run it for that
 region).
 
@@ -182,10 +183,10 @@ EOF
 both: a recipe ignores `--param` keys it does not use. Values must not contain
 spaces.
 
-Then start gbserver on the space, and expand the file into `--param` flags:
+Then start gbserver on its default space, and expand the file into `--param` flags:
 
 ```bash
-gbserver standalone --space-dir ~/.granite.build/local-space   # 127.0.0.1:8080
+gbserver standalone   # configurations/spaces/local, on 127.0.0.1:8080
 
 cd recipes/granite-switch/skypilot/aws/answerability-lora
 gb build start -f build.yaml --skip-version-check \

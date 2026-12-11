@@ -17,6 +17,44 @@ command itself.
 
 The implementation is [`Lsf`](../../src/gbserver/environment/lsf.py).
 
+## Templated environment
+
+> **Work in progress.** The `lsf` template, the Lsf `command` step and the native-LSF build test
+> (`test/integration/ibm/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
+> They have not yet run on an LSF cluster: that waits on a compute environment to verify the
+> build tests against (tracked in ibm-granite/granite.build#916).
+
+To run builds (and the native-LSF build test) on your own cluster without writing an
+`environment.yaml` by hand, render the shipped template
+[`configurations/templates/environments/lsf/`](../../configurations/templates/environments/lsf/environment.yaml)
+from a private parameter file (start from its `example-parameters.yaml`):
+
+```bash
+make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/lsf.yaml fills the template
+```
+
+Builds then use `environment_uri: space://home/environments/lsf`. The template covers every key
+below; its `variables:` give `QUEUE` and `GPU_MODEL` as `{{ environment.variables.* }}`. Define the
+secret its `SSH_KEY_SECRET` names in the space you run builds in. See
+[the templates README](../../configurations/templates/environments/README.md).
+
+## Site requirements
+
+The LSF job scripts assume these on the cluster. The template can't set them:
+
+- **conda on the compute nodes.** When `conda` isn't on PATH, the job wrapper
+  (`llmb_lsf_wrapper.sh`) sources `/opt/share/miniconda/etc/profile.d/conda.sh`, and the job
+  exits if conda still isn't available.
+- **The helm-merge conda env**, for a step that ships `values.yaml` files: the wrapper activates
+  `LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`, whose default is a path on the cluster it was
+  written for. Set it on another site.
+- **A shared filesystem** for `remote_dir` and the asset caches, seen by the login and compute
+  nodes.
+
+Making the first two configurable is part of verifying the template on a cluster
+(ibm-granite/granite.build#916).
+
+
 ## `environment.yaml`
 
 ```yaml
@@ -40,15 +78,40 @@ config:
     login_node_username: myuser     # SSH username.
     login_node_ssh_key: my_ssh_key  # Secret name whose value is the SSH private key (PEM).
                                     # Required when use_ssh: true.
-    ssh_host_key_verification: true # Verify the SSH host key. Default: true. Set false for
-                                    # dev/test clusters with self-signed host keys.
-    ssh_timeout: 5                  # SSH reachability probe timeout (seconds). Default: 5.
+    ssh_host_key_verification: true # Verify the login nodes' SSH host keys against the gbserver
+                                    # host's known_hosts. Default: the
+                                    # GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION env var, else
+                                    # false. Set it true; false passes StrictHostKeyChecking=no.
+    ssh_probe_timeout_s: 30         # SSH reachability probe timeout (seconds). Default: the
+                                    # GBSERVER_LSF_SSH_PROBE_TIMEOUT_S env var, else 30.
 
   retry:
     enabled: true                   # Master switch. Default: true.
     max_retries: 3                  # Default: 3.
-    strategies:                     # Optional override. Default: LsfTransientError.
-      - type: LsfTransientError
+    strategies:                     # Optional. Default: LsfTransientError. A list here
+      - type: LsfTransientError     # REPLACES the defaults: list every strategy you want.
+
+  lsf:
+    bsub:                           # Env-wide bsub defaults; a step's config.lsf.bsub overrides
+                                    # them, except as noted.
+      queue: normal                 # Queue (-q). Default: normal. An empty step value keeps this.
+      jobs_group: my-group          # User group (-G). Default: none, so no -G and bsub uses the
+                                    # user's default group. An empty step value keeps this: a
+                                    # step can't clear the environment's group.
+      additional_args: ""           # Extra flags appended to every bsub command. A step's value
+                                    # replaces this one; it is not appended to it.
+      use_functional_id: true       # Submit as login_node_username with plain bsub. Default: false.
+      user_mapping_file: ""         # JSON file on the cluster mapping build users to LSF users.
+                                    # With it and without use_functional_id, jobs run via
+                                    # bsubmit --user <mapped>; with neither, plain bsub.
+                                    # Read only from the environment, never from a step.
+
+  workload:
+    python_env:
+      env_dirs: []                  # Base directories searched for the venv/conda a step names
+                                    # (config.workload.python_env.venv / .conda): the first
+                                    # <dir>/<name> that exists is activated. Nothing is added to
+                                    # PYTHONPATH. A step's own env_dirs replaces the list.
 
 assetstores:
   - store_uri: hf://huggingface.co/my-org
@@ -69,6 +132,16 @@ assetstores:
     push:
       - mode: default
 ```
+
+## Built-in steps
+
+Besides the auto-queued asset steps (`hfpull`/`hfpush`, `lhpull`/`lhpush`, and `cosrclone` for
+s3:// and cos://), `Lsf` has the [`command`](../steps/command.md) step (`space://steps/command`):
+it runs `config.command_config.command` as a bsub job. The step succeeds when the command exits
+0 and fails otherwise; the exact code isn't kept. It starts in the staged step scripts
+directory under `remote_dir`, so use absolute paths. The job wrapper registers each
+sub-directory of `$LLMB_LSF_OUTPUT_DIR` as an output artifact named after it, so a command
+writes an output `<name>` to `$LLMB_LSF_OUTPUT_DIR/<name>/`.
 
 ## `step.yaml` — launcher and monitor types
 
@@ -111,7 +184,7 @@ config:
     output_dir: ""                  # Output dir (defaults to <workspace_dir>/outputs).
                                     # Job log is written to <output_dir>/job.log.
     python_env:
-      env_dirs: []                  # Extra directories added to PYTHONPATH.
+      env_dirs: []                  # Base directories searched for `venv` / `conda` by name.
       venv: ""                      # Virtualenv to activate.
       conda: ""                     # Conda environment to activate.
 
@@ -131,7 +204,8 @@ config:
       args: ""                      # Full bsub argument string (managed externally).
       additional_args: ""           # Extra args appended to the generated bsub command.
       queue: ""                     # LSF queue name.
-      jobs_group: ""                # LSF jobs group.
+      jobs_group: ""                # LSF jobs group (-G). Unset here and in the environment's
+                                    # config.lsf.bsub: no -G, so the user's default group.
       job_name: ""                  # LSF job name.
 ```
 
@@ -157,7 +231,7 @@ config:
     login_node_username: gbsvcuser
     login_node_ssh_key: frontier_ssh_key
     ssh_host_key_verification: true
-    ssh_timeout: 5
+    ssh_probe_timeout_s: 30
   retry:
     enabled: true
     max_retries: 3

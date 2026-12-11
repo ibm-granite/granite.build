@@ -4,7 +4,7 @@
 
 Given a registry ``image_id``, SkyPilot's SLURM driver hands Pyxis
 ``registry#path`` and Pyxis runs a full ``enroot import`` inside the job's
-allocation, then discards the result. On BlueVela that is ~22 minutes per
+allocation, then discards the result. On one cluster that was ~22 minutes per
 launch with the GPU idle, repeated for every launch of the same image. The
 driver already passes an ``image_id`` ending in ``.sqsh`` straight to Pyxis,
 so the fix is to make that file exist, once, on shared storage:
@@ -104,7 +104,7 @@ _SSH_OPTIONS = (
 # ~/.ssh/known_hosts fails every check with "Host key verification failed".
 KNOWN_HOSTS_FILENAME = "gbserver_known_hosts"
 
-# The 20 GB nemo-rl image took 72 min to import on BlueVela's cpu partition,
+# The 20 GB nemo-rl image took 72 min to import on a cluster's cpu partition,
 # nearly all of it download and extract, so the job gets 3 hours.
 _DEFAULT_IMPORT_SBATCH: Dict[str, Any] = {
     "cpus-per-task": 16,

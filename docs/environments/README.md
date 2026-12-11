@@ -62,7 +62,7 @@ Some environments are site-specific: they name a cluster's hosts, partitions, ac
 paths. Instead of committing them, the repo ships **templates** in
 [`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
 Each developer renders their own environments from **parameter files they provide**, into their
-home space:
+GB home's assets (`$GB_HOME/configurations/assets`):
 
 ```bash
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/
@@ -72,9 +72,10 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates
 |---|---|---|
 | [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
 | [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+| [`lsf/`](../../configurations/templates/environments/lsf/environment.yaml) | `space://home/environments/lsf` | A native LSF cluster (`type: Lsf`, see [lsf.md](lsf.md)); work in progress, not yet verified on a cluster (ibm-granite/granite.build#916) |
 
-The rendered environments go into `$GB_HOME/local-space/overlay/`, which the in-repo spaces reach
-through a `file://$GB_HOME/local-space/overlay` base (see
+The rendered environments go into `$GB_HOME/configurations/assets/`, which the in-repo spaces reach
+through a `file://$GB_HOME/configurations/assets` base (see
 [The `$GB_HOME` token in `base_uris`](../spaces/README.md#the-gb_home-token-in-base_uris)). Until
 an environment is rendered its URI is unresolvable, and the build tests on it skip.
 
@@ -90,6 +91,8 @@ from their `parameters.yaml`, so you can override them with `--param-file`
 name: <string>          # Human-readable name (informational).
 type: <string>          # Environment class to instantiate: Bash, Docker, K8s, Lsf, Runpod, Skypilot.
 subtype: <string>       # Optional: distinguishes envs of the same type (see below).
+variables:              # Optional: string values build files reference (see below).
+  <NAME>: <string>
 config:                 # Environment-type-specific config — see the per-type page.
   ...
 assetstores:            # Asset stores accessible from this environment (see below).
@@ -102,10 +105,63 @@ assetstores:            # Asset stores accessible from this environment (see bel
         config: {}
 ```
 
-`name`, `type`, `subtype`, and `assetstores` are the fields the shared schema
+`name`, `type`, `subtype`, `variables` and `assetstores` are the fields the shared schema
 ([`EnvironmentConfig`](../../src/gbserver/types/environmentconfig.py)) defines; everything under
 `config:` is a free-form dict interpreted by the environment class. The per-type pages document each
 type's `config:` block.
+
+### Environment variables
+
+An environment may define `variables:`, string values that a build's step `config` references
+as `{{ environment.variables.NAME }}`, the way `{{ space.variables.NAME }}` works for a space.
+Use them for site values, such as a partition or a GPU model, so one build file runs on any
+environment that defines the same names:
+
+```yaml
+# environment.yaml
+variables:
+  CPU_PARTITION: "cpu"
+  GPU_TYPE: "A100"
+```
+
+```yaml
+# build.yaml: two targets on that environment
+targets:
+  prepare:                  # CPU-only: the environment's CPU partition
+    environment_uri: space://home/environments/skypilot-slurm
+    steps:
+      - step_uri: space://steps/command
+        config:
+          launcher_config:
+            resources:
+              zone: "{{ environment.variables.CPU_PARTITION }}"
+  train:                    # GPU: no zone, so the environment's default (GPU) partition
+    environment_uri: space://home/environments/skypilot-slurm
+    steps:
+      - step_uri: space://steps/command
+        config:
+          launcher_config:
+            resources:
+              accelerators: "{{ environment.variables.GPU_TYPE }}:2"
+```
+
+- **Where they apply:** string values in a step's `config` (build.yaml and step.yaml), rendered
+  when the step is prepared, including `launcher_config`. Not URIs (`environment_uri`, inputs,
+  outputs), and not the environment's own `config:` block.
+- **Values are strings.** A value is substituted into the string that references it, so
+  `"{{ environment.variables.GPU_TYPE }}:2"` becomes `"A100:2"`.
+- **Their values count toward reuse.** A target's reuse hash includes the value of every
+  environment variable its steps reference, in build.yaml or step.yaml. Changing one in the
+  environment re-runs those targets instead of reusing a result made with the old value.
+- **An undefined name is an error.** A step config that references a name the target's
+  environment doesn't define fails the target before it launches, naming the variable, the
+  environment and the names it does define. References in `{% … %}` tags count too: a
+  lenient render would read an undefined name in `{% if environment.variables.X %}` as
+  false and silently take the other branch. A reference with its own fallback,
+  `{{ environment.variables.ZONE | default('cpu') }}`, or one tested with `is defined`, is
+  not checked: an environment without `ZONE` gets `cpu`. (Other unknown names in step `config` are left as
+  written; see the
+  [build.yaml specification](../builds/build-yaml-specification.md#jinja-templates---).)
 
 ### Per-step-type config defaults (`config.steps.<type>`)
 

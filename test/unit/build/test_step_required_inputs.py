@@ -86,7 +86,7 @@ def _build(tmp_path, monkeypatch, step: str, env: str, inputs: dict):
     from gbserver.build.space import Space
 
     # The LSF steps run on space://home/environments/skypilot-lsf, which the local
-    # space finds through its file://$GB_HOME/local-space/overlay base.
+    # space finds through its file://$GB_HOME/configurations/assets base.
     monkeypatch.setenv("GB_HOME_DIR", str(render_templated_home(tmp_path / "gb_home")))
     declared = _step_yaml(step, env)
     outputs = {

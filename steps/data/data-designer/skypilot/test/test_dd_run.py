@@ -5,8 +5,7 @@
 ``make test`` puts ``src/`` on ``PYTHONPATH``, so the runner is imported directly. Its
 pure logic needs no Data Designer install: spec decoding, credential resolution, the
 seed-path override and the checks that run before any work. Cluster-agnostic, Mode 1
-only. A live run of the runner against a real model endpoint is IBM-only, in
-``test/integration/ibm/buildrunner/skypilot/slurm_local/test_data_designer_runner_rits.py``.
+only.
 """
 
 import base64

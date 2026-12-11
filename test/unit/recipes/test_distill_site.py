@@ -155,6 +155,9 @@ def test_rendered_env_shape(rendered_example):
     assert env["name"] == site["ENV_NAME"]
     assert env["type"] == "Skypilot"
     assert env["subtype"] == "slurm"
+    # The values build files reference as {{ environment.variables.NAME }}.
+    names = ("GPU_PARTITION", "CPU_PARTITION", "GPU_TYPE")
+    assert env["variables"] == {name: site[name] for name in names}
     cfg = env["config"]
     assert cfg["default_cloud"] == "slurm"
     assert list(cfg["cloud_config"]["slurm"]["cluster_configs"]) == [cfg["cluster"]]
@@ -181,12 +184,13 @@ def test_gbserver_templates_pass_through(rendered_example):
 
 
 def test_every_template_key_is_in_the_example_parameters():
-    site = _env_params()
+    """Every required key; the optional eval-lane ones are commented out there."""
+    site = set(_env_params()) | OPTIONAL_KEYS
     values = value_keys()
     assert values, "the template uses no site values"
-    assert values <= set(site), sorted(values - set(site))
+    assert values <= site, sorted(values - site)
     undeclared = undeclared_keys()
-    assert undeclared <= set(site), sorted(undeclared - set(site))
+    assert undeclared <= site, sorted(undeclared - site)
 
 
 def test_example_site_holds_only_the_recipes_own_keys():
@@ -272,13 +276,40 @@ def test_leak_guard_matches_the_source_env():
         assert LEAK.search(host), host
 
 
+def _gpu_constraint(cfg, cc):
+    """The GPU constraint of a rendered environment, wherever its template version put it.
+
+    Args:
+        cfg: The environment's ``config``.
+        cc: Its one ``cloud_config.slurm.cluster_configs`` entry.
+
+    Returns:
+        The GPU partition's ``constraint``; for an environment rendered before it
+        moved there, the env-wide ``config.sbatch_options.constraint``; else ``""``.
+    """
+    gpu = (cc.get("partition_configs") or {}).get(cfg["zone"]) or {}
+    if "constraint" in (gpu.get("sbatch_options") or {}):
+        return gpu["sbatch_options"]["constraint"]
+    return (cfg.get("sbatch_options") or {}).get("constraint", "")
+
+
 def _site_from_real_env(env):
-    """The site values that reproduce env, read from env itself."""
+    """The site values that reproduce env, read from env itself.
+
+    Raises:
+        pytest.fail.Exception: If env has no `variables:`, so it was rendered from the
+            template before #906; it can't be compared, and re-rendering fixes it.
+    """
+    if "variables" not in env:
+        pytest.fail(
+            "the rendered skypilot-slurm environment predates the template's "
+            "`variables:` (#906); re-run `make templated-envs ENV_PARAMS_DIR=<dir>`"
+        )
     cfg = env["config"]
     slurm = cfg["cloud_config"]["slurm"]
     (cluster,) = slurm["cluster_configs"]
     cc = slurm["cluster_configs"][cluster]
-    (cpu_partition,) = cc["partition_configs"]
+    cpu_partition = env["variables"]["CPU_PARTITION"]
     (ssh,) = cfg["cluster_ssh_configs"]["slurm"]
     cache = cfg["slurm_image_cache"]
     hf_pull = next(
@@ -289,7 +320,7 @@ def _site_from_real_env(env):
         "CLUSTER": cfg["cluster"],
         "GPU_PARTITION": cfg["zone"],
         "CPU_PARTITION": cpu_partition,
-        "GPU_CONSTRAINT": cfg["sbatch_options"]["constraint"],
+        "GPU_CONSTRAINT": _gpu_constraint(cfg, cc),
         "SLURM_ACCOUNT": slurm["sbatch_options"]["account"],
         "SLURM_QOS": slurm["sbatch_options"]["qos"],
         "CPU_QOS": cc["partition_configs"][cpu_partition]["sbatch_options"]["qos"],
@@ -308,9 +339,12 @@ def _site_from_real_env(env):
         "SSH_USER": ssh["User"],
         "SSH_KEY_SECRET": ssh["IdentityKey"],
         "HF_CACHE_PATH": hf_pull["pull"][0]["config"]["cache_path"],
+        "GPU_TYPE": env["variables"]["GPU_TYPE"],
     }
     # Values the template derives from one key rather than repeating it.
     assert cluster == cfg["cluster"] == ssh["Host"]
+    assert env["variables"]["GPU_PARTITION"] == cfg["zone"]
+    assert env["variables"]["CPU_PARTITION"] == cpu_partition
     assert cache["partition"] == cpu_partition
     assert cfg["steps"]["hfpull"]["zone"] == cpu_partition
     assert cfg["steps"]["hfpush"]["zone"] == cpu_partition
@@ -347,7 +381,10 @@ def test_eval_qos_gets_its_own_partition_entry(tmp_path):
     site["EVAL_PARTITION"] = "gpu-preemptible"
     site["EVAL_QOS"] = "burst"
     cfg, parts = _partition_configs(site, tmp_path)
-    assert parts["gpu-preemptible"] == {"sbatch_options": {"qos": "burst"}}
+    # The eval partition also keeps the GPU constraint, as the GPU partition does.
+    assert parts["gpu-preemptible"] == {
+        "sbatch_options": {"qos": "burst", "constraint": site["GPU_CONSTRAINT"]}
+    }
     assert parts[site["CPU_PARTITION"]] == {"sbatch_options": {"qos": site["CPU_QOS"]}}
     # The env-wide QOS, which the training targets use, is unchanged.
     assert cfg["cloud_config"]["slurm"]["sbatch_options"]["qos"] == site["SLURM_QOS"]
@@ -366,21 +403,21 @@ def test_eval_qos_adds_nothing_when_not_needed(tmp_path, partition, qos):
     }.get(partition, partition)
     site["EVAL_QOS"] = qos
     _, parts = _partition_configs(site, tmp_path)
-    assert set(parts) == {site["CPU_PARTITION"]}
+    assert set(parts) == {site["CPU_PARTITION"], site["GPU_PARTITION"]}
 
 
 def test_the_eval_lane_keys_may_be_left_out(tmp_path):
     site = _env_params()
-    for key in OPTIONAL_KEYS:
-        del site[key]
+    # The example leaves them out (commented), as most sites do.
+    assert not OPTIONAL_KEYS & set(site), sorted(OPTIONAL_KEYS & set(site))
     _, parts = _partition_configs(site, tmp_path)
-    assert set(parts) == {site["CPU_PARTITION"]}
+    assert set(parts) == {site["CPU_PARTITION"], site["GPU_PARTITION"]}
 
 
 def test_an_eval_qos_needs_an_eval_partition(tmp_path):
     site = _env_params()
     site["EVAL_QOS"] = "burst"
-    del site["EVAL_PARTITION"]
+    site.pop("EVAL_PARTITION", None)
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(site), encoding="utf-8")
     proc = render(site_path, tmp_path / "rendered.yaml")
@@ -397,3 +434,11 @@ def test_empty_gpu_constraint_drops_the_directive(tmp_path):
     assert "sbatch_options" not in cfg
     assert "launcher_config" not in cfg["steps"]["hfpull"]
     assert cfg["steps"]["hfpull"]["zone"] == site["CPU_PARTITION"]
+
+
+def test_a_render_without_variables_asks_for_a_re_render(tmp_path):
+    """A home environment rendered before the template had `variables:` (#906)."""
+    env = yaml.safe_load(_render(_ENV_EXAMPLE, tmp_path))
+    env.pop("variables")
+    with pytest.raises(pytest.fail.Exception, match="make templated-envs"):
+        _site_from_real_env(env)

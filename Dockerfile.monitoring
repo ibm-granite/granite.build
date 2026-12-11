@@ -38,8 +38,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 COPY . .
 
 # Remove unnecessary files and install app
-RUN rm src/gbserver/asset/lhstore.py \
-    src/gbserver/environment/k8s.py \
+RUN rm src/gbserver/environment/k8s.py \
     src/gbcommon/uri/git.py \
     src/gbcommon/uri/hf.py \
     src/gbserver/asset/gitstore.py \

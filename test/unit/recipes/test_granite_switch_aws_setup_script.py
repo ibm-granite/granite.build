@@ -6,8 +6,9 @@
 throwaway GB_HOME_DIR.
 
 The script turns environment-template.yaml (next to it) into a private copy
-with the user's EFS id, region and GPU host AMI, writes the standalone space that
-serves it, and records its ENVIRONMENT_URI in a params file the recipes read. The
+with the user's EFS id, region and GPU host AMI in the GB home's assets (which the
+default standalone space reads), and records its ENVIRONMENT_URI in a params file
+the recipes read. The
 copy must validate as an environment, and the recipes must render with that URI.
 
 Each run gets its own PATH: symlinks to the tools the script uses, plus a stub
@@ -49,7 +50,7 @@ def _home(tmp_path, region, fs=_FS, name=None, quote="", ami=None):
 
 # Every external command the script runs. The test PATH holds only these (and the
 # stub `aws`), so a host with a real CLI in /usr/bin cannot leak into a test.
-_TOOLS = "basename cat chmod dirname grep head mkdir mktemp mv rm sed tail tr".split()
+_TOOLS = "basename cat chmod dirname find grep head mkdir mktemp mv rm rmdir sed tail tr".split()
 
 
 def _bin(tmp_path, name):
@@ -128,7 +129,7 @@ def _params(home):
 
 def _env(home, name):
     """The environment copy the script writes for environment name."""
-    path = home / "local-space/overlay/environments/skypilot-local" / name
+    path = home / "configurations/assets/environments/skypilot-local" / name
     return path / "environment.yaml"
 
 
@@ -153,17 +154,13 @@ def test_writes_the_environment_space_and_params(tmp_path, region, name):
         assert step["launcher_config"]["resources"]["infra"] == f"aws/{region}"
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
 
-    space = yaml.safe_load((home / "local-space/space.yaml").read_text())
-    assert space["name"] == "public"
-    assert space["base_uris"] == [
-        f"file://{home}/local-space/overlay",
-        f"file://{_REPO}/configurations/assets",
-    ]
+    # No space of its own: the default standalone space reads the home's assets.
+    assert not (home / "configurations" / "spaces").exists()
 
     uri = f"space://environments/skypilot-local/{name}"
     assert _params(home) == {"ENVIRONMENT_URI": uri}
     assert f"ENVIRONMENT_URI={uri}" in proc.stdout
-    assert "gbserver standalone --space-dir" in proc.stdout
+    assert "  gbserver standalone\n" in proc.stdout
 
 
 def _host_images(home, name="aws-gb-shared-usw2"):
@@ -234,7 +231,7 @@ def test_refuses_when_the_lookup_gives_no_ami(tmp_path, out, rc):
     proc = _run(home, "us-west-2", aws=_aws_stub(tmp_path, out=out, rc=rc))
     assert proc.returncode != 0
     assert "AMI=" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
     assert not (home / "local-env" / "granite-switch.params").exists()
 
 
@@ -255,7 +252,7 @@ def test_refuses_a_pinned_ami_that_is_not_an_ami_id(tmp_path):
     proc = _run(home, "us-west-2")
     assert proc.returncode != 0
     assert "is not an AMI id" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_a_failed_lookup_shows_the_aws_cli_error_and_profile(tmp_path):
@@ -267,7 +264,7 @@ def test_a_failed_lookup_shows_the_aws_cli_error_and_profile(tmp_path):
     assert proc.returncode != 0
     assert "ExpiredTokenException" in proc.stderr
     assert "profile default" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_an_interrupted_lookup_leaves_no_temp_file(tmp_path):
@@ -313,7 +310,7 @@ def test_refuses_without_the_aws_cli_unless_an_ami_is_pinned(tmp_path):
     assert proc.returncode != 0
     assert "no aws CLI" in proc.stderr
     assert "AMI=" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
     pinned = _home(tmp_path / "pinned", "us-west-2", ami="ami-0f9b1a75c4247001e")
     proc = _run(pinned, "us-west-2", aws=_no_aws(tmp_path))
@@ -401,15 +398,23 @@ def test_a_rerun_keeps_other_params_and_moves_the_uri(tmp_path):
     assert _env(home, "aws-gb-shared").is_file()
 
 
-def test_an_existing_space_without_the_overlay_is_left_alone(tmp_path):
-    home = _home(tmp_path, "us-east-1")
-    space = home / "local-space" / "space.yaml"
-    space.parent.mkdir(parents=True)
-    space.write_text("name: mine\n")
-    proc = _run(home, "us-east-1")
-    assert proc.returncode == 0
-    assert space.read_text() == "name: mine\n"
-    assert "does not list the overlay" in proc.stderr
+def test_an_old_home_layout_is_migrated(tmp_path):
+    """An old local-space/ written by this script moves into the new layout."""
+    home = _home(tmp_path, "us-west-2")
+    old = home / "local-space"
+    env = old / "overlay/environments/skypilot-local/aws-gb-shared/environment.yaml"
+    env.parent.mkdir(parents=True)
+    env.write_text("name: skypilot-local-aws-gb-shared\n")
+    (old / "space.yaml").write_text(
+        "# Written by recipes/granite-switch/skypilot/aws/setup-local-space.sh. A\n"
+        f"name: public\nbase_uris:\n  - file://{old}/overlay\n"
+    )
+    proc = _run(home, "us-west-2")
+    assert proc.returncode == 0, proc.stderr
+    assert not old.exists()
+    assert _env(home, "aws-gb-shared").is_file()
+    assert _env(home, "aws-gb-shared-usw2").is_file()
+    assert f"removed {old}" in proc.stderr
 
 
 @pytest.mark.parametrize("fs", ["fs-REPLACE-ME", "", "fs-xyz", "sg-0123456789abcdef0"])
@@ -418,7 +423,7 @@ def test_refuses_an_id_that_is_not_an_efs_id(tmp_path, fs):
     proc = _run(home, "us-east-1")
     assert proc.returncode != 0
     assert "is not an EFS file system id" in proc.stderr
-    assert not (home / "local-space").exists()
+    assert not (home / "configurations").exists()
 
 
 def test_refuses_without_an_ids_file(tmp_path):

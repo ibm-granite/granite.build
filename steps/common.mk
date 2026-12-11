@@ -249,7 +249,7 @@ SPACE_BASE_URI ?= file://../$(STEP_TO_ROOT)/configurations/assets
 # Second base_uri, after SPACE_BASE_URI: the developer's templated environments
 # (make templated-envs), as in configurations/spaces/local. gbserver expands the
 # $GB_HOME token; a missing directory is skipped. Set it empty to leave it out.
-SPACE_HOME_URI ?= file://$$GB_HOME/local-space/overlay
+SPACE_HOME_URI ?= file://$$GB_HOME/configurations/assets
 
 # ---- Publish (render into the committed assets tree + copy build tests) ------
 # `make publish-step` promotes a step from this authoring dir into the repo's shared,
@@ -808,15 +808,12 @@ endef
 # if that venv is absent, then activates it (sourced in the same shell as pytest,
 # since each recipe line is its own shell) before running the tests.
 #
-# The step tests get the repo's test/conftest.py (SPS secret loading from
-# GBTEST_SPS_IBMCLOUD_API_KEY, env restore, mock fixtures) via steps/conftest.py.
-# Two variables the repo suites get from their Makefile targets are defaulted here,
-# each only when the caller hasn't set it:
-#   * GB_ENVIRONMENT=STANDALONE: unset, gbserver defaults to PROD and the build-test
-#     base refuses to run ("Refusing to run storage tests with GB_ENVIRONMENT=PROD").
-#   * GBTEST_STANDALONE_ENVIRONMENT=STAGING: sends a STANDALONE hf:// push to the
-#     staging resource group, not the production one (test/conftest.py also
-#     defaults it).
+# The step tests get the repo's test/conftest.py (secrets from the environment,
+# .env.test or a pytest_gbtest_load_test_env plugin; env restore, mock fixtures) via
+# steps/conftest.py.
+# GBTEST_STANDALONE_ENVIRONMENT=STAGING is defaulted here (only when the caller
+# hasn't set it): it sends a standalone hf:// push to the staging resource group,
+# not the production one (test/conftest.py also defaults it).
 # GBTEST_MODE is left alone: libgbtest already defaults it to live.
 test: space image
 	@if [ ! -d "$(TEST_DIR)" ] || [ -z "$$(ls -A $(TEST_DIR) 2>/dev/null)" ]; then \
@@ -849,9 +846,8 @@ test: space image
 	fi; \
 	echo "[$(STEP_NAME)] activating venv $(VENV_DIR)"; \
 	. "$(VENV_DIR)/bin/activate"; \
-	export GB_ENVIRONMENT="$${GB_ENVIRONMENT:-STANDALONE}"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
-	echo "[$(STEP_NAME)] GB_ENVIRONMENT=$$GB_ENVIRONMENT GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
+	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
 	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------

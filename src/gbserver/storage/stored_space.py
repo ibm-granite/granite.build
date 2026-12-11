@@ -58,11 +58,6 @@ class StoredSpace(BaseStoredItem):
     # ``json`` column (no schema migration); unset means git_repo_uri.
     space_uri: Optional[str] = None
 
-    # TODO: this should not be here. instead from the space.yaml.
-    # Optional so that records stored without it (and future records that omit
-    # it) deserialize cleanly in both directions.
-    lakehouse_namespace: Optional[str] = None
-
     # Cached HuggingFace Enterprise resource group id for this space's DEFAULT
     # resource group (the ``gbspace-<space>`` group derived from the space name).
     # Populated from create-spaces YAML or lazily written back after a successful
