@@ -4,6 +4,7 @@ import itertools
 import threading
 import time
 import webbrowser
+from typing import NoReturn
 
 import click
 from requests.exceptions import ConnectionError
@@ -14,7 +15,7 @@ from gbcli.services import service_context
 from gbcli.utils.click_utils import FileOrStringParamType
 from gbcli.utils.context import ContextError, cli_config, github_domain
 from gbcli.utils.gbconstants import PROJECT_NAME, SSO_REDIRECT_PORT
-from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
+from gbcli.utils.gbcredentials import SSO_PROVIDER, ConfigLockException, GBCredentials
 from gbcli.utils.gbserver_errors import GBServerHTTPError
 from gbcli.utils.utils import check_runnable_browser, local_browser_unavailable_reason
 from gbcommon.types.constants import get_gh_credentials_section
@@ -316,6 +317,92 @@ def _login_flow(ctx, token, use_api_key, sso, remote, redirect_port) -> bool:
         click.echo("❌ GitHub authentication failed!", err=True)
         ctx.exit(1)  # Exit with a non-zero status
     return False
+
+
+@cli.command("refresh")
+@context_option
+@click.option(
+    "--format",
+    "output_format",
+    default="simple",
+    type=click.Choice(["simple", "json"], case_sensitive=True),
+    help="Response format: simple (default), json",
+)
+@click.pass_context
+def refresh(ctx: click.Context, output_format: str):
+    """Renew the SSO login now, using its refresh token."""
+    import json
+
+    from gbcli.utils.sso_auth import SSORefreshError, SSORefreshRejected
+    from gbcli.utils.sso_refresh import NoRefreshToken
+
+    def fail(reason: str, message: str) -> NoReturn:
+        if output_format == "json":
+            click.echo(
+                json.dumps({"success": False, "reason": reason, "error": message})
+            )
+        else:
+            click.echo(f"❌ Error: {message}", err=True)
+        ctx.exit(1)
+
+    relogin = "Run 'gb auth login --sso'."
+    creds = GBCredentials()
+    raw = "apikey" if cli_config().api_key_only else (creds.provider or "github")
+    if raw != SSO_PROVIDER:
+        fail(
+            "not_sso",
+            "'gb auth refresh' applies only to SSO logins (current provider: "
+            f"{_INTERNAL_TO_DISPLAY.get(raw, raw)}).",
+        )
+    if not creds.check_sso_values():
+        fail("not_logged_in", f"No SSO credentials found. {relogin}")
+    try:
+        id_token = GBClient.Auth().refresh_sso()
+    except NoRefreshToken:
+        fail(
+            "no_refresh_token",
+            "This SSO login has no refresh token (the SSO provider issued none, "
+            f"or it was rejected earlier). {relogin}",
+        )
+    except SSORefreshRejected as e:
+        fail("rejected", f"The SSO login can't be renewed: {e} {relogin}")
+    except (SSORefreshError, ConfigLockException, OSError) as e:
+        fail("failed", f"SSO refresh failed: {e}")
+
+    login_name = GBCredentials().get("login", section=creds.sso_section) or ""
+    click.echo(_refresh_success(output_format, login_name, id_token))
+
+
+def _refresh_success(output_format: str, login_name: str, id_token: str) -> str:
+    """``gb auth refresh``'s success output for the new *id_token*."""
+    import json
+    from datetime import datetime
+
+    from gbcli.utils.context import server_url
+    from gbcli.utils.sso_refresh import format_expiry, id_token_expiry
+
+    exp = id_token_expiry(id_token)
+    if output_format == "json":
+        expires_at = (
+            datetime.fromtimestamp(exp).astimezone().isoformat(timespec="seconds")
+            if exp is not None
+            else None
+        )
+        return json.dumps(
+            {
+                "success": True,
+                "login": login_name,
+                "server": server_url(),
+                "expires_at": expires_at,
+            }
+        )
+    valid = ""
+    if exp is not None:
+        minutes = max(int(exp - time.time()) // 60, 0)
+        valid = (
+            f"; valid until {format_expiry(exp)} ({minutes // 60}h{minutes % 60:02d}m)"
+        )
+    return f"✅ Refreshed SSO login for {login_name} on {server_url()}{valid}."
 
 
 @cli.command("provider")

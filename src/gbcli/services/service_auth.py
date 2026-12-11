@@ -79,9 +79,13 @@ def sso_login(
     else:
         result = client.login_loopback(open_browser=open_browser, port=redirect_port)
 
+    from gbcli.utils.sso_refresh import store_sso_identity
+
     credentials = GBCredentials()
     # Only the id_token is sent; the access token isn't stored.
-    credentials.set("id_token", result.id_token, section=credentials.sso_section)
+    login_name = store_sso_identity(
+        credentials, result.id_token, result.username, result.user_info
+    )
     if result.refresh_token:
         credentials.set(
             "refresh_token", result.refresh_token, section=credentials.sso_section
@@ -89,17 +93,15 @@ def sso_login(
     else:
         # Drop a previous login's refresh token.
         credentials.unset("refresh_token", credentials.sso_section)
-    # The server's username; older servers don't send it, so guess.
-    login_name = (
-        result.username
-        or result.user_info.preferred_username
-        or result.user_info.email
-        or result.user_info.sub
-    )
-    credentials.set("login", login_name, section=credentials.sso_section)
-    credentials.set("email", result.user_info.email, section=credentials.sso_section)
-    credentials.set("name", result.user_info.name, section=credentials.sso_section)
     credentials.set_provider(SSO_PROVIDER)
     credentials.save()
 
     return login_name
+
+
+def sso_refresh() -> str:
+    """Refresh the active context's SSO login now; returns the new id_token."""
+    from gbcli.utils.sso_refresh import refresh_sso_login
+
+    _, id_token = refresh_sso_login(force=True)
+    return id_token

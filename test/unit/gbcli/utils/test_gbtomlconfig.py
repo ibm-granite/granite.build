@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import stat
 import threading
+from unittest.mock import patch
 
 import pytest
 import toml
@@ -139,3 +140,34 @@ def test_no_temp_files_left(tmp_path):
     cfg.save()
     leftovers = [p.name for p in tmp_path.iterdir() if p.name.startswith(".config.")]
     assert leftovers == []
+
+
+def test_update_without_changes_does_not_write(tmp_path):
+    path = _path(tmp_path)
+    cfg = GBTomlConfig(path)
+    cfg.set("n", 1, section="counter")
+    cfg.save()
+    inode = os.stat(path).st_ino
+
+    GBTomlConfig(path).update(lambda c: c.get("n", section="counter"))
+
+    # Writes replace the file, so an unchanged inode means no write.
+    assert os.stat(path).st_ino == inode
+
+
+def test_busy_lock_says_why_it_waits(tmp_path, capsys):
+    import portalocker
+
+    path = _path(tmp_path)
+    with (
+        patch.object(
+            portalocker.Lock,
+            "acquire",
+            side_effect=[portalocker.AlreadyLocked("busy"), None],
+        ) as acquire,
+        patch.object(portalocker.Lock, "release"),
+    ):
+        GBTomlConfig(path).update(lambda c: c.set("n", 1, section="counter"))
+
+    assert acquire.call_count == 2
+    assert "Waiting for another gb process" in capsys.readouterr().err
