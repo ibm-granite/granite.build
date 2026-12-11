@@ -62,11 +62,10 @@ environment below it; the step gates itself to LSF and SLURM with `environment_c
 
 ```bash
 make test                                                   # contract tests + 39 ported upstream tests (test_build_overlay.py)
-GB_STEP_BLUEVELA_BUILD=1 make test                           # + the end-to-end LSF run in test/lsf/
 ```
 
 `conftest.py` puts the in-repo `steps/train/distill/src` on `sys.path`, so the ported suite
-runs with no external checkout. The two LSF tests skip unless `GB_STEP_BLUEVELA_BUILD=1`.
+runs with no external checkout.
 
 The contract tests read the template and `src/run-align.sh` directly and assert, among other
 things, that every declared artifact id is actually printed (and vice versa), that booleans are
