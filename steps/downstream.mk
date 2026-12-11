@@ -63,8 +63,8 @@
 #   VENV_DIR              virtualenv with granite.build installed
 #                         (default: $(GB_ROOT)/.venv)
 #   BUILDTEST_PYTEST      the pytest command (default: $(VENV_DIR)/bin/python -m pytest)
-#   GB_ENVIRONMENT        defaulted to STANDALONE (and GBTEST_STANDALONE_ENVIRONMENT
-#                         to STAGING) only when unset, as `make test` does
+#   GBTEST_STANDALONE_ENVIRONMENT  defaulted to STAGING only when unset, as
+#                         `make test` does
 #
 # NOT AVAILABLE DOWNSTREAM
 #   common.mk's targets (space, image, publish-step, check-published, test) need a
@@ -115,8 +115,7 @@ buildtests-list:
 # -s: SkyPilot build tests need uncaptured stdout (see PYTEST_CAPTURE in common.mk).
 $(BUILDTEST_TARGETS): buildtests-%:
 	@echo "[buildtests] $(BUILDTEST_DIR)/$*"
-	@GB_ENVIRONMENT="$${GB_ENVIRONMENT:-STANDALONE}" \
-	GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}" \
+	@GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}" \
 	$(BUILDTEST_PYTEST) -s $(call buildtest-node-ids,$*) \
 		--yaml-fixture-root=$(BUILDTEST_DIR) \
 		--yaml-fixture-wrapper-root=$(BUILDTEST_WRAPPER_DIR) \

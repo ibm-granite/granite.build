@@ -776,6 +776,9 @@ Because it is Jinja, filters work (`$${EPOCHS | default(3)}`), and a parameter w
 an error rather than empty text. gbserver never sees `$${…}`. It receives the file with every
 parameter already replaced and then evaluates `{{ … }}` as each field is used.
 
+The whole file is rendered, comments included, so don't write `$${` in a YAML comment: a
+placeholder there must be defined like any other, and text such as `$${...}` is a syntax error.
+
 #### Build parameters (`$${NAME}`)
 
 Values are layered, later layers overriding earlier ones:

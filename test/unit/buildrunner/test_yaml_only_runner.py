@@ -80,7 +80,7 @@ def test_collection_yields_one_test_per_yaml_only_fixture(tmp_path):
     """The real collection path: the runner module passed to pytest with the roots."""
     step = _step(tmp_path)
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_XDIST")}
-    env.update(GB_ENVIRONMENT="STANDALONE", GBTEST_MODE="mock")
+    env.update(GBSERVER_MODE="standalone", GBTEST_MODE="mock")
     result = subprocess.run(
         [
             sys.executable,
