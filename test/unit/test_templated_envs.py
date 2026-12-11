@@ -188,12 +188,13 @@ def test_pytest_skips_decorated_classes_when_not_rendered(
     pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(skipped=3)
 
 
-def _render_slurm(tmp_path: Path, **overrides: str) -> dict:
+def _render_slurm(tmp_path: Path, **overrides: str | bool | None) -> dict:
     """Render the skypilot-slurm template from its example parameters.
 
     Args:
         tmp_path: Where to write the parameter file and the rendered environment.
-        **overrides: Parameter values replacing the example's.
+        **overrides: Parameter values replacing the example's; a value of None
+            removes the key.
 
     Returns:
         The rendered environment, loaded.
@@ -202,7 +203,11 @@ def _render_slurm(tmp_path: Path, **overrides: str) -> dict:
         AssertionError: If the template does not render.
     """
     params = _example_params()
-    params.update(overrides)
+    for key, value in overrides.items():
+        if value is None:
+            params.pop(key, None)
+        else:
+            params[key] = value
     site = tmp_path / "params.yaml"
     site.write_text(yaml.safe_dump(params), encoding="utf-8")
     out = tmp_path / "environment.yaml"
@@ -271,3 +276,40 @@ def test_eval_partition_gets_the_constraint(tmp_path: Path) -> None:
         "qos": "evalq",
         "constraint": _example_params()["GPU_CONSTRAINT"],
     }
+
+
+def _slurm_cluster_config(env: dict) -> dict:
+    """The one ``cloud_config.slurm.cluster_configs`` entry of a rendered environment.
+
+    Args:
+        env: The rendered environment.
+
+    Returns:
+        The cluster's settings.
+    """
+    (cluster,) = env["config"]["cloud_config"]["slurm"]["cluster_configs"].values()
+    return cluster
+
+
+def test_uv_cache_dir_renders_into_the_cluster_config(tmp_path: Path) -> None:
+    """UV_CACHE_DIR sets the cluster's uv_cache_dir."""
+    env = _render_slurm(tmp_path, UV_CACHE_DIR="/shared/gb/.sky_uv")
+    assert _slurm_cluster_config(env)["uv_cache_dir"] == "/shared/gb/.sky_uv"
+
+
+@pytest.mark.parametrize("value", ["", None], ids=["empty", "left-out"])
+def test_no_uv_cache_dir_keeps_the_workdir_default(tmp_path: Path, value) -> None:
+    """UV_CACHE_DIR "" or left out renders no uv_cache_dir.
+
+    gbserver then defaults it to ``<workdir>/.sky_uv``.
+    """
+    env = _render_slurm(tmp_path, UV_CACHE_DIR=value)
+    cluster = _slurm_cluster_config(env)
+    assert "uv_cache_dir" not in cluster
+    assert cluster["workdir"]
+
+
+def test_uv_cache_dir_false_renders_the_opt_out(tmp_path: Path) -> None:
+    """UV_CACHE_DIR false renders ``uv_cache_dir: false``, the node-local cache."""
+    env = _render_slurm(tmp_path, UV_CACHE_DIR=False)
+    assert _slurm_cluster_config(env)["uv_cache_dir"] is False

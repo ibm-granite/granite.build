@@ -21,6 +21,8 @@ import importlib.metadata
 import inspect
 import logging
 import os
+import re
+import shlex
 import shutil
 import sys
 import time
@@ -58,6 +60,17 @@ _SSH_255_BACKOFF_S = 5
 # reused worker keeps its peak RSS, so long-lived workers grow without bound.
 _WORKER_MAX_TASKS_ENV = "SKYPILOT_API_SERVER_WORKER_MAX_TASKS"
 _DEFAULT_WORKER_MAX_TASKS = 100
+
+# Per-cluster setting (slurm.cluster_configs.<cluster>.uv_cache_dir): an absolute
+# path on the Slurm cluster's shared filesystem for uv's cache, or false for
+# SkyPilot's node-local cache. Unset, it defaults to <workdir>/.sky_uv when the
+# cluster has a workdir. See uv_cache_dir_for and uv_env_setup.
+_UV_CACHE_DIR_KEY = "uv_cache_dir"
+_UV_CACHE_DIR_DEFAULT_NAME = ".sky_uv"
+# An absolute path other than `/`, with no `..` segment. Under `/` the account
+# cannot create its folders, and with `..` the folders land outside the path the
+# config names.
+_UV_CACHE_DIR_PATTERN = r"^/(?!/*$)(?!(?:.*/)?\.\.(?:/|$))"
 
 # An image without rsync or apt-get can use a host rsync that an admin mounts
 # here through slurm.container_mounts (`/opt/sky-host-tools/rsync: /usr/bin/rsync`).
@@ -259,21 +272,168 @@ def _patch_slurm_provision() -> None:
     # symlink-wrapped: the wrap's `sudo mkdir` runs on the compute node as the
     # (sudo-less) login user. The workdir is the cluster's sky_base_dir, which
     # the user can write and which is identity-mounted into the container.
+    #
+    # With `uv_cache_dir` set, or defaulted to <workdir>/.sky_uv, every command
+    # a runner sends to a node exports uv's wheel cache and Python install
+    # directory under that shared path, in folders named after the account,
+    # once the node has checked that only the account can write them (see
+    # uv_cache_dir_for and uv_env_setup). With `uv_cache_dir: false`, or with
+    # no workdir, SkyPilot's node-local /tmp cache stays.
+    schemas.register_slurm_property(
+        _UV_CACHE_DIR_KEY,
+        {
+            "anyOf": [
+                {"type": "string", "pattern": _UV_CACHE_DIR_PATTERN},
+                {"const": False},
+            ]
+        },
+    )
+    setattr(slurm_instance, "gb_uv_cache_dir_for", uv_cache_dir_for)
+    setattr(slurm_instance, "gb_uv_env_setup", uv_env_setup)
     _rewrite(
         slurm_instance,
         "get_command_runners",
         (
             "    return runners\n",
+            "    gb_cluster = slurm_utils.get_slurm_cluster_from_config(provider_config)\n"
             "    workdir = skypilot_config.get_effective_region_config(\n"
             "        cloud='slurm',\n"
-            "        region=slurm_utils.get_slurm_cluster_from_config(provider_config),\n"
+            "        region=gb_cluster,\n"
             "        keys=('workdir',),\n"
             "        default_value=None)\n"
+            "    uv_cache_dir = skypilot_config.get_effective_region_config(\n"
+            "        cloud='slurm',\n"
+            "        region=gb_cluster,\n"
+            f"        keys=('{_UV_CACHE_DIR_KEY}',),\n"
+            "        default_value=None)\n"
+            "    uv_cache_dir = gb_uv_cache_dir_for(\n"
+            "        uv_cache_dir, sky_base_dir if workdir is not None else None)\n"
             "    for runner in runners:\n"
             "        runner.gb_unwrapped_mount_prefixes = (\n"
             "            [sky_base_dir] if workdir is not None else [])\n"
+            "        if uv_cache_dir:\n"
+            "            runner._ENV_SETUP = gb_uv_env_setup(\n"
+            "                uv_cache_dir, slurm_user or login_node_ssh_user,\n"
+            "                runner._ENV_SETUP)\n"
             "    return runners\n",
         ),
+    )
+
+
+def uv_cache_dir_for(
+    uv_cache_dir: Optional[Any], workdir: Optional[str]
+) -> Optional[str]:
+    """The ``uv_cache_dir`` a Slurm cluster's runners use, if any.
+
+    An explicit ``uv_cache_dir`` wins. ``false`` turns the shared cache off.
+    Unset, it defaults to ``<workdir>/.sky_uv`` when the cluster has a
+    ``workdir``: the workdir is on the shared filesystem and mounted into step
+    containers. A default that the ``uv_cache_dir`` rules reject (see
+    ``_UV_CACHE_DIR_PATTERN``) is skipped with a debug log, and the cluster
+    keeps SkyPilot's node-local cache.
+
+    Args:
+        uv_cache_dir: The ``uv_cache_dir`` setting: a path, ``False``, or None
+            when unset.
+        workdir: The cluster's resolved ``workdir`` (SkyPilot's
+            ``sky_base_dir``, with ``$VAR``s expanded on the login node), or
+            None when the cluster has no ``workdir``.
+
+    Returns:
+        The path for :func:`uv_env_setup`, or None for SkyPilot's node-local
+        cache.
+    """
+    if uv_cache_dir is False:
+        return None
+    if uv_cache_dir:
+        return uv_cache_dir
+    if workdir is None:
+        return None
+    derived = f"{workdir.rstrip('/')}/{_UV_CACHE_DIR_DEFAULT_NAME}"
+    if not re.match(_UV_CACHE_DIR_PATTERN, derived):
+        logger.debug(
+            "Slurm workdir %r gives the uv_cache_dir %r, which is not an absolute "
+            "path without a '..' segment; keeping the node-local uv cache",
+            workdir,
+            derived,
+        )
+        return None
+    return derived
+
+
+def uv_env_setup(uv_cache_dir: str, account: str, fallback: str) -> str:
+    """The shell a Slurm runner puts before each command, for ``uv_cache_dir``.
+
+    Replaces SkyPilot's ``SlurmCommandRunner._ENV_SETUP``
+    (``export UV_CACHE_DIR=/tmp/uv_cache_$(id -u)``), which keeps uv's wheel
+    cache on each node and leaves CPython under the per-cluster ``$HOME``, so
+    both are downloaded again on every cluster. Here both go under the shared
+    path, in folders named after ``account``: the Slurm account the cluster's
+    jobs run as (SkyPilot's submit user, else the login user). The name is
+    resolved here, not with ``$(id -u)`` on the node: in-container commands run
+    with ``--container-remap-root``, where every account is uid 0.
+
+    With SkyPilot's submit user, several accounts can share ``uv_cache_dir``,
+    and an account that can write another account's folder can replace the
+    CPython that account's runtime venv runs. So the shell first creates the
+    two folders (mode 700) and checks, on the node, that each is a directory,
+    not a symlink, owned by the uid the command runs as and not writable by
+    group or others, and that ``uv_cache_dir`` itself is either closed to
+    group and others or sticky (as ``/tmp`` is), so no other account can
+    rename the folders. If any check fails it prints a warning to stderr and
+    runs ``fallback``. Inside a remapped container the account's own files
+    show as uid 0, the uid the command runs as there, so the same check holds.
+
+    ``UV_PYTHON_INSTALL_DIR`` keeps a value it already has, such as an image's
+    ``ENV UV_PYTHON_INSTALL_DIR``, so uv still finds the Pythons baked into the
+    image. ``UV_CACHE_DIR`` is always set, as SkyPilot's own export does.
+
+    Args:
+        uv_cache_dir: The path from :func:`uv_cache_dir_for`: an absolute path
+            other than ``/``, with no ``..`` segment, on the Slurm cluster's
+            shared filesystem.
+        account: The Slurm account the cluster's jobs run as, which names the
+            folders (``uv_cache_<account>``, ``uv_python_<account>``).
+        fallback: The shell to run when the checks fail: SkyPilot's own
+            ``_ENV_SETUP``.
+
+    Returns:
+        A shell command list that exits 0 and leaves ``UV_CACHE_DIR`` (and,
+        when the checks pass, ``UV_PYTHON_INSTALL_DIR``) exported for the
+        command that follows it.
+
+    Raises:
+        ValueError: If ``uv_cache_dir`` is not an absolute path, is ``/``, or
+            has a ``..`` segment. The config schema rejects these first.
+    """
+    if not re.match(_UV_CACHE_DIR_PATTERN, uv_cache_dir):
+        raise ValueError(
+            f"{_UV_CACHE_DIR_KEY} {uv_cache_dir!r} must be an absolute path other "
+            "than '/', with no '..' segment"
+        )
+    base = uv_cache_dir.rstrip("/")
+    cache = shlex.quote(f"{base}/uv_cache_{account}")
+    python = shlex.quote(f"{base}/uv_python_{account}")
+    # Mode bits: 022 is write for group and others, 01000 the sticky bit. A
+    # failed stat leaves the check failing: an empty owner, or mode "2".
+    return (
+        f"gb_uv_base={shlex.quote(base)}; gb_uv_cache={cache}; "
+        f"gb_uv_python={python}; gb_uv_ok=1; "
+        'mkdir -p -m 700 "$gb_uv_cache" "$gb_uv_python" 2>/dev/null; '
+        'for gb_uv_d in "$gb_uv_cache" "$gb_uv_python"; do '
+        'if [ -L "$gb_uv_d" ] || [ ! -d "$gb_uv_d" ] '
+        '|| [ "$(stat -c %u "$gb_uv_d" 2>/dev/null)" != "$(id -u)" ] '
+        '|| [ $((0$(stat -c %a "$gb_uv_d" 2>/dev/null || echo 2) & 022)) -ne 0 ]; '
+        "then gb_uv_ok=; fi; done; "
+        'gb_uv_m=$(stat -c %a "$gb_uv_base" 2>/dev/null || echo 2); '
+        "if [ $((0$gb_uv_m & 022)) -ne 0 ] && [ $((0$gb_uv_m & 01000)) -eq 0 ]; "
+        "then gb_uv_ok=; fi; "
+        'if [ -n "$gb_uv_ok" ]; then export UV_CACHE_DIR="$gb_uv_cache" '
+        'UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$gb_uv_python}"; '
+        'else echo "gbserver: uv_cache_dir: $gb_uv_cache or $gb_uv_python is not '
+        "a folder that only uid $(id -u) can write, or $gb_uv_base lets other "
+        'accounts rename it; using the node-local uv cache" >&2; '
+        f"{fallback}; fi"
     )
 
 

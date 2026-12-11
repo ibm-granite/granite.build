@@ -33,7 +33,8 @@ reports the same version. Before starting gbserver:
 Optional knobs the patches add: `SKYPILOT_API_SERVER_WORKER_MAX_TASKS` (requests per API-server
 worker before it is recycled; default 100, `0` disables), and a host rsync for container images
 without rsync or apt-get, mounted through `slurm.container_mounts` as
-`/opt/sky-host-tools/rsync: /usr/bin/rsync`.
+`/opt/sky-host-tools/rsync: /usr/bin/rsync`. The per-cluster
+[`uv_cache_dir`](#uv_cache_dir--shared-uv-cache-for-skypilots-runtime) setting is also a patch.
 
 ## Compute environment
 
@@ -577,6 +578,89 @@ logs a warning and launches from the registry reference as before. An `image_id`
 
 A tag that is re-pushed with new content keeps its old cached file. Delete the `.sqsh` to re-import it,
 or use a new tag (the image builds in this repo already tag by commit).
+
+### `uv_cache_dir` — shared uv cache for SkyPilot's runtime
+
+Every step launches its own SkyPilot cluster, and each cluster builds a `skypilot-runtime` venv with
+uv: CPython 3.10 and about 100 packages. SkyPilot keeps uv's wheel cache in `/tmp/uv_cache_<uid>` on
+each compute node, and CPython and the uv binary under the per-cluster `$HOME`, which teardown
+deletes. So every cluster downloads CPython again, and a cluster on a node without that cache also
+downloads every package again. On BlueVela that took 6 min 10 s of an 8 min 42 s runtime setup.
+
+`uv_cache_dir` puts the wheel cache and the CPython installs on the cluster's shared filesystem, so
+only the first cluster downloads them. When the cluster has a SkyPilot `workdir` and `uv_cache_dir`
+is not set, it defaults to `<workdir>/.sky_uv`, next to `.sky_clusters`; the `workdir` is the one
+SkyPilot resolves, with `$VAR`s expanded on the login node. Without a `workdir` there is no default
+and SkyPilot's node-local `/tmp` cache stays. So this example needs no `uv_cache_dir` line:
+
+```yaml
+config:
+  cloud_config:
+    slurm:
+      cluster_configs:
+        bluevela:
+          workdir: /proj/data-eng/llmb-read-write
+          # Implied: uv_cache_dir: /proj/data-eng/llmb-read-write/.sky_uv
+          # Another folder:   uv_cache_dir: /proj/data-eng/llmb-read-write/uv
+          # Node-local cache: uv_cache_dir: false
+```
+
+- The default applies to every Slurm environment with a `workdir`, including existing ones, from
+  the gbserver release that adds it. Set `uv_cache_dir: false` on a cluster to keep SkyPilot's
+  node-local `/tmp` cache there, for example when the shared filesystem has no file locks between
+  clients (see below). In the skypilot-slurm environment template, the `UV_CACHE_DIR` parameter
+  sets another path, `false` renders `uv_cache_dir: false`, and `""` or leaving it out keeps the
+  default.
+- A set path must be absolute, visible from every compute node, and under the SkyPilot `workdir`.
+  Only the `workdir` is mounted into a step's container (see the container item below). `/` and
+  paths with a `..` segment are refused. If the `workdir` gives a default that breaks these rules,
+  gbserver skips the default (with a debug log) and the cluster uses the node-local cache.
+- gbserver exports `UV_CACHE_DIR=<uv_cache_dir>/uv_cache_<account>` and
+  `UV_PYTHON_INSTALL_DIR=<uv_cache_dir>/uv_python_<account>` before every command SkyPilot runs on
+  the cluster's nodes, in place of SkyPilot's `/tmp` export. `<account>` is SkyPilot's submit user
+  when there is one, otherwise the SSH `User`. It is fixed in the path before the command is sent:
+  inside a container, commands run as uid 0 (`--container-remap-root`), so `$(id -u)` cannot tell
+  accounts apart.
+- Before each export, the node creates the two folders (mode 700) if they are missing and checks
+  that each is a directory, not a symlink, owned by the account the command runs as, and not
+  writable by group or others; and that `uv_cache_dir` itself is not writable by group or others,
+  or has the sticky bit set (mode 1777, as `/tmp`). If a check fails, the command prints a warning
+  starting `gbserver: uv_cache_dir:` to stderr and uses SkyPilot's node-local `/tmp` cache. Runtime
+  venvs run the CPython they find in `uv_python_<account>`, so an account that could write or
+  replace another account's folder could change what that account's clusters run; the checks
+  refuse such a folder.
+- With one account (no `submit_as_user`), any folder that account owns and others cannot write
+  works. With SkyPilot's `submit_as_user`, each user's jobs run as their own account, and every
+  account needs its own `uv_cache_<account>` and `uv_python_<account>`. Either an administrator
+  creates them, owned by each account, in a parent only the administrator can write, or the parent
+  is mode 1777 so each account creates its own and no other account can rename it. A folder another
+  account created first fails the ownership check, and that account's clusters use the `/tmp`
+  cache.
+- If a command already has `UV_PYTHON_INSTALL_DIR` set, for example from an image's
+  `ENV UV_PYTHON_INSTALL_DIR=/python`, that value is kept, so uv still finds the Pythons in the
+  image. `UV_CACHE_DIR` is always replaced, as SkyPilot's own export replaces it.
+- Inside a container, the same export applies. If the container does not mount the path (the
+  `workdir` is mounted; see [`workdir`](#workdir-containerized-steps)), uv writes the cache into the
+  container's own filesystem, which is discarded with the container, and the setting saves nothing
+  for that cluster.
+- The step's own commands run with the same two variables. A step that runs uv uses the shared cache
+  too; one that does not is unaffected.
+- uv takes file locks on its cache. Concurrent launches from several nodes are safe only if the
+  shared filesystem supports file locks between its clients, as GPFS and NFS with `lockd` normally
+  do. Two clusters that start at once on an empty cache may both download.
+- The cache only grows. `uv cache prune` (with `UV_CACHE_DIR` set to the folder) removes unused
+  entries. Delete `uv_cache_<account>` only when none of the account's clusters are launching: a
+  cluster that is running `uv pip install` while it is deleted can fail its runtime setup. The next
+  cluster fills it again. Each cluster's runtime venv uses the CPython build in
+  `uv_python_<account>`, so delete that folder, or run `uv python uninstall` there, only when none
+  of the account's clusters are running.
+- The runtime venv, `$HOME` and the uv binary stay per cluster.
+- The setting is registered by gbserver's SkyPilot patches. An API server started by an older
+  gbserver refuses it (`Found unsupported field 'uv_cache_dir'`) and the launch fails, so upgrade
+  gbserver and run `sky api stop` before an environment sets it. The `<workdir>/.sky_uv` default
+  starts once the API server runs the new patches.
+
+With `uv_cache_dir: false`, or without a `workdir` and `uv_cache_dir`, nothing changes.
 
 ### `workdir` (containerized steps)
 
