@@ -164,9 +164,10 @@ def test_slurm_fixture_uses_the_environment_image_cache():
 
 
 def test_slurm_fixture_asks_for_the_environments_gpu():
-    # The environment may pin every job to one GPU type (its sbatch constraint), so
-    # the fixture asks for the environment's own GPU model, GPU_TYPE, and runs on
-    # any site's templated skypilot-slurm environment.
+    # The environment may pin its GPU partition's jobs to one GPU type (the
+    # partition's sbatch constraint), so the fixture asks for the environment's
+    # own GPU model, GPU_TYPE, and runs on any site's templated skypilot-slurm
+    # environment.
     target = _target(_load("slurm-sft/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     assert _accelerators("slurm-sft/build.yaml").startswith(f"{_GPU_TYPE_REF}:")
