@@ -45,6 +45,11 @@ def current_context():
     click.echo(service_context.current_context())
 
 
+# `list` and `status` match the other gb groups; the kubectl-style names stay.
+cli.add_command(get_contexts, "list")
+cli.add_command(current_context, "status")
+
+
 @cli.command("use-context")
 @click.argument("name")
 def use_context(name):

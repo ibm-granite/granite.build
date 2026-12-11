@@ -33,8 +33,8 @@ this machine.
 | Command | Purpose |
 |---------|---------|
 | `gb auth login --server https://… [--context NAME]` | Add a context for a server and switch to it. The name defaults to the server's deployment name; the login flow to the one the server prefers. |
-| `gb config get-contexts` | List contexts; `*` marks the current one. |
-| `gb config current-context` | Print the current context. |
+| `gb config get-contexts` (alias `list`) | List contexts; `*` marks the current one. |
+| `gb config current-context` (alias `status`) | Print the current context. |
 | `gb config use-context NAME` | Switch to a context. |
 | `gb config rename-context OLD NEW` / `delete-context NAME` | Rename or remove a context (its credentials and space cache go with it). |
 | `gb config view [NAME]` / `refresh [NAME]` | Show, or fetch again, the server's configuration cached for a context. |

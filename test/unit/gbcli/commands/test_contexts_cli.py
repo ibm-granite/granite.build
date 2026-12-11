@@ -93,6 +93,8 @@ class TestConfigCommands:
         result = _run("config", "get-contexts")
         assert result.exit_code == 0 and "local" in result.output
         assert _run("config", "current-context").output.strip() == "local"
+        assert _run("config", "list").output == result.output
+        assert _run("config", "status").output.strip() == "local"
 
     def test_use_rename_delete(self, gbdir):
         ctxmod.save_context("a", SERVER)
