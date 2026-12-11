@@ -1146,3 +1146,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SkyPilot still caps `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
   an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
   indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
+- **The `space://steps/train/openinstruct-sft` Dockerfile moves wandb from 0.31.0 to 0.31.2,
+  and nltk from 3.10.3 to 3.10.4 (#786).** 0.31.0's bundled `wandb-core` binary carries
+  CVE-2026-78661 (`golang.org/x/net`) and CVE-2026-111943 (Go stdlib), both HIGH, and
+  GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
+  The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
+  from this Dockerfile.
