@@ -6,7 +6,6 @@ PYTHON=python3
 # '--user' install"), and every pip call here runs inside $(VENVDIR).
 PIP=env -u PIP_USER $(PYTHON) -m pip
 DOCKER ?= podman
-GB_GH_DOMAIN ?= github.ibm.com
 VENVDIR=.venv
 # pip install target (extras) for the $(VENVDIR) rule, used by `make venv` and by
 # targets that depend on $(VENVDIR) directly (e.g. `make build`).
@@ -617,9 +616,9 @@ $(VENVDIR): pyproject.toml
 	@test -x $(VENVDIR)/bin/gbserver ||					\
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
 
-gbcli: ## Install gbcli into the venv from its git repo
+gbcli: ## Install the stable gb release into the venv
 	source $(VENVDIR)/bin/activate &&	\
-	${PIP} install "gbcli @ git+ssh://git@${GB_GH_DOMAIN}/granite-dot-build/gbcli.git"
+	${PIP} install "granite.build @ git+https://github.com/ibm-granite/granite.build.git@stable"
 
 ##@ Images, release and deployment
 .PHONY: image
