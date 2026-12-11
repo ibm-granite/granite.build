@@ -783,6 +783,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The LSF build tests of the distill steps and hf-export.** There is no LSF cluster to run
+  them on any more. Removed, in each of `steps/train/distill/{data-prep,logit-distill,
+  student-sft,teacher-divergence,tokenizer-align}` and `steps/aux/hf-export`, both the
+  `skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
+  copies under `test/steps/` and `test-data/steps/`. These steps are left with no end-to-end
+  build test; their unit and step-template tests remain.
 
 ### Fixed
 
