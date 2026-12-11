@@ -214,19 +214,26 @@ class TestConfig:
         with pytest.raises(ContextError):
             _select().config
 
-    def test_local_fallback_is_retried(self, monkeypatch):
-        """A long-lived process sees its local server once it comes up."""
-        clock = [100.0]
-        monkeypatch.setattr(ctxmod.time, "monotonic", lambda: clock[0])
+    def test_saved_context_config_is_read_once(self):
+        save_context("a", SERVER_A, _shared())
+        set_current_context("a")
+        ctx = _select()
+        with patch.object(ctxmod, "saved_contexts", wraps=ctxmod.saved_contexts) as spy:
+            for _ in range(5):
+                assert ctx.raw_config.deployment.name == "a"
+        assert spy.call_count == 1
+
+    def test_local_fallback_lasts_until_the_next_command(self):
+        """One command keeps one config; the next one retries the local server."""
         ctx = _select()  # implicit local; the unit fixture makes fetches fail
-        assert ctx.config_source is None and ctx.raw_config.is_standalone
-        assert ctx.config_source == "fallback"
+        assert ctx.raw_config.is_standalone and ctx.config_source == "fallback"
         with patch.object(
             ctxmod, "fetch_deployment_config", return_value=_shared()
         ) as fetch:
-            assert ctx.raw_config.is_standalone  # within the retry window
+            assert ctx.raw_config.is_standalone
             fetch.assert_not_called()
-            clock[0] += ctxmod._FALLBACK_RETRY_S
+            ctxmod.reset_cli_context()
+            assert ctxmod.active_context() is ctx
             assert ctx.raw_config.deployment.name == "a"
             assert ctx.config_source == "server"
 

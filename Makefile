@@ -616,10 +616,6 @@ $(VENVDIR): pyproject.toml
 	@test -x $(VENVDIR)/bin/gbserver ||					\
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
 
-gbcli: ## Install the stable gb release into the venv
-	source $(VENVDIR)/bin/activate &&	\
-	${PIP} install "granite.build @ git+https://github.com/ibm-granite/granite.build.git@stable"
-
 ##@ Images, release and deployment
 .PHONY: image
 image: check-git-status-clean ## Build the gbserver image (clean git tree)

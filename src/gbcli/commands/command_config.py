@@ -48,7 +48,12 @@ def current_context():
 
 
 def _alias(command: click.Command, name: str) -> None:
-    """Register ``command`` under ``name`` too, hidden from --help."""
+    """Register ``command`` under ``name`` too, hidden from --help.
+
+    Args:
+        command: The command to alias.
+        name: The alias.
+    """
     alias = copy.copy(command)
     alias.hidden = True
     cli.add_command(alias, name)

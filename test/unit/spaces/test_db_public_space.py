@@ -133,21 +133,20 @@ def test_create_spaces_other_repo_replaces(no_git):
     assert kept == [spec]
 
 
-def test_create_spaces_records_the_resource_group_name():
-    """A spec's default-group id is stored with the name it's for."""
+def test_create_spaces_warns_on_a_non_default_resource_group_name(caplog):
+    """A spec's name is stored as given; one the server won't use the id for warns."""
     from gbcommon.uri.hf import HfURI
 
-    with_id = StoredSpace(
+    derived = HfURI.space_name_to_resource_group_name("team")
+    base = StoredSpace(
         name="team", git_repo_uri=PUBLIC_GIT, hf_default_resource_group_id="rg-1"
     )
-    pinned = with_id.model_copy(update={"hf_default_resource_group_name": "custom"})
-    without = StoredSpace(name="other", git_repo_uri=PUBLIC_GIT)
-    named = create_spaces._with_resource_group_names([with_id, pinned, without])
-    assert [s.hf_default_resource_group_name for s in named] == [
-        HfURI.space_name_to_resource_group_name("team"),
-        "custom",
-        None,
-    ]
+    named = base.model_copy(update={"hf_default_resource_group_name": derived})
+    other = base.model_copy(update={"hf_default_resource_group_name": "custom"})
+    create_spaces._warn_on_resource_group_names([base, named])
+    assert "isn't the default group" not in caplog.text
+    create_spaces._warn_on_resource_group_names([other])
+    assert "'custom' isn't the default group" in caplog.text
 
 
 def test_load_paths_never_reach_git(no_git, monkeypatch):

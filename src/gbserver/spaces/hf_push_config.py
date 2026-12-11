@@ -86,8 +86,13 @@ class HfPushConfigError(ValueError):
 def space_default_resource_group(space: "StoredSpace") -> Tuple[str, Optional[str]]:
     """The space's default resource group as ``(name, cached id)``.
 
-    The name is derived by this deployment's rule; the cached id is ``None``
-    when it was stored for a different name (e.g. a changed suffix setting).
+    Args:
+        space: The space's row.
+
+    Returns:
+        The default group's name by this deployment's rule, and the cached id,
+        or ``None`` when it was stored for another name (e.g. a changed suffix
+        setting). A row without a name trusts its id, as before names were kept.
     """
     name = HfURI.space_name_to_resource_group_name(space.name)
     if space.hf_default_resource_group_name not in (None, name):

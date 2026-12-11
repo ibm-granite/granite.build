@@ -21,10 +21,12 @@ else:
 from pathlib import Path
 
 from fastmcp import FastMCP
+from fastmcp.server.middleware import Middleware
 from fastmcp.server.providers import FileSystemProvider
 from fastmcp.utilities.logging import get_logger
 
 from gbcli.utils.cli_config import configureGBWorkingEnv
+from gbcli.utils.context import reset_cli_context
 
 logger = get_logger(__name__)
 
@@ -82,6 +84,15 @@ Strategy: wc=True first, then grep/tail to fetch only the relevant portion.
 
 configureGBWorkingEnv()
 
+
+class _PerCallContext(Middleware):
+    """Start each tool call like a gb command, so it sees a server started since."""
+
+    async def on_call_tool(self, context, call_next):
+        reset_cli_context()
+        return await call_next(context)
+
+
 mcp = FastMCP(
     name="gbmcp",
     instructions=MCP_INSTRUCTIONS,
@@ -89,6 +100,7 @@ mcp = FastMCP(
     providers=[
         FileSystemProvider(root=Path(__file__).parent / "tools"),
     ],
+    middleware=[_PerCallContext()],
     # No auth verifier: gbmcp is a local stdio process talking to an
     # unauthenticated localhost gbserver.
 )

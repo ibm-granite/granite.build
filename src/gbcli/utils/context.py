@@ -18,7 +18,6 @@ import logging
 import os
 import re
 import sys
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
@@ -48,9 +47,6 @@ _FROM_HOST_ENV = "env"  # GBSERVER_HOST, never written
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _FETCH_TIMEOUT_S = 10
-# How long the implicit local context keeps its standalone fallback before
-# trying the local server again: once per command, not on every lookup.
-_FALLBACK_RETRY_S = 5.0
 
 
 class ContextError(Exception):
@@ -249,7 +245,6 @@ class Context:
     """``server`` when ``config`` came from the server, else a fallback."""
     pending: bool = False
     """Not saved yet: a login saves it on success (see ``login_target``)."""
-    _fallback_until: float = field(default=0.0, repr=False)
 
     def api(self, path: str) -> str:
         return f"{self.server}/api/v1/{path}/"
@@ -262,21 +257,17 @@ class Context:
     def raw_config(self) -> DeploymentConfig:
         """The server's config as cached (no client overrides).
 
-        A standalone fallback is kept only for ``_FALLBACK_RETRY_S``, so a
-        long-lived process (gbmcp) sees its local server once it is up.
+        Resolved once and kept; a standalone fallback lasts until the next
+        command (see ``forget_fallback_configs``).
         """
-        if self._config is not None and not self._fallback_expired():
-            return self._config
-        return self._resolve_config()
+        if self._config is None:
+            self._config = self._resolve_config()
+        return self._config
 
-    def _fallback_expired(self) -> bool:
-        # Only the built-in context refetches; a pending copy of it (login)
-        # keeps the fallback it was given.
-        return (
-            self.config_source == "fallback"
-            and self.origin == _BUILTIN
-            and time.monotonic() >= self._fallback_until
-        )
+    def forget_fallback(self) -> None:
+        """Drop a standalone fallback so the next read tries the server again."""
+        if self.config_source == "fallback":
+            self._config, self.config_source = None, None
 
     @property
     def config(self) -> DeploymentConfig:
@@ -318,8 +309,6 @@ class Context:
             _config().update(apply)
         self._config = config
         self.config_source = source
-        if source == "fallback":
-            self._fallback_until = time.monotonic() + _FALLBACK_RETRY_S
         return config
 
 
@@ -388,9 +377,20 @@ def set_cli_context(name: Optional[str]) -> None:
 
 
 def reset_cli_context() -> None:
-    """Forget ``--context`` (start of each invocation; matters in-process)."""
+    """Start of each command: forget ``--context`` and standalone fallbacks.
+
+    Matters in-process (tests, gbmcp): each command tries the local server
+    once, then keeps what it got until it ends.
+    """
     _override_name.set(None)
     _override_ctx.set(None)
+    forget_fallback_configs()
+
+
+def forget_fallback_configs() -> None:
+    """Make the cached contexts' standalone fallbacks retry the server."""
+    for ctx in list(_cache.values()):
+        ctx.forget_fallback()
 
 
 def use_context_object(ctx: Optional[Context]):
@@ -415,19 +415,40 @@ def _warn_gb_environment(message: str) -> None:
 
 
 def _legacy_names(entry: Dict[str, Any]) -> Set[str]:
-    """The env names a saved context answers to: its cached deployment name
-    (``gb config get-contexts``) and, if migrated, the legacy env it came from,
-    so a match doesn't change once the context fetches its config."""
+    """The env names a saved context answers to.
+
+    Its cached deployment name (``gb config get-contexts``) and, if migrated,
+    the legacy env it came from, so a match doesn't change once the context
+    fetches its config.
+
+    Args:
+        entry: The context's ``[contexts.<name>]`` entry.
+
+    Returns:
+        The names, upper-cased with aliases resolved.
+    """
     deployment = (entry.get("deployment_config") or {}).get("deployment") or {}
     raw = (deployment.get("name"), entry.get("legacy_env"))
     return {_legacy_env_name(name) for name in raw if name}
 
 
 def _for_legacy_env(legacy: str, cfg) -> Context:
-    """The saved context whose deployment name is ``legacy`` (deprecated path).
+    """The context the deprecated ``GB_ENVIRONMENT`` selects.
 
-    Deployment names are the servers' own, so they may collide; anything but
-    exactly one match fails (a transition aid, not a selector).
+    ``STANDALONE`` selects ``local``; any other value selects the one saved
+    context with that deployment name. Deployment names are the servers' own,
+    so they may collide; anything but exactly one match fails (a transition
+    aid, not a selector).
+
+    Args:
+        legacy: ``GB_ENVIRONMENT``, upper-cased with aliases resolved.
+        cfg: The loaded ``~/.gbcli/config``.
+
+    Returns:
+        The selected context.
+
+    Raises:
+        ContextError: No unique match.
     """
     raw = os.environ["GB_ENVIRONMENT"]
     if legacy == "STANDALONE":
