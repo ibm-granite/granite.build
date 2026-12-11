@@ -22,8 +22,8 @@ config:
     # Overrides HF_HOME for this step only. Empty leaves the launcher's value.
     hf_home: ""
     # ASSERTED against the GPUs actually visible in the container, not trusted: a
-    # mismatch between what the recipe asked for and what LSF granted is a run that
-    # trains at a different effective batch size than the config says.
+    # mismatch between what the recipe asked for and what the scheduler granted is a
+    # run that trains at a different effective batch size than the config says.
     gpus_per_node: 8
     # 1, unlike logit-distill's 2. There is no vLLM server here and no student rollout, so
     # there is no split-role allocation to size. run-sft.sh REFUSES nodes > 1, because it
@@ -65,7 +65,7 @@ config:
     #     '<|im_start|>assistant\n'  ->  '<|im_start|>assistant'
     #
     # which masks a span one token off, trains, and reports success — measured on
-    # logit-distill (build d8470f14) and fixed there the same way. So this is SINGLE-quoted
+    # logit-distill and fixed there the same way. So this is SINGLE-quoted
     # YAML holding a literal backslash-n, which has no trailing whitespace for anything to
     # strip, and the launcher decodes it once inside the container.
     response_template: '<|im_start|>assistant\n'
@@ -90,7 +90,7 @@ config:
     # no config of its own and reuses that one. configs/distillation/deepspeed/
     # was the pre-port path (an in-image /opt copy that does not exist in this
     # image), and stayed here as a stale default through the port -- confirmed
-    # missing on a real run (build 30e46247: "deepspeed config not found").
+    # missing on a real run ("deepspeed config not found").
     #
     # It is an ACCELERATE config, not a bare DeepSpeed one, and it is load-bearing: its own
     # header records a predecessor whose `offload_param  offload_param_device: none` parsed
@@ -184,7 +184,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: train
     launchers:
@@ -203,7 +202,7 @@ environment_configs:
             # NO HF_HUB_OFFLINE: this step LOADS A MODEL, and the `kernels` package resolves
             # kernels-community/causal-conv1d through the Hub API at load time, which offline
             # mode turns into OfflineModeIsEnabled after the load has begun (measured on
-            # teacher-divergence, build 15267e81). logit-distill, which trains on this same image,
+            # a teacher-divergence run). logit-distill, which trains on this same image,
             # sets HF_HOME and leaves the Hub reachable.
             # Fetch any required hub kernel that is not already in the image's cache,
             # inside the job. run-sft.sh PREFLIGHTS the kernel list and refuses without
@@ -217,14 +216,11 @@ environment_configs:
             # selects attn_implementation: flash_attention_2 for a granite student.
             #
             # This costs a hub fetch per run unless the mounted HF cache persists. The
-            # better answer for repeated production runs is a
-            # WARM SHARED CACHE, which upstream ships a script for:
-            #   KERNEL_REPOS=kernels-community/flash-attn2 \
-            #     bash scripts/bluevela/prefetch-kernels.sh
-            # run once out of band against a persistent HF_HOME (workload.hf_home). Doing
-            # that and dropping this variable is a strict improvement; it is not the
-            # default here because it needs a writable shared cache this step cannot
-            # assume.
+            # better answer for repeated production runs is a WARM SHARED CACHE:
+            # prefetch the pinned kernels once, out of band, against a persistent
+            # HF_HOME (workload.hf_home). Doing that and dropping this variable is a
+            # strict improvement; it is not the default here because it needs a
+            # writable shared cache this step cannot assume.
             GOLD_PREFETCH_KERNELS: "1"
             PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
             DS_SKIP_CUDA_CHECK: "1"
@@ -263,7 +259,7 @@ environment_configs:
             # Absolute, not a bare "python": the ACCELERATE export below takes
             # dirname "$PYBIN", and dirname of a bare name is "." — which made the
             # trainer launch die rc=127 on "./accelerate: No such file or
-            # directory" (smoke builds 04be7abd/74ceb755) once the steps moved to
+            # directory" (two early smoke runs) once the steps moved to
             # baked images and stopped hardcoding the venv path.
             # The :? guard, not a plain assignment: if the venv were ever
             # missing from PATH, command -v returns empty and the ACCELERATE
@@ -330,7 +326,7 @@ environment_configs:
             # trainer through a BARE `accelerate` (ACCELERATE="${ACCELERATE:-accelerate}").
             # Without this the run reaches the launch and dies with
             # `accelerate: command not found`, rc=127, after the model has been resolved
-            # and the kernels fetched (build 75fa47d2). logit-distill exports the same line
+            # and the kernels fetched. logit-distill exports the same line
             # for the same reason; the dispatcher runs this with `bash <file>` (non-login),
             # so the export sticks — a login shell would re-run /etc/profile and drop it.
             # And name it explicitly too, via the script's own guarded knob, so the launch
@@ -342,9 +338,9 @@ environment_configs:
             # It resolves each from EITHER the image layout ($STEP_HOME/vendor/...) or
             # $CHECKOUT_ROOT/..., and a non-image step has no vendor/ tree — so the first
             # run died with `cd: .."$DISTILL_HOME/steps/student-sft/vendor"/gb_steps_post_training/distillation: No such
-            # file or directory` and `pkg root : <unresolved>` (build 739898ab).
+            # file or directory` and `pkg root : <unresolved>`.
             #
-            # Exporting CHECKOUT_ROOT does NOT work and was tried (build 07b9e09a): the
+            # Exporting CHECKOUT_ROOT does NOT work and was tried: the
             # script guards STEP_HOME, SFT_SRC and LIB_DIR against the environment
             # (`${VAR:-...}`), but computes CHECKOUT_ROOT UNCONDITIONALLY as three levels
             # above STEP_HOME — which assumes the step directory sits inside the checkout,

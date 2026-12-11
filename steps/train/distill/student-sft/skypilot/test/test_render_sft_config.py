@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-PORTED from the upstream gb-steps-collection-post-training step collection:
-  path   steps/distill-sft/test/test_render_sft_config.py
-  commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
+Ported from an earlier step collection.
 
 Now edited here, not re-synced from upstream (steps/train/distill/src/VENDORED.md lists the
 local changes). Divergences from upstream:
@@ -183,7 +181,8 @@ def test_use_liger_swiglu_mlp_is_never_rendered(flag):
 
 def test_use_liger_memory_opt_is_rendered_both_ways():
     """The other Liger flag patches nothing model-internal, so it really is a choice -- and
-    it must round-trip as a BOOLEAN, not the string "False" (LSF job 1138651)."""
+    it must round-trip as a BOOLEAN, not the string "False" (measured on a cluster run).
+    """
     assert render(parse("--use-liger-memory-opt"))["use_liger_memory_opt"] is True
     assert render(parse("--no-use-liger-memory-opt"))["use_liger_memory_opt"] is False
 
@@ -614,7 +613,7 @@ def test_no_markers_and_no_response_template_is_refused(tmp_path):
 
 
 def test_no_markers_but_a_response_template_is_accepted(tmp_path):
-    """The fallback. It CAN match a ChatML render -- job 1135379 measured 38.7% of tokens
+    """The fallback. It CAN match a ChatML render -- a cluster run measured 38.7% of tokens
     labelled over 3000 real rows, zero rows without labels."""
     validate(_full_args(tmp_path, _student(tmp_path, markers=False), _corpus(tmp_path)))
 
@@ -872,7 +871,8 @@ def test_logit_distill_still_skips_the_guards_it_has_no_input_for():
 # that produces it: apply_chat_template's `{% generation %}` markers vs. the response-template
 # scan below them. Those two disagree by exactly one token per assistant turn, because the
 # generation block covers the newline after <|im_end|> and the scan stops at it. The producer
-# uses the markers, so every KD run died on its first row with "515 != 514" (LSF job 1201653).
+# uses the markers, so every KD run died on its first row with "515 != 514" (measured on a
+# cluster run).
 #
 # Reverting to `=assistant_only_loss` would not fail these tests any other way: the column is
 # still present (the fallback fills it), the collator still runs, the shapes still match. It
