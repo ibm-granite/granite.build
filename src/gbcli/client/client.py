@@ -22,6 +22,7 @@ from gbcli.services.service_auth import (
     gh_token,
     gh_token_verify,
     sso_login,
+    sso_refresh,
 )
 from gbcli.services.service_build import (
     build_cancel,
@@ -326,6 +327,9 @@ class GBClient:
                 read_code=read_code,
                 redirect_port=redirect_port,
             )
+
+        def refresh_sso(self) -> str:
+            return sso_refresh()
 
     class Build:
         def __init__(self, github_token: str):

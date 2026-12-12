@@ -24,6 +24,7 @@ from gbcommon.types.testing import get_exported_gbtest_env_vars
 from gbserver.buildrunner.abstractbuildrunner import AbstractBuildRunner
 from gbserver.buildrunner.build_utils import finalize_build_status
 from gbserver.environment.k8s import AtomicApiClient
+from gbserver.environment.skypilot_sky_key import REUSE_LOGIN_KEY_ENV_VAR
 from gbserver.lineage.jobstats import _resolve_lineage_provider
 from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.storage.stored_build import StoredBuild
@@ -123,6 +124,8 @@ class BuildRunnerJob(AbstractBuildRunner):
             ENV_VAR_WANDB_PROJECT: GBSERVER_WANDB_PROJECT,
             # The runner resolves the same deployment settings as this server.
             **forwarded_settings_env(constants.DEPLOYMENT_SETTINGS),
+            # Fresh ~/.sky per pod: reuse the Slurm login key as sky-key.
+            REUSE_LOGIN_KEY_ENV_VAR: "true",
         }
 
         # Make sure the test env vars are copied to the buildrunner for testing.

@@ -33,21 +33,24 @@ this machine.
 | Command | Purpose |
 |---------|---------|
 | `gb auth login --server https://… [--context NAME]` | Add a context for a server and switch to it. The name defaults to the server's deployment name; the login flow to the one the server prefers. |
-| `gb config get-contexts` | List contexts; `*` marks the current one. |
-| `gb config current-context` | Print the current context. |
+| `gb config get-contexts` (alias `list`) | List contexts; `*` marks the current one. |
+| `gb config current-context` (alias `status`) | Print the current context. |
 | `gb config use-context NAME` | Switch to a context. |
 | `gb config rename-context OLD NEW` / `delete-context NAME` | Rename or remove a context (its credentials and space cache go with it). |
 | `gb config view [NAME]` / `refresh [NAME]` | Show, or fetch again, the server's configuration cached for a context. |
 
 A command picks its context from, highest first: `--context`, `GB_CONTEXT`,
-`GBSERVER_HOST` (an unsaved context for that URL), `current-context`, then
-`local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
+`GBSERVER_HOST` (an unsaved context for that URL), the deprecated `GB_ENVIRONMENT`,
+`current-context`, then `local`. `GB_WEB_UI_URL` overrides the web UI URL the server advertises.
 
 The server's configuration (`GET /api/v1/deployment-config`) is cached at login
 and refreshed only by `gb config refresh` or another login.
 
-`GB_ENVIRONMENT` is no longer used: `PROD`/`STAGING`/`DEV` are rejected (use a
-context), and `STANDALONE` is ignored with a warning.
+`GB_ENVIRONMENT` is deprecated. Its value selects the one saved context whose
+DEPLOYMENT (in `gb config get-contexts`) has that name, or that was migrated
+from that env by an older `gb`, with a warning. Deployment names are the
+servers' own and may collide: anything but exactly one match fails.
+`STANDALONE` selects `local`. Use `--context` or `GB_CONTEXT` instead.
 
 On first use, a `~/.gbcli` written by an older `gb` is migrated to contexts. Its
 space settings are copied, so an older `gb` keeps working on the same files;
@@ -109,6 +112,7 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 |------------|---------|
 | `gb auth login [--server URL] [--context NAME] [--token \| --sso \| --api-key]` | Authenticate. Without a flag, uses the server's preferred flow; `--sso` uses single sign-on (see below); `--api-key` uses gbserver API credentials. `--server` adds (and switches to) a context for that server. |
 | `gb auth provider [--set <provider>]` | Show or change the default auth provider. |
+| `gb auth refresh [--format json]` | Renew the SSO login now with its refresh token (SSO logins only). |
 
 #### SSO login (`--sso`)
 
@@ -131,6 +135,36 @@ sign in through a URL that your own `gb` printed.
 The paste is hidden. If a long code is reported as not valid on macOS, the
 terminal's 1024-byte input line limit may have cut it; see the
 [auth design notes](../rest-api/multi-provider-authentication.md#token-exchange-proxy).
+
+#### SSO refresh
+
+An SSO login lasts only as long as its id_token (often an hour or two). When
+the SSO provider also issued a refresh token, `gb` renews the login itself: any
+command that sends credentials to gbserver first refreshes the id_token if it
+expires within the margin below. This happens silently; problems are reported
+on stderr, never stdout, and `gb` never opens a browser for it. A refresh can't
+outlast the provider's own session: once the provider rejects the refresh
+token, run `gb auth login --sso` again.
+
+`gb auth refresh` refreshes right away, however long the id_token has left, and
+prints its new expiry. It exits with status 1 for a login that isn't SSO, has
+no refresh token, or whose refresh fails. With `--format json` it prints one
+JSON object instead, with the expiry in ISO 8601 with the UTC offset:
+
+```json
+{"success": true, "login": "user@example.com", "server": "https://gbserver.example.com", "expires_at": "2026-12-10T13:55:11-08:00"}
+{"success": false, "reason": "rejected", "error": "The SSO login can't be renewed: ..."}
+```
+
+`reason` is `not_sso`, `not_logged_in`, `no_refresh_token`, `rejected` (log in
+again) or `failed` (a retry may work).
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `GB_AUTH_AUTO_REFRESH` | `true` | `false` (or `0`, `no`, `off`) turns off the automatic refresh; `gb auth refresh` still works. |
+| `GB_AUTH_REFRESH_MARGIN_MINUTES` | `15` | Refresh automatically once the id_token has this many minutes or fewer left. `0` waits until it has expired. |
+
+GitHub and API-key logins are never refreshed.
 
 ### `space` — work with spaces
 

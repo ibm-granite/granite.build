@@ -8,7 +8,7 @@ the cluster job for a given build:
 
   * :func:`task_metadata_labels` -> ``sky.Resources(labels=...)``. SkyPilot
     applies these only on Kubernetes (pod labels) and cloud backends (instance
-    tags); they are silently ignored on SLURM/LSF.
+    tags); they are silently ignored on SLURM.
   * :func:`task_metadata_comment` / :func:`merge_slurm_sbatch_options` -> a
     SLURM ``#SBATCH --comment=`` directive, via a ``slurm.sbatch_options.comment``
     entry in the ``_cluster_config_overrides`` dict. SkyPilot applies this only
@@ -18,12 +18,6 @@ the cluster job for a given build:
 Both channels carry the same fields, defined once in :data:`_METADATA_FIELDS`
 so a new field is a one-line addition (mirrors the
 ``STANDARD_STEP_ENV_FROM_RUN_METADATA`` table in ``environment.py``).
-
-Note: an LSF backend receives neither channel. SkyPilot's LSF
-provisioner reads ``bsub_options`` only from the operator's persistent
-``~/.sky/config.yaml`` (``lsf.cluster_configs.<name>.bsub_options``), never from
-per-task ``_cluster_config_overrides``. Per-task LSF metadata would require
-operator config and is out of scope here.
 """
 
 import re
@@ -252,8 +246,7 @@ def merge_slurm_sbatch_options(
 
     Only SkyPilot's SLURM backend consumes ``slurm.sbatch_options``; the section
     is schema-valid and inert on other backends, so callers pass ``{}`` for
-    ``sbatch_options`` there and the comment is still set. (LSF does NOT read
-    per-task overrides — see the module docstring.)
+    ``sbatch_options`` there and the comment is still set.
 
     Args:
         overrides: The ``_cluster_config_overrides`` dict to mutate.
