@@ -14,7 +14,7 @@ image on SkyPilot's SLURM and LSF backends.
 
 > **Developing or testing this step?** See `steps/aux/hf-export/skypilot/README.md` in
 > the granite.build repository for how the step is generated, tested, and published —
-> including the end-to-end test that needs a BlueVela allocation.
+> including the SLURM build test that runs the full train → export pipeline on the SLURM cluster.
 
 ## Referencing the step
 

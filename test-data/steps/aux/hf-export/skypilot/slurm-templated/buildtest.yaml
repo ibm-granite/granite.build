@@ -1,0 +1,37 @@
+# YAML spec for test_skypilot_slurm_templated_hf_export.py.
+
+# Runs align -> corpus -> train-sft -> export on the SkyPilot SLURM environment.
+
+targets:
+  - align
+  - corpus
+  - train-sft
+  - export
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 3
+  - target_name: corpus
+    step_count: 2                # hfpull(source_dataset) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+  - target_name: train-sft
+    step_count: 1                # no hf:// inputs, both inputs are bindings  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+  - target_name: export
+    step_count: 1                # train_output is a binding, no hfpull  # provisional, calibrate on the cluster
+    input_artifact_count: 1
+    output_artifact_count: 1
+    expected_steps:
+      - config:
+          export_config:
+            padding_side: "right"
+            verify: true
+            allow_unknown: true
+space_uri: ../../../../../../configurations/spaces/local
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 240
