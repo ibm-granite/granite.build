@@ -106,7 +106,8 @@ chmod -R a+rX,go-w /usr/local/share/nltk_data
 # --- WMT24++ (wmt24pp): the COMET scorer's env -------------------------------------
 # ns scores translations with unbabel-comet (XCOMET-XXL), which it pip-installs
 # unpinned at run time. unbabel-comet needs transformers<5, numpy<2 and protobuf<5,
-# which the job venv's vLLM cannot share, so it gets its own env, hash-locked in
+# which the job venv's torch stack (transformers 5.20.2, numpy 2.x) cannot share,
+# so it gets its own env, hash-locked in
 # comet-requirements.txt (setuptools<81: comet imports pkg_resources). The model is
 # not baked in: it is gated (CC-BY-NC-SA-4.0); the run downloads it at a pinned
 # revision (granite_evals.benchmarks.nemo_skills_extended.WMT24pp).

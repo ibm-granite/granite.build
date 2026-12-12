@@ -94,8 +94,28 @@ def server_env() -> dict[str, str]:
     """vLLM's environment. The image has no CUDA toolkit, so nothing may JIT
     CUDA code: FlashInfer's top-k/top-p sampler does on first use (it needs
     nvcc), vLLM's PyTorch sampler doesn't. Set in code, not as image ENV,
-    which granite.build's SLURM provider can drop."""
-    return {"VLLM_USE_FLASHINFER_SAMPLER": "0", **os.environ}
+    which granite.build's SLURM provider can drop.
+
+    The vLLM venv stays off the harness's PATH on purpose, but the vLLM
+    process needs its own bin first: vLLM and torch launch helpers such as
+    ``ninja`` by name, and those live only in the vLLM venv's bin."""
+    env = {"VLLM_USE_FLASHINFER_SAMPLER": "0", **os.environ}
+    vllm = os.environ.get("GRANITE_EVALS_VLLM")
+    # Only an absolute path names the vLLM venv's bin: a bare name's dirname is
+    # empty, and an empty PATH entry means the current directory.
+    if vllm and os.path.isabs(vllm):
+        # dirname(GRANITE_EVALS_VLLM) is the vLLM venv's bin; put it first on
+        # the child's PATH (dropping any earlier copy, so it is never twice)
+        # and point VIRTUAL_ENV at the venv root, as a venv's own tools expect.
+        bin_dir = os.path.dirname(vllm)
+        path = env.get("PATH")
+        if path is None:
+            env["PATH"] = bin_dir
+        else:  # every inherited entry kept as-is, minus a copy of bin_dir
+            rest = [p for p in path.split(os.pathsep) if p != bin_dir]
+            env["PATH"] = os.pathsep.join([bin_dir, *rest])
+        env["VIRTUAL_ENV"] = os.path.dirname(bin_dir)
+    return env
 
 
 def _free_port() -> int:
@@ -115,7 +135,9 @@ class VLLMServer:
     def command(self) -> list[str]:
         c = self.config
         cmd = [
-            "vllm", "serve", c.model,
+            # The images keep vLLM in a venv of its own (images/base/README.md),
+            # off PATH; they point at its binary through this variable.
+            os.environ.get("GRANITE_EVALS_VLLM") or "vllm", "serve", c.model,
             "--host", "127.0.0.1",
             "--port", str(self.port),
             "--served-model-name", c.served_model_name,

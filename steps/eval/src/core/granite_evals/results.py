@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import platform
+import re
 import time
 from importlib import metadata
 from pathlib import Path
@@ -27,13 +28,43 @@ GENERATION_FILE = "generation.json"
 None, for the score phase to check its output dir against."""
 
 
+def _venv_dist_version(venv_bin: str, name: str) -> str | None:
+    """The version of ``name`` in the venv ``venv_bin``'s interpreter belongs
+    to, read from that venv's dist-info directories -- no import, no
+    interpreter start. The candidates are matched by directory name
+    (``{name}-{version}.dist-info``) and confirmed by METADATA's ``Name``, so a
+    package whose own name merely starts the same way does not answer."""
+    site = Path(venv_bin).resolve().parent.parent / "lib"
+    for dist_info in sorted(site.glob(f"python*/site-packages/{name}-*.dist-info")):
+        metadata_file = dist_info / "METADATA"
+        if not metadata_file.is_file():
+            continue
+        text = metadata_file.read_text(errors="replace")
+        if not re.search(rf"^Name: {re.escape(name)}\s*$", text, re.M | re.I):
+            continue
+        if m := re.search(r"^Version: (.+)$", text, re.M):
+            return m.group(1).strip()
+    return None
+
+
 def _package_versions(names: list[str]) -> dict[str, str]:
+    """The installed versions of ``names``, for the versions record. vLLM is
+    the exception: the images serve it from a venv of its own
+    (GRANITE_EVALS_VLLM -- vLLM >= 0.32 cannot share the harness venv's mcp
+    and filelock pins), so when that variable is set its version is read from
+    that venv's dist-info instead of this interpreter's; unset (local dev),
+    this interpreter's metadata is the fallback."""
     versions = {}
     for name in names:
-        try:
-            versions[name] = metadata.version(name)
-        except metadata.PackageNotFoundError:
-            pass
+        version = None
+        if name == "vllm" and (vllm_bin := os.environ.get("GRANITE_EVALS_VLLM", "")):
+            version = _venv_dist_version(vllm_bin, "vllm")
+        if version is None:
+            try:
+                version = metadata.version(name)
+            except metadata.PackageNotFoundError:
+                continue
+        versions[name] = version
     return versions
 
 
