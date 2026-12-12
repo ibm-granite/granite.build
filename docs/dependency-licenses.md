@@ -279,8 +279,11 @@ with legal review where the project can get it.
 
 - **No project-level license files in the images.** Installed packages keep their own
   license files, and the Debian and Ubuntu copyright files are present, but no published
-  image carries a project LICENSE, NOTICE or third-party license list, and none has an
-  SBOM; only some side venvs record a freeze file. The plan for the JavaScript bundles (a
+  image carries a project LICENSE, NOTICE or third-party license list. Images published
+  from now on carry an SPDX SBOM attached to their digest (see
+  [SBOMs](../steps/README.md#sboms)); one already on quay.io gets one when it is
+  re-published, or from its SBOM target (`make sbom` and the like) run against its
+  current tag. The plan for the JavaScript bundles (a
   generated third-party licenses file and an automated license check, #672 section C)
   should cover the images too.
 - **GPL source.** The images include GPL components (Debian and Ubuntu packages, GNU
@@ -318,7 +321,8 @@ with legal review where the project can get it.
   libraries); the contents of the SWE-bench, terminal-bench and MCP-Atlas task images;
   RULER's `english_words.json` word list in the nemoskills image; the third-party
   JavaScript in harbor's viewer bundle (tbench), the same gap as the JavaScript bundles
-  above; the exact Debian/Ubuntu package lists (needs an SBOM of each published digest).
+  above; the exact Debian/Ubuntu package lists (listed in each digest's SBOM once it has
+  one).
 
 ## License Compatibility Reference
 

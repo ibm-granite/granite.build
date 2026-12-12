@@ -139,6 +139,18 @@ REGISTRY_LOGIN = $(if $(filter podman,$(notdir $(firstword $(DOCKER)))),$(REGIST
 # (exactly `true`) to replace the tag on purpose.
 PUBLISH_OVERWRITE ?= false
 
+# After the push, publish-image attaches an SPDX 2.3 SBOM of the image to its
+# registry digest (#948): scripts/publish-sbom.sh scans the image with syft and
+# attaches the result as an OCI referrer with oras, keeping a copy under SBOM_DIR.
+# If that fails, publish-image fails with the image already pushed; `make sbom`
+# then retries just the SBOM. SKIP_SBOM=true (exactly `true`) pushes without one.
+# SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR are empty here so the script's own pins and
+# default apply; set them to override.
+SKIP_SBOM  ?= false
+SYFT_IMAGE ?=
+ORAS_IMAGE ?=
+SBOM_DIR   ?=
+
 # `make test` for a custom-image step WARNS (and still runs the tests) when IMAGE_REF
 # is already published as a DIFFERENT image than the one it just built, or when it
 # cannot compare them: SkyPilot build tests (aws, SLURM, k8s) pull the published
@@ -229,6 +241,9 @@ README        := $(COMMON_MK_DIR)README.md
 # Prints present / absent / unknown for an image ref (exit 0 / 1 / 2); used by
 # publish-image's overwrite guard and publish-step's image check.
 TAG_STATUS    := sh $(COMMON_MK_DIR)scripts/registry-tag-status.sh
+# Generates and attaches the SBOM of a pushed image ref; used by publish-image and sbom.
+PUBLISH_SBOM   = DOCKER='$(DOCKER)' PLATFORM='$(PLATFORM)' SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	sh $(COMMON_MK_DIR)scripts/publish-sbom.sh
 
 # Relative file:// base_uri written into the generated space.yaml so space://
 # URIs (environments, monitors, other steps) resolve into the shared assets
@@ -335,7 +350,7 @@ PUBLISH_REQUIRE_IMAGE ?= true
 # STEP_PUBLISHABLE gates `publish-step` (see the includer variables above).
 STEP_PUBLISHABLE ?= true
 
-.PHONY: all help image publish-image space publish-step check-published test test-setup clean
+.PHONY: all help image publish-image sbom space publish-step check-published test test-setup clean
 
 # ---- Default goal ----------------------------------------------------------
 # `space` deliberately does NOT depend on image/publish-image so it stays a cheap,
@@ -357,7 +372,8 @@ help:
 	@echo "  publish-step   $(if $(filter-out true,$(STEP_PUBLISHABLE)),[DISABLED for this step: STEP_PUBLISHABLE=$(STEP_PUBLISHABLE)] ,)render the step into the assets tree (+ USAGE.md as README.md) + copy build tests into test/steps/ (not in all; image steps: image must be published first, override with PUBLISH_REQUIRE_IMAGE=false)"
 	@echo "  check-published  re-render to a temp dir and diff against the committed artifacts; exit 1 on drift"
 	@echo "  image          build the image from $(DOCKERFILE) for $(PLATFORM)  (no-op when no Dockerfile is present)"
-	@echo "  publish-image  push the image to the registry                 (no-op when no Dockerfile is present)"
+	@echo "  publish-image  push the image to the registry, then attach its SPDX SBOM (no-op when no Dockerfile is present; SKIP_SBOM=true: no SBOM)"
+	@echo "  sbom           generate the published image's SPDX SBOM and attach it to its digest (retries publish-image's last step)"
 	@echo "  all            $(if $(filter true,$(STEP_USES_IMAGE)),image + publish-image + space,space (this step builds no image))"
 	@echo "  test           render the Space + build the image locally, then run the step's tests in $(TEST_DIR)/ (no-op when absent)"
 	@echo "                 narrow with TESTS=<paths|node ids> (e.g. TESTS=test/slurm) and/or PYTEST_ARGS='-k ...'"
@@ -439,8 +455,23 @@ ifeq ($(STEP_USES_IMAGE),true)
 		esac; \
 	fi
 	$(DOCKER) push $(IMAGE_REF)
+	@if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[$(STEP_NAME)] SKIP_SBOM=true: $(IMAGE_REF) is published WITHOUT an SBOM; attach one later with 'make sbom'."; \
+	else \
+		$(PUBLISH_SBOM) '$(IMAGE_REF)' || { echo "[$(STEP_NAME)] ERROR: $(IMAGE_REF) is pushed, but its SBOM was not attached (see above); retry with 'make sbom' (with the same REGISTRY / IMAGE_VERSION / DOCKER)." >&2; exit 1; }; \
+	fi
 else
 	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; nothing to publish."
+endif
+
+# sbom: generate the SBOM of the published IMAGE_REF and attach it to its digest,
+# as publish-image does after its push; run it to retry that step alone.
+sbom:
+ifeq ($(STEP_USES_IMAGE),true)
+	$(call require-image-tag)
+	@$(PUBLISH_SBOM) '$(IMAGE_REF)'
+else
+	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; no custom image, so no SBOM."
 endif
 
 # ---- Rendering helper -------------------------------------------------------

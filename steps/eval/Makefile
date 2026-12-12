@@ -23,7 +23,8 @@
 #   make images REGISTRY=quay.io/myorg            build all 11 GPU + 8 CPU images
 #   make image-nemoskills REGISTRY=...            build one (image-cpu-<family>: its CPU image)
 #   make scan-image-nemoskills REGISTRY=...       the image gate on a built image (scan-image-cpu-<family>)
-#   make publish-image-nemoskills REGISTRY=...    scan, then push one, refusing an existing tag
+#   make publish-image-nemoskills REGISTRY=...    scan, then push one, refusing an existing tag, then attach its SBOM
+#   make sbom-image-nemoskills REGISTRY=...       attach the SBOM of a published image (retry; sbom-image-cpu-<family>)
 #   make publish-images REGISTRY=...              scan every image, check every tag, then push them all (needs `podman login`)
 #   make scan-images REGISTRY=...                 the image gate on every built image (scan-images-cpu: the CPU ones)
 #   make test-src                                 run the vendored unit tests (no GPU, no network)
@@ -154,12 +155,73 @@ define push-image
 		*) echo "[publish] ERROR: could not determine whether $(1) already exists (registry unreachable, or it refused the check)." >&2; exit 1 ;; \
 	esac
 	$(DOCKER) push $(1)
+	@[ -z "$(SBOM_PUSHED)" ] || printf '%s\n' '$(1)' >> "$(SBOM_PUSHED)"
+	$(call attach-sbom,$(1),$(2))
 endef
 
-.PHONY: help $(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES)) scan-deps scan-images scan-images-cpu images-cpu publish-images-cpu $(addprefix image-cpu-,$(CPU_FAMILIES)) $(addprefix publish-image-cpu-,$(CPU_FAMILIES)) images publish-images test-src prefetch check-pins $(addprefix image-,$(FAMILIES)) $(addprefix publish-image-,$(FAMILIES)) $(addprefix scan-image-,$(FAMILIES)) $(addprefix scan-image-cpu-,$(CPU_FAMILIES))
+# ---- SBOM ----------------------------------------------------------------------------
+# After each push, the image's SPDX 2.3 SBOM is attached to its registry digest (#948):
+# ../scripts/publish-sbom.sh scans the image with syft and attaches the result as an OCI
+# referrer with oras, keeping a copy under SBOM_DIR. A failure fails the publish with the
+# image already pushed; sbom-image-<family> / sbom-image-cpu-<family> retry just the SBOM.
+# SKIP_SBOM=true (exactly `true`) pushes without one. SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR
+# are empty here so the script's own pins and default apply; set them to override.
+# publish-images / publish-images-cpu push every image first and attach the SBOMs after
+# (DEFER_SBOM=1 and SBOM_PUSHED, internal), so one failed SBOM cannot leave the fleet
+# half pushed: a rerun would refuse the tags already pushed. If a PUSH fails partway,
+# the images pushed before it still get their SBOMs. Each failure is reported (a failed
+# SBOM with its retry target), and the run fails.
+SKIP_SBOM  ?= false
+SYFT_IMAGE ?=
+ORAS_IMAGE ?=
+SBOM_DIR   ?=
+PUBLISH_SBOM = DOCKER='$(DOCKER)' PLATFORM='$(PLATFORM)' SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	SCAN_CACHE='$(SCAN_CACHE)' sh "$(CURDIR)/../scripts/publish-sbom.sh"
+
+# attach-sbom <image-ref> <retry target>
+define attach-sbom
+	@if [ "$(DEFER_SBOM)" = 1 ]; then :; \
+	elif [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[publish] SKIP_SBOM=true: $(1) is published WITHOUT an SBOM; attach one later with 'make $(2)'."; \
+	else \
+		$(PUBLISH_SBOM) '$(1)' || { echo "[publish] ERROR: $(1) is pushed, but its SBOM was not attached (see above); retry with 'make $(2) REGISTRY=$(REGISTRY) IMAGE_VERSION=$(IMAGE_VERSION)'." >&2; exit 1; }; \
+	fi
+endef
+
+# fleet-push <push targets> <ref=retry-target ...>: push every image in a sub-make with
+# the SBOMs deferred, recording each ref pushed, then attach the SBOM of every image that
+# WAS pushed, also when a later push failed. Fails if a push or an SBOM did.
+define fleet-push
+	@pushed=$$(mktemp) || exit 1; \
+	trap 'rm -f "$$pushed"' EXIT; \
+	trap 'echo "[publish] interrupted. These images are pushed WITHOUT SBOMs; attach them with make sbom-image-<family> / sbom-image-cpu-<family>:" >&2; cat "$$pushed" >&2; exit 130' INT TERM; \
+	$(MAKE) --no-print-directory IMAGE_VERSION=$(IMAGE_VERSION) PUSH_AFTER_SCAN=1 DEFER_SBOM=1 SBOM_PUSHED="$$pushed" $(1); push_rc=$$?; \
+	failed=""; \
+	if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[publish] SKIP_SBOM=true: the images are published WITHOUT SBOMs; attach them later with make sbom-image-<family> / sbom-image-cpu-<family>."; \
+	else \
+		for job in $(2); do \
+			ref="$${job%=*}"; target="$${job##*=}"; \
+			grep -qxF "$$ref" "$$pushed" || continue; \
+			$(PUBLISH_SBOM) "$$ref" || failed="$$failed $$target"; \
+		done; \
+	fi; \
+	if [ -n "$$failed" ]; then \
+		echo "[publish] ERROR: these images are pushed, but their SBOMs were not attached (see above). Retry each with make <target> REGISTRY=$(REGISTRY) IMAGE_VERSION=$(IMAGE_VERSION):$$failed" >&2; \
+	fi; \
+	if [ "$$push_rc" -ne 0 ]; then \
+		echo "[publish] ERROR: a push failed (see above). The images pushed before it are published$(if $(filter true,$(SKIP_SBOM)),, with their SBOMs); publish the rest one at a time (publish-image-<family>), since publish-images refuses tags already pushed." >&2; \
+		exit "$$push_rc"; \
+	fi; \
+	[ -z "$$failed" ]
+endef
+SBOM_JOBS     := $(foreach f,$(FAMILIES),$(call gpu_ref,$(f))=sbom-image-$(f)) $(foreach f,$(CPU_FAMILIES),$(call cpu_ref,$(f))=sbom-image-cpu-$(f))
+SBOM_JOBS_CPU := $(foreach f,$(CPU_FAMILIES),$(call cpu_ref,$(f))=sbom-image-cpu-$(f))
+
+.PHONY: help $(addprefix sbom-image-,$(FAMILIES)) $(addprefix sbom-image-cpu-,$(CPU_FAMILIES)) $(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES)) scan-deps scan-images scan-images-cpu images-cpu publish-images-cpu $(addprefix image-cpu-,$(CPU_FAMILIES)) $(addprefix publish-image-cpu-,$(CPU_FAMILIES)) images publish-images test-src prefetch check-pins $(addprefix image-,$(FAMILIES)) $(addprefix publish-image-,$(FAMILIES)) $(addprefix scan-image-,$(FAMILIES)) $(addprefix scan-image-cpu-,$(CPU_FAMILIES))
 
 help:
-	@echo "Targets: images, scan-images, publish-images (all scans, then all pushes), image-<family>, scan-image-<family>, publish-image-<family> (and the -cpu- forms; push-image-<family> is publish-images' push step and refuses on its own), test-src, prefetch, check-pins, scan-deps"
+	@echo "Targets: images, scan-images, publish-images (all scans, then all pushes), image-<family>, scan-image-<family>, publish-image-<family> (scan, push, attach the SBOM), sbom-image-<family> (retry the SBOM alone) (and the -cpu- forms; push-image-<family> is publish-images' push step and refuses on its own), test-src, prefetch, check-pins, scan-deps"
 	@echo "Families: $(FAMILIES)"
 	@echo "Set REGISTRY (e.g. quay.io/myorg); IMAGE_VERSION defaults to the git short SHA ($(IMAGE_VERSION))."
 
@@ -187,11 +249,11 @@ endef
 publish-images: $(if $(filter true,$(SKIP_SCAN)),,scan-images)
 	$(require_registry)
 	$(call check-all-absent,$(ALL_REFS))
-	@$(MAKE) --no-print-directory IMAGE_VERSION=$(IMAGE_VERSION) PUSH_AFTER_SCAN=1 $(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES))
+	$(call fleet-push,$(addprefix push-image-,$(FAMILIES)) $(addprefix push-image-cpu-,$(CPU_FAMILIES)),$(SBOM_JOBS))
 publish-images-cpu: $(if $(filter true,$(SKIP_SCAN)),,scan-images-cpu)
 	$(require_registry)
 	$(call check-all-absent,$(CPU_REFS))
-	@$(MAKE) --no-print-directory IMAGE_VERSION=$(IMAGE_VERSION) PUSH_AFTER_SCAN=1 $(addprefix push-image-cpu-,$(CPU_FAMILIES))
+	$(call fleet-push,$(addprefix push-image-cpu-,$(CPU_FAMILIES)),$(SBOM_JOBS_CPU))
 
 # push-image-<family> / push-image-cpu-<family>: the push alone, tag guard included, for
 # publish-images after its scans. Run directly, they would push an unscanned image, so
@@ -204,11 +266,11 @@ endef
 $(addprefix push-image-,$(FAMILIES)): push-image-%:
 	$(require_registry)
 	$(require-scanned-push)
-	$(call push-image,$(call gpu_ref,$*))
+	$(call push-image,$(call gpu_ref,$*),sbom-image-$*)
 $(addprefix push-image-cpu-,$(CPU_FAMILIES)): push-image-cpu-%:
 	$(require_registry)
 	$(require-scanned-push)
-	$(call push-image,$(call cpu_ref,$*))
+	$(call push-image,$(call cpu_ref,$*),sbom-image-cpu-$*)
 
 $(addprefix image-cpu-,$(CPU_FAMILIES)): image-cpu-%:
 	$(require_registry)
@@ -220,7 +282,7 @@ $(addprefix scan-image-cpu-,$(CPU_FAMILIES)): scan-image-cpu-%: scan-deps
 
 $(addprefix publish-image-cpu-,$(CPU_FAMILIES)): publish-image-cpu-%: $(if $(filter true,$(SKIP_SCAN)),,scan-image-cpu-%)
 	$(require_registry)
-	$(call push-image,$(call cpu_ref,$*))
+	$(call push-image,$(call cpu_ref,$*),sbom-image-cpu-$*)
 
 $(addprefix image-,$(FAMILIES)): image-%:
 	$(require_registry)
@@ -232,7 +294,16 @@ $(addprefix scan-image-,$(FAMILIES)): scan-image-%: scan-deps
 
 $(addprefix publish-image-,$(FAMILIES)): publish-image-%: $(if $(filter true,$(SKIP_SCAN)),,scan-image-%)
 	$(require_registry)
-	$(call push-image,$(call gpu_ref,$*))
+	$(call push-image,$(call gpu_ref,$*),sbom-image-$*)
+
+# sbom-image-<family> / sbom-image-cpu-<family>: attach the SBOM of an already published
+# image to its digest, as the publish targets do after their push (a retry of that step).
+$(addprefix sbom-image-,$(FAMILIES)): sbom-image-%:
+	$(require_registry)
+	@$(PUBLISH_SBOM) '$(call gpu_ref,$*)'
+$(addprefix sbom-image-cpu-,$(CPU_FAMILIES)): sbom-image-cpu-%:
+	$(require_registry)
+	@$(PUBLISH_SBOM) '$(call cpu_ref,$*)'
 
 # The vendored tests import granite_evals, which the images assemble from the shared
 # core plus one family's modules. Do the same in a temp dir, one family at a time.

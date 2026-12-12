@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install install-training audit dev dev-api-bridge docker-api-bridge test test-cov test-subprojects test-fm-tune lint format typecheck check migration migrate migrations-check downgrade publish-base-image clean
+.PHONY: help install install-training audit dev dev-api-bridge docker-api-bridge test test-cov test-subprojects test-fm-tune lint format typecheck check migration migrate migrations-check downgrade publish-base-image sbom-base-image clean
 
 PYTHON ?= python
 PORT ?= 8000
@@ -18,6 +18,17 @@ CUDA_BASE_IMAGE_VERSION ?= cu130-torch2.11-1
 CUDA_BASE_IMAGE_REF ?= quay.io/granitebuild/autotunex/cuda-base:$(CUDA_BASE_IMAGE_VERSION)
 PUBLISH_OVERWRITE ?= false
 TAG_STATUS := ../steps/scripts/registry-tag-status.sh
+# publish-base-image attaches the pushed base's SPDX 2.3 SBOM to its registry digest
+# (#948; see ../steps/scripts/publish-sbom.sh), and fails, with the image already
+# pushed, when it cannot; `make sbom-base-image` retries just the SBOM. SKIP_SBOM=true
+# (exactly `true`) pushes without one. SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR are empty
+# so the script's own pins and default apply; set them to override.
+SKIP_SBOM ?= false
+SYFT_IMAGE ?=
+ORAS_IMAGE ?=
+SBOM_DIR ?=
+PUBLISH_SBOM = DOCKER='$(DOCKER)' PLATFORM=linux/amd64 SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	sh ../steps/scripts/publish-sbom.sh
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -89,7 +100,7 @@ migrations-check:  ## Fail if db/tables/ has drifted from the migrations
 downgrade:  ## Roll back one migration
 	alembic downgrade -1
 
-publish-base-image:  ## Build the CUDA kernel base and push it to CUDA_BASE_IMAGE_REF; refuses an existing tag (PUBLISH_OVERWRITE=true to replace)
+publish-base-image:  ## Build the CUDA kernel base, push it to CUDA_BASE_IMAGE_REF and attach its SBOM; refuses an existing tag (PUBLISH_OVERWRITE=true to replace)
 	@if [ -n "$${REGISTRY_USER:-}" ] && [ -n "$${REGISTRY_PASSWORD:-}" ]; then \
 		printf '%s' "$$REGISTRY_PASSWORD" | $(DOCKER) login quay.io -u "$$REGISTRY_USER" --password-stdin; \
 	fi
@@ -120,6 +131,14 @@ publish-base-image:  ## Build the CUDA kernel base and push it to CUDA_BASE_IMAG
 	else \
 		echo "Pushed. Pin its registry digest in autotunex/Dockerfile's CUDA_KERNEL_BASE: $(DOCKER) buildx imagetools inspect $(CUDA_BASE_IMAGE_REF), or skopeo inspect --format '{{.Digest}}' docker://$(CUDA_BASE_IMAGE_REF)"; \
 	fi; rm -f .cuda-base.digest
+	@if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "SKIP_SBOM=true: $(CUDA_BASE_IMAGE_REF) is published WITHOUT an SBOM; attach one later with 'make sbom-base-image'."; \
+	else \
+		$(PUBLISH_SBOM) '$(CUDA_BASE_IMAGE_REF)' || { echo "ERROR: $(CUDA_BASE_IMAGE_REF) is pushed, but its SBOM was not attached (see above); retry with 'make sbom-base-image'." >&2; exit 1; }; \
+	fi
+
+sbom-base-image:  ## Attach the SPDX SBOM of the published CUDA_BASE_IMAGE_REF to its digest (publish-base-image's last step, alone)
+	@$(PUBLISH_SBOM) '$(CUDA_BASE_IMAGE_REF)'
 
 clean:  ## Remove caches and build artifacts
 	rm -rf build dist .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml
