@@ -12,8 +12,9 @@ from that commit in these ways, and in no other:
   teacher that reuses the student's input, the ULD alignment guard, check-config's
   `last_message_only` rule, the hybrid loss's EOS mapping, the sampled-OPD loss's
   lmbda at every step (#793), the same rule for the hybrid loss's sampled-OPD term
-  (#803), the teacher's turn-suffix tail, and the evaluation pass's isolation from the
-  training log line (#810).
+  (#803), the teacher's turn-suffix tail, the evaluation pass's isolation from the
+  training log line (#810), and the default-CUDA-stream restore with the non-finite
+  gradient guard (#869).
 
 ## Licence
 
@@ -139,6 +140,45 @@ name), so the dict `evaluate()` returns keeps only the last dataset's value; the
 each log line are right. And `predict()` does not call `log()`, so values from a `predict()`
 call stay in `_metrics["eval"]` and are averaged into the next `evaluate()`. Nothing in the
 repo calls `predict()`.
+
+## Local fix: the default CUDA stream is restored after vLLM switches it, and a non-finite gradient refuses the step (#869)
+
+With `use_vllm` in server mode, trl's `VLLMClient.init_communicator` builds the trainer
+side of the weight-transfer group through vLLM's `PyNcclCommunicator`, whose `_init_comm`
+-- and every collective run with `stream=None` -- calls vLLM's `current_stream()`
+(`vllm/utils/torch_utils.py`). On first use per thread that creates a dedicated CUDA
+stream, switches the thread to it through `torch.cuda.set_stream` (vLLM's patched alias,
+which also records the stream in a thread-local), and nothing switches back. The
+trainer's forward and backward then run on vLLM's stream, while DeepSpeed ZeRO-3 orders
+its gradient bucket copy and reduce-scatter against `default_stream()` only
+(`deepspeed/runtime/zero/stage3.py`, `__add_grad_to_ipg_bucket`): the copy races the
+backward, reads unwritten bf16 memory, and the gradient comes out non-finite, which AdamW
+turns into NaN weights even at learning rate 0. This is why every `use_vllm` run had a
+step-1 grad_norm of sqrt(2) or 1e37+ where the same run without `use_vllm` had the
+deterministic 6.34, and why the runs then reported loss exactly 0 forever (issue #869;
+the same leak re-enters through the packed NCCL broadcast of a weight sync).
+
+`_restore_default_cuda_stream(where)` puts the default stream back on the current device,
+through the same patched alias so vLLM's thread-local agrees; a no-op without CUDA and
+when the default stream is already current, so every rank may call it, and safe in
+colocate mode (vLLM's engine core runs on its own threads and enters the streams it
+needs per operation). Called from three places: right after `CustomGOLDTrainer.__init__`'s
+`super().__init__` (which built trl's `VLLMGeneration` and called `init_communicator`),
+at the end of `_init_multi_server_vllm_clients` (the multi-server block moved out of
+`__init__` unchanged, so the extra clients' `init_communicator` calls are covered and
+testable), and after every `vllm_generation.sync_weights()` in `_move_model_to_vllm`.
+Logs once per process and site, at info level, when it actually restored.
+
+`_get_grad_norm(model, grad_norm=None)` is overridden to raise `FloatingPointError` when
+the norm transformers hands it is not finite: transformers (5.20.2, `Trainer._run_epoch`)
+calls it after clipping and before `optimizer.step()` on every rank, and with DeepSpeed
+the value is the engine's global all-reduced norm, so every rank raises together and no
+rank hangs in the step collectives. A value that cannot be read as a float -- `None`,
+which `get_global_grad_norm()` returns when DeepSpeed's own clipping is off -- passes
+through untouched. `test_vllm_stream_and_grad_guard.py` lifts the helper, the guard and
+the call sites out of this source and runs them against stubs (so it runs without the
+torch/trl stack), and drives the real CPU trainer for the wiring: a poisoned-gradient run
+fails at step 1 with the weights unstepped.
 
 ## Local port: trl 0.26.2 -> 1.18.2 (#676)
 

@@ -835,6 +835,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The default retry strategies are `LsfTransientError` and `AsperaFailure`, and a
     `strategies:` list replaces them.
 
+- **distill: the on-policy trainer no longer trains on NaN weights after trl's vLLM
+  setup switches the CUDA stream (#869).** With `use_vllm` in server mode, trl's
+  `VLLMClient.init_communicator` builds vLLM's `PyNcclCommunicator`, whose first
+  `current_stream()` call per thread creates a dedicated CUDA stream, switches the
+  trainer's thread to it, and nothing switches back. DeepSpeed ZeRO-3 orders its
+  gradient bucket copy and reduce-scatter against the *default* stream only, so on the
+  thread that ran `init_communicator` the copy races the backward, reads unwritten bf16
+  memory, and the step-1 gradient comes out non-finite — which AdamW turns into NaN
+  weights even at learning rate 0 (before the fix, every `use_vllm` run had a step-1
+  grad_norm of √2 or 1e37+ instead of the reference 6.34, then reported loss exactly 0
+  forever; with a weight sync, vLLM answered `400 ... not JSON compliant: nan`).
+  `CustomGOLDTrainer` now restores the default CUDA stream after its `super().__init__`
+  (which calls `init_communicator`), after the multi-server client init, and after every
+  weight sync — a no-op without CUDA or when the stream was never switched, and safe in
+  colocate mode, where vLLM's engine runs on its own threads. On top of that guard
+  against the race, `_get_grad_norm` (which transformers calls after clipping and before
+  `optimizer.step()`, on every rank, with DeepSpeed's global all-reduced norm) now raises
+  `FloatingPointError` on a non-finite gradient norm, so a run that would train a ruined
+  model fails loudly instead; every rank raises together, so no rank hangs in the step
+  collectives. Cluster-validated (issue #869): off-policy `use_vllm` runs return to the
+  reference grad_norm 6.34 → 8.586 with 0 non-finite gradients, and a 20-step on-policy
+  run with a sync every step trains at grad_norm 3.7–12.
+  `test_vllm_stream_and_grad_guard.py` covers the restore helper (switched, already
+  default, no CUDA), all three call sites, and the guard (inf, NaN, finite, `None`);
+  its source-lifted tests run anywhere, and its real-trainer tests need torch, so they
+  run in the GPU image (`make test-in-image`). Rollout: the fix reaches a run once the
+  distill images are rebuilt and the steps repinned.
+
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
   guard, and trl's evaluation runs `compute_loss`, so after an evaluation the next training
