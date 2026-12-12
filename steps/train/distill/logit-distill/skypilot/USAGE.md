@@ -794,6 +794,14 @@ into it or call into its workers. The image's `images/gpu/scan-ignore` records t
 accepted exposure, until 2027-05-31; #775 tracks binding it to the
 node's address or to loopback.
 
+The trainer restores the default CUDA stream after the weight-transfer communicator is
+set up and after every weight sync (#869): setting up that communicator (trl's
+`init_communicator`, vLLM's `PyNcclCommunicator`) switches the trainer's thread to a
+dedicated vLLM stream and nothing switched it back, which raced DeepSpeed ZeRO-3's
+gradient copy and corrupted step 1 of every `use_vllm` run. The trainer also fails the
+run when a gradient norm is not finite, rather than letting AdamW write NaN weights and
+training on them forever.
+
 ## Running as root
 
 The shared images default to `DISTILL_UID=0` (root). On SLURM/enroot this preserves
