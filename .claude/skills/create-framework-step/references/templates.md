@@ -431,7 +431,7 @@ granite.build:
       outputs:
         <out>:
           # FIXME: dataset name. The __GBTEST_HF_PUSH_*__ tokens are filled in per run by
-          # HfPushCleanupMixin (org from GBTEST_HF_PUSH_ORG, default ibm-research).
+          # HfPushCleanupMixin (org from GBTEST_HF_PUSH_ORG, required; skips when unset).
           uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/<name>-<out>___GBTEST_HF_PUSH_RUN__
       steps:
         - step_uri: space://steps/<path>

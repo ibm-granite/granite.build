@@ -21,7 +21,7 @@ granite.build:
   # ALSO NO HF WRITE. The input is a read-only hf:// pull and the output is a
   # terminal env://, so buildrunner queues an hfpull but NO hfpush. This fixture
   # therefore needs only a READ-scoped HF_TOKEN, unlike 1step/2target which push
-  # to an ibm-research dataset repo and require write access.
+  # to the `__GBTEST_HF_PUSH_ORG__` placeholder org and require write access.
   #
   # SEQUENTIAL BY DESIGN — do not add runtime_num_processors. No pool flag means
   # DPK's own default of 0, so this covers the sequential path (the parallel one is

@@ -13,9 +13,9 @@ For a variant on the same cluster, suffix the dir: `slurm-pii`, `aws-tok`.
 | `slurm-templated` | `space://home/environments/skypilot-slurm` (or `file:.` for a custom copy, see below) | `../../space` | `[pytest.mark.skypilot_integration, pytest.mark.ibm]` | `@requires_templated_env("skypilot-slurm")` from `libgbtest.templated_envs`: skips until the environment is rendered, and in SPS CI. **No** `xdist_group` (`skypilot_integration` already serializes it, and another group is a `UsageError` under `--dist=loadgroup`) | `make templated-envs ENV_PARAMS_DIR=<dir>` with your `<dir>/skypilot-slurm.yaml`, and the space secret its `SSH_KEY_SECRET` names | Your SLURM cluster, described by your parameter file. The step resolves from **your source**. To test environment changes, ship a copy as a custom test environment. GPU targets use `accelerators: "{{ environment.variables.GPU_TYPE }}:N"`. CPU-only targets use `zone: "{{ environment.variables.CPU_PARTITION }}"` (a GPU partition may reject GPU-less jobs), and nothing else: the template puts the GPU constraint on the GPU partition only, and `test/unit/test_slurm_build_tests_use_env_variables.py` rejects a literal zone or any `constraint`. Shared partitions queue, so use a long `timeout_minutes` and the timeout override. hfpull is separate. |
 
 **`hf://` outputs, on every cluster.** Each one is pushed by its own hfpush step, so the
-run needs an `HF_TOKEN` that can write `GBTEST_HF_PUSH_ORG` (default `ibm-research`;
-locally set it to your own HF user). Gate the test with `@requires_env("HF_TOKEN")`
-(`libgbtest.live_env`), so it skips without a token. On aws, no step fixture in this repo
+run needs an `HF_TOKEN` that can write `GBTEST_HF_PUSH_ORG` (required; the test skips
+when it is unset; locally set it to your own HF user). Gate the test with
+`@requires_env("HF_TOKEN")` (`libgbtest.live_env`), so it skips without a token. On aws, no step fixture in this repo
 pushes `hf://` yet (dpk's aws fixtures use `env://`), so treat aws push counts as
 unverified until calibrated.
 
