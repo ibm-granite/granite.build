@@ -6,10 +6,10 @@
 
 This is the point of declaring inputs: the failure happens when the build is created,
 before anything is queued, instead of on the cluster after queue time, where an
-unresolved `{{ bindings.<name>... }}` used to arrive as literal text.
+unresolved ``{{ bindings.<name>... }}`` used to arrive as literal text.
 
-Each step with required inputs is resolved through the standalone `local` space, the
-same `space://steps/...` lookup a real build does, with nothing launched. Each step's
+Each step with required inputs is resolved through the standalone ``local`` space, the
+same ``space://steps/...`` lookup a real build does, with nothing launched. Each step's
 environment is derived from the subtypes its published step.yaml declares, so a step
 whose subtypes change still resolves wherever they admit, without editing this file.
 """
@@ -25,49 +25,76 @@ ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 
-_LSF_ENV = "space://home/environments/skypilot-lsf"
-_SLURM_ENV = "space://home/environments/skypilot-slurm"
+_SKYPILOT_LSF_ENV = "space://home/environments/skypilot-lsf"
+_SKYPILOT_SLURM_ENV = "space://home/environments/skypilot-slurm"
 _BASH_ENV = "space://environments/bash"
 
 
 def _env_for(step: str) -> str:
     """The environment a step resolves in, read from its published step.yaml.
 
-    The copy at configurations/assets/environments/skypilot/steps/<step>/ is the
-    environment-agnostic one the `space://steps/<step>` lookup serves, and its
-    `subtypes` say which skypilot environments may resolve the step. The
-    environment follows them — the lsf one while the step lists `lsf`, else the
-    slurm one — so a subtype dropped from a step needs no edit here: the step
-    keeps resolving wherever its remaining subtypes admit. A step with no copy
-    there is not a skypilot step and stays on the bash environment.
+    Looks up the step the same way ``_step_yaml`` does: first the
+    templated-environment copy for each skypilot subtype, then the
+    environment-agnostic one at
+    ``configurations/assets/environments/skypilot/steps/<step>/``. A step
+    whose published copy declares no ``subtypes`` with ``lsf`` or ``slurm``
+    is not a skypilot step — raise with a message naming the step and the
+    subtypes it declares. When ``slurm`` is among them it is preferred; only
+    when solely ``lsf`` remains is the lsf environment returned. A step
+    with no copy in either place is not a skypilot step and stays on the
+    bash environment.
     """
+    # Check the templated-environment and environment-specific copies first,
+    # preferring slurm. Not every step has these (bash steps do not), so
+    # tolerate missing files and fall through to the agnostic check.
+    for candidate_env in (_SKYPILOT_SLURM_ENV, _SKYPILOT_LSF_ENV):
+        try:
+            candidate = _step_yaml(step, candidate_env)
+        except FileNotFoundError:
+            continue
+        entry = (candidate.get("environment_configs") or {}).get("Skypilot") or {}
+        subtypes = entry.get("subtypes") or []
+        if subtypes:
+            if "slurm" in subtypes or "lsf" in subtypes:
+                if "slurm" in subtypes:
+                    return _SKYPILOT_SLURM_ENV
+                return _SKYPILOT_LSF_ENV
+            raise ValueError(
+                f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
+                f"neither of which is 'lsf' or 'slurm'"
+            )
     published = ASSETS_DIR / "environments" / "skypilot" / "steps" / step / "step.yaml"
     if not published.is_file():
         return _BASH_ENV
     declared = yaml.safe_load(published.read_text(encoding="utf-8")) or {}
     entry = (declared.get("environment_configs") or {}).get("Skypilot") or {}
     subtypes = entry.get("subtypes") or []
-    return _LSF_ENV if "lsf" in subtypes else _SLURM_ENV
-
-
-# step path (under space://steps/) -> the environment it is resolved in
-STEPS = {
-    step: _env_for(step)
-    for step in (
-        "train/distill/tokenizer-align",
-        "train/distill/data-prep",
-        "train/distill/data-validate",
-        "train/distill/student-sft",
-        "train/distill/logit-distill",
-        "train/distill/teacher-divergence",
-        "aux/hf-export",
-        "train/distill/teacher-logits",
-        "train/distill/student-rollout-generator",
-        "inference",
-        "inference-lora",
-        "lora-finetune",
+    if not subtypes:
+        return _BASH_ENV
+    if "slurm" in subtypes or "lsf" in subtypes:
+        if "slurm" in subtypes:
+            return _SKYPILOT_SLURM_ENV
+        return _SKYPILOT_LSF_ENV
+    raise ValueError(
+        f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
+        f"neither of which is 'lsf' or 'slurm'"
     )
-}
+
+
+STEPS: list[str] = [
+    "train/distill/tokenizer-align",
+    "train/distill/data-prep",
+    "train/distill/data-validate",
+    "train/distill/student-sft",
+    "train/distill/logit-distill",
+    "train/distill/teacher-divergence",
+    "aux/hf-export",
+    "train/distill/teacher-logits",
+    "train/distill/student-rollout-generator",
+    "inference",
+    "inference-lora",
+    "lora-finetune",
+]
 
 
 def _step_yaml(step: str, env: str) -> dict:
@@ -85,8 +112,6 @@ def _build(tmp_path, monkeypatch, step: str, env: str, inputs: dict):
     from gbserver.build.build import Build
     from gbserver.build.space import Space
 
-    # The LSF steps run on space://home/environments/skypilot-lsf, which the local
-    # space finds through its file://$GB_HOME/configurations/assets base.
     monkeypatch.setenv("GB_HOME_DIR", str(render_templated_home(tmp_path / "gb_home")))
     declared = _step_yaml(step, env)
     outputs = {
@@ -120,19 +145,29 @@ def _bound(step: str, env: str) -> dict:
     }
 
 
+def _resolve_env(step: str) -> str:
+    """Resolve the environment for a step, failing with the step named."""
+    try:
+        return _env_for(step)
+    except Exception as exc:
+        raise type(exc)(f"{step}: {exc}") from exc
+
+
 @pytest.mark.parametrize("step", sorted(STEPS))
-def test_the_step_has_required_inputs(step):
-    assert _step_yaml(step, STEPS[step])["inputs"]["required"]
+def test_the_step_has_required_inputs(tmp_path, monkeypatch, step):
+    env = _resolve_env(step)
+    assert _step_yaml(step, env)["inputs"]["required"]
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_binding_every_required_input_validates(tmp_path, monkeypatch, step):
-    _build(tmp_path, monkeypatch, step, STEPS[step], _bound(step, STEPS[step]))
+    env = _resolve_env(step)
+    _build(tmp_path, monkeypatch, step, env, _bound(step, env))
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_a_missing_required_input_fails_validation(tmp_path, monkeypatch, step):
-    env = STEPS[step]
+    env = _resolve_env(step)
     bound = _bound(step, env)
     for missing in sorted(bound):
         inputs = {k: v for k, v in bound.items() if k != missing}
@@ -154,14 +189,14 @@ def _gold_beside(tmp_path, monkeypatch, gold_inputs: dict, producer: tuple):
     build_dir = tmp_path / "build"
     build_dir.mkdir()
     gold_step = "train/distill/logit-distill"
-    gold_env = _env_for(gold_step)
+    gold_env = _resolve_env(gold_step)
     gold = {
         "environment_uri": gold_env,
         "inputs": {**_bound(gold_step, gold_env), **gold_inputs},
         "steps": [{"step_uri": f"space://steps/{gold_step}"}],
     }
     name, step, outputs = producer
-    producer_env = _env_for(step)
+    producer_env = _resolve_env(step)
     produced = {
         "environment_uri": producer_env,
         "inputs": _bound(step, producer_env),

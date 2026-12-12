@@ -804,8 +804,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them on any more. Removed, in each of `steps/train/distill/{data-prep,logit-distill,
   student-sft,teacher-divergence,tokenizer-align}` and `steps/aux/hf-export`, both the
   `skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
-  copies under `test/steps/` and `test-data/steps/`. These steps are left with no end-to-end
-  build test; their unit and step-template tests remain.
+  copies under `test/steps/` and `test-data/steps/`. These steps are now covered by SLURM
+  build tests; their unit and step-template tests remain.
 - **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
   for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
   config that still sets it is not an error: the value is ignored.

@@ -10,7 +10,7 @@ and one embedding matrix on CPU. It runs in the prebuilt image
 
 > **Developing or testing this step?** See `steps/train/distill/tokenizer-align/skypilot/README.md`
 > in the granite.build repository for how the step is generated, tested, and published —
-> including which tests need BlueVela.
+> including the SLURM build test that exercises the tokenizer retag on the SLURM cluster.
 
 ## Referencing the step
 

@@ -61,11 +61,11 @@ a failure mode worse than "wrong number".
 
 ```shell
 make -C steps/train/distill/logit-distill/skypilot test          # offline contracts only
-GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test   # + real 2-node build
+GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test   # + real 2-node SLURM build
 ```
 
-`make test` invokes pytest with no marker filter, so the cluster run is behind an
-explicit opt-in rather than a marker: otherwise a routine `make test` would submit
-a two-node LSF job to a shared cluster, and an interrupted run would leave it
-pending, holding an allocation nobody is waiting for. The repository suites select
-it by marker (`-m "not ibm"`) as usual, so CI behaviour is unchanged.
+`make test` invokes pytest with no marker filter, so the SLURM build test is behind
+an explicit opt-in rather than a marker: otherwise a routine `make test` would submit
+a two-node job to the SLURM cluster, and an interrupted run would leave it pending,
+holding an allocation nobody is waiting for. The repository suites select it by
+marker (`-m "not ibm"`) as usual, so CI behaviour is unchanged.
