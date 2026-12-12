@@ -1,0 +1,33 @@
+# YAML spec for test_skypilot_slurm_templated_distill_corpus_prep.py.
+
+# Runs align -> corpus on the SkyPilot SLURM environment.
+
+targets:
+  - align
+  - corpus
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 3
+
+  - target_name: corpus
+    step_count: 2                # hfpull(source_dataset) + step (tokenizer is a binding, no hfpull)  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+    expected_steps:
+      - metadata_matches:
+          distill_code_commit: "^[0-9a-f]{40}$"
+          distill_code_source: "^(filesystem|git)$"
+          distill_code_dirty: "^[0-9]+$"
+        config:
+          corpus_config:
+            max_length: 4096
+            length_policy: "drop"
+            completion_boundary: "last_message"
+            documents_policy: "drop"
+space_uri: ../../space
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 120

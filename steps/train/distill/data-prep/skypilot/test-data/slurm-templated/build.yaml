@@ -1,0 +1,75 @@
+granite.build:
+  name: distill-corpus-prep-smoke
+  # Smoke build for the data-prep step on the SLURM cluster (SkyPilot / SLURM).
+  #
+  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset
+  # onto shared storage, the align step builds a tokenizer with a real {% generation %}
+  # block tag, the corpus step renders conversations with that tokenizer, filters
+  # by length, checks the completion boundary and writes the train JSONL file plus
+  # its manifest.
+  #
+  # Two targets because this step cannot be tested standalone: no pre-existing
+  # tokenizer has a {% generation %} block tag, so the assistant mask would be
+  # empty for every row and the step would correctly refuse.
+  targets:
+    align:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+        student:
+          uri: hf:///ibm-granite/granite-4.0-350m-base
+          type: model
+      outputs:
+        retagged_student:
+          uri: "env://{{ binding.path }}"
+          type: model
+        teacher_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+        student_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/tokenizer-align
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            align_config:
+              out_dir: align
+
+    corpus:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        tokenizer:
+          binding: align.retagged_student
+        source_dataset:
+          uri: hf:///datasets/allenai/tulu-3-sft-personas-algebra
+          type: dataset
+      outputs:
+        corpus:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/train/distill/data-prep
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            corpus_config:
+              out_dir: corpus-smoke
+              max_length: 4096
+              max_examples: 64
+              eval_fraction: 0.1
