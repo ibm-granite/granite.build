@@ -450,7 +450,14 @@ environment_configs:
           # The run block opens with the tracking rules tracking.py applies in the trainer,
           # checked when gbserver renders this block (strict, before anything is launched):
           # #752 made the tool explicit, so a tracking block from before it (keys, no
-          # tool) is refused here, not at trainer start.
+          # tool) is refused here, not at trainer start. The same render refuses a
+          # gold_config.vllm_mode other than server on a run that uses a vLLM server
+          # (vllm_num_servers > 0, or the `vllm` input bound): the rendered config
+          # states server for every on-policy run and trl lets the command-line flag
+          # override it, so any other mode would run a colocated vLLM engine in every
+          # trainer process while the serving nodes idled. It also refuses
+          # vllm_num_servers > 1 with the `vllm` input bound: that input names one
+          # server, and the trainer would fail at start looking for the others.
           run: |
             {% set _trk = config.tracking | default({}) -%}
             {% set _tool = _trk.tool | default("") | string | trim | lower -%}
@@ -466,6 +473,8 @@ environment_configs:
             {% set _v = _trk[_k] | default("") | string -%}
             {% if '"' in _v or '$' in _v or '`' in _v or '\\' in _v or '\n' in _v %}{{ raise_error("logit-distill: tracking." ~ _k ~ " must not contain a double quote, $, a backtick, a backslash or a newline: it is pasted into a shell command.") }}{% endif -%}
             {% endfor -%}
+            {% if (config.gold_config.vllm_num_servers | default(0) | int > 0 or bindings.vllm is defined) and config.gold_config.vllm_mode | default("server") | string | trim != "server" %}{{ raise_error("logit-distill: gold_config.vllm_mode must be server when the run uses a vLLM server (vllm_num_servers > 0, or the vllm input bound), not '" ~ config.gold_config.vllm_mode ~ "': the rendered config states server and trl lets this command-line flag override it, so any other mode runs a colocated vLLM engine in every trainer process and leaves the serving nodes idle. Set gold_config.vllm_mode: server.") }}{% endif -%}
+            {% if bindings.vllm is defined and config.gold_config.vllm_num_servers | default(0) | int > 1 %}{{ raise_error("logit-distill: gold_config.vllm_num_servers is " ~ config.gold_config.vllm_num_servers ~ " with the vllm input bound, but the input names one server: the trainer would fail at start looking for the other servers' addresses. Set vllm_num_servers: 1 with an external server.") }}{% endif -%}
             {% set train_dir = config.train_dir | default("") | string | trim -%}
             {% set resume_src = config.resume_from_checkpoint_dir | default("") | string | trim -%}
             {% set rollout_stop = config.rollout_stop_file | default("") | string | trim -%}
@@ -582,11 +591,13 @@ environment_configs:
               exit 1
             fi
 
-            # Weight residency, BEFORE the role split below: the vLLM branch `exec`s, so a
-            # check placed after it would never run on the node that serves the student --
-            # which loads the student too. Every node checks (metadata-only, a few
-            # mmlsattr calls), because a rank-0-only check that refused would leave the
-            # other ranks waiting on a rendezvous that is never coming.
+            # Weight residency, BEFORE the role split below: the vLLM branch never
+            # returns (it holds the server until training ends, then exits), so a
+            # check placed after it would never run on the node that serves the
+            # student -- which loads the student too. Every node checks
+            # (metadata-only, a few mmlsattr calls), because a rank-0-only check
+            # that refused would leave the other ranks waiting on a rendezvous
+            # that is never coming.
             {% if config.gold_config.check_weight_residency %}
             "$PYBIN" "$DISTILL_HOME/steps/logit-distill/check_weight_residency.py" \
               {% if config.gold_config.allow_offline_weights %}--allow-offline{% endif %} \
@@ -615,6 +626,37 @@ environment_configs:
             {%- else %}
             CKPT_DIR="${GB_BUILD_WORKDIR:-$PWD}/checkpoints/${CONFIG_NAME}"
             CFG="${GB_BUILD_WORKDIR:-$PWD}/gold_config_${CONFIG_NAME}.yaml"
+            {%- endif %}
+
+            {% if not vllm_server_url -%}
+            # ── In-allocation vLLM servers' stop marker (#776) ──────────────────
+            # Rendered unless the `vllm` input is bound (the role split below is a
+            # run-time branch); defined and used only when this allocation itself
+            # serves the student.
+            # Rank 0 writes the marker as soon as the trainer has exited 0 —
+            # the server is not needed once training has ended — and each serving
+            # rank then stops its server (see "Node roles"), so a successful run
+            # no longer holds the allocation to the job's time limit.
+            #
+            # A SIBLING of checkpoints/, never inside it: CKPT_DIR is the emitted
+            # checkpoint artifact, and the marker must not ride along with it. And
+            # per LAUNCH, not per build or run: TRAIN_DIR is stable across build
+            # retries and GB_BUILD_WORKDIR survives a retry_workload relaunch, so a
+            # marker an earlier attempt wrote must not be able to stop this
+            # attempt's servers. SKYPILOT_TASK_ID — SkyPilot's own job id, which
+            # cloud_vm_ray_backend.py's _get_task_env_vars puts in the task env
+            # every node of the job gets identically — is new for every launch:
+            # first attempt, retry_workload relaunch and build-level retry alike.
+            # Refused rather than defaulted, like the master address: a fallback
+            # every attempt shares is the stale-marker bug again.
+            if [ "$VLLM_SERVERS" -gt 0 ]; then
+              {%- if train_dir %}
+              VLLM_STOP_DIR="$TRAIN_DIR/vllm-stop/${SKYPILOT_TASK_ID:?SKYPILOT_TASK_ID not set by the provisioner; refusing to guess the stop marker directory}"
+              {%- else %}
+              VLLM_STOP_DIR="${GB_BUILD_WORKDIR:-$PWD}/vllm-stop/${SKYPILOT_TASK_ID:?SKYPILOT_TASK_ID not set by the provisioner; refusing to guess the stop marker directory}"
+              {%- endif %}
+              VLLM_STOP_FILE="$VLLM_STOP_DIR/stop"
+            fi
             {%- endif %}
 
             # The trainer's commit is already recorded above as distill_code_commit,
@@ -1114,7 +1156,9 @@ environment_configs:
             #    split out of the URL here rather than templated, because it is only
             #    known at run time — it arrives through a mem:// binding.
             # 2. In-allocation split (`vllm` unbound, vllm_num_servers > 0):
-            #    the LAST N nodes serve, matching the reference launcher.
+            #    the LAST N nodes serve, matching the reference launcher. The serving
+            #    nodes' addresses come from SKYPILOT_NODE_IPS (see below) and are
+            #    passed to the trainer, which cannot guess them.
             # 3. Off-policy (the default): every node trains.
             VLLM_URL="{{ vllm_server_url }}"
             VLLM_ARGS=""
@@ -1138,10 +1182,111 @@ environment_configs:
               VLLM_ARGS="$VLLM_ARGS --vllm_server_host $VLLM_HOST --vllm_server_port $VLLM_PORT"
               echo "logit-distill: external vLLM server at $VLLM_HOST:$VLLM_PORT; all $NODES node(s) train"
             else
+              # Refuse rather than guess, BEFORE any rank branches: the renderer
+              # above already refuses vllm_num_servers >= total nodes (its
+              # "must be < total nodes" check, run per node with --total-nodes
+              # from this very allocation), but this script must not depend on
+              # that. VLLM_SERVERS is the template's `| int` render of
+              # gold_config.vllm_num_servers and NODES the provisioner's
+              # SKYPILOT_NUM_NODES; a pair that leaves no trainer node sends
+              # EVERY rank into the serving branch below, rank 0 included, so
+              # nothing ever writes the stop marker and the servers hold the
+              # allocation to the job's time limit — the #776 bug again. Every
+              # rank checks, like the GPU count check above: a rank-0-only
+              # refusal would leave the others waiting on a rendezvous that is
+              # never coming.
+              case "$VLLM_SERVERS" in
+                ''|*[!0-9]*)
+                  echo "logit-distill: FATAL: vllm_num_servers rendered as '$VLLM_SERVERS', not an integer >= 0" >&2
+                  exit 1
+                  ;;
+              esac
               TRAINER_NODES=$(( NODES - VLLM_SERVERS ))
+              if [ "$VLLM_SERVERS" -gt 0 ] && [ "$TRAINER_NODES" -lt 1 ]; then
+                echo "logit-distill: FATAL: vllm_num_servers=$VLLM_SERVERS leaves no trainer node out of $NODES node(s); every node would serve and none would train" >&2
+                exit 1
+              fi
+              if [ "$VLLM_SERVERS" -gt 0 ]; then
+                # The serving nodes' addresses, comma-joined. SKYPILOT_NODE_IPS is
+                # newline-joined and rank-ordered (see the topology snapshot above,
+                # where MADDR takes its first line), so the LAST VLLM_SERVERS lines
+                # are the serving nodes: line TRAINER_NODES + 1 through
+                # TRAINER_NODES + VLLM_SERVERS.
+                #
+                # The trainer needs them (#776): trl's vllm_server_host defaults to
+                # 0.0.0.0, which as a CLIENT address means the trainer's own node,
+                # where no server runs. The first serving node (VLLM_HOST) is the one
+                # --vllm_server_host below names — the one trl's own client joins —
+                # and the comma-joined list is the format custom_gold_trainer.py's
+                # multi-server block splits VLLM_SERVER_HOSTS on.
+                #
+                # The list is validated, not trusted: `printf '%s\n'` below adds a
+                # newline of its own, so a trailing newline or a blank line in
+                # SKYPILOT_NODE_IPS would shift the tail window by one line —
+                # an empty --host, or a serving node bound to a trainer's
+                # address, and a health gate that fails 1800s in without saying
+                # why. Blank lines are dropped first, then the count must equal
+                # NODES and every entry must be one whitespace-free address:
+                # refuse rather than guess, the same policy SKYPILOT_TASK_ID and
+                # MADDR already get.
+                _ips="$(printf '%s\n' "$SKYPILOT_NODE_IPS" | sed '/^[[:space:]]*$/d')"
+                _nips="$(printf '%s\n' "$_ips" | grep -c . || true)"
+                if [ "$_nips" -ne "$NODES" ]; then
+                  echo "logit-distill: FATAL: SKYPILOT_NODE_IPS lists $_nips address(es) for $NODES node(s); refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
+                if printf '%s\n' "$_ips" | grep -q '[[:space:]]'; then
+                  echo "logit-distill: FATAL: SKYPILOT_NODE_IPS entries must be single addresses with no whitespace; refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
+                VLLM_HOSTS="$(printf '%s\n' "$_ips" | tail -n "$VLLM_SERVERS" | paste -sd, -)"
+                # The window is counted too, not assumed: whatever slipped past
+                # the checks above must fail HERE, before a rank binds an
+                # address off the list.
+                _nserve="$(printf '%s\n' "$VLLM_HOSTS" | tr ',' '\n' | grep -c . || true)"
+                if [ "$_nserve" -ne "$VLLM_SERVERS" ]; then
+                  echo "logit-distill: FATAL: the serving window holds $_nserve host(s) for vllm_num_servers=$VLLM_SERVERS; refusing to guess the vLLM servers" >&2
+                  exit 1
+                fi
+                VLLM_HOST="${VLLM_HOSTS%%,*}"
+                # The port every server listens on, read once so the server's --port,
+                # the trainer's --vllm_server_port and the health probe below cannot
+                # disagree. KD_VLLM_API_PORT is the reference launcher's override.
+                VLLM_PORT="${KD_VLLM_API_PORT:-8001}"
+                VLLM_ARGS="--vllm_mode {{ config.gold_config.vllm_mode }}"
+                VLLM_ARGS="$VLLM_ARGS --vllm_sync_frequency {{ config.gold_config.vllm_sync_frequency }}"
+                VLLM_ARGS="$VLLM_ARGS --vllm_server_host $VLLM_HOST --vllm_server_port $VLLM_PORT"
+                # vllm_num_servers > 1: custom_gold_trainer.py adds a client per EXTRA
+                # server, reading three comma-joined env vars with one entry per
+                # server. The coordinator ports are ports on the TRAINER's node (trl's
+                # client opens its weight-transfer rendezvous there), so each client
+                # needs one of its own; the first must equal trl's vllm_group_port
+                # default, 51216 — this template passes no --vllm_group_port, and trl's
+                # own client for the first server joined that group on it.
+                if [ "$VLLM_SERVERS" -gt 1 ]; then
+                  _srv_ports=""
+                  _nccl_ports=""
+                  _srv_i=0
+                  while [ "$_srv_i" -lt "$VLLM_SERVERS" ]; do
+                    _srv_i=$(( _srv_i + 1 ))
+                    _srv_ports="${_srv_ports:+$_srv_ports,}$VLLM_PORT"
+                    _nccl_ports="${_nccl_ports:+$_nccl_ports,}$(( 51216 + _srv_i - 1 ))"
+                  done
+                  export VLLM_SERVER_HOSTS="$VLLM_HOSTS"
+                  export VLLM_SERVER_PORTS="$_srv_ports"
+                  export VLLM_NCCL_COORDINATOR_PORTS="$_nccl_ports"
+                fi
+                echo "logit-distill: in-allocation vLLM server at $VLLM_HOSTS:$VLLM_PORT; $TRAINER_NODES of $NODES node(s) train"
+              fi
               if [ "$VLLM_SERVERS" -gt 0 ] && [ "$NODE_RANK" -ge "$TRAINER_NODES" ]{% if done_check %} \
                 && [ -z "$TRAINING_DONE" ]{% endif %}; then
                 echo "logit-distill: rank $NODE_RANK serving the student under vLLM"
+                # Bind THIS node's address, not trl's default 0.0.0.0 (every
+                # interface of the node, #775): the serving nodes are rank-ordered
+                # in the list above, so this node is entry
+                # NODE_RANK - TRAINER_NODES + 1 of it. The trainer and the health
+                # gate below reach the server on that same address.
+                SERVE_HOST="$(printf '%s\n' "$VLLM_HOSTS" | cut -d, -f"$(( NODE_RANK - TRAINER_NODES + 1 ))")"
                 # SLURM's pyxis/enroot builds this container in a separate srun
                 # from the one that injects the NVIDIA driver, so the image's
                 # own /etc/ld.so.cache misses libcuda.so and Triton's driver
@@ -1151,14 +1296,153 @@ environment_configs:
                 # or a cache that's already current) — see
                 # steps/train/distill/images/gpu/README.md.
                 ldconfig 2>/dev/null || true
-                exec "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \
-                  --port "${KD_VLLM_API_PORT:-8001}" \
+                # #776: this rank used to `exec` the server, so nothing it did
+                # could ever stop it — a successful trainer pushed its checkpoint,
+                # exited 0, and left the server (and with it the job, and the
+                # build's train target) running until the job's time limit; only a
+                # FAILED trainer hid the bug, by taking the whole job down. The
+                # server now runs as a direct child of this script, held for
+                # exactly as long as training needs it: until rank 0's stop marker
+                # appears (polled every 10s — a constant, like the resume
+                # handshake's 900s), until the server dies on its own, or until a
+                # signal ends this script. The shape and the wording follow
+                # student-rollout-generator's hold loop, the sibling
+                # implementation of the same idea.
+                # The server runs as its OWN process group: run_vllm_serve
+                # execs trl, trl execs `vllm serve` with
+                # --data-parallel-size, and that starts one engine-core
+                # process per DP rank — grandchildren a kill of the direct
+                # child PID alone never reaches, which on the wedged-engine
+                # path below would leave them holding the GPUs after this
+                # script exits. setsid (util-linux, a required package in the
+                # image's Ubuntu base) execs in place for a backgrounded
+                # command — not a process-group leader — so $! stays the
+                # server PID and doubles as the group ID. Where setsid is
+                # missing anyway, the stop below falls back to signalling the
+                # server process alone and says so here.
+                if command -v setsid >/dev/null 2>&1; then
+                  VLLM_SERVE_SETSID=setsid
+                else
+                  VLLM_SERVE_SETSID=""
+                  echo "logit-distill: setsid not found; the stop path can signal only the vLLM server process, not its engine-core children" >&2
+                fi
+                $VLLM_SERVE_SETSID "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \
+                  --host "$SERVE_HOST" \
+                  --port "$VLLM_PORT" \
                   --model "{{ bindings.student.binding.path }}" \
                   --gpu-memory-utilization 0.9 \
                   --tensor-parallel-size 1 \
                   --data-parallel-size "$GPUS" \
                   --log_level warning \
-                  --max-model-len {{ config.gold_config.max_length }}
+                  --max-model-len {{ config.gold_config.max_length }} &
+                VLLM_SERVE_PID=$!
+                # TERM, then KILL after a short grace: vLLM exits on a TERM (the
+                # sibling's hold loop notes it exits 0 on one), but a wedged
+                # engine must not hold the allocation either. Both signals, and
+                # the grace's liveness check, go to the server's whole process
+                # group (-$VLLM_SERVE_PID) so the engine-core children per DP
+                # rank go down with it — they can outlive the leader and ignore
+                # TERM, and the crash paths below call this after `wait` has
+                # already reaped the leader, so waiting on the leader alone
+                # would not wait at all; where setsid was missing there is no
+                # such group and the fallback signals the server process
+                # alone. `wait` at the end, so the child is reaped however it
+                # died (harmless on an already-reaped pid). Setting
+                # _serve_stopped here is what keeps the EXIT trap below a
+                # one-shot: a group this already reaped must not be TERMed
+                # again on the way out.
+                _serve_stopped=0
+                vllm_serve_stop() {
+                  _serve_stopped=1
+                  kill -TERM -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -TERM "$VLLM_SERVE_PID" 2>/dev/null || true
+                  _grace=0
+                  while { kill -0 -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -0 "$VLLM_SERVE_PID" 2>/dev/null; } \
+                    && [ "$_grace" -lt 30 ]; do
+                    sleep 1
+                    _grace=$(( _grace + 1 ))
+                  done
+                  kill -KILL -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                    || kill -KILL "$VLLM_SERVE_PID" 2>/dev/null || true
+                  wait "$VLLM_SERVE_PID" 2>/dev/null || true
+                }
+                # A signal to this script takes the server down with it and keeps
+                # the status a signal-killed shell reports (128 + signo): the job
+                # is ending either way, and the server must not outlive this
+                # script's node of it.
+                vllm_serve_on_signal() {
+                  echo "logit-distill: FATAL: received $1 while serving; stopping the vLLM server. The trainer goes down with this job." >&2
+                  vllm_serve_stop
+                  exit "$2"
+                }
+                trap 'vllm_serve_on_signal SIGTERM 143' TERM
+                trap 'vllm_serve_on_signal SIGINT 130' INT
+                trap 'vllm_serve_on_signal SIGHUP 129' HUP
+                # Every OTHER exit path — a plain `set -e` failure below the
+                # server start — must not leave the server behind either. The
+                # hold loop's own exits (the marker, and the crash paths once
+                # the leader died) all run vllm_serve_stop, which sets
+                # _serve_stopped; the EXIT trap covers the rest, TERMing the
+                # group once and keeping the exit code it found — no grace and
+                # no KILL, those are vllm_serve_stop's, for paths that can
+                # wait.
+                vllm_serve_on_exit() {
+                  _serve_rc=$?
+                  if [ "$_serve_stopped" -eq 0 ]; then
+                    _serve_stopped=1
+                    kill -TERM -- "-$VLLM_SERVE_PID" 2>/dev/null \
+                      || kill -TERM "$VLLM_SERVE_PID" 2>/dev/null || true
+                  fi
+                  return "$_serve_rc"
+                }
+                trap vllm_serve_on_exit EXIT
+                # A SIGKILL of this script itself is the one case no trap can
+                # cover: there the batch system's job cleanup must reap the server (SLURM kills every process of the job step).
+                echo "logit-distill: rank $NODE_RANK: holding the vLLM server (pid $VLLM_SERVE_PID) until training ends; stopping when $VLLM_STOP_FILE appears (checked every 10s)"
+                while :; do
+                  # The marker is checked before the server's liveness: rank 0 can
+                  # write it in the same moment the server dies, and a training
+                  # that has ENDED is a clean stop whatever the server did.
+                  if [ -e "$VLLM_STOP_FILE" ]; then
+                    vllm_serve_stop
+                    echo "logit-distill: rank $NODE_RANK: training ended; stopped the vLLM server (pid $VLLM_SERVE_PID)"
+                    exit 0
+                  fi
+                  if ! kill -0 "$VLLM_SERVE_PID" 2>/dev/null; then
+                    break
+                  fi
+                  # Backgrounded and waited rather than a foreground sleep, so a
+                  # TERM or INT lands at once: `wait` returns on a trapped signal,
+                  # a plain sleep would defer the trap to its far end. The sleep
+                  # inherits no stdout or stderr, so one that outlives the script
+                  # holds nothing open — the checkpoint watcher's sleep, same
+                  # reason.
+                  sleep 10 </dev/null >/dev/null 2>&1 &
+                  _serve_sleep=$!
+                  wait "$_serve_sleep" || true
+                done
+                # The server exited while no marker exists: fail the job here
+                # rather than leave the trainer waiting on a dead server — trl's
+                # client would time out mid-run and fail the run anyway, later and
+                # further from the cause.
+                _serve_rc=0; wait "$VLLM_SERVE_PID" || _serve_rc=$?
+                # The leader is dead and reaped, but its engine-core children
+                # can have survived it and ignore TERM: both exits below run
+                # vllm_serve_stop so its group KILL takes them down too, each
+                # keeping its own exit code (_serve_rc, captured above — the
+                # stop must not clobber it).
+                # The marker may have landed between the check above and the
+                # liveness check: training ended, so this is still a clean stop.
+                if [ -e "$VLLM_STOP_FILE" ]; then
+                  vllm_serve_stop
+                  echo "logit-distill: rank $NODE_RANK: training ended; the vLLM server had already exited (rc=$_serve_rc)"
+                  exit 0
+                fi
+                echo "logit-distill: FATAL: the vLLM server exited (rc=$_serve_rc) before training ended; failing the job rather than leaving the trainer waiting on a dead server" >&2
+                [ "$_serve_rc" -ne 0 ] || _serve_rc=1
+                vllm_serve_stop
+                exit "$_serve_rc"
               fi
             fi
 
@@ -1178,6 +1462,72 @@ environment_configs:
               echo "logit-distill: rank $NODE_RANK: training is already done; not launching the trainer"
             else
             {%- endif %}
+            # In-allocation on-policy only: gate the trainer on every serving node
+            # being ready (#776). The serving ranks are holding the vLLM server by
+            # now (they never reach this line), and a trainer that starts before
+            # the model has loaded fails in trl's own client, whose connection
+            # wait (vllm_server_timeout) is 240s — less
+            # than a cold multi-GB load plus CUDA graph capture can take, which is
+            # why student-rollout-generator gates on /health itself. /health is
+            # vLLM's readiness route, the one trl's VLLMClient.check_server probes
+            # and student-rollout-generator's health gate uses (trl is not
+            # installed in this repo, so it is cited from there, not checked here).
+            # 1800s matches the reference launcher's allowance
+            # (student-rollout-generator's health_timeout_seconds default); a
+            # constant rather than a config knob, like the resume handshake's 900s
+            # wait above. ${VLLM_URL:-} because the block is also executed
+            # standalone by the step's tests, which do not set it; in the full
+            # script the assignment above the role split is always in effect.
+            if [ -z "${VLLM_URL:-}" ] && [ "$VLLM_SERVERS" -gt 0 ]; then
+              # The 1800s bound is WALL CLOCK, not counted sleeps: a cycle is up
+              # to 5s of probe per host plus the 10s sleep, so counting only the
+              # sleeps would let blackholed hosts (which neither refuse nor
+              # answer) hold the allocation well past the stated bound. Same
+              # count as student-rollout-generator's gate.
+              _hstart=$(date +%s)
+              _hdeadline=$(( _hstart + 1800 ))
+              # One file per serving host, holding that host's LAST probe error.
+              # Captured, never printed while the wait is still normal; only the
+              # FATAL below echoes them. The probe prints why it failed:
+              # refused, timed out, an HTTP error, or the probe itself breaking.
+              _herrs="$(mktemp -d)"
+              while :; do
+                _hdown=""
+                for _hhost in $(printf '%s\n' "$VLLM_HOSTS" | tr ',' ' '); do
+                  # The python below sits at this run block's own base indent on
+                  # purpose: YAML strips exactly that much from a literal block,
+                  # so it reaches `python -c` at column 0 — an indented first
+                  # statement is an IndentationError, and the probe would fail on
+                  # every node, forever. Same shape as student-rollout-generator's
+                  # health probe.
+                  if ! "$PYBIN" -c "
+            import sys, urllib.request
+            try:
+                urllib.request.urlopen('http://$_hhost:$VLLM_PORT/health', timeout=5)
+            except Exception as e:
+                print(f'{type(e).__name__}: {e}', file=sys.stderr)
+                sys.exit(1)
+            " 2>"$_herrs/$_hhost"; then
+                    _hdown="${_hdown:+$_hdown,}$_hhost"
+                  fi
+                done
+                [ -z "$_hdown" ] && break
+                _hnow=$(date +%s)
+                if [ "$_hnow" -ge "$_hdeadline" ]; then
+                  echo "logit-distill: FATAL: vLLM server(s) $_hdown not healthy on port $VLLM_PORT after $(( _hnow - _hstart ))s; see the serving nodes' logs." >&2
+                  for _hhost in $(printf '%s\n' "$_hdown" | tr ',' ' '); do
+                    [ -s "$_herrs/$_hhost" ] || continue
+                    echo "  last probe error for $_hhost:" >&2
+                    sed 's/^/    /' "$_herrs/$_hhost" >&2
+                  done
+                  rm -rf "$_herrs"
+                  exit 1
+                fi
+                sleep 10
+              done
+              rm -rf "$_herrs"
+              echo "logit-distill: rank $NODE_RANK: vLLM server(s) healthy after $(( $(date +%s) - _hstart ))s"
+            fi
             echo "logit-distill: rank $NODE_RANK/$NODES training ($TRAINER_NODES trainer node(s)), master $MADDR:$MPORT"
             accelerate launch \
               --num_processes $(( TRAINER_NODES * GPUS )) \
@@ -1191,6 +1541,32 @@ environment_configs:
               --output_dir "$CKPT_DIR" \
               --use_vllm={{ 'True' if config.gold_config.vllm_num_servers | int > 0 else 'False' }} \
               $VLLM_ARGS
+
+            # In-allocation on-policy only (#776): rank 0 tells the serving ranks
+            # training has ended, as soon as the trainer has exited 0 and
+            # before the checkpoint sweep/emit below — the server is not needed
+            # after training. A failed trainer never gets here (the launcher runs
+            # this script under `set -eu`, so it ends at the trainer): the job
+            # fails as a whole, and the scheduler takes the serving ranks down
+            # with it. Atomic, tmp + mv,
+            # like the rollout stop file: a serving rank must never see a
+            # half-written marker. A write that fails is a FATAL, not a warning
+            # — the alternative is the bug this closes, the servers holding the
+            # allocation to the job's time limit with nobody looking.
+            # ${VLLM_URL:-} like the health gate: the block is also executed
+            # standalone by the step's tests.
+            if [ "$NODE_RANK" = "0" ] && [ -z "${VLLM_URL:-}" ] && [ "$VLLM_SERVERS" -gt 0 ]; then
+              if mkdir -p "$(dirname "$VLLM_STOP_FILE")" \
+                && printf '%s\nlogit-distill rank 0: training exited 0\n' \
+                  "${GB_TARGETRUN_ID:-unknown}" > "$VLLM_STOP_FILE.tmp.$$" \
+                && mv -f "$VLLM_STOP_FILE.tmp.$$" "$VLLM_STOP_FILE"; then
+                echo "logit-distill: rank 0: training ended; wrote $VLLM_STOP_FILE to stop the vLLM server"
+              else
+                rm -f "$VLLM_STOP_FILE.tmp.$$" 2>/dev/null || true
+                echo "logit-distill: FATAL: could not write $VLLM_STOP_FILE, so the vLLM server(s) would hold the allocation to the job's time limit." >&2
+                exit 1
+              fi
+            fi
             {%- if done_check %}
             fi
             {%- endif %}
