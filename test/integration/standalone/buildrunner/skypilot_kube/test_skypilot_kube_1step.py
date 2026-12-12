@@ -17,8 +17,9 @@ pods, and ``step_count: 5`` pins the separate pull and the three pushes
 
 The two hf:// outputs are pushed by hfpush steps — again separate pods, reading
 the artifacts from the shared volume. :class:`libgbtest.hfpush.HfPushCleanupMixin`
-names the datasets per run in ``GBTEST_HF_PUSH_ORG``, checks they landed on the
-Hub, and deletes them, so it needs an ``HF_TOKEN`` that can write that org.
+names the datasets per run in ``GBTEST_HF_PUSH_ORG`` (required to run this test —
+it skips when the variable is unset), checks they landed on the Hub, and deletes
+them, so it needs an ``HF_TOKEN`` that can write that org.
 
 Requires the local kind cluster and its shared volume (``make kube-setup``);
 auto-skips otherwise. The env pins SkyPilot to the kind context, so pods never

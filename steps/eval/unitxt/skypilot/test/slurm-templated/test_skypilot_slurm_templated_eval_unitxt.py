@@ -24,8 +24,8 @@ source tree. That environment logs in as the shared functional ID with the key i
 the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space from
 ``~/.ssh/ibm-bluevela.key``
 (``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``). It
-also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (default
-ibm-research).
+also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (required to
+run this test — it skips when the variable is unset).
 
 IBM infrastructure through the local space, so marked ``ibm``; extended suite only.
 Skips unless the local space holds the ``BV_SSH_PRIVATE_KEY`` secret (the environment

@@ -20,7 +20,8 @@ granite.build:
   # chat-template switches, so granite-4.2's thinking stays at its template default.
   #
   # HF_TOKEN: the model pull needs none (it's public), but the results push needs
-  # write access to GBTEST_HF_PUSH_ORG (default ibm-research).
+  # write access to GBTEST_HF_PUSH_ORG (required to run this test — it skips
+  # without it; no default org).
   targets:
 
     evaluate:

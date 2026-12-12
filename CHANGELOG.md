@@ -183,6 +183,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **HF-push build tests need `GBTEST_HF_PUSH_ORG`**: build tests that push datasets to the
+  Hugging Face Hub no longer default their target org to a fixed one in the repo. The
+  `GBTEST_HF_PUSH_ORG` environment variable is now required to run them, and they skip with a
+  reason naming it when it is unset, so no test pushes to an org baked into the public repo.
+  The fixtures that pushed to a fixed org name it with the per-run `__GBTEST_HF_PUSH_ORG__` /
+  `__GBTEST_HF_PUSH_RUN__` placeholders instead, and the nightly workflow passes the org as a
+  repository variable. Set it locally to an org or user your `HF_TOKEN` can write.
+
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
