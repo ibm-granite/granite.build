@@ -41,8 +41,10 @@ Bumping a benchmark's behavior means editing `src/` or the family's
 `<family>/src/`, rebuilding the family image,
 pushing it (`make publish-image-<family> REGISTRY=quay.io/granitebuild`, and
 `publish-image-cpu-<family>` for its CPU image; `IMAGE_VERSION` defaults to the short
-SHA of the commit you build from, each publish first runs the vulnerability gate, and
-publishing refuses a tag that already exists), and re-pinning its tag in the recipe
+SHA of the commit you build from, each publish first runs the vulnerability gate,
+publishing refuses a tag that already exists, and after the push it attaches the
+image's SPDX SBOM to its digest; see [SBOMs](../README.md#sboms)), and re-pinning
+its tag in the recipe
 `parameters.yaml` — recipes under
 `recipes/evals/<family>/<benchmark>/skypilot/` choose which benchmarks a model
 family is scored on and own the image pins.
