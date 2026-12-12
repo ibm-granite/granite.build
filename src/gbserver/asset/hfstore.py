@@ -14,6 +14,7 @@ from gbcommon.uri.uri import URI
 from gbserver.asset.assetstore import Assetstore
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.constants import get_hf_token
+from gbserver.types.deployment import effective_hf_enterprise_organizations
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -52,35 +53,45 @@ class Hfstore(Assetstore):
         return {"token_secretname": token_key}
 
     def get_enterprise_organizations(self) -> Optional[List[str]]:
-        """Return the Enterprise HF org names declared in store.yaml.
+        """Return the Enterprise HF org names in force for this deployment.
 
-        Read from ``config.enterprise_organizations``. ``None`` (the key is
-        absent) means *every* org is treated as Enterprise, preserving the
-        behavior from before the enterprise/non-enterprise split; callers pass
-        the result straight to :func:`is_enterprise_hf_org`, which encodes that
-        rule.
+        Precedence is resolved by
+        :func:`gbserver.types.deployment.effective_hf_enterprise_organizations`:
+        an explicitly set ``hf_enterprise_organizations`` deployment setting
+        (``GBSERVER_HF_ENTERPRISE_ORGANIZATIONS``) wins — including an explicit
+        empty list, which means no org is Enterprise. Otherwise the store's own
+        ``config.enterprise_organizations`` (store.yaml) applies; ``None`` (the
+        key is absent) means *every* org is treated as Enterprise, preserving
+        the behavior from before the enterprise/non-enterprise split. Callers
+        pass the result straight to :func:`is_enterprise_hf_org`, which encodes
+        that rule.
 
         Returns:
-            The configured org names, or ``None`` when the key is absent.
+            The org names in force, or ``None`` when every org is Enterprise.
 
         Raises:
-            ValueError: If the key is present but is not a list.
+            ValueError: If the store.yaml key is present but is not a list.
         """
+        # Read at call time (not import time) so tests can patch it.
+        from gbserver.types import constants
+
+        store_orgs: Optional[List[str]] = None
         if (
             self.config
             and isinstance(self.config.config, dict)
             and "enterprise_organizations" in self.config.config
         ):
             orgs = self.config.config["enterprise_organizations"]
-            if orgs is None:
-                return None
-            if not isinstance(orgs, list):
-                raise ValueError(
-                    "assetstore config 'enterprise_organizations' must be a "
-                    f"list of org names, got {type(orgs).__name__}"
-                )
-            return [str(o) for o in orgs]
-        return None
+            if orgs is not None:
+                if not isinstance(orgs, list):
+                    raise ValueError(
+                        "assetstore config 'enterprise_organizations' must be a "
+                        f"list of org names, got {type(orgs).__name__}"
+                    )
+                store_orgs = [str(o) for o in orgs]
+        return effective_hf_enterprise_organizations(
+            constants.DEPLOYMENT_SETTINGS, store_orgs
+        )
 
     def get_asset_type(self, uri: URI) -> ArtifactType:
         assert isinstance(uri, HfURI)

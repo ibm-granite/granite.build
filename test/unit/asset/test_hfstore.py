@@ -12,6 +12,7 @@ from gbcommon.uri.hf import HfType, HfURI
 from gbserver.asset.hfstore import Hfstore
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.assetstoreconfig import AssetStoreConfig
+from gbserver.types.deployment import GBServerDeploymentSettings
 from gbserver.utils.template import fill_template
 
 
@@ -196,6 +197,19 @@ class TestSkypilotHfpushStepParity:
 class TestHfstoreEnterpriseOrganizations:
     """``enterprise_organizations`` from store.yaml drives the Enterprise split."""
 
+    @pytest.fixture(autouse=True)
+    def _unset_deployment_setting(self, monkeypatch):
+        """Keep the store.yaml reading hermetic.
+
+        ``get_enterprise_organizations`` also consults the process's deployment
+        settings; pin them to a fresh object so the field is unset regardless of
+        the environment the tests run in.
+        """
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(),
+        )
+
     @staticmethod
     def _store(store_config):
         return Hfstore(AssetStoreConfig(**store_config))
@@ -256,6 +270,62 @@ class TestHfstoreEnterpriseOrganizations:
         orgs = cfg["config"]["enterprise_organizations"]
         assert "ibm-research" in orgs
         assert "ibm-granite" in orgs
+
+
+class TestHfstoreEnterpriseOrganizationsSetting:
+    """The ``hf_enterprise_organizations`` deployment setting wins over
+    store.yaml, so server-side pushes honor what ``/deployment-config``
+    advertises (#951)."""
+
+    @staticmethod
+    def _store(enterprise_organizations):
+        return Hfstore(
+            AssetStoreConfig(
+                base_uri="hf:/",
+                config={"enterprise_organizations": enterprise_organizations},
+            )
+        )
+
+    @staticmethod
+    def _set_setting(monkeypatch, value):
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(hf_enterprise_organizations=value),
+        )
+
+    def test_setting_adds_an_org(self, monkeypatch):
+        """An org listed only in the setting is Enterprise; the store list loses."""
+        self._set_setting(monkeypatch, ["example-org"])
+        store = self._store(["ibm-research"])
+        assert store.get_enterprise_organizations() == ["example-org"]
+
+    def test_setting_removes_an_org(self, monkeypatch):
+        self._set_setting(monkeypatch, ["ibm-research"])
+        store = self._store(["ibm-research", "ibm-granite"])
+        assert store.get_enterprise_organizations() == ["ibm-research"]
+
+    def test_setting_empty_list_means_no_enterprise_org(self, monkeypatch):
+        """An explicit empty list is a real opt-out; it must not fall through to
+        the store list (or to None = every org Enterprise)."""
+        self._set_setting(monkeypatch, [])
+        store = self._store(["ibm-research"])
+        assert store.get_enterprise_organizations() == []
+
+    def test_setting_unset_store_list_applies(self, monkeypatch):
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(),
+        )
+        store = self._store(["ibm-research", "ibm-granite"])
+        assert store.get_enterprise_organizations() == ["ibm-research", "ibm-granite"]
+
+    def test_setting_unset_absent_key_is_none(self, monkeypatch):
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(),
+        )
+        store = self._store(None)
+        assert store.get_enterprise_organizations() is None
 
 
 class TestLsfHfpushNoResourceGroup:

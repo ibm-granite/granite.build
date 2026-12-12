@@ -88,7 +88,9 @@ class GBServerDeploymentSettings(BaseModel):
 
     hf_enterprise_organizations: Optional[List[str]] = None
     """HF organizations that use Enterprise resource groups; None means all.
-    Unset, a standalone server advertises its bundled hf store's list."""
+    When set it overrides the hf asset store's store.yaml list for the server's
+    own pushes as well as the CLI advertisement. Unset, a standalone server
+    advertises (and pushes by) its bundled hf store's list."""
 
     hf_resource_group_suffix: str = ""
     """Appended to space resource-group names (``gbspace-<space>-<suffix>``)."""
@@ -125,6 +127,41 @@ class GBServerDeploymentSettings(BaseModel):
                 "letters, digits, '.', '_' or '-'"
             )
         return value
+
+
+def effective_hf_enterprise_organizations(
+    settings: Optional["GBServerDeploymentSettings"],
+    store_organizations: Optional[List[str]],
+) -> Optional[List[str]]:
+    """The Enterprise HF org list in force: the setting wins over ``store.yaml``.
+
+    An explicitly set ``hf_enterprise_organizations`` (present in the settings'
+    ``model_fields_set``, i.e. named by ``GBSERVER_HF_ENTERPRISE_ORGANIZATIONS``
+    or a deployment config file) wins — including an explicit empty list, which
+    means *no* org is Enterprise. When unset, *store_organizations* applies as
+    given; ``None`` there means every org is Enterprise (the pre-split
+    behavior).
+
+    Both the server-side push path (:meth:`Hfstore.get_enterprise_organizations`)
+    and the ``/deployment-config`` advertisement
+    (``gbserver.api.deployment_config._enterprise_organizations``) resolve
+    through here, so the two can never disagree about the precedence.
+
+    Args:
+        settings: The deployment settings to consult (``None``: treat the
+            setting as unset).
+        store_organizations: The hf asset store's ``store.yaml`` list
+            (``config.enterprise_organizations``), or ``None`` when absent.
+
+    Returns:
+        The org names in force, or ``None`` when every org is Enterprise.
+    """
+    if (
+        settings is not None
+        and "hf_enterprise_organizations" in settings.model_fields_set
+    ):
+        return settings.hf_enterprise_organizations
+    return store_organizations
 
 
 # Field -> env var. Existing variable names are kept where one already existed.

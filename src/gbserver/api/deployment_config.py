@@ -29,6 +29,7 @@ from gbserver.types.deployment import (
     MODE_SHARED,
     MODE_STANDALONE,
     GBServerDeploymentSettings,
+    effective_hf_enterprise_organizations,
     is_standalone_server,
 )
 
@@ -87,11 +88,14 @@ def _enterprise_organizations(
     """The HF orgs the CLI treats as Enterprise (None: every org).
 
     The setting wins. Otherwise a standalone server advertises its bundled hf
-    store's list, the one its own pushes use.
+    store's list, the one its own pushes use. The precedence is shared with the
+    server-side push path via
+    :func:`gbserver.types.deployment.effective_hf_enterprise_organizations`.
     """
-    if "hf_enterprise_organizations" in settings.model_fields_set:
-        return settings.hf_enterprise_organizations
-    return _bundled_enterprise_organizations() if standalone else None
+    return effective_hf_enterprise_organizations(
+        settings,
+        _bundled_enterprise_organizations() if standalone else None,
+    )
 
 
 @lru_cache(maxsize=1)

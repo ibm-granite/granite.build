@@ -233,19 +233,27 @@ config:
 Matching is a case-insensitive **exact** match on the org name. There is no glob
 or wildcard support — `ibm-*` matches nothing, and `"*"` is a literal name.
 
+The `hf_enterprise_organizations` deployment setting
+(`GBSERVER_HF_ENTERPRISE_ORGANIZATIONS`, see
+[deployment settings](../configuration/deployment.md)) **overrides** the
+`store.yaml` list for the whole server when it is set — including an explicit
+empty list, which makes no org Enterprise. Server-side pushes and the CLI
+classify orgs by the same rule, so they can never disagree.
+
 ### Setting this for a remote space
 
 `store.yaml` is loaded server-side from the space's git repo, so for a remote
 space, edit `assetstores/hf/store.yaml` **in that space repo** and add the
 `enterprise_organizations` key shown above. There is no CLI or API to set it.
 
-> **Two places to keep in sync.** The CLI (`gb artifact push/register`) cannot
-> read `store.yaml` — it is server-side only — so it uses the list the server
-> advertises: the `hf_enterprise_organizations` deployment setting
-> (`GBSERVER_HF_ENTERPRISE_ORGANIZATIONS`, see
-> [deployment settings](../configuration/deployment.md)). A standalone server
-> without that setting advertises its bundled hf store's list. When you change
-> one, change the other.
+> **Two lists, one winner.** The CLI (`gb artifact push/register`) cannot read
+> `store.yaml` — it is server-side only — so it uses the list the server
+> advertises. When the `hf_enterprise_organizations` deployment setting is set,
+> that list wins everywhere: the server's own pushes and the advertised list
+> alike. When it is unset, a standalone server falls back to its bundled hf
+> store's `store.yaml` list, while each space's store uses its own
+> `store.yaml` — that is the file to edit, and the only case where the two can
+> drift apart.
 
 ### Opting an Enterprise org out
 
