@@ -237,14 +237,18 @@ The `hf_enterprise_organizations` deployment setting
 (`GBSERVER_HF_ENTERPRISE_ORGANIZATIONS`, see
 [deployment settings](../configuration/deployment.md)) **overrides** the
 `store.yaml` list for the whole server when it is set — including an explicit
-empty list, which makes no org Enterprise. Server-side pushes and the CLI
-classify orgs by the same rule, so they can never disagree.
+empty list, which makes no org Enterprise. When it is set, server-side pushes
+and the CLI classify orgs by the same list, so they cannot disagree.
 
 ### Setting this for a remote space
 
 `store.yaml` is loaded server-side from the space's git repo, so for a remote
 space, edit `assetstores/hf/store.yaml` **in that space repo** and add the
 `enterprise_organizations` key shown above. There is no CLI or API to set it.
+
+> **Note:** When the server sets `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS`, that
+> deployment setting overrides this file for every push, so the edit above is
+> silently ignored. Change the deployment setting instead.
 
 > **Two lists, one winner.** The CLI (`gb artifact push/register`) cannot read
 > `store.yaml` — it is server-side only — so it uses the list the server
