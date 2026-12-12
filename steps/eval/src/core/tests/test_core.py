@@ -1,9 +1,12 @@
 import json
+import os
+import shutil
+from pathlib import Path
 
 import pytest
 from granite_evals import cli, data, registry, suites
 from granite_evals.registry import Benchmark, RunConfig
-from granite_evals.results import write_results
+from granite_evals.results import _package_versions, write_results
 from granite_evals.sandbox import enroot
 from granite_evals.sandbox.enroot import enroot_uri
 from granite_evals.serving import ServerConfig, VLLMServer, server_env
@@ -160,6 +163,45 @@ def test_results_schema(tmp_path):
     assert record["smoke"] is True and record["details"] == {"extra": 1}
 
 
+def test_versions_record_the_vllm_venvs_version(tmp_path, monkeypatch):
+    # vLLM lives in the vLLM venv GRANITE_EVALS_VLLM points at, not the harness
+    # venv, so its version is read from that venv's dist-info, without importing
+    # vLLM (its mcp/filelock pins cannot share this venv). A venv-shaped
+    # directory with a fake dist-info stands in for it.
+    dist = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-0.33.0.dist-info"
+    )
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm\nVersion: 0.33.0\n"
+    )
+    # A package whose name merely starts the same way must not answer for it.
+    other = (
+        tmp_path
+        / "vllm-venv"
+        / "lib"
+        / "python3.12"
+        / "site-packages"
+        / "vllm-extra-9.9.9.dist-info"
+    )
+    other.mkdir(parents=True)
+    (other / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: vllm-extra\nVersion: 9.9.9\n"
+    )
+    monkeypatch.setenv(
+        "GRANITE_EVALS_VLLM", str(tmp_path / "vllm-venv" / "bin" / "vllm")
+    )
+    assert _package_versions(["vllm"]) == {"vllm": "0.33.0"}
+    # Unset (local dev): the harness venv's own metadata, which has no vLLM here.
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    assert "vllm" not in _package_versions(["vllm"])
+
+
 def _granite42(d):
     # Excerpts of ibm-granite/granite-4.2-3b's chat_template.jinja and plugin.
     d.mkdir()
@@ -170,6 +212,17 @@ def _granite42(d):
         '@ReasoningParserManager.register_module("granite_thinking_parser")\nclass GraniteThinkingParser: ...'
     )
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_vllm_venv(monkeypatch):
+    """The images set GRANITE_EVALS_VLLM (the vLLM venv's binary) and these tests run
+    in them at build time: start every test without it, so a command assertion means
+    the same in the image as on a laptop. Tests that need it set it themselves; the
+    in-image smoke test reads what the image set through this fixture's value."""
+    vllm = os.environ.get("GRANITE_EVALS_VLLM", "")
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    return vllm
 
 
 def test_vllm_command_resolves_granite42_parsers(tmp_path):
@@ -184,6 +237,18 @@ def test_vllm_command_resolves_granite42_parsers(tmp_path):
     assert cmd[cmd.index("--reasoning-parser-plugin") + 1] == str(
         m / "granite_thinking_parser.py"
     )
+
+
+def test_vllm_command_starts_the_vllm_venv_binary(tmp_path, monkeypatch):
+    # The images keep vLLM in a venv of its own, off PATH (images/base/README.md),
+    # and point serving at its binary through GRANITE_EVALS_VLLM; nothing else
+    # may resolve it, so the harness venv never needs vLLM installed.
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    m = _granite42(tmp_path / "m")
+    cfg = ServerConfig(model=str(m), served_model_name="g")
+    assert VLLMServer(cfg, tmp_path / "log").command()[0] == "vllm"
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", "/opt/vllm/.venv/bin/vllm")
+    assert VLLMServer(cfg, tmp_path / "log").command()[0] == "/opt/vllm/.venv/bin/vllm"
 
 
 def test_vllm_command_parsers_explicit_and_undetected(tmp_path):
@@ -215,6 +280,86 @@ def test_vllm_env_avoids_jit_sampler(monkeypatch):
     assert server_env()["VLLM_USE_FLASHINFER_SAMPLER"] == "1"
 
 
+def _fake_vllm_venv(tmp_path):
+    # A venv-shaped stand-in: the vLLM binary the variable points at, plus the
+    # helper (ninja) that only the vLLM venv's bin carries.
+    bin_dir = tmp_path / "vllm-venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    for tool in ("vllm", "ninja"):
+        (bin_dir / tool).write_text("#!/bin/sh\n")
+        (bin_dir / tool).chmod(0o755)
+    return bin_dir
+
+
+def test_vllm_env_puts_the_vllm_venvs_bin_first(tmp_path, monkeypatch):
+    # vLLM and torch launch helpers such as ninja by name at serve time, and
+    # those live only in the vLLM venv's bin: the child gets that bin first on
+    # PATH (once, even when the inherited PATH already carries it) and the venv
+    # root in VIRTUAL_ENV.
+    bin_dir = _fake_vllm_venv(tmp_path)
+    harness_bin = tmp_path / "harness-venv" / "bin"
+    harness_bin.mkdir(parents=True)
+    (harness_bin / "ninja").write_text("#!/bin/sh\n")
+    (harness_bin / "ninja").chmod(0o755)
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", str(bin_dir / "vllm"))
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join([str(harness_bin), str(bin_dir), "/usr/bin"])
+    )
+    env = server_env()
+    path = env["PATH"].split(os.pathsep)
+    assert path[0] == str(bin_dir)
+    assert path.count(str(bin_dir)) == 1
+    assert str(harness_bin) in path[1:] and "/usr/bin" in path
+    assert env["VIRTUAL_ENV"] == str(bin_dir.parent)
+    assert shutil.which("ninja", path=env["PATH"]) == str(bin_dir / "ninja")
+
+
+def test_vllm_env_without_the_venv_variable_is_unchanged(monkeypatch):
+    monkeypatch.delenv("GRANITE_EVALS_VLLM", raising=False)
+    assert server_env() == {"VLLM_USE_FLASHINFER_SAMPLER": "0", **os.environ}
+
+
+def test_vllm_env_with_a_bare_vllm_name_is_unchanged(monkeypatch):
+    # A bare name has an empty dirname, and an empty PATH entry would mean the
+    # current directory: it behaves exactly as when the variable is unset.
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", "vllm")
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    env = server_env()
+    assert env["PATH"] == os.environ["PATH"]
+    assert "VIRTUAL_ENV" not in env
+
+
+def test_vllm_env_with_a_relative_vllm_path_is_unchanged(monkeypatch):
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", "some/venv/bin/vllm")
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    env = server_env()
+    assert env["PATH"] == os.environ["PATH"]
+    assert "VIRTUAL_ENV" not in env
+
+
+def test_vllm_env_leaves_the_process_environment_alone(tmp_path, monkeypatch):
+    bin_dir = _fake_vllm_venv(tmp_path)
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", str(bin_dir / "vllm"))
+    before = dict(os.environ)
+    env = server_env()
+    assert dict(os.environ) == before
+    assert env["PATH"] != before["PATH"] and env["VIRTUAL_ENV"] == str(bin_dir.parent)
+
+
+def test_vllm_env_resolves_the_image_vllm_venvs_tools(_no_vllm_venv, monkeypatch):
+    # In-image smoke test: it skips wherever the real vLLM venv does not exist
+    # (a laptop) and runs in the family images' in-image test pass, where the
+    # image set GRANITE_EVALS_VLLM. The child's PATH must resolve the vLLM
+    # venv's own helper and interpreter, not the harness venv's.
+    if not _no_vllm_venv or not Path(_no_vllm_venv).is_file():
+        pytest.skip("no vLLM venv: only runs in the family images")
+    monkeypatch.setenv("GRANITE_EVALS_VLLM", _no_vllm_venv)
+    bin_dir = os.path.dirname(_no_vllm_venv)
+    env = server_env()
+    assert shutil.which("ninja", path=env["PATH"]) == os.path.join(bin_dir, "ninja")
+    assert shutil.which("python", path=env["PATH"]) == os.path.join(bin_dir, "python")
+
+
 def test_cli_list(capsys):
     assert cli.main(["list", "--suite", "granite42"]) == 0
     out = capsys.readouterr().out
@@ -232,9 +377,10 @@ def test_dockerfile_extras_run_without_project_uv_config():
     if not dockerfiles:  # the image build runs the tests without the family dirs
         pytest.skip("no family Dockerfiles (inside the image)")
     for dockerfile in dockerfiles:
+        text = dockerfile.read_text()
         # Re-join continuation lines so a RUN and its command read as one string.
         runs = []
-        for line in dockerfile.read_text().splitlines():
+        for line in text.splitlines():
             if line.startswith("RUN"):
                 runs.append(line)
             elif runs and runs[-1].endswith("\\"):
@@ -242,3 +388,15 @@ def test_dockerfile_extras_run_without_project_uv_config():
         for run in runs:
             if "/tmp/extras/" in run and ".sh" in run:
                 assert "UV_NO_CONFIG=1 bash" in run, dockerfile.name
+        # Every family image builds FROM the shared base (the ARG the Makefile
+        # fills; no default, so an unset one fails the build, not the run), and
+        # every sync is --inexact: a family layer may only add to the base
+        # (replacing or deleting a base file leaves overlay whiteouts, which
+        # SLURM's unprivileged image import cannot apply).
+        assert "ARG EVAL_BASE\nFROM ${EVAL_BASE}" in text, dockerfile.name
+        assert "FROM python:" not in text and "AS sysdeps" not in text, dockerfile.name
+        syncs = [r for r in runs if r.startswith("RUN uv sync")]
+        assert syncs, dockerfile.name
+        for sync in syncs:
+            assert "--inexact" in sync, dockerfile.name
+            assert "--extra serve" not in sync, dockerfile.name

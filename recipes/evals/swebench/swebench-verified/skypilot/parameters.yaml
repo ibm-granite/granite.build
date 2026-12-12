@@ -22,8 +22,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/swebench/images/gpu:136b0f80"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/swebench/images/cpu:136b0f80"
+IMAGE: "quay.io/granitebuild/steps/eval/swebench/images/gpu:f866aa72"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/swebench/images/cpu:f866aa72"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""

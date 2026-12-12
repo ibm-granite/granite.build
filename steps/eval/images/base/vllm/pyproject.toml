@@ -1,0 +1,56 @@
+[project]
+name = "eval-vllm-env"
+version = "0.1.0"
+description = "The vLLM serving environment for the eval base GPU image: vLLM and the torch stack it forces, in a virtualenv of their own (images/base/README.md)"
+# 3.12 EXACTLY, as a range of one minor version: the base image's interpreter is
+# the CPython 3.12 of python:3.12-slim-bookworm, and an open upper bound would
+# let a re-lock resolve a graph for an interpreter the image does not ship. A
+# different minor fails loudly at `uv sync --locked` instead of quietly
+# re-resolving a different dependency graph. Same convention as
+# steps/train/distill/images/gpu/pyproject.toml.
+requires-python = "==3.12.*"
+
+# vLLM lives here and NOT in the harness venv (/opt/granite-evals/.venv) because
+# vLLM >= 0.32 cannot share an environment with the eval harnesses: it requires
+# mcp>=2.2.0 and filelock>=3.20.3, while nemo-skills 0.7.0 (the bird, ifbench
+# and nemoskills families) requires mcp<2.0 and bfcl-eval pins filelock==3.20.0.
+# Upstream NeMo-Skills runs vLLM in its own environment for the same reason, and
+# granite-evals starts it as a separate process anyway
+# (src/core/granite_evals/serving.py, `vllm serve ...`).
+#
+# The four pins below are taken exactly from the distill GPU image,
+# steps/train/distill/images/gpu/{pyproject.toml,uv.lock}, so the serving code
+# paths here run the stack that image was validated with;
+# test/unit/asset/test_eval_base_shared_set.py fails if they drift. The harness
+# env of the same image installs torch, transformers and tokenizers at these
+# versions too (src/core's torch-stack extra, constrained to them).
+dependencies = [
+    # 0.33.0, the distill GPU image's version: every release before 0.22.0
+    # carries a CRITICAL OpenAI-server auth bypass, 0.33.0 has no known
+    # advisory, and it is the newest release inside the range the distill
+    # image's trl declares (vllm>=0.23,<0.34). Recorded in the image as LABEL
+    # org.granitebuild.vllm-version. Forces torch==2.14.0 and
+    # transformers>=5.16.1,<5.21, the two pins below.
+    "vllm==0.33.0",
+    # The torch build vLLM 0.33.0's default wheel is compiled against (the
+    # CUDA 13.0 build from PyPI; no index pin needed). Brings triton 3.8.0
+    # with it.
+    "torch==2.14.0",
+    # The transformers vLLM 0.33.0 allows (>=5.16.1,<5.21; 5.20.2 is the newest
+    # in that range).
+    "transformers==5.20.2",
+    # Pinned alongside transformers: transformers' own range admits more than
+    # one release.
+    "tokenizers==0.23.3",
+]
+
+[tool.uv]
+# Not a package in its own right -- this pyproject.toml exists only so
+# uv lock / uv sync can produce the venv for the base image, as in every other
+# step environment in this repo.
+package = false
+# The GPU base image is linux/amd64 only (the Makefile builds --platform
+# linux/amd64), so the lock resolves for that platform alone: no darwin or win32
+# wheels, and no marker-split packages a family comparison would have to
+# disambiguate.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

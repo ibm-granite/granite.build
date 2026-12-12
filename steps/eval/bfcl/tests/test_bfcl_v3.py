@@ -786,7 +786,7 @@ OVER_LENGTH = {"object": "error", "type": "BadRequestError", "code": 400, "param
 
 
 def test_a_tokenize_that_length_checks_counts_an_over_length_prompt(fake_vllm, quick_retries):
-    """vLLM 0.27.1's /tokenize never length-checks (TokenizeParams has no
+    """vLLM 0.33.0's /tokenize never length-checks (TokenizeParams has no
     max_total_tokens), so an over-length prompt is counted, sent, rejected with a 400 and
     scored as the entry's wrong answer, as in BFCL's prompt mode. Should an upgrade's
     /tokenize reject it with vLLM's over-length 400 instead, it still is: the count is
