@@ -193,6 +193,11 @@ echo "openinstruct-sft: training on ${num_gpus} GPU(s) into ${stage}"
 # --- register ----------------------------------------------------------------------
 # A run that saved no model must never register an artifact.
 [ -f "$stage/config.json" ] || fail "training finished but ${stage} has no config.json; no model was saved."
+# Make the saved model ready to serve (base model's dtype, RoPE values at the top
+# level of config.json, published tokenizer defaults) before it is registered.
+# `python` is the image venv's, first on PATH. See openinstruct_sft_finalize.py.
+python "${script_dir}/openinstruct_sft_finalize.py" --model-dir "$stage" --base-model "$base_model" \
+  || fail "the saved model in ${stage} could not be finalized; nothing was registered."
 rm -rf "$out_dir"
 mv "$stage" "$out_dir"
 echo "GB_STEP_METADATA_KEY:open_instruct_commit GB_STEP_METADATA_VALUE:${OPEN_INSTRUCT_COMMIT:-unknown}"

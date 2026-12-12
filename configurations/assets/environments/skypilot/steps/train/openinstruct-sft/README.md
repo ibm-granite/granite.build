@@ -238,6 +238,37 @@ The model is written to `<output_path>.partial` first. It is moved to `output_pa
 only after training saved a `config.json`. A run that saves no model registers
 nothing.
 
+Before the move, the step makes the saved model ready to serve. Each change is
+printed as an `openinstruct-sft: finalize:` line in the log:
+
+- **Weights in the base model's dtype.** FSDP saves its float32 master weights, so
+  a bf16 base model would come out twice the size, and vLLM serves float32
+  checkpoints in float16 by default. Floating-point tensors are cast to the dtype
+  the base model's `config.json` records, which is then written as both `dtype` and
+  `torch_dtype`. A base model that records no dtype keeps the saved weights.
+- **One copy of a tied embedding matrix.** With `tie_word_embeddings: true`, FSDP's
+  gathered state dict stores the shared matrix twice, as `lm_head.weight` and the
+  input embedding. A bit-identical `lm_head.weight` is dropped (205 MB of the
+  350m model). One that differs is refused: consumers of a tied config would use
+  the input embedding for both and serve a model that was not trained.
+- **RoPE settings at the top level of `config.json`.** transformers 5 writes them
+  only inside `rope_parameters`. vLLM and other consumers on the transformers 4
+  schema read the top-level `rope_theta`; without it, granite 4 is served at RoPE
+  base 10,000 instead of 10,000,000. Every numeric value in a nested
+  `*_parameters` dict is copied to the top level, and the nested dict is kept.
+  `use_cache` is turned back on, and keys holding transformers 5's `__float__`
+  value are dropped.
+- **Published tokenizer defaults.** `padding_side` is set to `right` (training
+  pads left), the load-time keys `is_local` and `local_files_only` are removed, and
+  `tokenizer.json`'s truncation and padding are cleared. `tokenizer_class` is kept
+  as the base model has it, except transformers 5's `TokenizersBackend`, which is
+  written as `PreTrainedTokenizerFast` so that transformers 4 can load it.
+
+These are the rules `space://steps/aux/hf-export` applies to a training
+checkpoint, so the output needs no export step. If the model cannot be finalized
+(for example, a nested RoPE value disagrees with the top-level one), the step
+fails and registers nothing.
+
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example

@@ -25,6 +25,7 @@ src/                        baked into the image at /opt/openinstruct-sft/
   openinstruct_sft_guard.sh   on-node checks of the staged base_model/dataset paths
   openinstruct_sft_setup.sh   image sanity check: finetune.py present, training stack imports
   openinstruct_sft_run.sh     GPU count, ClearML on/off, accelerate launch, swap, markers
+  openinstruct_sft_finalize.py  the saved model made ready to serve: base dtype, tied head, config, tokenizer
   accelerate/                 accelerate configs accelerate_config can name
     fsdp_full_shard.yaml        FSDP full shard, transformer-based wrap
 patches/                    build-time patches applied to upstream Open-Instruct
@@ -43,6 +44,7 @@ test/                       unit tests at the root; one dir per cluster build te
   test_fork_parity_patches.py
   test_openinstruct_sft_guard_sh.py
   test_openinstruct_sft_run_sh.py
+  test_openinstruct_sft_finalize.py  the weight-cast tests run in the image; they skip without torch
   test_openinstruct_sft_setup_sh.py
   test_skypilot_train_openinstruct_sft_render.py
   aws/test_skypilot_aws_train_openinstruct_sft.py                   real EC2 (A10G:1)
@@ -84,7 +86,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 
 ## Image
 
-`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-11`. It holds:
+`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-12`. It holds:
 
 | Part | Pin |
 |---|---|
@@ -188,8 +190,12 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
-Result for `oi-v0.3.0-11`, the shipped image (trivy 0.76.2 and osv-scanner 2.7.1,
-both run 2026-12-11 on the `--no-cache` build):
+Result for `oi-v0.3.0-12`, the shipped image (trivy 0.76.2 and osv-scanner 2.7.1,
+both run 2026-12-12): the same as `-11`'s below. `-12` adds only the finalize script
+to `src/`; its packages are `-11`'s.
+
+Result for `oi-v0.3.0-11` (trivy 0.76.2 and osv-scanner 2.7.1, both run 2026-12-11
+on the `--no-cache` build):
 
 - trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 48 CRITICAL have no fix, all in Ubuntu's
   `linux-libc-dev`. 883 HIGH, 83 of them fixable, tracked in #567. The counts are
@@ -228,7 +234,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
 
-The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-11`), not the
+The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-12`), not the
 per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
@@ -252,7 +258,7 @@ credentials"), then:
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot image publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-11
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-12
 ```
 
 `publish-image` refuses a tag that already exists, so bump `IMAGE_VERSION` (see
@@ -320,7 +326,8 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 | `test_skypilot_train_openinstruct_sft_render.py` | the template rendered with gbserver's strict renderer: identity and I/O schema, the shared monitor and its `Step:` rule (a real `finetune.py` progress line through gbserver's log parser gives the whole line as the message), no GPU request, both blocks pull in the shared macros, the `single_node` declaration (gbserver refuses 2 nodes; the template leaves `num_nodes` to it), the `docker:` prefix (including `.sqsh`), valid bash, every `raise_error` (data source, mixer and splits shape, `output`, no GPU request, `deepspeed_config`, `clearml_enabled`, step-owned flags and their `no_*` forms, any other `no_*` key, abbreviations of step-owned flags, non-bare keys, map and empty-list `args`), flags sharing a step-owned stem still pass, and the guard and run argv (defaults, bound dataset, splits, `args` rendering, ClearML mode, output path) |
 | `test_openinstruct_sft_guard_sh.py` | staged-path checks: empty or unrendered `base_model`, missing dir, no `config.json`, missing dataset, a `tokenized_dataset` that is missing, unrendered or not a `save_to_disk` dir, a missing `chat_template_path`, unknown option; valid paths pass silently |
 | `test_openinstruct_sft_setup_sh.py` | the image check: passes on a good image, fails without `finetune.py` or when the training stack does not import |
-| `test_openinstruct_sft_run_sh.py` | the `accelerate launch` argv and cwd, step-owned flags before build args, no-DeepSpeed, GPU count (SkyPilot, `nvidia-smi` fallback, none), ClearML off/on/auto and default names with `WANDB_MODE=disabled`, the staging swap and re-run, refusing a non-model `output_path` or one overlapping `base_model` (same, inside, containing, via a symlink, or at the staging dir), no marker without a model, and the markers last and absolute, an `accelerate_config` passed as `--config_file` and refused with DeepSpeed, a `/` or a missing file |
+| `test_openinstruct_sft_run_sh.py` | the `accelerate launch` argv and cwd, step-owned flags before build args, no-DeepSpeed, GPU count (SkyPilot, `nvidia-smi` fallback, none), ClearML off/on/auto and default names with `WANDB_MODE=disabled`, the staging swap and re-run, refusing a non-model `output_path` or one overlapping `base_model` (same, inside, containing, via a symlink, or at the staging dir), no marker without a model, the finalize call on the staged model before the swap (and nothing registered when it fails), the markers last and absolute, an `accelerate_config` passed as `--config_file` and refused with DeepSpeed, a `/` or a missing file |
+| `test_openinstruct_sft_finalize.py` | the finalize rules: RoPE and other nested numeric values copied to the top level of `config.json` (a disagreeing pair refused), `use_cache` on, the `__float__` sentinel dropped, the base model's dtype recorded as `dtype` and `torch_dtype`, `padding_side` right, load-time keys removed, `TokenizersBackend` renamed, `tokenizer.json`'s truncation and padding cleared; a base model with no dtype keeps the weights, one with an unknown dtype or a model with no weights is refused; the same results as `space://steps/aux/hf-export`'s rules (skips without that source); the weight cast (float tensors only, unchanged files untouched, a sharded index's `total_size`) and the tied `lm_head.weight` (dropped when bit-identical to the input embedding, also from its own shard with the index rewritten; refused when it differs; left alone untied, with no `tie_word_embeddings`, or with no single matching embedding) need torch and skip without it |
 | `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested, no step-owned `args` (parsed from the template's `owned` list, 20 names), single node, the BlueVela GPU matching the environment's constraint, every exemplar parameter defined |
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.

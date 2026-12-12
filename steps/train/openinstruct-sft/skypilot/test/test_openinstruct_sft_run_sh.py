@@ -2,9 +2,11 @@
 
 """Unit tests for src/openinstruct_sft_run.sh.
 
-`accelerate` and `nvidia-smi` are stubs on PATH: the fake accelerate logs its argv,
-cwd and tracking env, then (like finetune.py) writes config.json into the
---output_dir it was given, unless told not to. So these pin the SHELL the step
+`accelerate`, `nvidia-smi` and `python` are stubs on PATH: the fake accelerate logs
+its argv, cwd and tracking env, then (like finetune.py) writes config.json into the
+--output_dir it was given, unless told not to; the fake python logs the finalize
+call and marks the model it was handed (test_openinstruct_sft_finalize.py covers
+the real finalize). So these pin the SHELL the step
 runs: the launch argv, ClearML on/off, the staging swap, and the markers. Real
 training is the build tests' job.
 """
@@ -37,6 +39,20 @@ if not os.environ.get("FAKE_NO_MODEL"):
 PY
 """
 
+# The image venv's `python`, which the run script calls only for the finalize step.
+_PYTHON = """#!/usr/bin/env bash
+python3 - "$@" <<'PY'
+import json, os, sys
+argv = sys.argv[1:]
+with open(os.environ["FIN_LOG"], "w") as f:
+    json.dump(argv, f)
+if os.environ.get("FAKE_FINALIZE_FAIL"):
+    sys.exit(1)
+d = argv[argv.index("--model-dir") + 1]
+open(os.path.join(d, "finalized"), "w").write("")
+PY
+"""
+
 
 def _exe(path: pathlib.Path, body: str) -> None:
     path.write_text(body)
@@ -49,6 +65,7 @@ def node(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _exe(bin_dir / "accelerate", _ACCELERATE)
+    _exe(bin_dir / "python", _PYTHON)
     _exe(
         bin_dir / "nvidia-smi",
         'echo "GPU 0: NVIDIA A10G (UUID: x)"\necho "GPU 1: NVIDIA A10G (UUID: y)"\n',
@@ -84,6 +101,7 @@ def _run(
         "HOME": str(tmp),
         "OPEN_INSTRUCT_HOME": str(home),
         "ACC_LOG": str(tmp / "acc.json"),
+        "FIN_LOG": str(tmp / "finalize.json"),
         "SKYPILOT_NUM_GPUS_PER_NODE": "1",
         "OPEN_INSTRUCT_COMMIT": "26de99604002d6a7b25a2c5f2ee880e388a21dca",
     }
@@ -352,6 +370,31 @@ class TestOutput:
         assert proc.returncode == 1
         assert "no config.json" in proc.stderr
         assert _markers(proc) == []
+
+    def test_finalized_before_registering(self, node):
+        proc, _ = _run(node)
+        assert proc.returncode == 0, proc.stderr
+        argv = json.loads((node[0] / "finalize.json").read_text())
+        assert argv[0].endswith("/openinstruct_sft_finalize.py")
+        assert argv[1:] == [
+            "--model-dir",
+            str(node[3] / "model_output.partial"),
+            "--base-model",
+            "/staged/base",
+        ]
+        # It ran on the staged model, which then became output_path.
+        assert (node[3] / "model_output" / "finalized").is_file()
+
+    def test_finalize_failure_registers_nothing(self, node):
+        proc, _ = _run(node, env={"FAKE_FINALIZE_FAIL": "1"})
+        assert proc.returncode == 1
+        assert "could not be finalized" in proc.stderr
+        assert _markers(proc) == []
+        assert not (node[3] / "model_output").exists()
+
+    def test_no_model_saved_is_not_finalized(self, node):
+        _run(node, env={"FAKE_NO_MODEL": "1"})
+        assert not (node[0] / "finalize.json").exists()
 
     def test_training_failure_propagates(self, node):
         proc, _ = _run(node, env={"FAKE_FAIL": "1"})
