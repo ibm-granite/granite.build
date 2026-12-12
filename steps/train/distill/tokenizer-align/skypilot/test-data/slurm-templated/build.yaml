@@ -1,0 +1,43 @@
+granite.build:
+  name: distill-tokenizer-align-smoke
+  # Smoke build for the tokenizer-align step on the SLURM cluster (SkyPilot / SLURM).
+  #
+  # SUCCESS proves the SLURM path: the environment's shared image cache imports the
+  # CPU image on a cold cache, hfpull stages the teacher and student models onto
+  # shared storage, the tokenizer overlay and retag run on CPU, and the three
+  # artifacts (retagged_student, teacher_overlay, student_overlay) plus the
+  # distill_code_commit metadata are registered.
+  targets:
+    align:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+        student:
+          uri: hf:///ibm-granite/granite-4.0-350m-base
+          type: model
+      outputs:
+        retagged_student:
+          uri: "env://{{ binding.path }}"
+          type: model
+        teacher_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+        student_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/tokenizer-align
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            align_config:
+              out_dir: align-smoke
+              dry_run: false
