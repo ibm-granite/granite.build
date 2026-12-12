@@ -17,7 +17,7 @@ from granite_evals.serving import ServerConfig, VLLMServer, server_env
             "docker://swebench/sweb.eval.x86_64.a_1776_b-1:latest",
         ),
         ("docker.io/swebench/x:latest", "docker://swebench/x:latest"),
-        ("us.icr.io/ns/img:1.0", "docker://us.icr.io#ns/img:1.0"),
+        ("registry.example.com/ns/img:1.0", "docker://registry.example.com#ns/img:1.0"),
         ("localhost:5000/img", "docker://localhost:5000#img"),
     ],
 )
@@ -56,12 +56,12 @@ def test_enroot_sandbox_localhost_is_ipv4(tmp_path, monkeypatch):
 
 
 def test_ipv4_localhost():
-    bluevela = (
+    rhel_hosts = (
         "127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4\n"
         "::1         localhost localhost.localdomain localhost6 localhost6.localdomain6\n"
         "10.0.0.5 node5 # compute\n"
     )
-    assert enroot.ipv4_localhost(bluevela) == (
+    assert enroot.ipv4_localhost(rhel_hosts) == (
         "127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4\n"
         "::1 localhost.localdomain localhost6 localhost6.localdomain6\n"
         "10.0.0.5 node5 # compute\n"
