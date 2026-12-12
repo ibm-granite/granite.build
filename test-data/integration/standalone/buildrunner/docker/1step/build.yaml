@@ -8,9 +8,9 @@ granite.build:
           uri: hf:///datasets/ibm-research/vira-intents-live
       outputs:
         output_model1:
-          uri: hf://huggingface.co/datasets/ibm-research/test-output1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/example-org/test-output1_{{ binding.path | short_hash }}
         output_model2:
-          uri: hf://huggingface.co/datasets/ibm-research/test-output2_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/example-org/test-output2_{{ binding.path | short_hash }}
       steps:
         - step_uri: space://steps/command
           config:

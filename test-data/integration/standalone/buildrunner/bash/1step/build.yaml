@@ -37,11 +37,13 @@ granite.build:
           type: fileset
         hf_output:
           # Real HF push in the extended/nightly suite (uses the CI HF_TOKEN
-          # secret), mirroring the docker/1step fixture. short_hash keeps the repo
-          # name unique per run. The command below writes a real, non-empty file
-          # for this output because HfURI.push() reads it (existence + non-empty
-          # checks); env push, by contrast, is a shared-FS no-op.
-          uri: hf://huggingface.co/datasets/ibm-research/gb-bash-1step-out_{{ binding.path | short_hash }}
+          # secret), mirroring the docker/1step fixture. HfPushCleanupMixin
+          # (libgbtest.hfpush) fills in the __GBTEST_HF_PUSH_*__ tokens per run
+          # (org from the required GBTEST_HF_PUSH_ORG), checks the push landed,
+          # and deletes the dataset. The command below writes a real, non-empty
+          # file for this output because HfURI.push() reads it (existence +
+          # non-empty checks); env push, by contrast, is a shared-FS no-op.
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/gb-bash-1step-out___GBTEST_HF_PUSH_RUN__
           type: fileset
       steps:
         - step_uri: space://steps/command

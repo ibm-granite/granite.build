@@ -25,6 +25,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.hfpush import HfPushCleanupMixin
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
@@ -37,7 +38,7 @@ pytestmark = pytest.mark.ibm
 @requires_env("HF_TOKEN")
 # above buildtest.yaml's timeout_minutes (30); pyproject's global 1200s would kill it first
 @pytest.mark.timeout(2100)
-class TestLsf1Step(AbstractYamlBuildRunnerTest):
+class TestLsf1Step(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """Single command step on native LSF, real hf:// I/O."""
 
     def _get_yaml_spec_dir(self) -> Path:

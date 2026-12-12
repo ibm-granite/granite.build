@@ -13,9 +13,9 @@ granite.build:
           uri: "env:///tmp/gb-env-input.txt"
       outputs:
         output_model1:
-          uri: hf://huggingface.co/datasets/ibm-research/skypilot-slurm-hf-test1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/skypilot-slurm-hf-test1___GBTEST_HF_PUSH_RUN__
         output_model2:
-          uri: hf://huggingface.co/datasets/ibm-research/skypilot-slurm-hf-test2_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/skypilot-slurm-hf-test2___GBTEST_HF_PUSH_RUN__
         # env:// output: registered inline (pushasset_envstore) from the artifact
         # marker the command emits below. `type` is required for env:// outputs.
         # The path is arbitrary (env:// push/pull are no-ops); it just has to be

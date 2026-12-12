@@ -17,7 +17,8 @@ granite.build:
   # node), reads the bound path, writes its own real file, and registers `out2`.
   # Exercises cross-target output -> input binding over real HuggingFace I/O.
   #
-  # Requires HF_TOKEN with write access to the ibm-research output repos.
+  # Requires HF_TOKEN with write access to the GBTEST_HF_PUSH_ORG output repos
+  # (no default org; the test skips without it).
   targets:
     first:
       environment_uri: space://home/environments/skypilot-slurm
@@ -28,10 +29,12 @@ granite.build:
           uri: hf:///datasets/ibm-research/vira-intents-live
       outputs:
         # Real hf:// output — buildrunner queues an hfpush step that uploads the
-        # file the command registers via the GB_ARTIFACT marker below. The repo
-        # name is suffixed so concurrent/repeat runs don't collide.
+        # file the command registers via the GB_ARTIFACT marker below. The
+        # __GBTEST_HF_PUSH_*__ tokens are filled in per run by HfPushCleanupMixin
+        # (libgbtest.hfpush), which also checks the push landed and deletes the
+        # dataset, so concurrent/repeat runs don't collide.
         out1:
-          uri: hf://huggingface.co/datasets/ibm-research/slurm-templated-hf-2target-out1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/slurm-templated-hf-2target-out1___GBTEST_HF_PUSH_RUN__
       steps:
         - step_uri: space://steps/command
           config:
@@ -73,7 +76,7 @@ granite.build:
           binding: first.out1
       outputs:
         out2:
-          uri: hf://huggingface.co/datasets/ibm-research/slurm-templated-hf-2target-out2_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/slurm-templated-hf-2target-out2___GBTEST_HF_PUSH_RUN__
       steps:
         - step_uri: space://steps/command
           config:
