@@ -5,12 +5,19 @@ granite.build:
       environment_uri: space://environments/docker
       inputs:
         input_model:
+          # Really downloaded from the Hub in the extended/nightly suite
+          # (HF mocking is off in live mode); mocked in the fast/mock suites.
           uri: hf:///datasets/ibm-research/vira-intents-live
       outputs:
+        # Real HF pushes in the extended/nightly suite (uses the CI HF_TOKEN
+        # secret), mirroring the bash/1step fixture. HfPushCleanupMixin
+        # (libgbtest.hfpush) fills in the __GBTEST_HF_PUSH_*__ tokens per run
+        # (org from the required GBTEST_HF_PUSH_ORG), checks the pushes landed,
+        # and deletes the datasets.
         output_model1:
-          uri: hf://huggingface.co/datasets/example-org/test-output1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/test-output1___GBTEST_HF_PUSH_RUN__
         output_model2:
-          uri: hf://huggingface.co/datasets/example-org/test-output2_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/test-output2___GBTEST_HF_PUSH_RUN__
       steps:
         - step_uri: space://steps/command
           config:
