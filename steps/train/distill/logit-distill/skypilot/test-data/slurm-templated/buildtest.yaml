@@ -1,0 +1,36 @@
+# YAML spec for test_skypilot_slurm_templated_distill_gold.py.
+
+# Runs the distill-gold step on the SkyPilot SLURM environment with a small model
+# pair, proving the multi-node path end to end: two allocated nodes, per-node
+# rank, the config rendered inside the container, and a checkpoint registered.
+
+targets:
+  - align
+  - corpus
+  - gold-smoke
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 3
+  - target_name: corpus
+    step_count: 2                # hfpull(source_dataset) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+  - target_name: gold-smoke
+    step_count: 1                # all inputs are bindings, no hfpull  # provisional, calibrate on the cluster
+    input_artifact_count: 3
+    output_artifact_count: 1
+    expected_steps:
+      - metadata_matches:
+          distill_code_commit: "^[0-9a-f]{40}$"
+        config:
+          gold_config:
+            run_name: "gold-smoke"
+            use_liger_fused_jsd: false
+            vllm_num_servers: 0
+space_uri: ../../space
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 180

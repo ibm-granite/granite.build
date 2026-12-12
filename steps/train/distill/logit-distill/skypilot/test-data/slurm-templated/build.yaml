@@ -1,0 +1,113 @@
+granite.build:
+  name: distill-gold-smoke
+  # Smoke build for the logit-distill step on the SLURM cluster (SkyPilot / SLURM).
+  #
+  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset,
+  # align builds the overlay dirs, data-prep builds the corpus, and the 2-node
+  # training run's per-node ranks, NCCL collectives, config rendering inside the
+  # container and checkpoint publication all succeed. Everything expensive is scaled
+  # down; the multi-node plumbing is what is under test.
+  targets:
+    align:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+        student:
+          uri: hf:///ibm-granite/granite-4.0-350m-base
+          type: model
+      outputs:
+        retagged_student:
+          uri: "env://{{ binding.path }}"
+          type: model
+        teacher_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+        student_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/tokenizer-align
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            align_config:
+              out_dir: align
+
+    corpus:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        tokenizer:
+          binding: align.retagged_student
+        source_dataset:
+          uri: hf:///datasets/allenai/tulu-3-sft-personas-algebra
+          type: dataset
+      outputs:
+        corpus:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/train/distill/data-prep
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            corpus_config:
+              out_dir: corpus-smoke
+              max_length: 4096
+              max_examples: 64
+              eval_fraction: 0.0
+
+    gold-smoke:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          binding: align.teacher_overlay
+        student:
+          binding: align.student_overlay
+        corpus:
+          binding: corpus.corpus
+      outputs:
+        checkpoint:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/logit-distill
+          config:
+            poll_interval_seconds: 30
+            log_retrieval_interval_seconds: 30
+            compute_config:
+              num_nodes: 2
+              num_gpus_per_node: 1
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                memory: 96
+            gold_config:
+              run_name: gold-smoke
+              max_length: 2048
+              max_completion_length: 512
+              save_steps: 5
+              save_total_limit: 2
+              logging_steps: 1
+              dataset_num_proc: 4
+              gradient_accumulation_steps: 1
+              max_steps: 10
+              lmbda: 0.0
+              vllm_num_servers: 0
+              nccl_enable_monitoring: true
+              nccl_timeout_ms: 600000
+              nccl_debug: "INFO"
+              nccl_debug_subsys: "INIT,NET"
