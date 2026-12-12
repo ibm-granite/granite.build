@@ -1,0 +1,107 @@
+granite.build:
+  name: distill-eval-smoke
+  # Smoke build for the teacher-divergence step on the SLURM cluster (SkyPilot / SLURM).
+  #
+  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset,
+  # align builds the retagged tokenizer, data-prep writes the eval split, and the
+  # eval step loads both models on a GPU and measures jsd, kld, rkld and entropy
+  # on the held-out corpus in one forward pass.
+  #
+  # Three targets because this step's inputs are both produced by the pipeline:
+  # the student must be a retagged model whose tokenizer agrees with the teacher's,
+  # and the corpus must be an eval split that data-prep writes.
+  targets:
+    align:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+        student:
+          uri: hf:///ibm-granite/granite-4.0-350m-base
+          type: model
+      outputs:
+        retagged_student:
+          uri: "env://{{ binding.path }}"
+          type: model
+        teacher_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+        student_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/tokenizer-align
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            align_config:
+              out_dir: align
+
+    corpus:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        tokenizer:
+          binding: align.retagged_student
+        source_dataset:
+          uri: hf:///datasets/allenai/tulu-3-sft-personas-algebra
+          type: dataset
+      outputs:
+        corpus:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/train/distill/data-prep
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                memory: 32
+            corpus_config:
+              out_dir: corpus-smoke
+              max_length: 4096
+              max_examples: 64
+              eval_fraction: 0.25
+
+    eval-transfer-baseline:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        student:
+          binding: align.retagged_student
+        corpus:
+          binding: corpus.corpus
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+      outputs:
+        eval_metrics:
+          uri: "env://{{ binding.path }}"
+          type: fileset
+      steps:
+        - step_uri: space://steps/train/distill/teacher-divergence
+          config:
+            poll_interval_seconds: 30
+            log_retrieval_interval_seconds: 30
+            compute_config:
+              num_nodes: 1
+              num_gpus_per_node: 1
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                memory: 64
+            eval_config:
+              corpus: "{{ bindings.corpus.binding.path | replace('train.jsonl', 'eval.jsonl') }}"
+              output_dir: eval-baseline
+              metrics: "jsd,kld,rkld,entropy"
+              max_samples: 8
+              max_length: 4096
