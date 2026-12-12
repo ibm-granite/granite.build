@@ -8,7 +8,7 @@ HF Trainer computes ``save_steps`` and ``logging_steps`` from this run's argumen
 then, on resume, replaces the whole state with the checkpoint's ``trainer_state.json``.
 The save callback reads the state, so a run seeded by ``resume_from_checkpoint_dir``
 saves on the SOURCE run's grid; only a transformers warning that never reaches the
-step's output says so. Build 4c758672 (A1) resumed a 250-step ladder from c2000's
+step's output says so. An earlier build resumed a 250-step ladder from c2000's
 1000-step grid and never wrote its 2250, 2500 or 3500 rungs.
 
 The step's resume block runs this on rank 0, after seeding and before the trainer

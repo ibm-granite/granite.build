@@ -10,7 +10,7 @@ produces anything: the answer is a `PROBE VERDICT` line in the log.
   load-student   Does granite-4.0-350m load at all in this image? It is granitemoehybrid,
                  which makes transformers lazily fetch kernels-community/mamba-ssm, whose
                  CACHED build imports GreedySearchDecoderOnlyOutput and therefore cannot
-                 import under transformers 5.8.0 (measured, build 96868683). Every model
+                 import under transformers 5.8.0 (measured on a cluster run). Every model
                  the reference distillation runs use is dense, which is why they never hit
                  this. If it fails, the fix is a prefetched HF_HOME -- the steps expose
                  workload.hf_home -- not a different student.
@@ -30,7 +30,7 @@ produces anything: the answer is a `PROBE VERDICT` line in the log.
                  the SFT stage most likely went through AutoTokenizer (the as-is one). One
                  number, two GPU-minutes instead of 27 eval jobs.
 
-Was three inline `command` targets in the original LSF recipe. torch and
+Was three inline `command` targets in an earlier recipe. torch and
 transformers are imported inside each probe, so the module imports without them.
 
 Usage: distill_probe.py <probe> --checkpoint <hf_dir> [--corpus <jsonl>] [--rows N]
