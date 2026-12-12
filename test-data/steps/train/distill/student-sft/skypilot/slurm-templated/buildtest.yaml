@@ -1,0 +1,38 @@
+# YAML spec for test_skypilot_slurm_templated_distill_sft.py.
+
+# Runs align -> corpus -> train-sft on the SkyPilot SLURM environment.
+
+targets:
+  - align
+  - corpus
+  - train-sft
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 3
+  - target_name: corpus
+    step_count: 2                # hfpull(source_dataset) + step  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+  - target_name: train-sft
+    step_count: 1                # no hf:// inputs, both inputs are bindings  # provisional, calibrate on the cluster
+    input_artifact_count: 2
+    output_artifact_count: 1
+    expected_steps:
+      - metadata_matches:
+          distill_code_commit: "^[0-9a-f]{40}$"
+          distill_code_source: "^(filesystem|git)$"
+          distill_code_dirty: "^[0-9]+$"
+        config:
+          sft_config:
+            precomputed_logits_dir: ""
+            max_length: 4096
+          workload:
+            gpus_per_node: 1
+            nodes: 1
+space_uri: ../../../../../../../configurations/spaces/local
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 180
