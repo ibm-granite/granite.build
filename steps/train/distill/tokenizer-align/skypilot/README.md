@@ -83,3 +83,16 @@ rendered in the GB home (`make templated-envs`, see
 this Makefile defaults `PYTEST_ARGS ?= -m "not ibm"`, so a plain `make test` stays
 offline even where the environment is rendered. Opt in with `make test PYTEST_ARGS=`,
 or run only the cluster test with `make test PYTEST_ARGS='-m ibm'`.
+
+Its fixture mounts the ``granite_4_role_generation.jinja`` template (the only
+copy, in ``test-data/``) at launch via ``file_mounts`` so the real retag can
+run under ``require_chatml: false``: the fixture names the source as
+``__GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja``,
+the harness (``libgbtest.fixture_render``) replaces the placeholder with the
+repo root before the build runs, and the SkyPilot launcher rsyncs it to the
+relative ``gbtest/chat_template.jinja`` (``_remap_relative_dest`` into
+``$GB_BUILD_WORKDIR``, visible inside the Pyxis container). That path is what
+``align_config.chat_template`` names. Images carry no model-specific template;
+see that docstring for why. All six SLURM-templated fixtures — this one, the
+four in ``steps/train/distill/{data-prep,student-sft,teacher-divergence,
+logit-distill}``, and ``steps/aux/hf-export`` — share the one file.

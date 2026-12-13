@@ -19,8 +19,20 @@ package delivered from the image, the two overlays built, the student retagged,
 the pre_tokenizer post-condition asserted, and three artifacts registered — the
 count is the point, since an undeclared output is dropped silently. The fixture
 pairs a same-family granite-4.0 teacher and student, so it runs with
-``require_chatml: false`` and the post-condition's ChatML-marker half does not
-apply (run-align.sh checks those markers only when ``REQUIRE_CHATML`` is true).
+``require_chatml: false``. Its ``align_config.chat_template`` is the
+``granite_4_role_generation.jinja`` template already in the repo
+(``steps/train/distill/tokenizer-align/skypilot/test-data/``), delivered at
+launch via a ``file_mounts`` entry: the harness resolves a
+``__GBTEST_REPO_ROOT__`` placeholder in the fixture's build.yaml to the
+checkout's absolute path (``libgbtest.fixture_render``), and the SkyPilot
+launcher mounts it — on STANDALONE, as on the cluster, an absolute
+``file://`` source is allowed. The destination is the relative
+``gbtest/chat_template.jinja`` (remapped by ``_remap_relative_dest`` into
+``$GB_BUILD_WORKDIR``, visible inside the container), which
+``align_config.chat_template`` names. With a template installed the
+post-condition's ChatML half is not the teacher-marker check (skipped under
+``REQUIRE_CHATML=false``) but stage [4/4], which derives the masking contract
+from the template and fails the step if it cannot — see ``run-align.sh``.
 
 It runs on the SLURM cluster via the templated skypilot-slurm environment.
 """

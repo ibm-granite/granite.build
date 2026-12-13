@@ -38,8 +38,11 @@ granite.build:
               resources:
                 zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
+            file_mounts:
+              gbtest/chat_template.jinja: __GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja
             align_config:
               out_dir: align
+              chat_template: gbtest/chat_template.jinja
               require_chatml: false
 
     corpus:

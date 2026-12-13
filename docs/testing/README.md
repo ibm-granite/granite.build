@@ -405,6 +405,18 @@ also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster cre
 Run BlueVela tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
 
+## Build-test fixture placeholders
+
+Like the `__GBTEST_HF_PUSH_ORG__` / `__GBTEST_HF_PUSH_RUN__` placeholders in
+`test/libgbtest/hfpush.py` (replaced at run time with the push org and a per-run
+suffix) and `__GBTEST_S3_RUN__` in `test/libgbtest/s3.py`, a fixture may mount a
+local test-data file via SkyPilot `file_mounts` with
+`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py`,
+resolved to the repo root so an absolute laptop path is never hard-coded). The
+harness renders the `build.yaml` automatically before the build runs; fixtures do
+not need their own rendering. The only file currently mounted this way is the
+distill SLURM-templated fixtures' `granite_4_role_generation.jinja` template.
+
 ## Build-level tests: `gbtest`
 
 For asserting on a *build* (expected status, per-target step/artifact counts, cancellation behaviour),

@@ -62,6 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environment's GPU partition applies) and requests
   `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
   zones and accelerators out of them. The LSF tests are unchanged.
+- **SLURM build tests mount the granite-4.0 chat template**: every distill
+  SLURM-templated fixture (tokenizer-align, data-prep, student-sft,
+  teacher-divergence, logit-distill, and hf-export) now carries the granite-4.0
+  `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
+  and names it in `align_config.chat_template`, so the retagged student carries
+  a real `{% generation %}` template and `data-prep`'s corpus job can derive
+  assistant masks from it. The template is the single copy in
+  `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
+  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by a
+  generic harness helper (`test/libgbtest/fixture_render.py`,
+  `test/libgbtest/conftest.py`); no image is involved.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support

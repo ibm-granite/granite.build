@@ -7,9 +7,15 @@ targets:
   - corpus
 target_expectations:
   - target_name: align
-    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step
     input_artifact_count: 2
     output_artifact_count: 3
+    expected_steps:
+      - step_uri: space://steps/train/distill/tokenizer-align
+        config:
+          align_config:
+            chat_template: gbtest/chat_template.jinja
+            require_chatml: false
 
   - target_name: corpus
     step_count: 2                # hfpull(source_dataset) + step (tokenizer is a binding, no hfpull)  # provisional, calibrate on the cluster

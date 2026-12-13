@@ -16,6 +16,8 @@ target_expectations:
           distill_code_source: "^baked-image$"
         config:
           align_config:
+            chat_template: gbtest/chat_template.jinja
+            require_chatml: false
             verify: true
             dry_run: false
 space_uri: ../../space
