@@ -46,6 +46,18 @@ Ten of the ported tests need torch and skip without it. That is upstream's desig
 oversight: the metric arithmetic is worth testing against real tensors, and the image that has
 torch is the cluster's, not CI's.
 
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_distill_eval.py` runs the full
+align → corpus → eval pipeline on the SLURM cluster, via the templated
+`skypilot-slurm` environment. Three things gate it:
+`requires_templated_env("skypilot-slurm")` skips it unless that environment is
+rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
+this Makefile defaults `PYTEST_ARGS ?= -m "not ibm"`, so a plain `make test` stays
+offline even where the environment is rendered. Opt in with `make test PYTEST_ARGS=`,
+or run only the cluster test with `make test PYTEST_ARGS='-m ibm'`.
+
 ## Publishing
 
 ```bash

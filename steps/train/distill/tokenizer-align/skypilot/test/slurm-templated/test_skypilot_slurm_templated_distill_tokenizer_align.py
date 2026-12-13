@@ -16,8 +16,11 @@ rendering of its own.
 What it proves that the unit tests cannot. The renderer and template tests cover
 the config contract offline; only a real run shows that the shared distillation
 package delivered from the image, the two overlays built, the student retagged,
-the ChatML post-condition asserted, and three artifacts registered — the count is
-the point, since an undeclared output is dropped silently.
+the pre_tokenizer post-condition asserted, and three artifacts registered — the
+count is the point, since an undeclared output is dropped silently. The fixture
+pairs a same-family granite-4.0 teacher and student, so it runs with
+``require_chatml: false`` and the post-condition's ChatML-marker half does not
+apply (run-align.sh checks those markers only when ``REQUIRE_CHATML`` is true).
 
 It runs on the SLURM cluster via the templated skypilot-slurm environment.
 """

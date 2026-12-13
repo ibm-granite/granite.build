@@ -29,6 +29,19 @@ make test                                                   # contract tests + 8
 `test/conftest.py` puts the in-repo `steps/train/distill/src` on `sys.path`, so no external
 checkout is needed.
 
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_distill_corpus_prep.py` runs the
+corpus prep end to end on the SLURM cluster (a real tokenizer from an upstream align
+artifact, conversations rendered and filtered, the corpus registered as the train
+JSONL), via the templated `skypilot-slurm` environment. Three things gate it:
+`requires_templated_env("skypilot-slurm")` skips it unless that environment is
+rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
+this Makefile defaults `PYTEST_ARGS ?= -m "not ibm"`, so a plain `make test` stays
+offline even where the environment is rendered. Opt in with `make test PYTEST_ARGS=`,
+or run only the cluster test with `make test PYTEST_ARGS='-m ibm'`.
+
 ## Publishing
 
 ```bash

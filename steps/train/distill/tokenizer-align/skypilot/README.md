@@ -71,3 +71,15 @@ The contract tests read the template and `src/run-align.sh` directly and assert,
 things, that every declared artifact id is actually printed (and vice versa), that booleans are
 rendered as `--flag`/`--no-flag` pairs rather than `--flag {{ value }}`, and that every flag the
 template passes is one the script parses.
+
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_distill_tokenizer_align.py`
+exercises the tokenizer retag on the SLURM cluster, via the templated
+`skypilot-slurm` environment. Three things gate it:
+`requires_templated_env("skypilot-slurm")` skips it unless that environment is
+rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
+this Makefile defaults `PYTEST_ARGS ?= -m "not ibm"`, so a plain `make test` stays
+offline even where the environment is rendered. Opt in with `make test PYTEST_ARGS=`,
+or run only the cluster test with `make test PYTEST_ARGS='-m ibm'`.
