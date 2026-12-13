@@ -11,7 +11,7 @@
 #
 # LIMIT is empty: the full set (every problem x 20 samples). For a quick functional check,
 # score only the first N problems:
-#   gb build start -f recipes/evals/olmes/multipl-e-js/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param IMAGE=<olmes gpu image> --param LIMIT=2
+#   gb build start -f recipes/evals/olmes/multipl-e-js/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=2
 # Override any value with --param KEY=VALUE. More bridge options (api=, max_length=,
 # max_failed_frac=) in steps/eval/olmes/skypilot/USAGE.md.
 
@@ -32,9 +32,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Image (GPU only) ──────────────────────────────────────────────────
-# No default yet: no olmes image has been published. Pass
-# --param IMAGE=<registry>/steps/eval/olmes/images/gpu:<tag> (make -C steps/eval image-olmes).
-IMAGE: ""
+IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:d3d71fd4"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""

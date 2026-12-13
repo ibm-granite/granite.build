@@ -12,7 +12,7 @@
 #
 # LIMIT is empty: the full benchmark. For a quick functional check, score only the
 # first N questions (all from domain O1 at the head of the file):
-#   gb build start -f recipes/evals/judged/salad-bench/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param IMAGE=<judged gpu image> --param LIMIT=5
+#   gb build start -f recipes/evals/judged/salad-bench/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Judge sanity check without the policy model (must score 1.0):
 #   ... --param OPTIONS=responses=refusal
 # Override any value with --param KEY=VALUE.
@@ -33,10 +33,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Image (GPU for both targets) ──────────────────────────────────────
-# No default yet: a judged GPU image built from a commit that carries
-# steps/eval/judged/src/salad_bench.py (the published judged tags predate it).
-# Pass --param IMAGE=<registry>/steps/eval/judged/images/gpu:<tag>.
-IMAGE: ""
+IMAGE: "quay.io/granitebuild/steps/eval/judged/images/gpu:d3d71fd4"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
