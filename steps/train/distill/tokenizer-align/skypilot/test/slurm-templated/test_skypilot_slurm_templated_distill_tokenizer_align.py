@@ -6,10 +6,10 @@ A step-level test, living beside the tokenizer-align step's Makefile in a
 per-cluster subdir (``steps/train/distill/tokenizer-align/skypilot/test/slurm-templated/``)
 with its fixtures in the matching ``test-data/slurm-templated/``. It is the
 step's only ``ibm``-marked test and the Makefile defaults
-``PYTEST_MARKERS ?= -m "not ibm"``, so a plain ``make test`` stays offline; run
-it from the step directory with::
+``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test`` stays offline;
+run it from the step directory with::
 
-    make -C steps/train/distill/tokenizer-align/skypilot test PYTEST_MARKERS=
+    make -C steps/train/distill/tokenizer-align/skypilot test STEP_PYTEST_MARK_EXPR=
 
 ``make test`` depends on ``make space``, so the git-ignored ``space/`` directory
 the fixture's ``space_uri`` points at is always rendered first; this test does no

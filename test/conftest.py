@@ -931,5 +931,3 @@ def _mock_time(request):
     with patch("time.sleep", mock_sleep):
         request.node._mock_sync_sleep = mock_sleep
         yield
-
-

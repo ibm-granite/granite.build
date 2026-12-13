@@ -108,10 +108,7 @@ def maybe_render_repo_root_build_yaml(
                     shutil.copytree(item, dest, symlinks=True)
                 else:
                     shutil.copy2(item, dest)
-        rendered = tmp_path / src.name
-        rendered.write_text(
-            text.replace(REPO_ROOT_PLACEHOLDER, repo_root()), encoding="utf-8"
-        )
+        rendered = render_repo_root_build_yaml(src, tmp_path)
     except BaseException:
         # The caller only cleans up the returned TemporaryDirectory; if
         # populating it raises, ``tmp`` is never handed over, so clean it up

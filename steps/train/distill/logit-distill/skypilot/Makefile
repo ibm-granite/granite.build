@@ -19,11 +19,15 @@ STEP_NAME := logit-distill
 # `make test` stays offline by default. The SLURM build test
 # (test/slurm-templated/, the only `ibm`-marked test here) submits a real
 # two-node cluster job, so it is deselected unless asked for. Opt in with
-# `make test PYTEST_MARKERS=` (or PYTEST_MARKERS='-m ibm' for only the cluster
-# test). Set BEFORE the include: common.mk also uses `?=`, so this value wins.
-# Kept in PYTEST_MARKERS so `make test PYTEST_ARGS='-k ...'` can narrow the run
-# without dropping the filter; an explicit `-m` in PYTEST_ARGS replaces it,
-# because pytest keeps the last `-m` it sees.
-PYTEST_MARKERS ?= -m "not ibm"
+# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=ibm for only the
+# cluster test). Set BEFORE the include: common.mk also uses `?=`, so this value
+# wins. The expression is bare (no `-m`): common.mk passes it as
+# `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS, so `make test
+# PYTEST_ARGS='-k ...'` can narrow the run without dropping the filter, and an
+# explicit `-m` in PYTEST_ARGS replaces it (pytest keeps the last `-m`). Named
+# STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS so an exported root-Makefile
+# PYTEST_MARKERS (a bare expression for the repo-root suites) cannot leak into
+# this step's pytest argv.
+STEP_PYTEST_MARK_EXPR ?= not ibm
 
 include ../../../../common.mk

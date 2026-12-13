@@ -60,14 +60,16 @@ def test_no_placeholder_is_unchanged(tmp_path):
     assert dest.read_text() == text
 
 
-def test_the_only_granite_4_template_is_the_one_named(tmp_path, monkeypatch):
+def test_the_only_granite_4_template_is_the_one_named(monkeypatch):
     """The repo-root replacement points at the one template every fixture mounts."""
     monkeypatch.delenv(fixture_render.ENV_VAR_GBTEST_REPO_ROOT, raising=False)
     src = (
         pathlib.Path(fixture_render.repo_root())
         / "steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja"
     )
-    assert src.is_file(), f"the granite_4 template fixture names {src} does not exist"
+    assert (
+        src.is_file()
+    ), f"the granite_4 template {src} named by the fixtures does not exist"
 
 
 def test_destination_is_relative_so_the_mount_lands_in_the_workdir(
