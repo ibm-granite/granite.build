@@ -163,6 +163,15 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
         "993302ce502a634b64a1cb8be95b6729d4d27b13",
         "judged",
     ),
+    # The problems nemoskills' BigCodeBench grader (bigcodebench_grader.py) writes
+    # for bigcodebench's evaluator: tests and canonical solutions, split v0.1.4.
+    # Apache-2.0. ns's own prepare reads the same dataset at the recipe's pin.
+    "bigcodebench": (
+        "bigcode/bigcodebench",
+        "b74c0d0bf70d2c0bc459be537895cca163007f1a",
+        "nemoskills",
+        ("data/v0.1.4-*", "README.md"),
+    ),
     "swebench-verified": (
         "SWE-bench/SWE-bench_Verified",
         "78f471bf655a3137b2e8a75af1501690ec009ec3",
@@ -356,6 +365,7 @@ LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "swebench-verified": (None,),
     "swebench-multilingual": (None,),
     "swebench-pro": ("default",),
+    "bigcodebench": (None,),
     "gsm-symbolic": ("main",),
     "multipl-e-sh": ("humaneval-sh",),
     "multipl-e-cpp": ("humaneval-cpp",),

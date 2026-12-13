@@ -1,0 +1,86 @@
+# BigCodeBench grading env (/opt/bigcodebench; nemoskills/extras.sh). The
+# bigcodebench 0.2.5 wheel itself goes in --no-deps (sha256-pinned in extras.sh):
+# its declared dependencies are its generation stack (vllm, provider SDKs). What
+# grading imports: httpx, numpy, termcolor, tqdm, tempdir, wget, appdirs (the rest
+# is stubbed by bigcodebench/runner.py).
+# Then the libraries the tasks' tests import: BigCodeBench's
+# Requirements/requirements-eval.txt at 09dd993f, by name, at current versions
+# (its own pins are Python 3.8-era and have no Python 3.12 wheels; scores drift,
+# accepted). Dropped: python-Levenshtein-wheels (Levenshtein is listed), the
+# duplicate Requests/xlrd/statsmodels lines.
+httpx
+termcolor
+tqdm
+tempdir
+wget
+appdirs
+beautifulsoup4
+blake3
+chardet
+cryptography
+DateTime
+Django
+dnspython
+docxtpl
+Faker
+flask_login
+flask_restful
+flask_wtf
+Flask-Mail
+flask
+folium
+gensim
+geopandas
+geopy
+holidays
+keras
+Levenshtein
+librosa
+lxml
+matplotlib
+mechanize
+natsort
+networkx
+nltk
+numba
+numpy
+opencv-python-headless
+openpyxl
+pandas
+Pillow
+prettytable
+psutil
+pycryptodome
+pyfakefs
+pyquery
+pytesseract
+pytest
+python_http_client
+python-dateutil
+python-docx
+pytz
+PyYAML
+requests_mock
+requests
+rsa
+scikit-image
+scikit-learn
+scipy
+seaborn
+selenium
+sendgrid
+shapely
+soundfile
+statsmodels
+sympy
+tensorflow-cpu
+textblob
+texttable
+Werkzeug
+wikipedia
+wordcloud
+wordninja
+WTForms
+xlrd
+xlwt
+xmltodict

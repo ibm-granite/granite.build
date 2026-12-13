@@ -44,15 +44,21 @@ evals:
     step_uri: space://steps/eval/nemoskills
     benchmark: nemoskills
     options: >-
-      benchmark=bigcodebench split=full
+      benchmark=bigcodebench split=full metric=accuracy
       dataset=bigcode/bigcodebench
       dataset_revision=b74c0d0bf70d2c0bc459be537895cca163007f1a
     todo: >-
-      NeMo-Skills grades with eval_type=bigcodebench, which runs each solution
-      against BigCodeBench's own library set (about 70 packages). Check that
-      the nemoskills image's grading environment has it, or add a sandbox
-      image for it. This replaces the bcb-server target and the internal
-      bcb-lite evaluator image.
+      Implemented: graded in the nemoskills images' own BigCodeBench env
+      (/opt/bigcodebench, bigcodebench 0.2.5 with the tasks' libraries at
+      current versions; nemoskills/src/bigcodebench_grader.py). Needs nemoskills
+      images built from a commit that carries it, the dataset prefetched
+      (prefetch_datasets.py --benchmark bigcodebench), and a smoke run with
+      LIMIT whose output-rs0_pass_at_k.json shows the ground-truth pass rate.
+    notes: >-
+      This replaces the bcb-server target and the internal bcb-lite evaluator
+      image. BigCodeBench's own library pins are Python 3.8-era; the env lifts
+      them to current versions, so some tasks' reference solutions may no
+      longer pass (gt_pass_rate in output-rs<k>_pass_at_k.json says how many).
     was: code_olmes_bigcodebench_slim.sh (olmes bigcodebench::tulu, scored by a bcb-lite server)
 
   evalplus-humaneval:
