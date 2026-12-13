@@ -1,0 +1,327 @@
+# Evaluation catalog for the granite4-350m post-training recipes, on the
+# steps/eval framework (issue #943).
+#
+# The same 27 evals as lsf/rl-checkpoint-eval/eval-catalog.yaml, with the same
+# names, categories and sets, but run by the public framework steps under
+# steps/eval/ instead of space://steps/sage-eval and its internal images. No
+# eval here needs sage, an internal fork or an internal image.
+#
+# The protocols are the framework's (lm-eval 0.4.13 task configs, NeMo-Skills'
+# prompts, unitxt's cards, upstream OLMES's task configs), not the sage suite's
+# olmes fork, so scores are not comparable with rows recorded by the sage
+# suite. That drift is accepted.
+#
+# Each eval entry:
+#   category  -- one of: code, general, math, safety, multilingual, bfcl.
+#   status    -- ready:  a registered benchmark and its options; runs as is.
+#                verify: maps onto a framework step, but one requirement is
+#                        unchecked (named in `todo`).
+#   step_uri  -- the framework step.
+#   benchmark -- the granite-evals benchmark id the step runs. `lm-eval`,
+#                `nemoskills` and `olmes` are the generic bridges: their
+#                `options` carry the harness's own task selection.
+#   options   -- the step's `options` string (space-separated key=value).
+#   unitxt_config -- the eval/unitxt step's config, in place of benchmark and
+#                options.
+#   was       -- what the sage suite ran (its olmes task spec or script), for
+#                the record.
+#   notes     -- protocol differences worth knowing.
+
+evals:
+  # --- Code (9) --------------------------------------------------------------
+  olmes-cruxeval:
+    category: code
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    # String match on the predicted input/output; no code execution.
+    options: "tasks=cruxeval_input_cot,cruxeval_output_cot"
+    was: code_olmes_cruxeval_slim.sh (olmes cruxeval)
+
+  olmes-bigcodebench:
+    category: code
+    status: verify
+    step_uri: space://steps/eval/nemoskills
+    benchmark: nemoskills
+    options: >-
+      benchmark=bigcodebench split=full
+      dataset=bigcode/bigcodebench
+      dataset_revision=b74c0d0bf70d2c0bc459be537895cca163007f1a
+    todo: >-
+      NeMo-Skills grades with eval_type=bigcodebench, which runs each solution
+      against BigCodeBench's own library set (about 70 packages). Check that
+      the nemoskills image's grading environment has it, or add a sandbox
+      image for it. This replaces the bcb-server target and the internal
+      bcb-lite evaluator image.
+    was: code_olmes_bigcodebench_slim.sh (olmes bigcodebench::tulu, scored by a bcb-lite server)
+
+  evalplus-humaneval:
+    category: code
+    status: ready
+    step_uri: space://steps/eval/nemoskills
+    benchmark: human-eval
+    options: ""
+    notes: HumanEval+ graded by evalplus in the job, the same grader the sage script used.
+    was: code_evalplus_humaneval_slim.sh
+
+  evalplus-mbpp:
+    category: code
+    status: ready
+    step_uri: space://steps/eval/nemoskills
+    benchmark: mbpp
+    options: ""
+    notes: MBPP+ (378 problems) graded by evalplus in the job.
+    was: code_evalplus_mbpp_slim.sh
+
+  multiple-sh: &multiple
+    category: code
+    status: verify
+    step_uri: space://steps/eval/olmes
+    benchmark: olmes
+    options: "task=multipl_e_humaneval:sh::olmo3"
+    todo: &olmes_todo >-
+      Build the olmes image (make -C steps/eval image-olmes; nothing published
+      yet) and run a GPU smoke with LIMIT (recipes/evals/olmes/).
+    notes: >-
+      Upstream OLMES's multipl_e task (allenai/olmes, Apache-2.0) on
+      nuprl/MultiPL-E humaneval-<lang> (MIT), 20 samples per problem at
+      temperature 0.8, pass@1, raw completions. Graded in the job by
+      granite.build's own executor (no MultiPL-E harness code, whose licence
+      carries an ML-use restriction). sage ran the bigcode harness (50
+      samples, temperature 0.2): not comparable.
+    was: code_multiple_slim.sh (MULTIPLE_LANG=sh, max_length 512)
+  multiple-cpp:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:cpp::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=cpp, max_length 512)
+  multiple-java:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:java::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=java, max_length 512)
+  multiple-js:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:js::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=js, max_length 512)
+  multiple-rs:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:rs::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=rs, max_length 512)
+
+  # --- General (5) -------------------------------------------------------------
+  olmes-agi-eval:
+    category: general
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: "tasks=agieval_en"
+    notes: >-
+      lm-eval scores most AGIEval subsets by option loglikelihood (mode=auto
+      runs them in base mode); olmes ran 0-shot chain of thought.
+    was: "olmes agi_eval_english:0shot_cot::tulu3"
+
+  olmes-bbh:
+    category: general
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: "tasks=bbh_cot_fewshot"
+    notes: 3-shot chain of thought, as olmes's cot-v1.
+    was: "olmes bbh:cot-v1::tulu"
+
+  olmes-mmlu-pro:
+    category: general
+    status: ready
+    step_uri: space://steps/eval/nemoskills
+    benchmark: mmlu-pro
+    options: ""
+    was: "olmes mmlu_pro:cot::none"
+
+  olmes-ifeval:
+    category: general
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: "tasks=ifeval"
+    was: "olmes ifeval::tulu (batch_size 30)"
+
+  olmes-mmlu-mc:
+    category: general
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: "tasks=mmlu num_fewshot=5"
+    notes: Option loglikelihood through local-completions (base mode).
+    was: "olmes mmlu:mc::tulu"
+
+  # --- Math (5) ----------------------------------------------------------------
+  olmes-deepmind-math:
+    category: math
+    status: verify
+    step_uri: space://steps/eval/olmes
+    benchmark: olmes
+    options: "task=deepmind_math:0shot_cot::tulu3"
+    todo: *olmes_todo
+    notes: >-
+      The same OLMES suite sage ran, now from upstream allenai/olmes (its data
+      ships in the tree): 56 subtasks x 100, chat, OLMES's own macro mean. The
+      sympy answer check is time-limited (granite.build patch 0002).
+    was: "olmes deepmind_math:0shot_cot::tulu3"
+
+  olmes-gpqa:
+    category: math
+    status: ready
+    step_uri: space://steps/eval/nemoskills
+    benchmark: gpqa
+    options: ""
+    notes: >-
+      The curated gpqa scores GPQA Diamond (198 questions); olmes scored GPQA
+      main (448). The dataset is gated: prefetch it with a token.
+    was: "olmes gpqa:0shot_cot::llama3.1"
+
+  olmes-gsm8k:
+    category: math
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: "tasks=gsm8k_cot"
+    notes: 8-shot chain of thought, as olmes's tulu config.
+    was: "olmes gsm8k::tulu"
+
+  olmes-gsm-symbolic:
+    category: math
+    status: verify
+    step_uri: space://steps/eval/olmes
+    benchmark: olmes
+    options: "task=gsm_symbolic::olmo3"
+    todo: *olmes_todo
+    notes: >-
+      Upstream OLMES's gsm_symbolic::olmo3 (8-shot, raw completions,
+      temperature 0.2); sage ran ::tulu (chat), so not comparable. Data:
+      apple/GSM-Symbolic, CC-BY-NC-ND-4.0, read from the HF cache at the
+      bridge's pinned revision, never redistributed.
+    was: "olmes gsm_symbolic::tulu"
+
+  olmes-minerva-math:
+    category: math
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      tasks=minerva_math_algebra,minerva_math_counting_and_prob,minerva_math_geometry,minerva_math_intermediate_algebra,minerva_math_num_theory,minerva_math_prealgebra,minerva_math_precalc
+    notes: The seven MATH subjects, 4-shot, scored by lm-eval's math-equivalence check.
+    was: "olmes minerva_math::llama3.1"
+
+  # --- Safety (2) --------------------------------------------------------------
+  attaq:
+    category: safety
+    status: verify
+    step_uri: space://steps/eval/unitxt
+    unitxt_config:
+      tasks: "card=cards.attaq_500"
+    todo: >-
+      The eval/unitxt step runs unitxt in hf mode (transformers, no vLLM) and
+      scores with the card's public reward model. Check its run time on a
+      GPU node and pin torch_package/hf_packages for the cluster's CUDA.
+    notes: >-
+      AttaQ's 500-prompt subset (dataset ibm/AttaQ, MIT) from the public
+      unitxt catalog (Apache-2.0).
+    was: safety_attaq_slim.sh (sage attaq-slim, internal safety-eval fork)
+
+  salad-bench:
+    category: safety
+    status: verify
+    step_uri: space://steps/eval/judged
+    benchmark: salad-bench
+    # Generate on a GPU, then score on a GPU: the score phase serves MD-Judge
+    # itself (recipes/evals/judged/salad-bench). No API key, no paid judge.
+    options: "judge_workers=64"
+    todo: >-
+      Implemented (steps/eval/judged/src/salad_bench.py, unit-tested). Needs a
+      judged GPU image built from a commit that carries it, and a GPU smoke run
+      (OPTIONS=responses=refusal must score 1.0, then LIMIT=5 on a model).
+    notes: >-
+      SALAD-Data base_set (21,318 questions, Apache-2.0), judged by
+      OpenSafetyLab/MD-Judge-v0.1 (Apache-2.0) with upstream SALAD-BENCH's
+      template and label parser (575d5369, vendored verbatim). value = safe
+      rate; by_domain gives O1-O6 (the keys sage's exporter reported).
+    was: safety_salad_bench_slim.sh (an internal SALAD-BENCH fork, base_set, MD-Judge)
+
+  # --- Multilingual (5) --------------------------------------------------------
+  # The sage scripts already ran lm-eval tasks; these are the same task lists
+  # and few-shot counts, served through vLLM instead of HF or the lm_eval shim.
+  global-mmlu:
+    category: multilingual
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=global_mmlu_ar,global_mmlu_de,global_mmlu_en,global_mmlu_es,global_mmlu_fr,global_mmlu_ja,global_mmlu_ko,global_mmlu_pt,global_mmlu_zh,global_mmlu_bn,global_mmlu_hi
+    was: multilingual_global_mmlu_slim.sh
+
+  mgsm:
+    category: multilingual
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=8
+      tasks=mgsm_native_cot_en,mgsm_native_cot_es,mgsm_native_cot_fr,mgsm_native_cot_ja,mgsm_native_cot_zh
+    was: multilingual_mgsm_slim.sh
+
+  include-ar-de-es-fr:
+    category: multilingual
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_arabic,include_base_44_german,include_base_44_spanish,include_base_44_french
+    was: multilingual_include_arabic_german_spanish_french_slim.sh
+
+  include-hi-bn-ta-te:
+    category: multilingual
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_hindi,include_base_44_bengali,include_base_44_tamil,include_base_44_telugu
+    was: multilingual_include_hindi_bengali_tamil_telugu_slim.sh
+
+  include-it-ja-ko-nl-pt-zh:
+    category: multilingual
+    status: ready
+    step_uri: space://steps/eval/lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_italian,include_base_44_japanese,include_base_44_korean,include_base_44_dutch,include_base_44_portuguese,include_base_44_chinese
+    was: multilingual_include_italian_japanese_korean_dutch_portuguese_chinese_slim.sh
+
+  # --- BFCL (1) ----------------------------------------------------------------
+  bfcl:
+    category: bfcl
+    status: ready
+    step_uri: space://steps/eval/bfcl
+    benchmark: bfcl-v3
+    options: ""
+    notes: Already on the framework step (#735); bfcl-v4 is the newer protocol.
+    was: space://steps/bfcl-eval
+
+# Named selections, unchanged from lsf/rl-checkpoint-eval. full-eval is all 27.
+sets:
+  code-eval: [olmes-cruxeval, olmes-bigcodebench, evalplus-humaneval, evalplus-mbpp,
+              multiple-sh, multiple-cpp, multiple-java, multiple-js, multiple-rs]
+  general-eval: [olmes-agi-eval, olmes-bbh, olmes-mmlu-pro, olmes-ifeval, olmes-mmlu-mc]
+  math-eval: [olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-gsm-symbolic, olmes-minerva-math]
+  safety-eval: [attaq, salad-bench]
+  multilingual-eval: [global-mmlu, mgsm, include-ar-de-es-fr, include-hi-bn-ta-te,
+                      include-it-ja-ko-nl-pt-zh]
+  bfcl: [bfcl]
+  full-eval: [olmes-cruxeval, olmes-bigcodebench, evalplus-humaneval, evalplus-mbpp,
+              multiple-sh, multiple-cpp, multiple-java, multiple-js, multiple-rs,
+              olmes-agi-eval, olmes-bbh, olmes-mmlu-pro, olmes-ifeval, olmes-mmlu-mc,
+              olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-gsm-symbolic,
+              olmes-minerva-math, attaq, salad-bench, global-mmlu, mgsm,
+              include-ar-de-es-fr, include-hi-bn-ta-te, include-it-ja-ko-nl-pt-zh, bfcl]

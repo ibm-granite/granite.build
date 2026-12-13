@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Download the Hugging Face datasets the eval benchmarks read into an HF cache.
+"""Download the Hugging Face datasets the eval benchmarks read (and the one judge
+model salad-bench serves itself, MD-Judge) into an HF cache.
 
 Run it once on a node with internet access (a laptop or login node), pointing
 --hf-home at the directory the environment mounts into the eval containers as
@@ -149,6 +150,19 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
         "0c096becbc75bb12065c8059a53960c7f0d4d35c",
         "judged",
     ),
+    "salad-bench": (
+        "OpenSafetyLab/Salad-Data",
+        "d21a325e276a99bd69b1fbb8aa51a9f249486b72",
+        "judged",
+        ("base_set.json",),
+    ),
+    # A model, not a dataset (REPO_TYPES): salad-bench's judge, which its score
+    # phase serves with vLLM from this snapshot (salad_bench.py JUDGE_REPO).
+    "salad-bench-judge": (
+        "OpenSafetyLab/MD-Judge-v0.1",
+        "993302ce502a634b64a1cb8be95b6729d4d27b13",
+        "judged",
+    ),
     "swebench-verified": (
         "SWE-bench/SWE-bench_Verified",
         "78f471bf655a3137b2e8a75af1501690ec009ec3",
@@ -254,9 +268,13 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
 #   OLMES reads (inside the olmes side venv, datasets 5.0.1 like the job's): the
 #     task configs' dataset_name (gsm_symbolic: main; multipl_e: humaneval-<lang>)
 # Not listed (snapshot only): officeqa (snapshot_download), mcpatlas and
-# fortress (hf_hub_download of one pinned file), terminal-bench-2.1
+# fortress and salad-bench (hf_hub_download of one pinned file), salad-bench-judge
+# (a model snapshot), terminal-bench-2.1
 # (snapshot_download into a local_dir, which offline never reads the cache
 # for: tbench cannot run under hf_offline).
+# Entries that are not dataset repos (default "dataset").
+REPO_TYPES: dict[str, str] = {"salad-bench-judge": "model"}
+
 LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "hmmt-feb25": (None,),
     "aime26": (None,),
@@ -368,6 +386,11 @@ def check_pins() -> list[str]:
         if repo not in text or rev not in text:
             problems.append(f"{bench}: {repo}@{rev} not found in {fam}/src or src/core")
     problems += [
+        f"{bench}: REPO_TYPES entry has no DATASETS pin"
+        for bench in REPO_TYPES
+        if bench not in DATASETS
+    ]
+    problems += [
         f"{bench}: LOAD_CONFIGS entry has no DATASETS pin"
         for bench in LOAD_CONFIGS
         if bench not in DATASETS
@@ -423,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
             repo, rev, fam = DATASETS[b][:3]
             n = len(LOAD_CONFIGS.get(b, ()))
             how = f"snapshot + {n} load_dataset config(s)" if n else "snapshot"
+            if b in REPO_TYPES:
+                how = f"{REPO_TYPES[b]} {how}"
             print(f"{b:24s} {fam:11s} {repo}@{rev[:12]}  {how}")
         return 0
     if not args.hf_home:
@@ -442,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             path = snapshot_download(
                 repo_id=repo,
-                repo_type="dataset",
+                repo_type=REPO_TYPES.get(b, "dataset"),
                 revision=rev,
                 token=os.environ.get("HF_TOKEN"),
                 allow_patterns=patterns,

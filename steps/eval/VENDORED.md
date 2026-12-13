@@ -15,7 +15,7 @@ tests sit beside its modules at `<family>/tests/`:
 | `bfcl/src/`                  | `bfcl` (BFCL v4) and its child `bfcl_v4_child`; `bfcl_v3` and its child `bfcl_v3_child` (BFCL v3). Written here, not from upstream. Each child runs in its own side venv that `bfcl/extras.sh` bakes (`/opt/bfcl-v4`, `/opt/bfcl-v3`): neither harness can live in this venv |
 | `bird/src/`                  | `birdbench`                                                                   |
 | `ifbench/src/`               | `ifbench` (split out of upstream `chat_if.py`)                                |
-| `judged/src/`                | `judge_general` (profbench, gdpval), `mcpatlas`, `multi_challenge`, `safety`  |
+| `judged/src/`                | `judge_general` (profbench, gdpval), `mcpatlas`, `multi_challenge`, `safety`; `salad_bench` (written here, not from upstream granite-evals: it carries SALAD-BENCH's MD-Judge `TASK_POLICY` / `TASK_QAPAIR_TEMPLATE` verbatim and a port of its label parser, from [OpenSafetyLab/SALAD-BENCH](https://github.com/OpenSafetyLab/SALAD-BENCH) at `575d5369` (Apache-2.0); the questions and the judge weights are fetched at run time, never vendored) |
 | `lmeval/src/`                | `chat_if` (mmlu-prox-lite)                                                    |
 | `mcpmark/src/`               | `mcpmark` (filesystem, postgres, playwright; upstream's own harness runs as a subprocess from the checkout `mcpmark/extras.sh` bakes with a side venv — it cannot live in this venv — and the service runtimes live in the family image; task state downloads at run time, never vendored) |
 | `nemoskills/src/`            | `nemo_skills_code`, `nemo_skills_codegen`, `nemo_skills_extended`, `nemo_skills_ruler`, `scicode_prefill`, `tools_agentic` |

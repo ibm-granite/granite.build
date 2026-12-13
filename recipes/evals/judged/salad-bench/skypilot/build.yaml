@@ -1,0 +1,70 @@
+granite.build:
+  name: eval-salad-bench
+  # salad-bench (judged family). Two targets on one output dir, both on a GPU: `salad-bench-generate` serves the model and answers the questions, and `salad-bench` serves MD-Judge (the job's own vLLM, no API key) and labels the answers, binding the generate target, so selecting `salad-bench` runs both.
+  retries:
+    max_retries: $${MAX_RETRIES}
+    target_reuse_enabled: true
+  targets:
+    salad-bench-generate:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      outputs:
+        granite_generation:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/judged
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            benchmark: "salad-bench"
+            image: "$${IMAGE}"
+            model_path: "$${MODEL_PATH}"
+            served_model_name: "$${SERVED_MODEL_NAME}"
+            output_root: "$${OUTPUT_ROOT}"
+            run_name: "$${RUN_NAME}"
+            limit: "$${LIMIT}"
+            repeats: "$${REPEATS}"
+            workers: "$${WORKERS}"
+            options: "$${OPTIONS}"
+            phase: "generate"
+            tensor_parallel_size: "$${TENSOR_PARALLEL_SIZE}"
+            hf_home: "$${HF_HOME if HF_HOME else OUTPUT_ROOT ~ '/hf-cache'}"
+            hf_offline: "$${HF_OFFLINE}"
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
+                zone: "$${QUEUE}"
+                memory: $${GPU_MEMORY}
+    salad-bench:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        generation:
+          binding: salad-bench-generate.granite_generation
+      outputs:
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/judged
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            benchmark: "salad-bench"
+            image: "$${IMAGE}"
+            model_path: "$${MODEL_PATH}"
+            served_model_name: "$${SERVED_MODEL_NAME}"
+            output_root: "$${OUTPUT_ROOT}"
+            run_name: "$${RUN_NAME}"
+            limit: "$${LIMIT}"
+            repeats: "$${REPEATS}"
+            workers: "$${WORKERS}"
+            options: "$${OPTIONS} judge_workers=$${JUDGE_WORKERS}"
+            phase: "score"
+            tensor_parallel_size: "$${TENSOR_PARALLEL_SIZE}"
+            hf_home: "$${HF_HOME if HF_HOME else OUTPUT_ROOT ~ '/hf-cache'}"
+            hf_offline: "$${HF_OFFLINE}"
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                zone: "$${QUEUE}"
+                memory: $${GPU_MEMORY}

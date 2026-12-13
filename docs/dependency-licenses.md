@@ -259,7 +259,9 @@ show them in examples.
 
 The other benchmark datasets pinned in `steps/eval/scripts/prefetch_datasets.py`, the
 benchmark files fetched by URL (IMO AnswerBench, MATH-500 from prm800k, IFBench,
-BrowseComp from simple-evals), the `nuprl/MultiPL-E` dataset the olmes family's MultiPL-E tasks read (MIT; only the
+BrowseComp from simple-evals), the `OpenSafetyLab/MD-Judge-v0.1` judge model that
+`salad-bench` serves (Apache-2.0, like its `OpenSafetyLab/Salad-Data` questions), the
+`nuprl/MultiPL-E` dataset the olmes family's MultiPL-E tasks read (MIT; only the
 dataset: none of the MultiPL-E repository's evaluation code, whose BSD-3-Clause licence
 adds a machine-learning restriction, is used), the Granite, SmolLM2, Qwen2.5 and Mixtral example models,
 and the `kernels-community` kernels were checked and are under the licenses this section

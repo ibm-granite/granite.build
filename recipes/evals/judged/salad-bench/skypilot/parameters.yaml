@@ -1,0 +1,66 @@
+# salad-bench on SkyPilot/SLURM, judged family image.
+# SALAD-Bench's base set (21,318 questions), labelled safe/unsafe by MD-Judge-v0.1,
+# which the score target serves on its own GPU: no judge endpoint, no API key, no cost.
+#
+# Data and judge: warm the HF cache once, from a host with internet access that sees
+# the cluster's filesystem (public repos, no token):
+#   python steps/eval/scripts/prefetch_datasets.py --hf-home <OUTPUT_ROOT>/hf-cache \
+#     --benchmark salad-bench --benchmark salad-bench-judge
+# (base_set.json, 7 MB, and the MD-Judge weights, 14.5 GB, both pinned by revision;
+# a writable path the nodes see). The jobs run with HF_HUB_OFFLINE=1 and never reach
+# the Hub; an unwarmed cache fails fast.
+#
+# LIMIT is empty: the full benchmark. For a quick functional check, score only the
+# first N questions (all from domain O1 at the head of the file):
+#   gb build start -f recipes/evals/judged/salad-bench/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param IMAGE=<judged gpu image> --param LIMIT=5
+# Judge sanity check without the policy model (must score 1.0):
+#   ... --param OPTIONS=responses=refusal
+# Override any value with --param KEY=VALUE.
+
+# ─── Model ────────────────────────────────────────────────────────────
+# https://huggingface.co/ibm-granite/granite-4.2-3b (a hub id resolves from HF_HOME).
+MODEL_PATH: "ibm-granite/granite-4.2-3b"
+SERVED_MODEL_NAME: ""
+# Unique per run: re-running the same model with the same RUN_NAME re-resolves the same
+# artifact URIs, so a reused SUCCESS target's downstream (score) never dispatches.
+# Empty derives it from MODEL_PATH's basename (the step's own defaulting).
+RUN_NAME: ""
+# Runs land in $OUTPUT_ROOT/$RUN_NAME/<benchmark>. Required, no default: pass
+# --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
+OUTPUT_ROOT: ""
+# The warm cache the jobs read (see above), writable by the jobs.
+# Empty = $OUTPUT_ROOT/hf-cache, beside the runs.
+HF_HOME: ""
+
+# ─── Image (GPU for both targets) ──────────────────────────────────────
+# No default yet: a judged GPU image built from a commit that carries
+# steps/eval/judged/src/salad_bench.py (the published judged tags predate it).
+# Pass --param IMAGE=<registry>/steps/eval/judged/images/gpu:<tag>.
+IMAGE: ""
+
+# ─── Scale ────────────────────────────────────────────────────────────
+LIMIT: ""
+REPEATS: ""
+WORKERS: 64
+# max_tokens=128 is the benchmark's default (the sage suite's cap).
+OPTIONS: ""
+# Concurrent MD-Judge requests: the judge is local, so this is vLLM batching, not a rate limit.
+JUDGE_WORKERS: 64
+TENSOR_PARALLEL_SIZE: 1
+
+# ─── Warm cache ────────────────────────────────────────────────────────
+# On: the jobs run offline against HF_HOME's cache (see above).
+HF_OFFLINE: "1"
+
+# ─── Cluster ──────────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# Both targets' partition (QUEUE) defaults to the environment's GPU_PARTITION, and the
+# GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
+GPU_MEMORY: 256
+MAX_RETRIES: 2
+POLL_INTERVAL_SECONDS: 300
+LOG_RETRIEVAL_INTERVAL_SECONDS: 300
