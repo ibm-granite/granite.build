@@ -74,5 +74,8 @@ granite.build:
             corpus_config:
               out_dir: corpus-smoke
               max_length: 4096
+              length_policy: "drop"
+              completion_boundary: "last_message"
+              documents_policy: "drop"
               max_examples: 64
               eval_fraction: 0.1

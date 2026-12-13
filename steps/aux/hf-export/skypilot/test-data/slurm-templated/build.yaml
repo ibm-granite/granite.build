@@ -134,4 +134,3 @@ granite.build:
               checkpoint: ""
               padding_side: "right"
               verify: true
-              allow_unknown: true

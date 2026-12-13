@@ -109,6 +109,7 @@ granite.build:
               gradient_accumulation_steps: 1
               max_steps: 10
               lmbda: 0.0
+              use_liger_fused_jsd: false
               vllm_num_servers: 0
               nccl_enable_monitoring: true
               nccl_timeout_ms: 600000

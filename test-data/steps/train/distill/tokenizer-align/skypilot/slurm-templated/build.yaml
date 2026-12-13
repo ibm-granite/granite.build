@@ -42,4 +42,5 @@ granite.build:
             align_config:
               out_dir: align-smoke
               require_chatml: false
+              verify: true
               dry_run: false

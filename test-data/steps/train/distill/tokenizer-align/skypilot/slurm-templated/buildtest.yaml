@@ -6,7 +6,7 @@ targets:
   - align
 target_expectations:
   - target_name: align
-    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # provisional, calibrate on the cluster
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step  # calibrated on the SLURM cluster, build 97b135b2
     input_artifact_count: 2
     output_artifact_count: 3
     expected_steps:

@@ -60,18 +60,22 @@ a failure mode worse than "wrong number".
 ## Running the tests
 
 ```shell
-make -C steps/train/distill/logit-distill/skypilot test                    # contract + unit tests; SLURM build test skipped or run depending on markers and environment
-make -C steps/train/distill/logit-distill/skypilot test PYTEST_ARGS='-m "not ibm"'  # contract + unit tests only (no cluster)
-.venv/bin/python -m pytest -q --ignore=steps/train/distill/logit-distill/skypilot/test/slurm-templated steps/train/distill/logit-distill/skypilot/test  # same, via ignore
+# Safe everywhere — contract + unit tests only, never submits a cluster job:
+make -C steps/train/distill/logit-distill/skypilot test PYTEST_ARGS='-m "not ibm"'
+# Same, via ignore:
+.venv/bin/python -m pytest -q --ignore=steps/train/distill/logit-distill/skypilot/test/slurm-templated steps/train/distill/logit-distill/skypilot/test
+# Also runs the SLURM build test when the skypilot-slurm environment is rendered (see below):
+make -C steps/train/distill/logit-distill/skypilot test
 ```
 
-The SLURM build test (`skypilot/test/slurm-templated/`, marked `ibm` and `extended`) is
-gated by `requires_templated_env("skypilot-slurm")` and the `ibm`/`skypilot_integration`
-markers and CI detection — it runs under plain `make test` only when the
-`skypilot-slurm` templated environment is rendered (`make templated-envs`).
-On CI and without that environment the test is skipped.
-The repository suites exclude it with `-m "not ibm"` as usual, so a routine
-`make test` on a machine without that environment never submits a job.
-On a machine where the environment is rendered, use `-m "not ibm"` or
-`--ignore=.../test/slurm-templated` to run only the offline tests,
-so an interrupted run does not leave a two-node allocation pending.
+What actually gates the SLURM build test (`skypilot/test/slurm-templated/`, marked
+`ibm`, `extended` and `skypilot_integration`): `requires_templated_env("skypilot-slurm")`
+skips it unless that templated environment is rendered in the GB home
+(`make templated-envs`), and it is always skipped on CI (`RUNNING_IN_CICD=true`).
+The markers gate nothing on their own — `common.mk`'s `test` target runs
+`pytest $(PYTEST_ARGS) $(TESTS)` with no `-m`, so they filter only when `-m` is passed.
+The consequence: on a machine where `skypilot-slurm` IS rendered (for this or another
+step's tests), a plain `make test` submits the real two-node job, up to buildtest.yaml's
+180-minute timeout. Run `PYTEST_ARGS='-m "not ibm"'` or
+`--ignore=steps/train/distill/logit-distill/skypilot/test/slurm-templated` for the
+offline tests only, so an interrupted run does not leave a two-node allocation pending.

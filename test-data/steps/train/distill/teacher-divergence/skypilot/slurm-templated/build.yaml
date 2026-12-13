@@ -108,3 +108,4 @@ granite.build:
               metrics: "jsd,kld,rkld,entropy"
               max_samples: 8
               max_length: 4096
+              allow_tokenizer_mismatch: false

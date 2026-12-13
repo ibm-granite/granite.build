@@ -29,7 +29,6 @@ target_expectations:
           export_config:
             padding_side: "right"
             verify: true
-            allow_unknown: true
 space_uri: ../../../../../../configurations/spaces/local
 tests:
   - runner
