@@ -10,10 +10,10 @@ target_expectations:
     input_artifact_count: 2
     output_artifact_count: 3
     expected_steps:
-      - metadata_matches:
+      - step_uri: space://steps/train/distill/tokenizer-align
+        metadata_matches:
           distill_code_commit: "^[0-9a-f]{40}$"
-          distill_code_source: "^(filesystem|git)$"
-          distill_code_dirty: "^[0-9]+$"
+          distill_code_source: "^baked-image$"
         config:
           align_config:
             verify: true

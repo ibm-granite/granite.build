@@ -60,12 +60,18 @@ a failure mode worse than "wrong number".
 ## Running the tests
 
 ```shell
-make -C steps/train/distill/logit-distill/skypilot test          # offline contracts only
-GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test   # + real 2-node SLURM build
+make -C steps/train/distill/logit-distill/skypilot test                    # contract + unit tests; SLURM build test skipped or run depending on markers and environment
+make -C steps/train/distill/logit-distill/skypilot test PYTEST_ARGS='-m "not ibm"'  # contract + unit tests only (no cluster)
+.venv/bin/python -m pytest -q --ignore=steps/train/distill/logit-distill/skypilot/test/slurm-templated steps/train/distill/logit-distill/skypilot/test  # same, via ignore
 ```
 
-`make test` invokes pytest with no marker filter, so the SLURM build test is behind
-an explicit opt-in rather than a marker: otherwise a routine `make test` would submit
-a two-node job to the SLURM cluster, and an interrupted run would leave it pending,
-holding an allocation nobody is waiting for. The repository suites select it by
-marker (`-m "not ibm"`) as usual, so CI behaviour is unchanged.
+The SLURM build test (`skypilot/test/slurm-templated/`, marked `ibm` and `extended`) is
+gated by `requires_templated_env("skypilot-slurm")` and the `ibm`/`skypilot_integration`
+markers and CI detection — it runs under plain `make test` only when the
+`skypilot-slurm` templated environment is rendered (`make templated-envs`).
+On CI and without that environment the test is skipped.
+The repository suites exclude it with `-m "not ibm"` as usual, so a routine
+`make test` on a machine without that environment never submits a job.
+On a machine where the environment is rendered, use `-m "not ibm"` or
+`--ignore=.../test/slurm-templated` to run only the offline tests,
+so an interrupted run does not leave a two-node allocation pending.

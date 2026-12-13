@@ -48,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
   **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
   `make templated-envs`, which otherwise fails naming it.
+- **SLURM build tests for the distill steps and hf-export (#945)**: in each of
+  `steps/train/distill/{data-prep,logit-distill,student-sft,teacher-divergence,
+  tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
+  build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
+  `test/steps/` and `test-data/steps/`) replaces the removed LSF ones. Marked `ibm`
+  and extended-only; skips on CI and until the `skypilot-slurm` templated environment
+  is rendered with `make templated-envs`.
 - **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
   SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
   no longer name BlueVela's partitions or GPU. A CPU-only target sets
@@ -804,8 +811,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them on any more. Removed, in each of `steps/train/distill/{data-prep,logit-distill,
   student-sft,teacher-divergence,tokenizer-align}` and `steps/aux/hf-export`, both the
   `skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
-  copies under `test/steps/` and `test-data/steps/`. These steps are now covered by SLURM
-  build tests; their unit and step-template tests remain.
+  copies under `test/steps/` and `test-data/steps/`. SLURM build tests replace them
+  (`skypilot/test/slurm-templated/`, published under `test/steps/`; marked `ibm` and
+  extended-only, they skip until the `skypilot-slurm` templated environment is rendered
+  with `make templated-envs`); their unit and step-template tests remain.
 - **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
   for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
   config that still sets it is not an error: the value is ignored.

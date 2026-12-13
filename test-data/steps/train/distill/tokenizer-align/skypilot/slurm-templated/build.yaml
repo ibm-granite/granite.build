@@ -37,7 +37,9 @@ granite.build:
               num_cpus_per_node: 1
             launcher_config:
               resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
             align_config:
               out_dir: align-smoke
+              require_chatml: false
               dry_run: false

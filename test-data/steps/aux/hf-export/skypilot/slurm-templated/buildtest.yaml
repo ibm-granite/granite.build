@@ -21,8 +21,8 @@ target_expectations:
     input_artifact_count: 2
     output_artifact_count: 1
   - target_name: export
-    step_count: 1                # train_output is a binding, no hfpull  # provisional, calibrate on the cluster
-    input_artifact_count: 1
+    step_count: 1                # train_output and expected_tokenizer are bindings, no hfpull  # provisional, calibrate on the cluster
+    input_artifact_count: 2
     output_artifact_count: 1
     expected_steps:
       - config:

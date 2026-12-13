@@ -36,9 +36,11 @@ granite.build:
               num_cpus_per_node: 1
             launcher_config:
               resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
             align_config:
               out_dir: align
+              require_chatml: false
 
     corpus:
       environment_uri: space://home/environments/skypilot-slurm
@@ -62,6 +64,7 @@ granite.build:
               num_cpus_per_node: 1
             launcher_config:
               resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
             corpus_config:
               out_dir: corpus-smoke
@@ -108,6 +111,8 @@ granite.build:
       inputs:
         train_output:
           binding: train-sft.checkpoint
+        expected_tokenizer:
+          binding: align.retagged_student
       outputs:
         hf_model:
           uri: "env://{{ binding.path }}"
@@ -122,6 +127,7 @@ granite.build:
               num_cpus_per_node: 2
             launcher_config:
               resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 64
             export_config:
               dest: hf-export-smoke

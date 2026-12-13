@@ -10,7 +10,7 @@ soon as it is written.
 
 > **Developing or testing this step?** See `steps/train/distill/logit-distill/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published — including
-> the opt-in that runs the real two-node SLURM build test.
+> the SLURM build test that runs the real two-node training job on the SLURM cluster.
 
 ## Referencing the step
 
