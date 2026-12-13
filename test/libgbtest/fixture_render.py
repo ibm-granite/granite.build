@@ -3,18 +3,21 @@
 """Build-test fixture rendering: resolve ``__GBTEST_REPO_ROOT__`` in build.yaml.
 
 Fixtures may reference files that live with the step tests (``test-data/``) but
-must hand them to the SkyPilot launcher as an absolute ``file://`` path. Hard-
-coding a laptop path breaks on every other checkout, so fixtures name the source
-with a placeholder::
+must hand them to the SkyPilot launcher as an absolute path. Hard-coding a
+laptop path breaks on every other checkout, so fixtures name the source with a
+placeholder::
 
     file_mounts:
-      gbtest/chat_template.jinja: \\
-        __GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja
+      gbtest/chat_template.jinja: __GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja
 
-Before the test runs this module replaces the placeholder with the actual
-repository root, producing a ``file://``-equivalent absolute path the launcher
-accepts on a STANDALONE server (``_resolve_local_mount_source`` /
-``_reject_host_mount_source`` in ``src/gbserver/environment/skypilot.py``).
+At run time :meth:`libgbtest.buildrunner.buildtest.AbstractBuildTest._run_build_test`
+replaces the placeholder with the actual repository root (see :func:`repo_root`),
+producing an absolute path the launcher accepts on a STANDALONE server
+(``_resolve_local_mount_source`` / ``_reject_host_mount_source`` in
+``src/gbserver/environment/skypilot.py``). The rendered copy lives in a
+temporary directory that mirrors the original's siblings so relative ``file://``
+URIs inside the build.yaml keep resolving identically; it is removed after the
+build.
 
 The only supported destination is the repo-relative one above: a single source
 of truth for all six SLURM-templated distill fixtures. No copies.
@@ -23,11 +26,9 @@ A fixture that does not contain the placeholder passes through unchanged.
 """
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
-from typing import Self
-
-from libgbtest.buildrunner.buildtest import AbstractYamlBuildRunnerTest
 
 ENV_VAR_GBTEST_REPO_ROOT = "GBTEST_REPO_ROOT"
 
@@ -63,47 +64,51 @@ def render_repo_root_build_yaml(src: Path, dest_dir: Path) -> Path:
     return dest
 
 
-class RepoRootFixtureMixin(AbstractYamlBuildRunnerTest):
-    """Render ``__GBTEST_REPO_ROOT__`` in a YAML build test's ``build.yaml``.
+def maybe_render_repo_root_build_yaml(
+    src: Path,
+) -> tuple[Path, tempfile.TemporaryDirectory | None]:
+    """Return a build.yaml path with ``__GBTEST_REPO_ROOT__`` resolved if needed.
 
-    Put it before the test's base class, as ``HfPushCleanupMixin`` is used::
+    Checked by :meth:`libgbtest.buildrunner.buildtest.AbstractBuildTest._run_build_test`
+    before creating the build. If ``src`` contains the placeholder, a rendered
+    copy is written to a temporary directory; otherwise ``src`` is returned
+    unchanged. The caller must clean up the returned :class:`TemporaryDirectory`
+    after the build (it owns the rendered file's parent directory).
 
-        class Test(RepoRootFixtureMixin, AbstractYamlBuildRunnerTest):
-            def _get_yaml_spec_dir(self) -> Path: ...
+    Relative ``file://`` URIs inside the build.yaml are preserved: when the
+    source is ``build.yaml`` the temporary directory is populated with the
+    original parent's siblings, so the archived build directory still contains
+    them and :func:`gbserver.build.build._anchor_relative_file_uris` resolves
+    identically. For non-standard names (e.g. an ``-f`` override) only the
+    single file is rendered, matching :class:`gbserver.storage.stored_build.StoredBuild`
+    which archives a single file in that case.
 
-    The fixture's ``build.yaml`` must name its file-mount source as
-    ``__GBTEST_REPO_ROOT__/<repo-relative path>``. Before the test runs the mixin
-    replaces the placeholder with the repo root and runs the rendered copy (via
-    ``_build_yaml_override``), so the launcher's ``file_mounts`` source resolves on
-    the STANDALONE host. A fixture that does not contain the placeholder is still
-    rendered (the base class's ``from_yaml`` re-resolves ``space_uri`` against the
-    rendered copy's directory, so running the copy directly would point at the
-    wrong space) — the rendered copy is identical in that case.
-
-    MRO note: ``HfPushCleanupMixin`` and this mixin both override
-    ``_run_yaml_spec`` and both set ``_build_yaml_override``. Their cooperation
-    matters only if a fixture uses BOTH ``__GBTEST_REPO_ROOT__`` and the push
-    placeholders. The repo-root is inner-most and push is outer-most, so a
-    stacking of ``(RepoRootFixtureMixin, HfPushCleanupMixin, AbstractYamlBuildRunnerTest)``
-    would apply repo-root first, then push, and delegate to the base runner —
-    both placeholder families are replaced in one rendered file regardless of
-    which mixin the test lists first, because inner renders against ``src/build.yaml``
-    and outer renders against the already-rendered file. The tests that use
-    ``__GBTEST_REPO_ROOT__`` do not push anywhere, so either order passes.
+    :param src: Absolute path to the fixture's ``build.yaml`` (or an already-
+        rendered copy handed through ``_build_yaml_override`` by a mixin).
+    :returns: ``(effective_path, tmpdir)`` where ``tmpdir`` is the owning temp
+        dir when rendered, else ``None``.
     """
-
-    def _run_yaml_spec(self: Self, test_key: str, test_cancel: bool) -> None:
-        with tempfile.TemporaryDirectory(prefix="gbtest-repo-root-") as tmp:
-            src = self._get_yaml_spec_dir() / "build.yaml"
-            text = src.read_text(encoding="utf-8")
-            if REPO_ROOT_PLACEHOLDER in text:
-                rendered = render_repo_root_build_yaml(src, Path(tmp))
-                self._build_yaml_override = str(rendered)
-                try:
-                    super()._run_yaml_spec(test_key, test_cancel)
-                finally:
-                    del self._build_yaml_override
+    if not src.is_file():
+        return src, None
+    try:
+        text = src.read_text(encoding="utf-8")
+    except OSError:
+        return src, None
+    if REPO_ROOT_PLACEHOLDER not in text:
+        return src, None
+    tmp = tempfile.TemporaryDirectory(prefix="gbtest-repo-root-")
+    tmp_path = Path(tmp.name)
+    if src.name == "build.yaml":
+        for item in src.parent.iterdir():
+            if item.name == src.name:
+                continue
+            dest = tmp_path / item.name
+            if item.is_dir():
+                shutil.copytree(item, dest, symlinks=True)
             else:
-                # No placeholder — run as-is (a single in-memory replace would add
-                # nothing and would still need the indirection; just delegate).
-                super()._run_yaml_spec(test_key, test_cancel)
+                shutil.copy2(item, dest)
+    rendered = tmp_path / src.name
+    rendered.write_text(
+        text.replace(REPO_ROOT_PLACEHOLDER, repo_root()), encoding="utf-8"
+    )
+    return rendered, tmp

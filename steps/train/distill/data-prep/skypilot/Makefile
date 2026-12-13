@@ -20,6 +20,7 @@ STEP_NAME := data-prep
 # cluster job, so it is deselected unless asked for. Opt in with
 # `make test PYTEST_ARGS=` (or PYTEST_ARGS='-m ibm' for only the cluster
 # test). Set BEFORE the include: common.mk also uses `?=`, so this value wins.
-PYTEST_ARGS ?= -m "not ibm"
+# Kept in PYTEST_MARKERS so `make test PYTEST_ARGS='-k ...'` does not drop it.
+PYTEST_MARKERS ?= -m "not ibm"
 
 include ../../../../common.mk

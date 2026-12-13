@@ -70,9 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a real `{% generation %}` template and `data-prep`'s corpus job can derive
   assistant masks from it. The template is the single copy in
   `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
-  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by a
-  generic harness helper (`test/libgbtest/fixture_render.py`,
-  `test/libgbtest/conftest.py`); no image is involved.
+  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
+  `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
+  `test/libgbtest/fixture_render.py`; no image is involved.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support

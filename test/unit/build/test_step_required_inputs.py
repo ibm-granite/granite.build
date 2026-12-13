@@ -146,11 +146,21 @@ def _bound(step: str, env: str) -> dict:
 
 
 def _resolve_env(step: str) -> str:
-    """Resolve the environment for a step, failing with the step named."""
+    """Resolve the environment for a step, failing with the step named.
+
+    The step name is added to the error so a parametrized failure names which
+    step broke. ``add_note`` preserves the original exception type; on older
+    Pythons the same message is raised as ``RuntimeError`` chained from the
+    original.
+    """
     try:
         return _env_for(step)
-    except Exception as exc:
-        raise type(exc)(f"{step}: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - must name any failure
+        try:
+            exc.add_note(f"step: {step}")
+            raise
+        except AttributeError:
+            raise RuntimeError(f"{step}: {exc}") from exc
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))

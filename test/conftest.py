@@ -933,15 +933,3 @@ def _mock_time(request):
         yield
 
 
-# ---------------------------------------------------------------------------
-# h. Build-test fixture rendering: resolve ``__GBTEST_REPO_ROOT__`` in build.yaml
-# ---------------------------------------------------------------------------
-
-# Import-only: the fixture itself is defined in test/libgbtest/conftest.py where
-# pytest can collect it for tests under ``steps/`` as well as ``test/``.
-try:
-    import libgbtest.conftest as _gbtest_fixture_conftest  # noqa: F401
-
-    _gbtest_fixture_conftest  # silence unused-import linter
-except ImportError:
-    pass

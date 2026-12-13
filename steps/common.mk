@@ -213,6 +213,10 @@ PYTEST_CAPTURE ?= -s
 #   make test PYTEST_ARGS='-k "not cancellation"'
 TESTS       ?= $(TEST_DIR)
 PYTEST_ARGS ?=
+# Marker filter that is always passed (e.g. PYTEST_MARKERS ?= -m "not ibm" to keep
+# `make test` offline even when PYTEST_ARGS is overridden). Empty by default so
+# steps that do not use it are unaffected.
+PYTEST_MARKERS ?=
 
 # Repo-root virtualenv that `make test` activates before running pytest. The step
 # tests import gbserver/libgbtest (and their deps), which live in the repo's
@@ -848,7 +852,7 @@ test: space image
 	. "$(VENV_DIR)/bin/activate"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
 	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
-	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
+	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_MARKERS) $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------
 # `test-setup` is where a step brings up the infrastructure its tests need (a

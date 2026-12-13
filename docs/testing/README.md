@@ -411,10 +411,13 @@ Like the `__GBTEST_HF_PUSH_ORG__` / `__GBTEST_HF_PUSH_RUN__` placeholders in
 `test/libgbtest/hfpush.py` (replaced at run time with the push org and a per-run
 suffix) and `__GBTEST_S3_RUN__` in `test/libgbtest/s3.py`, a fixture may mount a
 local test-data file via SkyPilot `file_mounts` with
-`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py`,
-resolved to the repo root so an absolute laptop path is never hard-coded). The
-harness renders the `build.yaml` automatically before the build runs; fixtures do
-not need their own rendering. The only file currently mounted this way is the
+`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py` for
+`repo_root()` and `GBTEST_REPO_ROOT`). The harness renders the `build.yaml`
+automatically before the build runs — in
+`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), the single point
+every build test passes through — so fixtures do not need their own rendering
+and the same replacement covers pytest classes, published copies, step-local
+tests, and the `gbtest` CLI. The only file currently mounted this way is the
 distill SLURM-templated fixtures' `granite_4_role_generation.jinja` template.
 
 ## Build-level tests: `gbtest`
