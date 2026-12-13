@@ -72,7 +72,10 @@ def maybe_render_repo_root_build_yaml(
     Checked by :meth:`libgbtest.buildrunner.buildtest.AbstractBuildTest._run_build_test`
     before creating the build. If ``src`` contains the placeholder, a rendered
     copy is written to a temporary directory; otherwise ``src`` is returned
-    unchanged. The caller must clean up the returned :class:`TemporaryDirectory`
+    unchanged. A nonexistent ``src`` also passes through unchanged (the build
+    creation reports it), but an unreadable one raises — the caller would only
+    hit the same error later in ``StoredBuild.create``, without the path in the
+    exception. The caller must clean up the returned :class:`TemporaryDirectory`
     after the build (it owns the rendered file's parent directory).
 
     Relative ``file://`` URIs inside the build.yaml are preserved: when the
@@ -90,25 +93,29 @@ def maybe_render_repo_root_build_yaml(
     """
     if not src.is_file():
         return src, None
-    try:
-        text = src.read_text(encoding="utf-8")
-    except OSError:
-        return src, None
+    text = src.read_text(encoding="utf-8")
     if REPO_ROOT_PLACEHOLDER not in text:
         return src, None
     tmp = tempfile.TemporaryDirectory(prefix="gbtest-repo-root-")
-    tmp_path = Path(tmp.name)
-    if src.name == "build.yaml":
-        for item in src.parent.iterdir():
-            if item.name == src.name:
-                continue
-            dest = tmp_path / item.name
-            if item.is_dir():
-                shutil.copytree(item, dest, symlinks=True)
-            else:
-                shutil.copy2(item, dest)
-    rendered = tmp_path / src.name
-    rendered.write_text(
-        text.replace(REPO_ROOT_PLACEHOLDER, repo_root()), encoding="utf-8"
-    )
+    try:
+        tmp_path = Path(tmp.name)
+        if src.name == "build.yaml":
+            for item in src.parent.iterdir():
+                if item.name == src.name:
+                    continue
+                dest = tmp_path / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dest, symlinks=True)
+                else:
+                    shutil.copy2(item, dest)
+        rendered = tmp_path / src.name
+        rendered.write_text(
+            text.replace(REPO_ROOT_PLACEHOLDER, repo_root()), encoding="utf-8"
+        )
+    except BaseException:
+        # The caller only cleans up the returned TemporaryDirectory; if
+        # populating it raises, ``tmp`` is never handed over, so clean it up
+        # here before re-raising.
+        tmp.cleanup()
+        raise
     return rendered, tmp

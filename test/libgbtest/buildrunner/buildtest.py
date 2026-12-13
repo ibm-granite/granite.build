@@ -8,7 +8,6 @@ End-to-end build tests.
 
 import os
 import re
-import shutil
 import tempfile
 import threading
 from abc import abstractmethod

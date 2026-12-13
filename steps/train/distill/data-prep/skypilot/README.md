@@ -38,9 +38,12 @@ JSONL), via the templated `skypilot-slurm` environment. Three things gate it:
 `requires_templated_env("skypilot-slurm")` skips it unless that environment is
 rendered in the GB home (`make templated-envs`, see
 `configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
-this Makefile defaults `PYTEST_ARGS ?= -m "not ibm"`, so a plain `make test` stays
-offline even where the environment is rendered. Opt in with `make test PYTEST_ARGS=`,
-or run only the cluster test with `make test PYTEST_ARGS='-m ibm'`.
+this Makefile defaults `PYTEST_MARKERS ?= -m "not ibm"`, so a plain `make test` stays
+offline even where the environment is rendered. Opt in with
+`make test PYTEST_MARKERS=` (runs everything), or run only the cluster test with
+`make test PYTEST_MARKERS='-m ibm'`. `PYTEST_ARGS` can still narrow the run
+(e.g. `-k ...`) without dropping the filter; an explicit `-m` in `PYTEST_ARGS`
+replaces it, because pytest keeps the last `-m` it sees.
 
 ## Publishing
 

@@ -4,14 +4,21 @@
 
 A step-level test, living beside the student-sft step's Makefile in a per-cluster
 subdir (``steps/train/distill/student-sft/skypilot/test/slurm-templated/``) with
-its fixtures in the matching ``test-data/slurm-templated/``. Run it from the step
-directory::
+its fixtures in the matching ``test-data/slurm-templated/``. It is the step's
+only ``ibm``-marked test and the Makefile defaults
+``PYTEST_MARKERS ?= -m "not ibm"``, so a plain ``make test`` stays offline; run
+it from the step directory with::
 
-    make -C steps/train/distill/student-sft/skypilot test
+    make -C steps/train/distill/student-sft/skypilot test PYTEST_MARKERS=
 
 ``make test`` depends on ``make space``, so the git-ignored ``space/`` directory
 the fixture's ``space_uri`` points at is always rendered first; this test does no
-rendering of its own.
+rendering of its own. ``make publish-step`` copies this file verbatim to
+``test/steps/train/distill/student-sft/skypilot/slurm-templated/``; there,
+``get_test_data_dir_for`` resolves the fixtures from the parallel
+``test-data/steps/`` tree and the buildtest.yaml ``space_uri`` points at
+``configurations/spaces/local`` — the published step, not the step's rendered
+``space/``.
 
 What it proves that the unit tests cannot. The renderer and template tests cover
 the config contract offline; only a real run shows that the trainer starts under

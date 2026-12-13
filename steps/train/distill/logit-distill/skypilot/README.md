@@ -61,10 +61,10 @@ a failure mode worse than "wrong number".
 
 ```shell
 # Safe everywhere — contract + unit tests only, never submits a cluster job
-# (the Makefile defaults PYTEST_ARGS ?= -m "not ibm"):
+# (the Makefile defaults PYTEST_MARKERS ?= -m "not ibm"):
 make -C steps/train/distill/logit-distill/skypilot test
 # Also runs the SLURM build test when the skypilot-slurm environment is rendered (see below):
-make -C steps/train/distill/logit-distill/skypilot test PYTEST_ARGS=
+make -C steps/train/distill/logit-distill/skypilot test PYTEST_MARKERS=
 ```
 
 What actually gates the SLURM build test (`skypilot/test/slurm-templated/`, marked
@@ -72,9 +72,12 @@ What actually gates the SLURM build test (`skypilot/test/slurm-templated/`, mark
 skips it unless that templated environment is rendered in the GB home
 (`make templated-envs`), and it is always skipped on CI (`RUNNING_IN_CICD=true`).
 The markers gate nothing on their own — `common.mk`'s `test` target runs
-`pytest $(PYTEST_ARGS) $(TESTS)` with no `-m` of its own, so they filter only when
-`-m` is passed. The consequence: on a machine where `skypilot-slurm` IS rendered, the
-SLURM build test would submit a real two-node job (up to buildtest.yaml's 180-minute
-timeout), so this step's Makefile defaults `PYTEST_ARGS ?= -m "not ibm"` — a plain
-`make test` never submits it. Run `make test PYTEST_ARGS=` to opt in to the cluster
-run, or `make test PYTEST_ARGS='-m ibm'` to run only the cluster test.
+`pytest $(PYTEST_CAPTURE) $(PYTEST_MARKERS) $(PYTEST_ARGS) $(TESTS)` with no `-m`
+of its own, so they filter only when `-m` is passed. The consequence: on a machine
+where `skypilot-slurm` IS rendered, the SLURM build test would submit a real
+two-node job (up to buildtest.yaml's 180-minute timeout), so this step's Makefile
+defaults `PYTEST_MARKERS ?= -m "not ibm"` — a plain `make test` never submits it.
+Run `make test PYTEST_MARKERS=` to opt in to the cluster run, or
+`make test PYTEST_MARKERS='-m ibm'` to run only the cluster test. `PYTEST_ARGS`
+can still narrow the run (`-k ...`) without dropping the filter; an explicit `-m`
+there replaces it, because pytest keeps the last `-m` it sees.
