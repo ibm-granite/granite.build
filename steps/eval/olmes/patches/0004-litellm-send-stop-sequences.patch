@@ -1,0 +1,24 @@
+granite.build patch 0004: send the stop sequences to the server.
+
+The litellm model cuts each reply at the task's stop sequences only after
+it arrives, so the served model always generates max_tokens (MultiPL-E:
+20 samples x 1024 tokens per problem). Passing them as `stop` ends each
+generation where the cut would have landed; the cut stays, so a reply
+is scored exactly as before.
+
+--- a/oe_eval/models/litellm.py
++++ b/oe_eval/models/litellm.py
+@@ -103,6 +103,13 @@
+             kwargs["temperature"] = 0.0
+         if self._api_base_url is not None:
+             kwargs["api_base"] = self._api_base_url
++        # granite.build: send the stop sequences to the server too. Upstream
++        # only cuts at them after the reply (process_response), so every
++        # request generates up to max_tokens; the server stops at the first
++        # occurrence, the same place the cut below lands, so scores do not
++        # change. vLLM takes any number of stop strings.
++        if request.stop_sequences and "stop" not in kwargs:
++            kwargs["stop"] = list(request.stop_sequences)
+ 
+         # Process context and messages
+         context = request.context

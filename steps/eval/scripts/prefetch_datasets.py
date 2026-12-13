@@ -195,6 +195,45 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
             "NOTICE",
         ),
     ),
+    # The olmes bridge's HF reads (olmes/src/olmes.py DATASET_PINS): OLMES's own
+    # task configs name no revision, so the bridge pins them. GSM-Symbolic is
+    # CC-BY-NC-ND-4.0 (read, never redistributed); MultiPL-E fetches only the
+    # HumanEval translation the entry names.
+    "gsm-symbolic": (
+        "apple/GSM-Symbolic",
+        "93b5b3758d9d9841ffe81d6cd2ae2b030685b078",
+        "olmes",
+    ),
+    "multipl-e-sh": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-sh/*", "README.md"),
+    ),
+    "multipl-e-cpp": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-cpp/*", "README.md"),
+    ),
+    "multipl-e-java": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-java/*", "README.md"),
+    ),
+    "multipl-e-js": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-js/*", "README.md"),
+    ),
+    "multipl-e-rs": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-rs/*", "README.md"),
+    ),
 }
 
 # benchmark id -> the configs its reader passes to datasets.load_dataset (None:
@@ -212,6 +251,8 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
 #     subset=default)
 #   lm-eval reads: mmlu-prox-lite (chat_if.py OFFICIAL_LANGUAGES), include-44
 #     (include.py LANGUAGES, all 44)
+#   OLMES reads (inside the olmes side venv, datasets 5.0.1 like the job's): the
+#     task configs' dataset_name (gsm_symbolic: main; multipl_e: humaneval-<lang>)
 # Not listed (snapshot only): officeqa (snapshot_download), mcpatlas and
 # fortress (hf_hub_download of one pinned file), terminal-bench-2.1
 # (snapshot_download into a local_dir, which offline never reads the cache
@@ -297,6 +338,12 @@ LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "swebench-verified": (None,),
     "swebench-multilingual": (None,),
     "swebench-pro": ("default",),
+    "gsm-symbolic": ("main",),
+    "multipl-e-sh": ("humaneval-sh",),
+    "multipl-e-cpp": ("humaneval-cpp",),
+    "multipl-e-java": ("humaneval-java",),
+    "multipl-e-js": ("humaneval-js",),
+    "multipl-e-rs": ("humaneval-rs",),
 }
 
 # The shared core lives in src/core/; each family's modules in <family>/src/.

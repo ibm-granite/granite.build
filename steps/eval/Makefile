@@ -33,7 +33,7 @@
 # Image references are the ones the recipes pin (recipes/evals/<family>/...):
 # ${REGISTRY}/steps/eval/<family>/images/gpu:${IMAGE_VERSION} and .../images/cpu:...
 
-FAMILIES := bfcl bird ifbench judged lmeval mcpmark nemoskills officeqa swebench tau tbench
+FAMILIES := bfcl bird ifbench judged lmeval mcpmark nemoskills officeqa olmes swebench tau tbench
 # Families whose benchmarks split into GPU generate + CPU score (--phase); lmeval and tbench score inside generation.
 CPU_FAMILIES := bfcl bird ifbench judged nemoskills officeqa swebench tau
 
@@ -248,6 +248,7 @@ test-src:
 	  cp -R src/core/granite_evals $$d/src/; cp -R $$f/src/. $$d/src/granite_evals/benchmarks/; \
 	  cp -R src/core/tests/. $$d/tests/; cp -R $$f/tests/. $$d/tests/ 2>/dev/null || true; \
 	  cp $$f/*.in $$f/*-overrides.txt $$f/*-requirements.txt $$d/ 2>/dev/null || true; \
+	  for x in harness patches; do [ ! -d $$f/$$x ] || cp -R $$f/$$x $$d/; done; \
 	  (cd $$d && PYTHONPATH=$$d/src $(PYTHON) -m pytest -q -p no:cacheprovider tests); rc=$$?; \
 	  rm -rf $$d; [ $$rc -eq 0 ] || exit $$rc; \
 	done

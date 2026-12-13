@@ -20,6 +20,7 @@ tests sit beside its modules at `<family>/tests/`:
 | `mcpmark/src/`               | `mcpmark` (filesystem, postgres, playwright; upstream's own harness runs as a subprocess from the checkout `mcpmark/extras.sh` bakes with a side venv — it cannot live in this venv — and the service runtimes live in the family image; task state downloads at run time, never vendored) |
 | `nemoskills/src/`            | `nemo_skills_code`, `nemo_skills_codegen`, `nemo_skills_extended`, `nemo_skills_ruler`, `scicode_prefill`, `tools_agentic` |
 | `officeqa/src/`              | `officeqa` (a port of Databricks OfficeQA's Apache-2.0 scorer and page extraction; the gated CC-BY-SA-4.0 questions and corpus are fetched at run start, never vendored) |
+| `olmes/src/`                 | `olmes` (written here: the generic bridge to upstream [allenai/olmes](https://github.com/allenai/olmes) at `5a51f502` (Apache-2.0), whose tree `olmes/extras.sh` bakes into a side venv with granite.build's patches (`olmes/patches/`, each one's header says why); `olmes/harness/` holds granite.build's own driver and MultiPL-E executor, copied into that tree; no OLMES code is vendored) |
 | `swebench/src/`              | `swebench`                                                                    |
 | `tau/src/`                   | `tau`                                                                         |
 | `tbench/src/`                | `tbench`                                                                      |

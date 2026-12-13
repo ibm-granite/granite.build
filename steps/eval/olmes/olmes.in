@@ -1,0 +1,56 @@
+# The inputs of olmes-requirements.txt (the command that compiles it is in its header).
+# The side venv /opt/olmes/<commit>/.venv that upstream OLMES runs in (olmes/extras.sh).
+# OLMES itself (allenai/olmes, Apache-2.0) is installed from its pinned, digest-checked
+# tree with --no-deps, so its runtime dependencies are listed here instead of read from
+# its metadata: its declared pins (numpy<2, datasets<4, transformers<5, fsspec==2023.5.0,
+# torch<2.9, vllm==0.11.0, ai2-olmo/olmes-docker from git main) do not resolve together
+# with a current stack, and the step needs none of the GPU side: the model is served by
+# the job venv's vLLM and OLMES reaches it through litellm (model type `litellm`).
+# torch is the CPU build (lm_eval and oe_eval import it; nothing runs a model on it).
+# Left out: vllm, xformers, bitsandbytes (no local model), ai2-olmo / ai2-olmo-core
+# (OLMo models only; patch 0001 makes the import lazy), olmes-docker (code runs in
+# the job, patch 0003), wandb (only for --wandb-run-path; patch 0005 makes its
+# import lazy, and its wheel's Go binary carries advisories). pygsheets stays:
+# run_eval imports it at load.
+torch==2.14.0+cpu
+transformers==5.22.2
+datasets==5.0.1
+lm_eval==0.4.3
+omegaconf==2.4.0.dev3
+antlr4-python3-runtime==4.11
+alpaca-eval==0.6.6
+litellm>=1.95.0
+openai
+einops
+boto3
+langdetect
+immutabledict
+smart-open
+tenacity
+tree-sitter==0.25.0
+tree-sitter-python
+gradio-client
+statsmodels
+cloudpickle
+# pytrec_eval (olmes's pin) ships only an sdist that does not compile here; the task
+# registry imports it at load (dependencies/HELMET). pytrec-eval-terrier is the maintained
+# fork with wheels and the same import name (MIT).
+pytrec-eval-terrier
+spacy>3.8,<4
+emoji
+syllapy
+pygsheets
+# setuptools: alpaca_eval 0.6.6 imports pkg_resources (its utils.py), undeclared, and
+# setuptools 81+ no longer ships it; 78.1.1 is the floor of the path-traversal fix.
+setuptools>=78.1.1,<81
+pymysql
+parameterized
+more_itertools
+sympy
+nltk>=3.10.4
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+# Security floors (osv-scanner on the first unconstrained resolve; see the header).
+urllib3>=2.8.0
+oauthlib>=4.0.1
+dnspython>=2.9.2
+pyasn1>=0.6.5

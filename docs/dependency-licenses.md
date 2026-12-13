@@ -168,6 +168,7 @@ mcpmark and tbench); `train/distill` GPU and CPU; `aux/hf-export`; and the
 | `python:3.12-slim-bookworm` (Debian 12) | all eval images | PSF (Python); per-package Debian licenses, GPL and LGPL among them | The eval images copy its root filesystem into `FROM scratch`; Debian's `/usr/share/doc/*/copyright` files come with it. |
 | `ubuntu:22.04`, `ubuntu:24.04` | distill CPU; hf-export | per-package Ubuntu licenses, GPL and LGPL among them | |
 | `nvcr.io/nvidia/cuda` `13.0.3-devel`, `12.8.1-devel`, `13.2.1-devel`, `12.8.2-base` | distill GPU, openinstruct-sft, hf-peft-sft, fms-hf-tuning | [NVIDIA Deep Learning Container License](https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license) | As worded, the license allows redistribution as a derived container that adds material functionality and passes on terms at least as protective; not stand-alone, not under a license that requires free redistribution; CUDA only to run on NVIDIA GPUs. NVIDIA publishes the GPL sources of these images at <https://developer.download.nvidia.com/compute/cuda/opensource/image>. See open items. |
+| Eclipse Temurin JDK 25, Node.js 26 (binary only), Rust 1.100 (`rustc` + `rust-std`) | olmes (not yet published) | GPL-2.0 with the Classpath Exception (Temurin; its `legal/` directory is kept); MIT plus bundled third-party licenses (Node.js; its `LICENSE` is kept); MIT or Apache-2.0, with LLVM under Apache-2.0 with LLVM exceptions (Rust) | Upstream release builds, sha256-pinned in `steps/eval/olmes/toolchains.sh` (Debian's packages pull in libraries with unfixed CRITICAL advisories). The toolchains the in-job MultiPL-E executor compiles and runs the model's programs with. The image also bakes the upstream OLMES tree (`allenai/olmes`, Apache-2.0, with deepmind_math's data) and javatuples 1.2 (Apache-2.0, from Maven Central). |
 | npm | mcpmark | Artistic-2.0 | With Node.js 20 (MIT, bundled third-party licenses), Chromium installed through Playwright (BSD-3-Clause plus bundled third-party licenses, LGPL parts of FFmpeg among them) and PostgreSQL 17 with pgvector (PostgreSQL License). |
 | python-build-standalone | distill, hf-export and the train images (Python 3.12); the nemoskills sandbox venv (Python 3.10) | MPL-2.0 and PSF | uv-managed Python builds, with bundled third-party libraries (OpenSSL, zlib, SQLite, ...). |
 
@@ -198,7 +199,7 @@ sandbox venvs, the mcpmark harness and postgres-mcp venvs).
 | Not declared | cuda-toolkit (meta-package) | none in metadata; pulls the NVIDIA wheels above | eval GPU images, bird/ifbench/nemoskills CPU, distill GPU, hf-peft-sft |
 | Not declared | ipadic (1.0.0) | none in metadata; the sdist carries the NAIST IPAdic license | ifbench, nemoskills |
 | Not declared | beaker-py (2.5.7), sentencepiece (0.2.1) | none in the wheel; both upstream repositories are Apache-2.0 | openinstruct-sft (beaker-py: dev group) |
-| LGPL | chardet (6.0.0.post1) | LGPL-2.1-or-later | lmeval; swebench GPU and CPU |
+| LGPL | chardet (6.0.0.post1) | LGPL-2.1-or-later | lmeval; swebench GPU and CPU; olmes (the OLMES venv; image not yet published) |
 | LGPL | func-timeout (4.3.5) | LGPLv2 | bird, ifbench, nemoskills (GPU and CPU) |
 | LGPL | psycopg, psycopg-binary, psycopg-pool, psycopg2-binary | LGPL-3.0-only (psycopg2-binary: LGPL with exceptions) | mcpmark |
 | LGPL | pycountry (26.2.16; 24.6.1) | LGPL-2.1-only | every eval GPU image, distill GPU, openinstruct-sft |
@@ -248,6 +249,7 @@ show them in examples.
 | `eval/nemoskills` (`flores200`) | `openlanguagedata/flores_plus` dataset | pinned revision | CC-BY-SA-4.0 | Gated. |
 | `eval/judged` (`profbench`) | `nvidia/ProfBench` dataset | pinned revision | NVIDIA Evaluation Dataset License | Custom terms (the ProfBench scripts in the image are MIT). |
 | `eval/officeqa` | `databricks/OfficeQA` dataset | pinned revision | CC-BY-SA-4.0 | Gated. |
+| `eval/olmes` (`task=gsm_symbolic::*`) | `apple/GSM-Symbolic` dataset | pinned revision | CC-BY-NC-ND-4.0 | Non-commercial, no derivatives. Read from the HF cache at run time; never redistributed. |
 | `eval/bird` (`birdbench`) | BIRD `dev.zip` | sha256-pinned | CC-BY-SA-4.0 | |
 | `data/dpk` (USAGE example) | `bigcode/starcoder` tokenizer | | BigCode OpenRAIL-M | Gated; the license carries use restrictions. An example value of the `TOKENIZER` parameter. |
 | `train/distill` | `HuggingFaceTB/Countdown-Task-GOLD` dataset | | not declared | Special-cased when a user selects it; not a default. |
@@ -257,7 +259,9 @@ show them in examples.
 
 The other benchmark datasets pinned in `steps/eval/scripts/prefetch_datasets.py`, the
 benchmark files fetched by URL (IMO AnswerBench, MATH-500 from prm800k, IFBench,
-BrowseComp from simple-evals), the Granite, SmolLM2, Qwen2.5 and Mixtral example models,
+BrowseComp from simple-evals), the `nuprl/MultiPL-E` dataset the olmes family's MultiPL-E tasks read (MIT; only the
+dataset: none of the MultiPL-E repository's evaluation code, whose BSD-3-Clause licence
+adds a machine-learning restriction, is used), the Granite, SmolLM2, Qwen2.5 and Mixtral example models,
 and the `kernels-community` kernels were checked and are under the licenses this section
 leaves out (`Idavidrein/gpqa` and `cais/hle` are gated). `allenai/tulu-3-sft-mixture`
 (the openinstruct-sft example) is ODC-BY, but parts of the mixture carry their own

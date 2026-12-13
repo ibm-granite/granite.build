@@ -1,0 +1,60 @@
+# gsm-symbolic on SkyPilot/SLURM, olmes family image -- OLMES's own
+# gsm_symbolic::olmo3 task through the generic `olmes` bridge: Apple's GSM-Symbolic
+# (config main, 5,000 test questions), 8-shot, raw completions (no chat template),
+# temperature 0.2, graded exact match.
+# Data: apple/GSM-Symbolic at the revision the module pins, CC-BY-NC-ND-4.0 -- read
+# from the HF cache at run time, never redistributed. Warm the cache once, from a
+# host with internet access that sees the cluster's filesystem (public, no token):
+#   python steps/eval/scripts/prefetch_datasets.py --hf-home <OUTPUT_ROOT>/hf-cache --benchmark gsm-symbolic
+#
+# LIMIT is empty: the full set (5,000 questions). For a quick functional check, score only the
+# first N questions:
+#   gb build start -f recipes/evals/olmes/gsm-symbolic/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param IMAGE=<olmes gpu image> --param LIMIT=5
+# Override any value with --param KEY=VALUE. More bridge options (api=, max_length=,
+# max_failed_frac=) in steps/eval/olmes/skypilot/USAGE.md.
+
+# ─── Model ────────────────────────────────────────────────────────────
+# https://huggingface.co/ibm-granite/granite-4.2-3b (a hub id resolves from HF_HOME:
+# warm it too, or point MODEL_PATH at a local checkpoint).
+MODEL_PATH: "ibm-granite/granite-4.2-3b"
+SERVED_MODEL_NAME: ""
+# Unique per run: re-running the same model with the same RUN_NAME re-resolves the same
+# artifact URIs, so a reused SUCCESS target's downstream never dispatches.
+# Empty derives it from MODEL_PATH's basename (the step's own defaulting).
+RUN_NAME: ""
+# Runs land in $OUTPUT_ROOT/$RUN_NAME/olmes@task-gsm_symbolic+3A+3Aolmo3. Required, no default: pass
+# --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
+OUTPUT_ROOT: ""
+# The warm cache the jobs read (see above), writable by the jobs.
+# Empty = $OUTPUT_ROOT/hf-cache, beside the runs.
+HF_HOME: ""
+
+# ─── Image (GPU only) ──────────────────────────────────────────────────
+# No default yet: no olmes image has been published. Pass
+# --param IMAGE=<registry>/steps/eval/olmes/images/gpu:<tag> (make -C steps/eval image-olmes).
+IMAGE: ""
+
+# ─── Scale ────────────────────────────────────────────────────────────
+LIMIT: ""
+REPEATS: ""
+# Requests in flight (OLMES's litellm batch size).
+WORKERS: 64
+OPTIONS: ""
+TENSOR_PARALLEL_SIZE: 1
+
+# ─── Warm cache ────────────────────────────────────────────────────────
+# On: the jobs run offline against HF_HOME's cache (see above).
+HF_OFFLINE: "1"
+
+# ─── Cluster ──────────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# The target's partition (QUEUE) defaults to the environment's GPU_PARTITION, and the
+# GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
+GPU_MEMORY: 256
+MAX_RETRIES: 2
+POLL_INTERVAL_SECONDS: 300
+LOG_RETRIEVAL_INTERVAL_SECONDS: 300
