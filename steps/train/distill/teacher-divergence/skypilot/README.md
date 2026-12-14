@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/run-eval.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_divergence.py` | here, a near-verbatim port | **upstream**, then re-sync |
+| `test/test_divergence.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `gb_steps_post_training.distillation` (`run_divergence`, `eval_state`) | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## One upstream bug the port fixed

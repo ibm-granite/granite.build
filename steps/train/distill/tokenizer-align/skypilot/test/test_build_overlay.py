@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Ported from an earlier step collection.
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-tokenizer-align/test/test_build_overlay.py).
 
 Two intentional divergences, both about path resolution rather than behaviour:
   - upstream's ``sys.path.insert(0, parents[3] / "src")`` is removed; conftest.py
@@ -9,8 +11,7 @@ Two intentional divergences, both about path resolution rather than behaviour:
     does not point there from inside granite.build.
   - the import of the package is therefore gated: see conftest.py.
 
-Keep this a near-verbatim copy; re-syncing needs the original revision, which this
-repo does not record.
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Unit tests for the overlay builder.

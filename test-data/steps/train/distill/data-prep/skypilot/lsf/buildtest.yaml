@@ -5,7 +5,7 @@
 # test-data/ helper, so the pairing holds in both test modes; see steps/README.md).
 #
 # Runs align -> corpus on the SkyPilot LSF/BlueVela environment, proving the port's launch
-# path end to end: the shared distillation package delivered from the /proj checkout, a real
+# path end to end: the shared distillation package baked into the image, a real
 # tokenizer loaded FROM THE BOUND UPSTREAM ARTIFACT, conversations rendered and filtered, and
 # the corpus registered as the train JSONL FILE rather than its directory.
 #

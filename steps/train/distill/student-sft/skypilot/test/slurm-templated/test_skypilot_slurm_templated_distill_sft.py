@@ -4,8 +4,9 @@
 
 A step-level test, living beside the student-sft step's Makefile in a per-cluster
 subdir (``steps/train/distill/student-sft/skypilot/test/slurm-templated/``) with
-its fixtures in the matching ``test-data/slurm-templated/``. It is the step's
-only ``ibm``-marked test and the Makefile defaults
+its fixtures in the matching ``test-data/slurm-templated/``. It is one of the
+step's two ``ibm``-marked build tests (the other, ``test/lsf/``, is kept as
+work in progress and cannot run today) and the Makefile defaults
 ``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test`` stays offline;
 run it from the step directory with::
 

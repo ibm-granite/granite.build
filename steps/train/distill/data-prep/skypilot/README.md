@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/prep_corpus.py`, `src/merge_shards.py` | here, near-verbatim ports (they carry the 88 tests) | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_prep_corpus.py` | here, near-verbatim port | **upstream**, then re-sync |
+| `test/test_prep_corpus.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `gb_steps_post_training.distillation` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 `merge_shards.py` imports `prep_corpus` by flat name, so the two ship together; a test asserts it.

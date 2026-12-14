@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Ported from an earlier step collection.
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-sft/test/test_render_sft_config.py).
 
 Now edited here, not re-synced from upstream (steps/train/distill/src/VENDORED.md lists the
 local changes). Divergences from upstream:
@@ -16,6 +18,8 @@ local changes). Divergences from upstream:
     tests therefore pin what IS shared (the error type, the corpus guard) and the documented
     divergences (see USAGE.md, "Using this step as a control"), so a new divergence, or a
     documented one that quietly goes away, fails here instead of going unnoticed.
+
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Tests for student-sft's config validation and rendering.

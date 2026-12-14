@@ -10,12 +10,11 @@ released step as its `README.md`. This file is for people changing the step.
 | `step-template.yaml` | here | here |
 | `src/run-align.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_build_overlay.py` | here, a near-verbatim port | **upstream**, then re-sync |
+| `test/test_build_overlay.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `gb_steps_post_training.distillation` (the actual work) | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
-Ported files carry a header marking them as ported; a re-sync needs the original
-revision, which this repo does not record, so it is an eyeball diff. Keep them
-near-verbatim; behaviour changes belong upstream.
+Ported files carry a header marking them as ported; keep them near-verbatim so a
+re-sync stays a three-way merge. Behaviour changes belong upstream.
 
 The shared package exists in this repo once, at `steps/train/distill/src`, and every distill
 step uses that one copy from the image (`$DISTILL_HOME/src`): its `tokenizer_identity` module

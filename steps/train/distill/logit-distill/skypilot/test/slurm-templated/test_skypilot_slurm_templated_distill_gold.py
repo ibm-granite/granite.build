@@ -5,8 +5,9 @@
 A step-level test, living beside the logit-distill step's Makefile in a
 per-cluster subdir (``steps/train/distill/logit-distill/skypilot/test/slurm-templated/``)
 with its fixtures in the matching ``test-data/slurm-templated/``. It is one of
-the step's two ``ibm``-marked build tests (alongside ``test/lsf/``) and the
-Makefile defaults ``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test``
+the step's two ``ibm``-marked build tests (the other, ``test/lsf/``, is kept as
+work in progress and cannot run today) and the Makefile defaults
+``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test``
 stays offline; run it from the step directory with::
 
     make -C steps/train/distill/logit-distill/skypilot test STEP_PYTEST_MARK_EXPR=

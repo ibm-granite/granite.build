@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Ported from an earlier step collection.
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-corpus-prep/test/test_prep_corpus.py).
 
 Divergences, both about path resolution rather than behaviour:
   - upstream's sys.path.insert for the shared package is removed; conftest.py resolves it
@@ -10,8 +12,7 @@ Divergences, both about path resolution rather than behaviour:
   - the step's own src/ is already on PYTHONPATH via `make test`, so prep_corpus imports
     directly.
 
-Keep this a near-verbatim copy; a re-sync needs the original revision, which this repo
-does not record.
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Unit tests for data-prep.

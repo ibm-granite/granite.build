@@ -4,8 +4,9 @@
 
 A step-level test, living beside the hf-export step's Makefile in a per-cluster
 subdir (``steps/aux/hf-export/skypilot/test/slurm-templated/``) with its fixtures
-in the matching ``test-data/slurm-templated/``. It is one of the step's
-``ibm``-marked tests (with ``test/lsf/``), and the Makefile defaults
+in the matching ``test-data/slurm-templated/``. It is one of the step's two
+``ibm``-marked build tests (the other, ``test/lsf/``, is kept as work in
+progress and cannot run today) and the Makefile defaults
 ``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test`` stays offline;
 run it from the step directory with::
 

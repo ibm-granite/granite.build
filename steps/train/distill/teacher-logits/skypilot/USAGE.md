@@ -155,7 +155,7 @@ granite.build:
 | | |
 |---|---|
 | **Type** | `data_generation` — it samples from a model (the distinction the `space://steps/train/distill/data-prep` step draws from the other side) |
-| **Environment** | SkyPilot / SLURM; LSF work in progress (`subtypes: [lsf, slurm]`) — SLURM is the intended tested path, but this step has no SLURM build test and its recorded smoke run was on LSF (below) |
+| **Environment** | SkyPilot / SLURM; LSF work in progress (`subtypes: [lsf, slurm]`) — LSF: one-off smoke run (below); SLURM: not yet exercised, and this step has no SLURM build test |
 | **Image** | `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (prebuilt; builds none) |
 | **GPU** | yes — this is the only step that holds the teacher without a student |
 | **Nodes** | 1 only; more is refused, and the reason is unusual (below) |
@@ -230,8 +230,8 @@ used by the `space://steps/train/distill/student-sft` step, whose README has the
 
 ### Verified on a cluster run (LSF only)
 
-The recorded verification is a one-off LSF run — SLURM is the intended tested path,
-but this step has no SLURM build test and SLURM has not been exercised for it. The
+The recorded verification is a one-off LSF run; this step has no SLURM build test and
+SLURM has not been exercised for it. The
 run: one H100, the 64-row smoke corpus, a dense 3B teacher, the
 `teacher_overlay` output of `space://steps/train/distill/tokenizer-align` as the separate tokenizer:
 

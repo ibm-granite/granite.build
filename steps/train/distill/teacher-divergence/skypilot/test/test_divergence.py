@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Ported from an earlier step collection.
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-eval/test/test_divergence.py).
 
 Divergence, about path resolution rather than behaviour: upstream's sys.path.insert is
 removed; conftest.py resolves both the step's own src/ and the shared package from the
@@ -11,8 +13,7 @@ Ten of these tests need torch and skip without it, which is upstream's design ra
 an accident: the metric arithmetic is worth testing against real tensors, and the image
 that has torch is the cluster's, not CI's.
 
-Keep this a near-verbatim copy; a re-sync needs the original revision, which this repo
-does not record.
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Unit tests for the divergence module behind teacher-divergence.

@@ -21,8 +21,8 @@ rendering of its own.
 
 What it proves that the offline tests cannot. test_step_template.py covers the config
 contract, the flag surface and the artifact declarations without a cluster. Only a
-real run shows that the shared distillation package was actually delivered from the
-/proj checkout and imported inside the container, that the overlay builder's
+real run shows that the shared distillation package was actually delivered baked
+into the image and imported inside the container, that the overlay builder's
 ``tokenizer_class`` pin fired against a real Granite directory, that the retagged
 student passed its ChatML post-condition, and that **all three** artifacts registered
 -- the count being the point, since an output the template failed to declare is

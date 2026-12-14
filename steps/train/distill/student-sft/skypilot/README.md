@@ -11,7 +11,7 @@ released step as its `README.md`.
 | `src/run-sft.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `src/render_sft_config.py` | here; began as an upstream port, edited since (local changes in `steps/train/distill/src/VENDORED.md`); the renderer carries most of the tests | here |
 | `test/test_step_template.py` | here | here |
-| `test/test_render_sft_config.py` | here; began as an upstream port, edited since (see `VENDORED.md`) | here |
+| `test/test_render_sft_config.py` | here; began as an upstream port (upstream revision recorded in its header), edited since (see `VENDORED.md`) | here |
 | `sft.py`, `render_common`, `tracking.py` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## The newline compensation lives here, not in the ported files
