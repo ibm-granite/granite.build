@@ -36,8 +36,9 @@ granite.build:
         #
         # The retag is therefore near-a-no-op here (this student is already aligned
         # to the 4.2 tokenizer). That is fine for THIS fixture, whose subject is
-        # train-sft: what it needs is a dense, tokenizer-matched student carrying
-        # a chat template with {% generation %} markers, which align installs.
+        # train-sft: what it needs is a dense, tokenizer-matched student whose chat
+        # template (align's ChatML default) matches the default response_template,
+        # which is what masks the loss in plain SFT.
         # tokenizer-align's OWN fixture keeps the hybrid student on purpose,
         # because that is what exercises a real retag (transplant=12, mean_init=4) —
         # and align never instantiates the model, so no kernel is requested there.

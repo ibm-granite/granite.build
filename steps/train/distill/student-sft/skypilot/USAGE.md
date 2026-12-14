@@ -170,8 +170,13 @@ The warm-up stage, after align and data-prep (their targets as in the
               output_dir: "$${RUN_NAME}/train-sft"
               max_length: $${MAX_LENGTH}             # the corpus's own budget
               # Must match the student's chat template: plain SFT always masks via this
-              # string, and the align target above installs a Granite-role template.
-              response_template: '<|start_of_role|>assistant<|end_of_role|>'
+              # string. The align target in the data-prep step's example runs
+              # tokenizer-align with its defaults, which gives a ChatML student — so keep
+              # this step's ChatML default ('<|im_start|>assistant\n', single-quoted YAML
+              # with a literal backslash-n; see the trailing-newline section below). Set
+              # the Granite-role markup only when align installed a Granite-role
+              # chat_template (require_chatml: false), e.g.:
+              # response_template: '<|start_of_role|>assistant<|end_of_role|>'
 ```
 
 `max_length` must be the same parameter the corpus was filtered at and the eval steps measure at.
