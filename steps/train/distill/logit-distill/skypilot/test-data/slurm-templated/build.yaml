@@ -2,11 +2,15 @@ granite.build:
   name: distill-gold-smoke
   # Smoke build for the logit-distill step on the SLURM cluster (SkyPilot / SLURM).
   #
-  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset,
-  # align builds the overlay dirs, data-prep builds the corpus, and the 2-node
-  # training run's per-node ranks, NCCL collectives, config rendering inside the
-  # container and checkpoint publication all succeed. Everything expensive is scaled
-  # down; the multi-node plumbing is what is under test.
+  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset
+  # (HuggingFaceTB/everyday-conversations-llama3.1-2k, Apache-2.0), align builds the
+  # overlay dirs, a CPU-only Parquet-to-JSONL conversion turns the dataset's
+  # train_sft Parquet file into a .jsonl file, data-prep builds the corpus, and
+  # the 2-node training run's per-node ranks, NCCL collectives, config rendering
+  # inside the container and checkpoint publication all succeed. Everything
+  # expensive is scaled down; the multi-node plumbing is what is under test.
+  # The dataset is converted first so data-prep receives the .jsonl file it
+  # requires.
   targets:
     align:
       environment_uri: space://home/environments/skypilot-slurm
@@ -46,14 +50,74 @@ granite.build:
               chat_template: gbtest/chat_template.jinja
               require_chatml: false
 
+    dataset-jsonl:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        hf_dataset:
+          uri: hf:///datasets/HuggingFaceTB/everyday-conversations-llama3.1-2k  # Apache-2.0, ungated
+          type: dataset
+      outputs:
+        dataset_jsonl:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                memory: 32
+            command_config:
+              image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
+              command: |
+                set -e
+                pwd=$(pwd)
+                echo "dataset-jsonl on $(hostname)"
+                in_parquet="{{ bindings.hf_dataset.binding.path }}/data/train_sft-00000-of-00001.parquet"
+                out_jsonl="$pwd/dataset.jsonl"
+                echo "input parquet: $in_parquet"
+                test -f "$in_parquet" || { echo "ERROR: $in_parquet not found" >&2; exit 1; }
+                /stage/.venv/bin/python -I - "$in_parquet" "$out_jsonl" <<'PY'
+                import sys
+                import json
+                import pandas as pd
+                in_path = sys.argv[1]
+                out_path = sys.argv[2]
+                df = pd.read_parquet(in_path, engine="pyarrow")
+                if "messages" not in df.columns:
+                    print(f"ERROR: messages column missing, have {list(df.columns)}", file=sys.stderr)
+                    sys.exit(1)
+                n = 0
+                with open(out_path, "w") as out:
+                    for msgs in df["messages"]:
+                        if hasattr(msgs, "tolist"):
+                            try:
+                                msgs = msgs.tolist()
+                            except Exception:
+                                pass
+                        obj = {"messages": msgs}
+                        json.dump(obj, out, ensure_ascii=False)
+                        out.write("\n")
+                        n += 1
+                if n == 0:
+                    print("ERROR: no rows written", file=sys.stderr)
+                    sys.exit(1)
+                print(f"wrote {n} rows to {out_path}")
+                PY
+                echo "GB_ARTIFACT_ID:dataset_jsonl GB_ARTIFACT_PATH:$out_jsonl"
+
     corpus:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
         tokenizer:
           binding: align.retagged_student
         source_dataset:
-          uri: hf:///datasets/allenai/tulu-3-sft-personas-algebra
-          type: dataset
+          binding: dataset-jsonl.dataset_jsonl
       outputs:
         corpus:
           uri: "env://{{ binding.path }}"

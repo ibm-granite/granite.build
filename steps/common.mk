@@ -857,6 +857,7 @@ test: space image
 	. "$(VENV_DIR)/bin/activate"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
 	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
+	# An explicit -m in PYTEST_ARGS replaces STEP_PYTEST_MARK_EXPR (pytest keeps the last -m); combine filters in STEP_PYTEST_MARK_EXPR instead. No behaviour change.
 	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(if $(STEP_PYTEST_MARK_EXPR),-m "$(STEP_PYTEST_MARK_EXPR)") $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------

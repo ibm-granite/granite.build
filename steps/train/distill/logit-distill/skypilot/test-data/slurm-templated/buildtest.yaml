@@ -1,11 +1,13 @@
 # YAML spec for test_skypilot_slurm_templated_distill_gold.py.
 
-# Runs the distill-gold step on the SkyPilot SLURM environment with a small model
-# pair, proving the multi-node path end to end: two allocated nodes, per-node
-# rank, the config rendered inside the container, and a checkpoint registered.
+# Runs align -> dataset-jsonl -> corpus -> gold-smoke on the SkyPilot SLURM environment
+# with a small model pair, proving the multi-node path end to end: two allocated
+# nodes, per-node rank, the config rendered inside the container, and a checkpoint
+# registered.
 
 targets:
   - align
+  - dataset-jsonl
   - corpus
   - gold-smoke
 target_expectations:
@@ -19,8 +21,17 @@ target_expectations:
           align_config:
             chat_template: gbtest/chat_template.jinja
             require_chatml: false
+  - target_name: dataset-jsonl
+    step_count: 2                # hfpull(hf_dataset) + command — derived from fixture, not calibrated on a run
+    input_artifact_count: 1
+    output_artifact_count: 1
+    expected_steps:
+      - step_uri: space://steps/command
+        config:
+          command_config:
+            image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
   - target_name: corpus
-    step_count: 2                # hfpull(source_dataset) + step  # provisional, calibrate on the cluster
+    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — derived from fixture, not calibrated on a run
     input_artifact_count: 2
     output_artifact_count: 1
   - target_name: gold-smoke
