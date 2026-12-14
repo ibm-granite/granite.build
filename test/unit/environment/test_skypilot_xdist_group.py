@@ -23,6 +23,10 @@ _XDIST_GROUP_NAME = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[
 # the test classes it must cover.
 _SKYPILOT_DECORATOR = re.compile(r"^\s*@SKYPILOT_XDIST_GROUP\b", re.M)
 _TEST_CLASS = re.compile(r"^class Test", re.M)
+# SKYPILOT_XDIST_GROUP in a module-level pytestmark, alone or in a list.
+_SKYPILOT_PYTESTMARK = re.compile(
+    r"^pytestmark\s*=\s*(?:\[[^\]]*|[^\n]*)\bSKYPILOT_XDIST_GROUP\b", re.M
+)
 # SkyPilot-LSF fixtures. SkyPilot-LSF support is gone (#942) and these tests are
 # being deleted (#741), so they keep their old group until then. Remove this
 # exclusion once no fixture matches it.
@@ -135,9 +139,10 @@ def test_ibm_skypilot_build_tests_use_the_skypilot_group():
     """ibm-marked SkyPilot build tests join the "skypilot" group too.
 
     They skip the check above, and they don't all carry ``skypilot_integration``
-    (``make integration-test`` selects on it), so the conftest hook never sees
-    them. Each must still be in the one serialized group, by the marker or
-    ``SKYPILOT_XDIST_GROUP``, and name no other group.
+    (``make integration-test`` selects on it), so the conftest hook doesn't
+    regroup them. Each must still be in the one serialized group, by the marker
+    or ``SKYPILOT_XDIST_GROUP``, and name no other group. Comment lines are
+    ignored, so a comment that mentions an old group doesn't count.
     """
     modules = [
         m
@@ -147,13 +152,18 @@ def test_ibm_skypilot_build_tests_use_the_skypilot_group():
     assert modules  # the fixture scan still finds the templated tests
     wrong = {}
     for m in modules:
-        text = m.read_text()
+        text = "\n".join(
+            line
+            for line in m.read_text().splitlines()
+            if not line.lstrip().startswith("#")
+        )
         others = sorted(
             set(_XDIST_GROUP_NAME.findall(text))
             - {xdist_groups.SKYPILOT_XDIST_GROUP_NAME}
         )
         grouped = (
             "pytest.mark.skypilot_integration" in text
+            or _SKYPILOT_PYTESTMARK.search(text) is not None
             # every test class carries the decorator, not just the import
             or len(_SKYPILOT_DECORATOR.findall(text))
             >= len(_TEST_CLASS.findall(text))

@@ -99,8 +99,8 @@ pytestmark = pytest.mark.ibm
 
 
 @extended_testing_only
-# Every SkyPilot test shares one ~/.sky/config.yaml, so this one runs in the
-# serialized "skypilot" group with them (see libgbtest.xdist_groups).
+# SkyPilot tests share one ~/.sky/config.yaml, so this one joins the serialized
+# "skypilot" group (see libgbtest.xdist_groups).
 @SKYPILOT_XDIST_GROUP
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")

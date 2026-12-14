@@ -50,7 +50,7 @@ pytestmark = pytest.mark.ibm
 
 # Real-infra build test (launches a BlueVela SLURM job via Skypilot) — only run
 # in the extended suite (make extended-tests), in the serialized "skypilot"
-# xdist group (every SkyPilot test shares one ~/.sky/config.yaml), and skipped
+# xdist group (SkyPilot tests share one ~/.sky/config.yaml), and skipped
 # until the skypilot-slurm environment is rendered, or in CI/CD.
 @extended_testing_only
 @SKYPILOT_XDIST_GROUP
