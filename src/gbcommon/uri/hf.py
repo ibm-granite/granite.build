@@ -194,9 +194,9 @@ HFPULL_MAX_LOCK_REWAITS = 5
 # a single container -- not one lock dir per pull -- shares that level, and so
 # individual ``<revision>.lock`` dirs never sit directly beside the revision
 # dirs. A ``<revision>`` is a git ref or commit hash, never dot-prefixed, so
-# ``_hf_repo_id_from_cache_path`` (which strips a trailing hex commit segment)
-# does not mistake this container for one; code enumerating ``<owner>/<repo>/*``
-# should skip dot-prefixed entries as it would any hidden dir.
+# ``_hf_repo_id_from_cache_path`` (which strips a trailing commit-hash or
+# ``main`` segment) does not mistake this container for one; code enumerating
+# ``<owner>/<repo>/*`` should skip dot-prefixed entries as it would any hidden dir.
 HFPULL_LOCK_DIRNAME = ".gb-hfpull-locks"
 
 # huggingface_hub's per-file scratch dir inside a ``local_dir`` snapshot pull.
@@ -1808,21 +1808,27 @@ class HfURI(URI):
     def _hf_repo_id_from_cache_path(path: str) -> Optional[str]:
         """Derive an ``owner/repo`` HF id from a local HF cache path.
 
-        Base models are pulled onto the cluster into a cache laid out as
-        ``<cache>/<owner>/<repo>/<revision>``, where the trailing revision is a
-        git ref or commit hash. Returns ``owner/repo`` or ``None`` when the path
-        has too few components to derive one.
+        Base models are pulled into a cache laid out as
+        ``<cache>/<owner>/<repo>/<revision>``. K8s and LSF name the last
+        segment after :meth:`hash` (hex); Bash, Docker and SkyPilot use
+        :meth:`pull_dest`, which names it after the URI's revision, so a URI
+        with no revision lands under ``<owner>/<repo>/main``. Returns
+        ``owner/repo`` or ``None`` when the path has too few components to
+        derive one.
 
-        This assumes the fixed ``owner/repo/revision`` cache layout: it takes
-        the last two segments as ``owner/repo`` after dropping a trailing
-        commit-hash segment. Inputs that do not follow that layout (e.g. an
-        all-hex repo name with no revision, or a non-hex trailing segment) can
-        mis-parse, but the cluster cache always produces this layout.
+        It takes the last two segments as ``owner/repo`` after dropping a
+        trailing commit-hash or default-revision (``main``) segment. Other
+        trailing segments (e.g. a tag) cannot be told apart from a repo name
+        and are kept.
         """
         segments = [seg for seg in path.strip("/").split("/") if seg]
-        # Drop a trailing revision/commit-hash segment if present so the last
-        # two segments are the owner and repo.
-        if segments and re.fullmatch(r"[0-9a-f]{7,64}", segments[-1]):
+        # Drop a trailing revision segment (a commit hash / hash() digest, or
+        # the default revision pull_dest uses) so the last two segments are the
+        # owner and repo.
+        if segments and (
+            segments[-1] == DEFAULT_REVISION
+            or re.fullmatch(r"[0-9a-f]{7,64}", segments[-1])
+        ):
             segments = segments[:-1]
         if len(segments) < 2:
             return None
