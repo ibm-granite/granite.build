@@ -1,15 +1,5 @@
 granite.build:
   name: hf-export-smoke
-  # Smoke build for the hf-export step on the SLURM cluster (SkyPilot / SLURM).
-  #
-  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset
-  # (HuggingFaceTB/everyday-conversations-llama3.1-2k, Apache-2.0), align builds
-  # the retagged student, a CPU-only Parquet-to-JSONL conversion turns the
-  # dataset's train_sft Parquet file into a .jsonl file, data-prep builds the
-  # corpus, student-sft trains a short run saving checkpoints, and hf-export
-  # selects one, prunes resume state, normalises the tokenizer and registers the
-  # HF-native model. The dataset is converted first so data-prep receives the
-  # .jsonl file it requires.
   targets:
     align:
       environment_uri: space://home/environments/skypilot-slurm
@@ -172,7 +162,7 @@ granite.build:
               # whenever the chat template supplies no assistant mask (always so
               # with assistant_only_loss: False). A ChatML default made the
               # student-sft build test fail.
-              response_template: '< |start_of_role|>assistant< |end_of_role|>'
+              response_template: '<|start_of_role|>assistant<|end_of_role|>'
               max_length: 4096
               save_steps: 1
               num_train_epochs: 1

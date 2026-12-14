@@ -1,18 +1,5 @@
 granite.build:
   name: distill-sft-smoke
-  # Smoke build for the student-sft step on the SLURM cluster (SkyPilot / SLURM).
-  #
-  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset
-  # (HuggingFaceTB/everyday-conversations-llama3.1-2k, Apache-2.0) onto shared
-  # storage, align builds a tokenizer, a CPU-only Parquet-to-JSONL conversion
-  # turns the dataset's train_sft Parquet file into a .jsonl file, data-prep
-  # builds a corpus with that tokenizer, and the trainer starts under accelerate
-  # + DeepSpeed ZeRO-3 on the GPU, checkpoints, and registers the output.
-  #
-  # Four targets because this step's two data inputs are both produced by the
-  # pipeline: the student must be the retagged model, and the corpus must be
-  # built with that tokenizer. The dataset is converted first so data-prep
-  # receives the .jsonl file it requires.
   targets:
     align:
       environment_uri: space://home/environments/skypilot-slurm
@@ -175,7 +162,7 @@ granite.build:
               # whenever the chat template supplies no assistant mask (always so
               # with assistant_only_loss: False). A ChatML default made the
               # student-sft build test fail.
-              response_template: '< |start_of_role|>assistant< |end_of_role|>'
+              response_template: '<|start_of_role|>assistant<|end_of_role|>'
               max_length: 4096
               save_steps: 1
               num_train_epochs: 1
