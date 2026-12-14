@@ -88,8 +88,8 @@ Declare `repetition_report` on the target (typically `uri: "env://{{ binding.pat
 
 ## Example build.yaml
 
-Neither backend has been run for this step yet; the SLURM backend named here has no
-build test and no recorded run.
+This step has not been run on SLURM yet (no SLURM build test, no recorded run); its
+earlier test runs were on the now-removed SkyPilot-LSF backend.
 
 One `repetition-check` target for a two-rung ladder. `export-500` and `export-1000` are targets
 running the `space://steps/aux/hf-export` step; they are elided here.
