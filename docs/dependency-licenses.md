@@ -156,10 +156,15 @@ advice; the open items at the end need a decision.
 
 ### Published Step Images
 
-25 images: the eval families' 11 GPU images (bfcl, bird, ifbench, judged, lmeval, mcpmark,
-nemoskills, officeqa, swebench, tau, tbench) and 8 CPU images (the same less lmeval,
-mcpmark and tbench); `train/distill` GPU and CPU; `aux/hf-export`; and the
-`train/{hf-peft-sft,fms-hf-tuning,openinstruct-sft}` images.
+27 images: the shared eval bases (`steps/eval/images/base` GPU and CPU), the eval
+families' 11 GPU images (bfcl, bird, ifbench, judged, lmeval, mcpmark, nemoskills,
+officeqa, swebench, tau, tbench) and 8 CPU images (the same less lmeval, mcpmark and
+tbench); `train/distill` GPU and CPU; `aux/hf-export`; and the
+`train/{hf-peft-sft,fms-hf-tuning,openinstruct-sft}` images. The bases carry the
+stack every family image installs anyway (the harness venv and, on GPU, vLLM 0.33.0
+in its own venv at torch 2.14.0 / transformers 5.20.2 / tokenizers 0.23.3 and its
+CUDA stack), so a family image built FROM them inherits those packages; the
+versions listed for “every eval GPU/CPU image” are also in the respective base.
 
 **Base images and system content**
 
@@ -172,15 +177,28 @@ mcpmark and tbench); `train/distill` GPU and CPU; `aux/hf-export`; and the
 | python-build-standalone | distill, hf-export and the train images (Python 3.12); the nemoskills sandbox venv (Python 3.10) | MPL-2.0 and PSF | uv-managed Python builds, with bundled third-party libraries (OpenSSL, zlib, SQLite, ...). |
 
 The Debian and Ubuntu packages include GNU parallel (GPL-3.0-or-later; it prints a
-citation notice) in all 19 eval images. Also baked in, and under the licenses this
-section leaves out: enroot and the uv binary; the IFBench, RULER, MCPMark and
-NeMo-Skills checkouts (Apache-2.0; IFBench's data is ODC-BY-1.0); the tau2-bench data
-and the ProfBench scripts (MIT).
+citation notice) in all 21 eval images (the 2 bases and the 19 family images). Also
+baked in, and under the licenses this section leaves out: enroot and the uv binary;
+the IFBench, RULER, MCPMark and NeMo-Skills checkouts (Apache-2.0; IFBench's data is
+ODC-BY-1.0); the tau2-bench data and the ProfBench scripts (MIT). The shared bases
+are published with SBOMs like the family images.
 
 **Python packages**
 
 Each image's main venv and its side venvs (bfcl-v3 and bfcl-v4, the nemoskills COMET and
-sandbox venvs, the mcpmark harness and postgres-mcp venvs).
+sandbox venvs, the mcpmark harness and postgres-mcp venvs). The eval base images
+(`steps/eval/images/base/{gpu,cpu}`) are part of the 27 above: they carry the harness
+venv and, on GPU, vLLM 0.33.0 at torch 2.14.0. Checked on PyPI for the eval stack
+(vLLM 0.33.0, torch 2.14.0): `instanttensor` 0.2.3 (Apache-2.0), `mcp-types` 2.3.0
+(MIT), `nccl-extensions` 0.2.0 (Apache-2.0), `oss-harmony` 0.0.12 (no declared
+license; the wheel carries an Apache-2.0 LICENSE) — all permissive, so no row; their
+wheels bundle only their own `*.so` and a LICENSE or SBOM. The major bumps
+(sentry-sdk 3.0.2, huggingface-hub 2.5.0, openai 3.63.0, anthropic 2.17.0,
+mcp 2.3.0, protobuf 7.36.2, tokenspeed-mla 2.0.3, torchcodec
+1.0.0, cachetools 8.0.5, multidict 7.2.1, flashinfer-python 0.7.2.post1, vllm 0.33.0,
+torch 2.14.0) were likewise checked: their declared licenses are permissive (MIT,
+Apache-2.0, BSD); torchcodec's and tokenspeed-mla's bundled NVIDIA content, and the
+CUDA wheels torch pulls in, are covered by the NVIDIA rows below.
 
 | Category | Package (version) | License | Images |
 |---|---|---|---|
