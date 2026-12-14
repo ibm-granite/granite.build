@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-PORTED from the upstream gb-steps-collection-post-training step collection:
-  path   steps/distill-tokenizer-align/test/test_build_overlay.py
-  commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
+Ported from an earlier step collection.
 
 Two intentional divergences, both about path resolution rather than behaviour:
   - upstream's ``sys.path.insert(0, parents[3] / "src")`` is removed; conftest.py
@@ -11,14 +9,15 @@ Two intentional divergences, both about path resolution rather than behaviour:
     does not point there from inside granite.build.
   - the import of the package is therefore gated: see conftest.py.
 
-Keep this a near-verbatim copy so re-syncing upstream stays a three-way merge.
+Keep this a near-verbatim copy; re-syncing needs the original revision, which this
+repo does not record.
 """
 
 """Unit tests for the overlay builder.
 
 Covers the stdlib half -- classify() and build(). verify() defers its transformers and
 tokenizers imports into the function body, so it is exercised against real Granite
-tokenizers by an LSF job (see README.md) rather than mocked here: a mocked round-trip
+tokenizers only in a real cluster run rather than mocked here: a mocked round-trip
 would assert nothing about the property the overlay exists to guarantee.
 """
 
@@ -165,7 +164,7 @@ def test_build_overwrites_a_stale_overlay_file(tmp_path):
 
 # ------------------------------------------------- the tokenizer_class rewrite
 #
-# These cover the defect that LSF job 1136957 exposed: build() used to copy
+# These cover the defect that a cluster run exposed: build() used to copy
 # tokenizer_config.json verbatim, so the overlay it produced for granite-4.1-3b-base
 # still told transformers to construct a GPT2Tokenizer, which imposed GPT-2's plain
 # ByteLevel pre_tokenizer over the model's Sequence[Split(regex),ByteLevel]. The overlay
@@ -185,7 +184,7 @@ def test_build_pins_tokenizer_class_in_the_overlay_config(tmp_path):
 
 
 def test_build_pins_the_key_even_when_the_source_omits_it(tmp_path):
-    # Job 1137115: with a config.json declaring model_type: granite, an ABSENT
+    # With a config.json declaring model_type: granite, an ABSENT
     # tokenizer_class is just as broken as an explicit GPT2Tokenizer one -- transformers
     # falls back to TOKENIZER_MAPPING_NAMES. So absent is not a safe state to leave alone;
     # the overlay must assert the value positively.
@@ -265,7 +264,7 @@ def test_tokenizer_class_is_pinned_to_the_fast_wrapper():
     # Guard on the constant itself. If someone empties CONFIG_KEYS_FORCED, every test
     # above still passes trivially against a fixture with no tokenizer_class -- so assert
     # the key that was actually measured to matter is named, with the measured-good value.
-    # Deleting the key is NOT an acceptable substitute here: job 1137115 showed that with
+    # Deleting the key is NOT an acceptable substitute here: a cluster run showed that with
     # a config.json present, an absent key resolves to GPT2Tokenizer anyway.
     assert CONFIG_KEYS_FORCED["tokenizer_class"] == "PreTrainedTokenizerFast"
 
@@ -273,10 +272,11 @@ def test_tokenizer_class_is_pinned_to_the_fast_wrapper():
 # ------------------------------------------------------- require_chatml plumbing
 #
 # NOT a test of segmentation -- see the module docstring: a mocked round-trip asserts
-# nothing about the property the overlay guarantees, and real tokenizers are exercised on
-# BlueVela. What IS worth testing without transformers installed is the CONTROL FLOW of the
-# flag, because getting it backwards fails a correct artifact (the pre-retag base student,
-# whose vocabulary genuinely has no ChatML control tokens) or silently accepts a broken one.
+# nothing about the property the overlay guarantees, and real tokenizers are exercised
+# only in a real cluster run. What IS worth testing without transformers installed is
+# the CONTROL FLOW of the flag, because getting it backwards fails a correct artifact
+# (the pre-retag base student, whose vocabulary genuinely has no ChatML control tokens)
+# or silently accepts a broken one.
 
 
 class _FakeTok:
@@ -481,7 +481,7 @@ def test_write_refuses_an_empty_identity(tmp_path):
 
 def test_derive_name_decodes_the_hf_cache_layout(tmp_path):
     """The default identity for a hub-resolved model. Without this it is a 40-char commit
-    SHA, and a mismatch reads "8b6ac672... != a50b46ce..." -- measured, LSF job 1137785.
+    SHA, and a mismatch reads "8b6ac672... != a50b46ce..." -- measured on a cluster run.
     """
     snap = (
         tmp_path
