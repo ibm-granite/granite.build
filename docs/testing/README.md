@@ -276,9 +276,9 @@ test/
 ├── unit/                  # unit tests
 ├── integration/
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
-│   ├── ibm/               # @pytest.mark.ibm — the BlueVela build tests (buildrunner/skypilot/)
 │   ├── messaging/         # NATS / RabbitMQ messaging
-│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials)
+│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials;
+│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.ibm, templated envs)
 └── e2e/                   # end-to-end
 ```
 

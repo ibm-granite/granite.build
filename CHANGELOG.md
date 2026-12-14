@@ -20,9 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
   retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
   the native-LSF build test moved back from the internal repo as
-  `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
-  until the environment is rendered. The step-URI resolution unit test now also checks the IBM
-  buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  `test/integration/standalone/buildrunner/lsf/test_1step.py` (moved there by #957), on that step
+  and the template. It skips until the environment is rendered. The step-URI resolution unit test
+  now also checks the templated-environment buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
   (#916).
 
 - **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
@@ -190,7 +190,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.../standalone/buildrunner/skypilot_slurm_templated/`, with their fixtures moved the same way
   under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
   `requires_templated_env` gating, so they still skip until a template is rendered. Select them
-  by the new paths. The SkyPilot-LSF `skypilot/lsf_templated/` tests and fixtures are deleted rather than
+  by the new paths. The `skypilot_slurm_templated/1step` fixture's `command` step now sets
+  `launcher_config.sbatch_options.time: "00:30:00"` (its `timeout_minutes`), so SLURM's backfill
+  scheduler can start it early instead of queueing it behind higher-priority work for the
+  partition's maximum time limit. The SkyPilot-LSF `skypilot/lsf_templated/` tests and fixtures are deleted rather than
   moved: SkyPilot-LSF support was removed (#942), so they could no longer run (#741).
 
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
