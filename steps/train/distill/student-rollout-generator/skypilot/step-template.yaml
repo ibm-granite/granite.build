@@ -18,13 +18,16 @@ version: 1.0.0
 #
 # The trainer pushes updated student weights to the server over NCCL, not HTTP
 # (the reference launcher's VLLM_NCCL_COORDINATOR_PORT), so a separate target means
-# a NCCL process group spanning two allocations. LSF build 9973e766 (the since-retired
-# gold-onpolicy-smoke recipe) showed that works: all 362 parameter tensors synced
-# across the two allocations, and the teardown target ended the server. It has not
-# yet run on SLURM.
+# a NCCL process group spanning two allocations. A smoke run of the since-retired
+# gold-onpolicy-smoke recipe (2026-09-15) showed that works on a non-SLURM (LSF)
+# cluster: all 362 parameter tensors synced across the two allocations, and the
+# teardown target ended the server. On SLURM the step has passed its build test
+# (2026-12-08), which launches a single-node, single-GPU server and tears it down
+# with no trainer target — so the cross-allocation NCCL path has so far run only
+# on that non-SLURM cluster.
 #
-# Division of labour, as in logit-distill: SkyPilot's LSF provisioner owns bsub,
-# enroot and the node topology; deps AND the server code (now
+# Division of labour, as in logit-distill: SkyPilot's provisioner owns job
+# submission, the container runtime and the node topology; deps AND the server code (now
 # gb_steps_post_training.distillation.run_vllm_serve) come from the shared GPU
 # image, same baked-in source every GPU distillation step uses — see
 # steps/train/distill/src/VENDORED.md.
@@ -64,10 +67,13 @@ config:
     # Set it when a leak would be expensive. Teardown targets are gated on the
     # CONSUMER's output artifact (`binding: <train>.checkpoint`), which a failed
     # consumer never emits, and gbserver's schema has no on-failure semantics — so
-    # a crashed trainer strands this server. LSF SERVICE clusters never autostop
-    # either (skypilot.py:1817 passes autostop=None for the SSH/HPC clouds), so
-    # nothing underneath reclaims it. Build d77546a9 held 8 H100s that way until
-    # they were downed by hand. This is the backstop, not the normal path.
+    # a crashed trainer strands this server. Clusters on this step's
+    # SSH-provisioned HPC cloud never autostop either — the skypilot launch
+    # path passes idle_minutes_to_autostop=None for slurm
+    # (_SSH_HPC_CLOUDS in src/gbserver/environment/skypilot.py), whatever the
+    # target's type — so nothing underneath reclaims it. A stranded run once
+    # held 8 H100s that way until they were downed by hand. This is the
+    # backstop, not the normal path.
     max_lifetime_seconds: 0
     # A file on a filesystem the trainer's nodes share, whose appearance means the
     # trainer failed. EMPTY (default) = off, and nothing below renders. Set it to the
@@ -101,12 +107,12 @@ outputs:
   optional:
     # The URL, as a mem:// binding. mem:// and NOT env://: env:// would run the
     # value through filesystem-path normalisation and mangle http://host:8001 to
-    # /http:/host:8001, which is the bug recipes/granite4-350m/lsf/bcb-server
-    # still demonstrates.
+    # /http:/host:8001, a bug some older recipes still demonstrate.
     vllm_url:
       type: dataset
-    # For the teardown target: LSF SERVICE clusters never autostop and never get a
-    # terminal-status cleanup, so without this the allocation leaks.
+    # For the teardown target: SERVICE clusters on this step's SSH-provisioned
+    # HPC cloud (slurm) never autostop and never get a terminal-status
+    # cleanup, so without this the allocation leaks.
     cluster_name:
       type: dataset
 
@@ -116,7 +122,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: vllm
     launchers:

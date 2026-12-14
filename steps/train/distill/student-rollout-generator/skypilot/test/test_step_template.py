@@ -3,8 +3,8 @@
 """Contract tests for the student-rollout-generator step-template.yaml.
 
 These tests pin the CONTRACT — the readiness gate, the two markers, the monitor
-overlay. Whether the trainer's NCCL weight-sync group can span two LSF allocations is
-not something a test can answer; build 9973e766 answered it on BlueVela.
+overlay. Whether the trainer's NCCL weight-sync group can span two allocations is
+not something a test can answer; a cluster run answered it.
 
 The failures they do catch are the ones that cost a queue slot and produce no
 diagnostic: a shell syntax error, a marker that never fires so the consumer target
@@ -56,10 +56,10 @@ def _as_shell(script):
 
 
 class TestShape:
-    def test_it_is_an_lsf_skypilot_service(self, step):
+    def test_it_is_a_slurm_skypilot_service(self, step):
         assert step["name"] == "student-rollout-generator"
         assert step["type"] == "SERVICE"
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_it_declares_both_outputs(self, step):
         """The URL for the trainer, the cluster name for teardown. An undeclared
