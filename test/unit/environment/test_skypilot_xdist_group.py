@@ -11,10 +11,22 @@ from libgbtest import xdist_groups
 from libgbtest.kube import KUBE_XDIST_GROUP
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
-# An uncommented environment_uri naming a SkyPilot environment.
-_SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot/", re.M)
+# An uncommented environment_uri naming a SkyPilot environment: a shipped one
+# (environments/skypilot/...) or a templated one (home/environments/skypilot-slurm).
+_SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
 # The `ibm` marker (IBM infrastructure), not `ibm_extra` (an optional dependency).
 _IBM_MARK = re.compile(r"\bpytest\.mark\.ibm\b")
+# An xdist_group mark's name, as `xdist_group(name="x")` or `xdist_group("x")`.
+# Only string literals: a name passed as a constant or f-string is not seen.
+_XDIST_GROUP_NAME = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
+# The SKYPILOT_XDIST_GROUP decorator on a line of its own (not the import), and
+# the test classes it must cover.
+_SKYPILOT_DECORATOR = re.compile(r"^\s*@SKYPILOT_XDIST_GROUP\b", re.M)
+_TEST_CLASS = re.compile(r"^class Test", re.M)
+# SkyPilot-LSF fixtures. SkyPilot-LSF support is gone (#942) and these tests are
+# being deleted (#741), so they keep their old group until then. Remove this
+# exclusion once no fixture matches it.
+_LSF_PENDING_REMOVAL = re.compile(r"^\s*environment_uri:\s*\S*skypilot-lsf\b", re.M)
 
 
 class _Item:
@@ -77,11 +89,20 @@ def test_another_group_is_tolerated_without_loadgroup():
     assert "skypilot" in aws.groups()
 
 
-def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
-    """Test modules whose build.yaml fixture (test-data/<dir>, any depth) targets SkyPilot."""
+def _skypilot_fixture_test_modules(
+    exclude: re.Pattern[str] | None = None,
+) -> set[pathlib.Path]:
+    """Test modules whose build.yaml fixture (test-data/<dir>, any depth) targets SkyPilot.
+
+    :param exclude: skip fixtures whose build.yaml matches this pattern.
+    :returns: the test modules next to those fixtures.
+    """
     modules = set()
     for build in (_REPO / "test-data").rglob("build.yaml"):
-        if not _SKYPILOT_ENV.search(build.read_text()):
+        text = build.read_text()
+        if not _SKYPILOT_ENV.search(text):
+            continue
+        if exclude is not None and exclude.search(text):
             continue
         for parent in build.parents:
             if parent == _REPO / "test-data":
@@ -108,6 +129,39 @@ def test_every_extended_skypilot_build_test_is_grouped():
         if "pytest.mark.skypilot_integration" not in m.read_text()
     ]
     assert not unmarked, unmarked
+
+
+def test_ibm_skypilot_build_tests_use_the_skypilot_group():
+    """ibm-marked SkyPilot build tests join the "skypilot" group too.
+
+    They skip the check above, and they don't all carry ``skypilot_integration``
+    (``make integration-test`` selects on it), so the conftest hook never sees
+    them. Each must still be in the one serialized group, by the marker or
+    ``SKYPILOT_XDIST_GROUP``, and name no other group.
+    """
+    modules = [
+        m
+        for m in _skypilot_fixture_test_modules(exclude=_LSF_PENDING_REMOVAL)
+        if _IBM_MARK.search(m.read_text())
+    ]
+    assert modules  # the fixture scan still finds the templated tests
+    wrong = {}
+    for m in modules:
+        text = m.read_text()
+        others = sorted(
+            set(_XDIST_GROUP_NAME.findall(text))
+            - {xdist_groups.SKYPILOT_XDIST_GROUP_NAME}
+        )
+        grouped = (
+            "pytest.mark.skypilot_integration" in text
+            # every test class carries the decorator, not just the import
+            or len(_SKYPILOT_DECORATOR.findall(text))
+            >= len(_TEST_CLASS.findall(text))
+            > 0
+        )
+        if others or not grouped:
+            wrong[str(m.relative_to(_REPO))] = others or "not in the skypilot group"
+    assert not wrong, wrong
 
 
 def test_is_loadgroup_reads_the_worker_option():
