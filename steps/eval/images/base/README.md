@@ -50,7 +50,9 @@ there is nothing left to floor there. The floor belongs in
 `vllm/pyproject.toml`, so a later re-lock of the vLLM env cannot move
 dnspython back below its fix; that file's sha256 is baked into the published
 base images as the lock-hash label, so the floor is added with the next base
-rebuild, not now.
+rebuild, not now. Until then, `test/unit/asset/test_eval_base_shared_set.py`
+fails if the vLLM env's lock resolves dnspython below 2.9.2 (or drops it), so
+a re-lock cannot move it back below the fix unnoticed.
 
 ### Why one RUN and one cache
 

@@ -40,6 +40,7 @@ from pathlib import Path
 
 import pytest
 from packaging.markers import Marker, default_environment
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _EVAL = REPO_ROOT / "steps" / "eval"
@@ -294,6 +295,27 @@ def test_the_core_lock_pins_the_torch_stack_at_the_vllm_envs_versions():
             f"src/core's lock resolves {name}=={harness.get(name)}, the vLLM "
             f"env's lock {vllm[name]}: the two stacks have drifted"
         )
+
+
+def test_the_vllm_env_lock_keeps_dnspython_at_or_above_the_advisory_floor():
+    """The vLLM env's lock resolves dnspython at or above 2.9.2, the lowest
+    release fixing the advisory #771 floored (`dnspython>=2.9.2`, then in
+    every GPU image). The floor itself cannot be added to
+    images/base/vllm/pyproject.toml yet -- that file's sha256 is baked into
+    the published bases as the lock-hash label -- so until it moves there at
+    the next base rebuild, this test is what a later `uv lock --upgrade` of
+    the env answers to: a resolution below the fix (or one that drops
+    dnspython entirely, which would mean the advisory's package left with
+    it) fails here instead of silently shipping."""
+    pins = _vllm_lock_pins()
+    assert "dnspython" in pins, (
+        "the vLLM env's lock resolves no dnspython: the package the #771 "
+        "advisory floor was for is gone from the env it must guard"
+    )
+    assert Version(pins["dnspython"]) >= Version("2.9.2"), (
+        f"the vLLM env's lock resolves dnspython {pins['dnspython']}, below "
+        "the 2.9.2 advisory floor (#771): re-lock the env at or above it"
+    )
 
 
 def test_the_vllm_env_lock_agrees_with_its_label_and_the_distill_stack():
