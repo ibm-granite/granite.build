@@ -166,8 +166,13 @@ environment_configs:
             # The image's ENV PATH can be lost when a provider flattens enroot's
             # layers in reverse order, so enroot's layer 0 (/etc/environment) ends up
             # under the base image's (seen on LSF; belt-and-braces under SLURM). The
-            # venv path is fixed by the image.
+            # venv path is fixed by the image. The same flattening can lose ENV
+            # GRANITE_EVALS_VLLM, which serving.py falls back from to a bare `vllm`
+            # the harness venv does not have, so it is re-set right after PATH: a
+            # no-op on the CPU images (no /opt/vllm) and wherever the image's value
+            # survived.
             export PATH="/opt/granite-evals/.venv/bin:$PATH"
+            if [ -z "${GRANITE_EVALS_VLLM:-}" ] && [ -x /opt/vllm/.venv/bin/vllm ]; then export GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm; fi
             command -v granite-evals >/dev/null || { echo "granite: granite-evals not on PATH; is config.image set to a granite-evals image?"; exit 1; }
             test -n "{{ config.model_path }}" || { echo "granite: config.model_path is required"; exit 1; }
 

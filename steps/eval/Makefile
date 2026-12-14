@@ -68,7 +68,11 @@ cpu_ref = $(REGISTRY)/steps/eval/$(1)/images/cpu:$(IMAGE_VERSION)
 base_gpu_ref = $(REGISTRY)/steps/eval/images/base/gpu:$(IMAGE_VERSION)
 base_cpu_ref = $(REGISTRY)/steps/eval/images/base/cpu:$(IMAGE_VERSION)
 BASE_REFS := $(base_gpu_ref) $(base_cpu_ref)
-include images/base/digests.mk
+# -include: the file is filled in after the bases are published, so a tree
+# without it must still parse (every make run reads this Makefile, `help`
+# included). Safe: the image targets refuse an empty EVAL_BASE_GPU / _CPU
+# (require-eval-base below), so nothing builds against an unset base.
+-include images/base/digests.mk
 # sha256 over the lock files each base resolves from, concatenated in order, passed
 # to the Dockerfiles as a build arg and written into the image as LABEL
 # org.granitebuild.eval-lock-sha256: a family build will refuse a base whose label
@@ -80,12 +84,13 @@ include images/base/digests.mk
 # shasum where that is all there is (macOS).
 EVAL_LOCK_FILES_CPU := src/core/pyproject.toml src/core/uv.lock
 EVAL_LOCK_FILES_GPU := src/core/pyproject.toml src/core/uv.lock images/base/vllm/pyproject.toml images/base/vllm/uv.lock
-EVAL_LOCK_SHA256_CPU := $(shell cat $(EVAL_LOCK_FILES_CPU) | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
-EVAL_LOCK_SHA256_GPU := $(shell cat $(EVAL_LOCK_FILES_GPU) | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
+EVAL_LOCK_SHA256_CPU := $(shell cat $(EVAL_LOCK_FILES_CPU) 2>/dev/null | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
+EVAL_LOCK_SHA256_GPU := $(shell cat $(EVAL_LOCK_FILES_GPU) 2>/dev/null | if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1)
 # An empty or wrong lock hash must never reach a build. Empty: `cat` with no
 # hashing tool on the host (no sha256sum, no shasum) or a variable overridden
-# empty on the command line. Wrong: `cat` on a missing lock file fails silently
-# inside $(shell ...), and the pipeline then hashes whatever it did read, so
+# empty on the command line. Wrong: `cat` on a missing lock file fails without
+# failing the make (the `cat:` errors are silenced above, so they do not print
+# on every run), and the pipeline then hashes whatever it did read, so
 # the files are checked for readability too. The Dockerfiles fail the build as
 # well (RUN test -n "$EVAL_LOCK_SHA256"); this refuses earlier, at the make
 # level. $(call require-lock-sha,<variable>,<value>,<the files it hashes>)

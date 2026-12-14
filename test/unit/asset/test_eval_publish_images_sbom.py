@@ -288,6 +288,26 @@ def test_publish_images_base_a_failed_push_still_attaches_first_sbom(evaldir):
     assert "a push failed" in proc.stderr
 
 
+def test_make_parses_without_digests_mk_and_the_locks(evaldir):
+    # A tree without images/base/digests.mk (before the bases are published) or
+    # the lock files must still run every make target that parses the Makefile:
+    # `help` exits 0 with no `cat:` errors or "No such file" on stderr. Building
+    # there still refuses (require-eval-base, require-lock-sha), so a -include
+    # and the silenced `cat` weaken nothing.
+    for rel in (
+        "images/base/digests.mk",
+        "src/core/pyproject.toml",
+        "src/core/uv.lock",
+        "images/base/vllm/pyproject.toml",
+        "images/base/vllm/uv.lock",
+    ):
+        (evaldir / rel).unlink()
+    proc = _make(evaldir, "help")
+    assert proc.returncode == 0, proc.stderr
+    assert "cat:" not in proc.stderr
+    assert "No such file" not in proc.stderr
+
+
 def test_push_image_base_cpu_refuses_without_scan(evaldir):
     # Run without SKIP_SCAN=true or PUSH_AFTER_SCAN=1: the push target must refuse.
     log = evaldir.parents[1] / "bin"
