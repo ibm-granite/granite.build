@@ -734,7 +734,7 @@ class HfURI(URI):
       hf:///mistralai/Mistral-7B-Instruct-v0.3          # implicit MODEL, default host
       hf:///models/mistralai/Mistral-7B-Instruct-v0.3   # explicit MODEL, default host
       hf://huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.3  # explicit host
-      hf://ibm.com/models/mistralai/Mistral-7B-Instruct-v0.3         # custom host
+      hf://hf.example.com/models/mistralai/Mistral-7B-Instruct-v0.3         # custom host
       hf:///ibm-granite/granite-3.0-8b-instruct/v1.0    # explicit revision
       hf:///ibm-granite/granite-3.0-8b-instruct/main/config.json     # path_in_repo
 

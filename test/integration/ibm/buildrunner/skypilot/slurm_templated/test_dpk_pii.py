@@ -84,6 +84,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
 pytestmark = pytest.mark.ibm
@@ -102,6 +103,7 @@ pytestmark = pytest.mark.ibm
 # socket.
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")
+@requires_env("HF_TOKEN")
 class TestDPKSlurmTemplated(AbstractYamlBuildRunnerTest):
     """dpk step running pii_redactor on BlueVela SLURM (cpu partition), bare launcher node."""
 

@@ -37,7 +37,7 @@ pytestmark = pytest.mark.ibm
 #
 # Runs on space://home/environments/skypilot-lsf, rendered into the GB home's assets by
 # `make templated-envs` from the developer's skypilot-lsf.yaml parameter file;
-# skipped until then, and on SPS CI/CD hosts (requires_templated_env).
+# skipped until then, and on CI/CD hosts (requires_templated_env).
 @requires_templated_env("skypilot-lsf")
 class TestSkypilotLsfTemplated1StepImage(AbstractYamlBuildRunnerTest):
     """Single command step running inside a container (enroot) on BlueVela LSF."""

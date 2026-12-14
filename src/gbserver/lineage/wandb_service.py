@@ -711,7 +711,7 @@ class WandBLineageService(LineageService):
             )
             # Bound the query to this scan's candidates: match only runs whose
             # target_id tag is one of ours. This is a set-membership ($in) filter,
-            # not the $regex the IBM wandb backend times out on, so it stays cheap
+            # not the $regex a self-hosted W&B backend can time out on, so it stays cheap
             # and reliable regardless of how many historical runs exist. A single
             # query serves all candidates; the counting below is a post-filter
             # over the fetched runs, never a per-target query.

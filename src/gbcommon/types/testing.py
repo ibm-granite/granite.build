@@ -155,8 +155,8 @@ def disable_failure_simulation() -> None:
 
 
 # Triggers a clear of SkyPilot's cached SSH ControlMaster sockets before
-# an HPC (SLURM/LSF) launch. Those sockets are keyed on (host, port, user) — NOT
-# the key — so a re-keyed cluster_ssh_config is masked by a live socket until it
+# a SLURM launch. Those sockets are keyed on (host, port, user), NOT
+# the key, so a re-keyed cluster_ssh_config is masked by a live socket until it
 # expires. Tests validating an SSH key/credential change set this so SkyPilot
 # re-authenticates against the freshly-materialized config instead of reusing a
 # stale connection. Off (and a no-op) in production, where SkyPilot's own socket

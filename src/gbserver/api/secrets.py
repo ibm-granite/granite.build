@@ -4,22 +4,14 @@
 
 
 import base64
-import os
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request, status
 from pydantic import BaseModel
 
 from gbserver.spaces.user_spaces_list import user_spaces_list
 from gbserver.storage.stored_space import StoredSpace
-from gbserver.types.constants import (
-    ENV_VAR_IBM_SEC_MAN_API_KEY,
-    ENV_VAR_IBM_SEC_MAN_ENDPOINT,
-)
-from gbserver.types.secret import MySecret
 from gbserver.usersecretmanager.factory import get_user_secret_manager
 from gbserver.utils.logger import get_logger
-from gbserver.utils.secretmanager import MySecretsManagerAPI
 
 logger = get_logger(__name__)
 
@@ -155,17 +147,6 @@ def _get_space_secret_admin(space: dict):
         _space_secret_manager_cache[cache_key] = manager
     return _SpaceSecretAdmin(manager, space.get("name", ""))
 
-
-secret_manager: Optional[MySecretsManagerAPI] = None
-
-sec_man_api_key = os.getenv(ENV_VAR_IBM_SEC_MAN_API_KEY, "")
-sec_man_endpoint = os.getenv(ENV_VAR_IBM_SEC_MAN_ENDPOINT, "")
-
-if sec_man_api_key != "":
-    secret_manager = MySecretsManagerAPI(
-        api_endpoint=sec_man_endpoint,
-        api_key=sec_man_api_key,
-    )
 
 secrets_api = FastAPI()
 

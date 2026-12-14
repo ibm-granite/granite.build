@@ -27,7 +27,7 @@ the ``ibmcloud`` secret manager.)
 
 Runs against the real BlueVela SLURM cluster (like the sibling bluevela build
 tests): no local cluster probe. Skipped until `make templated-envs` has rendered
-space://home/environments/skypilot-slurm, and on SPS CI/CD hosts
+space://home/environments/skypilot-slurm, and on CI/CD hosts
 (``requires_templated_env``).
 
 The fixture's build.yaml, buildtest.yaml, and test space live in the directory
@@ -50,7 +50,7 @@ pytestmark = pytest.mark.ibm
 # Real-infra build test (launches a BlueVela SLURM job via Skypilot) — only run
 # in the extended suite (make extended-tests), grouped with the other bluevela
 # build tests so they don't launch concurrent jobs, and skipped until the
-# skypilot-slurm environment is rendered, or in SPS CI/CD.
+# skypilot-slurm environment is rendered, or in CI/CD.
 @extended_testing_only
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")

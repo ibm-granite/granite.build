@@ -1,4 +1,4 @@
-# officeqa-pro from a warm HF cache (no token in the job) -- BlueVela (SkyPilot / SLURM), officeqa family image.
+# officeqa-pro from a warm HF cache (no token in the job) -- SkyPilot/SLURM, officeqa family image.
 #
 # Data: huggingface.co/datasets/databricks/OfficeQA @ 763a8366abf2a3605c381d53586d844dc60fa756
 # — the 133 officeqa_pro.csv questions plus the parsed U.S. Treasury Bulletin corpus

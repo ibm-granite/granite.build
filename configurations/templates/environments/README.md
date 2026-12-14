@@ -120,7 +120,7 @@ Two cases the scripts can't see, which you fix by hand:
 The build tests that use these environments skip until the environment is rendered, saying to
 run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated_envs.py`). The
 check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
-SPS CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
+CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
 `slurm_templated/` and `lsf_templated/` integration tests under
 `test/integration/ibm/buildrunner/skypilot/`, the native-LSF test
 `test/integration/ibm/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and

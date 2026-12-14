@@ -40,6 +40,9 @@ def list_spaces(
             {
                 "name": space.get("name"),
                 "git_repo_uri": space.get("git_repo_uri"),
+                "hf_default_resource_group_name": space.get(
+                    "hf_default_resource_group_name"
+                ),
                 "hf_default_resource_group_id": space.get(
                     "hf_default_resource_group_id"
                 ),

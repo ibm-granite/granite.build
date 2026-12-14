@@ -1,4 +1,4 @@
-# nemoskills (the generic bridge) on ns's own math-500 protocol -- BlueVela (SkyPilot / SLURM), nemoskills family image.
+# nemoskills (the generic bridge) on ns's own math-500 protocol -- SkyPilot/SLURM, nemoskills family image.
 # Data: what ns's own math-500 prepare.py reads -- it wgets openai/prm800k's
 # math_splits/test.jsonl (the MATH-500 subset, https://github.com/openai/prm800k) at run
 # time. The bridge requires a pin: DATASET/DATASET_REVISION below name that download and

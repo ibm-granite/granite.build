@@ -17,7 +17,7 @@ step's marker.
 environment's ``BV_SSH_PRIVATE_KEY`` space secret is created from
 (``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
 the environment resolves the secret, never an on-host path, so the space this
-test runs in must hold that secret. It also skips in SPS CI, which has no key
+test runs in must hold that secret. It also skips in CI, which has no key
 on the host.
 
 Fixtures (build.yaml/buildtest.yaml) live in the ``test-data/`` dir mirroring this

@@ -1,4 +1,4 @@
-# gsm8k on BlueVela (SkyPilot / SLURM), lmeval family image -- the generic
+# gsm8k on SkyPilot/SLURM, lmeval family image -- the generic
 # lm-eval bridge: lm-eval's own `gsm8k` task, 5-shot generation in chat mode
 # (mode=auto picks chat for it), graded exact_match on the strict-match
 # extraction (the `#### <answer>` regex), the harness's own protocol. The task

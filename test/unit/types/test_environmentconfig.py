@@ -441,11 +441,13 @@ def test_cluster_ssh_identity_step_cert_rejects_non_bool():
             )
 
 
-def test_cluster_ssh_identity_step_cert_rejects_non_bool_on_lsf():
-    with pytest.raises(ValidationError, match="IdentityStepCert"):
-        ClusterSshConfigs.model_validate(
-            {"lsf": [{"Host": "bv", "IdentityStepCert": "no"}]}
-        )
+def test_cluster_ssh_lsf_hosts_are_ignored(caplog):
+    """An ``lsf`` section is dropped, not validated."""
+    ssh = ClusterSshConfigs.model_validate(
+        {"lsf": [{"Host": "bv", "IdentityStepCert": "no"}]}
+    )
+    assert not hasattr(ssh, "lsf")
+    assert "cluster_ssh_configs.lsf is ignored" in caplog.text
 
 
 def test_cluster_ssh_identity_step_cert_accepts_bool_or_unset():

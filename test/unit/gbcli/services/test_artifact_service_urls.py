@@ -45,10 +45,8 @@ def test_get_artifact_uri(http):
     get.assert_called_once_with("tok", f"{_BASE}?uri=hf:///o/r")
 
 
-def test_register_artifact_gbserver_hf(http):
-    _, request, *_ = http
-    request.return_value = {"registered": {"uuid": "a1", "uri": "hf:///o/r"}}
-    result = sa.register_artifact_gbserver_hf(
+def _register_hf(**kwargs):
+    return sa.register_artifact_gbserver_hf(
         "tok",
         artifact_name="r",
         type="model",
@@ -57,10 +55,40 @@ def test_register_artifact_gbserver_hf(http):
         tags=[],
         status="success",
         hf_organization="o",
+        **kwargs,
     )
+
+
+def test_register_artifact_gbserver_hf(http):
+    _, request, *_ = http
+    request.return_value = {"registered": {"uuid": "a1", "uri": "hf:///o/r"}}
+    with patch.object(sa, "resolve_space", return_value={"name": "dflt"}):
+        result = _register_hf()
     assert result == {"uuid": "a1", "uri": "hf:///o/r"}
     assert request.call_args.kwargs["url"] == f"{_BASE}hf/model"
     assert "env" not in request.call_args.kwargs["body"]
+
+
+@pytest.mark.parametrize(
+    "space, resolved, expected",
+    [
+        # no --space: default space
+        (None, {"name": "my-default"}, "my-default"),
+        # --space: canonical name
+        ("alias", {"name": "real-space"}, "real-space"),
+        # unresolved --space: sent as-is
+        ("raw-space", None, "raw-space"),
+        # nothing resolvable: public
+        (None, None, "public"),
+    ],
+)
+def test_register_artifact_gbserver_hf_space(http, space, resolved, expected):
+    _, request, *_ = http
+    request.return_value = {"registered": {"uuid": "a1", "uri": "hf:///o/r"}}
+    with patch.object(sa, "resolve_space", return_value=resolved) as rs:
+        _register_hf(space=space)
+    assert rs.call_args.args[:2] == ("tok", space)
+    assert request.call_args.kwargs["body"]["space_name"] == expected
 
 
 @pytest.mark.parametrize("archive_flag", [True, False])

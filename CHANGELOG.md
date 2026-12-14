@@ -160,7 +160,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
   and checks the vLLM lock against the version label and the distill stack; CI installs
   a pinned uv to run it. The families build on the bases from the vLLM raise (#768)
-  onward.
+  onward. The bases are published with SBOMs like the family images
+  (`publish-image-base-gpu|cpu` / `sbom-image-base-gpu|cpu`, `publish-images-base`
+  with `fleet-push`), and the license audit in `docs/dependency-licenses.md` covers
+  them.
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
@@ -200,6 +203,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
+  multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
+  defaults to a site's host) and stops before scp when it is empty.
 
 - **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
   #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
@@ -255,6 +262,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
   the step log says so. An `Lsf` environment that relied on the old default keeps it with
   `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
+- **Defaults no longer name a specific deployment (#929)**: `GBSERVER_WANDB_BASE_URL` defaults
+  to `https://api.wandb.ai` (as `docs/builds/lineage.md` already documented), an unset
+  `GBSERVER_WANDB_ENTITY` uses the API key's default entity,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` defaults to
+  `granitebuild@users.noreply.github.com`, `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` defaults to
+  `gb-buildrunner-secret`, and the OpenLineage `producer` is always the public repo
+  (`GB_PUBLIC_REPO_ORG`/`GB_PUBLIC_REPO_NAME`). Build-runner pods now get the server's lineage
+  provider, W&B base URL and project instead of fixed values in `k8s/dep-build-runner.yaml`,
+  and the runner's `GBSERVER_WANDB_API_KEY`/`GBSERVER_WANDB_ENTITY` secret keys are optional.
+  **Upgrade:** a shared server that relied on the old defaults must set
+  `GBSERVER_WANDB_BASE_URL`, `GBSERVER_WANDB_ENTITY`,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` and `GBSERVER_BUILDRUNNERJOB_SECRET_NAME`.
+- **The `/files` API's environment is a deployment setting (#929)**: `files_environment`,
+  `files_base` and `files_space_name` (`GBSERVER_FILES_ENVIRONMENT`, `GBSERVER_FILES_BASE`,
+  `GBSERVER_FILES_SPACE_NAME`; see
+  [Deployment settings](docs/configuration/deployment.md)). The API is off unless
+  `GBSERVER_FILES_ENVIRONMENT` is set; before, one environment name was built in.
+  `files_environment` must be one path segment (letters, digits, `.`, `_`, `-`).
+  **Upgrade:** to keep `/files` on, set `GBSERVER_FILES_ENVIRONMENT` to that environment's name.
+  `GBSERVER_FILES_SPACE_NAME` replaces `GBSERVER_BLUEVELA_FILES_SPACE_NAME`, which is no longer
+  read (no fallback), so rename it if you set it.
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
   parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
@@ -313,11 +341,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
   accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
   still records vLLM's version, read from its venv without importing it.
-- **The eval bases were rebuilt from 1cb43cf5 and republished (#877).** The GPU
+- **The eval bases were rebuilt from 1cb43cf5 and republished (#877, #949).** The GPU
   and CPU base images picked up Debian security fixes (glibc, util-linux and
   kernel headers) and the enroot `.deb` sha256 check, and were published on
-  2026-12-10. `images/base/digests.mk` names the rebuilt bases by digest; the
-  family images build FROM them.
+  2026-12-10; their SBOMs were attached later to the already-published digests,
+  without a rebuild or a new tag. `images/base/digests.mk` names the
+  rebuilt bases by digest; the family images build FROM them, and the license
+  audit covers the two bases.
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
   lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
   where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
@@ -764,6 +794,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
+  one specific inference service only. Use any OpenAI-compatible client instead.
+- **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
+  client they configured (never called), `GBCLI_REPO_URL`, `GBSERVER_FUNCTIONAL_IDS`, and an
+  unused log-ingestion handler.
+- **SkyPilot-LSF support in the SkyPilot environment (part of #741).** The pinned SkyPilot
+  (0.14.2) has no LSF cloud, so this code could not run. `slurm` is now the only SSH-reached
+  HPC cloud: `"lsf"` left `_SSH_HPC_CLOUDS` and `_CLOUDS_NEEDING_MANUAL_TEARDOWN`, and the
+  `bjobs` liveness probe and `bkill` at the poll-failure ceiling, the LSF job-name tracking
+  and the LSF multi-node executor check are gone. The `lsf` entries in the SkyPilot SSH config
+  helpers went with them. AWS, Kubernetes and SLURM behave as before; new unit tests pin it.
+  The native `type: Lsf` environment is unchanged. The last commit with the code is
+  `e260ca9c`; read it with `git show e260ca9c:src/gbserver/environment/skypilot.py`.
+
+- **`cluster_ssh_configs.lsf` in SkyPilot environments (part of #741).** Only SkyPilot-LSF read
+  it, to write `~/.lsf/config`. An environment that still has the section loads, and the section
+  is ignored. The native `type: Lsf` environment does not use it.
+
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
@@ -795,6 +843,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
+  for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
+  config that still sets it is not an error: the value is ignored.
 
 ### Fixed
 
@@ -1154,3 +1205,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SkyPilot still caps `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
   an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
   indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
+- **The `space://steps/train/openinstruct-sft` Dockerfile moves wandb from 0.31.0 to 0.31.2,
+  and nltk from 3.10.3 to 3.10.4 (#786).** 0.31.0's bundled `wandb-core` binary carries
+  CVE-2026-78661 (`golang.org/x/net`) and CVE-2026-111943 (Go stdlib), both HIGH, and
+  GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
+  The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
+  from this Dockerfile.

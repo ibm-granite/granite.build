@@ -4,7 +4,7 @@
 
 Given a registry ``image_id``, SkyPilot's SLURM driver hands Pyxis
 ``registry#path`` and Pyxis runs a full ``enroot import`` inside the job's
-allocation, then discards the result. On BlueVela that is ~22 minutes per
+allocation, then discards the result. On one cluster that was ~22 minutes per
 launch with the GPU idle, repeated for every launch of the same image. The
 driver already passes an ``image_id`` ending in ``.sqsh`` straight to Pyxis,
 so the fix is to make that file exist, once, on shared storage:
@@ -24,9 +24,8 @@ Concurrency, in three layers:
     one build launching the same image submit a single import job;
   * across gbserver processes, a running import job for the same file (found
     by its deterministic job name) is waited on instead of submitting another;
-  * on the cluster, the job takes ``flock`` on ``<image>.sqsh.lock`` -- the
-    lock file the SkyPilot LSF driver uses for the same file names -- and
-    re-checks under it, so LSF and SLURM imports of one image serialize.
+  * on the cluster, the job takes ``flock`` on ``<image>.sqsh.lock`` and
+    re-checks under it, so concurrent imports of one image serialize.
 
 The job imports to a job-unique temporary file and renames it into place only
 once it is valid, so a killed import never leaves a truncated ``.sqsh`` at the
@@ -104,7 +103,7 @@ _SSH_OPTIONS = (
 # ~/.ssh/known_hosts fails every check with "Host key verification failed".
 KNOWN_HOSTS_FILENAME = "gbserver_known_hosts"
 
-# The 20 GB nemo-rl image took 72 min to import on BlueVela's cpu partition,
+# The 20 GB nemo-rl image took 72 min to import on a cluster's cpu partition,
 # nearly all of it download and extract, so the job gets 3 hours.
 _DEFAULT_IMPORT_SBATCH: Dict[str, Any] = {
     "cpus-per-task": 16,
@@ -234,8 +233,7 @@ def split_image_ref(image_id: Optional[str]) -> Tuple[str, Optional[str]]:
 
 
 def sqsh_name(image_ref: str) -> str:
-    """The cache file name; identical to the SkyPilot LSF driver's
-    ``_sqsh_name_from_image`` so both backends share one file per image."""
+    """The cache file name for ``image_ref``: one file per image."""
     return image_ref.replace("/", "-").replace(":", "-") + ".sqsh"
 
 
@@ -298,8 +296,8 @@ SQSH={q_sqsh}
 DIR=$(dirname "$SQSH")
 mkdir -p "$DIR"
 
-# Same lock file as the SkyPilot LSF driver, so LSF and SLURM imports of one
-# image serialize. Re-check once held: another job may have just finished it.
+# One lock file per image, so concurrent imports of it serialize. Re-check once
+# held: another job may have just finished it.
 exec 200>"$SQSH.lock"
 echo "[$(date)] waiting for $SQSH.lock"
 flock -x 200

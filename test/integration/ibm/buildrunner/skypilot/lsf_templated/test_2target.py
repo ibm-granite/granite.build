@@ -28,7 +28,7 @@ pytestmark = pytest.mark.ibm
 @pytest.mark.xdist_group(name="buildtest_bv")
 # Runs on space://home/environments/skypilot-lsf, rendered into the GB home's assets by
 # `make templated-envs` from the developer's skypilot-lsf.yaml parameter file;
-# skipped until then, and on SPS CI/CD hosts (requires_templated_env).
+# skipped until then, and on CI/CD hosts (requires_templated_env).
 @requires_templated_env("skypilot-lsf")
 class TestSkypilotLsfTemplated2Target(AbstractYamlBuildRunnerTest):
     """Two bash-step targets on BlueVela LSF; target 2 binds target 1's output."""

@@ -6,6 +6,12 @@ registers the merged model as a standard Hugging Face model directory. The merge
 MergeKit's own YAML, passed through unchanged except that a model may be named by one of
 the step's input names.
 
+MergeKit is installed unmodified into the step's own venv at run time. It is not part of
+this project, and this project's Apache-2.0 license does not cover it. As of 2026-12,
+every MergeKit release on PyPI is LGPL-3.0. The v0.1.0 to v0.1.3 GitHub tags are
+BUSL-1.1 (not open source) and are not on PyPI, so check the license of a MergeKit that
+comes from another `pip_index_url` or an `mk_image`.
+
 ## Referencing the step
 
 ```yaml
