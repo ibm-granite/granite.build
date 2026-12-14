@@ -124,11 +124,15 @@ nothing is appended. This is on by default; set `GBSERVER_SKYPILOT_REUSE_LOGIN_K
 SkyPilot's own key. Limits:
 
 - If login does not go through `authorized_keys` (`IdentityStepCert`, `AuthorizedKeysCommand`),
-  SkyPilot's key is appended once per build.
+  SkyPilot's key is appended once per build (build runners) or once per machine (standalone).
 - An existing `sky-key` is kept (from a Kubernetes step, the first Slurm cluster, or an earlier
-  standalone run), so a launch to a cluster with a different login key appends it once.
-- The installed `sky-key` has the login key's type (often ed25519, not RSA), so a later launch with
-  the same `~/.sky` to a cloud that accepts only RSA keys may fail.
+  standalone run), so a launch to a cluster with a different login key appends it once. Standalone
+  `~/.sky` persists, so the first Slurm cluster a machine launches to sets its key for good; opt out
+  for throwaway clusters such as the [local Docker cluster](setup/skypilot-slurm-setup.md), or its
+  key ends up in the real cluster's `authorized_keys`.
+- The installed `sky-key` has the login key's type (often ed25519, not RSA). Standalone, the `sky`
+  CLI shares `~/.sky`, so your own launches use it too, and a launch to a cloud that accepts only
+  RSA keys may fail.
 
 Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
 so check each against the keys that should be there before deleting it.

@@ -55,6 +55,8 @@ export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-gbadmin}"
 # the s3push step receives as AWS_* launcher envs.
 export GBSERVER_SECRET_COS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}"
 export GBSERVER_SECRET_COS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
+# Keep the throwaway Docker key from becoming this machine's SkyPilot sky-key.
+export GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false
 
 # Colors
 GREEN='\033[0;32m'
