@@ -13,7 +13,7 @@ A **step-level** test, living beside the logit-distill step's Makefile in a
 per-cluster subdir (``steps/train/distill/logit-distill/skypilot/test/lsf/``) with its fixtures
 in the matching ``test-data/lsf/``. Run it from the step directory::
 
-    make -C steps/train/distill/logit-distill/skypilot test
+    GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test STEP_PYTEST_MARK_EXPR=
 
 ``make test`` depends on ``make space``, so the git-ignored ``space/`` directory
 the fixture's ``space_uri`` points at is always rendered first; this test does no
@@ -52,13 +52,16 @@ _BV_USER = os.environ.get("BV_SSH_USER", "granitebuild")
 _BV_KEY = os.environ.get("BV_SSH_KEY", "~/.ssh/ibm-bluevela.key")
 
 # Opt-in switch for the cluster run. `make test` in the step directory invokes
-# pytest with no marker filter, so without this a routine `make test` would
-# submit a real two-node LSF job to a shared cluster — slow, costly to other
-# users, and easy to abandon half-scheduled. The offline tests
-# (test_render_gold_config.py, test_step_template.py) cover the step's contracts
-# and always run; this one is deliberate:
+# pytest with `STEP_PYTEST_MARK_EXPR ?= not ibm`, which deselects the `ibm`-marked
+# SLURM and LSF build tests (`test/slurm-templated/` and `test/lsf/`), so without
+# this a routine `make test` would not submit a real job. With the marker
+# overridden and this opt-in, the two-node LSF job would be submitted to a
+# shared cluster — slow, costly to other users, and easy to abandon
+# half-scheduled. The offline tests (test_render_gold_config.py,
+# test_step_template.py) cover the step's contracts and always run; this one is
+# deliberate and needs both:
 #
-#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test
+#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/logit-distill/skypilot test STEP_PYTEST_MARK_EXPR=
 #
 # The repository suites gate it by marker instead (`-m "not ibm"`), so this does
 # not change how CI selects it.
@@ -137,6 +140,11 @@ def _bluevela_reachable() -> bool:
 )
 class TestSkypilotLsfGoldDistill(AbstractYamlBuildRunnerTest):
     """GOLD distillation across two BlueVela nodes, via enroot."""
+
+    @pytest.mark.timeout(5700)  # above buildtest.yaml's timeout_minutes (90)
+    def test_runner(self):
+        """Run the happy-path build with room for the buildtest timeout."""
+        super().test_runner()
 
     def _get_yaml_spec_dir(self) -> Path:
         # Fixtures resolve through the repo's test/ <-> test-data/ helper, which

@@ -1,4 +1,4 @@
-# preflight-check (SkyPilot / SLURM and LSF)
+# preflight-check (SkyPilot / SLURM; LSF work in progress)
 
 Runs one of three cheap checks on a checkpoint, used to settle questions before a
 distillation run is spent on them. It trains nothing and produces no artifact: the

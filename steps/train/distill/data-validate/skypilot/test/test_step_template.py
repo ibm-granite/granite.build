@@ -53,7 +53,7 @@ def launcher(step):
     return step["environment_configs"]["Skypilot"]["launchers"]["pin_check"]["config"]
 
 
-def test_it_is_a_slurm_skypilot_step(step):
+def test_subtypes_are_lsf_and_slurm(step):
     assert step["name"] == "data-validate"
     assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 

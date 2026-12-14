@@ -21,14 +21,9 @@ target_expectations:
     input_artifact_count: 2
     output_artifact_count: 3
     expected_steps:
-      # The package comes from a mutable /proj checkout, so the step records which
-      # commit ran and whether that checkout was dirty. Asserting both is what keeps
-      # the lineage hook honest — a run that cannot say which code produced these
-      # tokenizers is a run whose four downstream consumers cannot be audited.
       - metadata_matches:
           distill_code_commit: "^[0-9a-f]{40}$"
-          distill_code_source: "^(filesystem|git)$"
-          distill_code_dirty: "^[0-9]+$"
+          distill_code_source: "^baked-image$"
         config:
           align_config:
             # Pin the two settings whose wrong value corrupts the run silently rather

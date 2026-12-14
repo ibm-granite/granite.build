@@ -95,14 +95,6 @@ granite.build:
                 zone: "normal"
                 memory: 32
             corpus_config:
-              # ABSOLUTE, and not the usual relative-to-workdir value, because the eval
-              # target below has to name eval.jsonl and CANNOT compose that path itself:
-              # every target run gets its OWN $GB_BUILD_WORKDIR (.../runs/<targetrun-id>/),
-              # so a path built from the eval target's workdir would point at the wrong
-              # directory. eval.jsonl is also deliberately not a declared artifact, so
-              # there is no binding to carry it. A shared absolute root is what upstream's
-              # recipe uses for the same reason.
-              #
               # Re-running this fixture is therefore a resume case rather than a fresh one:
               # data-prep's expectation is keyed on the tokenizer IDENTITY (not its path),
               # so a second run with the same pair reports SKIP and republishes the corpus.
@@ -110,7 +102,6 @@ granite.build:
               out_dir: "/proj/granite-build/g4os/gbtest/distill-sft-smoke/corpus"
               max_length: 4096
               max_examples: 64
-              # Must be > 0, or there is no eval split for the target below to measure on.
               # No eval split needed: this fixture trains on train.jsonl,
               # which IS the declared corpus artifact, so it comes through the
               # binding rather than a composed path.

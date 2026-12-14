@@ -55,7 +55,7 @@ def launcher(step):
     return step["environment_configs"]["Skypilot"]["launchers"]["probe"]["config"]
 
 
-def test_it_is_a_slurm_skypilot_step(step):
+def test_subtypes_are_lsf_and_slurm(step):
     assert step["name"] == "preflight-check"
     assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 

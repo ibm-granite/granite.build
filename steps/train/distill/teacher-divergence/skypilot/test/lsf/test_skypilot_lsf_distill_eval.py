@@ -13,7 +13,7 @@ environment in #942 and no LSF cluster is available, so this test cannot run tod
 A **step-level** test, beside the step's Makefile in a per-cluster subdir with its
 fixtures in the matching ``test-data/lsf/``. Run it from the step directory::
 
-    GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test
+    GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test STEP_PYTEST_MARK_EXPR=
 
 The fixture is a three-target chain (align -> corpus -> eval), because this step's two
 data inputs are both produced by the pipeline: the student has to be a retagged model
@@ -50,13 +50,16 @@ _BV_USER = os.environ.get("BV_SSH_USER", "granitebuild")
 _BV_KEY = os.environ.get("BV_SSH_KEY", "~/.ssh/ibm-bluevela.key")
 
 # Opt-in switch for the cluster run. `make test` in the step directory invokes
-# pytest with no marker filter, so without this a routine `make test` would
-# submit a real LSF job to a shared cluster — costly to other users and easy to
-# abandon half-scheduled. The offline tests (test_step_template.py, plus the
-# ported test_divergence.py when a checkout is present) cover the step's
-# contracts and always run; this one is deliberate:
+# pytest with `STEP_PYTEST_MARK_EXPR ?= not ibm`, which deselects the `ibm`-marked
+# SLURM and LSF build tests (`test/slurm-templated/` and `test/lsf/`), so without
+# this a routine `make test` would not submit a real job. With the marker
+# overridden and this opt-in, the LSF job would be submitted to a shared
+# cluster — costly to other users and easy to abandon half-scheduled. The
+# offline tests (test_step_template.py, plus the ported test_divergence.py
+# when a checkout is present) cover the step's contracts and always run; this
+# one is deliberate and needs both:
 #
-#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test
+#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test STEP_PYTEST_MARK_EXPR=
 #
 # The repository suites gate it by marker instead (`-m "not ibm"`), so this does
 # not change how CI selects it.
@@ -134,7 +137,12 @@ def _bluevela_reachable() -> bool:
     f"{_BV_KEY} and network access to {_BV_HOST})",
 )
 class TestSkypilotLsfDistillEval(AbstractYamlBuildRunnerTest):
-    """GOLD distillation across two BlueVela nodes, via enroot."""
+    """teacher-divergence eval (align -> corpus -> eval) on BlueVela, via enroot."""
+
+    @pytest.mark.timeout(5700)  # above buildtest.yaml's timeout_minutes (90)
+    def test_runner(self):
+        """Run the happy-path build with room for the buildtest timeout."""
+        super().test_runner()
 
     def _get_yaml_spec_dir(self) -> Path:
         # Fixtures resolve through the repo's test/ <-> test-data/ helper, which

@@ -131,9 +131,9 @@ class TestSourceIsBakedIntoTheImage:
 
 
 class TestLauncher:
-    def test_slurm_only(self, step):
-        """The contract assumes the SLURM provisioner's identity-mounted
-        shared-filesystem workdir."""
+    def test_subtypes_are_lsf_and_slurm(self, step):
+        """The contract assumes the provisioner's identity-mounted
+        shared-filesystem workdir, and both subtypes are declared."""
         assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):

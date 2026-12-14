@@ -64,7 +64,7 @@ class TestRunScriptIsValidShell:
 
 
 class TestLauncher:
-    def test_runs_on_slurm(self, step):
+    def test_runs_on_both_hpc_subtypes(self, step):
         assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_uses_image_id_not_image(self, launcher):

@@ -56,7 +56,7 @@ def _as_shell(script):
 
 
 class TestShape:
-    def test_it_is_a_slurm_skypilot_service(self, step):
+    def test_it_is_a_skypilot_service(self, step):
         assert step["name"] == "student-rollout-generator"
         assert step["type"] == "SERVICE"
         assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]

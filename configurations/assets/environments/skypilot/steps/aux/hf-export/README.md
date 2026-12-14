@@ -1,4 +1,4 @@
-# hf-export (SkyPilot / SLURM and LSF)
+# hf-export (SkyPilot / SLURM; LSF work in progress)
 
 Packages one `checkpoint-N` of an HF Trainer or accelerate training run (SFT,
 distillation, or anything else that writes `checkpoint-N/` directories) into a

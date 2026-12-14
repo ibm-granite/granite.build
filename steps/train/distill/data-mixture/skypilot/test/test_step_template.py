@@ -59,7 +59,7 @@ def _render(step, launcher, **overrides):
     return fill_template(templ=launcher["run"], data={"config": config})
 
 
-def test_it_is_a_slurm_skypilot_step(step):
+def test_subtypes_are_lsf_and_slurm(step):
     assert step["name"] == "data-mixture"
     assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 

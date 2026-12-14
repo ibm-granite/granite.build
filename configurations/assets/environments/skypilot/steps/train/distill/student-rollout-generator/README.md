@@ -1,4 +1,4 @@
-# student-rollout-generator (SkyPilot: SLURM and LSF)
+# student-rollout-generator (SkyPilot / SLURM; LSF work in progress)
 
 Serves a model under vLLM as a long-lived **SERVICE** target and publishes its URL as a
 `mem://` binding, so a training target in a *separate* allocation can reach it. The URL
@@ -226,7 +226,7 @@ both directions.
 | readiness, address publication, teardown hook | this step |
 
 The step declares `subtypes: [lsf, slurm]`: it reads only SkyPilot's generic topology
-variables. SLURM is the tested path (see below); the `lsf` subtype is kept as work in
+variables. SLURM is the tested path (see [Status](#status)); the `lsf` subtype is kept as work in
 progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available. The image is an SM90
 (H100) build, which is why other subtypes are not listed.
 

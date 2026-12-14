@@ -13,7 +13,7 @@ environment in #942 and no LSF cluster is available, so this test cannot run tod
 A **step-level** test, beside the step's Makefile in a per-cluster subdir with its
 fixtures in the matching ``test-data/lsf/``. Run it from the step directory::
 
-    GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/student-sft/skypilot test
+    GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/student-sft/skypilot test STEP_PYTEST_MARK_EXPR=
 
 The fixture is a three-target chain (align -> corpus -> train-sft): the student must be
 the retagged model, and the corpus must be built with that tokenizer.
@@ -25,7 +25,7 @@ accelerate + DeepSpeed ZeRO-3 come up on this image — whose trl is 0.26.2, the
 whose private import_utils attributes sft.py monkeypatches — that gpus_per_node matched
 what LSF granted, and that a checkpoint registered.
 
-Deliberately tiny: one H100, 16 rows, save_steps 1, so it costs minutes and still
+Deliberately tiny: one H100, 64 rows, save_steps 1, so it costs minutes and still
 exercises checkpoint publication.
 """
 
@@ -50,13 +50,16 @@ _BV_USER = os.environ.get("BV_SSH_USER", "granitebuild")
 _BV_KEY = os.environ.get("BV_SSH_KEY", "~/.ssh/ibm-bluevela.key")
 
 # Opt-in switch for the cluster run. `make test` in the step directory invokes
-# pytest with no marker filter, so without this a routine `make test` would
-# submit a real LSF job to a shared cluster — costly to other users and easy to
-# abandon half-scheduled. The offline tests (test_step_template.py, plus the
-# ported test_render_sft_config.py when a checkout is present) cover the step's
-# contracts and always run; this one is deliberate:
+# pytest with `STEP_PYTEST_MARK_EXPR ?= not ibm`, which deselects the `ibm`-marked
+# SLURM and LSF build tests (`test/slurm-templated/` and `test/lsf/`), so without
+# this a routine `make test` would not submit a real job. With the marker
+# overridden and this opt-in, the LSF job would be submitted to a shared
+# cluster — costly to other users and easy to abandon half-scheduled. The
+# offline tests (test_step_template.py, plus the ported test_render_sft_config.py
+# when a checkout is present) cover the step's contracts and always run; this
+# one is deliberate and needs both:
 #
-#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/student-sft/skypilot test
+#     GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/student-sft/skypilot test STEP_PYTEST_MARK_EXPR=
 #
 # The repository suites gate it by marker instead (`-m "not ibm"`), so this does
 # not change how CI selects it.
@@ -134,7 +137,12 @@ def _bluevela_reachable() -> bool:
     f"{_BV_KEY} and network access to {_BV_HOST})",
 )
 class TestSkypilotLsfDistillSftBaseline(AbstractYamlBuildRunnerTest):
-    """GOLD distillation across two BlueVela nodes, via enroot."""
+    """student-sft SFT (no teacher) on one BlueVela H100, via enroot."""
+
+    @pytest.mark.timeout(5700)  # above buildtest.yaml's timeout_minutes (90)
+    def test_runner(self):
+        """Run the happy-path build with room for the buildtest timeout."""
+        super().test_runner()
 
     def _get_yaml_spec_dir(self) -> Path:
         # Fixtures resolve through the repo's test/ <-> test-data/ helper, which

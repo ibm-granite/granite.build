@@ -418,7 +418,8 @@ automatically before the build runs — in
 every build test passes through — so fixtures do not need their own rendering
 and the same replacement covers pytest classes, published copies, step-local
 tests, and the `gbtest` CLI. The only file currently mounted this way is the
-distill SLURM-templated fixtures' `granite_4_role_generation.jinja` template.
+distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
+template.
 
 ## Build-level tests: `gbtest`
 

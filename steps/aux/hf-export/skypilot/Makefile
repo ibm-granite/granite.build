@@ -20,12 +20,12 @@ IMAGE_NAME ?= steps/aux/hf-export
 IMAGE_VERSION ?= 7fa2c207
 UV_LOCK ?= uvx --from uv==0.13.6 uv
 
-# `make test` stays offline by default. The SLURM build test
-# (test/slurm-templated/, the only `ibm`-marked test here) submits a real
-# cluster job, so it is deselected unless asked for. Opt in with
-# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=ibm for only the
-# cluster test). Set BEFORE the include: common.mk also uses `?=`, so this value
-# wins. The expression is bare (no `-m`): common.mk passes it as
+# `make test` stays offline by default. The SLURM and LSF build tests
+# (test/slurm-templated/ and test/lsf/, both `ibm`-marked) submit a real
+# cluster job, so they are deselected with `not ibm` unless asked for. Opt in
+# with `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=ibm for only
+# the cluster tests). Set BEFORE the include: common.mk also uses `?=`, so this
+# value wins. The expression is bare (no `-m`): common.mk passes it as
 # `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS, so `make test
 # PYTEST_ARGS='-k ...'` can narrow the run without dropping the filter, and an
 # explicit `-m` in PYTEST_ARGS replaces it (pytest keeps the last `-m`). Named

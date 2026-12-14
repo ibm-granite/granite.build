@@ -1,4 +1,4 @@
-# data-prep (SkyPilot / SLURM and LSF)
+# data-prep (SkyPilot / SLURM; LSF work in progress)
 
 Turns a conversation dataset into the GOLD training corpus: filter by rendered length, apply a
 think-tag policy, enforce the completion boundary, split deterministically, and record what was

@@ -19,10 +19,8 @@ target_expectations:
     input_artifact_count: 3
     output_artifact_count: 1
     expected_steps:
-      # The trainer comes from a mutable /proj checkout, so the step records which
-      # commit ran. Asserting it here is what keeps that lineage hook honest.
       - metadata_matches:
-          kd_sandbox_commit: "^[0-9a-f]{40}$"
+          distill_code_commit: "^[0-9a-f]{40}$"
         config:
           gold_config:
             run_name: "gold-smoke"
