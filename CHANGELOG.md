@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
+  `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
+  benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
+  on the templated `skypilot-slurm` environment), the setup (render the environment,
+  start gbserver on a space defining `SKYPILOT_SLURM_ENVIRONMENT_URI`, add the space
+  secrets the recipes read, listed by name), where the site values come from (the
+  environment and its variables, with the `--param` overrides; no site file), the
+  per-run parameters every recipe needs (`OUTPUT_ROOT`; multi-challenge's
+  `SCORE_REMOTE_HOST` / `GENERATION_PATH` for its local-scoring builds), a running
+  example with `LIMIT` for a quick functional check, and the full recipe table by
+  family with each family's notes.
+
 - **Native-LSF environment template and `command` step (#915)**: a template for the native
   `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
   `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
