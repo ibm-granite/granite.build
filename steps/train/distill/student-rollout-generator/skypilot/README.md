@@ -68,7 +68,8 @@ carried from the reference launcher.
 
 What it cannot check is the one thing that matters: whether a NCCL weight-sync group
 spans two allocations. That needs the cluster; a smoke run of the since-retired
-`gold-onpolicy-smoke` recipe showed that it does — on a non-SLURM (LSF) cluster. The
-step's SLURM build test (passed 2026-12-08) runs a single-node, single-GPU server with
-no trainer, so the cross-allocation NCCL check has so far run only on that non-SLURM
-cluster.
+`gold-onpolicy-smoke` recipe showed that it does — on a non-SLURM (LSF) cluster. On
+SLURM the step passed a one-off manual run on 2026-12-08 — a single-node, single-GPU
+server that passed its health gate, published its URL and cluster name, and was torn
+down by the teardown target; there is no build test for this step in the repo, so the
+cross-allocation NCCL check has so far run only on that non-SLURM cluster.

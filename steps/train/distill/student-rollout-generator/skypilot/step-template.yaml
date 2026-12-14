@@ -21,10 +21,11 @@ version: 1.0.0
 # a NCCL process group spanning two allocations. A smoke run of the since-retired
 # gold-onpolicy-smoke recipe (2026-09-15) showed that works on a non-SLURM (LSF)
 # cluster: all 362 parameter tensors synced across the two allocations, and the
-# teardown target ended the server. On SLURM the step has passed its build test
-# (2026-12-08), which launches a single-node, single-GPU server and tears it down
-# with no trainer target — so the cross-allocation NCCL path has so far run only
-# on that non-SLURM cluster.
+# teardown target ended the server. On SLURM the step passed a one-off manual run
+# on 2026-12-08 — a single-node, single-GPU server that passed its health gate,
+# published its URL and cluster name, and was torn down by the teardown target.
+# There is no build test for this step in the repo, so the cross-allocation NCCL
+# path has so far run only on that non-SLURM cluster.
 #
 # Division of labour, as in logit-distill: SkyPilot's provisioner owns job
 # submission, the container runtime and the node topology; deps AND the server code (now

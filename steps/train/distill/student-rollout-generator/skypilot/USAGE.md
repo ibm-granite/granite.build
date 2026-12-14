@@ -206,10 +206,11 @@ a NCCL process group spanning two allocations. Two steps measure plumbing, not
 distillation quality. The fallback, had it failed, was the
 `space://steps/train/distill/logit-distill` step's in-allocation role split.
 
-On SLURM the step has passed its build test (2026-12-08): a single-node, single-GPU
+On SLURM the step passed a one-off manual run on 2026-12-08: a single-node, single-GPU
 server launched, passed its health gate, published its URL and cluster name, and was
-torn down by the teardown target. That test runs no trainer, so the cross-allocation
-NCCL check has so far run only on the non-SLURM cluster above.
+torn down by the teardown target. There is no build test for this step in the repo.
+That run had no trainer, so the cross-allocation NCCL check has so far run only on
+the non-SLURM cluster above.
 
 An earlier run allocated this server, health-checked it and wired its
 address in, but the trainer generated locally (`--use_vllm` was not passed), leaving 8
