@@ -32,22 +32,56 @@ from pathlib import Path
 
 ENV_VAR_GBTEST_REPO_ROOT = "GBTEST_REPO_ROOT"
 
-# Repo root of THIS checkout – the canonical one inside the project. Fixtures
-# are files IN this repo (not in the GB home's local/space copy) so repo root
-# is correct even when a test overrides GB_HOME_DIR elsewhere.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
 REPO_ROOT_PLACEHOLDER = "__GBTEST_REPO_ROOT__"
 
 
-def repo_root() -> str:
+def _is_repo_root(path: Path) -> bool:
+    """Whether ``path`` looks like a granite.build checkout.
+
+    Both markers are required on purpose: ``steps/`` alone also matches the
+    published ``test-data/steps/`` and ``test/steps/`` subtrees (and any
+    intermediate directory containing one of them), while ``pyproject.toml``
+    alone matches unrelated projects.
+    """
+    return (path / "steps").is_dir() and (path / "pyproject.toml").is_file()
+
+
+def _find_repo_root(start: Path) -> Path | None:
+    """Walk up from ``start`` to the enclosing granite.build checkout, if any."""
+    for candidate in (start, *start.parents):
+        if _is_repo_root(candidate):
+            return candidate
+    return None
+
+
+def repo_root(src: Path | None = None) -> str:
     """The repository root the fixture's ``__GBTEST_REPO_ROOT__`` placeholder resolves to.
 
     Honors ``GBTEST_REPO_ROOT`` when set (e.g. a caller running against a worktree at a
-    different location); otherwise the repository this file lives in.
+    different location). Otherwise the root is located from the fixture being rendered
+    (``src``) by walking up to the enclosing checkout — this module is packaged into the
+    wheel, so with a non-editable install its own location is ``site-packages``, not the
+    checkout the fixture lives in. With no ``src`` (or none enclosed by a checkout), the
+    repository this module's source tree lives in is used; if that is not a checkout
+    either (non-editable install), an error naming ``GBTEST_REPO_ROOT`` is raised rather
+    than rendering a path that does not exist.
     """
     override = os.environ.get(ENV_VAR_GBTEST_REPO_ROOT, "").strip()
-    return override or str(_REPO_ROOT)
+    if override:
+        return override
+    if src is not None:
+        found = _find_repo_root(src.resolve().parent)
+        if found is not None:
+            return str(found)
+    # Source-checkout fallback: this module sits at <repo>/test/libgbtest/.
+    fallback = Path(__file__).resolve().parents[2]
+    if _is_repo_root(fallback):
+        return str(fallback)
+    raise RuntimeError(
+        "could not locate a granite.build checkout to resolve "
+        f"{REPO_ROOT_PLACEHOLDER} (rendered from {src!r}, module at {__file__}); "
+        f"set {ENV_VAR_GBTEST_REPO_ROOT} to the checkout's absolute path"
+    )
 
 
 def render_repo_root_build_yaml(src: Path, dest_dir: Path) -> Path:
@@ -58,7 +92,7 @@ def render_repo_root_build_yaml(src: Path, dest_dir: Path) -> Path:
     :returns: The rendered ``build.yaml`` (``dest_dir / src.name``).
     """
     text = src.read_text(encoding="utf-8")
-    text = text.replace(REPO_ROOT_PLACEHOLDER, repo_root())
+    text = text.replace(REPO_ROOT_PLACEHOLDER, repo_root(src))
     dest = dest_dir / src.name
     dest.write_text(text, encoding="utf-8")
     return dest

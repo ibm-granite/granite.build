@@ -136,7 +136,11 @@ def test_maybe_render_real_fixture_outside_libgbtest(tmp_path, monkeypatch):
         import yaml
 
         data = yaml.safe_load(text)
-        # Find the file_mounts source (absolute after rendering).
+        # Find the file_mounts source (absolute after rendering). Count the mounts
+        # checked so the loop cannot pass vacuously: if the fixture stops defining
+        # file_mounts, or the step/target layout changes, the test must fail rather
+        # than silently check nothing.
+        checked = 0
         for target in data["granite.build"]["targets"].values():
             for step in target.get("steps", []):
                 mounts = (step.get("config") or {}).get("file_mounts") or {}
@@ -145,9 +149,68 @@ def test_maybe_render_real_fixture_outside_libgbtest(tmp_path, monkeypatch):
                     assert pathlib.Path(src).is_file(), f"mount source missing: {src}"
                     # Destination is relative (remapped into $GB_BUILD_WORKDIR).
                     assert not dest.startswith("/"), dest
+                    checked += 1
+        assert checked, "fixture has no file_mounts to verify"
     finally:
         if tmp is not None:
             tmp.cleanup()
+
+
+def test_repo_root_discovered_from_the_fixture_path(tmp_path, monkeypatch):
+    """A non-editable install: the checkout is found from the fixture's own path.
+
+    ``libgbtest`` is packaged into the wheel, so this module's location can be
+    ``site-packages`` rather than a checkout; the root must then come from the
+    fixture being rendered, not from where the module happens to live.
+    """
+    monkeypatch.delenv(fixture_render.ENV_VAR_GBTEST_REPO_ROOT, raising=False)
+    repo = tmp_path / "checkout"
+    (repo / "steps").mkdir(parents=True)
+    (repo / "pyproject.toml").write_text("# fake checkout\n")
+    fixture_dir = repo / "steps" / "demo" / "skypilot" / "test-data" / "slurm-templated"
+    fixture_dir.mkdir(parents=True)
+    src = fixture_dir / "build.yaml"
+    src.write_text(_BUILD)
+    out = tmp_path / "out"
+    out.mkdir()
+    dest = fixture_render.render_repo_root_build_yaml(src, out)
+    text = dest.read_text()
+    assert fixture_render.REPO_ROOT_PLACEHOLDER not in text
+    assert f"{repo}/steps/train/distill/tokenizer-align" in text
+    # Still resolved from the fixture path when the module itself sits in
+    # site-packages (not a checkout).
+    site_packages = tmp_path / "site-packages" / "lib" / "python3.12"
+    site_packages.mkdir(parents=True)
+    monkeypatch.setattr(
+        fixture_render, "__file__", str(site_packages / "fixture_render.py")
+    )
+    assert fixture_render.repo_root(src) == str(repo)
+
+
+def test_repo_root_requires_both_checkout_markers(tmp_path, monkeypatch):
+    """A directory with only ``steps/`` (e.g. ``test-data/``) is not a repo root."""
+    monkeypatch.delenv(fixture_render.ENV_VAR_GBTEST_REPO_ROOT, raising=False)
+    steps_only = tmp_path / "steps-only"
+    (steps_only / "steps").mkdir(parents=True)
+    assert fixture_render._find_repo_root(steps_only) is None
+
+
+def test_repo_root_without_a_checkout_names_the_override(tmp_path, monkeypatch):
+    """No checkout anywhere: fail early with the GBTEST_REPO_ROOT hint.
+
+    A fixture outside any checkout, rendered while this module also sits outside
+    one (site-packages), must raise here rather than render a path that only
+    fails later as a launcher "mount source missing".
+    """
+    monkeypatch.delenv(fixture_render.ENV_VAR_GBTEST_REPO_ROOT, raising=False)
+    site_packages = tmp_path / "site-packages" / "lib" / "python3.12"
+    site_packages.mkdir(parents=True)
+    monkeypatch.setattr(
+        fixture_render, "__file__", str(site_packages / "fixture_render.py")
+    )
+    src, out = _write(tmp_path / "plain", _BUILD)
+    with pytest.raises(RuntimeError, match=fixture_render.ENV_VAR_GBTEST_REPO_ROOT):
+        fixture_render.render_repo_root_build_yaml(src, out)
 
 
 def test_maybe_render_preserves_sibling_for_relative_resolution(tmp_path, monkeypatch):
