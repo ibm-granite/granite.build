@@ -1,7 +1,7 @@
-# student-sft (SkyPilot / LSF or SLURM)
+# student-sft (SkyPilot / SLURM)
 
 Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on
-the LSF and SLURM SkyPilot environments (`subtypes: [lsf, slurm]`), on one GPU node, in the prebuilt
+the SLURM SkyPilot environment, on one GPU node, in the prebuilt
 `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; it builds no image.
 With `precomputed_logits_dir` set, the same step becomes forward-KL distillation against a
 frozen teacher — see [Two uses](#two-uses-and-the-second-one-is-not-a-control).
@@ -148,7 +148,7 @@ The warm-up stage, after align and data-prep (their targets as in the
 
 ```yaml
     train-sft:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
           binding: align.retagged_student
@@ -226,7 +226,7 @@ without `keep_trailing_newline`, so **Jinja strips exactly one trailing newline 
 
 A run then masks a span one token off, trains, and reports success — nothing errors, no NaN,
 checkpoints written, loss plausible. That was measured on the `space://steps/train/distill/logit-distill` step
-(build `d8470f14`) and is fixed the same way here: the default is **single-quoted YAML holding a
+and is fixed the same way here: the default is **single-quoted YAML holding a
 literal backslash-n**, which has no trailing whitespace for anything to strip, and the launcher
 decodes it once inside the container.
 
@@ -261,7 +261,7 @@ The one deepspeed config the distill steps use is the shared
 `steps/train/distill/images/gpu/configs/` — `student-sft` has none of its own and reuses that
 one. `configs/distillation/deepspeed/` was the pre-port path (an in-image
 `/opt` copy that does not exist in this image) and stayed as a stale default through the port,
-until a real run confirmed it missing (build `30e46247`: "deepspeed config not found"). It is an
+until a real run confirmed it missing ("deepspeed config not found"). It is an
 **accelerate** config, not a bare DeepSpeed one, and it is load-bearing — its own header records a
 predecessor whose `offload_param  offload_param_device: none` parsed as *one* key, so the setting
 was silently dead. A typo in this file does not fail loudly.
@@ -288,7 +288,8 @@ report the declared one. Lifting it needs the provisioner's `RANK`/`TOTAL_NODES`
 fed in as the `space://steps/train/distill/logit-distill` step does.
 
 `gpus_per_node` is asserted for a related reason: a mismatch between what the recipe asked for and
-what LSF granted is a run that trains at a different effective batch size than the config says.
+what the scheduler granted is a run that trains at a different effective batch size than the config
+says.
 
 ### Tracking
 
@@ -393,8 +394,8 @@ and the environment mounts. On a cold cache the preflight fetches
 `kernels-community/{mamba-ssm,causal-conv1d}` at the revisions `hub_kernel_pins.py` pins, and
 `kernels-community/flash-attn2` at the major version transformers 5.20.2 asks for (3), which
 transformers needs because the renderer selects `flash_attention_2` for a granite student. That
-costs a hub fetch per run unless the mounted cache persists; a warm shared cache (upstream's
-`scripts/bluevela/prefetch-kernels.sh` against a persistent `workload.hf_home`) avoids it.
+costs a hub fetch per run unless the mounted cache persists; a warm shared cache (the pinned
+kernels prefetched once, out of band, against a persistent `workload.hf_home`) avoids it.
 
 ## Running as root
 
