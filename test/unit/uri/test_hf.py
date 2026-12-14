@@ -507,6 +507,38 @@ class TestHfURIPushUnit:
         # Too few segments to derive an id.
         assert HfURI._hf_repo_id_from_cache_path("/onlyone") is None
 
+    def test_hf_repo_id_from_cache_path_default_revision(self):
+        """pull_dest's trailing default revision (main) is stripped too."""
+        assert (
+            HfURI._hf_repo_id_from_cache_path(
+                "/work/hf_cache/ibm-granite/granite-4.1-3b/main"
+            )
+            == "ibm-granite/granite-4.1-3b"
+        )
+
+    def test_push_normalizes_adapter_base_model_from_pull_dest(self, tmp_path):
+        """A base model bound at pull_dest (Bash/Docker/SkyPilot) maps to owner/repo.
+
+        A URI with no revision is pulled to ``<cache>/<owner>/<repo>/main``; the
+        adapter must not be published with ``<repo>/main`` as its base model.
+        """
+        base = HfURI.parse("hf:///ibm-granite/granite-4.1-3b").pull_dest(
+            tmp_path / "hf_cache"
+        )
+        src_dir = tmp_path / "adapter"
+        src_dir.mkdir()
+        config = src_dir / "adapter_config.json"
+        config.write_text(
+            json.dumps({"peft_type": "LORA", "base_model_name_or_path": str(base)})
+        )
+        uri = HfURI.from_parts(owner="myorg", repo="my-lora", hf_type=HfType.MODEL)
+
+        with patch("gbcommon.uri.hf.HfApi"):
+            uri.push(src_dir)
+
+        rewritten = json.loads(config.read_text())
+        assert rewritten["base_model_name_or_path"] == "ibm-granite/granite-4.1-3b"
+
 
 # ---------------------------------------------------------------------------
 # Unit tests – repo_exists / revision_exists are mocked, no network required
