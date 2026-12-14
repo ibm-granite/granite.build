@@ -299,7 +299,7 @@ need the image published first.
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`), `memory: "64"` |
+| GPU | `A10G:1` | `{{ environment.variables.GPU_TYPE }}:1` (the environment's GPU model), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
 | DeepSpeed | ZeRO-3 (default) | none (`deepspeed_config: ""`) |
 | ClearML | `auto` (off without creds) | `true`, `CLEARML_OFFLINE_MODE=1` |
