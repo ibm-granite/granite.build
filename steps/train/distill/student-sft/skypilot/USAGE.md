@@ -1,6 +1,6 @@
 # student-sft (SkyPilot / SLURM; LSF work in progress)
 
-Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`), on one GPU node, in the prebuilt
+Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that declares SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`) and runs on one GPU node, in the prebuilt
 `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available. It builds no image.
 With `precomputed_logits_dir` set, the same step becomes forward-KL distillation against a
 frozen teacher — see [Two uses](#two-uses-and-the-second-one-is-not-a-control).
@@ -36,7 +36,7 @@ was built for.
 | `output_dir` | string | Trainer output directory and the `checkpoint` artifact; relative values resolve against `$GB_BUILD_WORKDIR`. Default: `sft`. |
 | `check_weight_residency` | boolean | Runs `src/check_weight_residency.py` on the student before launch, to refuse when GPFS has migrated its weights to tape. See [Weight residency](#weight-residency). Default: `true`. |
 | `allow_offline_weights` | boolean | Proceed through a migrated-weights refusal, loudly. For when the recall is already under way. Does not override a weight path that cannot be stat'd. Default: `false`. |
-| `response_template` | string | Fallback masking string, used only when the student's chat template has no `{% generation %}` markers. Carried as a literal backslash-n; see [The response template's trailing newline](#the-response-templates-trailing-newline). Default: `'<\|im_start\|>assistant\n'` (single-quoted). |
+| `response_template` | string | The literal whose match locates each assistant span for the loss mask. In plain SFT (the default) `sft.py` never requests the `{% generation %}` mask — `render_sft_config.py` pins `assistant_only_loss: False` — so this string is always what masks the loss and must match the student's chat markup: the ChatML default fits a ChatML student, a Granite-role student needs `'<\|start_of_role\|>assistant<\|end_of_role\|>'`. In KD mode (`precomputed_logits_dir` set) the `{% generation %}` mask is requested and this is the fallback, used only when that mask comes back with no assistant tokens. Carried as a literal backslash-n; see [The response template's trailing newline](#the-response-templates-trailing-newline). Default: `'<\|im_start\|>assistant\n'` (single-quoted). |
 | `max_length` | integer | Must be the same parameter the corpus was filtered at and the eval steps measure at. Default: `4096`. |
 | `per_device_train_batch_size` | integer | Default: `1`. |
 | `gradient_accumulation_steps` | integer | Default: `8`. |
@@ -169,6 +169,9 @@ The warm-up stage, after align and data-prep (their targets as in the
             sft_config:
               output_dir: "$${RUN_NAME}/train-sft"
               max_length: $${MAX_LENGTH}             # the corpus's own budget
+              # Must match the student's chat template: plain SFT always masks via this
+              # string, and the align target above installs a Granite-role template.
+              response_template: '<|start_of_role|>assistant<|end_of_role|>'
 ```
 
 `max_length` must be the same parameter the corpus was filtered at and the eval steps measure at.
@@ -212,9 +215,13 @@ response template differs too, by its trailing newline; see the next section.
 The single easiest thing to get silently wrong here, and it is a **transport** problem rather than
 a config one.
 
-`sft.py` builds assistant masks from `apply_chat_template`'s `{% generation %}` markers and raises
-if the mask is all zeros. `response_template` is its *fallback*: a literal string searched for in
-the rendered token ids. Its trailing newline **is the data** — that is where loss masking begins.
+`sft.py` can mask the loss to assistant tokens two ways: `apply_chat_template`'s
+`{% generation %}` markers, or a scan of the rendered token ids for the literal
+`response_template`; it raises if the resulting mask is all zeros. Which one runs depends on the
+arm: KD (`precomputed_logits_dir` set) requests the markers, with `response_template` as its
+fallback; plain SFT — `render_sft_config.py` pins `assistant_only_loss: False` — never requests
+the markers, so `response_template` is always what masks the loss and must match the student's
+chat markup. Its trailing newline **is the data** — that is where loss masking begins.
 
 But gbserver fills every config string through Jinja, and its `SandboxedEnvironment`s are built
 without `keep_trailing_newline`, so **Jinja strips exactly one trailing newline from each value**:
@@ -233,10 +240,12 @@ The decode uses a sentinel — `"$(printf '%b.' "$V")"` then strip the `.` — b
 *also* strips trailing newlines, so the obvious form loses exactly the character the mechanism
 exists to carry. A test executes both forms and asserts the sentinel version keeps one more byte.
 
-With the `space://steps/train/distill/tokenizer-align` step in the pipeline the `{% generation %}`
-markers are present, so the fallback should never be reached. It matters anyway: it is what runs
-if a student arrives without them. A student with no markers **and** an empty
-`response_template` is refused before launch.
+Installing `{% generation %}` markers via the `space://steps/train/distill/tokenizer-align`
+step does **not** make them the mask in plain SFT — they are never requested there — so a
+Granite-role student still needs `response_template` set to its own role markup; the SLURM build
+test overrides the key for exactly that. The markers take over only in KD mode, where the
+`response_template` fallback runs just if they yield no assistant tokens. A student whose
+template has no markers **and** an empty `response_template` is refused before launch.
 
 ### Weight residency
 

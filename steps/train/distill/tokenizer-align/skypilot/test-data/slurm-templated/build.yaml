@@ -43,6 +43,11 @@ granite.build:
               gbtest/chat_template.jinja: __GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja
             align_config:
               out_dir: align-smoke
+              # Relative, an exception to this step's "give an absolute path" advice: the
+              # value is passed through unchanged (unlike out_dir, which the template
+              # absolutises), but the SkyPilot launcher remaps the relative file_mounts
+              # destination above into $GB_BUILD_WORKDIR and the run script starts in that
+              # same workdir, so the path resolves against it here.
               chat_template: gbtest/chat_template.jinja
               require_chatml: false
               verify: true

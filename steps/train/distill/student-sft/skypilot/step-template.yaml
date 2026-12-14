@@ -51,11 +51,15 @@ config:
 
     # ── The completion boundary, the one place this step is easy to get silently wrong.
     #
-    # sft.py builds assistant_masks from apply_chat_template's {% generation %} markers and
-    # raises if the resulting mask is all zeros. This is its FALLBACK: a literal string
-    # searched for in the rendered token ids. With tokenizer-align in the pipeline
-    # the markers are present, so the fallback should never be reached — it is here for a
-    # student that arrives without them.
+    # sft.py masks the loss to assistant tokens in one of two ways: apply_chat_template's
+    # {% generation %} markers, or a scan of the rendered token ids for this literal string;
+    # it raises when the resulting mask is all zeros. render_sft_config.py pins
+    # assistant_only_loss: False, so PLAIN SFT never requests the markers — this string is
+    # then always what masks the loss, and it must match the student's chat markup (the
+    # ChatML default below fits a ChatML student; a Granite-role student needs
+    # '<|start_of_role|>assistant<|end_of_role|>'). Only KD mode (precomputed_logits_dir
+    # set) requests the markers, with this string as the fallback when they yield no
+    # assistant tokens.
     #
     # THE TRAILING NEWLINE IS DATA, AND IT IS CARRIED AS A TWO-CHARACTER ESCAPE. gbserver
     # fills every config string through Jinja, and its SandboxedEnvironments are built
