@@ -73,9 +73,9 @@ SkyPilot environment in #942 and no LSF cluster is available, so it cannot run t
 Note that `STEP_PYTEST_MARK_EXPR=` alone does **not** enable it: like the SLURM test it
 is marked `ibm` and needs a rendered `skypilot-lsf` templated environment
 (`requires_templated_env("skypilot-lsf")`), but it additionally skips unless
-`GB_STEP_BLUEVELA_BUILD=1` is set (the opt-in; `true`/`yes` also work) and the BlueVela
-login node answers over SSH with the key at `$BV_SSH_KEY` (default
-`~/.ssh/ibm-bluevela.key`). To attempt it:
+`GB_STEP_BLUEVELA_BUILD=1` is set (the opt-in; `true`/`yes` also work) and the LSF
+cluster's login node answers over SSH with the SSH key named by `$BV_SSH_KEY` (see the
+test module for its default). To attempt it:
 
 ```bash
 GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test STEP_PYTEST_MARK_EXPR=
