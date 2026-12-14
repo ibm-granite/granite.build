@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-PORTED from the upstream gb-steps-collection-post-training step collection:
-  path   steps/distill-eval/test/test_divergence.py
-  commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
+Ported from an earlier step collection.
 
 Divergence, about path resolution rather than behaviour: upstream's sys.path.insert is
 removed; conftest.py resolves both the step's own src/ and the shared package from the
@@ -13,13 +11,14 @@ Ten of these tests need torch and skip without it, which is upstream's design ra
 an accident: the metric arithmetic is worth testing against real tensors, and the image
 that has torch is the cluster's, not CI's.
 
-Keep this a near-verbatim copy so re-syncing upstream stays a three-way merge.
+Keep this a near-verbatim copy; a re-sync needs the original revision, which this repo
+does not record.
 """
 
 """Unit tests for the divergence module behind teacher-divergence.
 
 WHAT IS TESTED HERE AND WHAT IS NOT, because the split is deliberate and the GPU smoke
-(data/distillation/logs/divergence-smoke-exec.sh) is the other half. These tests cover the
+run is the other half. These tests cover the
 decisions -- which records are measured, which pairings are refused, what the summary
 reports -- on fakes, because those are exactly the paths where a real-model test tells you
 only that the happy path works. They do NOT establish that the metric is right: two models
@@ -113,7 +112,7 @@ def test_span_is_complete_when_everything_fits():
 
 
 def test_span_is_truncated_not_skipped_when_only_the_answer_overruns():
-    """The case job 1138147 exposed, and the reason `truncated` exists at all.
+    """The case a cluster run exposed, and the reason `truncated` exists at all.
 
     The prompt fits, so a record like this is NOT skipped -- it is measured on a prefix of
     its completion. A skip counter reports zero here and the run looks fully covered.
@@ -185,8 +184,8 @@ def test_jsd_of_identical_distributions_is_zero():
 def test_kld_and_rkld_are_the_two_directions():
     torch = pytest.importorskip("torch")
     # The two logit vectors must NOT be permutations of each other. This test first ran
-    # with b = [0, 0, 3], which is [3, 0, 0] reordered, and it failed on the GPU (job
-    # 1138506) asserting 0.0 > 1e-6 -- correctly, because for a permuted pair the forward
+    # with b = [0, 0, 3], which is [3, 0, 0] reordered, and it failed on a GPU run
+    # asserting 0.0 > 1e-6 -- correctly, because for a permuted pair the forward
     # and reverse KL are equal by symmetry. The bug was the probe, not the reduction:
     # a pair like that cannot distinguish "both directions computed" from "one direction
     # computed twice", which is the whole point of the assertion below.
@@ -277,7 +276,8 @@ def test_disagreeing_ids_are_refused(tmp_path, monkeypatch):
 def test_allow_mismatch_computes_anyway_and_records_that_it_did(tmp_path, monkeypatch):
     """The case that could not live in the GPU harness. Testing the hatch needs two
     id-disagreeing models that BOTH render conversations; the real base student has no chat
-    template, so fast_tokenizer refuses before the hatch is ever consulted (job 1138086).
+    template, so fast_tokenizer refuses before the hatch is ever consulted (measured on a
+    cluster run).
     """
     a = _model_dir(tmp_path, "student", b'{"model": "x"}')
     b = _model_dir(tmp_path, "teacher", b'{"model": "y"}')
