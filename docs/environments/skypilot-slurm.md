@@ -446,7 +446,8 @@ Values use SLURM's own formats — e.g. `time` accepts bare minutes (`240`),
 > | `partition` | the `infra` string / `zone` (`"slurm/<cluster>/<partition>"`) — see [`cluster` / `zone`](#cluster--zone) |
 > | `nodes` | `compute_config.num_nodes` — plumbed to `sky.Task.num_nodes`, from which the provisioner generates `--nodes` (see [Multi-node jobs and NCCL](#multi-node-jobs-and-nccl)) |
 >
-> `nodes`, `job-name`, `output`, `error`, and `requeue` are likewise SkyPilot-managed.
+> `nodes`, `job-name`, `output`, `error`, `requeue`, `no-requeue`, and
+> `wait-all-nodes` are likewise SkyPilot-managed.
 > Multi-node is driven by `compute_config.num_nodes` (or a step/build
 > `launcher_config.num_nodes`): the launcher resolves it to `sky.Task.num_nodes`
 > and the provisioner derives `--nodes` from it, so a `nodes` key inside

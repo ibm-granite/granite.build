@@ -955,6 +955,11 @@ class TestServerClientCaches:
         assert got["namespace"] == ["X-a", "X-b"], got
         assert got["after_clear"] == [0, 0], got
 
+    def test_sync_refresh_keeps_keyed_clients_until_the_kubeconfig_changes(self):
+        """The keyed caches keep SkyPilot's ``keep_if``."""
+        got = self._probe("sync")
+        assert got == {"kept": 1, "after_change": 0}, got
+
     def test_patched_server_keeps_each_kubeconfigs_client(self):
         """The main-process path (/validate, /logs): per-request env, shared threads."""
         got = self._probe("patched")

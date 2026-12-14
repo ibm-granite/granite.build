@@ -565,7 +565,9 @@ def _kubeconfig_keyed(cached: Any) -> Callable:
     wrapper.cache_clear = keyed.cache_clear  # type: ignore[attr-defined]
     wrapper.cache_info = keyed.cache_info  # type: ignore[attr-defined]
     wrapper.cache_parameters = keyed.cache_parameters  # type: ignore[attr-defined]
-    # Safe to keep across sync refreshes: the key includes KUBECONFIG.
+    # A sync refresh keeps every entry when the refreshing request's kubeconfig
+    # is unchanged, so entries for other kubeconfigs can be up to 60s stale.
+    # Instance kubeconfigs are never rewritten, so only the default one can be.
     if hasattr(cached, "keep_if"):
         wrapper.keep_if = cached.keep_if  # type: ignore[attr-defined]
     wrapper.gbserver_kubeconfig_keyed = True  # type: ignore[attr-defined]
