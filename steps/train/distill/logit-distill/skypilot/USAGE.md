@@ -1,4 +1,4 @@
-# logit-distill (SkyPilot / SLURM and LSF)
+# logit-distill (SkyPilot / SLURM; LSF work in progress)
 
 Distils a small **student** from a larger **teacher** with the GOLD trainer (generalized
 JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot SLURM
@@ -457,7 +457,7 @@ data instead.
 - **Keep `save_total_limit` high.** An early, less-forgotten checkpoint is often the best one
   to evaluate; a small limit deletes it irrecoverably.
 - **The image is an SM90 (H100) build** and will not run on A100.
-- **SLURM only** (`subtypes: [slurm]`) — not yet validated on aws/kubernetes.
+- **SkyPilot / SLURM and LSF** (`subtypes: [lsf, slurm]`) — SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available; not yet validated on aws/kubernetes.
 - **Multi-node needs a SkyPilot build with multi-node support for the subtype in use.**
   gbserver refuses the launch otherwise rather than silently running on one node.
 - **State host memory.** A host-memory kill presents as a cross-node NCCL hang — say

@@ -1,8 +1,7 @@
-# student-sft (SkyPilot / SLURM and LSF)
+# student-sft (SkyPilot / SLURM; LSF work in progress)
 
-Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on
-the SLURM SkyPilot environment, on one GPU node, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; it builds no image.
+Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`), on one GPU node, in the prebuilt
+`docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available. It builds no image.
 With `precomputed_logits_dir` set, the same step becomes forward-KL distillation against a
 frozen teacher — see [Two uses](#two-uses-and-the-second-one-is-not-a-control).
 

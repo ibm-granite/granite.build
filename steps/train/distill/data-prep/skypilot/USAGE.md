@@ -1,4 +1,4 @@
-# data-prep (SkyPilot / SLURM and LSF)
+# data-prep (SkyPilot / SLURM; LSF work in progress)
 
 Turns a conversation dataset into the GOLD training corpus: filter by rendered length, apply a
 think-tag policy, enforce the completion boundary, split deterministically, and record what was
@@ -7,7 +7,6 @@ and SLURM SkyPilot environments (`subtypes: [lsf, slurm]`), on CPU, in the prebu
 `docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` image; SLURM is the
 tested path (see below) and the `lsf` subtype and its LSF build test are kept as work in
 progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available. It builds no image.
-`docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` image; it builds no image.
 
 > **Developing or testing this step?** See `steps/train/distill/data-prep/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published.

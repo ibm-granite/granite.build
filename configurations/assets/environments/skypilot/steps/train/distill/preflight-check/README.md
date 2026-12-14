@@ -103,7 +103,7 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 2}
             launcher_config:
-              resources: {memory: 32}
+              resources: {zone: "{{ environment.variables.CPU_PARTITION }}", memory: 32}
             probe_config:
               probe: tokenizer
               checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2

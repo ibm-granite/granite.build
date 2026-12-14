@@ -57,7 +57,7 @@ make check-published
 
 `publish-step` writes to `configurations/assets/environments/skypilot/steps/`, which
 `skypilot/steps/` serves to every skypilot environment below it; the step gates itself
-to SLURM with `environment_configs.Skypilot.subtypes: [slurm]`.
+to LSF and SLURM with `environment_configs.Skypilot.subtypes: [lsf, slurm]`.
 
 ## Tests
 

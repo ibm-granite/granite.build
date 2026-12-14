@@ -1,4 +1,4 @@
-# teacher-divergence (SkyPilot / SLURM and LSF)
+# teacher-divergence (SkyPilot / SLURM; LSF work in progress)
 
 Measures **how far the student's next-token distribution is from the teacher's** on a
 held-out corpus, and writes the result as an artifact. This is the read on whether

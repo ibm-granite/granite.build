@@ -220,6 +220,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/stage/.venv/bin/python` with pandas/pyarrow) to convert
   `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of `{"messages": [...]}`;
   the `corpus` target binds that file.
+  The `lsf` subtype and the LSF build tests (`skypilot/test/lsf/` with `skypilot/test-data/lsf/` fixtures and published copies under `test/steps/` and `test-data/steps/`) are kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
+
 
 - **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
   #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
@@ -834,15 +836,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
-- **The LSF build tests of the distill steps and hf-export.** SLURM is the tested path
-  (`skypilot/test/slurm-templated/`, published under `test/steps/`; marked `ibm` and
-  extended-only, they skip until the `skypilot-slurm` templated environment is rendered
-  with `make templated-envs`); the `lsf` subtype and the LSF build test
-  (`skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
-  copies under `test/steps/` and `test-data/steps/`) are kept as work in progress — SkyPilot-LSF
-  support was removed from the SkyPilot environment in #942 and no LSF cluster is available, so
-  they cannot run today (they skip unless a `skypilot-lsf` templated environment is rendered).
-  Their unit and step-template tests remain.
 - **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
   for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
   config that still sets it is not an error: the value is ignored.

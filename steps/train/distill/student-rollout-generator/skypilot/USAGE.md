@@ -1,4 +1,4 @@
-# student-rollout-generator (SkyPilot: SLURM and LSF)
+# student-rollout-generator (SkyPilot / SLURM; LSF work in progress)
 
 Serves a model under vLLM as a long-lived **SERVICE** target and publishes its URL as a
 `mem://` binding, so a training target in a *separate* allocation can reach it. The URL
