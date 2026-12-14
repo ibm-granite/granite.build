@@ -77,8 +77,8 @@ class TestRunScriptIsValidShell:
 
 
 class TestLauncher:
-    def test_lsf_and_slurm_subtypes(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_slurm_subtype(self, step):
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         assert launcher["image_id"].startswith("docker:")

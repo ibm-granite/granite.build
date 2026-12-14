@@ -1,4 +1,4 @@
-# repetition-check (SkyPilot; SLURM declared but not yet exercised; LSF work in progress)
+# repetition-check (SkyPilot; SLURM declared but not yet exercised)
 
 Asks whether a trained model still writes usable text. It greedy-decodes eight raw
 prompts (code in five languages and three short prose prompts) from each checkpoint in a
@@ -157,10 +157,9 @@ all of them.
   export.
 - Needs one GPU, which the build supplies, and no trainer source. It runs in
   `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (whose venv carries
-  torch and transformers); the step declares SkyPilot's SLURM and LSF backends
-  (`subtypes: [lsf, slurm]`). SLURM has not been exercised for this step and it has no SLURM
-  build test; the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed
-  in #942 and no LSF cluster is available.
+  torch and transformers); the step declares SkyPilot's SLURM backend
+  (`subtypes: [slurm]`). SLURM has not been exercised for this step and it has no SLURM
+  build test.
 - One run covers the whole ladder rather than one per rung: for a 350m model, loading
   several checkpoints serially on one GPU is still minutes.
 

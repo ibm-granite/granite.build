@@ -1,4 +1,4 @@
-# teacher-divergence (SkyPilot / SLURM; LSF work in progress)
+# teacher-divergence (SkyPilot / SLURM)
 
 Measures **how far the student's next-token distribution is from the teacher's** on a
 held-out corpus, and writes the result as an artifact. This is the read on whether
@@ -313,7 +313,7 @@ Worth applying to any result before believing it:
 
 ### Runtime
 
-- **Type** `custom`; **environment** SkyPilot, SLURM and LSF (`subtypes: [lsf, slurm]`). SLURM is the tested path; the `lsf` subtype and its LSF build test are kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
+- **Type** `custom`; **environment** SkyPilot, SLURM (`subtypes: [slurm]`). SLURM is the tested path.
 - **Image** `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a`, prebuilt; this
   step builds none.
 - **GPU required** — two models' forward passes. Accelerators come from the build.yaml, so one

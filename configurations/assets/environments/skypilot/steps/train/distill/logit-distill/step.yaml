@@ -1,7 +1,7 @@
 name: logit-distill
 version: 1.0.0
 # GOLD knowledge distillation (generalized JSD) of a small student from a larger
-# teacher, via the SkyPilot LSF or SLURM cloud (one step, both subtypes — see
+# teacher, via the SkyPilot SLURM cloud (one step, subtypes [slurm] — see
 # `environment_configs.Skypilot.subtypes` below).
 #
 # Division of labour, which is what keeps this step small: the provisioner
@@ -411,13 +411,11 @@ outputs:
 
 environment_configs:
   Skypilot:
-    # Shared across LSF and SLURM: the topology this step reads is SkyPilot's
-    # own generic SKYPILOT_* set (see the header comment above), not a
-    # provisioner-specific contract, so one step serves both. Still excludes
+    # The topology this step reads is SkyPilot's own generic SKYPILOT_* set (see
+    # the header comment above), not a provisioner-specific contract. Still excludes
     # aws/kubernetes: the image is an SM90 (H100) build that cannot run on
     # A100, and those subtypes aren't validated for this step yet.
     subtypes:
-      - lsf
       - slurm
     default_launcher: gold
     launchers:
@@ -494,8 +492,8 @@ environment_configs:
             {% endfor %}
 
             # This node's rank. SKYPILOT_NODE_RANK is SkyPilot's own generic var,
-            # confirmed present on both the lsf and slurm subtypes (see the header
-            # comment) — unlike RANK, which only LSF's provisioner sets.
+            # confirmed present in sky/backends/task_codegen.py — unlike RANK, which
+            # only the LSF provisioner sets.
             NODE_RANK="${SKYPILOT_NODE_RANK:-0}"
             {%- if rollout_stop %}
 
@@ -547,14 +545,9 @@ environment_configs:
             # generic vars (NODE_RANK was already read above, before source
             # delivery). SKYPILOT_NODE_IPS is newline-joined and rank-ordered
             # (confirmed in SkyPilot's own task_codegen.py), so its first line
-            # is always rank 0's address — already an IP, unlike LSF's
-            # MASTER_ADDR, which is a short hostname needing /etc/hosts
-            # resolution. MASTER_PORT has no SkyPilot-generic equivalent on
-            # either subtype, so it's derived the same way LSF's own
-            # provisioner derives its port from LSB_JOBID
-            # (sky/provision/lsf/instance.py): offset a base port by the job
-            # id mod 1000, using SKYPILOT_INTERNAL_JOB_ID instead since that
-            # one is generic (confirmed set on both subtypes in
+            # is always rank 0's address. MASTER_PORT has no SkyPilot-generic
+            # equivalent, so it's derived by offsetting a base port by the job
+            # id mod 1000, using SKYPILOT_INTERNAL_JOB_ID (confirmed set in
             # sky/backends/task_codegen.py).
             NODES="${SKYPILOT_NUM_NODES:-1}"
             # Refuse rather than guess: the rank count must match the allocation, and a
@@ -597,9 +590,8 @@ environment_configs:
               "teacher={{ bindings.teacher.binding.path }}"
             {% endif %}
 
-            # MADDR is already an IP (see above), unlike LSF's short-hostname
-            # MASTER_ADDR, so no /etc/hosts/getent resolution is needed here —
-            # accelerate gets the address directly.
+            # MADDR is already an IP, so no /etc/hosts/getent resolution is needed
+            # here — accelerate gets the address directly.
             MIP="$MADDR"
             echo "logit-distill: master $MADDR -> $MIP:$MPORT"
 
@@ -651,7 +643,7 @@ environment_configs:
             # GB_BUILD_WORKDIR, so a marker already here is the previous attempt's and
             # must not release anyone; the token is built as the clone handshake's is.
             RESUME_SEEDED="$CKPT_DIR/.resume-seeded"
-            RESUME_TOKEN="${GB_SKYPILOT_LAUNCH_ID:-}:${SKYPILOT_INTERNAL_JOB_ID:-}:${LSB_JOBID:-${SLURM_JOB_ID:-}}"
+            RESUME_TOKEN="${GB_SKYPILOT_LAUNCH_ID:-}:${SKYPILOT_INTERNAL_JOB_ID:-}:${SLURM_JOB_ID:-}"
             {%- if done_check %}
             # Set when the checkpoint the trainer would resume from is already at the
             # end of training; rank 0 then hands the other ranks "done:<token>".

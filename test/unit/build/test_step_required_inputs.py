@@ -26,29 +26,23 @@ ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 
-_SKYPILOT_LSF_ENV = "space://home/environments/skypilot-lsf"
 _SKYPILOT_SLURM_ENV = "space://home/environments/skypilot-slurm"
 _BASH_ENV = "space://environments/bash"
 
 
-def _env_for(step: str) -> str:
-    """The environment a step resolves in, read from its published step.yaml.
+def _env_from_subtypes(step: str, subtypes: list[str]) -> str:
+    """Map a step's Skypilot subtypes to the environment it resolves in."""
+    if "slurm" in subtypes:
+        return _SKYPILOT_SLURM_ENV
+    raise ValueError(
+        f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
+        "neither of which is 'slurm'"
+    )
 
-    Looks up the step the same way ``_step_yaml`` does: first the
-    templated-environment copy for each skypilot subtype, then the
-    environment-agnostic one at
-    ``configurations/assets/environments/skypilot/steps/<step>/``. A step
-    whose published copy declares no ``subtypes`` with ``lsf`` or ``slurm``
-    is not a skypilot step — raise with a message naming the step and the
-    subtypes it declares. When ``slurm`` is among them it is preferred; only
-    when solely ``lsf`` remains is the lsf environment returned. A step
-    with no copy in either place is not a skypilot step and stays on the
-    bash environment.
-    """
-    # Check the templated-environment and environment-specific copies first,
-    # preferring slurm. Not every step has these (bash steps do not), so
-    # tolerate missing files and fall through to the agnostic check.
-    for candidate_env in (_SKYPILOT_SLURM_ENV, _SKYPILOT_LSF_ENV):
+
+def _env_for(step: str) -> str:
+    """The environment a step resolves in, read from its published step.yaml."""
+    for candidate_env in (_SKYPILOT_SLURM_ENV,):
         try:
             candidate = _step_yaml(step, candidate_env)
         except FileNotFoundError:
@@ -56,30 +50,8 @@ def _env_for(step: str) -> str:
         entry = (candidate.get("environment_configs") or {}).get("Skypilot") or {}
         subtypes = entry.get("subtypes") or []
         if subtypes:
-            if "slurm" in subtypes or "lsf" in subtypes:
-                if "slurm" in subtypes:
-                    return _SKYPILOT_SLURM_ENV
-                return _SKYPILOT_LSF_ENV
-            raise ValueError(
-                f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
-                f"neither of which is 'lsf' or 'slurm'"
-            )
-    published = ASSETS_DIR / "environments" / "skypilot" / "steps" / step / "step.yaml"
-    if not published.is_file():
-        return _BASH_ENV
-    declared = yaml.safe_load(published.read_text(encoding="utf-8")) or {}
-    entry = (declared.get("environment_configs") or {}).get("Skypilot") or {}
-    subtypes = entry.get("subtypes") or []
-    if not subtypes:
-        return _BASH_ENV
-    if "slurm" in subtypes or "lsf" in subtypes:
-        if "slurm" in subtypes:
-            return _SKYPILOT_SLURM_ENV
-        return _SKYPILOT_LSF_ENV
-    raise ValueError(
-        f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
-        f"neither of which is 'lsf' or 'slurm'"
-    )
+            return _env_from_subtypes(step, subtypes)
+    return _BASH_ENV
 
 
 STEPS: list[str] = [
@@ -161,10 +133,7 @@ def _resolve_env(step: str) -> str:
 
 
 def test_an_error_from_env_for_keeps_its_type_and_names_the_step(monkeypatch):
-    """`_env_for` itself can raise AttributeError (`.get` on a non-dict YAML
-    value). The bare re-raise must let it through as an AttributeError: with
-    the raise inside the add_note try, the same handler caught the re-raised
-    error and turned it into a RuntimeError, hiding the original type."""
+    """An error from `_env_for` keeps its type and gets a `step: <name>` note."""
 
     def raising(step):
         raise AttributeError("'str' object has no attribute 'get'")
@@ -176,7 +145,7 @@ def test_an_error_from_env_for_keeps_its_type_and_names_the_step(monkeypatch):
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))
-def test_the_step_has_required_inputs(tmp_path, monkeypatch, step):
+def test_the_step_has_required_inputs(step):
     env = _resolve_env(step)
     assert _step_yaml(step, env)["inputs"]["required"]
 

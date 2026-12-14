@@ -53,11 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
   build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
   `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
-  the LSF build test (`skypilot/test/lsf/`, `skypilot/test-data/lsf/`) are kept as
-  work in progress — SkyPilot-LSF support was removed from the SkyPilot environment
-  in #942 and no LSF cluster is available, so they cannot run today (they skip unless
-  a `skypilot-lsf` templated environment is rendered and `GB_STEP_BLUEVELA_BUILD` is
-  set). Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  its LSF build test were removed (SkyPilot-LSF support was removed in #942). Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
   templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
   `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
   and name it in `align_config.chat_template`, so the retagged student carries
@@ -85,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
   environment's GPU partition applies) and requests
   `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
-  zones and accelerators out of them. The LSF tests are unchanged.
+  zones and accelerators out of them.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support

@@ -118,7 +118,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: export
     launchers:

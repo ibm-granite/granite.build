@@ -1,4 +1,4 @@
-# data-mixture (SkyPilot; SLURM declared but not yet exercised; LSF work in progress)
+# data-mixture (SkyPilot; SLURM declared but not yet exercised)
 
 Combines several raw SFT splits into one `train.jsonl` that corpus prep can read. The
 `space://steps/train/distill/data-prep` step takes a single file, reads the `messages` key,

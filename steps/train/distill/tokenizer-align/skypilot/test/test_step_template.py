@@ -131,10 +131,10 @@ class TestSourceIsBakedIntoTheImage:
 
 
 class TestLauncher:
-    def test_subtypes_are_lsf_and_slurm(self, step):
+    def test_subtypes_are_slurm(self, step):
         """The contract assumes the provisioner's identity-mounted
-        shared-filesystem workdir, and both subtypes are declared."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+        shared-filesystem workdir."""
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         """A non-image step: no Dockerfile, so no ${IMAGE_REF} to substitute."""

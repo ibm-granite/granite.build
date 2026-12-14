@@ -79,9 +79,3 @@ it. Run `make test STEP_PYTEST_MARK_EXPR=` to opt in to the cluster run, or
 `make test STEP_PYTEST_MARK_EXPR=ibm` to run only the cluster test.
 `PYTEST_ARGS` can still narrow the run (`-k ...`) without dropping the filter;
 an explicit `-m` there replaces it, because pytest keeps the last `-m` it sees.
-
-LSF build test (`skypilot/test/lsf/`) is kept as work in progress alongside the SLURM
-build test above, which is the tested path. SkyPilot-LSF support was removed from the
-SkyPilot environment in #942 and no LSF cluster is available, so it cannot run today
-(it skips unless a `skypilot-lsf` templated environment is rendered, `GB_STEP_BLUEVELA_BUILD=1`
-is set, and the login node is reachable over SSH).

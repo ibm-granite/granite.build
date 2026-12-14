@@ -56,30 +56,10 @@ rendered in the GB home (`make templated-envs`, see
 `configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
 this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
 stays offline even where the environment is rendered. Opt in with
-`make test STEP_PYTEST_MARK_EXPR=` (runs everything that does not need its own opt-in —
-the LSF test below still skips), or run only the cluster
+`make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
 test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
 the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
 `PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
-
-### LSF build test (work in progress)
-
-`test/lsf/test_skypilot_lsf_distill_eval.py` runs the same three-target chain
-(align → corpus → eval) end to end on SkyPilot's LSF backend: both models loaded on a
-GPU, the tokenizer consistency check PASSED rather than being waived, all four metrics
-coming back from one forward pass, and the fileset registered. It is kept as work in
-progress alongside the SLURM build test. SkyPilot-LSF support was removed from the
-SkyPilot environment in #942 and no LSF cluster is available, so it cannot run today.
-Note that `STEP_PYTEST_MARK_EXPR=` alone does **not** enable it: like the SLURM test it
-is marked `ibm` and needs a rendered `skypilot-lsf` templated environment
-(`requires_templated_env("skypilot-lsf")`), but it additionally skips unless
-`GB_STEP_BLUEVELA_BUILD=1` is set (the opt-in; `true`/`yes` also work) and the LSF
-cluster's login node answers over SSH with the SSH key named by `$BV_SSH_KEY` (see the
-test module for its default). To attempt it:
-
-```bash
-GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/teacher-divergence/skypilot test STEP_PYTEST_MARK_EXPR=
-```
 
 ## Publishing
 

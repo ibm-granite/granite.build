@@ -1,11 +1,11 @@
-# tokenizer-align (SkyPilot / SLURM; LSF work in progress)
+# tokenizer-align (SkyPilot / SLURM)
 
 Makes a raw Granite base student able to speak the teacher's chat format, and emits the
 three tokenizer artifacts every later distillation step reads: the student re-embedded
 onto the teacher's tokenizer with a chat template installed, and pinned tokenizer
 overlays of the teacher and of the pre-retag student. It is a `data_processing` step,
-gated to SkyPilot on SLURM and LSF (`subtypes: [lsf, slurm]`), and needs no GPU: it loads two tokenizers
-and one embedding matrix on CPU. SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available. It runs in the prebuilt image
+gated to SkyPilot on SLURM (`subtypes: [slurm]`), and needs no GPU: it loads two tokenizers
+and one embedding matrix on CPU. SLURM is the tested path. It runs in the prebuilt image
 `docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and builds none.
 
 > **Developing or testing this step?** See `steps/train/distill/tokenizer-align/skypilot/README.md`

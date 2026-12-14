@@ -35,6 +35,7 @@ from libgbtest.buildrunner.utils import (
     gb_cluster_login,
     is_buildrunner_pod_finished,
 )
+from libgbtest import fixture_render
 from libgbtest.constants import (
     GBTEST_JOB_TERMINATION_TIMEOUT_SECONDS,
     GBTEST_SKIP_BUILD_TEARDOWN,
@@ -648,12 +649,10 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
         # the original's parent directory into the temp dir when the file is
         # build.yaml (see fixture_render.maybe_render_repo_root_build_yaml); the
         # archived build dir then resolves identically to the original.
-        from libgbtest import fixture_render as _fixture_render
-
         _render_tmp: tempfile.TemporaryDirectory | None = None
         try:
             _src = Path(build_yaml)
-            _rendered, _render_tmp = _fixture_render.maybe_render_repo_root_build_yaml(
+            _rendered, _render_tmp = fixture_render.maybe_render_repo_root_build_yaml(
                 _src
             )
             build_yaml = str(_rendered)

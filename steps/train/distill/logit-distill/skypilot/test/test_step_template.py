@@ -196,13 +196,12 @@ class TestStepDeclaration:
         assert step["type"] == "training"
         assert step["outputs"]["optional"]["checkpoint"]["type"] == "model"
 
-    def test_restricted_to_lsf_and_slurm(self, step):
+    def test_restricted_to_slurm(self, step):
         """The topology this step reads (SKYPILOT_NODE_RANK & co.) is SkyPilot's
-        own generic set, confirmed present on the slurm subtype; lsf is kept as
-        work in progress. Still excludes aws/kubernetes: the image is an SM90
-        build that cannot run on A100, and those subtypes aren't validated for
-        this step yet."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+        own generic set, confirmed present on the slurm subtype. Still excludes
+        aws/kubernetes: the image is an SM90 build that cannot run on A100, and
+        those subtypes aren't validated for this step yet."""
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_no_setup_phase(self, launcher):
         """The trainer is baked into the image, so there is nothing to clone or
@@ -1354,9 +1353,9 @@ class TestSlurmExecutorEnv:
 # adds leaks into a render that does not set it. Regenerated since only for changes that
 # legitimately alter the no-train_dir render, each named in its commit: the shared
 # completeness rule in the watcher, the move-aside's skip for seeded checkpoints, the
-# watcher's backgrounded, killable sleep (the emit cases only), and the LSF wording
-# cleanup (run-block comments reworded; the resume token reads LSB_JOBID
-# again since the lsf subtype is kept as work in progress).
+# watcher's backgrounded, killable sleep (the emit cases only), the LSF wording
+# cleanup (run-block comments reworded), and the LSF removal (resume token no longer
+# reads LSB_JOBID).
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 
