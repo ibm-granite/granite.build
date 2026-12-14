@@ -344,8 +344,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
   still records vLLM's version, read from its venv without importing it.
 - **The eval bases were rebuilt from 1cb43cf5 and republished (#877, #949).** The GPU
-  and CPU base images picked up Debian security fixes (glibc, util-linux and
-  kernel headers) and the enroot `.deb` sha256 check, and were published on
+  and CPU base images picked up Debian security fixes (glibc and util-linux, and
+  on GPU the kernel headers) and the enroot `.deb` sha256 check, and were published on
   2026-12-10; their SBOMs were attached later to the already-published digests,
   without a rebuild or a new tag. `images/base/digests.mk` names the
   rebuilt bases by digest; the family images build FROM them, and the license

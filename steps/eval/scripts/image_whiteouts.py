@@ -56,7 +56,10 @@ under the listed name with an "(→ target)" suffix.
 
 Exit codes: 0 = no whiteouts, 1 = whiteouts found, 2 = could not read. Fails
 closed: any read error -- a truncated archive, an I/O or compression error --
-is exit 2, never a silently skipped layer, and every layer manifest.json
+is exit 2, never a silently skipped layer, and any exception the pass does not
+recognise is caught at the top level and also exit 2, so no outcome can leave
+the 0/1/2 contract (a bare traceback would exit 1, which means "whiteouts
+found"). Every layer manifest.json
 lists must have been seen in the archive AND fully read as a tar -- parsed,
 with nothing non-zero after its last entry -- directly or through its link
 chain; a listed layer that is absent, unreadable or corrupt is exit 2. A
@@ -424,4 +427,14 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # pylint: disable=broad-except
+        # An error outside READ_ERRORS/OuterArchiveError (a malformed header
+        # raising ValueError/struct.error, a MemoryError, ...) must not fall
+        # out of the script: CPython would exit 1, which this gate's contract
+        # reserves for "whiteouts found" -- the scan still fails closed, but
+        # the operator would be told the image has overlay whiteout entries
+        # when it does not. Every outcome keeps the 0/1/2 contract instead.
+        sys.stderr.write("%s: unexpected error (%r)\n" % (sys.argv[0], e))
+        sys.exit(EXIT_UNREADABLE)

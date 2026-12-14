@@ -12,16 +12,20 @@ docker-archive layout with tarfile -- including the legacy `docker save`
 duplicate layers, written as a symlink `b/layer.tar -> ../a/layer.tar` or a
 hardlink instead of a second copy -- and run the module as a subprocess,
 asserting its 0/1/2 exit contract: 0 = no whiteouts, 1 = whiteouts found,
-2 = could not read.
+2 = could not read -- including for an error the pass does not recognise, which
+the __main__ guard maps to 2 rather than letting a traceback exit 1.
 """
 
 import gzip
 import io
 import json
+import runpy
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+
+import pytest
 
 _SCRIPT = (
     Path(__file__).resolve().parents[3]
@@ -375,3 +379,28 @@ def test_a_symlink_escaping_the_archive_root_is_exit_2(tmp_path):
     result = _run(tar)
     assert result.returncode == 2
     assert "b/layer.tar" in result.stderr
+
+
+def test_an_error_the_pass_does_not_recognise_is_exit_2(tmp_path, monkeypatch, capsys):
+    # The contract reserves 1 for "whiteouts found"; an exception outside
+    # READ_ERRORS/OuterArchiveError (here: a ValueError from the outer open,
+    # standing in for a malformed header's struct.error or a MemoryError)
+    # must not fall out of the script as a traceback, which CPython would
+    # exit with 1. The __main__ guard maps it to 2, so the operator gets
+    # "could not read", not "has overlay whiteout entries".
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar())
+        _add_manifest(archive, ["a/layer.tar"])
+
+    def boom(*args, **kwargs):
+        raise ValueError("not a read error the pass recognises")
+
+    monkeypatch.setattr(tarfile, "open", boom)
+    monkeypatch.setattr(sys, "argv", [str(_SCRIPT), str(tar)])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(_SCRIPT), run_name="__main__")
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "unexpected error" in err
+    assert "not a read error the pass recognises" in err

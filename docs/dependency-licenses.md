@@ -196,7 +196,9 @@ wheels bundle only their own `*.so` and a LICENSE or SBOM. The major bumps
 (sentry-sdk 3.0.2, huggingface-hub 2.5.0, openai 3.63.0, anthropic 2.17.0,
 mcp 2.3.0, protobuf 7.36.2, tokenspeed-mla 2.0.3, torchcodec
 1.0.0, cachetools 8.0.5, multidict 7.2.1, flashinfer-python 0.7.2.post1, vllm 0.33.0,
-torch 2.14.0) were likewise checked and found permissive (MIT, Apache-2.0, BSD).
+torch 2.14.0) were likewise checked: their declared licenses are permissive (MIT,
+Apache-2.0, BSD); torchcodec's and tokenspeed-mla's bundled NVIDIA content, and the
+CUDA wheels torch pulls in, are covered by the NVIDIA rows below.
 
 | Category | Package (version) | License | Images |
 |---|---|---|---|
