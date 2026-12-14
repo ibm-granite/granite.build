@@ -16,9 +16,11 @@ asserting its 0/1/2 exit contract: 0 = no whiteouts, 1 = whiteouts found,
 the __main__ guard maps to 2 rather than letting a traceback exit 1.
 """
 
+import bz2
 import gzip
 import io
 import json
+import lzma
 import runpy
 import subprocess
 import sys
@@ -114,6 +116,41 @@ def test_a_gzip_compressed_layer_with_a_whiteout_is_exit_1(tmp_path):
     assert "opt/evals/.wh.deleted" in result.stdout
 
 
+@pytest.mark.parametrize("compress", [bz2.compress, lzma.compress])
+def test_a_bzip2_or_xz_compressed_layer_with_a_whiteout_is_exit_1(tmp_path, compress):
+    # bzip2 and xz layers must be picked up by their FULL magic prefixes
+    # (bzip2's "BZh" + level digit + the block magic at bytes 4-9, xz's
+    # container magic), the way tarfile's own stream mode probes them --
+    # not by the first two bytes alone.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(
+            archive,
+            "a/layer.tar",
+            compress(_layer_tar(["opt/evals/.wh.deleted"])),
+        )
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 1
+    assert "a/layer.tar:" in result.stdout
+    assert "opt/evals/.wh.deleted" in result.stdout
+
+
+def test_a_plain_layer_whose_first_entry_name_starts_with_BZ_is_clean(tmp_path):
+    # The other side of the full-magic probing: an uncompressed layer's
+    # first bytes are its first entry's NAME, so a layer whose first path
+    # starts "BZ" is a plain tar, not a bzip2 stream. Probing only the
+    # first two bytes would send it to BZ2File and fail a clean image
+    # with exit 2.
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", _layer_tar(["BZtools/file.txt"]))
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 0
+    assert "no whiteout entries" in result.stdout
+
+
 def test_clean_layers_are_exit_0(tmp_path):
     # One layer listed twice: the manifest may repeat a path (the legacy
     # layout's duplicate diffIDs).
@@ -207,6 +244,33 @@ def test_a_truncated_layer_is_exit_2(tmp_path):
     tar = tmp_path / "image.tar"
     with tarfile.open(tar, "w") as archive:
         _add_file(archive, "a/layer.tar", layer[: len(layer) // 2])
+        _add_manifest(archive, ["a/layer.tar"])
+    result = _run(tar)
+    assert result.returncode == 2
+    assert "not readable as a tar layer" in result.stderr
+
+
+def test_a_layer_cut_at_an_entry_boundary_is_exit_2(tmp_path):
+    # The fail-open case the end-of-archive block check closes: a plain
+    # layer that stops exactly on a 512-byte block boundary right after
+    # an entry's data, with no end-of-archive zero blocks after it. The
+    # stream iteration ends just as quietly at the end of the bytes as
+    # at the real end marker, the entry's declared data is all there
+    # and nothing non-zero follows it -- only the missing end-of-archive
+    # block tells this layer from a clean one.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as layer:
+        info = tarfile.TarInfo("opt/evals/blob.bin")
+        info.size = 1000
+        layer.addfile(info, io.BytesIO(b"\xa5" * 1000))
+    data = buf.getvalue()
+    # The entry ends at its header (512 bytes) plus its data padded to a
+    # block boundary (1000 -> 1024); everything past that point in a
+    # well-formed layer is end-of-archive zero padding.
+    cut = 512 + ((1000 + 511) // 512) * 512
+    tar = tmp_path / "image.tar"
+    with tarfile.open(tar, "w") as archive:
+        _add_file(archive, "a/layer.tar", data[:cut])
         _add_manifest(archive, ["a/layer.tar"])
     result = _run(tar)
     assert result.returncode == 2
