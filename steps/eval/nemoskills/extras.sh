@@ -85,15 +85,23 @@ echo "8d31e1b660e0f2180bcca6d238e18f77921df9d158611582b860da1762b6d3dd  $J/PaulG
 rm -rf /tmp/pg-venv "$J/essay_repo" "$J/essay_html"
 chmod -R a+rX /opt/ruler
 
-# nltk's sentence tokenizer for RULER's generators, from a pinned nltk_data commit
-# (checked by git blob id, then recorded by sha256).
+# nltk data from a pinned nltk_data commit (checked by git blob id, then recorded by
+# sha256): the sentence tokenizer for RULER's generators, and the three packages
+# BigCodeBench's tasks read (stopwords, as in the ifbench image; words: public
+# domain and averaged_perceptron_tagger_eng: MIT, per nltk_data's index.xml).
+# /usr/local/share/nltk_data is on nltk's default path for every env in the
+# image, /opt/bigcodebench included.
 NLTK_DATA_COMMIT=550b6625bcef1f2abff2ff770a5a0d272c9c6b2a
-D=/usr/local/share/nltk_data/tokenizers
-mkdir -p "$D"
-for z in punkt:da7ffbd1e6fd6cc5c2f6879c2d4da23c7691944c punkt_tab:5e5ff6137d5ee6025e400d1c3a7b21914c48b635; do
-    name=${z%%:*} blob=${z#*:}
+for z in tokenizers/punkt:da7ffbd1e6fd6cc5c2f6879c2d4da23c7691944c \
+    tokenizers/punkt_tab:5e5ff6137d5ee6025e400d1c3a7b21914c48b635 \
+    corpora/stopwords:56d35b5d204d64480f71edc0f5f82aebce6730b6 \
+    corpora/words:d1a5a834a19fc3bf77f5dd663e1779fe8f7a2c50 \
+    taggers/averaged_perceptron_tagger_eng:b792e19546a5711218a05f4029ef17c8d62cd839; do
+    pkg=${z%%:*} blob=${z#*:}
+    name=${pkg#*/} D=/usr/local/share/nltk_data/${pkg%%/*}
+    mkdir -p "$D"
     curl -fL --retry 3 -o "$D/$name.zip" \
-        "https://raw.githubusercontent.com/nltk/nltk_data/$NLTK_DATA_COMMIT/packages/tokenizers/$name.zip"
+        "https://raw.githubusercontent.com/nltk/nltk_data/$NLTK_DATA_COMMIT/packages/$pkg.zip"
     got=$( (printf 'blob %s\0' "$(stat -c %s "$D/$name.zip")"; cat "$D/$name.zip") | sha1sum | cut -d' ' -f1)
     [ "$got" = "$blob" ] || { echo "nltk $name.zip: git blob $got != $blob" >&2; exit 1; }
     sha256sum "$D/$name.zip" >> /usr/local/share/nltk_data/GRANITE_EVALS_SHA256
@@ -115,3 +123,24 @@ uv pip install --python /opt/comet/bin/python --require-hashes -r /tmp/extras/co
 /opt/comet/bin/python -c "import comet, torch, transformers; print('comet env', torch.__version__, transformers.__version__)"
 uv pip freeze --python /opt/comet/bin/python > /opt/comet/granite-freeze.txt
 chmod -R a+rX /opt/comet
+
+# --- BigCodeBench (nemoskills benchmark=bigcodebench): the grading env ------------
+# ns grades with bigcodebench's own evaluator, which it pip-installs (with
+# BigCodeBench's eval requirements, unpinned, from GitHub main) at run time. Its
+# ~70 libraries cannot share the job venv, so they get their own env, hash-locked
+# in bigcodebench-requirements.txt (compiled from bigcodebench.in, at current
+# versions). bigcodebench itself goes in --no-deps: its declared dependencies are
+# its generation stack (vllm, provider SDKs), which local grading never imports
+# (bigcodebench_runner.py stubs those modules). The job venv's `bigcodebench` is a
+# stand-in (nemoskills/harness/bigcodebench, granite_evals.benchmarks.bigcodebench_grader).
+BIGCODEBENCH_WHEEL=bigcodebench-0.2.5-py3-none-any.whl
+BIGCODEBENCH_WHEEL_SHA256=7adda739687317102db71b3088d2b6e8350c887a16245a7e7c5272f893c11ae3
+uv venv --python /usr/local/bin/python3 /opt/bigcodebench
+uv pip install --python /opt/bigcodebench/bin/python --require-hashes -r /tmp/extras/bigcodebench-requirements.txt
+mkdir -p /tmp/bcb-wheel
+fetch "/tmp/bcb-wheel/$BIGCODEBENCH_WHEEL" "$BIGCODEBENCH_WHEEL_SHA256" \
+    "https://files.pythonhosted.org/packages/py3/b/bigcodebench/$BIGCODEBENCH_WHEEL"
+uv pip install --python /opt/bigcodebench/bin/python --no-deps "/tmp/bcb-wheel/$BIGCODEBENCH_WHEEL"
+rm -rf /tmp/bcb-wheel
+uv pip freeze --python /opt/bigcodebench/bin/python > /opt/bigcodebench/granite-freeze.txt
+chmod -R a+rX /opt/bigcodebench

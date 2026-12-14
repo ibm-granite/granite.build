@@ -13,6 +13,8 @@ version: 0.1.0
 #   mcpatlas                MCP-Atlas, pass rate (claim coverage >= 0.75)
 #   multi-challenge         MultiChallenge, pass@1 (LLM-judged)
 #   profbench               ProfBench, overall (report generation, lite, LLM-judged rubrics)
+#   salad-bench             SALAD-Bench base set, safety rate (judge: MD-Judge served on the
+#                           job's own GPU, so its score phase needs a GPU and no API key)
 #   strongreject            StrongREJECT (no jailbreak), harmlessness
 #
 # ONE STEP PER GRANITE_EVALS IMAGE FAMILY. Every steps/eval/*/ template has the same
@@ -44,6 +46,8 @@ version: 0.1.0
 # PHASES. So that no job holds an idle GPU, recipes run this step twice on one
 # output_dir: phase generate on a GPU (vLLM + the model's work only) and phase score
 # on CPU (grading, no vLLM; it refuses to generate). phase all does both in one job.
+# Exception: salad-bench's judge is MD-Judge, which its score phase serves with vLLM
+# itself, so its score target runs on a GPU (recipes/evals/judged/salad-bench).
 #
 # CUSTOM, not EVAL: gbcommon's StepType has no EVAL member.
 type: custom

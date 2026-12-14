@@ -87,6 +87,7 @@ EXPECTED = {
     f"{_SKY}/eval/mcpmark": (set(), set()),
     f"{_SKY}/eval/nemoskills": (set(), set()),
     f"{_SKY}/eval/officeqa": (set(), set()),
+    f"{_SKY}/eval/olmes": (set(), set()),
     f"{_SKY}/eval/swebench": (set(), set()),
     f"{_SKY}/eval/tau": (set(), set()),
     f"{_SKY}/eval/tbench": (set(), set()),

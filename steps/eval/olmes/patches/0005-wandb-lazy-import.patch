@@ -1,0 +1,26 @@
+granite.build patch 0005: import wandb only when metrics are logged to it.
+
+run_eval imports oe_eval.utilities.wandb_writing at load, which imports
+wandb, though wandb is used only with --wandb-run-path (the bridge never
+passes it). With the import inside wandb_log_metrics, the side venv does not
+need wandb, nor the wandb-core Go binary its wheel bundles (whose Go stdlib
+advisories the image gate reports).
+
+--- a/oe_eval/utilities/wandb_writing.py
++++ b/oe_eval/utilities/wandb_writing.py
+@@ -1,11 +1,13 @@
+ from typing import Any, Dict, List, Optional
+ 
+-import wandb
+-
+ 
+ def wandb_log_metrics(
+     wandb_run_path: str, metrics_all: List[Dict[str, Any]], wandb_run_step: Optional[int] = None
+ ):
++    # granite.build: imported here, not at module load (run_eval imports this
++    # module unconditionally; wandb is only needed with --wandb-run-path).
++    import wandb
++
+     wandb_metrics = {}
+     for m in metrics_all:
+         wandb_metrics[f"oe_eval_metrics/{m['task_name']}"] = {
