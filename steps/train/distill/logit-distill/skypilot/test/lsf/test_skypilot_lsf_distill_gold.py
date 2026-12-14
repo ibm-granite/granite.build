@@ -23,7 +23,9 @@ What it proves that the unit tests cannot. The renderer and template tests cover
 the config contract offline; only a real run shows that the two nodes each got
 their own rank, that the config rendered *inside* the container against the /proj
 checkout, and that rank 0 alone registered the checkpoint. The fixture asks for
-``num_nodes: 2`` with a small model pair so it costs minutes rather than hours.
+``num_nodes: 2`` with the reference model pair (a 3B student, a 30B teacher) on 2x8
+H100s; context and data are scaled down, but the pair itself is not — the fixture's
+``build.yaml`` explains why a smaller pair would silently break loss masking.
 
 Requirements beyond the usual: a SkyPilot install with LSF multi-node support
 (``sky.skylet.executor.lsf``). Without it gbserver refuses the launch outright

@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/run-precompute.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_precompute_logits.py` | here, a near-verbatim port | **upstream**, then re-sync |
+| `test/test_precompute_logits.py` | here, a port (upstream revision not recorded) | here |
 | `precompute_logits`, `step_state` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## Written from lessons, not from another six cluster runs

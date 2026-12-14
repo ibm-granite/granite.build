@@ -5,9 +5,11 @@
 # test-data/ helper, so the pairing holds in both test modes; see steps/README.md).
 #
 # Runs the distill-gold step (space://steps/train/distill/logit-distill) on the SkyPilot
-# LSF/BlueVela environment with a small model pair, proving the multi-node path
-# end to end: two allocated nodes, per-node rank, the config rendered inside the
-# container, and a checkpoint registered by rank 0.
+# LSF/BlueVela environment with the reference model pair (a 3B student, a 30B teacher)
+# on 2x8 H100s — context and data scaled down, the pair itself deliberately not
+# (build.yaml explains why a smaller pair would silently break loss masking) — proving
+# the multi-node path end to end: two allocated nodes, per-node rank, the config rendered
+# inside the container, and a checkpoint registered by rank 0.
 targets:
   - gold-smoke
 target_expectations:

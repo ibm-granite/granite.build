@@ -228,9 +228,10 @@ the index to a span one token off. It is therefore carried as single-quoted YAML
 literal backslash-n, decoded once by the launcher inside the container. The same transport is
 used by the `space://steps/train/distill/student-sft` step, whose README has the full account.
 
-### Verified on a cluster run
+### Verified on a cluster run (LSF)
 
-A one-off run — one H100, the 64-row smoke corpus, a dense 3B teacher, the
+A one-off LSF run (SLURM not yet exercised for this step) — one H100, the 64-row
+smoke corpus, a dense 3B teacher, the
 `teacher_overlay` output of `space://steps/train/distill/tokenizer-align` as the separate tokenizer:
 
 ```

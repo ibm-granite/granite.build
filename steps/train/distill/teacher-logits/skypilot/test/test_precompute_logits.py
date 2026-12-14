@@ -7,8 +7,8 @@ Divergence, about path resolution rather than behaviour: the original's sys.path
 removed; conftest.py resolves the step's own src/ and the shared distillation package from
 the in-repo steps/train/distill/src.
 
-Keep this a near-verbatim copy; a re-sync needs the original revision, which this repo
-does not record.
+The upstream revision this was ported from is not recorded in this repo, so a re-sync is
+not possible: treat this copy as the source of truth and change it here.
 """
 
 """Unit tests for teacher-logits.
