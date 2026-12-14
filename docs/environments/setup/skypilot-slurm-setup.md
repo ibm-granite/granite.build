@@ -79,11 +79,6 @@ and materialized into `~/.slurm/config` by gbserver at build launch time. The
 script only provisions the cluster and the SSH key that the inline `identity_file`
 references.
 
-Set `GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false` for the gbserver that launches to this cluster.
-Otherwise, on a machine without a SkyPilot `sky-key`, gbserver installs `slurm_docker_key` as the
-`sky-key`, and a later launch to a real Slurm cluster adds it to that cluster's `authorized_keys`
-(see [The login key and `authorized_keys`](../skypilot-slurm.md#the-login-key-and-authorized_keys)).
-
 Each run also **clears any stale gbserver-managed or legacy `setup-slurm.sh`
 block** from `~/.slurm/config` (preserving unrelated `Host` entries), so a
 leftover from an older run can't trip gbserver's refuse-on-conflict — re-running

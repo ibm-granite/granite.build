@@ -125,17 +125,27 @@ SkyPilot's own key. Limits:
 
 - If login does not go through `authorized_keys` (`IdentityStepCert`, `AuthorizedKeysCommand`),
   SkyPilot's key is appended once per build (build runners) or once per machine (standalone).
-- An existing `sky-key` is kept (from a Kubernetes step, the first Slurm cluster, or an earlier
-  standalone run), so a launch to a cluster with a different login key appends it once. Standalone
-  `~/.sky` persists, so the first Slurm cluster a machine launches to sets its key for good; opt out
-  for throwaway clusters such as the [local Docker cluster](setup/skypilot-slurm-setup.md), or its
-  key ends up in the real cluster's `authorized_keys`.
+- An existing `sky-key` is kept, since clusters still up may use it (from a Kubernetes step, another
+  Slurm cluster, or an earlier standalone run). A launch to a cluster with a different login key then
+  appends it once and logs a warning naming both keys. Standalone `~/.sky` persists, so a machine
+  keeps its first key until switched (below).
 - The installed `sky-key` has the login key's type (often ed25519, not RSA). Standalone, the `sky`
   CLI shares `~/.sky`, so your own launches use it too, and a launch to a cloud that accepts only
   RSA keys may fail.
 
-Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
-so check each against the keys that should be there before deleting it.
+##### Switching an existing machine
+
+A machine that ran SkyPilot before has its own RSA `sky-key`, which is kept. To switch it to the
+login key:
+
+1. Check that `sky status` lists no clusters; `sky down` any that are up, since they use the old key.
+2. Move the old pair aside: `mv ~/.sky/clients/<hash>/ssh ~/.sky/clients/<hash>/ssh.bak`, where
+   `<hash>` is the content of `~/.sky/user_hash`.
+3. Launch to the Slurm cluster through gbserver, which installs the login key. A plain `sky launch`
+   before that restores the old key from SkyPilot's state database instead.
+4. Remove the old key from the cluster's `authorized_keys`. SkyPilot keys are plain `ssh-rsa` lines
+   with no comment, so check each against the keys that should be there (compare `ssh-keygen -lf`
+   fingerprints) before deleting it.
 
 #### Multiple login nodes (`HostName` list)
 

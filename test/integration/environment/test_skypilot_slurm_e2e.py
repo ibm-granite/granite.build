@@ -15,7 +15,6 @@ import pytest
 from libgbtest.constants import extended_testing_only
 
 from gbserver.environment.skypilot import Skypilot
-from gbserver.environment.skypilot_sky_key import REUSE_LOGIN_KEY_ENV_VAR
 from gbserver.types.buildevent import BuildEventType, EntityRunMetadata
 from gbserver.types.environmentconfig import EnvironmentConfig
 
@@ -107,12 +106,6 @@ def _slurm_cluster_supports_containers() -> bool:
         return result.returncode == 0
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return False
-
-
-@pytest.fixture(autouse=True)
-def _keep_own_sky_key(monkeypatch):
-    """Keep the throwaway Docker key from becoming this machine's sky-key."""
-    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "false")
 
 
 skipif_no_slurm = pytest.mark.skipif(
