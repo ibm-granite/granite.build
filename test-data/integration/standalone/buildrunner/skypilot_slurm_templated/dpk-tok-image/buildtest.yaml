@@ -1,5 +1,5 @@
 # YAML-driven spec for
-# test/integration/ibm/buildrunner/skypilot/slurm_templated/test_dpk_tok_image.py.
+# test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
 # DPK tokenization on BlueVela SLURM in IMAGE MODE (dpk_config.dpk_image set), i.e.
@@ -41,7 +41,7 @@ target_expectations:
 #   * space://steps/data/dpk -> this repo's published dpk step
 # (An internal copy of this test in granite.build.internal keeps the remote
 # gb-test space and its assets repo's space://steps/dpk.)
-space_uri: ../../../../../../../configurations/spaces/local
+space_uri: ../../../../../../configurations/spaces/local
 # Happy-path run only. The workload is short, so there is no stable RUNNING window to
 # cancel in; cancellation on this environment is covered by test_1step.py.
 tests:

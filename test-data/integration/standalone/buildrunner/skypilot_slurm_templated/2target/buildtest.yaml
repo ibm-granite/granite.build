@@ -1,5 +1,5 @@
 # YAML-driven spec for
-# test/integration/ibm/buildrunner/skypilot/slurm_templated/test_2target.py.
+# test/integration/standalone/buildrunner/skypilot_slurm_templated/test_2target.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
 # Two command-step targets on BlueVela SLURM (Skypilot) with REAL hf:// I/O.
@@ -22,7 +22,7 @@ target_expectations:
     output_artifact_count: 1
 # Resolve space:// URIs (env + the co-located `command` step) from the repo's
 # local space without cloning from GitHub. Relative to this YAML's directory.
-space_uri: ../../../../../../../configurations/spaces/local
+space_uri: ../../../../../../configurations/spaces/local
 # A happy-path binding test — no simulated failure, and skip the cancellation run.
 simulate_step_failure: false
 tests:

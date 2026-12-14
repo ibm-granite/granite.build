@@ -93,7 +93,7 @@ The two you'll reach for most:
 
 - **`ibm`** — requires **IBM infrastructure**: IBM's network, clusters or accounts. Here that is
   only the build tests that run on BlueVela: the integration tests under
-  `test/integration/ibm/` and the step tests.
+  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step tests.
   Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
   [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
 - **`ibm_extra(<module>, ...)`** — needs an optional package (e.g.
@@ -375,11 +375,17 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the BlueVela tests:
 
-- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_templated,lsf_templated}/`
-- the native-LSF integration test `test/integration/ibm/buildrunner/lsf/test_1step.py`, on the
+- the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
+- the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
+
+`skypilot_slurm/` and `skypilot_slurm_templated/` sit side by side under
+`test/integration/standalone/buildrunner/` but target different clusters: `skypilot_slurm/` runs
+against the local slurm-docker cluster (`make integration-test`, no site credentials), while
+`skypilot_slurm_templated/` runs against a real site through the rendered `skypilot-slurm`
+template and skips until that template is rendered.
 
 To run them, render the environments once (and again after editing a parameter file or pulling a
 template change), define the secrets the parameter files name, and then run the tests as usual:
@@ -393,7 +399,7 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 # its published copy, or an integration test, by path: no make test target selects `ibm`
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-templated/
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_templated/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file

@@ -1,4 +1,4 @@
-# YAML-driven spec for test/integration/ibm/buildrunner/lsf/test_1step.py.
+# YAML-driven spec for test/integration/standalone/buildrunner/lsf/test_1step.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
 # Single command-step target on native LSF (space://home/environments/lsf), with

@@ -1,5 +1,5 @@
 # YAML-driven spec for
-# test/integration/ibm/buildrunner/skypilot/slurm_templated/test_dpk_pii.py.
+# test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_pii.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
 # The shared `dpk` step running a real DPK transform (pii_redactor) on BlueVela
@@ -38,7 +38,7 @@ target_expectations:
 # `environment_configs: {Skypilot: ...}` with NO `subtypes:` restriction, so it
 # admits all four SkyPilot endpoints, slurm included. If someone later adds a
 # subtypes restriction that omits slurm, this fixture fails at render, not at run.
-space_uri: ../../../../../../../configurations/spaces/local
+space_uri: ../../../../../../configurations/spaces/local
 # Happy-path run only. Cancellation on this environment is already covered by
 # test_1step.py's runner_cancellation; this fixture is about the dpk step
 # resolving and running on BlueVela SLURM, not about cancel/retry behavior.

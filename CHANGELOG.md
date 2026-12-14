@@ -183,6 +183,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
+  IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
+  `test/integration/standalone/buildrunner/lsf/`, and
+  `.../ibm/buildrunner/skypilot/slurm_templated/` is
+  `.../standalone/buildrunner/skypilot_slurm_templated/`, with their fixtures moved the same way
+  under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
+  `requires_templated_env` gating, so they still skip until a template is rendered. Select them
+  by the new paths. The SkyPilot-LSF `skypilot/lsf_templated/` tests and fixtures are deleted rather than
+  moved: SkyPilot-LSF support was removed (#942), so they could no longer run (#741).
+
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.

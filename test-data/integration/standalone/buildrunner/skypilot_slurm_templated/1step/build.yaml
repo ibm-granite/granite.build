@@ -54,6 +54,12 @@ granite.build:
             # CPU-only: the environment's CPU partition (a GPU partition may reject GPU-less
             # jobs). It carries no GPU constraint, so there is nothing to clear.
             zone: "{{ environment.variables.CPU_PARTITION }}"
+            # A short SLURM time limit (#SBATCH --time) lets the backfill scheduler
+            # start this small job in gaps between higher-priority work; without one
+            # SkyPilot asks for the partition's maximum (7 days on BlueVela's cpu
+            # partition), and the job waits its turn on Priority even with idle nodes.
+            launcher_config:
+              sbatch_options: { time: "00:30:00" }
             command_config:
               image: quay.io/itsme/debian:slim
               # Writes a REAL file so the hf push has something to upload (an

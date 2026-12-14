@@ -22,8 +22,8 @@ secret_manager:
   type: local
   config: {}
 base_uris:
-  # Relative path resolves against this space.yaml's directory. Eight `..`, as in
-  # the sibling lsf_templated/filemount space (same depth).
-  - file://../../../../../../../../configurations/assets
+  # Relative path resolves against this space.yaml's directory: seven `..` up from
+  # integration/standalone/buildrunner/skypilot_slurm_templated/filemount/space/.
+  - file://../../../../../../../configurations/assets
   # The developer's templated environments (make templated-envs).
   - file://$GB_HOME/configurations/assets
