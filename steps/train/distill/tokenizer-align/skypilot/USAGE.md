@@ -133,10 +133,10 @@ granite.build:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
         teacher:
-          uri: "env://<shared-fs>/models/granite-4.2-30b"
+          uri: "env:///<shared-fs>/models/granite-4.2-30b"
           type: model
         student:
-          uri: "env://<shared-fs>/models/granite-4.1-3b-base"
+          uri: "env:///<shared-fs>/models/granite-4.1-3b-base"
           type: model
       outputs:
         retagged_student:

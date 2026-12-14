@@ -15,6 +15,7 @@ whose subtypes change still resolves wherever they admit, without editing this f
 """
 
 import pathlib
+import sys
 
 import pytest
 import yaml
@@ -149,18 +150,29 @@ def _resolve_env(step: str) -> str:
     """Resolve the environment for a step, failing with the step named.
 
     The step name is added to the error so a parametrized failure names which
-    step broke. ``add_note`` preserves the original exception type; on older
-    Pythons the same message is raised as ``RuntimeError`` chained from the
-    original.
+    step broke. ``add_note`` preserves the original exception type; the project
+    requires Python 3.11+, where ``BaseException.add_note`` always exists.
     """
     try:
         return _env_for(step)
     except Exception as exc:  # noqa: BLE001 - must name any failure
-        try:
-            exc.add_note(f"step: {step}")
-            raise
-        except AttributeError:
-            raise RuntimeError(f"{step}: {exc}") from exc
+        exc.add_note(f"step: {step}")
+        raise
+
+
+def test_an_error_from_env_for_keeps_its_type_and_names_the_step(monkeypatch):
+    """`_env_for` itself can raise AttributeError (`.get` on a non-dict YAML
+    value). The bare re-raise must let it through as an AttributeError: with
+    the raise inside the add_note try, the same handler caught the re-raised
+    error and turned it into a RuntimeError, hiding the original type."""
+
+    def raising(step):
+        raise AttributeError("'str' object has no attribute 'get'")
+
+    monkeypatch.setattr(sys.modules[__name__], "_env_for", raising)
+    with pytest.raises(AttributeError, match="no attribute 'get'") as raised:
+        _resolve_env("train/distill/logit-distill")
+    assert "step: train/distill/logit-distill" in raised.value.__notes__
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))

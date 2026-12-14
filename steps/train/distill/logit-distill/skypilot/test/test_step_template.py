@@ -198,10 +198,10 @@ class TestStepDeclaration:
 
     def test_restricted_to_lsf_and_slurm(self, step):
         """The topology this step reads (SKYPILOT_NODE_RANK & co.) is SkyPilot's
-        own generic set, confirmed present on both subtypes. Still excludes
-        aws/kubernetes: the image is an SM90 build
-        that cannot run on A100, and those subtypes aren't validated for this
-        step yet. The lsf subtype is kept as work in progress."""
+        own generic set, confirmed present on the slurm subtype; lsf is kept as
+        work in progress. Still excludes aws/kubernetes: the image is an SM90
+        build that cannot run on A100, and those subtypes aren't validated for
+        this step yet."""
         assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_no_setup_phase(self, launcher):
