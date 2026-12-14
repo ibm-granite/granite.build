@@ -39,13 +39,15 @@ target_expectations:
     input_artifact_count: 3
     output_artifact_count: 1
     expected_steps:
-      - metadata_matches:
+      - step_uri: space://steps/train/distill/logit-distill
+        metadata_matches:
           distill_code_commit: "^[0-9a-f]{40}$"
         config:
           gold_config:
             run_name: "gold-smoke"
             use_liger_fused_jsd: false
             vllm_num_servers: 0
+            response_template: '<|start_of_role|>assistant<|end_of_role|>'
 space_uri: ../../space
 tests:
   - runner

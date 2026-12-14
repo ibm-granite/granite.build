@@ -395,10 +395,11 @@ inputs:
     # trainer is given the address on gold.py's command line. Unbound keeps the
     # in-allocation split that gold_config.vllm_num_servers alone selects.
     #
-    # Not yet run on a cluster (SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available). The trainer pushes updated student
-    # weights to the server over NCCL (the reference launcher's
-    # VLLM_NCCL_COORDINATOR_PORT), so an external server means a NCCL process
-    # group spanning two allocations, which both have shown works.
+    # SLURM is the tested path and the `lsf` subtype is kept as work in
+    # progress (SkyPilot-LSF support was removed in #942 and no LSF cluster is
+    # available). The trainer pushes updated student weights to the server over
+    # NCCL (the trainer's VLLM_NCCL_COORDINATOR_PORTS), so an external server
+    # means a NCCL process group spanning two allocations.
     vllm:
       type: fileset
       accept: [binding]

@@ -44,6 +44,7 @@ target_expectations:
           sft_config:
             precomputed_logits_dir: ""
             max_length: 4096
+            response_template: '<|start_of_role|>assistant<|end_of_role|>'
           workload:
             gpus_per_node: 1
             nodes: 1

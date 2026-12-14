@@ -56,9 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the LSF build test (`skypilot/test/lsf/`, `skypilot/test-data/lsf/`) are kept as
   work in progress — SkyPilot-LSF support was removed from the SkyPilot environment
   in #942 and no LSF cluster is available, so they cannot run today (they skip unless
-  a `skypilot-lsf` templated environment is rendered). Marked `ibm`
-  and extended-only; skips on CI and until the `skypilot-slurm` templated environment
-  is rendered with `make templated-envs`. The fixtures mount the granite-4.0
+  a `skypilot-lsf` templated environment is rendered and `GB_STEP_BLUEVELA_BUILD` is
+  set). Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
   `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
   and name it in `align_config.chat_template`, so the retagged student carries
   a real `{% generation %}` template and `data-prep`'s corpus job can derive
@@ -66,7 +66,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
   launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
   `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
-  `test/libgbtest/fixture_render.py`; no image is involved.
+  `test/libgbtest/fixture_render.py`; no image is involved. The five fixtures
+  that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
+  and hf-export) pull `HuggingFaceTB/everyday-conversations-llama3.1-2k` (#836):
+  its `messages` column is already in data-prep's format (string
+  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0, which
+  needs no attribution. The Hub dataset is a directory of Parquet files, but
+  `data-prep`'s `--dataset` only reads a `.jsonl` file, so each fixture has a
+  `dataset-jsonl` target that runs `space://steps/command` on the CPU partition
+  (using the data-prep CPU image
+  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
+  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
+  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of
+  `{"messages": [...]}`; the `corpus` target binds that file.
 - **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
   SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
   no longer name BlueVela's partitions or GPU. A CPU-only target sets
@@ -205,23 +217,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
-
-- **The distill and hf-export SLURM build tests pull a small Apache-2.0 dataset in
-  data-prep's format (#836)**: the five
-  new fixtures that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
-  and hf-export, added under #945 above) pull
-  `HuggingFaceTB/everyday-conversations-llama3.1-2k`: its `messages` column is already in
-  data-prep's format (string `role`/`content`), it is small (2.2 MB of Parquet) and it is
-  Apache-2.0, which needs no attribution. The Hub dataset is a
-  directory of Parquet files, but `data-prep`'s `--dataset` only reads a `.jsonl` file, so
-  each fixture has a `dataset-jsonl` target that runs `space://steps/command` on the CPU
-  partition (using the data-prep CPU image
-  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
-  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
-  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of `{"messages": [...]}`;
-  the `corpus` target binds that file.
-  The `lsf` subtype and the LSF build tests (`skypilot/test/lsf/` with `skypilot/test-data/lsf/` fixtures and published copies under `test/steps/` and `test-data/steps/`) are kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
-
 
 - **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
   #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver

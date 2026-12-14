@@ -414,10 +414,14 @@ local test-data file via SkyPilot `file_mounts` with
 `__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py` for
 `repo_root()` and `GBTEST_REPO_ROOT`). The harness renders the `build.yaml`
 automatically before the build runs — in
-`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), the single point
-every build test passes through — so fixtures do not need their own rendering
-and the same replacement covers pytest classes, published copies, step-local
-tests, and the `gbtest` CLI. The only file currently mounted this way is the
+`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), which every build
+test that goes through the harness's build-test runner passes — so fixtures do
+not need their own rendering and the same replacement covers pytest classes,
+published copies, step-local tests, and the `gbtest` CLI. A test that calls
+`_run_build_test_build` directly instead (for example
+`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
+keeps the literal placeholder. The only file currently mounted this way is the
 distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
 template.
 

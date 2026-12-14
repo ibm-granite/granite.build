@@ -36,6 +36,13 @@ target_expectations:
     step_count: 1                # no hf:// inputs, both inputs are bindings  # provisional, calibrate on the cluster
     input_artifact_count: 2
     output_artifact_count: 1
+    expected_steps:
+      - step_uri: space://steps/train/distill/student-sft
+        config:
+          sft_config:
+            # Pinned so a drift back to the ChatML step default fails here as a
+            # config mismatch, not as an opaque training failure.
+            response_template: '<|start_of_role|>assistant<|end_of_role|>'
   - target_name: export
     step_count: 1                # train_output and expected_tokenizer are bindings, no hfpull  # provisional, calibrate on the cluster
     input_artifact_count: 2
