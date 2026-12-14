@@ -18,8 +18,6 @@ local changes). Divergences from upstream:
     tests therefore pin what IS shared (the error type, the corpus guard) and the documented
     divergences (see USAGE.md, "Using this step as a control"), so a new divergence, or a
     documented one that quietly goes away, fails here instead of going unnoticed.
-
-Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Tests for student-sft's config validation and rendering.

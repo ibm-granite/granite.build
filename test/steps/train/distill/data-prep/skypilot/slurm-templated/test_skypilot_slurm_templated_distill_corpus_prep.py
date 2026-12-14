@@ -22,10 +22,10 @@ there, ``get_test_data_dir_for`` resolves the fixtures from the parallel
 ``space/``.
 
 What it proves that the unit tests cannot. The renderer and template tests cover
-the config contract offline; only a real run shows that the shared distillation
+the config contract offline; only a real run shows the shared distillation
 package delivered from the image, a real tokenizer loaded from the bound upstream
 artifact, conversations rendered and filtered, and the corpus registered as the
-train JSONL file.
+train JSONL file working together.
 
 Three targets because this step cannot be tested standalone: no pre-existing
 tokenizer has a {% generation %} block tag, so the assistant mask would be empty

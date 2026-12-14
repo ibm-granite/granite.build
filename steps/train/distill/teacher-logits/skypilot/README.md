@@ -46,9 +46,10 @@ make space && make test && make publish-step && make check-published
 ```
 
 No build test: this step is wired into no recipe, so there is
-nothing for a fixture to chain to. It was verified by a one-off cluster run instead (recorded
+nothing for a fixture to chain to. It was verified by a one-off LSF run instead (recorded
 in USAGE.md), which reused artifacts earlier runs left on the shared filesystem rather than
-re-running align and prep.
+re-running align and prep. SLURM has not been exercised for this step, and it has no SLURM
+build test.
 
 ## Tests
 
