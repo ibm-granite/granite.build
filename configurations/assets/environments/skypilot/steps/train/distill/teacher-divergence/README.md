@@ -8,7 +8,7 @@ backend.
 
 > **Developing or testing this step?** See `steps/train/distill/teacher-divergence/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published —
-> including the SLURM build test that runs the full align → corpus → eval pipeline on the SLURM cluster.
+> including the SLURM build test that runs the full align → dataset-jsonl → corpus → eval-transfer-baseline pipeline on the SLURM cluster.
 
 ## Referencing the step
 

@@ -19,7 +19,7 @@ target_expectations:
             require_chatml: false
 
   - target_name: dataset-jsonl
-    step_count: 2                # hfpull(hf_dataset) + command — derived from fixture, not calibrated on a run
+    step_count: 2                # hfpull(hf_dataset) + command — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 1
     output_artifact_count: 1
     expected_steps:
@@ -29,7 +29,7 @@ target_expectations:
             image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
 
   - target_name: corpus
-    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — derived from fixture, not calibrated on a run
+    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 2
     output_artifact_count: 1
     expected_steps:

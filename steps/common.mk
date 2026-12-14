@@ -221,7 +221,7 @@ PYTEST_ARGS ?=
 # already gives PYTEST_MARKERS a different meaning (a bare expression for the
 # repo-root suites, often exported); `?=` here would inherit such a value and
 # pytest would treat its bare words as test paths.
-# An explicit -m in PYTEST_ARGS replaces STEP_PYTEST_MARK_EXPR (pytest keeps the last -m); combine filters in STEP_PYTEST_MARK_EXPR instead. No behaviour change.
+# An explicit -m in PYTEST_ARGS replaces STEP_PYTEST_MARK_EXPR (pytest keeps the last -m); combine filters in STEP_PYTEST_MARK_EXPR instead.
 STEP_PYTEST_MARK_EXPR ?=
 
 # Repo-root virtualenv that `make test` activates before running pytest. The step

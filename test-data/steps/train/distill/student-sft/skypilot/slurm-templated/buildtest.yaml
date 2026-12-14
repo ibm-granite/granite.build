@@ -19,7 +19,7 @@ target_expectations:
             chat_template: gbtest/chat_template.jinja
             require_chatml: false
   - target_name: dataset-jsonl
-    step_count: 2                # hfpull(hf_dataset) + command — derived from fixture, not calibrated on a run
+    step_count: 2                # hfpull(hf_dataset) + command — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 1
     output_artifact_count: 1
     expected_steps:
@@ -28,11 +28,11 @@ target_expectations:
           command_config:
             image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
   - target_name: corpus
-    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — derived from fixture, not calibrated on a run
+    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 2
     output_artifact_count: 1
   - target_name: train-sft
-    step_count: 1                # no hf:// inputs, both inputs are bindings  # provisional, calibrate on the cluster
+    step_count: 1                # no hf:// inputs, both inputs are bindings — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 2
     output_artifact_count: 1
     expected_steps:

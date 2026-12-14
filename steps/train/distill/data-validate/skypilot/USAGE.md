@@ -6,8 +6,12 @@ built the way this build would have built it. It reads the corpus's
 retagged tokenizer, and fails on any mismatch. It runs before any GPU allocation is held,
 so a stale or mismatched corpus fails in seconds rather than after a training run.
 CPU-only, standard library only, and it needs no trainer source.
-It is a `data_processing` step that runs on SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`), on CPU. SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
 
+It is a `data_processing` step that runs on SkyPilot's SLURM and LSF backends
+(`subtypes: [lsf, slurm]`), on CPU. Unlike the other distill steps it has no SLURM build
+test; its unit tests (`test/test_check_corpus_pin.py`, which runs the check script locally,
+and `test/test_step_template.py`) cover it. The `lsf` subtype is kept as work in progress —
+SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
 
 > **Developing or testing this step?** See `steps/train/distill/data-validate/skypilot/README.md`
 > in the granite.build repository for how the step is generated, tested, and published.

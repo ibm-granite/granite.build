@@ -4,12 +4,16 @@
 
 A step-level test, living beside the logit-distill step's Makefile in a
 per-cluster subdir (``steps/train/distill/logit-distill/skypilot/test/slurm-templated/``)
-with its fixtures in the matching ``test-data/slurm-templated/``. It is the
-step's only ``ibm``-marked test and the Makefile defaults
-``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test`` stays offline;
-run it from the step directory with::
+with its fixtures in the matching ``test-data/slurm-templated/``. It is one of
+the step's two ``ibm``-marked build tests (alongside ``test/lsf/``) and the
+Makefile defaults ``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test``
+stays offline; run it from the step directory with::
 
     make -C steps/train/distill/logit-distill/skypilot test STEP_PYTEST_MARK_EXPR=
+
+Clearing the marker selects the LSF sibling too; that one skips unless
+``GB_STEP_BLUEVELA_BUILD=1`` is set and the BlueVela login node answers over
+SSH, so it cannot submit a cluster job as a side effect.
 
 ``make test`` depends on ``make space``, so the git-ignored ``space/`` directory
 the fixture's ``space_uri`` points at is always rendered first; this test does no

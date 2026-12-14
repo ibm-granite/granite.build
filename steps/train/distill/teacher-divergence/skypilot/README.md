@@ -49,7 +49,7 @@ torch is the cluster's, not CI's.
 ### SLURM build test
 
 `test/slurm-templated/test_skypilot_slurm_templated_distill_eval.py` runs the full
-align → corpus → eval pipeline on the SLURM cluster, via the templated
+align → dataset-jsonl → corpus → eval-transfer-baseline pipeline on the SLURM cluster, via the templated
 `skypilot-slurm` environment. Three things gate it:
 `requires_templated_env("skypilot-slurm")` skips it unless that environment is
 rendered in the GB home (`make templated-envs`, see

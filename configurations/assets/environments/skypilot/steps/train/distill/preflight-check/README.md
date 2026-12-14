@@ -92,7 +92,7 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", memory: 256}
+              resources: {accelerators: "{{ environment.variables.GPU_TYPE }}:1", memory: 256}
             probe_config:
               probe: load-student
               checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
@@ -114,7 +114,7 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", memory: 256}
+              resources: {accelerators: "{{ environment.variables.GPU_TYPE }}:1", memory: 256}
             probe_config:
               probe: tokenizer-fit
               checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
