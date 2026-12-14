@@ -66,7 +66,7 @@ def _write_login_key(tmp_path: Path, private: str, name: str = "login.key") -> P
 
 @pytest.fixture(name="home")
 def fixture_home(tmp_path, monkeypatch) -> Path:
-    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "true")
+    monkeypatch.delenv(REUSE_LOGIN_KEY_ENV_VAR, raising=False)
     monkeypatch.setattr("sky.utils.common_utils.get_user_hash", lambda: USER_HASH)
     h = tmp_path / "home"
     h.mkdir()
@@ -89,8 +89,8 @@ def test_installs_login_key_as_sky_key(home, tmp_path, make_key):
     assert stat.S_IMODE(key_dir.stat().st_mode) == 0o700
 
 
-def test_noop_without_flag(home, tmp_path, monkeypatch):
-    monkeypatch.delenv(REUSE_LOGIN_KEY_ENV_VAR)
+def test_noop_when_opted_out(home, tmp_path, monkeypatch):
+    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "false")
     login = _write_login_key(tmp_path, _ed25519_key()[0])
 
     assert install_sky_key(str(login), home=home) is False

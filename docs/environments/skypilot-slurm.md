@@ -118,16 +118,17 @@ See [Inline SkyPilot config](skypilot.md#inline-skypilot-config-cluster_ssh_conf
 SkyPilot reaches compute nodes through an `sshd` that trusts only the cluster user's
 `~/.ssh/authorized_keys`, and each launch appends SkyPilot's own key (`sky-key`) there if it is
 missing. Build-runner pods start with an empty `~/.sky`, so SkyPilot would add a new key on every
-build. Build runners therefore install the launch target's `IdentityFile`/`IdentityKey` as `sky-key`
-before a Slurm launch; the login key is already listed, so nothing is appended. Limits:
+build, and each standalone setup would add its own. gbserver therefore installs the launch target's
+`IdentityFile`/`IdentityKey` as `sky-key` before a Slurm launch; the login key is already listed, so
+nothing is appended. This is on by default; set `GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false` to keep
+SkyPilot's own key. Limits:
 
 - If login does not go through `authorized_keys` (`IdentityStepCert`, `AuthorizedKeysCommand`),
   SkyPilot's key is appended once per build.
-- A runner keeps the first `sky-key` it has (from a Kubernetes step, or the first Slurm cluster), so
-  a later launch to a cluster with a different login key appends once.
-- The installed `sky-key` has the login key's type (often ed25519, not RSA), so a later launch from
-  the same runner to a cloud that accepts only RSA keys may fail.
-- A standalone gbserver keeps SkyPilot's own key, which persists in `~/.sky`.
+- An existing `sky-key` is kept (from a Kubernetes step, the first Slurm cluster, or an earlier
+  standalone run), so a launch to a cluster with a different login key appends it once.
+- The installed `sky-key` has the login key's type (often ed25519, not RSA), so a later launch with
+  the same `~/.sky` to a cloud that accepts only RSA keys may fail.
 
 Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
 so check each against the keys that should be there before deleting it.

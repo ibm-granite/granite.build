@@ -7,8 +7,8 @@
 SkyPilot's Slurm setup appends ``sky-key.pub`` to the cluster's
 ``authorized_keys`` unless already listed. Build-runner pods start with an
 empty ``~/.sky``, so each build would add a new key; reusing the login key
-(already listed) avoids that. Active only when ``GBSERVER_SKYPILOT_REUSE_LOGIN_KEY``
-is true (build runners), so standalone setups keep SkyPilot's own key.
+(already listed) avoids that. On by default, standalone included, so no setup
+adds its own key; ``GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false`` opts out.
 """
 
 import os
@@ -19,6 +19,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from filelock import FileLock
 
+from gbcommon.utils.env import getenv_boolean
 from gbserver.utils.logger import get_logger
 from gbserver.utils.ssh_keys import write_private_key_file
 
@@ -97,8 +98,7 @@ def install_sky_key(identity_file: Optional[str], home: Optional[Path] = None) -
     :param home: Home dir override (tests).
     :returns: True if ``sky-key`` now holds the login key.
     """
-    enabled = os.environ.get(REUSE_LOGIN_KEY_ENV_VAR, "").lower() == "true"
-    if not enabled or not identity_file:
+    if not getenv_boolean(REUSE_LOGIN_KEY_ENV_VAR, True) or not identity_file:
         return False
     try:
         return _install_sky_key(
