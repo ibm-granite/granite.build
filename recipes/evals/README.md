@@ -100,9 +100,14 @@ The variables are read as `{{ environment.variables.NAME }}`; see
 ## Running
 
 ```bash
-gb build start -f recipes/evals/judged/gdpval/skypilot/build.yaml --space <space> \
-  --param OUTPUT_ROOT=<root>
+gb build start -f recipes/evals/lmeval/gsm8k/skypilot/build.yaml --space <space> \
+  --param OUTPUT_ROOT=<root> --param LIMIT=5
 ```
+
+Recipes that read a secret or a judge or user gateway (see Setup, step 3) also need
+that secret in the space, and `JUDGE_BASE_URL` / `USER_BASE_URL` passed with
+`--param` — the gateways are OpenAI-compatible with no default, so set them for your
+site, and `USER_BASE_URL` defaults to the judge gateway.
 
 Every recipe takes `--param LIMIT=N` for a quick functional check — score only the
 first N examples (3–10 is enough to prove the plumbing, the recipes' comments say) —
