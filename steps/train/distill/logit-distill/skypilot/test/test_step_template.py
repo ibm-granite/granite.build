@@ -1354,9 +1354,9 @@ class TestSlurmExecutorEnv:
 # adds leaks into a render that does not set it. Regenerated since only for changes that
 # legitimately alter the no-train_dir render, each named in its commit: the shared
 # completeness rule in the watcher, the move-aside's skip for seeded checkpoints, the
-# watcher's backgrounded, killable sleep (the emit cases only), and the subtype
-# retirement (run-block comments reworded; the resume token no longer reads the
-# retired subtype's job id).
+# watcher's backgrounded, killable sleep (the emit cases only), and the BlueVela/
+# LSF wording cleanup (run-block comments reworded; the resume token reads LSB_JOBID
+# again since the lsf subtype is kept as work in progress).
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 
