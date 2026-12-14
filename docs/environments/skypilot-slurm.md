@@ -267,7 +267,8 @@ falling back to the environment's own `config.cluster` / `config.zone`, this env
 **enforced for every step**, including step types not listed under `config.steps` (see
 [Per-step-type config defaults](README.md#per-step-type-config-defaults-configstepstype)). A
 `command` step with no `zone` of its own thus lands on the environment's partition, while the step
-types listed under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template)
+types listed under `config.steps` (`hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` in the
+`skypilot-slurm` template)
 take their per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures
 under `test-data/integration/standalone/buildrunner/skypilot_slurm_templated/` run on BlueVela (reached
 through its SLURM login nodes) via the templated `skypilot-slurm` environment, whose default
@@ -340,7 +341,9 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
 > **CPU-only steps belong on the CPU partition.** A site may reject a job that requests no GPUs
 > on its GPU partition (BlueVela does: `sbatch: error: This job requests no GPUs, so it cannot
 > run in gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this
-> itself: its `config.steps` sends `hfpull`, `hfpush` and `dpk` to `CPU_PARTITION`. For any other
+> itself: its `config.steps` sends `hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` to
+> `CPU_PARTITION`, and gives the four I/O steps a 45-minute `sbatch_options.time` (see the time
+> limit note under [`sbatch_options`](#sbatch_options--slurm-sbatch-directives)). For any other
 > step, such as `command`, only the build knows whether it needs a GPU, so a CPU-only step sets
 > its zone:
 >
@@ -388,6 +391,17 @@ steps:
 
 Values use SLURM's own formats — e.g. `time` accepts bare minutes (`240`),
 `MM:SS`, `HH:MM:SS` (`"4:00:00"`), or `D-HH:MM:SS` (`"7-00:00:00"`).
+
+> **Set `time` on short jobs.** With no `time`, SkyPilot asks for the partition's
+> `MaxTime` (its `DefaultTime` only when `MaxTime` is `UNLIMITED`), which can be
+> days. The backfill scheduler starts a lower-priority job early only if it ends
+> before the resources it uses are promised to higher-priority jobs, so a small job
+> with a days-long limit waits on `Priority` even with idle nodes. The limit counts
+> from when the job starts (container import, SkyPilot's runtime setup on the node,
+> the step's `setup`, then its `run`), not time in the queue; a job that runs past it
+> is killed by SLURM. The `skypilot-slurm` template gives its I/O steps (`hfpull`,
+> `hfpush`, `s3pull`, `s3push`) `time: "00:45:00"` through `config.steps`; a build
+> sets its own steps' limits as above.
 
 > **Some directives are managed by SkyPilot and silently dropped from
 > `sbatch_options`.** SkyPilot generates a set of `#SBATCH` lines itself from the

@@ -50,8 +50,9 @@ pytestmark = pytest.mark.ibm
 @pytest.mark.xdist_group(name="buildtest_bv")
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")
-# above buildtest.yaml's timeout_minutes (30); pyproject's global 1200s would kill it first
-@pytest.mark.timeout(2100)
+# above buildtest.yaml's timeout_minutes (45) plus teardown; pyproject's global 1200s
+# would kill it first
+@pytest.mark.timeout(3000)
 class TestSkypilotSlurmTemplated1Step(AbstractYamlBuildRunnerTest):
     """Single containerized command step on BlueVela SLURM (cpu partition), real hf:// I/O."""
 

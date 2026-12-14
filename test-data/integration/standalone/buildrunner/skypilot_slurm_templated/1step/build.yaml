@@ -57,12 +57,12 @@ granite.build:
             # A short SLURM time limit (#SBATCH --time) lets the backfill scheduler
             # start this small job in gaps between higher-priority work; without one
             # SkyPilot asks for the partition's MaxTime (often days), and the job waits
-            # its turn on Priority even with idle nodes. It matches buildtest.yaml's
-            # timeout_minutes (30), which already bounds queue + setup + run, so it
-            # never cuts the test shorter. A site whose CPU partition MaxTime is below
-            # 30 minutes must lower it.
+            # its turn on Priority even with idle nodes. The limit counts from job
+            # start (setup + run, not queue); 45 minutes, like the template's I/O
+            # steps, is far more than this command needs. A site whose CPU partition
+            # MaxTime is below 45 minutes must lower it.
             launcher_config:
-              sbatch_options: { time: "00:30:00" }
+              sbatch_options: { time: "00:45:00" }
             command_config:
               image: quay.io/itsme/debian:slim
               # Writes a REAL file so the hf push has something to upload (an

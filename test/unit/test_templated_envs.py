@@ -236,10 +236,20 @@ def test_constraint_is_on_the_gpu_partition_only(tmp_path: Path) -> None:
 
 
 def test_cpu_steps_set_only_the_cpu_zone(tmp_path: Path) -> None:
-    """The CPU-only step types need no constraint cleared: the CPU partition has none."""
+    """The CPU-only step types need no constraint cleared: the CPU partition has none.
+
+    The auto-queued HF and S3 I/O steps also get a short SLURM time limit so the
+    backfill scheduler can start them; dpk does not, since a real data-processing job
+    can run far longer and a build can set its own limit.
+    """
     steps = _render_slurm(tmp_path)["config"]["steps"]
-    for slug in ("hfpull", "hfpush", "dpk"):
-        assert steps[slug] == {"zone": _example_params()["CPU_PARTITION"]}, slug
+    cpu = _example_params()["CPU_PARTITION"]
+    for slug in ("hfpull", "hfpush", "s3pull", "s3push"):
+        assert steps[slug] == {
+            "zone": cpu,
+            "launcher_config": {"sbatch_options": {"time": "00:45:00"}},
+        }, slug
+    assert steps["dpk"] == {"zone": cpu}
 
 
 def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:

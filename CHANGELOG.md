@@ -191,10 +191,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
   `requires_templated_env` gating, so they still skip until a template is rendered. Select them
   by the new paths. The `skypilot_slurm_templated/1step` fixture's `command` step now sets
-  `launcher_config.sbatch_options.time: "00:30:00"` (its `timeout_minutes`), so SLURM's backfill
-  scheduler can start it early instead of queueing it behind higher-priority work for the
-  partition's maximum time limit. The SkyPilot-LSF `skypilot/lsf_templated/` tests and fixtures are deleted rather than
-  moved: SkyPilot-LSF support was removed (#942), so they could no longer run (#741).
+  `launcher_config.sbatch_options.time: "00:45:00"`, so SLURM's backfill scheduler can start it
+  early instead of queueing it behind higher-priority work for the partition's maximum time
+  limit. Its `timeout_minutes` rises from 30 to 45 (pytest timeout 3000s): the build is three
+  separate SLURM jobs, each of which queues and sets up its node. The SkyPilot-LSF
+  `skypilot/lsf_templated/` tests and fixtures are deleted rather than moved: SkyPilot-LSF
+  support was removed (#942), so they could no longer run (#741).
+
+- **The `skypilot-slurm` template's I/O steps get a 45-minute SLURM time limit and the CPU
+  partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also set
+  `launcher_config.sbatch_options.time: "00:45:00"`, and new `s3pull` and `s3push` entries set the
+  same limit and `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's
+  `MaxTime` (days on some sites), so these small jobs could not backfill and waited on `Priority`
+  even with idle nodes. The limit counts from when the job starts (container import, SkyPilot
+  runtime setup, then the transfer), not queue time. **Behavior change:** the S3 pull and push
+  jobs now run on the CPU partition instead of the environment's default GPU partition, and a
+  transfer that runs past 45 minutes is killed by SLURM. A site that moves very large models
+  raises the value in the template. `dpk` gets no default, since a data-processing job can
+  legitimately run longer. **Upgrade:** re-run `make templated-envs`.
 
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer

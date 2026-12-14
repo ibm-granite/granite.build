@@ -21,6 +21,9 @@ simulate_step_failure: false
 tests:
   - runner
   - runner_cancellation
-# BlueVela's SkyPilot runtime setup for a container step varies by node (about 3 to
-# 10 minutes seen), so this allows for a slow one.
-timeout_minutes: 30
+# The build is three separate SLURM jobs (hfpull, the command, hfpush), and each
+# one queues and then sets up its node: about 2 to 7 minutes of queue per job and
+# 2 to 10 minutes of SkyPilot runtime setup per container step have been seen. One
+# SSH blip to the login node costs another ~7 minutes (a provisioning retry). 30
+# minutes was missed by about a minute on such a run, so this allows for both.
+timeout_minutes: 45
