@@ -313,7 +313,11 @@ def register_artifact_gbserver_hf(
     if revision is None:
         revision = HF_REVISION_DEFAULT
 
-    resolved = resolve_space(github_token, space, callback=lambda **_: None)
+    def _log_resolve(callback_event, callback_args):
+        if callback_event == "error":
+            logger.debug("space resolution: %s", callback_args.get("reason"))
+
+    resolved = resolve_space(github_token, space, callback=_log_resolve)
     space_name = (resolved or {}).get("name") or space or "public"
 
     return register_artifact_hf(

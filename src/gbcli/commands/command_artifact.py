@@ -268,7 +268,7 @@ def cli(ctx):
 @click.option(
     "--tags", help="Comma-separated list of tag names. For example: 'tagA, tagB'."
 )
-@click.option("--space", help="Space name.")
+@click.option("--space", help="Space name. Defaults to the current default space.")
 @click.option(
     "--origin",
     multiple=True,
@@ -765,7 +765,7 @@ def push(
     default="",
     help="Set a checksum for the artifact.",
 )
-@click.option("--space", help="Space name.")
+@click.option("--space", help="Space name. Defaults to the current default space.")
 @click.option(
     "--origin",
     multiple=True,
