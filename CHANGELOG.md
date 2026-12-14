@@ -183,6 +183,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The eval recipes' partition parameters are `GPU_PARTITION` and `CPU_PARTITION` (#966)**:
+  the SLURM eval recipes' `QUEUE` and `CPU_QUEUE` parameters — the GPU targets' zone and the
+  CPU-only score targets' — are renamed to `GPU_PARTITION` and `CPU_PARTITION`, after the
+  environment variables they default to. **Breaking:** `--param QUEUE=<partition>` and
+  `--param CPU_QUEUE=<partition>` no longer apply to the eval recipes; use
+  `--param GPU_PARTITION=<partition>` and `--param CPU_PARTITION=<partition>` instead.
+
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
