@@ -230,8 +230,8 @@ RUN --mount=type=bind,from=git-dir,source=/git,target=/opt/granite.build/.git \
 # Postgres metadata store (GBSERVER_METADATA_STORAGE=sql). Its SQL storage layer
 # is synchronous and GBSERVER_SQL_SCHEME defaults to `postgresql`, i.e. the
 # psycopg2 DBAPI — but upstream declares psycopg2-binary only in the Tier-3 `ibm`
-# extra, which would also drag in skypilot-from-git, kubernetes, aspera and
-# dmf-lib. The async driver asyncpg already arrives via `[standalone]` ->
+# extra, which would also drag in skypilot-from-git and kubernetes. The async
+# driver asyncpg already arrives via `[standalone]` ->
 # `[analytics]` and is NOT a substitute: the analytics routers use it, the
 # metadata store cannot. The `-binary` wheel bundles its own libpq, so the
 # runtime stage needs no extra apt package when it copies /opt/venv.

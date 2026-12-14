@@ -83,7 +83,7 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | `latest` | Monitoring-sidecar image tag. |
 | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | per-environment | Namespace for build-runner jobs. |
 | `GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE` | (gbserver image) | Override the runner image. |
-| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | (svc-acct secret) | Pull/service-account secret. |
+| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | `gb-buildrunner-secret` | Pull/service-account secret. |
 | `GBSERVER_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME` | `gb-buildws-pvc` | Workspace PVC. |
 | `GBSERVER_BUILDRUNNERJOB_CONFIGMAP_NAME` | `granite-dot-build-configmap` | ConfigMap. |
 | `GBSERVER_BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS` | `60` | Seconds between SIGTERM and SIGKILL when a build-runner pod is deleted (e.g. on cancel); covers workload teardown and status finalization. |
@@ -117,7 +117,6 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 |----------|---------|---------|
 | `GBSERVER_USER_SECRET_MANAGER` | `ibmcloud` (standalone `local`) | Per-user secret backend. See [secrets](../secrets/README.md). |
 | `GBSERVER_USER_SECRET_DIR` / `_MANAGER_CONFIG` | — | Local backend dir / JSON config. |
-| `GBSERVER_IBM_SEC_MAN_ENDPOINT` / `_API_KEY` | — | IBM Secrets Manager endpoint + key. |
 | `GBSERVER_LINEAGE_PROVIDER` | `wandb` (standalone `none`) | Lineage backend. See [lineage](../builds/lineage.md). |
 | `GBSERVER_WANDB_API_KEY` / `_PROJECT` / `_ENTITY` / `_BASE_URL` | (W&B) | W&B lineage settings. |
 
@@ -129,7 +128,6 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 | `GBSERVER_SKYPILOT_PROVISION_MAX_ATTEMPTS` / `_BACKOFF_MAX` | `4` / `30` | Provision retry policy (also drives login-node failover — see [SkyPilot SLURM](../environments/skypilot-slurm.md)). |
 | `GBSERVER_LSF_TRANSIENT_ERROR_MAX_RETRIES` / `_RETRY_DELAY` | `3` / `30` | LSF transient-error retry policy. |
 | `GBSERVER_DOCKER_PULL_MAX_ATTEMPTS` / `_RETRY_BASE_DELAY` / `_RETRY_MAX_DELAY` | `4` / `5.0` / `30.0` | Docker image pull retry policy for transient registry errors (rate limits, 5xx). |
-| `GBSERVER_K8S_USE_ASPERA` / `GBSERVER_LSF_USE_ASPERA` | `true` / `false` | Use Aspera for asset transfer. |
 | `GBSERVER_ENABLE_STEP_RETRY` | `true` | Master switch for step-level retry. See [step retry](../builds/step-retry-configuration.md). |
 | `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` | `false` | Verify SSH host keys. |
 

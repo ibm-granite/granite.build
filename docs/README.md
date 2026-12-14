@@ -45,7 +45,7 @@ You're deploying gbserver, configuring environments, and keeping it healthy in p
 - [Environments](environments/README.md) — the compute-endpoint map, per-type `environment.yaml` reference (Bash, Docker, Kubernetes, LSF, RunPod, SkyPilot and its clouds), and the setup guides (SkyPilot Kubernetes/SLURM, RunPod)
 - [Environment templates](../configurations/templates/environments/README.md) — site-specific environments (a SLURM or LSF cluster) you render from your own parameter files with `make templated-envs`, used as `space://home/environments/<name>`
 - [Step resolution](environments/step-resolution.md) — how `space://steps/<name>` URIs route to the right impl per env
-- [Asset stores](asset-stores/README.md) — how artifacts are located and reached by URI scheme (file, git, COS/S3, HF, Lakehouse, env-local)
+- [Asset stores](asset-stores/README.md) — how artifacts are located and reached by URI scheme (file, git, COS/S3, HF, env-local)
 - [Secrets](secrets/README.md) — secret-manager backends (local, env, hybrid, IBM Cloud) and how secrets are resolved
 - [REST API](rest-api/README.md) — the `/api/v1` HTTP API, its interactive OpenAPI docs, and authentication (GitHub, SSO via OIDC, API key)
 - [Troubleshooting](help/troubleshooting.md) — common failures and where to look

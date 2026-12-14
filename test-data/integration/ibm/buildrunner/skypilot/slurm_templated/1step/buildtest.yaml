@@ -1,0 +1,26 @@
+# YAML-driven spec for
+# test/integration/ibm/buildrunner/skypilot/slurm_templated/test_1step.py.
+# build_yaml defaults to ./build.yaml (sibling) when omitted.
+#
+# Single containerized command-step target on BlueVela SLURM (Skypilot): the
+# command runs inside an image (command_config.image set) on the cpu
+# partition, needing the Pyxis plugin BlueVela provides, with real hf:// I/O.
+targets:
+  - slurm-run
+target_expectations:
+  - target_name: slurm-run
+    step_count: 3 # hf pull, command, hf push (env:// pull+push are no-ops, no steps)
+    input_artifact_count: 2 # hf input + env:// input
+    output_artifact_count: 2 # hf output + env:// output
+# Resolve space:// URIs (env + the shared `command` step) from the repo's local
+# space without cloning from GitHub. Relative to this YAML's directory.
+space_uri: ../../../../../../../configurations/spaces/local
+# No simulated failure: the runner test exercises the happy path, and the
+# runner_cancellation test cancels a genuinely-running step.
+simulate_step_failure: false
+tests:
+  - runner
+  - runner_cancellation
+# BlueVela's SkyPilot runtime setup for a container step varies by node (about 3 to
+# 10 minutes seen), so this allows for a slow one.
+timeout_minutes: 30

@@ -11,7 +11,7 @@ from gbserver.types.artifact import ArtifactType
 def get_artifact_type(uri: str) -> ArtifactType:
     """Return the artifact type for the given URI string.
 
-    Delegates to URI.get_artifact_type(), which is overridden by LhURI and HfURI.
+    Delegates to URI.get_artifact_type(), which is overridden by HfURI.
     Returns UNDEFINED if the URI scheme is unrecognised or the type cannot be determined.
 
     Args:

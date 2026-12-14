@@ -27,8 +27,6 @@ into one shared "nothing" node.
 import logging
 from typing import Callable, Optional
 
-from gbcommon.uri.lh import URLSEGMENT_FILES
-from gbcommon.uri.lh import URLSEGMENT_MODELS as LH_URLSEGMENT_MODELS
 from gbserver.lineage.attributes import (
     INPUT,
     OUTPUT,
@@ -96,7 +94,7 @@ def build_graph_dict(
     **Jobs with the same source and target share one node.** A self-loop is the
     case where both are one artifact, and the reason this exists: a row whose source equals its target is an in-place
     rewrite -- an append to a dataset, a table refreshed in place -- and real data is
-    full of them: 30.4% of an imported Lakehouse graph, with one dataset appended
+    full of them: 30.4% of an imported graph, with one dataset appended
     68,905 times. Rendering one run node per such row produced a 55 MB response
     describing a single artifact.
 
@@ -308,11 +306,9 @@ def _name_from_uri(uri: str) -> str:
     """A display name for a URI whose row carried none.
 
     The last non-empty path segment, which is the artifact's own name in every
-    scheme this index stores (a model label, a table name, an object key) --
-    except an ``lh://`` model or fileset, whose last segment is a revision or
-    version, not a name (see ``uri_normalize._normalize_lh``); there the name is
-    the segment before it. Falls back to the whole URI rather than to an empty
-    label: a node with no name is worse to look at than a long one.
+    scheme this index stores (a model label, a table name, an object key).
+    Falls back to the whole URI rather than to an empty label: a node with no
+    name is worse to look at than a long one.
     """
     if not uri:
         return ""
@@ -320,16 +316,6 @@ def _name_from_uri(uri: str) -> str:
     segments = [segment for segment in without_scheme.split("/") if segment]
     if not segments:
         return uri
-    if (
-        uri.startswith("lh://")
-        and len(segments) >= 5
-        and segments[2]
-        in (
-            LH_URLSEGMENT_MODELS,
-            URLSEGMENT_FILES,
-        )
-    ):
-        return segments[-2]
     return segments[-1]
 
 

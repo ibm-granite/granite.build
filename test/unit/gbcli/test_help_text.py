@@ -61,7 +61,6 @@ _SUBCOMMANDS = [
     ("artifact", "archive"),
     ("artifact", "unarchive"),
     ("artifact", "update"),
-    ("artifact", "copy"),
     ("artifact", "checksum"),
     ("artifact", "register"),
     ("build", "list"),

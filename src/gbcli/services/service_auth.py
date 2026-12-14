@@ -1,23 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from typing import Optional
-
-from requests.exceptions import ConnectionError
 
 from gbcli.utils.context import (
     github_domain,
     server_api,
 )
-from gbcli.utils.gbconstants import (
-    RITS_LIST_URL,
-    VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE,
-)
 from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 from gbcli.utils.gbserver import gbserver_get, make_gbserver_call
 from gbcli.utils.gh_auth import *
 from gbcli.utils.gh_auth import _request_github_user
-from gbcli.utils.spaceutil import resolve_space
 from gbcommon.types.constants import get_gh_credentials_section
 
 
@@ -61,51 +53,6 @@ def gh_login(gh_access_token: str):
     return user_obj.login
 
 
-def lh_artifact_token(github_token: str, callback=None) -> str:
-    url = f"{server_api('secrets')}lakehouse/artifact_token"
-    token = make_gbserver_call(
-        lambda: gbserver_get(github_token, url),
-        callback,
-    )
-
-    if (
-        not token
-        or not token["lakehouse_token"]
-        or not token["lakehouse_token"]["token"]
-    ):
-        raise Exception("Error getting Lakehouse Token.")
-    return token["lakehouse_token"]["token"]
-
-
-def lh_user_token(github_token: str, callback=None) -> str:
-    url = f"{server_api('secrets')}lakehouse/user_token"
-    token = make_gbserver_call(
-        lambda: gbserver_get(github_token, url),
-        callback,
-    )
-
-    if (
-        not token
-        or not token["lakehouse_token"]
-        or not token["lakehouse_token"]["token"]
-    ):
-        raise Exception("Error getting Lakehouse Token.")
-    return token["lakehouse_token"]["token"]
-
-
-def lakehouse_token_for_space(
-    github_token: str, space: str = None, callback=None
-) -> str:
-    global_space = resolve_space(github_token, space, callback=callback)
-    namespace = global_space.get("lakehouse_namespace")
-    public = global_space.get("name") == "public"
-
-    if public:
-        return lh_artifact_token(github_token, callback)
-    else:
-        return lh_user_token(github_token, callback)
-
-
 def gbserver_login(api_user: str, api_key: str) -> str:
     """Store gbserver API credentials under [user.gbserver] in credentials file."""
     credentials = GBCredentials()
@@ -132,9 +79,13 @@ def sso_login(
     else:
         result = client.login_loopback(open_browser=open_browser, port=redirect_port)
 
+    from gbcli.utils.sso_refresh import store_sso_identity
+
     credentials = GBCredentials()
     # Only the id_token is sent; the access token isn't stored.
-    credentials.set("id_token", result.id_token, section=credentials.sso_section)
+    login_name = store_sso_identity(
+        credentials, result.id_token, result.username, result.user_info
+    )
     if result.refresh_token:
         credentials.set(
             "refresh_token", result.refresh_token, section=credentials.sso_section
@@ -142,43 +93,15 @@ def sso_login(
     else:
         # Drop a previous login's refresh token.
         credentials.unset("refresh_token", credentials.sso_section)
-    # The server's username; older servers don't send it, so guess.
-    login_name = (
-        result.username
-        or result.user_info.preferred_username
-        or result.user_info.email
-        or result.user_info.sub
-    )
-    credentials.set("login", login_name, section=credentials.sso_section)
-    credentials.set("email", result.user_info.email, section=credentials.sso_section)
-    credentials.set("name", result.user_info.name, section=credentials.sso_section)
     credentials.set_provider(SSO_PROVIDER)
     credentials.save()
 
     return login_name
 
 
-def rits_user_api_key():
-    return os.environ.get("RITS_API_KEY", None)
+def sso_refresh() -> str:
+    """Refresh the active context's SSO login now; returns the new id_token."""
+    from gbcli.utils.sso_refresh import refresh_sso_login
 
-
-def verify_rits_api_key(rits_api_key, callback=None):
-    try:
-        response = requests.get(
-            RITS_LIST_URL,
-            headers={"RITS_API_KEY": rits_api_key},
-            timeout=10,
-        )
-        if response.status_code == 200:
-            return True
-        else:
-            return False
-    except ConnectionError:
-        if callback is not None:
-            callback(
-                callback_event="error",
-                callback_args={
-                    "reason": f"RITS connection error. {VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE}"
-                },
-            )
-        return None
+    _, id_token = refresh_sso_login(force=True)
+    return id_token

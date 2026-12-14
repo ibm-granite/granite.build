@@ -154,7 +154,7 @@ def check_and_init_for_standalone(space_dir: Optional[str] = None) -> None:
        up the just-applied defaults.
     3. Migrate any legacy SQLite db before the storage factory opens it, then
        install the SQLite storage factory.
-    4. Install the standalone space access manager (bypasses Lakehouse auth).
+    4. Install the standalone space access manager (bypasses external auth).
     5. If ``space_dir`` is given, register the standalone space under its current
        name and legacy aliases (only the standalone *server* knows the space dir;
        other commands pass nothing and rely on the already-registered space).
@@ -199,7 +199,7 @@ def check_and_init_for_standalone(space_dir: Optional[str] = None) -> None:
 
     singleton_storage.set_storage_factory(SqliteStorageFactory())
 
-    # 4. Use standalone space access manager — bypasses Lakehouse authorization.
+    # 4. Use standalone space access manager — bypasses external authorization.
     from gbserver.spaces.space_access_manager import set_space_access_manager
     from gbserver.spaces.standalone_space_access_manager import (
         StandaloneSpaceAccessManager,
@@ -258,7 +258,7 @@ def register_standalone_space(space_storage, space_dir: str) -> None:
 
     space_uri = f"file://{os.path.abspath(space_dir)}"
     check_local_secrets_collision(
-        StoredSpace(name="public", git_repo_uri=space_uri, lakehouse_namespace=""),
+        StoredSpace(name="public", git_repo_uri=space_uri),
         # The alias rows themselves are re-pointed below, so exclude them.
         [
             s
@@ -269,7 +269,7 @@ def register_standalone_space(space_storage, space_dir: str) -> None:
     for name in STANDALONE_SPACE_ALIASES:
         _upsert_space_alias(
             space_storage,
-            StoredSpace(name=name, git_repo_uri=space_uri, lakehouse_namespace=""),
+            StoredSpace(name=name, git_repo_uri=space_uri),
         )
 
 

@@ -6,17 +6,10 @@ PYTHON=python3
 # '--user' install"), and every pip call here runs inside $(VENVDIR).
 PIP=env -u PIP_USER $(PYTHON) -m pip
 DOCKER ?= podman
-GB_GH_DOMAIN ?= github.ibm.com
 VENVDIR=.venv
-# pip install targets (extras) for the $(VENVDIR) rule. VENV_INSTALL_TARGET is the
-# default, used by `make venv` and by targets that depend on $(VENVDIR) directly
-# (e.g. `make build`); `make ibm-venv` builds with IBM_VENV_INSTALL_TARGET instead.
+# pip install target (extras) for the $(VENVDIR) rule, used by `make venv` and by
+# targets that depend on $(VENVDIR) directly (e.g. `make build`).
 VENV_INSTALL_TARGET ?= .[standalone,thirdparty,dev]
-IBM_VENV_INSTALL_TARGET ?= .[all,dev]
-VENV_USE_ARTIFACTORY ?=
-# The $(VENVDIR) rule records the flavor it built here (ibm or standalone).
-VENV_FLAVOR_FILE = $(VENVDIR)/.flavor
-ARTIFACTORY_DESTINATION=https://na.artifactory.swg-devops.com/artifactory/api/pypi/res-data-engineering-team-pypi-local
 # Eventually this number (a percentage over all the code) needs to be bumped up.
 MIN_COVERAGE?=20
 PYTEST_TEST_TARGETS ?= test
@@ -66,7 +59,7 @@ STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not dock
 # line above it. A section may be split across the file: its parts print together.
 # Sections print in HELP_SECTIONS order, then any others in order of appearance.
 # Unannotated targets (internal helpers) are hidden.
-HELP_SECTIONS = Help|Setup|Formatting and checks|Test suites|Local test infrastructure|Frontend and Python packaging|Images, release and deployment|Admin (lakehouse tables)
+HELP_SECTIONS = Help|Setup|Formatting and checks|Test suites|Local test infrastructure|Frontend and Python packaging|Images, release and deployment
 ##@ Help
 .PHONY: help
 help: ## List the targets with a short description (the default)
@@ -226,10 +219,6 @@ check-image-tag-not-dirty:
 check-github-token:
 	@if [[ -z "${GITHUB_TOKEN}" ]] ; then echo 'Please set the environment variable GITHUB_TOKEN' && exit 1 ; fi
 
-.PHONY: check-table-prefix
-check-table-prefix:
-	@if [[ -z "${MY_TABLE_PREFIX}" ]] ; then echo 'Please set the environment variable MY_TABLE_PREFIX' && exit 1 ; fi
-
 ##@ Formatting and checks
 .PHONY: format
 format: ## Format the whole repo with isort and black
@@ -251,17 +240,7 @@ xcheck: ## Run pylint and mypy on the Python files changed vs main
 xformat: ## Format the Python files changed vs main
 	./scripts/limited-format.sh
 
-# Kept for backwards compatibility (for a while, since 10/3/2025)
-.PHONY: cicd-test
-cicd-test: 
-	$(MAKE) cicd-pr-test 
-
 ##@ Test suites
-.PHONY: cicd-pr-test
-cicd-pr-test: ## CI: build the IBM venv, then run test-pr
-	$(MAKE) ibm-venv
-	$(MAKE) test-pr 
-
 .PHONY: quick-tests-setup
 quick-tests-setup: ## Build the standalone venv for quick-tests
 	$(MAKE) venv
@@ -315,25 +294,19 @@ extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, ex
 		.test
 
 .PHONY: test-pr
-test-pr: check-image-tag-not-dirty .check-ibm-venv ## The PR CI selection (unit, e2e; not extended), live
+test-pr: check-image-tag-not-dirty ## The PR CI selection (unit, e2e; not extended), live
 	# NOTE: #92 switched this target to GBTEST_MODE=mock, then it went back to live
 	# because the IBM tests it also ran needed an admin GitHub token and the
 	# IBM-backed secret manager. Those tests are gone from this repo; moving test-pr
 	# back to mock is separate, follow-up work. test/integration is not selected here:
-	# quick-tests runs it on every PR (GitHub Actions). The IBM venv stays so that the
-	# ibm_extra tests, which need kubernetes_asyncio from the ibm extra, run, not skip.
+	# quick-tests runs it on every PR (GitHub Actions).
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(PR_PYTEST_MARKERS)" 		\
 		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
 		.test
 
-.PHONY: cicd-merge-test
-cicd-merge-test: ## CI: build the IBM venv, then run test-merge
-	$(MAKE) ibm-venv
-	$(MAKE) test-merge 
-
 .PHONY: test-merge
-test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection: test-pr plus the extended tests
+test-merge: check-image-tag-not-dirty ## The merge CI selection: test-pr plus the extended tests
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(MERGE_PYTEST_MARKERS)" 	\
 		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
@@ -343,9 +316,15 @@ test-merge: check-image-tag-not-dirty .check-ibm-venv ## The merge CI selection:
 # default (GBTEST_MODE=mock defaults GBTEST_MOCK_HF=true), so no token is needed
 # unless that default is explicitly overridden with GBTEST_MOCK_HF=false; an
 # explicit GBTEST_MOCK_HF=true also satisfies the check on its own.
+# GBTEST_SKIP_HF_TOKEN_CHECK=true skips the check, for a wrapper whose
+# pytest_gbtest_load_test_env plugin supplies HF_TOKEN (tests that need it and
+# don't get it are skipped: requires_env).
 .PHONY: check_hf_token
 check_hf_token:
-	@mock_hf=$$(echo "$(GBTEST_MOCK_HF)" | tr A-Z a-z);			\
+	@if [ "$$(echo "$(GBTEST_SKIP_HF_TOKEN_CHECK)" | tr A-Z a-z)" = "true" ]; then	\
+	    exit 0;								\
+	fi;									\
+	mock_hf=$$(echo "$(GBTEST_MOCK_HF)" | tr A-Z a-z);			\
 	mode_mocks_hf=false;							\
 	if [ "$(GBTEST_MODE)" = "mock" ] && [ "$$mock_hf" != "false" ];		\
 	then									\
@@ -383,7 +362,6 @@ py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, defau
 	# - Default (all tests): make py-test
 	# - Specific test: make py-test ARGS=test/integration/standalone/api/test_artifacts.py
 	# - Multiple args: make py-test ARGS="test/integration/standalone/api -k test_artifact_get"
-	# $(MAKE) ibm-venv
 	source $(VENVDIR)/bin/activate && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
@@ -396,7 +374,6 @@ G4OS_TEST_FILES = \
 	test/unit/builtins/steps/test_s3push.py \
 	test/unit/commands/test_standalone_command.py \
 	test/unit/standalone/test_optional_imports.py \
-	test/unit/standalone/test_optional_lakehouse.py \
 	test/unit/standalone/test_regression_smoke.py \
 	test/e2e/standalone/test_standalone_e2e.py \
 	test/e2e/standalone/test_standalone_rest_api_e2e.py
@@ -424,12 +401,12 @@ slurm-teardown: ## Stop the local SLURM cluster
 ##@ Setup
 # Render the templated environments (configurations/templates/environments/<name>/)
 # from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
-# home space, as space://home/environments/<name>. The BlueVela build tests and
+# GB home's assets, as space://home/environments/<name>. The BlueVela build tests and
 # recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
 # no default); keep it out of this repo, e.g. in a private repo. See
 # configurations/templates/environments/README.md.
 .PHONY: templated-envs
-templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into your home space
+templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into your GB home's assets
 	@if [ -z "$(ENV_PARAMS_DIR)" ]; then \
 		echo "make templated-envs: set ENV_PARAMS_DIR to your parameter directory," \
 			"e.g. make templated-envs ENV_PARAMS_DIR=<dir> (see" \
@@ -453,11 +430,11 @@ postgres-teardown: ## Stop the local PostgreSQL
 	bash scripts/postgres/teardown-postgres.sh
 
 # Local kind Kubernetes cluster (via `sky local up`) for the skypilot/kubernetes
-# build tests, with the shared volume its env mounts. Installs kind (pinned, into
-# the venv), socat and GNU netcat first if missing; needs docker and kubectl.
+# build tests, with the shared volume its env mounts. Installs kind and kubectl
+# (pinned, into the venv), plus socat and GNU netcat if missing; needs docker.
 # Leaves the current kube context as it was; see the scripts.
 .PHONY: kube-prereqs
-kube-prereqs: ## Install kind, socat and GNU netcat if missing
+kube-prereqs: ## Install kind and kubectl (pinned, into the venv), and socat and GNU netcat if missing
 	source .venv/bin/activate;\
 	bash scripts/kube/install-prereqs.sh
 
@@ -543,55 +520,16 @@ lint: ## Check formatting and license headers, then pylint and mypy on src/
 
 ##@ Test suites
 .PHONY: test-local-build
-test-local-build: .check-test-env ## Run the local hello-world sample build (needs Lakehouse, oc login, GITHUB_TOKEN)
+test-local-build: .check-test-env ## Run the local hello-world sample build (needs oc login, GITHUB_TOKEN)
 	cd samples/tests/local_hello_world_full/ && gbserver build run && cd -
-
-.PHONY: test-remote-build
-test-remote-build: .check-test-env ## Run the remote Vela sample build (needs Lakehouse, oc login, GITHUB_TOKEN)
-	cd samples/tests/hello-gb-vela/ && gbserver build run && cd -
-
-##@ Admin (lakehouse tables)
-.PHONY: start-watching-builds
-start-watching-builds: check-github-token check-table-prefix ## Run a build watcher on your prefixed tables (GITHUB_TOKEN, MY_TABLE_PREFIX)
-	gbserver \
-	--gb-admin-table-prefix ${MY_TABLE_PREFIX} \
-	build-watch \
-	--gh-token ${GITHUB_TOKEN} \
-	--config samples/config/build-watcher-config.yaml
-
-.PHONY: create-spaces
-create-spaces: check-table-prefix ## Create the staging spaces in your prefixed tables (MY_TABLE_PREFIX)
-	gbserver \
-	--gb-admin-table-prefix "${MY_TABLE_PREFIX}" \
-	create-spaces \
-	--spaces-path samples/config/create-staging-spaces.yaml
-
-.PHONY: delete-tables
-delete-tables: check-table-prefix ## Delete your prefixed admin tables (MY_TABLE_PREFIX; spaces too with MY_DELETE_SPACES_TABLE)
-	@echo "deleting tables with the prefix: ${MY_TABLE_PREFIX} in namespace granite_dot_build.admin"
-	if [[ -n "${MY_DELETE_SPACES_TABLE}" ]] ; then dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_spaces ; fi
-	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_builds
-	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_targets
-	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_steps
-	dmf table delete -n granite_dot_build.admin -t ${MY_TABLE_PREFIX}gb_artifacts
 
 
 ##@ Setup
 clean:: ## Remove the venv and the build outputs (dist, build, egg-info)
-	rm -rf $(VENVDIR) dist build 
+	rm -rf $(VENVDIR) dist build
 	rm -rf src/*egg-info
 
-.check-build-env:
-	@if [ -z "$(SKIP_ARTIFACTORY_CHECK)" ]; then \
-		if [ -z "$$ARTIFACTORY_USER" ] || [ -z "$$ARTIFACTORY_API_KEY" ]; then echo "You must set ARTIFACTORY_USER and ARTIFACTORY_API_KEY env vars"; exit 1 ; fi; \
-		echo "Artifactory checks passed."; \
-	fi
-
-.check-test-env: .check-lakehouse-env .check-oc-login check-github-token
-
-.check-lakehouse-env:
-	@if [ -z "$(LAKEHOUSE_ENVIRONMENT)" ] || [ -z "$(LAKEHOUSE_TOKEN)" ]; then echo "You must set LAKEHOUSE_ENVIRONMENT and LAKEHOUSE_TOKEN env vars"; false ; fi
-	@echo "Lakehouse checks passed."
+.check-test-env: .check-oc-login check-github-token
 
 .PHONE: .check-oc-login
 .check-oc-login:
@@ -620,15 +558,6 @@ build: $(VENVDIR) ## Build the Python distribution into dist/
 	source $(VENVDIR)/bin/activate &&	\
 	${PIP} install --upgrade build &&	\
 	${PYTHON} -m build
-
-.PHONY: publish 
-publish:: .check-build-env ## Upload dist/ to IBM Artifactory (ARTIFACTORY_USER, ARTIFACTORY_API_KEY)
-	source $(VENVDIR)/bin/activate;	\
-	twine upload --verbose --non-interactive --skip-existing \
-		--repository-url ${ARTIFACTORY_DESTINATION}	\
-		-u ${ARTIFACTORY_USER} \
-		-p ${ARTIFACTORY_API_KEY} \
-		dist/*
 
 ##@ Images, release and deployment
 # This publishes a bash image for use in build tests in CI/CD 
@@ -660,82 +589,46 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 		source $(VENVDIR)/bin/activate && sky api stop >/dev/null 2>&1 || true;	\
 	fi
 
-# Two venv flavors, both built into the single $(VENVDIR) by the $(VENVDIR) rule
-# below (building one replaces the other):
-#   venv      $(VENV_INSTALL_TARGET) from PyPI only — no IBM Artifactory.
-#             Runs gbserver/gbmcp and the non-ibm suites (quick/extended tests).
-#   ibm-venv  $(IBM_VENV_INSTALL_TARGET) — adds the IBM-only deps (dmf-lib etc.)
-#             from IBM Artifactory; needs ARTIFACTORY_USER / ARTIFACTORY_API_KEY.
-
-# Both force (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
-# (sky-api-stop + rm) and, for ibm-venv, checks the Artifactory credentials before
-# deleting the existing venv.
+# `make venv` builds $(VENVDIR) from $(VENV_INSTALL_TARGET), from PyPI only. It
+# forces (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
+# (sky-api-stop + rm). The IBM-only deps are installed by the internal add-on's
+# own `make venv`.
 .PHONY: venv
 venv: ## (Re)build .venv with the standalone extras, from PyPI only
-	$(MAKE) -B VENV_USE_ARTIFACTORY= $(VENVDIR)
+	$(MAKE) -B $(VENVDIR)
 
-.PHONY: ibm-venv
-ibm-venv: ## (Re)build .venv with all extras, incl. IBM Artifactory deps (ARTIFACTORY_* creds)
-	$(MAKE) -B VENV_INSTALL_TARGET='$(IBM_VENV_INSTALL_TARGET)' VENV_USE_ARTIFACTORY=1 $(VENVDIR)
-
-# Fails if $(VENVDIR) was built as a non-IBM flavor. Guards the targets that run
-# the ibm-marked tests, which otherwise fail or skip far from the cause (missing
-# dmf-lib / kubernetes_asyncio) when run in a standalone venv. A venv built before
-# the flavor file existed has none; it only gets a warning, so it keeps working.
-.PHONY: .check-ibm-venv
-.check-ibm-venv:
-	@if [ ! -f $(VENV_FLAVOR_FILE) ]; then						\
-		echo "WARNING: $(VENV_FLAVOR_FILE) not found, assuming an IBM venv; run 'make ibm-venv' if ibm tests fail" >&2; \
-	elif ! grep -qx ibm $(VENV_FLAVOR_FILE); then					\
-		echo "IBM venv required (found: $$(cat $(VENV_FLAVOR_FILE))); run 'make ibm-venv'" >&2; exit 1; \
-	fi
-
-# Deprecated aliases for the targets above; to be removed in a follow-up commit.
-.PHONY: standalone-venv dev-venv cicd-venv demo-venv g4os-skypilot-venv
-dev-venv cicd-venv: ibm-venv
+# Deprecated aliases for `venv`; to be removed in a follow-up commit.
+.PHONY: standalone-venv demo-venv g4os-skypilot-venv
 standalone-venv demo-venv g4os-skypilot-venv: venv
 
-# Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras) and records its flavor.
-# VENV_USE_ARTIFACTORY=1 checks for and configures the IBM Artifactory index
-# (needed by the [ibm] extras).
+# Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras).
 # The install steps are chained with && so any failure fails the target (pip runs
 # with PIP_USER unset; see PIP). The final check catches an install that quietly
 # left no gbserver.
 $(VENVDIR): pyproject.toml
-	$(if $(VENV_USE_ARTIFACTORY),$(MAKE) .check-build-env)
 	$(MAKE) sky-api-stop
 	rm -rf $(VENVDIR)
 	$(PYTHON) -m venv $(VENVDIR)
 	echo '[global]' > $(VENVDIR)/pip.conf
-	@if [ -n "$(VENV_USE_ARTIFACTORY)" ]; then \
-		echo "extra-index-url = https://$$ARTIFACTORY_USER:$$ARTIFACTORY_API_KEY@na.artifactory.swg-devops.com/artifactory/api/pypi/res-data-model-factory-team-pypi-local/simple" >> $(VENVDIR)/pip.conf; : hashicorpignore;\
-	fi
 	source $(VENVDIR)/bin/activate &&			\
 	${PIP} install --upgrade pip &&		\
 	${PIP} install -e '$(VENV_INSTALL_TARGET)'
 	@test -x $(VENVDIR)/bin/gbserver ||					\
 		{ echo "venv install failed: $(VENVDIR)/bin/gbserver missing" >&2; exit 1; }
-	echo '$(if $(VENV_USE_ARTIFACTORY),ibm,standalone)' > $(VENV_FLAVOR_FILE)
-
-gbcli: ## Install gbcli into the venv from its git repo
-	source $(VENVDIR)/bin/activate &&	\
-	${PIP} install "gbcli @ git+ssh://git@${GB_GH_DOMAIN}/granite-dot-build/gbcli.git"
 
 ##@ Images, release and deployment
 .PHONY: image
-image: .check-build-env check-git-status-clean ## Build the gbserver image (clean git tree, ARTIFACTORY_* creds)
+image: check-git-status-clean ## Build the gbserver image (clean git tree)
 	@echo "Using ${DOCKER} to build the image"
 	${DOCKER} build . \
 	-t ${IMAGE_NAME_AND_TAG} \
 	--build-arg GBSERVER_GIT_COMMIT=${GIT_COMMIT} \
 	--build-arg GBSERVER_IMAGE_TAG=${IMAGE_TAG} \
-	--build-arg GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} \
-	--build-arg ARTIFACTORY_USER=${ARTIFACTORY_USER} \
-	--build-arg ARTIFACTORY_API_KEY=${ARTIFACTORY_API_KEY} ${EXTRA_BUILD_PARAM}
-    
+	--build-arg GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} ${EXTRA_BUILD_PARAM}
+
 
 .PHONY: imagex
-imagex: .check-build-env check-git-status-clean ## Build the gbserver image for linux/x86_64 (e.g. on Apple silicon)
+imagex: check-git-status-clean ## Build the gbserver image for linux/x86_64 (e.g. on Apple silicon)
 	# Cross-platform build. Allow a build on e.g. Mac M1/M2/M3 for the RIS3 cluster
 	@echo "Using ${DOCKER} to build the cross-platform image"
 	${DOCKER} buildx build . \
@@ -743,8 +636,6 @@ imagex: .check-build-env check-git-status-clean ## Build the gbserver image for 
 	--build-arg GBSERVER_GIT_COMMIT=${GIT_COMMIT} \
 	--build-arg GBSERVER_IMAGE_TAG=${IMAGE_TAG} \
 	--build-arg GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} \
-	--build-arg ARTIFACTORY_USER=${ARTIFACTORY_USER} \
-	--build-arg ARTIFACTORY_API_KEY=${ARTIFACTORY_API_KEY} \
 	--platform linux/x86_64 \
 	--load
 

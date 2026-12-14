@@ -28,7 +28,6 @@ def test_providers_follow_the_auth_mode(auth_mode, providers):
         load_deployment_settings(environ={}),
         auth_mode=auth_mode,
         standalone=False,
-        lakehouse_environment=None,
     )
     assert cfg.auth.providers == providers
     assert cfg.auth.default_provider == providers[0]
@@ -44,16 +43,13 @@ def test_shared_document():
             "GBSERVER_ASSETS_REPO_URL": "https://git.example.com/org/assets.git",
         },
     )
-    cfg = build_deployment_config(
-        settings, auth_mode="github", standalone=False, lakehouse_environment="PROD"
-    )
+    cfg = build_deployment_config(settings, auth_mode="github", standalone=False)
     assert (cfg.deployment.name, cfg.deployment.mode) == ("team-a", "shared")
     assert cfg.auth.requires_token and cfg.auth.github_domain
     assert cfg.spaces.source == "github"
     assert cfg.spaces.assets_repo == "https://git.example.com/org/assets.git"
     assert cfg.web_ui_url == "https://ui.example.com"
     assert cfg.huggingface.enterprise_organizations == ["org-a"]
-    assert cfg.lakehouse.environment == "PROD"
 
 
 def test_standalone_document():
@@ -61,9 +57,8 @@ def test_standalone_document():
         load_deployment_settings(environ={}),
         auth_mode="apikey",
         standalone=True,
-        lakehouse_environment="",
     )
-    assert cfg.is_standalone and cfg.lakehouse is None
+    assert cfg.is_standalone
     assert cfg.auth.requires_token is False and cfg.auth.github_domain is None
     assert cfg.spaces.source == "server"
 
@@ -76,7 +71,6 @@ class TestEnterpriseOrganizations:
             load_deployment_settings(environ=environ),
             auth_mode="apikey",
             standalone=standalone,
-            lakehouse_environment=None,
         )
 
     def test_standalone_advertises_the_bundled_hf_store_list(self):

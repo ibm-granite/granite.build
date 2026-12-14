@@ -2,13 +2,6 @@
 
 ## Build the gbserver image
 
-The image build reads `ARTIFACTORY_USER` and `ARTIFACTORY_API_KEY` (passed as build args):
-
-```
-export ARTIFACTORY_USER=...
-export ARTIFACTORY_API_KEY=...
-```
-
 Build a `linux/x86_64` image from any machine (e.g. Apple silicon):
 ```
 make imagex

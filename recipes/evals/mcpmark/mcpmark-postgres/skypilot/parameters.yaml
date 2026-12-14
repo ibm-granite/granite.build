@@ -1,4 +1,4 @@
-# mcpmark-postgres on BlueVela (SkyPilot / SLURM), mcpmark family image.
+# mcpmark-postgres on SkyPilot/SLURM, mcpmark family image.
 # Harness + task definitions: github.com/eval-sys/mcpmark @ cd45b7f57923b9b3985467f5139927575f83141c
 # (pinned in the image's code; Apache-2.0). Task state (the five category DB backups)
 # is NOT baked: the harness downloads them at run time from storage.mcpmark.ai and
@@ -49,7 +49,10 @@ MAX_MODEL_LEN: ""
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (QUEUE) defaults to the environment's GPU_PARTITION, and the
+# GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override
+# with --param QUEUE=<partition>.
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
 # Above the filesystem service: the restored category DBs live in the cluster's
 # data dir on node-local scratch alongside vLLM's memory.
 GPU_MEMORY: 128

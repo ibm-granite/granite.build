@@ -95,6 +95,12 @@ if ! ssh -i ~/.ssh/slurm_docker_key -p "${SLURM_SSH_PORT:-2222}" \
 fi
 ok "SLURM cluster is running"
 
+# `sky check` starts the SkyPilot API server when none is running. Point it at
+# gbserver's plugins config first, or the demo's builds refuse that server (#937).
+# shellcheck source=scripts/sky-plugins.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sky-plugins.sh"
+gb_sky_plugins_env
+
 if ! sky check slurm 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -q "Slurm.*enabled"; then
     echo "ERROR: SkyPilot does not see SLURM."
     echo "  Check: sky check slurm"

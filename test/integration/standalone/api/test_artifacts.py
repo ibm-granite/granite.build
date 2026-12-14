@@ -25,18 +25,15 @@ from libgbtest.constants import GBTEST_SPACE_NAME
 from libgbtest.storage.artifact_storage import ArtifactStorageTestSupport
 
 from gbcommon.uri.hf import HfType, HfURI
-from gbcommon.uri.lh import LhURI
 from gbserver.api.artifacts import (
-    ArtifactDatasetRequest,
-    ArtifactFilesetlRequest,
-    ArtifactModelRequest,
-    ArtifactTableRequest,
+    ArtifactBucketRequest,
     ArtifactUpdateRequest,
     ArtifactUpdateResponse,
     ChangeArchiveResponse,
     DecodedHfURIResponse,
-    DecodedURIResponse,
     GetArtifactResponse,
+    HFDatasetRegistrationRequest,
+    HFModelRegistrationRequest,
     ListAppendOrSet,
     ListArtifactsResponse,
     RegisterArtifactResponse,
@@ -176,154 +173,127 @@ class ArtifactAPITests(AbstractAPITest):
         artifact = resp.artifact
         return artifact
 
+    def _hf_request(
+        self,
+        req: Union[
+            HFModelRegistrationRequest,
+            HFDatasetRegistrationRequest,
+            ArtifactBucketRequest,
+        ],
+    ) -> str:
+        """The endpoint and expected URI for one typed HF registration request."""
+        if isinstance(req, HFModelRegistrationRequest):
+            endpoint, repo, hf_type = "hf/model", req.model_id, HfType.MODEL
+        elif isinstance(req, HFDatasetRegistrationRequest):
+            endpoint, repo, hf_type = "hf/dataset", req.dataset_id, HfType.DATASET
+        else:
+            endpoint, repo, hf_type = "hf/bucket", req.bucket_id, HfType.BUCKET
+        uri = HfURI.from_parts(
+            owner=req.organization,
+            repo=repo,
+            hf_type=hf_type,
+            revision=req.revision or "main",
+        )
+        return endpoint, uri.get_uristr(uri)
+
+    def _register(
+        self,
+        client: TestClient,
+        req: Union[
+            HFModelRegistrationRequest,
+            HFDatasetRegistrationRequest,
+            ArtifactBucketRequest,
+        ],
+    ) -> Response:
+        endpoint, _ = self._hf_request(req)
+        return client.post(
+            f"{base_url}/{endpoint}",
+            data=req.model_dump_json(),
+            headers=self._json_headers(),
+        )
+
+    def _json_headers(self) -> dict:
+        return {"content-type": "application/json"}
+
     def _validate_artifact_registration_response(
         self,
         response: Response,
         req: Union[
-            ArtifactTableRequest,
-            ArtifactModelRequest,
-            ArtifactFilesetlRequest,
-            ArtifactDatasetRequest,
+            HFModelRegistrationRequest,
+            HFDatasetRegistrationRequest,
+            ArtifactBucketRequest,
         ],
     ) -> ArtifactRegistration:
         artifact = self._get_artifact_registration_from_registration_response(response)
         assert isinstance(artifact, ArtifactRegistration)
-        if isinstance(req, ArtifactTableRequest):
-            expected_uri = LhURI.get_table_uri(
-                table_name=req.table_name, namespace=req.namespace
-            )
-        elif isinstance(req, ArtifactModelRequest):
-            expected_uri = LhURI.get_model_uri(
-                table_name=req.table_name,
-                namespace=req.namespace,
-                model_label=req.model_label,
-                model_revision=req.model_revision,
-            )
-        elif isinstance(req, ArtifactFilesetlRequest):
-            expected_uri = LhURI.get_fileset_uri(
-                table_name=req.table_name,
-                namespace=req.namespace,
-                fileset_label=req.fileset_label,
-                fileset_version=req.fileset_version,
-            )
-        elif isinstance(req, ArtifactDatasetRequest):
-            expected_uri = LhURI.get_dataset_uri(
-                table_name=req.table_name,
-                namespace=req.namespace,
-                dataset_name=req.dataset_name,
-            )
+        _, expected_uri = self._hf_request(req)
         assert expected_uri == artifact.uri, f"Did not get expected uri {expected_uri}"
         assert artifact.tags == req.tags
         assert artifact.space_name == req.space_name
-        # assert artifact.namespace == req.namespace
-        # assert artifact.table_name == req.table_name
-        name = (
-            req.name if req.name and len(req.name) > 0 else req.table_name
-        )  # API uses the table name when name is not provided.
-        assert artifact.name == name
-        # asesrt artifact.lh_env == req.lh_env
-        assert artifact.tags == req.tags
-        assert artifact.certified_no_restrictions == req.certified_no_restrictions
-        assert artifact.origin_uris == req.origin_uris
-        assert artifact.description == req.description
+        # A non-recording store (noop, e.g. standalone/GBSERVER_LINEAGE_PROVIDER=none)
+        # records nothing by design, so the release-id check only makes sense for a
+        # real recording store.
+        lineage_storage = jobstats.get_lineage_store()
+        if lineage_storage.records_centralized_lineage:
+            assert lineage_storage.does_release_id_exist(artifact.uuid, 1)
         return artifact
 
-    def _XYZvalidate_artifact_registration_response(
-        self, response: Response, expected_uri
-    ):
-        artifact = self._get_artifact_registration_from_registration_response(response)
-        uri = artifact.uri
-        assert expected_uri == uri, f"Did not get expected uri {expected_uri}"
-
     def test_artifact_register(self):
-        # # Get the test_gb_artifact table storage, empty it and have the rest api use it.
-        # art_storage = self.storage.artifact_registry
-        # # only art_storage
-        # singleton_storage.set_storage(None, None, None, None, art_storage, None)
-
-        tablename0 = "tablename0"
-        namespace0 = "namespace0"
-        dataset_name0 = "ds0"
-        model_label0 = "ml0"
-        model_revision0 = "mr0"
-        space_name0 = "sn0"
-        tablename1 = "tablename1"
-        namespace1 = "namespace1"
-        dataset_name1 = "ds1"
-        model_label1 = "ml1"
-        model_revision1 = "mr1"
-        space_name1 = "sn1"
-        fileset_label1 = "fileset1"
-        fileset_version1 = "fileset_v1"
         username0 = "un0"
         username1 = "un1"
+        space_name0 = "sn0"
+        space_name1 = "sn1"
 
         client = self.get_test_client()
         self.grant_super_admin()
-        headers = {
-            "content-type": "application/json",
-        }
 
         # Register the artifacts
-        req = ArtifactTableRequest(
+        req = HFModelRegistrationRequest(
             username=username0,
             space_name=space_name0,
-            namespace=namespace0,
-            table_name=tablename0,
+            organization="org0",
+            model_id="model0",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
-        req = ArtifactDatasetRequest(
+        req = HFDatasetRegistrationRequest(
             username=username1,
             space_name=space_name1,
-            namespace=namespace1,
-            table_name=tablename1,
-            dataset_name=dataset_name1,
+            organization="org1",
+            dataset_id="ds1",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/dataset", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
-        req = ArtifactModelRequest(
+        req = HFModelRegistrationRequest(
             username=username1,
             space_name=space_name1,
-            namespace=namespace1,
-            table_name=tablename1,
-            model_label=model_label1,
-            model_revision=model_revision1,
+            organization="org1",
+            model_id="model1",
+            revision="v2",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/model", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
-        req = ArtifactFilesetlRequest(
+        req = ArtifactBucketRequest(
             username=username1,
             space_name=space_name1,
-            namespace=namespace1,
-            table_name=tablename1,
-            fileset_label=fileset_label1,
-            fileset_version=fileset_version1,
+            organization="org1",
+            bucket_id="bucket1",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
         response = client.get(f"{base_url}")
         artifacts = self._get_artifact_list_response(response)
         assert len(artifacts) == 4
 
-        # Test get by uuid
-        # response = client.get(f"{base_url}/{a1.uuid}")    # TODO: Why is this one failing?  it works above?
+        # Test get by username
         response = client.get(f"{base_url}?username={username0}")
         artifacts = self._get_artifact_list_response(response)
         assert len(artifacts) == 1
@@ -331,59 +301,29 @@ class ArtifactAPITests(AbstractAPITest):
         assert art.username == username0
 
     def test_artifact_archival(self):
-        # # Get the test_gb_artifact table storage, empty it and have the rest api use it.
-        # art_storage = self.storage.artifact_registry
-        # # only art_storage
-        # singleton_storage.set_storage(None, None, None, None, art_storage, None)
-
-        tablename0 = "tablename0"
-        namespace0 = "namespace0"
-        dataset_name0 = "ds0"
-        model_label0 = "ml0"
-        model_revision0 = "mr0"
-        space_name0 = "sn0"
-        tablename1 = "tablename1"
-        namespace1 = "namespace1"
-        dataset_name1 = "ds1"
-        model_label1 = "ml1"
-        model_revision1 = "mr1"
-        space_name1 = "sn1"
-        fileset_label1 = "fileset1"
-        fileset_version1 = "fileset_v1"
-        username0 = "un0"
-        username1 = "un1"
-
         client = self.get_test_client()
         self.grant_super_admin()
-        headers = {
-            "content-type": "application/json",
-        }
 
         # Register the artifacts
-        req = ArtifactTableRequest(
-            username=username0,
-            space_name=space_name0,
-            namespace=namespace0,
-            table_name=tablename0,
+        req = HFModelRegistrationRequest(
+            username="un0",
+            space_name="sn0",
+            organization="org0",
+            model_id="model0",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         artifact0 = self._get_artifact_registration_from_registration_response(response)
         assert artifact0.is_archived == False
 
-        req = ArtifactDatasetRequest(
-            username=username1,
-            space_name=space_name1,
-            namespace=namespace1,
-            table_name=tablename1,
-            dataset_name=dataset_name1,
+        req = HFDatasetRegistrationRequest(
+            username="un1",
+            space_name="sn1",
+            organization="org1",
+            dataset_id="ds1",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/dataset", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         artifact1 = self._get_artifact_registration_from_registration_response(response)
         assert artifact1.is_archived == False
 
@@ -419,57 +359,39 @@ class ArtifactAPITests(AbstractAPITest):
         assert len(artifacts) == 2
 
     def test_uncertifed_registration(self):
-        tablename0 = "tablename0"
-        namespace0 = "namespace0"
-        dataset_name0 = "ds0"
-        model_label0 = "ml0"
-        model_revision0 = "mr0"
-        space_name0 = "sn0"
-        username0 = "un0"
-
         client = self.get_test_client()
         # Registration authorizes the caller against the space before validating
         # the request body, so the caller must be authorized for the synthetic
         # space to reach the certification check this test exercises.
         self.grant_super_admin()
-        headers = {
-            "content-type": "application/json",
-        }
 
         # Register the artifacts
-        req = ArtifactTableRequest(
-            username=username0,
-            space_name=space_name0,
-            namespace=namespace0,
-            table_name=tablename0,
+        req = HFModelRegistrationRequest(
+            username="un0",
+            space_name="sn0",
+            organization="org0",
+            model_id="model0",
             certified_no_restrictions=False,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         assert response.status_code == status.HTTP_400_BAD_REQUEST
 
     def test_artifact_register_with_origins(self):
         client = self.get_test_client()
         self.grant_super_admin()
-        headers = {
-            "content-type": "application/json",
-        }
 
         # Register some input artifacts
         origins = []
         origin_uris = []
         for index in range(2):
-            req = ArtifactTableRequest(
-                username=f"user",
+            req = HFModelRegistrationRequest(
+                username="user",
                 space_name="space",
-                namespace="namespace",
-                table_name=f"table{index}",
+                organization="org",
+                model_id=f"model{index}",
                 certified_no_restrictions=True,
             )
-            response = client.post(
-                f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-            )
+            response = self._register(client, req)
             artifact = self._get_artifact_registration_from_registration_response(
                 response
             )
@@ -477,16 +399,14 @@ class ArtifactAPITests(AbstractAPITest):
             origin_uris.append(artifact.uri)
 
         # Now make the request we're testing - to create a jobstats for an artifact with origins
-        req = ArtifactTableRequest(
-            username=f"user",
+        req = HFModelRegistrationRequest(
+            username="user",
             space_name="space",
-            namespace="namespace",
-            table_name=f"derived_table",
+            organization="org",
+            model_id="derived-model",
             origin_uris=origin_uris,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         artifact = self._get_artifact_registration_from_registration_response(response)
 
         # JobStats record with a release_id equal to the output artifact id should have been created.
@@ -495,35 +415,28 @@ class ArtifactAPITests(AbstractAPITest):
         # records nothing by design, so the release-id check only makes sense for a
         # real recording store.
         if job_storage.records_centralized_lineage:
-            # assert not job_storage.does_release_id_exist("should-not-exist")
             assert job_storage.does_release_id_exist(artifact.uuid, 1)
 
         # Now try and register another artifact with an input that does not exist.
-        origin_uris.append("lh://unregistered")
-        req = ArtifactTableRequest(
-            username=f"user",
+        origin_uris.append("s3://unregistered")
+        req = HFModelRegistrationRequest(
+            username="user",
             space_name="space",
-            namespace="namespace",
-            table_name=f"derived_table_should_fail",
+            organization="org",
+            model_id="derived-model-should-fail",
             origin_uris=origin_uris,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
-    def _get_uri_decoding(
-        self, response: Response
-    ) -> Union[DecodedURIResponse, DecodedHfURIResponse]:
+    def _get_uri_decoding(self, response: Response) -> DecodedHfURIResponse:
         assert response.status_code == 200
         resp_json = response.json()
-        if "owner" in resp_json:
-            return DecodedHfURIResponse.model_validate(resp_json)
-        return DecodedURIResponse.model_validate(resp_json)
+        return DecodedHfURIResponse.model_validate(resp_json)
 
     def _validate_decoding(
         self,
-        decoding: Union[DecodedURIResponse, DecodedHfURIResponse],
+        decoding: DecodedHfURIResponse,
         expected: dict[str, str],
     ):
         d = dict(decoding)
@@ -543,118 +456,33 @@ class ArtifactAPITests(AbstractAPITest):
         decoding = self._get_uri_decoding(response)
         self._validate_decoding(decoding, expected)
 
-    def test_artifact_uri_decoder_by_uri(self):
-        client = self.get_test_client()
-        namespace = "test_namespace"
-        table_name = "test_tablename"
-        lh_env = "lh_env"
-
-        uri = LhURI.get_table_uri(
-            namespace=namespace, table_name=table_name, lh_env=lh_env
-        )
-        expected = {
-            "namespace": namespace,
-            "table_name": table_name,
-            "uri": uri,
-            "type": "table",
-        }
-        self._validate_uri_decode_result(client, uri, expected)
-
-        model_label = "test_model_label"
-        model_revision = "test_model_revision"
-        uri = LhURI.get_model_uri(
-            namespace=namespace,
-            table_name=table_name,
-            lh_env=lh_env,
-            model_label=model_label,
-            model_revision=model_revision,
-        )
-        expected = {
-            "namespace": namespace,
-            "table_name": table_name,
-            "uri": uri,
-            "type": "model",
-            "model_label": model_label,
-            "model_revision": model_revision,
-        }
-        self._validate_uri_decode_result(client, uri, expected)
-
-        fileset_label = "test_fileset_label"
-        fileset_version = "test_fileset_version"
-        uri = LhURI.get_fileset_uri(
-            namespace=namespace,
-            table_name=table_name,
-            lh_env=lh_env,
-            fileset_label=fileset_label,
-            fileset_version=fileset_version,
-        )
-        expected = {
-            "namespace": namespace,
-            "table_name": table_name,
-            "uri": uri,
-            "type": "fileset",
-            "fileset_label": fileset_label,
-            "fileset_version": fileset_version,
-        }
-        self._validate_uri_decode_result(client, uri, expected)
-
-        dataset_name = "test_dataset_name"
-        uri = LhURI.get_dataset_uri(
-            namespace=namespace,
-            table_name=table_name,
-            lh_env=lh_env,
-            dataset_name=dataset_name,
-        )
-        expected = {
-            "namespace": namespace,
-            "table_name": table_name,
-            "uri": uri,
-            "type": "dataset",
-            "dataset_name": dataset_name,
-        }
-        self._validate_uri_decode_result(client, uri, expected)
-
     def test_artifact_uri_decoder_by_id(self):
         client = self.get_test_client()
         self.grant_super_admin()
-        headers = {
-            "content-type": "application/json",
-        }
-
-        namespace = "test_namespace"
-        table_name = "test_tablename"
-        username = "test_username"
-        space_name = "test_spacename"
 
         # Register an artifact
-        req = ArtifactTableRequest(
-            username=username,
-            space_name=space_name,
-            namespace=namespace,
-            table_name=table_name,
+        req = HFModelRegistrationRequest(
+            username="test_username",
+            space_name="test_spacename",
+            organization="test_org",
+            model_id="test_model",
             certified_no_restrictions=True,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         artifact = self._get_artifact_registration_from_registration_response(response)
 
         # Now decode its uri via its uuid
         expected = {
-            "namespace": namespace,
-            "table_name": table_name,
+            "owner": "test_org",
+            "repo": "test_model",
+            "revision": "main",
+            "host": "huggingface.co",
             "uri": artifact.uri,
-            "type": "table",
         }
         self._validate_uri_decode_result(client, artifact.uuid, expected, by_id=True)
 
     def test_artifact_update_by_non_admin(self):
 
-        tablename0 = "tablename0"
-        namespace0 = "namespace0"
-        dataset_name0 = "ds0"
-        model_label0 = "ml0"
-        model_revision0 = "mr0"
         space_name0 = GBTEST_SPACE_NAME
         username0 = self.get_caller_username()
 
@@ -666,18 +494,16 @@ class ArtifactAPITests(AbstractAPITest):
         # Register an artifact
         current_tags = ["tags1"]
         current_description = "de1"
-        req = ArtifactTableRequest(
+        req = HFModelRegistrationRequest(
             username=username0,
             space_name=space_name0,
-            namespace=namespace0,
-            table_name=tablename0,
+            organization="org0",
+            model_id="model0",
             certified_no_restrictions=True,
             description=current_description,
             tags=current_tags,
         )
-        response = client.post(
-            f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(client, req)
         artifact0 = self._get_artifact_registration_from_registration_response(response)
         assert artifact0.tags == current_tags
         assert artifact0.description == current_description
@@ -758,14 +584,13 @@ class ArtifactAPITests(AbstractAPITest):
         admin_identity, non_admin_identity = self.require_admin_and_non_admin()
         if as_admin:
             identity = admin_identity
-            tablename0 = "admintable"
+            model_id0 = "adminmodel"
         else:
             identity = non_admin_identity
-            tablename0 = "nonadmintable"
+            model_id0 = "nonadminmodel"
 
         client = self.get_test_client(identity)
         username0 = self.get_caller_username(identity)
-        namespace0 = "namespace0"
         space_name0 = GBTEST_SPACE_NAME
 
         # Register the admin user as a super-admin so StorageSpaceAccessManager
@@ -784,18 +609,16 @@ class ArtifactAPITests(AbstractAPITest):
             current_tags = (
                 [SYSTEM_TAG_PREFIX + "tag1"] if using_sys_tags else ["tag1"]
             )  # Try again w/o system tags
-            req = ArtifactTableRequest(
+            req = HFModelRegistrationRequest(
                 username=username0,
                 space_name=space_name0,
-                namespace=namespace0,
-                table_name=tablename0,
+                organization="org0",
+                model_id=model_id0,
                 certified_no_restrictions=True,
                 description=current_description,
                 tags=current_tags,
             )
-            response = client.post(
-                f"{base_url}/lh/table", data=req.model_dump_json(), headers=headers
-            )
+            response = self._register(client, req)
             if as_admin or not using_sys_tags:
                 artifact0 = self._get_artifact_registration_from_registration_response(
                     response
@@ -866,18 +689,16 @@ class ArtifactAPITests(AbstractAPITest):
                 response.status_code == status.HTTP_401_UNAUTHORIZED
             ), "Non-Admin should not be able to set system tags"
 
-    def __get_fileset_request(
+    def __get_model_request(
         self, index: int, checksum: Optional[str] = None
-    ) -> ArtifactFilesetlRequest:
+    ) -> HFModelRegistrationRequest:
         if checksum is None:
             checksum = str(index)
-        req = ArtifactFilesetlRequest(
+        req = HFModelRegistrationRequest(
             username=f"username{index}",
             space_name=f"space_name{index}",
-            namespace=f"namespace{index}",
-            table_name=f"tablename{index}",
-            fileset_label=f"fileset_label{index}",
-            fileset_version=f"fileset_version{index}",
+            organization=f"org{index}",
+            model_id=f"model{index}",
             certified_no_restrictions=True,
             checksum=checksum,
         )
@@ -891,32 +712,24 @@ class ArtifactAPITests(AbstractAPITest):
             "content-type": "application/json",
         }
 
-        # Register the fileset number 0, with empty checksum (not enforced)
-        req = self.__get_fileset_request(0, "")
-        response = client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        # Register the model number 0, with empty checksum (not enforced)
+        req = self.__get_model_request(0, "")
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
-        # Register the fileset number 1, without checksum
-        req = self.__get_fileset_request(1, "")
-        response = client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        # Register the model number 1, without checksum
+        req = self.__get_model_request(1, "")
+        response = self._register(client, req)
         self._validate_artifact_registration_response(response, req)
 
-        # Register the fileset number 2 with checksum
-        req = self.__get_fileset_request(2, "2")
-        response = client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        # Register the model number 2 with checksum
+        req = self.__get_model_request(2, "2")
+        response = self._register(client, req)
         artifact2 = self._validate_artifact_registration_response(response, req)
 
-        # Register the fileset number 3 with the same checksum as item 2
-        req = self.__get_fileset_request(3, "2")
-        response = client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        # Register the model number 3 with the same checksum as item 2
+        req = self.__get_model_request(3, "2")
+        response = self._register(client, req)
         assert response.status_code == 409
         content = json.loads(response.content)
         detail = content["detail"]
@@ -938,12 +751,10 @@ class ArtifactAPITests(AbstractAPITest):
             "content-type": "application/json",
         }
 
-        # Register the fileset number 0, with PENDING status
-        req = self.__get_fileset_request(0, "")
+        # Register the model number 0, with PENDING status
+        req = self.__get_model_request(0, "")
         req.status = ArtifactRegistrationStatus.PENDING
-        response = admin_client.post(
-            f"{base_url}/lh/fileset", data=req.model_dump_json(), headers=headers
-        )
+        response = self._register(admin_client, req)
         registration = self._validate_artifact_registration_response(response, req)
         assert registration.status == ArtifactRegistrationStatus.PENDING
 

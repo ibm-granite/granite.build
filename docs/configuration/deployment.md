@@ -35,8 +35,10 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | all (standalone: the bundled hf store's list) | HF orgs using Enterprise resource groups (JSON list or comma-separated). Advertised to the CLI. |
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
+| `files_environment` | `GBSERVER_FILES_ENVIRONMENT` | — (API off) | The LSF environment the `/files` API serves (`environments/<name>` in the public space config repo). |
+| `files_base` | `GBSERVER_FILES_BASE` | `/proj` | Base directory of the `/files` API's folders on that environment. Access to `<base>/<folder>` is always checked against the POSIX group `proj_<folder>`. |
+| `files_space_name` | `GBSERVER_FILES_SPACE_NAME` | `public` | Space whose secrets hold the SSH key the `/files` API logs in with. |
 | `build_update` / `build_events` | `GBSERVER_BUILD_UPDATE` / `GBSERVER_BUILD_EVENTS` | `true` / `true` | Capabilities advertised to clients. |
-| `public_space_lh_subnamespace` | (YAML only) | `public` | Lakehouse namespace of the public space (removed with Lakehouse). |
 
 With the Helm chart, set these under `deploymentSettings:` in your values file
 (see [`k8s/chart/values.yaml`](../../k8s/chart/values.yaml)). A blank env var counts as unset.
@@ -112,8 +114,8 @@ server it now only supplies the deployment name and mode when `GBSERVER_DEPLOYME
 `GBSERVER_MODE` are unset (`STANDALONE` means standalone, anything else shared), and logs a warning.
 `PROD` also turns on `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS`, and `STAGING`/`DEV` set
 `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` to `staging`/`dev`, unless those are set.
-The CLI rejects `GB_ENVIRONMENT=PROD|STAGING|DEV` in favor of contexts, and ignores `STANDALONE` with a
-warning.
+The CLI still accepts `GB_ENVIRONMENT`, with a warning, when it names the deployment of exactly one saved
+context (see [Contexts](../cli/gb-cli-reference.md#contexts)).
 
 ## Standalone mode
 

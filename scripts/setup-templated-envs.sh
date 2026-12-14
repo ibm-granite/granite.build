@@ -2,7 +2,7 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-# Render the templated environments into the developer's home space.
+# Render the templated environments into the developer's GB home assets.
 #
 #   scripts/setup-templated-envs.sh --env-params-dir DIR
 #
@@ -16,9 +16,9 @@
 #                   in them, never given.
 #
 # For each template <name>/environment.yaml with a parameter file, it runs
-# scripts/setup-local-space.sh to write
+# scripts/render-env.sh to write
 #
-#   $GB_HOME/local-space/overlay/home/environments/<name>/environment.yaml
+#   $GB_HOME/configurations/assets/home/environments/<name>/environment.yaml
 #
 # plus the rest of the template's directory (for example the environment's own
 # steps/; not environment.yaml or example-parameters.yaml) beside it. Builds reference
@@ -26,14 +26,19 @@
 # file is skipped; a parameter file without a template is reported. The parameter
 # files are only read. GB_HOME is $GB_HOME_DIR, or ~/.granite.build, made absolute
 # as gbserver does (a leading ~ expanded, a relative path taken against the
-# current directory; scripts/gb-home.sh). It is safe to re-run. See
+# current directory; scripts/gb-home.sh). A GB home still in the old
+# $GB_HOME/local-space/ layout is moved to the current one first, each step
+# reported (gb_home_migrate). It is safe to re-run. See
 # configurations/templates/environments/README.md.
 #
 # The location is fixed, not an option: the spaces reach it through their
-# file://$GB_HOME/local-space/overlay base, and the build tests' skip gate
+# file://$GB_HOME/configurations/assets base, and the build tests' skip gate
 # (test/libgbtest/templated_envs.py) checks the same path. To render somewhere
 # else, set GB_HOME_DIR, which gbserver and the tests honor too.
 set -euo pipefail
+# Private by default, as render-env.sh: the migration below creates directories
+# that hold site environments.
+umask 077
 
 PROG="setup-templated-envs"
 die() {
@@ -71,7 +76,7 @@ TEMPLATES="$(cd "$HERE/.." && pwd)/configurations/templates/environments"
 # shellcheck source=scripts/gb-home.sh
 . "$HERE/gb-home.sh"
 GB_HOME="$(gb_home_dir)"
-SPACE="$GB_HOME/local-space"
+ASSETS="$(gb_home_assets_dir "$GB_HOME")"
 
 rendered=() skipped=()
 for template in "$TEMPLATES"/*/environment.yaml; do
@@ -83,9 +88,16 @@ for template in "$TEMPLATES"/*/environment.yaml; do
     skipped+=("$name")
     continue
   fi
-  "$HERE/setup-local-space.sh" --template "$template" --site "$params" --name "$name" \
-    --path "home/environments/$name" --env-key "" --extra-dir "$dir" \
-    --space-dir "$SPACE" >/dev/null ||
+  # Only once there is something to render, so a run that renders nothing (no
+  # parameter file matches) leaves an old home as it is; and only once per run,
+  # here, so render-env.sh is told not to.
+  if [ ${#rendered[@]} -eq 0 ]; then
+    gb_home_migrate "$GB_HOME" ||
+      die "could not move the old GB home layout; see the migrate: lines above"
+  fi
+  "$HERE/render-env.sh" --template "$template" --site "$params" --name "$name" \
+    --path "home/environments/$name" --env-key "" --extra-dir "$dir" --no-migrate \
+    >/dev/null ||
     die "could not render $name from $params"
   rendered+=("$name")
 done
@@ -100,7 +112,7 @@ done
 if [ ${#rendered[@]} -eq 0 ]; then
   die "no parameter file in $ENV_PARAMS_DIR matches a template in $TEMPLATES"
 fi
-echo "Rendered into $SPACE/overlay:"
+echo "Rendered into $ASSETS:"
 for name in "${rendered[@]}"; do
   echo "  space://home/environments/$name"
 done

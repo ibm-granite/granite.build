@@ -42,9 +42,12 @@ JUDGE_MODEL: ""
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (QUEUE) and the CPU-only score targets' (CPU_QUEUE) default
+# to the environment's GPU_PARTITION and CPU_PARTITION, and the GPU model to its GPU_TYPE
+# (docs/environments/README.md#environment-variables). Override with --param QUEUE=<partition>.
+QUEUE: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_QUEUE: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2
@@ -57,9 +60,13 @@ LOG_RETRIEVAL_INTERVAL_SECONDS: 300
 #   gb build start -f recipes/evals/judged/multi-challenge/skypilot/build-local.yaml --space <space> \
 #     --param OUTPUT_ROOT=<root> \
 #     --param JUDGE_BASE_URL=<judge-base-url> \
-#     --param JUDGE_MODEL=<judge-model> --param LIMIT=5
+#     --param JUDGE_MODEL=<judge-model> --param LIMIT=5 \
+#     --param SCORE_REMOTE_HOST=<cluster>
 # SCORE_CPUS / SCORE_MEMORY above size the local container.
-SCORE_REMOTE_HOST: "bluevela"
+# Required by build-local.yaml: the `Host` alias in SCORE_SSH_CONFIG (in gbserver's ~/.slurm/config
+# that is the SLURM environment's CLUSTER name). Pass it with --param SCORE_REMOTE_HOST=<cluster>;
+# build-local.yaml stops before scp when it is empty.
+SCORE_REMOTE_HOST: ""
 # ssh config for SCORE_REMOTE_HOST, relative to the gbserver user's home (the step gets no HOME).
 SCORE_SSH_CONFIG: ".slurm/config"
 

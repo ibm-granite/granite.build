@@ -57,7 +57,7 @@ algorithm, including how copies inside one base are ranked, is in
 A space doesn't inline environments or asset stores — it points `base_uris` at a directory that holds
 them, and refers to them by `space://` URI. The in-repo `local` space
 ([`configurations/spaces/local/space.yaml`](../../configurations/spaces/local/space.yaml)) sets
-`base_uris: [file://../../assets, file://$GB_HOME/local-space/overlay]`. The first resolves to
+`base_uris: [file://../../assets, file://$GB_HOME/configurations/assets]`. The first resolves to
 `configurations/assets/`. The second is the developer's own
 [templated environments](#the-gb_home-token-in-base_uris), searched after it:
 
@@ -87,7 +87,7 @@ steps, among copies that match the environment; see
 
 #### The `$GB_HOME` token in `base_uris`
 
-A `file://` entry may start with the token `$GB_HOME`, as in `file://$GB_HOME/local-space/overlay`.
+A `file://` entry may start with the token `$GB_HOME`, as in `file://$GB_HOME/configurations/assets`.
 gbserver expands it to the GB home directory when it resolves the space:
 
 - **The value.** `$GB_HOME_DIR`, or `~/.granite.build` when that is unset, made absolute. A leading
@@ -105,7 +105,7 @@ gbserver expands it to the GB home directory when it resolves the space:
 
 The in-repo spaces use it to reach each developer's templated environments
 (`space://home/environments/<name>`), which `make templated-envs` renders into
-`$GB_HOME/local-space/overlay/`. See
+`$GB_HOME/configurations/assets/`. See
 [Environment templates](../../configurations/templates/environments/README.md).
 
 **`base_uris` is optional.** Because the space's own directory is always searched, a **self-contained**

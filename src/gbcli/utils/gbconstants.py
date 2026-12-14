@@ -8,7 +8,6 @@ import logging
 import os
 from sys import platform
 
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN, is_public_github
 from gbcommon.utils.env import getenv_boolean
 
 logger = logging.getLogger(__name__)
@@ -21,13 +20,6 @@ def hf_token() -> str:
 
     return HF_TOKEN
 
-
-# gbcli
-_GBCLI_REPO_ORG = "ibm-granite" if is_public_github() else "granite-dot-build"
-GBCLI_REPO_URL = os.environ.get(
-    "GBCLI_REPO_URL",
-    f"https://{DEFAULT_GH_DOMAIN}/{_GBCLI_REPO_ORG}/granite.build",
-)
 
 # templates
 TEMPLATES_REPO_BRANCH = "main"
@@ -62,38 +54,10 @@ BUILD_LOG_MAX_QUERY_RANGE = 8
 BUILD_LOG_MAX_LOG_LIFESPAN = 14
 
 # spaces
-SPACE_REPO_ORG = "granite-dot-build"
-SPACE_REPO_NAME = "gbspace-public"
 SPACE_REPO_BUILD_FOLDER = "experiments"
 SPACE_DEFAULT_NAME = "public"
 
-# Models/RITS
-RITS_URL = "https://rits.fmaas.res.ibm.com/"
-RITS_BASE_URL = (
-    "https://inference-3scale-apicast-production.apps.rits.fmaas.res.ibm.com/"
-)
-RITS_LIST_URL = "https://rits.fmaas.res.ibm.com/ritsapi/inferenceinfo"
-RITS_MAX_TOKENS = 512
-RITS_TEMP = 1.0
-RITS_TOP_P = 0.7
-
-# Lakehouse
-LAKEHOUSE_NAMESPACE = "granite_dot_build.public"
-LAKEHOUSE_MODEL_SHARED_TABLE = "model_shared"
-LAKEHOUSE_MODEL_TABLE = "model"
-LAKEHOUSE_FILESET_SHARED_TABLE_NAME = "fileset_shared"
-LAKEHOUSE_FILESET_TABLE_NAME = "fileset"
-REVISION_DEFAULT = "granite-dot-build"
 HF_REVISION_DEFAULT = "main"
-GB_DMF_USE_CLASSIC_LOADER = getenv_boolean(
-    "GB_DMF_USE_CLASSIC_LOADER", False
-)  # True to turn off aspera use
-GB_DMF_LOADER_BATCH_SIZE = 50000000
-GB_DMF_LOADER_SIZE_LIMIT = 1073741824  # 1GB limit
-
-# Checksum
-DEFAULT_CHECKSUM_CONCURRENCY = 8
-
 
 # Error message
 USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
@@ -101,9 +65,6 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
 )
 
 VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
-VPN_TUNNELALL_CONNECTION_ERROR_MESSAGE = (
-    "Make sure you are connected to the TUNNELALL VPN and try again."
-)
 
 ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.
 1. If the artifact was created from existing {PROJECT_NAME} artifacts: Use --origin or --origin-list
@@ -165,7 +126,7 @@ BUILD_STATUS_HISTORY_HEADERS = ["TIME", "DESCRIPTION"]
 SPACE_LIST_HEADERS = [
     "NAME",
     "GIT REPO URI",
-    "LAKEHOUSE NAMESPACE",
+    "HF DEFAULT RG",
     "HF DEFAULT RG ID",
     "ROLE",
 ]
@@ -180,8 +141,6 @@ TEMPLATE_LIST_HEADERS = ["TEMPLATE NAME", "DESCRIPTION"]
 BUILD_DESCRIBE_ARTIFACTS_HEADERS = ["NAME", "URI"]
 BUILD_DESCRIBE_STEPS_HEADERS = ["URI", "CONFIG"]
 
-MODEL_LIST_HEADERS = ["MODEL", "FULL MODEL ID"]
-MODEL_LIST_URI_HEADERS = ["MODEL", "RITS BASE URI"]
 
 SECRET_SPACE_ADMIN_ERROR = "Only space admin can perform this operation. Run 'gb space list --all --refresh' if the space role was recently updated."
 
@@ -210,3 +169,7 @@ CLIPBOARD_CHAR = "📋 " if platform == "darwin" else ""
 
 # Loopback port for `gb auth login --sso`; must match the SSO provider's registration.
 SSO_REDIRECT_PORT = 48731
+
+# (connect, read) for gbserver's /oidc/refresh. The read outlasts gbserver's 10s
+# budget for the provider, so a rotated refresh token always arrives.
+SSO_REFRESH_TIMEOUT_S = (5, 20)

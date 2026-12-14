@@ -6,7 +6,7 @@ granite.build:
   # instance and caches the download onto the EFS-backed per-run $GB_BUILD_WORKDIR.
   # The command step — which SkyPilot places on a DIFFERENT EC2 instance — then
   # reads that pulled input back over the EFS mount. This exercises the REAL intent
-  # of shared_filesystem: an hfpull (lhpull, etc.) result is available to the
+  # of shared_filesystem: an hfpull result is available to the
   # referenced step across instances. `test -e` under `set -eu` fails the build if
   # the input did not arrive, so reaching SUCCESS proves cross-instance visibility.
   #

@@ -55,14 +55,12 @@ flowchart TB
         GS["GitStore\ngit://"]
         COS["CosStore\ncos://"]
         HFS["HfStore\nhf://"]
-        LHS["LhStore\nlh://"]
         ENVS["EnvStore\nenv://"]
         ASSET -->|"resolves via"| ASB
         ASB --> FS
         ASB --> GS
         ASB --> COS
         ASB --> HFS
-        ASB --> LHS
         ASB --> ENVS
     end
 

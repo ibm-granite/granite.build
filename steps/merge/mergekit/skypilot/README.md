@@ -157,6 +157,7 @@ output must also have a `config.json` and more than 0 tensors.
 | `test/slurm/`, `test-data/slurm/` | Build test on the local Docker SLURM cluster (`make test-setup`) |
 | `test/kube/`, `test-data/kube/` | Build test on the local kind cluster (`make test-setup-kube`) |
 | `test/slurm-retry/`, `test-data/slurm-retry/` | An in-place build retry on local SLURM: a step after the merge fails once, and the retried merge reuses its output |
+| `test/slurm-templated/`, `test-data/slurm-templated/` | Build test on your SLURM cluster, through the templated `skypilot-slurm` environment (`make templated-envs`); marked `ibm` |
 
 ## Running
 
@@ -166,6 +167,7 @@ make -C steps/merge/mergekit/skypilot test-setup         # once: local SLURM
 make -C steps/merge/mergekit/skypilot test-setup-kube    # once: local kind
 make -C steps/merge/mergekit/skypilot test               # Mode 1 tests + build tests
 make -C steps/merge/mergekit/skypilot test TESTS=test/slurm
+make -C steps/merge/mergekit/skypilot test TESTS=test/slurm-templated   # after make templated-envs
 make -C steps/merge/mergekit/skypilot test-mergekit      # the real-MergeKit tests (below)
 ```
 

@@ -157,6 +157,19 @@ def test_skip_message_names_the_missing_file(empty_home: Path) -> None:
     message = str(info.value)
     assert str(empty_home) in message
     assert f"<dir>/{_NAME}.yaml" in message
+    assert "old GB home layout" not in message
+
+
+def test_skip_message_points_at_an_old_layout_copy(empty_home: Path) -> None:
+    """A home still in the pre-#886 layout is named, so re-running the setup moves it."""
+    old = empty_home / "local-space/overlay/home/environments" / _NAME
+    old.mkdir(parents=True)
+    (old / "environment.yaml").write_text("name: x\n")
+    with pytest.raises(pytest.skip.Exception) as info:
+        skip_unless_templated_env(_NAME)
+    message = str(info.value)
+    assert "old GB home layout" in message
+    assert str(old) in message
 
 
 def test_pytest_runs_decorated_classes_when_rendered(
@@ -175,16 +188,86 @@ def test_pytest_skips_decorated_classes_when_not_rendered(
     pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(skipped=3)
 
 
-def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:
-    """GPU_CONSTRAINT "" leaves sbatch_options out of the rendered environment."""
-    params = yaml.safe_load(
-        (SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE).read_text(encoding="utf-8")
-    )
-    params["GPU_CONSTRAINT"] = ""
+def _render_slurm(tmp_path: Path, **overrides: str) -> dict:
+    """Render the skypilot-slurm template from its example parameters.
+
+    Args:
+        tmp_path: Where to write the parameter file and the rendered environment.
+        **overrides: Parameter values replacing the example's.
+
+    Returns:
+        The rendered environment, loaded.
+
+    Raises:
+        AssertionError: If the template does not render.
+    """
+    params = _example_params()
+    params.update(overrides)
     site = tmp_path / "params.yaml"
     site.write_text(yaml.safe_dump(params), encoding="utf-8")
     out = tmp_path / "environment.yaml"
     proc = render(site, out)
     assert proc.returncode == 0, proc.stderr
-    env = yaml.safe_load(out.read_text(encoding="utf-8"))
+    return yaml.safe_load(out.read_text(encoding="utf-8"))
+
+
+def _example_params() -> dict:
+    """The skypilot-slurm template's example parameters."""
+    return yaml.safe_load(
+        (SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE).read_text(encoding="utf-8")
+    )
+
+
+def _partitions(env: dict) -> dict:
+    """The ``partition_configs`` of the rendered environment's one cluster."""
+    (cluster,) = env["config"]["cloud_config"]["slurm"]["cluster_configs"].values()
+    return cluster["partition_configs"]
+
+
+def test_constraint_is_on_the_gpu_partition_only(tmp_path: Path) -> None:
+    """GPU_CONSTRAINT reaches GPU-partition jobs only, not every job."""
+    params = _example_params()
+    env = _render_slurm(tmp_path)
     assert "sbatch_options" not in env["config"]
+    parts = _partitions(env)
+    gpu, cpu = params["GPU_PARTITION"], params["CPU_PARTITION"]
+    assert parts[gpu]["sbatch_options"]["constraint"] == params["GPU_CONSTRAINT"]
+    assert "constraint" not in parts[cpu]["sbatch_options"]
+
+
+def test_cpu_steps_set_only_the_cpu_zone(tmp_path: Path) -> None:
+    """The CPU-only step types need no constraint cleared: the CPU partition has none."""
+    steps = _render_slurm(tmp_path)["config"]["steps"]
+    for slug in ("hfpull", "hfpush", "dpk"):
+        assert steps[slug] == {"zone": _example_params()["CPU_PARTITION"]}, slug
+
+
+def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:
+    """GPU_CONSTRAINT "" renders no constraint and no empty GPU partition block."""
+    env = _render_slurm(tmp_path, GPU_CONSTRAINT="")
+    assert "sbatch_options" not in env["config"]
+    assert _example_params()["GPU_PARTITION"] not in _partitions(env)
+    assert "constraint" not in str(env["config"])
+
+
+def test_one_partition_keeps_qos_and_constraint(tmp_path: Path) -> None:
+    """A site whose CPU and GPU partitions are one gets one block with both."""
+    params = _example_params()
+    gpu = params["GPU_PARTITION"]
+    env = _render_slurm(tmp_path, CPU_PARTITION=gpu)
+    assert _partitions(env)[gpu]["sbatch_options"] == {
+        "qos": params["CPU_QOS"],
+        "constraint": params["GPU_CONSTRAINT"],
+    }
+    # PyYAML keeps the last of two duplicate keys silently: count them in the text.
+    text = (tmp_path / "environment.yaml").read_text(encoding="utf-8")
+    assert text.count(f"\n            {gpu}:\n") == 1, text
+
+
+def test_eval_partition_gets_the_constraint(tmp_path: Path) -> None:
+    """An eval partition keeps the GPU constraint the env-wide setting gave it."""
+    env = _render_slurm(tmp_path, EVAL_PARTITION="eval", EVAL_QOS="evalq")
+    assert _partitions(env)["eval"]["sbatch_options"] == {
+        "qos": "evalq",
+        "constraint": _example_params()["GPU_CONSTRAINT"],
+    }

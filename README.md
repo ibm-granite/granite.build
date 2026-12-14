@@ -92,7 +92,7 @@ In a new terminal, run the following:
 git clone https://github.com/ibm-granite/granite.build.git
 cd granite.build
 
-# 2. Create the venv and install (no Artifactory or cloud creds needed)
+# 2. Create the venv and install (no cloud creds needed)
 make venv PYTHON=python3.13
 source .venv/bin/activate
 
@@ -194,7 +194,7 @@ For the full schema, see [`docs/builds/build-yaml-specification.md`](docs/builds
 | `scripts/` | Helper scripts including the standalone and SLURM demos. |
 | `k8s/` | Helm charts for production Kubernetes deployment. |
 | `.claude/` | Coding-agent config: [`skills/`](.claude/skills/) (Agent Skills a coding agent uses to drive granite.build — see [below](#coding-agent-skills)) and [`commands/`](.claude/commands/) (repo slash commands). |
-| `Makefile` | `make venv` (standalone) / `make ibm-venv`, `make image`, format/lint targets. |
+| `Makefile` | `make venv`, `make image`, format/lint targets. |
 
 ## Features
 

@@ -75,7 +75,7 @@ the old `dpk_config.input_path` keep validating. When `docs` is unbound the step
 With neither, the step refuses to run before it installs anything. The step accepts extra
 inputs (`allow_unknown: true`), so a recipe can bind other inputs purely to order targets.
 
-Filesystem-backed schemes (`hf://`, `env://`, `file://`, `s3://`, `lh://`) are staged by
+Filesystem-backed schemes (`hf://`, `env://`, `file://`, `s3://`) are staged by
 the assetstore before `run`; an `hf://` input is downloaded during `setup` automatically.
 
 ## Per-transform DPK documentation

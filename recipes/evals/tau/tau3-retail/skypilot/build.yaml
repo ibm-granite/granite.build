@@ -35,7 +35,7 @@ granite.build:
                   - env_name: EVAL_USER_API_KEY
             launcher_config:
               resources:
-                accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}
     tau3-retail:
