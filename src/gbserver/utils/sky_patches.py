@@ -41,7 +41,7 @@ from sky.utils import annotations, schemas
 
 logger = logging.getLogger(__name__)
 
-PINNED_SKYPILOT_VERSION = "0.14.2"
+PINNED_SKYPILOT_VERSION = "0.14.3"
 _PLUGIN_CLASS = f"{__name__}.SkyPatchesPlugin"
 _PLUGIN_NAME = "granite.build sky_patches"
 #: The variable naming the plugins config a starting API server reads. Public for
@@ -141,8 +141,6 @@ def _patch_slurm_provision() -> None:
     _rewrite(
         slurm_instance,
         "_create_virtual_instance",
-        # Reuse a CONFIGURING allocation instead of submitting a second one.
-        ("['pending', 'running'],", "['pending', 'configuring', 'running'],"),
         # Container init: drop dpkg statoverrides naming a missing group (they
         # abort every apt-get install), skip apt-get on images without it,
         # fall back to a host rsync, and create a $HOME the image lacks.
@@ -165,33 +163,6 @@ def _patch_slurm_provision() -> None:
             'mkdir -p "$HOME"\n'
             'echo \'alias sudo=""\' >> "$HOME/.bashrc"\n',
         ),
-        # Remove a stale global-scope enroot container before every launch,
-        # not only on snapshot restore, and fail the launch if that fails.
-        (
-            "            cluster_name_on_cloud)\n        if snapshot_manifest is None:\n",
-            "            cluster_name_on_cloud)\n"
-            "        remove_stale_script = (\n"
-            "            'while IFS= read -r c; do if [ \"$c\" = '\n"
-            "            + shlex.quote(global_enroot_name)\n"
-            "            + ' ]; then enroot remove -f \"$c\" || exit 1; fi; '\n"
-            "            'done < <(enroot list)')\n"
-            "        remove_stale_step = (\n"
-            "            f'srun --overlap --unbuffered --nodes={num_nodes} '\n"
-            "            '--ntasks-per-node=1 bash -c '\n"
-            "            + shlex.quote(remove_stale_script) + ' || exit 1')\n"
-            "        if snapshot_manifest is None:\n",
-        ),
-        (
-            "                f'CONTAINER_PIDS=()\\n'\n",
-            "                f'{remove_stale_step}\\n'\n"
-            "                f'CONTAINER_PIDS=()\\n'\n",
-        ),
-        (
-            "                f'srun --overlap --unbuffered --nodes={num_nodes} '\n"
-            "                f'--ntasks-per-node=1 bash -c '\n"
-            "                f'{shlex.quote(remove_stale_container_script)}',\n",
-            "                remove_stale_step,\n",
-        ),
         # enroot injects the NVIDIA driver only when NVIDIA_VISIBLE_DEVICES is
         # set; images not built on a CUDA base leave it unset.
         (
@@ -210,17 +181,8 @@ def _patch_slurm_provision() -> None:
             "               if accelerator_count > 0 else '') +\n",
         ),
     )
-    _rewrite(
-        slurm_instance,
-        "query_instances",
-        (
-            "        'pending': status_lib.ClusterStatus.INIT,\n",
-            "        'pending': status_lib.ClusterStatus.INIT,\n"
-            "        'configuring': status_lib.ClusterStatus.INIT,\n",
-        ),
-    )
-    # Node cleanup is skipped for duplicates; the stale-container removal
-    # above clears their enroot containers on the next launch.
+    # Node cleanup is skipped for duplicates; the next launch removes their
+    # stale enroot containers.
     # A leaked same-named allocation (e.g. a launch that failed before its job
     # id was recorded) made teardown assert and cancel nothing. Cancel them all
     # with a plain scancel; their EXIT traps still run.
@@ -603,6 +565,9 @@ def _kubeconfig_keyed(cached: Any) -> Callable:
     wrapper.cache_clear = keyed.cache_clear  # type: ignore[attr-defined]
     wrapper.cache_info = keyed.cache_info  # type: ignore[attr-defined]
     wrapper.cache_parameters = keyed.cache_parameters  # type: ignore[attr-defined]
+    # Safe to keep across sync refreshes: the key includes KUBECONFIG.
+    if hasattr(cached, "keep_if"):
+        wrapper.keep_if = cached.keep_if  # type: ignore[attr-defined]
     wrapper.gbserver_kubeconfig_keyed = True  # type: ignore[attr-defined]
     register = (
         annotations._register_functions_need_reload_cache  # pylint: disable=protected-access

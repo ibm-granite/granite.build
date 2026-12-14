@@ -459,6 +459,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data-processing job can legitimately run longer. **Upgrade:** re-run `make templated-envs`.
   Existing parameter files keep rendering without `IO_TIME_LIMIT`.
 
+- **SkyPilot 0.14.3**: `sky_patches` drops two SLURM fixes the release now has (reusing a
+  `CONFIGURING` allocation, removing a stale enroot container before every launch). The
+  `KUBECONFIG`-keyed Kubernetes caches keep the release's `keep_if`, so sync requests reuse
+  clients while the kubeconfig is unchanged. From the release: SkyPilot's provisioning commands
+  time out after 30 minutes (`provision.setup_command_timeout`, `0` disables) and internal file
+  mounts after 10 minutes per operation (`provision.file_mount_timeout`); `sbatch_options.gres`
+  passes non-GPU entries through; `requeue` is dropped; a cancelled SLURM allocation exits with
+  its last task's exit code, not 0. **Upgrade:** `make venv`, then `sky api stop`.
+
+- **FastAPI pin lifted**: `fastapi[standard]==0.144.0` becomes `>=0.168.1` (core and `analytics`),
+  and the `opentelemetry<1.46` caps it needed go too. SkyPilot fixed the `prefix=` startup failure
+  in 0.14.1.
+
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
