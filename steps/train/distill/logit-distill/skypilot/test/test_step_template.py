@@ -1354,8 +1354,8 @@ class TestSlurmExecutorEnv:
 # legitimately alter the no-train_dir render, each named in its commit: the shared
 # completeness rule in the watcher, the move-aside's skip for seeded checkpoints, the
 # watcher's backgrounded, killable sleep (the emit cases only), the LSF wording
-# cleanup (run-block comments reworded), and the LSF removal (resume token no longer
-# reads LSB_JOBID).
+# cleanup (run-block comments reworded), the LSF removal (resume token no longer
+# reads LSB_JOBID), and the SkyPilot-LSF removal's comment rewording.
 _GOLDEN = Path(__file__).resolve().parent / "golden_run_scripts.json"
 
 

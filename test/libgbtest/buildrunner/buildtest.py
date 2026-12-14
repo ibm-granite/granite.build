@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, List, Optional, Self, Union
 
 import pytest
 import yaml
+from libgbtest import fixture_render
 from libgbtest.abort_cleanup import (
     CleanupWatchdog,
     SerializedCleanup,
@@ -35,7 +36,6 @@ from libgbtest.buildrunner.utils import (
     gb_cluster_login,
     is_buildrunner_pod_finished,
 )
-from libgbtest import fixture_render
 from libgbtest.constants import (
     GBTEST_JOB_TERMINATION_TIMEOUT_SECONDS,
     GBTEST_SKIP_BUILD_TEARDOWN,

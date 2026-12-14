@@ -5,24 +5,24 @@ version: 1.0.0
 # `environment_configs.Skypilot.subtypes` below).
 #
 # Division of labour, which is what keeps this step small: the provisioner
-# (LSF's bsub/blaunch/enroot, or SLURM's sbatch/srun/pyxis) already owns job
-# submission, the multi-node fan-out, and container image import/creation. The
-# per-node topology this step reads (SKYPILOT_NODE_RANK / _NUM_NODES /
-# _NODE_IPS / _NUM_GPUS_PER_NODE) is SkyPilot's own generic, backend-agnostic
-# set — confirmed present on both subtypes directly from `sky`'s own source
-# (`sky/backends/task_codegen.py`; SLURM's executor re-asserts rank/node-count/
-# node-ips at run time in `sky/skylet/executor/slurm.py`). `MASTER_ADDR`/
-# `MASTER_PORT` have no SkyPilot-generic equivalent (LSF's own provisioner sets
-# them; SLURM's doesn't), so this step derives both itself from the generic
-# vars instead of reading provisioner-specific names — see the topology
-# snapshot below. This keeps the script itself ignorant of which subtype it is
-# running on: no `{% if %}`/subtype branching inside `run`, matching this
-# repo's convention (a prior attempt at subtype branching inside a shared
-# step, `dpk`'s CPU auto-sizing, was implemented and reverted as an
-# anti-pattern — "a default that helps on slurm and harms on kubernetes is
-# worse than none"). Genuinely subtype-specific concerns (NCCL tuning) stay
-# out of this step entirely and come from each environment's own
-# `nccl_tuning_file`, the same way LSF's already does.
+# (SLURM's sbatch/srun/pyxis; SkyPilot-LSF support was removed in #942)
+# already owns job submission, the multi-node fan-out, and container image
+# import/creation. The per-node topology this step reads (SKYPILOT_NODE_RANK /
+# _NUM_NODES / _NODE_IPS / _NUM_GPUS_PER_NODE) is SkyPilot's own generic,
+# backend-agnostic set — confirmed present on the slurm subtype directly from
+# `sky`'s own source (`sky/backends/task_codegen.py`; SLURM's executor
+# re-asserts rank/node-count/node-ips at run time in
+# `sky/skylet/executor/slurm.py`). `MASTER_ADDR`/`MASTER_PORT` have no
+# SkyPilot-generic equivalent (SLURM's provisioner doesn't set them), so this
+# step derives both itself from the generic vars instead of reading
+# provisioner-specific names — see the topology snapshot below. This keeps the
+# script itself ignorant of which subtype it is running on: no `{% if %}`/
+# subtype branching inside `run`, matching this repo's convention (a prior
+# attempt at subtype branching inside a shared step, `dpk`'s CPU auto-sizing,
+# was implemented and reverted as an anti-pattern — "a default that helps on
+# slurm and harms on kubernetes is worse than none"). Genuinely
+# subtype-specific concerns (NCCL tuning) stay out of this step entirely and
+# come from each environment's own `nccl_tuning_file`.
 #
 # So the launcher scripts from the ansible path are NOT ported here — this step
 # replaces only their inner logic: render the trainer's config, then start
@@ -395,11 +395,11 @@ inputs:
     # trainer is given the address on gold.py's command line. Unbound keeps the
     # in-allocation split that gold_config.vllm_num_servers alone selects.
     #
-    # SLURM is the tested path and the `lsf` subtype is kept as work in
-    # progress (SkyPilot-LSF support was removed in #942 and no LSF cluster is
-    # available). The trainer pushes updated student weights to the server over
-    # NCCL (the trainer's VLLM_NCCL_COORDINATOR_PORTS), so an external server
-    # means a NCCL process group spanning two allocations.
+    # SLURM is the only supported subtype: the `lsf` subtype was dropped when
+    # SkyPilot-LSF support was removed in #942. The trainer pushes updated
+    # student weights to the server over NCCL (the trainer's
+    # VLLM_NCCL_COORDINATOR_PORTS), so an external server means a NCCL process
+    # group spanning two allocations.
     vllm:
       type: fileset
       accept: [binding]
@@ -492,8 +492,8 @@ environment_configs:
             {% endfor %}
 
             # This node's rank. SKYPILOT_NODE_RANK is SkyPilot's own generic var,
-            # confirmed present in sky/backends/task_codegen.py — unlike RANK, which
-            # only the LSF provisioner sets.
+            # confirmed present in sky/backends/task_codegen.py — unlike RANK,
+            # which SLURM's provisioner does not set.
             NODE_RANK="${SKYPILOT_NODE_RANK:-0}"
             {%- if rollout_stop %}
 
@@ -1142,8 +1142,8 @@ environment_configs:
                 # own /etc/ld.so.cache misses libcuda.so and Triton's driver
                 # discovery (which checks `ldconfig -p` before falling back to
                 # LD_LIBRARY_PATH) fails with "libcuda.so cannot found!".
-                # Unconditional and harmless where the gap doesn't exist (LSF,
-                # or a cache that's already current) — see
+                # Unconditional and harmless where the gap doesn't exist (a
+                # cache that's already current) — see
                 # steps/train/distill/images/gpu/README.md.
                 ldconfig 2>/dev/null || true
                 exec "$PYBIN" -m gb_steps_post_training.distillation.run_vllm_serve \

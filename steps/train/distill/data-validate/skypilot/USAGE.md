@@ -124,7 +124,7 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 4}
             launcher_config:
-              resources: {memory: 32}
+              resources: {zone: "{{ environment.variables.CPU_PARTITION }}", memory: 32}
             pin_check_config:
               corpus_dir: <shared-fs>/run/corpus
               teacher_model: <shared-fs>/models/<model>

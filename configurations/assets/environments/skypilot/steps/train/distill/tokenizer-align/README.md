@@ -159,7 +159,7 @@ granite.build:
                 memory: 64
             align_config:
               out_dir: "my-run/align"
-              chat_template: "<shared-fs>/chat_templates/granite_4_role_generation.jinja"
+              chat_template: "/<shared-fs>/chat_templates/granite_4_role_generation.jinja"
               require_chatml: false
               verify: true
               dry_run: false
@@ -231,7 +231,7 @@ retagged student (when `verify` is true and not a dry run), `[4/4]` masking cont
 
 - **Use an absolute path.** The default is empty: the images carry no model-specific
   template. The shipped recipes pass an absolute path, e.g.
-  `<shared-fs>/chat_templates/granite_4_role_generation.jinja` (granite-4.0's
+  `/<shared-fs>/chat_templates/granite_4_role_generation.jinja` (granite-4.0's
   own template with `{% generation %}` markers added around the assistant span and nothing
   else changed).
 - **Empty** => `--no-chat-template` plus a loud warning: the student then has no template,
