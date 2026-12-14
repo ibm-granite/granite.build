@@ -5,7 +5,7 @@ distillation, or anything else that writes `checkpoint-N/` directories) into a
 self-contained, downloadable HuggingFace model directory. It selects the checkpoint, prunes
 resume state, normalises the tokenizer and model config for publishing, and asserts the
 result loads. It is not a weight converter, needs no GPU, and runs in its own small CPU
-image on SkyPilot's SLURM and LSF backends. SLURM is the tested path (see below); the
+image on SkyPilot's SLURM backend. SLURM is the tested path (see below); the
 `lsf` subtype and its LSF build test are kept as work in progress — SkyPilot-LSF support
 was removed in #942 and no LSF cluster is available, so they cannot run today.
 

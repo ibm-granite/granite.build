@@ -70,8 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
   and hf-export) pull `HuggingFaceTB/everyday-conversations-llama3.1-2k` (#836):
   its `messages` column is already in data-prep's format (string
-  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0, which
-  needs no attribution. The Hub dataset is a directory of Parquet files, but
+  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0. The
+  Hub dataset is a directory of Parquet files, but
   `data-prep`'s `--dataset` only reads a `.jsonl` file, so each fixture has a
   `dataset-jsonl` target that runs `space://steps/command` on the CPU partition
   (using the data-prep CPU image

@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Ported from an earlier step collection.
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-logit-precompute/test/test_precompute_logits.py).
 
 Divergence, about path resolution rather than behaviour: the original's sys.path inserts are
 removed; conftest.py resolves the step's own src/ and the shared distillation package from
 the in-repo steps/train/distill/src.
 
-The upstream revision this was ported from is not recorded in this repo, so a re-sync is
-not possible: treat this copy as the source of truth and change it here.
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
 """Unit tests for teacher-logits.

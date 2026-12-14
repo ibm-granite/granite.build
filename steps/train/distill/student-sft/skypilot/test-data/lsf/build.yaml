@@ -22,8 +22,9 @@ granite.build:
         teacher:
           uri: "env:///proj/granite-build/g4os/models/granite-4.2-3b-nothink"
           type: model
-        # DENSE (granite / GraniteForCausalLM), and that matters for the eval
-        # target downstream rather than for align itself. The only genuinely
+        # DENSE (granite / GraniteForCausalLM), and that matters for the
+        # train-sft target downstream rather than for align itself: train-sft
+        # instantiates the student. The only genuinely
         # un-retagged base model on this cluster,
         # granite-4.0-1b-base-prerelease-castlerock-final, is granitemoehybrid —
         # and a hybrid model makes transformers lazily load
@@ -34,8 +35,8 @@ granite.build:
         # why the real training runs never hit it.
         #
         # The retag is therefore near-a-no-op here (this student is already aligned
-        # to the 4.2 tokenizer). That is fine for THIS fixture, whose subject is the
-        # eval target: what it needs is a dense, tokenizer-matched student carrying
+        # to the 4.2 tokenizer). That is fine for THIS fixture, whose subject is
+        # train-sft: what it needs is a dense, tokenizer-matched student carrying
         # a chat template with {% generation %} markers, which align installs.
         # tokenizer-align's OWN fixture keeps the hybrid student on purpose,
         # because that is what exercises a real retag (transplant=12, mean_init=4) —

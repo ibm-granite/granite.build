@@ -99,10 +99,7 @@ granite.build:
                 with open(out_path, "w") as out:
                     for msgs in df["messages"]:
                         if hasattr(msgs, "tolist"):
-                            try:
-                                msgs = msgs.tolist()
-                            except Exception:
-                                pass
+                            msgs = msgs.tolist()
                         obj = {"messages": msgs}
                         json.dump(obj, out, ensure_ascii=False)
                         out.write("\n")

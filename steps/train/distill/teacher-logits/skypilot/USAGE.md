@@ -126,7 +126,7 @@ granite.build:
         corpus:
           binding: corpus.corpus            # a space://steps/train/distill/data-prep target
         teacher:
-          uri: "env://<shared-fs>/models/teacher"
+          uri: "env:///<shared-fs>/models/teacher"
           type: model
         teacher_tokenizer:
           binding: align.teacher_overlay    # a space://steps/train/distill/tokenizer-align target
@@ -155,7 +155,7 @@ granite.build:
 | | |
 |---|---|
 | **Type** | `data_generation` — it samples from a model (the distinction the `space://steps/train/distill/data-prep` step draws from the other side) |
-| **Environment** | SkyPilot / SLURM; LSF work in progress (`subtypes: [lsf, slurm]`) |
+| **Environment** | SkyPilot / SLURM; LSF work in progress (`subtypes: [lsf, slurm]`) — SLURM is the intended tested path, but this step has no SLURM build test and its recorded smoke run was on LSF (below) |
 | **Image** | `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (prebuilt; builds none) |
 | **GPU** | yes — this is the only step that holds the teacher without a student |
 | **Nodes** | 1 only; more is refused, and the reason is unusual (below) |
@@ -228,10 +228,11 @@ the index to a span one token off. It is therefore carried as single-quoted YAML
 literal backslash-n, decoded once by the launcher inside the container. The same transport is
 used by the `space://steps/train/distill/student-sft` step, whose README has the full account.
 
-### Verified on a cluster run (LSF)
+### Verified on a cluster run (LSF only)
 
-A one-off LSF run (SLURM not yet exercised for this step) — one H100, the 64-row
-smoke corpus, a dense 3B teacher, the
+The recorded verification is a one-off LSF run — SLURM is the intended tested path,
+but this step has no SLURM build test and SLURM has not been exercised for it. The
+run: one H100, the 64-row smoke corpus, a dense 3B teacher, the
 `teacher_overlay` output of `space://steps/train/distill/tokenizer-align` as the separate tokenizer:
 
 ```
@@ -256,7 +257,7 @@ Forcing them needs a larger corpus or a far smaller `shard_target_tokens`.
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+preserves the cluster behaviour the recorded (LSF) run validated: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the
