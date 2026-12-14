@@ -202,11 +202,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
 
-- **The distill and hf-export SLURM build tests use a licensed dataset (#836)**: the five
+- **The distill and hf-export SLURM build tests pull a small Apache-2.0 dataset in
+  data-prep's format (#836)**: the five
   new fixtures that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
   and hf-export, added under #945 above) pull
-  `HuggingFaceTB/everyday-conversations-llama3.1-2k` (Apache-2.0, ungated), a different
-  dataset from the unlicensed one the removed LSF fixtures pulled. The Hub dataset is a
+  `HuggingFaceTB/everyday-conversations-llama3.1-2k`: its `messages` column is already in
+  data-prep's format (string `role`/`content`), it is small (2.2 MB of Parquet) and it is
+  Apache-2.0, which needs no attribution. The Hub dataset is a
   directory of Parquet files, but `data-prep`'s `--dataset` only reads a `.jsonl` file, so
   each fixture has a `dataset-jsonl` target that runs `space://steps/command` on the CPU
   partition (using the data-prep CPU image
