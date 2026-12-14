@@ -188,16 +188,13 @@ are published with SBOMs like the family images.
 Each image's main venv and its side venvs (bfcl-v3 and bfcl-v4, the nemoskills COMET and
 sandbox venvs, the mcpmark harness and postgres-mcp venvs). The eval base images
 (`steps/eval/images/base/{gpu,cpu}`) are part of the 27 above: they carry the harness
-venv and, on GPU, vLLM 0.33.0 at torch 2.14.0; the versions for “every eval image”
-below are also in the respective base, and the family images inherit them. New in
-this stack versus main (vLLM 0.27.1 → 0.33.0, torch 2.13 → 2.14): `instanttensor`
-0.2.3, `mcp-types` 2.3.0, `nccl-extensions` 0.2.0, `oss-harmony` 0.0.12 (replacing
-`openai-harmony`); gone: `openai-harmony`, `nvidia-cuda-nvdisasm`, `pyelftools`.
-All four were checked on PyPI (declared license Apache-2.0, MIT, Apache-2.0 and no
-declared license with an Apache-2.0 LICENSE in the wheel, respectively) and found
-permissive, so they need no row; their wheels bundle only their own `*.so` and a
-LICENSE or SBOM. The major bumps (sentry-sdk 3.0.2, huggingface-hub 2.5.0, openai
-3.63.0, anthropic 2.17.0, mcp 2.3.0, protobuf 7.36.2, tokenspeed-mla 2.0.3, torchcodec
+venv and, on GPU, vLLM 0.33.0 at torch 2.14.0. Checked on PyPI for the eval stack
+(vLLM 0.33.0, torch 2.14.0): `instanttensor` 0.2.3 (Apache-2.0), `mcp-types` 2.3.0
+(MIT), `nccl-extensions` 0.2.0 (Apache-2.0), `oss-harmony` 0.0.12 (no declared
+license; the wheel carries an Apache-2.0 LICENSE) — all permissive, so no row; their
+wheels bundle only their own `*.so` and a LICENSE or SBOM. The major bumps
+(sentry-sdk 3.0.2, huggingface-hub 2.5.0, openai 3.63.0, anthropic 2.17.0,
+mcp 2.3.0, protobuf 7.36.2, tokenspeed-mla 2.0.3, torchcodec
 1.0.0, cachetools 8.0.5, multidict 7.2.1, flashinfer-python 0.7.2.post1, vllm 0.33.0,
 torch 2.14.0) were likewise checked and found permissive (MIT, Apache-2.0, BSD).
 
