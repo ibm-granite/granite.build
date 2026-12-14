@@ -37,6 +37,20 @@ The vLLM venv's `bin` is deliberately **not** on `PATH` — the harness venv mus
 never import vLLM. Instead the image sets
 `ENV GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm`, the absolute path
 `serving.py` starts it through (`os.environ.get("GRANITE_EVALS_VLLM")`).
+The step templates also export it, right after the `PATH` re-export in their
+run scripts: the same enroot layer flattening that can lose the image's
+`ENV PATH` can lose this one too, and `serving.py` would then fall back to a
+bare `vllm`, which the harness venv does not have.
+
+The vLLM env's lock resolves dnspython 2.9.2 — the lowest release fixing the
+advisory that #771 floored (`dnspython>=2.9.2`, then in every GPU image and
+bfcl) — but that floor is gone with this change: the core lock resolves no
+dnspython at all any more (it came in only through vLLM's serve extra), so
+there is nothing left to floor there. The floor belongs in
+`vllm/pyproject.toml`, so a later re-lock of the vLLM env cannot move
+dnspython back below its fix; that file's sha256 is baked into the published
+base images as the lock-hash label, so the floor is added with the next base
+rebuild, not now.
 
 ### Why one RUN and one cache
 

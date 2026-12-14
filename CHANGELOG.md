@@ -334,7 +334,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
   family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
   0.23.2 → 0.23.3 (triton and the CUDA wheels with them); the CPU images of bird, ifbench
-  and nemoskills move the same, and swebench's and tau's tokenizers only. Every family Dockerfile now
+  and nemoskills move the same, and swebench's and tau's tokenizers only. The CUDA runtime
+  stays at 13.0 (cuda-toolkit 13.0.3.0, which torch 2.13.0 already depended on), so the
+  minimum NVIDIA driver the images need is unchanged. Every family Dockerfile now
   builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
   only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
   cannot carry an overlay whiteout, the image gate refuses an image with one, and a

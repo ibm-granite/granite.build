@@ -56,6 +56,11 @@ ARG ENROOT_VERSION=4.2.1
 ARG ENROOT_SHA256_AMD64=5955c51e88df0c5ed538d87abb5264609d4bad55fa8570745ed5d4ec66c8ab91
 ARG ENROOT_SHA256_ARM64=267018b335815a6b32a562915de1f3fad579f7c9d6748e98c62e7369b40be421
 
+# The arm64 branch of the case below is unreachable today: the vLLM env's lock
+# (images/base/vllm) resolves for x86_64 only (its pyproject.toml's
+# `environments`), so a build for aarch64 would fail at this Dockerfile's later
+# `uv sync --locked` before anything downstream. The branch is kept for when the
+# vLLM env gains aarch64 coverage (the enroot .deb itself exists for arm64).
 # gcc, g++ and libc6-dev are run-time packages here, not build tools: when the model is
 # served, Triton (vLLM's kernels) compiles its launchers with the system C compiler and
 # torch.compile's Inductor any host-side code with the C++ one. libc6-dev brings the
