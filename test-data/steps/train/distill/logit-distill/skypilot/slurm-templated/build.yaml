@@ -132,10 +132,14 @@ granite.build:
     gold-smoke:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
+        # Full models: the overlays from align carry tokenizer files only, so
+        # the teacher is pulled directly from HF and the student is the
+        # retagged model that align re-embedded onto the teacher's tokenizer.
         teacher:
-          binding: align.teacher_overlay
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
         student:
-          binding: align.student_overlay
+          binding: align.retagged_student
         corpus:
           binding: corpus.corpus
       outputs:

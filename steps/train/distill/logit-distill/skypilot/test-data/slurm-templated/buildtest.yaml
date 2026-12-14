@@ -35,7 +35,7 @@ target_expectations:
     input_artifact_count: 2
     output_artifact_count: 1
   - target_name: gold-smoke
-    step_count: 1                # all inputs are bindings, no hfpull  # provisional, calibrate on the cluster
+    step_count: 2                # hfpull(teacher) + step — derived from fixture, not calibrated on a run
     input_artifact_count: 3
     output_artifact_count: 1
     expected_steps:
