@@ -1,4 +1,4 @@
-# logit-distill (SkyPilot / SLURM)
+# logit-distill (SkyPilot / SLURM and LSF)
 
 Distils a small **student** from a larger **teacher** with the GOLD trainer (generalized
 JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot SLURM

@@ -134,7 +134,7 @@ class TestLauncher:
     def test_slurm_only(self, step):
         """The contract assumes the SLURM provisioner's identity-mounted
         shared-filesystem workdir."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         """A non-image step: no Dockerfile, so no ${IMAGE_REF} to substitute."""

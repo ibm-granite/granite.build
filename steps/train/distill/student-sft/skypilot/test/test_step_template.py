@@ -138,7 +138,7 @@ class TestResponseTemplateNewline:
 
 class TestLauncher:
     def test_slurm_only(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         assert launcher["image_id"].startswith("docker:")

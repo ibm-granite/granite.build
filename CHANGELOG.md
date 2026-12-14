@@ -52,7 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `steps/train/distill/{data-prep,logit-distill,student-sft,teacher-divergence,
   tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
   build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
-  `test/steps/` and `test-data/steps/`) replaces the removed LSF ones. Marked `ibm`
+  `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
+  the LSF build test (`skypilot/test/lsf/`, `skypilot/test-data/lsf/`) are kept as
+  work in progress — SkyPilot-LSF support was removed from the SkyPilot environment
+  in #942 and no LSF cluster is available, so they cannot run today (they skip unless
+  a `skypilot-lsf` templated environment is rendered). Marked `ibm`
   and extended-only; skips on CI and until the `skypilot-slurm` templated environment
   is rendered with `make templated-envs`. The fixtures mount the granite-4.0
   `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
@@ -830,14 +834,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
-- **The LSF build tests of the distill steps and hf-export.** There is no LSF cluster to run
-  them on any more. Removed, in each of `steps/train/distill/{data-prep,logit-distill,
-  student-sft,teacher-divergence,tokenizer-align}` and `steps/aux/hf-export`, both the
-  `skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
-  copies under `test/steps/` and `test-data/steps/`. SLURM build tests replace them
+- **The LSF build tests of the distill steps and hf-export.** SLURM is the tested path
   (`skypilot/test/slurm-templated/`, published under `test/steps/`; marked `ibm` and
   extended-only, they skip until the `skypilot-slurm` templated environment is rendered
-  with `make templated-envs`); their unit and step-template tests remain.
+  with `make templated-envs`); the `lsf` subtype and the LSF build test
+  (`skypilot/test/lsf/` sources with their `skypilot/test-data/lsf/` fixtures and the published
+  copies under `test/steps/` and `test-data/steps/`) are kept as work in progress — SkyPilot-LSF
+  support was removed from the SkyPilot environment in #942 and no LSF cluster is available, so
+  they cannot run today (they skip unless a `skypilot-lsf` templated environment is rendered).
+  Their unit and step-template tests remain.
 - **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
   for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
   config that still sets it is not an error: the value is ignored.

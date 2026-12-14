@@ -1,4 +1,4 @@
-# student-sft (SkyPilot / SLURM)
+# student-sft (SkyPilot / SLURM and LSF)
 
 Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on
 the SLURM SkyPilot environment, on one GPU node, in the prebuilt

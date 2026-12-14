@@ -202,7 +202,7 @@ class TestStepDeclaration:
         aws/kubernetes: the image is an SM90 build
         that cannot run on A100, and those subtypes aren't validated for this
         step yet."""
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_no_setup_phase(self, launcher):
         """The trainer is baked into the image, so there is nothing to clone or

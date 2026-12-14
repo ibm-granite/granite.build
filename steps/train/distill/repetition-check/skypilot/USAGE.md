@@ -1,4 +1,4 @@
-# repetition-check (SkyPilot / SLURM)
+# repetition-check (SkyPilot / SLURM and LSF)
 
 Asks whether a trained model still writes usable text. It greedy-decodes eight raw
 prompts (code in five languages and three short prose prompts) from each checkpoint in a

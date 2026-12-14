@@ -1,4 +1,4 @@
-# tokenizer-align (SkyPilot / SLURM)
+# tokenizer-align (SkyPilot / SLURM and LSF)
 
 Makes a raw Granite base student able to speak the teacher's chat format, and emits the
 three tokenizer artifacts every later distillation step reads: the student re-embedded

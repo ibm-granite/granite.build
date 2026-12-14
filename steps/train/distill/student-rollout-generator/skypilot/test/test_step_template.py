@@ -59,7 +59,7 @@ class TestShape:
     def test_it_is_a_slurm_skypilot_service(self, step):
         assert step["name"] == "student-rollout-generator"
         assert step["type"] == "SERVICE"
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
 
     def test_it_declares_both_outputs(self, step):
         """The URL for the trainer, the cluster name for teardown. An undeclared

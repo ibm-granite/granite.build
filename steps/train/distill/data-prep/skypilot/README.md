@@ -45,6 +45,14 @@ test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
 the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
 `PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
 
+### LSF build test (work in progress)
+
+`test/lsf/test_skypilot_lsf_distill_corpus_prep.py` is kept as work in progress
+alongside the SLURM build test above, which is the tested path. SkyPilot-LSF
+support was removed from the SkyPilot environment in #942 and no LSF cluster is
+available, so it cannot run today (it skips unless a `skypilot-lsf` templated
+environment is rendered and `GB_STEP_BLUEVELA_BUILD` is set).
+
 ## Publishing
 
 ```bash
@@ -52,4 +60,4 @@ make space && make test && make publish-step && make check-published
 ```
 
 Publishes to `configurations/assets/environments/skypilot/steps/train/distill/data-prep/`; the
-step gates itself with `subtypes: [slurm]`.
+step gates itself with `subtypes: [lsf, slurm]`.

@@ -1,11 +1,13 @@
-# hf-export (SkyPilot / SLURM)
+# hf-export (SkyPilot / SLURM and LSF)
 
 Packages one `checkpoint-N` of an HF Trainer or accelerate training run (SFT,
 distillation, or anything else that writes `checkpoint-N/` directories) into a
 self-contained, downloadable HuggingFace model directory. It selects the checkpoint, prunes
 resume state, normalises the tokenizer and model config for publishing, and asserts the
 result loads. It is not a weight converter, needs no GPU, and runs in its own small CPU
-image on SkyPilot's SLURM backend.
+image on SkyPilot's SLURM and LSF backends. SLURM is the tested path (see below); the
+`lsf` subtype and its LSF build test are kept as work in progress — SkyPilot-LSF support
+was removed in #942 and no LSF cluster is available, so they cannot run today.
 
 > **Moved from `space://steps/distill/hf-export`.** The step is the same, with the same
 > config and the same inputs and outputs; only the URI and the image changed. A recipe
@@ -254,7 +256,7 @@ capability evaluation — it is what makes the checkpoint loadable by anything b
 
 ### Runtime
 
-- **Type** `data_processing`; **environment** SkyPilot / SLURM (`subtypes: [slurm]`).
+- **Type** `data_processing`; **environment** SkyPilot, SLURM and LSF (`subtypes: [lsf, slurm]`).
 - **Image** `quay.io/granitebuild/steps/aux/hf-export`, this step's own CPU image
   (the version is pinned in `step.yaml`), built from the Dockerfile next to the step: Python 3.12 with `transformers`, `tokenizers`,
   `safetensors` and `huggingface-hub`, hash-locked in `requirements.lock`. No torch.

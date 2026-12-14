@@ -1,4 +1,4 @@
-# teacher-logits (SkyPilot / SLURM)
+# teacher-logits (SkyPilot / SLURM and LSF)
 
 Runs the teacher **once** over the corpus and keeps the top-K logits per assistant token, so a
 later training run can do forward KL against a file instead of holding the teacher in memory.
