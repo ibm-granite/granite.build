@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Containerized command-step target on BlueVela SLURM (via Skypilot) with real hf:// I/O.
+"""Containerized command-step target on a templated SLURM site (via Skypilot) with real hf:// I/O.
 
-Runs a single `command` step against the BlueVela SLURM environment
+Runs a single `command` step against the rendered `skypilot-slurm` template
 (space://home/environments/skypilot-slurm, resolved through this repo's public space
-— see the naming note in docs/environments/skypilot-slurm.md), which reaches
-BlueVela's SLURM login node (login1) over SSH and submits to the `cpu`
-partition (the step's `zone: cpu`, overriding the environment's `gpu-mid`). The command runs INSIDE a container
-image (`command_config.image` is set, so image_id resolves to docker:<image>),
-which on SLURM requires the Pyxis SPANK plugin — BlueVela provides it (unlike the
-bare-host local Docker fixture under test/integration/standalone/.../skypilot_slurm).
+— see the naming note in docs/environments/skypilot-slurm.md), which reaches the
+site's SLURM login nodes over SSH and submits to its CPU partition: the step's
+`zone: "{{ environment.variables.CPU_PARTITION }}"` overrides the environment's
+default GPU partition. The command runs INSIDE a container image
+(`command_config.image` is set, so image_id resolves to docker:<image>), which on
+SLURM requires the Pyxis SPANK plugin on the site (unlike the bare-host local Docker
+fixture under test/integration/standalone/.../skypilot_slurm).
 
 The target declares real hf:// input and output alongside an env:// no-op pair, so
 buildrunner auto-queues an hfpull before and an hfpush after the command

@@ -49,7 +49,7 @@ granite.build:
               # Run the verification + command INSIDE a container image. On SLURM
               # this goes through Pyxis (bluevela's container runtime), so the
               # file_mounts payload must be visible from within the container.
-              # Matches the sibling slurm_templated 1step image (proven to run on
+              # Matches the sibling skypilot_slurm_templated 1step image (proven to run on
               # this path — see the constants.py `which`/env patch note).
               image: quay.io/itsme/debian:slim
               command: >-

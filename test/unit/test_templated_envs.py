@@ -252,6 +252,15 @@ def test_cpu_steps_set_only_the_cpu_zone(tmp_path: Path) -> None:
     assert steps["dpk"] == {"zone": cpu}
 
 
+def test_io_time_limit_parameter_overrides_the_default(tmp_path: Path) -> None:
+    """IO_TIME_LIMIT sets the four I/O steps' SLURM time limit, and only theirs."""
+    steps = _render_slurm(tmp_path, IO_TIME_LIMIT="02:00:00")["config"]["steps"]
+    for slug in ("hfpull", "hfpush", "s3pull", "s3push"):
+        sbatch = steps[slug]["launcher_config"]["sbatch_options"]
+        assert sbatch == {"time": "02:00:00"}, slug
+    assert "launcher_config" not in steps["dpk"]
+
+
 def test_empty_gpu_constraint_renders_no_constraint(tmp_path: Path) -> None:
     """GPU_CONSTRAINT "" renders no constraint and no empty GPU partition block."""
     env = _render_slurm(tmp_path, GPU_CONSTRAINT="")

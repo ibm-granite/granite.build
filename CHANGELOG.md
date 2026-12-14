@@ -198,17 +198,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `skypilot/lsf_templated/` tests and fixtures are deleted rather than moved: SkyPilot-LSF
   support was removed (#942), so they could no longer run (#741).
 
-- **The `skypilot-slurm` template's I/O steps get a 45-minute SLURM time limit and the CPU
-  partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also set
-  `launcher_config.sbatch_options.time: "00:45:00"`, and new `s3pull` and `s3push` entries set the
-  same limit and `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's
-  `MaxTime` (days on some sites), so these small jobs could not backfill and waited on `Priority`
-  even with idle nodes. The limit counts from when the job starts (container import, SkyPilot
-  runtime setup, then the transfer), not queue time. **Behavior change:** the S3 pull and push
-  jobs now run on the CPU partition instead of the environment's default GPU partition, and a
-  transfer that runs past 45 minutes is killed by SLURM. A site that moves very large models
-  raises the value in the template. `dpk` gets no default, since a data-processing job can
-  legitimately run longer. **Upgrade:** re-run `make templated-envs`.
+- **The `skypilot-slurm` template's I/O steps get a SLURM time limit (`IO_TIME_LIMIT`, default
+  45 minutes) and the CPU partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also
+  set `launcher_config.sbatch_options.time` from the new optional `IO_TIME_LIMIT` parameter
+  (default `"00:45:00"`), and new `s3pull` and `s3push` entries set the same limit and
+  `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's `MaxTime` (days
+  on some sites), so these small jobs could not backfill and waited on `Priority` even with idle
+  nodes. The limit counts from when the job starts (container import, SkyPilot runtime setup,
+  then the transfer), not queue time. A build can't set these auto-queued steps' launcher config,
+  so a site that moves very large models sets `IO_TIME_LIMIT` in its parameter file. Keep it at
+  or below the CPU partition's `MaxTime`: SkyPilot does not clamp it, so a larger value leaves the
+  jobs pending or rejected. **Behavior change:** the S3 pull and push jobs now run on the CPU
+  partition instead of the environment's default GPU partition. A transfer that runs past the
+  limit is killed by SLURM and, since these steps always retry, relaunched up to the
+  environment's `retry.max_retries` times (20 in this template), so a limit that is too small
+  shows up as repeated relaunches rather than one clear failure. `dpk` gets no default, since a
+  data-processing job can legitimately run longer. **Upgrade:** re-run `make templated-envs`.
+  Existing parameter files keep rendering without `IO_TIME_LIMIT`.
 
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer

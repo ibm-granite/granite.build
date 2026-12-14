@@ -71,24 +71,31 @@ config:
   # one SkyPilot asks for the partition's MaxTime (often days), and the backfill
   # scheduler can't start a small job early in a gap, so it waits on Priority
   # even with idle nodes. The limit counts from when the job starts (container
-  # import, SkyPilot runtime setup, then the transfer), not queue time; 45 minutes
-  # covers test- and model-sized pulls and pushes. A build can't set these steps'
-  # launcher_config, so a site that moves very large models raises it here. dpk
-  # gets no default: it is a real data-processing step that can run far longer,
-  # and a build sets its own config.launcher_config.sbatch_options.time.
+  # import, SkyPilot runtime setup, then the transfer), not queue time. A build
+  # can't set these auto-queued steps' launcher_config, so the limit is the
+  # IO_TIME_LIMIT parameter (SLURM time format; default 45 minutes, which covers
+  # test- and model-sized pulls and pushes); a site that moves very large models
+  # raises it in its parameter file. Keep it at or below the CPU partition's
+  # MaxTime: SkyPilot does not clamp it, so a larger value leaves the jobs pending
+  # (PartitionTimeLimit) or rejected. A transfer that runs past the limit is
+  # killed and, since these steps always retry, relaunched up to
+  # retry.max_retries times, so a limit that is too small shows up as repeated
+  # relaunches rather than one clear failure. dpk gets no default: it is a real
+  # data-processing step that can run far longer, and a build sets its own
+  # config.launcher_config.sbatch_options.time.
   steps:
     hfpull:
       zone: $${CPU_PARTITION}
-      launcher_config: { sbatch_options: { time: "00:45:00" } }
+      launcher_config: { sbatch_options: { time: "$${IO_TIME_LIMIT | default("00:45:00")}" } }
     hfpush:
       zone: $${CPU_PARTITION}
-      launcher_config: { sbatch_options: { time: "00:45:00" } }
+      launcher_config: { sbatch_options: { time: "$${IO_TIME_LIMIT | default("00:45:00")}" } }
     s3pull:
       zone: $${CPU_PARTITION}
-      launcher_config: { sbatch_options: { time: "00:45:00" } }
+      launcher_config: { sbatch_options: { time: "$${IO_TIME_LIMIT | default("00:45:00")}" } }
     s3push:
       zone: $${CPU_PARTITION}
-      launcher_config: { sbatch_options: { time: "00:45:00" } }
+      launcher_config: { sbatch_options: { time: "$${IO_TIME_LIMIT | default("00:45:00")}" } }
     dpk:
       zone: $${CPU_PARTITION}
   # Import each container image once into a shared .sqsh and launch from that, instead

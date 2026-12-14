@@ -36,7 +36,7 @@ target_expectations:
             transform: tokenization2arrow
             validate: true
             dpk_image: us.icr.io/cil15-shared-registry/preprocessing-pipelines/tokenization-python:dpk-1.1.8
-# Same space as the sibling slurm_templated fixtures: this repo's public space.
+# Same space as the sibling skypilot_slurm_templated fixtures: this repo's public space.
 #   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
 #   * space://steps/data/dpk -> this repo's published dpk step
 # (An internal copy of this test in granite.build.internal keeps the remote

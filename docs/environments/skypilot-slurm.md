@@ -342,8 +342,9 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
 > on its GPU partition (BlueVela does: `sbatch: error: This job requests no GPUs, so it cannot
 > run in gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this
 > itself: its `config.steps` sends `hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` to
-> `CPU_PARTITION`, and gives the four I/O steps a 45-minute `sbatch_options.time` (see the time
-> limit note under [`sbatch_options`](#sbatch_options--slurm-sbatch-directives)). For any other
+> `CPU_PARTITION`, and gives the four I/O steps an `sbatch_options.time` (`IO_TIME_LIMIT`,
+> default 45 minutes; see the time limit note under
+> [`sbatch_options`](#sbatch_options--slurm-sbatch-directives)). For any other
 > step, such as `command`, only the build knows whether it needs a GPU, so a CPU-only step sets
 > its zone:
 >
@@ -399,8 +400,17 @@ Values use SLURM's own formats — e.g. `time` accepts bare minutes (`240`),
 > with a days-long limit waits on `Priority` even with idle nodes. The limit counts
 > from when the job starts (container import, SkyPilot's runtime setup on the node,
 > the step's `setup`, then its `run`), not time in the queue; a job that runs past it
-> is killed by SLURM. The `skypilot-slurm` template gives its I/O steps (`hfpull`,
-> `hfpush`, `s3pull`, `s3push`) `time: "00:45:00"` through `config.steps`; a build
+> is killed by SLURM. SkyPilot checks only the format of `time`, not that it fits the
+> partition, so a value above the partition's `MaxTime` leaves the job pending
+> (`PartitionTimeLimit`) or rejected.
+>
+> The `skypilot-slurm` template gives its I/O steps (`hfpull`, `hfpush`, `s3pull`,
+> `s3push`) a limit through `config.steps`, from the optional `IO_TIME_LIMIT`
+> parameter (default `"00:45:00"`). A build can't set those auto-queued steps'
+> `launcher_config`, so set `IO_TIME_LIMIT` in the site's parameter file to raise it
+> for very large transfers. These steps always retry, so a transfer killed at the
+> limit is relaunched, up to the environment's `retry.max_retries` times: a limit
+> that is too small shows up as repeated relaunches, not one clear failure. A build
 > sets its own steps' limits as above.
 
 > **Some directives are managed by SkyPilot and silently dropped from
