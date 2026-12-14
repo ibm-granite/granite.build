@@ -1,4 +1,4 @@
-# preflight-check (SkyPilot / LSF or SLURM)
+# preflight-check (SkyPilot / SLURM)
 
 Runs one of three cheap checks on a checkpoint, used to settle questions before a
 distillation run is spent on them. It trains nothing and produces no artifact: the
@@ -49,7 +49,7 @@ All fields live under the step's `config.probe_config`.
 The step declares no named inputs (`inputs: {allow_unknown: true}`): it is a diagnostic
 run against literal paths, not a pipeline stage. It reads the `checkpoint` directory and,
 for `tokenizer-fit`, the `corpus` file, both given as plain paths in `probe_config` that
-must be visible on the compute node (for example under `/proj/...` on BlueVela). A target
+must be visible on the compute node (for example on the cluster's shared filesystem). A target
 that wants to probe an upstream target's output can set either field to
 `{{ bindings.<name>.binding.path }}` after declaring the input on the target.
 
@@ -86,39 +86,39 @@ granite.build:
   name: preflight-check-example
   targets:
     load-student:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", cluster: "bluevela", zone: "normal", memory: 256}
+              resources: {accelerators: "H100:1", memory: 256}
             probe_config:
               probe: load-student
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
     tokenizer:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 2}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 32}
+              resources: {memory: 32}
             probe_config:
               probe: tokenizer
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
     tokenizer-fit:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", cluster: "bluevela", zone: "normal", memory: 256}
+              resources: {accelerators: "H100:1", memory: 256}
             probe_config:
               probe: tokenizer-fit
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
-              corpus: /proj/run/corpus/eval.jsonl
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
+              corpus: <shared-fs>/run/corpus/eval.jsonl
               rows: 200
 ```
 
