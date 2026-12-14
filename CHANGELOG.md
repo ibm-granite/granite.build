@@ -63,18 +63,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
   `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
   `test/libgbtest/fixture_render.py`; no image is involved.
-- **SLURM build-test dataset replaced (#836)**: the five fixtures that use a
-  dataset (data-prep, teacher-divergence, student-sft, logit-distill, and
-  hf-export) now pull `HuggingFaceTB/everyday-conversations-llama3.1-2k`
-  (Apache-2.0, ungated) instead of the unlicensed
-  `allenai/tulu-3-sft-personas-algebra`. The Hub dataset is a directory of
-  Parquet files, but `data-prep`'s `--dataset` only reads a `.jsonl` file, so
-  each fixture has a `dataset-jsonl` target that runs `space://steps/command`
-  on the CPU partition (using the data-prep CPU image
-  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
-  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
-  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of
-  `{"messages": [...]}` records; the `corpus` target now binds that file.
 - **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
   SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
   no longer name BlueVela's partitions or GPU. A CPU-only target sets
@@ -213,6 +201,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
   defaults to a site's host) and stops before scp when it is empty.
+
+- **The distill and hf-export SLURM build tests use a licensed dataset (#836)**: the five
+  new fixtures that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
+  and hf-export, added under #945 above) pull
+  `HuggingFaceTB/everyday-conversations-llama3.1-2k` (Apache-2.0, ungated), a different
+  dataset from the unlicensed one the removed LSF fixtures pulled. The Hub dataset is a
+  directory of Parquet files, but `data-prep`'s `--dataset` only reads a `.jsonl` file, so
+  each fixture has a `dataset-jsonl` target that runs `space://steps/command` on the CPU
+  partition (using the data-prep CPU image
+  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
+  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
+  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of `{"messages": [...]}`;
+  the `corpus` target binds that file.
 
 - **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
   #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver

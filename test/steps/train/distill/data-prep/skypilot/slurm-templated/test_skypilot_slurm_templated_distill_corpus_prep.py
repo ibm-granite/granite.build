@@ -26,9 +26,10 @@ package delivered from the image, a real tokenizer loaded from the bound upstrea
 artifact, conversations rendered and filtered, and the corpus registered as the
 train JSONL file.
 
-Two targets because this step cannot be tested standalone: no pre-existing
+Three targets because this step cannot be tested standalone: no pre-existing
 tokenizer has a {% generation %} block tag, so the assistant mask would be empty
-for every row and the step would correctly refuse.
+for every row and the step would correctly refuse; and the Hub dataset is
+Parquet, so a command target first converts it to the .jsonl data-prep reads.
 
 It runs on the SLURM cluster via the templated skypilot-slurm environment.
 """
