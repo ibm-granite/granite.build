@@ -23,8 +23,8 @@ rendering of its own. ``make publish-step`` copies this file verbatim to
 What it proves that the unit tests cannot. The renderer and template tests cover
 the config contract offline; only a real run shows that the trainer starts under
 accelerate + DeepSpeed ZeRO-3 on this image (trl 0.26.2), that gpus_per_node
-matched the allocation, that the response template's trailing newline survived
-the trip, and that a checkpoint registered.
+matched the allocation, that the configured Granite response template reached
+the container, and that a checkpoint registered.
 
 It runs on the SLURM cluster via the templated skypilot-slurm environment.
 """

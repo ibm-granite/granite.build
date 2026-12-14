@@ -167,6 +167,12 @@ granite.build:
                 memory: 96
             gold_config:
               run_name: gold-smoke
+              # The public Granite 4.0 models mark assistant turns with these role
+              # tokens rather than ChatML, and sft.py falls back to this string
+              # whenever the chat template supplies no assistant mask (always so
+              # with assistant_only_loss: False). A ChatML default made the
+              # student-sft build test fail.
+              response_template: '< |start_of_role|>assistant< |end_of_role|>'
               max_length: 2048
               max_completion_length: 512
               save_steps: 5
