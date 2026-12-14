@@ -15,7 +15,7 @@ OUTPUT_DIR: "/shared/gb/sage"
 
 # Infrastructure
 ACCELERATORS: "H100:1"
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 QUEUE: "preemptable"
 MEMORY: "256"
 
