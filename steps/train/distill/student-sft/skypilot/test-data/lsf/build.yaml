@@ -96,6 +96,11 @@ granite.build:
                 zone: "normal"
                 memory: 32
             corpus_config:
+              # ABSOLUTE, and not the usual relative-to-workdir value, because every
+              # target run gets its OWN $GB_BUILD_WORKDIR, so a relative path would
+              # land in a different directory on each run. A shared absolute root keeps
+              # the corpus in one place across runs.
+              #
               # Re-running this fixture is therefore a resume case rather than a fresh one:
               # data-prep's expectation is keyed on the tokenizer IDENTITY (not its path),
               # so a second run with the same pair reports SKIP and republishes the corpus.

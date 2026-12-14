@@ -1,4 +1,4 @@
-# data-validate (SkyPilot / SLURM; LSF work in progress)
+# data-validate (SkyPilot; SLURM declared but not yet exercised; LSF work in progress)
 
 Checks that a pinned corpus, one built by an earlier run and reused by this one, was
 built the way this build would have built it. It reads the corpus's
@@ -9,7 +9,7 @@ CPU-only, standard library only, and it needs no trainer source.
 
 It is a `data_processing` step that runs on SkyPilot's SLURM and LSF backends
 (`subtypes: [lsf, slurm]`), on CPU. It has no SLURM build
-test; its unit tests (`test/test_check_corpus_pin.py`, which runs the check script locally,
+test and no cluster run is recorded yet; its unit tests (`test/test_check_corpus_pin.py`, which runs the check script locally,
 and `test/test_step_template.py`) cover it. The `lsf` subtype is kept as work in progress —
 SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
 
@@ -190,7 +190,7 @@ the shared CPU image under `$DISTILL_HOME` (`/opt/distill`).
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/cpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/cpu/Dockerfile`) or set `securityContext.runAsUser` in the

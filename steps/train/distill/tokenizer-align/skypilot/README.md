@@ -82,7 +82,8 @@ rendered in the GB home (`make templated-envs`, see
 `configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
 this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
 stays offline even where the environment is rendered. Opt in with
-`make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
+`make test STEP_PYTEST_MARK_EXPR=` (runs everything that does not need its own opt-in —
+the LSF test below still skips), or run only the cluster
 test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
 the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
 `PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
@@ -100,3 +101,25 @@ the build runs, and the SkyPilot launcher rsyncs it to the relative
 see that docstring for why. All six SLURM-templated fixtures — this one, the
 four in ``steps/train/distill/{data-prep,student-sft,teacher-divergence,
 logit-distill}``, and ``steps/aux/hf-export`` — share the one file.
+
+### LSF build test (work in progress)
+
+`test/lsf/test_skypilot_lsf_distill_tokenizer_align.py` runs the same retag end to end
+on SkyPilot's LSF backend, on one node with no GPU: the shared distillation package
+delivered baked into the image and imported inside the container, the overlay builder's
+`tokenizer_class` pin firing against a real Granite directory, the retagged student
+passing its ChatML post-condition, and all three artifacts (`retagged_student`,
+`teacher_overlay`, `student_overlay`) registering — an output the template fails to
+declare is dropped by the resolver with no error anywhere, so the count is the point.
+It is kept as work in progress alongside the SLURM build test. SkyPilot-LSF support was
+removed from the SkyPilot environment in #942 and no LSF cluster is available, so it
+cannot run today. Note that `STEP_PYTEST_MARK_EXPR=` alone does **not** enable it: like
+the SLURM test it is marked `ibm` and needs a rendered `skypilot-lsf` templated
+environment (`requires_templated_env("skypilot-lsf")`), but it additionally skips unless
+`GB_STEP_BLUEVELA_BUILD=1` is set (the opt-in; `true`/`yes` also work) and the BlueVela
+login node answers over SSH with the key at `$BV_SSH_KEY` (default
+`~/.ssh/ibm-bluevela.key`). To attempt it:
+
+```bash
+GB_STEP_BLUEVELA_BUILD=1 make -C steps/train/distill/tokenizer-align/skypilot test STEP_PYTEST_MARK_EXPR=
+```

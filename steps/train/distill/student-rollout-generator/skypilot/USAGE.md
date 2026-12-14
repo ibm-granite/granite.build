@@ -227,7 +227,7 @@ both directions.
 
 The step declares `subtypes: [lsf, slurm]`: it reads only SkyPilot's generic topology
 variables. SLURM is the supported path (server-only manual run; NCCL sync not yet verified
-there) (see [Status](#status)); the `lsf` subtype is kept as work in progress — SkyPilot-LSF
+there — see [Status](#status)); the `lsf` subtype is kept as work in progress — SkyPilot-LSF
 support was removed in #942 and no LSF cluster is available. The image is an SM90
 (H100) build, which is why other subtypes are not listed.
 

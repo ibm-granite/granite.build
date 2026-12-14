@@ -259,8 +259,7 @@ Forcing them needs a larger corpus or a far smaller `shard_target_tokens`.
 
 ## Running as root
 
-This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the cluster behaviour the recorded (LSF) run validated: the containers run against group-shared
+This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On the LSF cluster run (and, by design, on SLURM/enroot, though SLURM is unverified here) root preserves the behaviour the recorded run validated: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the

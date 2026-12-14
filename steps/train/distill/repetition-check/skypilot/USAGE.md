@@ -1,4 +1,4 @@
-# repetition-check (SkyPilot / SLURM; LSF work in progress)
+# repetition-check (SkyPilot; SLURM declared but not yet exercised; LSF work in progress)
 
 Asks whether a trained model still writes usable text. It greedy-decodes eight raw
 prompts (code in five languages and three short prose prompts) from each checkpoint in a
@@ -88,6 +88,9 @@ Declare `repetition_report` on the target (typically `uri: "env://{{ binding.pat
 
 ## Example build.yaml
 
+Neither backend has been run for this step yet; the SLURM backend named here has no
+build test and no recorded run.
+
 One `repetition-check` target for a two-rung ladder. `export-500` and `export-1000` are targets
 running the `space://steps/aux/hf-export` step; they are elided here.
 
@@ -154,14 +157,14 @@ all of them.
   export.
 - Needs one GPU, which the build supplies, and no trainer source. It runs in
   `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (whose venv carries
-  torch and transformers), on SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`). SLURM is the tested path and the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
+  torch and transformers), on SkyPilot's SLURM and LSF backends (`subtypes: [lsf, slurm]`). SLURM is declared but has not been exercised for this step and it has no SLURM build test; the `lsf` subtype is kept as work in progress — SkyPilot-LSF support was removed in #942 and no LSF cluster is available.
 - One run covers the whole ladder rather than one per rung: for a 350m model, loading
   several checkpoints serially on one GPU is still minutes.
 
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the

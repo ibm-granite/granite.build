@@ -1,4 +1,4 @@
-# preflight-check (SkyPilot / SLURM; LSF work in progress)
+# preflight-check (SkyPilot; SLURM declared but not yet exercised; LSF work in progress)
 
 Runs one of three cheap checks on a checkpoint, used to settle questions before a
 distillation run is spent on them. It trains nothing and produces no artifact: the
@@ -9,6 +9,9 @@ answer is a `PROBE VERDICT` line in the target's log.
 | `load-student` | does the model load in this image, with FlashAttention-2 and with eager attention? | 1 GPU |
 | `tokenizer` | does the checkpoint's declared `tokenizer_class` change how text is split into tokens? | CPU |
 | `tokenizer-fit` | which way of splitting do the checkpoint's weights prefer, measured by NLL per byte? | 1 GPU |
+
+It has no SLURM build test and no cluster run is recorded yet; its tests
+(`test/test_distill_probe.py`, and `test/test_step_template.py`) cover the probe scripts.
 
 > **Developing or testing this step?** See `steps/train/distill/preflight-check/skypilot/README.md` in
 > the granite.build repository for how the step is generated, tested, and published.
@@ -135,7 +138,7 @@ granite.build:
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the
