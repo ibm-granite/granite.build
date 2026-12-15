@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""One xdist group for every ``skypilot_integration`` test.
+"""One xdist group for every test that runs real SkyPilot builds.
+
+The conftest hook adds it to every ``skypilot_integration`` test; tests
+without that marker (the ``ibm`` templated SkyPilot-Slurm tests) carry
+``SKYPILOT_XDIST_GROUP`` themselves.
 
 They share one SkyPilot API server and ``~/.sky/config.yaml``, which gbserver
 rewrites per launch with that env's ``cloud_config``. Run concurrently, a kube

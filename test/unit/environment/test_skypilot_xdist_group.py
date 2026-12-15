@@ -87,8 +87,7 @@ def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
     """
     modules = set()
     for build in (_REPO / "test-data").rglob("build.yaml"):
-        text = build.read_text()
-        if not _SKYPILOT_ENV.search(text):
+        if not _SKYPILOT_ENV.search(build.read_text()):
             continue
         for parent in build.parents:
             if parent == _REPO / "test-data":
@@ -128,8 +127,8 @@ def _own_marks(obj: object) -> list[pytest.Mark]:
 def _test_items(module: types.ModuleType) -> dict[str, list[pytest.Mark]]:
     """Each test pytest would collect from a module, with the marks it carries.
 
-    Like pytest: module marks, then the class's marks through its MRO, then the
-    function's. Classes named ``Test*`` and functions named ``test*``, defined
+    As pytest applies them: the module's marks, the class's marks through its
+    MRO, and the function's (order doesn't matter here, only the set). Classes named ``Test*`` and functions named ``test*``, defined
     in the module itself.
     """
     module_marks = _own_marks(module)
@@ -188,7 +187,7 @@ def test_ibm_skypilot_build_tests_use_the_skypilot_group():
                 ok = groups == {xdist_groups.SKYPILOT_XDIST_GROUP_NAME}
             if not ok:
                 wrong[f"{path.relative_to(_REPO)}::{item}"] = sorted(groups)
-    assert checked  # the fixture scan still finds the templated tests
+    assert checked > 40, checked  # the fixture scan still finds them (60 today)
     assert not wrong, wrong
 
 
