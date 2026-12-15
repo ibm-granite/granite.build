@@ -13,6 +13,7 @@ matches its template, not that the names it composes are right.
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -517,6 +518,37 @@ def test_a_url_dataset_names_its_hash_and_pin(step, tmp_path):
         f"@dataset-url-{_url_word(url_a)}@dataset_revision-sha256+3A00"
     )
     assert b != a and a_other_pin != a
+
+
+def test_a_failed_url_hash_fails_the_run(step, tmp_path):
+    # The URL hash is captured in its own assignment (url_h="$(...)"): an
+    # assignment takes the exit status of its LAST command substitution, so
+    # folding the hash pipeline into the SEL line (two substitutions) would
+    # hide a failed hash (no sha256sum and no shasum on PATH) behind
+    # granite_enc's success and pin every URL to the same empty hash. Under
+    # set -e/pipefail the single-substitution form fails the run instead.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    stub = tools / "granite-evals"
+    stub.write_text("#!/bin/sh\nexit 0\n")
+    stub.chmod(0o755)
+    # A PATH with bash (the helper runs `bash -c`, resolved through this PATH),
+    # the stub and the handful of utilities the script head needs, but neither
+    # hashing tool.
+    for tool in ("bash", "hostname", "mkdir", "basename", "cut", "sort", "wc"):
+        os.symlink(shutil.which(tool), tools / tool)
+    proc = _run_until_output_dir(
+        step,
+        tmp_path,
+        benchmark="nemoskills",
+        dataset="https://example.org/a.jsonl",
+        dataset_revision="sha256:00",
+        options="benchmark=math-500",
+        env_extra={"PATH": str(tools)},
+    )
+    assert proc.returncode != 0
+    assert "shasum" in proc.stderr or "sha256sum" in proc.stderr
+    assert not (tmp_path / "out").exists()
 
 
 def test_ns_math_500s_dir_is_hydra_safe_and_stable(step, tmp_path):
