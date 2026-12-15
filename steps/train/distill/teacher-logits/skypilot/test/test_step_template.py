@@ -106,7 +106,7 @@ class TestLauncherFactsLearnedElsewhere:
         assert 'PYBIN="$(command -v python)"' in run_script
         assert "export ACCELERATE=" in run_script
         # dirname of a bare "python" is ".", which made the launch die rc=127 on
-        # "./accelerate: No such file or directory" (smoke build 74ceb755). The
+        # "./accelerate: No such file or directory" (measured on a smoke run). The
         # absolutified PYBIN must precede the export that derives from it.
         assert run_script.index('PYBIN="$(command -v python)"') < run_script.index(
             "export ACCELERATE="

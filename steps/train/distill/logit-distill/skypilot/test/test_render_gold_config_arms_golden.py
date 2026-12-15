@@ -34,11 +34,11 @@ _GOLDEN = _HERE / "render_gold_config_golden.json"
 
 _REQUIRED = [
     "--model-name-or-path",
-    "/proj/kd/student_overlays/granite-4.1-3b-base-hub",
+    "/shared/models/student_overlays/granite-4.1-3b-base-hub",
     "--teacher-model-name-or-path",
-    "/proj/kd/teacher_overlays/granite-4.2-30b",
+    "/shared/models/teacher_overlays/granite-4.2-30b",
     "--dataset-name",
-    "/proj/kd/data/subsampled_0.4_shuffled_nothink.jsonl",
+    "/shared/data/subsampled_0.4_shuffled_nothink.jsonl",
 ]
 
 # What each arm needs to render at all; requirements it does not meet are covered by the

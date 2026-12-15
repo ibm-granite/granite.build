@@ -225,6 +225,16 @@ PYTEST_CAPTURE ?= -s
 #   make test PYTEST_ARGS='-k "not cancellation"'
 TESTS       ?= $(TEST_DIR)
 PYTEST_ARGS ?=
+# Bare pytest marker expression (no `-m`), e.g. STEP_PYTEST_MARK_EXPR ?= not ibm
+# to keep `make test` offline even when PYTEST_ARGS is overridden. The test
+# target below passes it as `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS
+# only when non-empty, so steps that do not set it are unaffected. Named
+# STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS because the root Makefile
+# already gives PYTEST_MARKERS a different meaning (a bare expression for the
+# repo-root suites, often exported); `?=` here would inherit such a value and
+# pytest would treat its bare words as test paths.
+# An explicit -m in PYTEST_ARGS replaces STEP_PYTEST_MARK_EXPR (pytest keeps the last -m); combine filters in STEP_PYTEST_MARK_EXPR instead.
+STEP_PYTEST_MARK_EXPR ?=
 
 # Repo-root virtualenv that `make test` activates before running pytest. The step
 # tests import gbserver/libgbtest (and their deps), which live in the repo's
@@ -879,7 +889,7 @@ test: space image
 	. "$(VENV_DIR)/bin/activate"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
 	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
-	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
+	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(if $(STEP_PYTEST_MARK_EXPR),-m "$(STEP_PYTEST_MARK_EXPR)") $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------
 # `test-setup` is where a step brings up the infrastructure its tests need (a

@@ -411,6 +411,26 @@ also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster cre
 Run BlueVela tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
 
+## Build-test fixture placeholders
+
+Like the `__GBTEST_HF_PUSH_ORG__` / `__GBTEST_HF_PUSH_RUN__` placeholders in
+`test/libgbtest/hfpush.py` (replaced at run time with the push org and a per-run
+suffix) and `__GBTEST_S3_RUN__` in `test/libgbtest/s3.py`, a fixture may mount a
+local test-data file via SkyPilot `file_mounts` with
+`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py` for
+`repo_root()` and `GBTEST_REPO_ROOT`). The harness renders the `build.yaml`
+automatically before the build runs — in
+`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), which every build
+test that goes through the harness's build-test runner passes — so fixtures do
+not need their own rendering and the same replacement covers pytest classes,
+published copies, step-local tests, and the `gbtest` CLI. A test that calls
+`_run_build_test_build` directly instead (for example
+`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
+keeps the literal placeholder. The only file currently mounted this way is the
+distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
+template.
+
 ## Build-level tests: `gbtest`
 
 For asserting on a *build* (expected status, per-target step/artifact counts, cancellation behaviour),
