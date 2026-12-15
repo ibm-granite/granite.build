@@ -1,5 +1,7 @@
 """The mini-swe-agent environment's submission check, with a fake sandbox."""
 
+import logging
+
 import pytest
 
 pytest.importorskip("minisweagent")
@@ -12,6 +14,9 @@ from granite_evals.sandbox.minisweagent_env import SUBMIT_MARKER, SandboxEnviron
 # The druid images' BASH_ENV output, as every tool output of the smoke3-druid-20261126
 # trajectories starts (apache__druid-14092, message 305, verbatim).
 DRUID_NOISE = "/root/.bashrc: line 1: /opt/miniconda3/etc/profile.d/conda.sh: No such file or directory\n" * 3
+# Startup output of the same length but different text, as one that differs between
+# runs ($$, $RANDOM): cutting the preamble's length off it would reach the marker.
+DRUID_NOISE_OTHER = DRUID_NOISE.replace("miniconda3", "miniconda4")
 DRUID_DIFF = (
     "diff --git a/server/src/main/java/org/apache/druid/discovery/DruidLeaderClient.java "
     "b/server/src/main/java/org/apache/druid/discovery/DruidLeaderClient.java\n"
@@ -29,10 +34,15 @@ PATCH = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n
 
 
 class NoisySandbox:
-    """Prints ``noise`` ahead of every command's output, as a BASH_ENV file does."""
+    """Prints ``noise`` ahead of every command's output, as a BASH_ENV file does.
 
-    def __init__(self, noise=""):
-        self.noise, self.commands = noise, []
+    ``probe`` overrides the no-op probe command's (``:``) result: an ``ExecResult``
+    to return (a timeout, a nonzero return code) or an exception to raise (the
+    container exec's ``OSError``).
+    """
+
+    def __init__(self, noise="", probe=None):
+        self.noise, self.probe, self.commands = noise, probe, []
 
     def start(self):
         pass
@@ -42,13 +52,17 @@ class NoisySandbox:
 
     def execute(self, command, *, cwd="/", timeout=None, env=None, stdin=None):
         self.commands.append(command)
+        if command == ":" and self.probe is not None:
+            if isinstance(self.probe, Exception):
+                raise self.probe
+            return self.probe
         return ExecResult(self.noise, 0)
 
 
 @pytest.fixture
 def make_env(monkeypatch):
-    def make(noise=""):
-        box = NoisySandbox(noise)
+    def make(noise="", probe=None):
+        box = NoisySandbox(noise, probe)
         monkeypatch.setattr(minisweagent_env, "make_sandbox", lambda *a, **k: box)
         return SandboxEnvironment(image="img", cwd="/testbed"), box
 
@@ -115,3 +129,59 @@ def test_no_marker_never_probes(make_env):
     env, box = make_env(DRUID_NOISE)
     assert submission(env, f"{DRUID_NOISE}{PATCH}") is None
     assert box.commands == []
+
+
+def test_marker_after_same_length_startup_output_that_differs_does_not_submit(make_env):
+    # startup output that differs between runs ($$, $RANDOM): the same length as
+    # the measured preamble but other text, so it is not something to cut off
+    env, _ = make_env(DRUID_NOISE)
+    assert submission(env, f"{DRUID_NOISE_OTHER}{SUBMIT_MARKER}\n{PATCH}") is None
+
+
+def test_blank_lines_between_the_startup_output_and_the_marker_submit(make_env):
+    env, box = make_env(DRUID_NOISE)
+    assert submission(env, f"{DRUID_NOISE}\n\n{SUBMIT_MARKER}\n{PATCH}") == PATCH
+    assert box.commands == [":"]
+
+
+@pytest.mark.parametrize("noise", ["", DRUID_NOISE])
+def test_marker_inside_a_longer_line_does_not_submit(make_env, noise):
+    # `echo before <marker> after`: the marker is not alone on the first line,
+    # without startup output (upstream's check) and after it (the probe's)
+    env, _ = make_env(noise)
+    line = f"echo before {SUBMIT_MARKER} after\n"
+    assert submission(env, f"{noise}{line}{PATCH}") is None
+
+
+def test_a_probe_that_times_out_does_not_submit(make_env):
+    # the probe timed out after printing the startup output: that partial output
+    # must not become the preamble
+    env, _ = make_env(DRUID_NOISE, probe=ExecResult(DRUID_NOISE, -1, timed_out=True))
+    assert submission(env, f"{DRUID_NOISE}{SUBMIT_MARKER}\n{PATCH}") is None
+
+
+def test_a_probe_that_raises_does_not_escape_into_the_agent_loop(make_env):
+    # an OSError from the container exec: _check_finished used to raise nothing
+    # but Submitted, so this escaped into the agent loop
+    env, _ = make_env(DRUID_NOISE, probe=OSError("enroot exec failed"))
+    assert submission(env, f"{DRUID_NOISE}{SUBMIT_MARKER}\n{PATCH}") is None
+
+
+def test_a_probe_with_a_nonzero_return_code_does_not_submit(make_env):
+    env, _ = make_env(DRUID_NOISE, probe=ExecResult(DRUID_NOISE, 1))
+    assert submission(env, f"{DRUID_NOISE}{SUBMIT_MARKER}\n{PATCH}") is None
+
+
+def test_a_refused_submission_warns_with_the_output_and_the_preamble(make_env, caplog):
+    # a refused submission leaves no other trace, which is how the original bug
+    # went unnoticed (a whole smoke run scored 0.0); the warning carries the start
+    # of the output and of the measured preamble
+    env, _ = make_env(DRUID_NOISE)
+    output = f"{DRUID_NOISE_OTHER}{SUBMIT_MARKER}\n{PATCH}"
+    with caplog.at_level(logging.WARNING, logger=minisweagent_env.log.name):
+        assert submission(env, output) is None
+    (record,) = caplog.records
+    message = record.getMessage()
+    # %r escapes the newlines, so assert on whole lines
+    assert DRUID_NOISE_OTHER.splitlines()[0] in message
+    assert DRUID_NOISE.splitlines()[0] in message

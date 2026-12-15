@@ -1,4 +1,4 @@
-# Test-local space for the Skypilot/BlueVela-SLURM file_mounts build test.
+# Test-local space for the Skypilot/SLURM-site file_mounts build test.
 #
 # Mirrors configurations/spaces/local so environments, assetstores, and builtin
 # steps resolve from the shared assets directory — but ALSO carries the

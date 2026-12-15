@@ -20,16 +20,17 @@ of torch. Ten instances make the score noisy; reaching SUCCESS proves:
 
 It uses the step's local space and the in-repo environment
 ``space://home/environments/skypilot-slurm``, so the step resolves from this
-source tree. That environment logs in as the shared functional ID with the key in
-the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space
-(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``). It
+source tree. That environment logs in as the site's user with the key in the space
+secret its parameter file's ``SSH_KEY_SECRET`` names (``CLUSTER_SSH_PRIVATE_KEY`` in
+the example parameters), created once in the local space
+(``gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``). It
 also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (default
 ibm-research).
 
-A templated cluster reached through the local space, so marked ``templated_cluster``; extended suite only.
-Skips unless the local space holds the ``BV_SSH_PRIVATE_KEY`` secret (the environment
-authenticates with it, not with the key file), and in CI/CD. Run it by hand from the
-venv ``make venv`` builds::
+A templated cluster reached through the local space, so marked ``templated_cluster``;
+extended suite only. Skips in CI/CD, and unless the local space holds the secret the
+rendered environment's ``IdentityKey`` names (the environment authenticates with it,
+not with a key file). Run it by hand from the venv ``make venv`` builds::
 
     make -C steps/eval/unitxt/skypilot space
     cd steps/eval/unitxt/skypilot
@@ -50,20 +51,31 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin
 from libgbtest.live_env import requires_env
-from libgbtest.templated_envs import requires_templated_env
+from libgbtest.templated_envs import (
+    requires_templated_env,
+    templated_env_identity_key,
+)
 
 pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
-# The environment authenticates with this space secret (cluster_ssh_configs
-# IdentityKey), not with a key file, so the test skips when the secret is missing.
-_SECRET = "BV_SSH_PRIVATE_KEY"
+# The environment authenticates with a space secret (cluster_ssh_configs
+# IdentityKey, the parameter file's SSH_KEY_SECRET), so the test skips when the
+# secret is missing. None when the environment is not rendered.
+_SECRET = templated_env_identity_key("skypilot-slurm")
 # The local space the test runs in: its space.yaml `name`, which picks the local
 # secrets directory (~/.granite.build/space_secrets/<name>/).
 _SPACE_NAME = "public"
 
 
 def _templated_env_secret_present() -> bool:
-    """Whether the local space can resolve the environment's SSH key secret."""
+    """Whether the local space can resolve the environment's SSH key secret.
+
+    Returns:
+        False when the environment names no ``IdentityKey`` secret, or the local
+        space's secret store lacks it or cannot be read.
+    """
+    if not _SECRET:
+        return False
     from gbserver.spacesecretmanager.localspacesecretmanager import (
         LocalSpaceSecretManager,
     )
@@ -80,7 +92,12 @@ def _templated_env_secret_present() -> bool:
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
 @pytest.mark.skipif(
     not _templated_env_secret_present(),
-    reason=f"no {_SECRET} secret in the local '{_SPACE_NAME}' space",
+    reason=(
+        f"no {_SECRET} secret in the local '{_SPACE_NAME}' space"
+        if _SECRET
+        else "the skypilot-slurm environment is not rendered, or sets no IdentityKey "
+        "(run make templated-envs)"
+    ),
 )
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")

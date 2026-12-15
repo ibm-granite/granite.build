@@ -52,9 +52,9 @@ provides everything. It is generated from the sources here by the shared Makefil
   `space://home/environments/skypilot-slurm`. It evaluates
   `ibm-granite/granite-4.2-3b` on one H200 (`device=cuda`, PyPI's default CUDA torch)
   on 10 instances, and pushes `results` the same way as `slurm-cpu`. The environment
-  logs in with the key in the `BV_SSH_PRIVATE_KEY` space secret: create it once in the
-  local space with `gb secret create BV_SSH_PRIVATE_KEY --from-file
-  ~/.ssh/<cluster>.key`. It is marked `templated_cluster`, skips unless the local space holds that
+  logs in with the key in the space secret its parameter file's `SSH_KEY_SECRET` names
+  (`CLUSTER_SSH_PRIVATE_KEY` in the example parameters): create it once in the local space
+  with `gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<cluster>.key`. It is marked `templated_cluster`, skips unless the local space holds that
   secret, and is skipped in CI/CD. Run it by hand from the venv `make venv` builds, with an
   `HF_TOKEN` that can write to
   `GBTEST_HF_PUSH_ORG` (a read-only token fails the push with `Could not resolve

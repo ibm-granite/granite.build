@@ -265,8 +265,8 @@ Verified combinations (method × `distributed`):
 
 | | ddp | fsdp | deepspeed |
 |---|---|---|---|
-| lora | render-tested | e2e (BlueVela) | render-tested |
-| qlora | e2e (aws) | probe-tested (BlueVela) | e2e (BlueVela) |
+| lora | render-tested | e2e (SLURM) | render-tested |
+| qlora | e2e (aws) | probe-tested (SLURM) | e2e (SLURM) |
 | alora | e2e (aws) | render-tested | render-tested |
 
 `e2e` means a real build on that cluster trained and registered an adapter with
@@ -384,7 +384,7 @@ The same step runs on a SkyPilot SLURM endpoint (for example
 endpoint:
 
 - **The image is cached automatically.** SLURM environments with a `slurm_image_cache`
-  block (`bluevela` has one) import the step's registry image once into a shared
+  block (the `skypilot-slurm` template has one) import the step's registry image once into a shared
   `.sqsh` and launch every later run from it. The first run on a cold cache imports
   it in a CPU job before the GPU job starts (this image is about 17 GB); later runs
   start the container in seconds. No manual `enroot` import and no `image_id`

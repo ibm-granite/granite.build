@@ -77,7 +77,7 @@ an environment is rendered its URI is unresolvable, and the build tests on it sk
 
 **How to set them up, how builds find them, and how the tests use them:** see
 [Environment templates](../../configurations/templates/environments/README.md), the one place
-this is described. Recipes that run on these environments take any remaining BlueVela values
+this is described. Recipes that run on these environments take any remaining site values
 from their `parameters.yaml`, so you can override them with `--param-file`
 (ibm-granite/granite.build#876).
 

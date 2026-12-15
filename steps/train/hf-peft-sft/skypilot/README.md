@@ -11,7 +11,7 @@ DeepSpeed ZeRO-3), tracked with ClearML. It is a custom-image step: the
 `Dockerfile` here bakes a hash-locked training stack and `src/` into the image. It
 is referenced as `space://steps/train/hf-peft-sft` (the URI follows the nested
 `steps/train/hf-peft-sft` authoring path). It has build tests on two clusters, AWS
-and IBM BlueVela SLURM. The framework it follows is described in
+and SLURM. The framework it follows is described in
 [steps/README.md](../../../README.md); the shape follows
 [openinstruct-sft](../../openinstruct-sft/skypilot/README.md).
 
@@ -46,14 +46,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_hf_peft_sft_train_cpu.py
   test_skypilot_train_hf_peft_sft_render.py
   aws/test_skypilot_aws_train_hf_peft_sft.py                         real EC2 (A10G:1)
-  slurm-templated/test_skypilot_slurm_templated_train_hf_peft_sft.py   real BlueVela (H200:2)
+  slurm-templated/test_skypilot_slurm_templated_train_hf_peft_sft.py   real SLURM (H200:2)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture (qlora, alora)
   aws/buildtest.yaml        aws build test expectations
-  slurm-templated/build.yaml       BlueVela build test fixture (lora/fsdp, qlora/deepspeed)
-  slurm-templated/buildtest.yaml   BlueVela build test expectations
+  slurm-templated/build.yaml       the SLURM build test fixture (lora/fsdp, qlora/deepspeed)
+  slurm-templated/buildtest.yaml   the SLURM build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -127,7 +127,7 @@ A few rules worth knowing when changing the trainer:
   regression from peft #3490) saved a 40-byte adapter with no tensors: FSDP1 wraps
   each decoder layer, so module names read
   `...layers.0._fsdp_wrapped_module.self_attn.q_proj`, and peft strips that segment
-  only at the start of a name. The full-state-dict gather was correct (a BlueVela
+  only at the start of a name. The full-state-dict gather was correct (a SLURM
   probe saw 420 LoRA keys reach peft; it kept 0). FSDP2 (`fsdp_version: 2`) leaves
   the names clean, and a CPU check kept all 28 LoRA tensors of a tiny Llama under
   FSDP2, with gradient checkpointing too. Move back to FSDP1 only after a peft
@@ -157,7 +157,7 @@ cluster decided the pair. Measured on 2026-10-30 with `nvidia-smi`:
 
 | Cluster | GPU | Driver |
 |---|---|---|
-| IBM BlueVela | H200 | 590.48.01 |
+| SLURM site | H200 | 590.48.01 |
 | aws (SkyPilot's default image) | A10G | 580.159.04 |
 
 Both are 580 or newer, so the image uses **torch 2.15.0** from PyPI, the latest
@@ -170,7 +170,7 @@ Only the driver versions above were measured (2026-10-30). On either cluster the
 image's CUDA 13.2 runtime may rely on CUDA minor-version compatibility. On aws it
 works: the aws build test passed on the 580.159.04 driver (2026-10-30 on `-1`, and
 2026-10-31 on `-3`; QLoRA with bitsandbytes 4-bit and aLoRA, 3 steps each). On
-BlueVela it works under Pyxis on the 590.48.01 driver (build 611571b7, 2026-10-31,
+the site it works under Pyxis on the 590.48.01 driver (build 611571b7, 2026-10-31,
 LoRA/FSDP2 and QLoRA/DeepSpeed). If a future driver breaks it, the fallback is
 torch 2.11.0+cu128 on `cuda:12.8.1-devel-ubuntu22.04`.
 
@@ -185,7 +185,7 @@ torch 2.11.0+cu128 on `cuda:12.8.1-devel-ubuntu22.04`.
   a run uses JIT-compiles on the node at first use.
   That is why the base is `devel` and why its CUDA minor matches torch's.
 - **A CUDA 13.2 runtime on 580/590 drivers.** See [The torch/CUDA pair](#the-torchcuda-pair):
-  it may rely on minor-version compatibility. Confirmed on aws (580) and BlueVela (590).
+  it may rely on minor-version compatibility. Confirmed on aws (580) and SLURM (590).
 - **chmod in two layers.** SkyPilot runs the job as root in the container (on SLURM
   through Pyxis's `--container-remap-root`), but the image must also work under a
   runtime that runs it as an unprivileged user without remapping. The venv and uv's
@@ -263,7 +263,7 @@ container reuses it.
 
 The setup phase's import check (`import accelerate, bitsandbytes, clearml, datasets,
 deepspeed, peft, torch, transformers, trl`, top-level only) compiles nearly all of what
-training needs. On BlueVela (job 851864, 2026-11-06, `-6`, 4 CPUs) it took 16.2 s and
+training needs. On the site (job 851864, 2026-11-06, `-6`, 4 CPUs) it took 16.2 s and
 wrote 4,477 `.pyc`. The training script's own imports (`AutoModelForCausalLM`,
 `BitsAndBytesConfig`, `SFTTrainer`, `LoraConfig`, `load_dataset`, ...) then took 6.0 s and
 wrote 88 more, against 5.7 s fully warm. With bytecode writing off, the full import took
@@ -278,7 +278,7 @@ the step). `-2` removes pip and ensurepip from the managed CPython.
 ### Bumping IMAGE_VERSION
 
 The Makefile's `IMAGE_VERSION` is a stable version (`peft-v0.21.2-6`), not the
-per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
+per-commit git SHA. The image is large, and the site's image cache keeps a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
 - Bump the suffix (`-1` to `-2`) when the Dockerfile, `requirements.lock` or `src/`
@@ -294,9 +294,9 @@ After any edit to `requirements.in`, run `make lock` to recompile
 `requirements.lock` (uv 0.13.6, linux x86_64, Python 3.12, with hashes) and commit
 both files. `test_dockerfile.py` checks the direct pins agree between the two.
 
-After a bump, publish the image, then re-run `make publish-step`. BlueVela
+After a bump, publish the image, then re-run `make publish-step`. The site
 re-imports the new tag automatically on its next run (see
-[BlueVela image cache](#bluevela-image-cache)).
+[the site image cache](#the-site-image-cache)).
 
 ## Publishing the image
 
@@ -327,13 +327,13 @@ The image is large (CUDA devel, torch, DeepSpeed). A local build needs well over
 registry, so publish the image first. Run `make check-published` after any change
 to the template, `src/`, `USAGE.md` or a build test.
 
-## BlueVela image cache
+## The site image cache
 
-The `bluevela` SLURM environment's `slurm_image_cache` block (#560) caches the
+The `skypilot-slurm` environment's `slurm_image_cache` block (#560) caches the
 step's registry image as `/proj/granite-build/g4os/enroot/<image>.sqsh`. A cold cache
 is filled by a CPU import job before the first GPU job (gbserver waits up to 5 h,
 queueing included); later launches start the container from the `.sqsh` in seconds.
-Bumping `IMAGE_VERSION` therefore needs nothing on BlueVela: the next run imports
+Bumping `IMAGE_VERSION` therefore needs nothing on the site: the next run imports
 the new tag. To force a re-import of an unchanged tag, delete its `.sqsh` there.
 See `docs/environments/skypilot-slurm.md`, "slurm_image_cache".
 
@@ -360,7 +360,7 @@ gets `--report_to none`.
 template maps `clearml_enabled` (`auto`, `true`/`on`/`1`, `false`/`off`/`0`) to the
 script's `--clearml-mode auto|on|off`.
 
-The BlueVela build test runs ClearML with `CLEARML_OFFLINE_MODE=1`, so the callback
+The site's build test runs ClearML with `CLEARML_OFFLINE_MODE=1`, so the callback
 path runs on a real GPU without a server.
 
 ## Tests
@@ -379,11 +379,11 @@ emits.
 | `test_hf_peft_sft_run_sh.py` | the `accelerate launch` argv: a step-owned config file for every launch (DDP `single_gpu.yaml` on 1 GPU, `ddp.yaml` on more, no `--multi_gpu`), `--main_process_port 0` only on multi-process launches, the config file per method × distributed, sharding on one GPU refused, step-owned flags before build args, `--bf16`/`--fp16`, GPU count (SkyPilot, `nvidia-smi` fallback run once, none), the dataset cache in the workdir, bad enums and missing values as prefixed errors; ClearML off/on/auto, default names and `CLEARML_LOG_MODEL` default and override; the staging swap and re-run, a stale `.partial`, refusing a non-adapter, degenerate (`/`, `.`, `..`) or `base_model`-overlapping `output_path` (same, inside, containing, via a symlink, or at the staging dir), no marker without both adapter files, a training failure propagating, and the markers last and absolute |
 | `test_hf_peft_sft_train.py` | the trainer's pure helpers: format detection, the aLoRA invocation check, `target_modules`, the `use_reentrant` rule, model and bitsandbytes kwargs, `LoraConfig` kwargs, the `Step:` line, the `base_model_name_or_path` rewrite, the `StepArgs` field list |
 | `test_hf_peft_sft_train_cpu.py` | the real trainer on CPU (tiny random Llama, 2 steps): `lora` and `alora` save an adapter with the tokenizer and the rewritten base id, and a wrong aLoRA invocation fails before training. Skipped unless `peft` and `trl` import (see below) |
-| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures, per target) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested and enough for sharding, aLoRA iff an invocation string, no step-owned `args` (parsed from the template's `owned` list), single node, a portable `base_model_id`, the fixtures together cover qlora/ddp, alora/ddp, lora/fsdp and qlora/deepspeed, the BlueVela GPU matching the environment's constraint, every exemplar parameter defined |
+| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures, per target) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested and enough for sharding, aLoRA iff an invocation string, no step-owned `args` (parsed from the template's `owned` list), single node, a portable `base_model_id`, the fixtures together cover qlora/ddp, alora/ddp, lora/fsdp and qlora/deepspeed, the site's GPU matching the environment's constraint, every exemplar parameter defined |
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.
 `make test` and a plain `pytest test` do not deselect `extended`, so with AWS
-credentials or the BlueVela key present they provision real clusters:
+credentials or a rendered `skypilot-slurm` environment present they provision real clusters:
 
 ```bash
 cd steps/train/hf-peft-sft/skypilot
@@ -427,7 +427,7 @@ click's captured file descriptors.
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
-| base model | `hf:///HuggingFaceTB/SmolLM2-135M-Instruct` | `hf:///HuggingFaceTB/SmolLM2-135M` with `args.chat_template_path: HuggingFaceTB/SmolLM2-135M-Instruct`. The Instruct repo also ships 1.7 GB of onnx exports, and BlueVela's hfpull (1 GiB cpu-partition cgroup, whole-repo parallel download) is OOM-killed on it; the base repo is 272 MB with the same vocab |
+| base model | `hf:///HuggingFaceTB/SmolLM2-135M-Instruct` | `hf:///HuggingFaceTB/SmolLM2-135M` with `args.chat_template_path: HuggingFaceTB/SmolLM2-135M-Instruct`. The Instruct repo also ships 1.7 GB of onnx exports, and the site's hfpull (1 GiB cpu-partition cgroup, whole-repo parallel download) is OOM-killed on it; the base repo is 272 MB with the same vocab |
 | target 1 | `qlora`, `ddp`, `A10G:1` | `lora`, `fsdp`, `H200:2`, `memory: "128"` |
 | target 2 | `alora`, `ddp`, `A10G:1`, invocation `<\|im_start\|>assistant` | `qlora`, `deepspeed`, `H200:2`, `memory: "128"` |
 | data | `dataset_name: trl-lib/Capybara` (both) | target 1: bound `dataset` (`hf:///datasets/trl-lib/Capybara`); target 2: `dataset_name` |
@@ -446,7 +446,7 @@ metadata.
 | adapter | `adapter` at `/root/sky_workdir/adapter_output` per target | both registered (the run script refuses a 0-tensor adapter; on `-3` lora/fsdp read 420 tensors, 19.6 MB on the node) |
 | markers | `method`, `peft_version` 0.21.2, `trl_version` 1.17.1 | same |
 
-Earlier BlueVela runs, and what each one fixed:
+Earlier SLURM runs, and what each one fixed:
 
 - `-1`: the SmolLM2-135M-Instruct hfpull was OOM-killed three times in the cpu
   partition's 1 GiB cgroup (the repo ships 1.7 GB of onnx exports). The fixture now
@@ -458,13 +458,13 @@ Earlier BlueVela runs, and what each one fixed:
 - `-3` (build 611571b7, 14m32s): green. `-4` adds the review fixes from #596 (step-owned
   ddp/single-GPU accelerate configs, a free rendezvous port, `dataset_config`, `save_to_disk`
   datasets, `main()` split) and passed again on both clusters (build 48212174).
-- After #519 (the `bluevela` environment's new SLURM GPU directives and SkyPilot build), one
+- After #519 (the `skypilot-slurm` environment's new SLURM GPU directives and SkyPilot build), one
   `-4` run had qlora/deepspeed's container see 1 of 2 GPUs; the run script refused it. That
   is a platform issue (#604), node-dependent. `-5` (second review round: abbreviated or
   non-bare `args` refused, multi-node `launcher_config` refused, bytecode at build time)
-  passed on both clusters (BlueVela build 1611018c, 30m03s). `-6` drops the bytecode again
+  passed on both clusters (SLURM build 1611018c, 30m03s). `-6` drops the bytecode again
   (quay's scan of `-5` never ran; see Scanning) and passed on both clusters. Its first
-  BlueVela run (build 33b1d3bf) passed qlora/deepspeed, but lora/fsdp's container saw 1 of
+  SLURM run (build 33b1d3bf) passed qlora/deepspeed, but lora/fsdp's container saw 1 of
   2 GPUs (#604) and the run script refused it; the rerun passed both.
 
 #### aws
@@ -484,12 +484,13 @@ reuses the published image.
 
 #### slurm-templated
 
-Marked `templated_cluster`. Skips until `make templated-envs` has rendered the `skypilot-slurm`
-environment, and in CI. The environment authenticates with the `BV_SSH_PRIVATE_KEY`
-space secret, never an on-host key file, so the space the test runs in must hold it
-(`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key`). A cold
+Marked `templated_cluster`. Skips until `make templated-envs` has rendered the
+`skypilot-slurm` environment, and in CI. The environment authenticates with the
+space secret its parameter file's `SSH_KEY_SECRET` names (`IdentityKey`, #519), so
+the space the test runs in must hold it
+(`gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<cluster>.key`). A cold
 image cache adds an import job before the GPU jobs (see
-[BlueVela image cache](#bluevela-image-cache)).
+[the site image cache](#the-site-image-cache)).
 
 ```bash
 make -C steps/train/hf-peft-sft/skypilot space

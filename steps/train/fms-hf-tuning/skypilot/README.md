@@ -10,7 +10,7 @@ A reusable fine-tuning step around
 3.2.2 (ibm-granite/granite.build#231): full fine-tuning, LoRA or aLoRA, single node,
 DDP or FSDP, tracked with ClearML. It is a custom-image step: the `Dockerfile` bakes
 a hash-locked fms-hf-tuning stack and `src/` into the image. It is referenced as
-`space://steps/train/fms-hf-tuning`. It has build tests on AWS and IBM BlueVela
+`space://steps/train/fms-hf-tuning`. It has build tests on AWS and
 SLURM. The framework is described in [steps/README.md](../../../README.md); the shape
 follows [hf-peft-sft](../../hf-peft-sft/skypilot/README.md) (PR #596).
 
@@ -120,7 +120,7 @@ FULL_SHARD, FULL_STATE_DICT), the config its launcher uses for every multi-GPU r
 hf-peft-sft moved to FSDP2 because peft 0.21 saves an empty adapter from
 FSDP1-wrapped models (huggingface/peft#3876, a regression from peft #3490). This
 image has peft 0.19.1, before that regression. `check-output` refuses a 0-tensor
-adapter either way, and the BlueVela `lora-fsdp` build test is the proof. If it
+adapter either way, and the SLURM `lora-fsdp` build test is the proof. If it
 ever saves 0 tensors, either switch `fsdp.yaml` to FSDP2 for adapters or refuse
 `lora`/`alora` with `fsdp`.
 
@@ -131,7 +131,7 @@ pinned), Python 3.12 under `/opt/uv-python`, and a venv at
 `/opt/fms-hf-tuning/.venv` installed from `requirements.lock` with
 `--require-hashes --no-deps`. torch 2.8 is the newest fms-hf-tuning 3.2.2 allows; it
 bundles the CUDA 12.8 runtime, so the base is `base`, not `devel` (nothing compiles
-at runtime). Its `NVIDIA_REQUIRE_CUDA` admits the aws 580 and BlueVela 590 drivers.
+at runtime). Its `NVIDIA_REQUIRE_CUDA` admits the aws 580 and SLURM-site 590 drivers.
 
 flash-attn comes from the project's GitHub release wheel
 (`flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl`), hashed
@@ -314,7 +314,7 @@ Keep this record until fms-hf-tuning allows transformers 5
 
 ### Bumping IMAGE_VERSION
 
-`IMAGE_VERSION` is stable (`fms-v3.2.2-5`), not the git SHA: BlueVela caches a
+`IMAGE_VERSION` is stable (`fms-v3.2.2-5`), not the git SHA: the site's image cache keeps a
 `.sqsh` per tag. Bump the suffix when the Dockerfile, `requirements.lock` or `src/`
 changes; the prefix with the fms-hf-tuning pin (for example `fms-v3.3.0-1`).
 A change to comments only needs no bump: the published image keeps the old comment
@@ -340,9 +340,9 @@ sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/fms-hf-
 exists. Run `make check-published` after any change to the template, `src/`,
 `USAGE.md` or a build test.
 
-## BlueVela image cache
+## The site image cache
 
-The `bluevela` environment's `slurm_image_cache` (#560) imports the registry image
+The `skypilot-slurm` environment's `slurm_image_cache` (#560) imports the registry image
 once into `/proj/granite-build/g4os/enroot/<image>.sqsh` in a CPU job; later runs
 start from it. A new `IMAGE_VERSION` is imported on its first run.
 
@@ -356,7 +356,7 @@ exports `CLEARML_LOG_MODEL=${CLEARML_LOG_MODEL:-false}` (the callback would
 otherwise upload every save). `auto` is decided on the node: on iff
 `CLEARML_API_HOST`, `CLEARML_API_ACCESS_KEY` and `CLEARML_API_SECRET_KEY` are all set.
 The image has clearml 2.1.12, not the 2.0.0 upstream's `[clearml]` extra pins; the
-BlueVela build test runs the tracker with `CLEARML_OFFLINE_MODE=1`. If 2.1.12 breaks
+SLURM build test runs the tracker with `CLEARML_OFFLINE_MODE=1`. If 2.1.12 breaks
 it, pin 2.0.0 in `requirements.in`.
 
 ## Tests
@@ -410,16 +410,16 @@ published, and need `PYTEST_ADDOPTS=-s` (two launches in one pytest process).
 **aws result on `fms-v3.2.2-5`** (build `bffe21f8`, 2026-11-13): passed in 6m57s, both
 targets on g5.xlarge, loss to about 1.62 as on `-4`. The new `tensor_count` metadata
 was recorded: 272 for `full` (SmolLM2-135M-Instruct's full model) and 182 for the
-`alora` adapter. No clusters or EC2 instances were left. BlueVela was not re-run on
+`alora` adapter. No clusters or EC2 instances were left. The site was not re-run on
 `-5`: the `-5` changes are in the job builder and the run script, which this run and
 the unit tests cover.
 
-**BlueVela result on `fms-v3.2.2-4`** (build `a4190905`, 2026-11-10): passed in 34m48s,
+**The SLURM result on `fms-v3.2.2-4`** (build `a4190905`, 2026-11-10): passed in 34m48s,
 about 11 minutes of it waiting in the SLURM queue. The `-4` `.sqsh` was already in
 the image cache. `lora-fsdp`: loss 3.30 → 1.65, adapter registered. `full-fsdp`
 (from `data_config`): loss 3.29 → 1.65, model registered. Metadata as below.
 
-**BlueVela result on `fms-v3.2.2-3`** (build `718527f5`, 2026-11-09): passed in 25m52s.
+**The SLURM result on `fms-v3.2.2-3`** (build `718527f5`, 2026-11-09): passed in 25m52s.
 - The image cache imported the image into a `.sqsh` in 450 s on the first run.
 - `lora-fsdp`: loss 3.30 → 1.65 over 3 steps. The adapter has 422 tensors (210 `lora_A`
   + 210 `lora_B`, plus the resized `lm_head`/`embed_tokens`), with `r=8`, and the base
@@ -445,13 +445,13 @@ and `alora` (alora / ddp), each on one A10G (g5.xlarge).
 The first attempt (build `00e72069`) failed on a bad node: `srun ... Communication
 connection failure` on one node while provisioning `lora-fsdp`. gbserver treats that
 as non-transient and does not retry, and it left the half-provisioned SkyPilot cluster
-UP (removed with `sky down`). If a BlueVela run fails that way, rerun it, and run
+UP (removed with `sky down`). If a SLURM run fails that way, rerun it, and run
 `sky status` afterwards.
 
 ```bash
 # aws (costs money)
 AWS_PROFILE=gb-skypilot PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/aws
-# BlueVela (needs the BV_SSH_PRIVATE_KEY space secret)
+# A SLURM site (needs the rendered skypilot-slurm environment and its SSH key space secret)
 env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-templated
 ```
 

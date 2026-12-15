@@ -1,7 +1,7 @@
 granite.build:
   name: autotunex-cuda-base-smoke-slurm-templated
-  # GPU smoke test of the CUDA kernel base (docker/cuda-base/Dockerfile) on IBM
-  # BlueVela over SLURM: the byoc step runs autotunex/docker/smoke_test.py inside
+  # GPU smoke test of the CUDA kernel base (docker/cuda-base/Dockerfile) on a
+  # SLURM site: the byoc step runs autotunex/docker/smoke_test.py inside
   # the base image on one H200. SUCCESS proves the three kernels import and give
   # their reference results on a real GPU.
   #

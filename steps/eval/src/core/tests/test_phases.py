@@ -106,6 +106,10 @@ def test_serves_by_phase(tmp_path):
         return SelfJudged(RunConfig(model="m", output_dir=tmp_path, phase=phase))
 
     assert [b(p).serves() for p in ("all", "generate", "score")] == [True, False, False]
-    with pytest.raises(SystemExit, match="score with the served model"):
-        registry._REGISTRY["split-dummy"] = SelfJudged
-        cli.main(["run", "split-dummy", "--model", "m", "--output-dir", str(tmp_path), "--phase", "score"])
+    registry._REGISTRY["split-dummy"] = SelfJudged
+    # Both phases of a split run are refused, the generate before any server
+    # starts: its score phase serves nothing, so the generate would only hold
+    # a GPU for outputs no CPU job could grade.
+    for phase in ("generate", "score"):
+        with pytest.raises(SystemExit, match="score with the served model"):
+            cli.main(["run", "split-dummy", "--model", "m", "--output-dir", str(tmp_path), "--phase", phase])

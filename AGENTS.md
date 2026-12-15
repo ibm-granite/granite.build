@@ -33,7 +33,7 @@ make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not temp
 make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs pinned kind + kubectl into the venv,
                    # socat + GNU netcat if missing; needs docker; leaves your current kube context as it was)
 make templated-envs ENV_PARAMS_DIR=<dir>  # render the site environments (space://home/environments/<name>)
-                   # the real-cluster (BlueVela) tests need; they skip without them.
+                   # the real-cluster (templated) tests need; they skip without them.
                    # See configurations/templates/environments/README.md
 make kube-teardown # delete the kind cluster and remove gbserver's cloud_config from ~/.sky/config.yaml
 ```
