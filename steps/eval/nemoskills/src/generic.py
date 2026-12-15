@@ -107,6 +107,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import urllib.parse
 from pathlib import Path
@@ -312,71 +313,66 @@ def check_local_builder(path, args, kwargs):
 
 SECRET_ENV_WORDS = ("TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
 
+_AUTH_RE = re.compile(r"""(?i)(?:(?P<kq>["'])Authorization(?P=kq)|Authorization)[ \t]*[:=][ \t]*(?P<vq>["'])?""")
+_BEARER_RE = re.compile(r"""(?i)(bearer[ \t]+)[^\s'",\]]+""")
+
 
 def redact(text):
     """``text`` without the values of secret-looking environment variables
     (HF_TOKEN, *_API_KEY, ...) and without Authorization/Bearer values: a
     failed ``subprocess.run(..., check=True)`` in prepare.py prints its argv,
-    and mmau-pro's carries ``Authorization: Bearer $HF_TOKEN``."""
-    import re
-
+    and mmau-pro's carries ``Authorization: Bearer $HF_TOKEN``. The
+    Authorization value is redacted as a whole, scheme included."""
     for key, value in os.environ.items():
         if len(value) >= 8 and any(w in key.upper() for w in SECRET_ENV_WORDS):
             text = text.replace(value, "<redacted>")
-    # Authorization: after the colon and optional whitespace, keep at most one
-    # leading scheme word (if followed by whitespace and more value) and redact
-    # everything after it to the end of the line, stopping only at a closing
-    # quote that matches the opening quote or at ]. A single-token (scheme-less)
-    # value is redacted entirely. Over-redaction of trailing text is acceptable.
-    # A bare "Authorization:" or "Authorization: Bearer " with no value does not
-    # redact the next line.
-    _pat = re.compile(r"(?i)authorization:[ \t]*")
-    _scheme_pat = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*[ \t]+")
-    _out = []
-    _last = 0
-    for _m in _pat.finditer(text):
-        _start = _m.start()
-        _end = _m.end()
-        _out.append(text[_last:_end])
-        _opening = text[_start - 1] if _start > 0 and text[_start - 1] in ('"', "'") else None
-        if _opening == "'":
-            _terms = {"'", "]", "\r", "\n"}
-        elif _opening == '"':
-            _terms = {'"', "]", "\r", "\n"}
-        else:
-            _terms = {"]", "\r", "\n"}
-        _pos = _end
-        _sm = _scheme_pat.match(text, _pos)
-        _redact_start = None
-        if _sm:
-            _scheme_full = _sm.group(0)
-            _scheme_word = _scheme_full.strip()
-            _after_scheme = _pos + len(_scheme_full)
-            _has_value = _after_scheme < len(text) and text[_after_scheme] not in _terms
-            if not _has_value:
-                _out.append(_scheme_full)
-                _last = _after_scheme
-                continue
-            if any(c.isupper() for c in _scheme_word):
-                _out.append(_scheme_full)
-                _redact_start = _after_scheme
+    out = []
+    last = 0
+    for m in _AUTH_RE.finditer(text):
+        if m.start() < last:
+            continue
+        prefix = m.group(0)
+        vq = m.group("vq")
+        start = m.end()
+        if vq:
+            closing = text.find(vq, start)
+            nl = len(text)
+            for ch in ("\n", "\r"):
+                idx = text.find(ch, start)
+                if idx != -1 and idx < nl:
+                    nl = idx
+            if closing != -1 and closing < nl:
+                end = closing
+                has_closing = True
             else:
-                _redact_start = _pos
+                end = nl
+                has_closing = False
+            if text[start:end].strip() == "":
+                out.append(text[last:m.start()] + prefix)
+                last = start
+                continue
+            out.append(text[last:m.start()] + prefix + "<redacted>")
+            if has_closing:
+                out.append(vq)
+                last = end + 1
+            else:
+                last = end
         else:
-            _redact_start = _pos
-        _end_idx = len(text)
-        for _i in range(_redact_start, len(text)):
-            if text[_i] in _terms:
-                _end_idx = _i
-                break
-        if _redact_start < _end_idx:
-            _out.append("<redacted>")
-            _last = _end_idx
-        else:
-            _last = _redact_start
-    _out.append(text[_last:])
-    text = "".join(_out)
-    return re.sub(r"(?i)(bearer[ \t]+)[^\s'\",\]]+", r"\1<redacted>", text)
+            nl = len(text)
+            for ch in ("\n", "\r"):
+                idx = text.find(ch, start)
+                if idx != -1 and idx < nl:
+                    nl = idx
+            end = nl
+            if text[start:end].strip() == "":
+                out.append(text[last:m.start()] + prefix)
+                last = start
+                continue
+            out.append(text[last:m.start()] + prefix + "<redacted>")
+            last = end
+    out.append(text[last:])
+    text = "".join(out)
+    return _BEARER_RE.sub(r"\1<redacted>", text)
 
 
 def redact_urls(text):

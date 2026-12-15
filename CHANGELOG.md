@@ -1266,11 +1266,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
 - **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
-  redaction now keeps at most one leading scheme word (if followed by whitespace
-  and more value) and redacts everything after it to the end of the line, stopping
-  only at a closing quote that matches the opening quote or at `]`; a single-token
-  (scheme-less) value is redacted entirely. This covers any scheme, including
-  unlisted vendor schemes like `ApiKey`, `Signature`, `MAC` or `PrivateToken`, and
-  over-redaction of trailing text on the same line is acceptable.
-  `authorization:[ \t]*` is still newline-safe (a bare `Authorization:` followed
-  by a newline still doesn't redact the next line's first word).
+  redaction matches the key `Authorization` case-insensitively, optionally quoted
+  (`"Authorization"`/`'Authorization'`), followed by optional whitespace, `:` or
+  `=`, optional whitespace and an optional opening quote, and redacts the whole
+  value, scheme included, to the matching closing quote if an opening quote was
+  present or to the end of the line otherwise as `<key part><redacted>`,
+  preserving any trailing text after the closing quote (e.g.
+  `Authorization: <redacted>`, `{"Authorization": "<redacted>", "x": 1}`); a bare
+  `Authorization:` with no value (whitespace only to the terminator) is left
+  alone and does not redact the next line, and the standalone
+  `bearer <token>` rule is unchanged.

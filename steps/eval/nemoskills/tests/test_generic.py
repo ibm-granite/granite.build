@@ -148,102 +148,84 @@ def test_bearer_redaction_preserves_trailing_diagnostic_text():
 
 
 def test_authorization_redaction():
-    """Authorization header redaction: keep at most one leading scheme word and
-    redact to the end of the line, stopping only at a matching closing quote
-    or ]. A single-token (scheme-less) value is redacted entirely; bare
-    headers do not eat the next line. Over-redaction of trailing text is
-    acceptable."""
+    """Authorization header redaction: the whole value is redacted, scheme
+    included, to the matching closing quote if an opening quote was present
+    or to the end of the line otherwise; a bare header with no value is left
+    alone."""
     redact = generic.guard["redact"]
-    # Digest — value contains spaces, commas and quotes, fully redacted
-    digest = 'Authorization: Digest username="u", nonce="abc", response="def"'
-    assert redact(digest) == 'Authorization: Digest <redacted>'
-    # Digest inside single quotes (argv repr) stops at closing '
-    assert redact("'Authorization: Digest username=\"u\", nonce=\"abc\"' next") == "'Authorization: Digest <redacted>' next"
-    # Bare Authorization: or Authorization: Bearer with no value must not eat next line
+    assert redact('Authorization: Digest username="u", nonce="abc", response="def"') == 'Authorization: <redacted>'
     assert redact("Authorization:\nnext line") == "Authorization:\nnext line"
-    assert redact("Authorization: Bearer \nnext line") == "Authorization: Bearer \nnext line"
-    assert redact("Authorization: Digest \nnext line") == "Authorization: Digest \nnext line"
-    # Quoted Bearer header — closing quote and trailing URL preserved
-    assert redact('wget --header "Authorization: Bearer tok123" https://host/file') == 'wget --header "Authorization: Bearer <redacted>" https://host/file'
-    # JSON-like string with Authorization: Bearer — closing quote and URL preserved
-    assert redact('"Authorization: Bearer x", "url": "https://h.example/x"') == '"Authorization: Bearer <redacted>", "url": "https://h.example/x"'
-    # Bearer token inside Authorization is redacted to end of line; over-redaction
-    # of trailing ", ' or , is acceptable, but ] is a terminator and is preserved
-    assert redact('Authorization: Bearer abc, next') == 'Authorization: Bearer <redacted>'
-    assert redact("Authorization: Bearer abc] next") == "Authorization: Bearer <redacted>] next"
+    assert redact("Authorization:   \nnext line") == "Authorization:   \nnext line"
+    assert redact('Authorization: ""\nnext line') == 'Authorization: ""\nnext line'
+    assert redact('{"Authorization": "Bearer tok123", "url": "https://h.example/x"}') == '{"Authorization": "<redacted>", "url": "https://h.example/x"}'
+    assert redact("{'Authorization': 'Bearer tok123', 'x': 1}") == "{'Authorization': '<redacted>', 'x': 1}"
+    assert redact('Authorization: Bearer abc, next') == 'Authorization: <redacted>'
+    assert redact("Authorization: Bearer abc] next") == "Authorization: <redacted>"
+    assert redact("Authorization: Bearer a Authorization: SeCrEt \nnext") == "Authorization: <redacted>\nnext"
 
 
 def test_authorization_multi_token_schemes_redacted_to_end_of_line():
-    """Multi-part credentials (AWS4 signature, Negotiate blob) contain spaces
-    and commas; the whole value is sensitive, not just its first word."""
     redact = generic.guard["redact"]
     aws = ('Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, '
            'SignedHeaders=host, Signature=deadbeefcafe')
-    assert redact(aws) == 'Authorization: AWS4-HMAC-SHA256 <redacted>'
-    assert redact('Authorization: Negotiate YIIabcDEF==') == 'Authorization: Negotiate <redacted>'
-    # Multi-token scheme stops at a closing quote, not after it
-    assert redact('"Authorization: Negotiate abc def", "url": "https://h.example/x"') == \
-        '"Authorization: Negotiate <redacted>", "url": "https://h.example/x"'
-    # Bare multi-token scheme with no value: the scheme word is kept, the
-    # next line is untouched (a scheme word is not a value)
-    assert redact("Authorization: Negotiate \nnext line") == "Authorization: Negotiate \nnext line"
+    assert redact(aws) == 'Authorization: <redacted>'
+    assert redact('Authorization: Negotiate YIIabcDEF==') == 'Authorization: <redacted>'
+    assert redact('{"Authorization": "Negotiate abc def", "url": "https://h.example/x"}') == '{"Authorization": "<redacted>", "url": "https://h.example/x"}'
+    assert redact("Authorization:   \nnext line") == "Authorization:   \nnext line"
 
 
 @pytest.mark.parametrize(
     ("inp", "expected"),
     [
-        # single-token Bearer/Basic/Token inside Authorization: header
-        ("Authorization: Bearer abc123", "Authorization: Bearer <redacted>"),
-        ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic <redacted>"),
-        ("Authorization: Token tok123", "Authorization: Token <redacted>"),
-        # Authorization is redacted to end of line; over-redaction of trailing
-        # text is acceptable, but ] and matching quote are terminators
-        ("Authorization: Bearer abc, next", "Authorization: Bearer <redacted>"),
-        ("Authorization: Bearer abc] next", "Authorization: Bearer <redacted>] next"),
-        ("Authorization: Bearer abc' next", "Authorization: Bearer <redacted>"),
-        ('Authorization: Bearer abc" next', 'Authorization: Bearer <redacted>'),
-        # scheme-less (no scheme) single-token; over-redaction of trailing is acceptable
+        ("Authorization: Bearer abc123", "Authorization: <redacted>"),
+        ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: <redacted>"),
+        ("Authorization: Token tok123", "Authorization: <redacted>"),
+        ("Authorization: Bearer abc, next", "Authorization: <redacted>"),
+        ("Authorization: Bearer abc] next", "Authorization: <redacted>"),
         ("authorization: tok123456", "authorization: <redacted>"),
         ("Authorization: tok123456 trailing", "Authorization: <redacted>"),
         ("Authorization: hf_abc123 trailing", "Authorization: <redacted>"),
         ("Authorization: sk-abc123 retrying", "Authorization: <redacted>"),
         ("Authorization: tok123, next", "Authorization: <redacted>"),
-        # quoted scheme-less and Bearer in JSON / Python repr
-        ('"Authorization: Bearer abc", "url": "https://h.example/x"', '"Authorization: Bearer <redacted>", "url": "https://h.example/x"'),
-        ("'Authorization: Bearer abc', 'next'", "'Authorization: Bearer <redacted>', 'next'"),
-        ('"authorization: tok123456", "url": "https://h.example/x"', '"authorization: <redacted>", "url": "https://h.example/x"'),
-        ('wget --header "Authorization: Bearer tok123" https://host/file', 'wget --header "Authorization: Bearer <redacted>" https://host/file'),
-        ("['-H', 'Authorization: Bearer abc']", "['-H', 'Authorization: Bearer <redacted>']"),
-        # Digest multi-token to end of line (may contain ", stops at ' and ])
-        ('Authorization: Digest username="u", nonce="abc", response="def"', 'Authorization: Digest <redacted>'),
-        ("'Authorization: Digest username=\"u\", nonce=\"abc\"' next", "'Authorization: Digest <redacted>' next"),
-        # other multi-token schemes to end of line, stop at matching quote or ]
-        ("Authorization: Negotiate YIIabcDEF==", "Authorization: Negotiate <redacted>"),
-        ("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=deadbeefcafe", "Authorization: AWS4-HMAC-SHA256 <redacted>"),
-        ('"Authorization: Negotiate abc def", "url": "https://h.example/x"', '"Authorization: Negotiate <redacted>", "url": "https://h.example/x"'),
-        ("'Authorization: Negotiate abc def' next", "'Authorization: Negotiate <redacted>' next"),
-        # unlisted multi-token schemes are also redacted to end of line
-        ("Authorization: ApiKey s3cr3t", "Authorization: ApiKey <redacted>"),
-        ("Authorization: Signature keyId=a,signature=b", "Authorization: Signature <redacted>"),
-        ("Authorization: MAC x y", "Authorization: MAC <redacted>"),
-        ("Authorization: PrivateToken xyz", "Authorization: PrivateToken <redacted>"),
-        # bare scheme word with no credential: scheme word is not a value
+        ('{"Authorization": "Bearer abc", "url": "https://h.example/x"}', '{"Authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ("{'Authorization': 'Bearer abc', 'next': 1}", "{'Authorization': '<redacted>', 'next': 1}"),
+        ('{"authorization": "tok123456", "url": "https://h.example/x"}', '{"authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ('{"Authorization": "ApiKey s3cr3t", "x": 1}', '{"Authorization": "<redacted>", "x": 1}'),
+        ("{'Authorization': 'Signature xyz', 'x': 1}", "{'Authorization': '<redacted>', 'x': 1}"),
+        ('Authorization: Digest username="u", nonce="abc", response="def"', 'Authorization: <redacted>'),
+        ("Authorization: Negotiate YIIabcDEF==", "Authorization: <redacted>"),
+        ("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=deadbeefcafe", "Authorization: <redacted>"),
+        ('{"Authorization": "Negotiate abc def", "url": "https://h.example/x"}', '{"Authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ("Authorization: ApiKey s3cr3t", "Authorization: <redacted>"),
+        ("Authorization: Signature keyId=a,signature=b", "Authorization: <redacted>"),
+        ("Authorization: MAC x y", "Authorization: <redacted>"),
+        ("Authorization: PrivateToken xyz", "Authorization: <redacted>"),
+        ("Authorization: sk-ABC123 sent", "Authorization: <redacted>"),
+        ("Authorization: ghp_AbC123xyz (from env)", "Authorization: <redacted>"),
+        ("Authorization: abc12345 \nnext", "Authorization: <redacted>\nnext"),
+        ("Authorization: abc12345 ", "Authorization: <redacted>"),
+        ('{"Authorization": "ApiKey xyz"}', '{"Authorization": "<redacted>"}'),
+        ("{'Authorization': 'Signature xyz'}", "{'Authorization': '<redacted>'}"),
+        ('Authorization: "Bearer abc" trailing', 'Authorization: "<redacted>" trailing'),
+        ("Authorization=Bearer abc", "Authorization=<redacted>"),
+        ("Authorization : Bearer abc", "Authorization : <redacted>"),
+        ("Authorization: apikey abc", "Authorization: <redacted>"),
+        ("authorization: bearer abc", "authorization: <redacted>"),
         ("Authorization:\nnext line", "Authorization:\nnext line"),
-        ("Authorization: Bearer \nnext line", "Authorization: Bearer \nnext line"),
-        ("Authorization: Digest \nnext line", "Authorization: Digest \nnext line"),
-        ("Authorization: Negotiate \nnext line", "Authorization: Negotiate \nnext line"),
-        ("Authorization: AWS4-HMAC-SHA256 \nnext line", "Authorization: AWS4-HMAC-SHA256 \nnext line"),
-        # standalone Bearer in prose and JSON
+        ("Authorization:   \nnext line", "Authorization:   \nnext line"),
+        ('Authorization: ""\nnext line', 'Authorization: ""\nnext line'),
+        ('{"Authorization": ""}', '{"Authorization": ""}'),
         ("401: invalid bearer tok123 for https://h.example/x", "401: invalid bearer <redacted> for https://h.example/x"),
         ('{"auth": "Bearer abc", "url": "https://h.example/x"}', '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'),
+        ("Authorization: Bearer a Authorization: SeCrEt \nnext", "Authorization: <redacted>\nnext"),
     ],
 )
 def test_redact_authorization_contract(inp, expected):
-    """Contract: the credential is redacted; text after the header on the same
-    line may be over-redacted. Covers Authorization: <scheme> <token> (any
-    scheme, including unlisted like ApiKey/Signature/MAC/PrivateToken,
-    quoted in JSON and Python repr, followed by ] or more text), standalone
-    Bearer in prose/JSON, and bare scheme word with no credential."""
+    """Contract: the whole Authorization value is redacted, scheme included,
+    to the matching closing quote if an opening quote was present or to the
+    end of the line otherwise; a bare Authorization: with no value is left
+    alone; standalone Bearer is unchanged. Covers any scheme, JSON and
+    Python-repr quoted forms, =, and : with optional whitespace."""
     redact = generic.guard["redact"]
     assert redact(inp) == expected
 
@@ -727,10 +709,9 @@ def test_redact(monkeypatch):
     redact = generic.guard["redact"]
     monkeypatch.setenv("SOME_API_KEY", "k-0123456789")
     text = "['wget', '--header', 'Authorization: Bearer abc.def', 'x'] k-0123456789 token=bearer zzz"
-    assert redact(text) == (
-        "['wget', '--header', 'Authorization: Bearer <redacted>', 'x'] <redacted> "
-        "token=bearer <redacted>"
-    )
+    assert redact(text) == "['wget', '--header', 'Authorization: <redacted>"
+    # quoted Authorization with closing quote preserves trailing text
+    assert redact('{"Authorization": "Bearer abc", "x": 1} k-0123456789') == '{"Authorization": "<redacted>", "x": 1} <redacted>'
 
 
 def test_wget_shim_forwards_headers(tmp_path, monkeypatch, served):
@@ -938,9 +919,7 @@ def test_registry():
 
 def test_redact_authorization_without_bearer(monkeypatch):
     redact = generic.guard["redact"]
-    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == (
-        "-H 'Authorization: Basic <redacted>'"
-    )
+    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == "-H 'Authorization: <redacted>"
     assert redact("authorization: tok123456") == "authorization: <redacted>"
 
 
@@ -954,17 +933,12 @@ def test_an_empty_or_short_secret_redacts_nothing(monkeypatch, value):
 
 
 def test_an_empty_token_header_leaves_the_message_alone(monkeypatch):
-    # mmau-pro's argv with HF_TOKEN=: the header has no value, so nothing is
-    # redacted -- not the scheme word, not the next line's first word.
     redact = generic.guard["redact"]
     monkeypatch.setenv("HF_TOKEN", "")
-    text = "Authorization: Bearer \nresult 42 written\n"
-    assert redact(text) == text
-    assert redact("['-H', 'Authorization: Bearer ', 'https://x']") == (
-        "['-H', 'Authorization: Bearer ', 'https://x']"
-    )
-    # a real value on the header line is still redacted, the next line kept
-    assert redact("Authorization: Bearer abc123\nnext") == "Authorization: Bearer <redacted>\nnext"
+    assert redact("Authorization:\nresult 42 written\n") == "Authorization:\nresult 42 written\n"
+    assert redact("Authorization:   \nresult 42 written\n") == "Authorization:   \nresult 42 written\n"
+    assert redact('Authorization: ""\nresult 42 written\n') == 'Authorization: ""\nresult 42 written\n'
+    assert redact("Authorization: abc123\nnext") == "Authorization: <redacted>\nnext"
 
 
 def test_redact_urls():
