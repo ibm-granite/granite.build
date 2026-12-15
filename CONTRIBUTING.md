@@ -150,10 +150,10 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
    make test-standalone
    ```
 
-5. Commit with a clear message:
+5. Commit with a clear message, signed off (see [Sign-off (DCO)](#sign-off-dco)):
 
    ```bash
-   git commit -m "feat: add support for new environment backend"
+   git commit -s -m "feat: add support for new environment backend"
    ```
 
 6. Push to your fork and open a pull request against `dev`.
@@ -168,10 +168,26 @@ Use a short imperative summary (50 characters or less), optionally followed by a
 - `test:` — adding or updating tests
 - `chore:` — maintenance (formatting, dependencies, CI)
 
+## Sign-off (DCO)
+
+Every commit must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/), which states that you have the right to submit the change under this project's license. `git commit -s` adds the trailer, using the name and email in your git config:
+
+```text
+Signed-off-by: Your Name <you@example.com>
+```
+
+The DCO check runs on every pull request and fails if any commit is missing the trailer, or if the trailer doesn't match the commit's author. To fix it:
+
+```bash
+git commit --amend -s --no-edit      # only the last commit
+git rebase --signoff main            # every commit since your branch left main
+git push --force-with-lease
+```
+
 ## Reporting Issues
 
 Use the [GitHub issue tracker](../../issues). Bug reports and feature requests have templates to guide you.
 
 ## Questions?
 
-Open a [discussion](../../discussions) or file an issue.
+Open a [discussion](../../discussions) or file an issue. [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.
