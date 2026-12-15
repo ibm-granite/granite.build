@@ -47,10 +47,10 @@ from gbcli.utils.gbconstants import (
     BUILD_RUN_YAML_KEY,
     CURRENT_BUILD_YAML_VERSION,
     CURRENT_BUILD_YAML_VERSION_KEY,
+    SERVER_CONNECTION_HINT,
     SPACE_REPO_BUILD_FOLDER,
     TEMPLATES_REPO_FOLDER,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
-    VPN_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gbserver import (
@@ -1824,7 +1824,7 @@ def build_monitor(
                     callback(
                         callback_event="error",
                         callback_args={
-                            "reason": f"Logs server connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+                            "reason": f"Logs server connection error. {SERVER_CONNECTION_HINT}"
                         },
                     )
                 else:
@@ -2818,7 +2818,7 @@ def validate_helper(
             callback(
                 callback_event="error",
                 callback_args={
-                    "reason": f"gbserver connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+                    "reason": f"gbserver connection error. {SERVER_CONNECTION_HINT}"
                 },
             )
         return None

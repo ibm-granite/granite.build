@@ -11,6 +11,7 @@ from gbcli.commands.command_auth import str_exc_chain
 from gbcli.commands.common_options import context_option
 from gbcli.utils import versionutil
 from gbcli.utils.context import active_context_or_exit
+from gbcli.utils.gbconstants import SERVER_CONNECTION_HINT
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.versionutil import get_current_version
 
@@ -85,7 +86,9 @@ def cli(ctx, check_updates, client, format, quiet):
                     if "The token is invalid" in reason:
                         error_message = "GitHub token is invalid. Please reauthenticate by obtaining a new token with auth login."
                     else:
-                        error_message = "Unable to connect to the server. Make sure you are connected to the VPN and try again."
+                        error_message = (
+                            f"Unable to connect to the server. {SERVER_CONNECTION_HINT}"
+                        )
                     click.echo(
                         f"{erase_sequence}{error_message}",
                         err=True,

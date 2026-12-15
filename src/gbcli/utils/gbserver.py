@@ -8,7 +8,7 @@ from requests.exceptions import ConnectionError
 
 from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
-    VPN_CONNECTION_ERROR_MESSAGE,
+    SERVER_CONNECTION_HINT,
 )
 from gbcli.utils.gbserver_errors import (
     GBServerAuthError,
@@ -565,7 +565,7 @@ def make_gbserver_call(gbserver_call, callback=None, final_command=None):
                 callback_event="error",
                 callback_args={
                     "steps": 1,
-                    "reason": f"gbserver connection error. {VPN_CONNECTION_ERROR_MESSAGE}",
+                    "reason": f"gbserver connection error. {SERVER_CONNECTION_HINT}",
                 },
             )
         return None

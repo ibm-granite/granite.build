@@ -64,7 +64,11 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
     "Error: User not logged in. Obtain a new token with 'auth login'"
 )
 
-VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
+# Appended to "can't reach the server" errors.
+SERVER_CONNECTION_HINT = (
+    "Check that the server is running and reachable, and that "
+    "`gb config current-context` points at it."
+)
 
 ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.
 1. If the artifact was created from existing {PROJECT_NAME} artifacts: Use --origin or --origin-list
