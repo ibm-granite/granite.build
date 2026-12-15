@@ -93,8 +93,7 @@ def _templated_env_secret_present() -> bool:
 @pytest.mark.skipif(
     not _templated_env_secret_present(),
     reason=(
-        f"no {_SECRET} secret in the local '{_SPACE_NAME}' space "
-        "(see docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs)"
+        f"no {_SECRET} secret in the local '{_SPACE_NAME}' space"
         if _SECRET
         else "the skypilot-slurm environment is not rendered, or sets no IdentityKey "
         "(run make templated-envs)"
