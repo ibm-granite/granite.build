@@ -240,7 +240,10 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
     template renders with no kwarg (``default``) and the value to set for
     each side (``on``/``off``: True and False for a bool switch; for a
     level switch, the levels whose render does and does not open a thought,
-    THINK_START -- None when no level is on that side). ``always_thinks``
+    THINK_START -- None when no level is on that side, and on both sides
+    when no level opens one, the sides being then unclassifiable; a level
+    the template rejects only drops that level, and a switch whose every
+    render fails is not a switch). ``always_thinks``
     says the default render thinks and no switch can turn it off. The
     tokenizer's think tokens are recorded as a hint only (a template may
     carry them with no switch). Never raises: an unreadable template is
@@ -285,15 +288,39 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
                 }
                 can_turn_off = can_turn_off or not thinks(off)
         for kwarg, levels in LEVEL_SWITCHES.items():
-            renders = {level: render(**{kwarg: level}) for level in levels}
+            # a template may reject a level it does not know (jinja's
+            # raise_exception): a failed render drops that level, not the
+            # probe -- the kwarg is speculative, and a template that never
+            # reads it must not lose its bool switch (or lack of one)
+            renders = {}
+            for level in levels:
+                try:
+                    renders[level] = render(**{kwarg: level})
+                except Exception:  # noqa: BLE001 - this level is not read
+                    continue
             if len(set(renders.values())) > 1:
-                quiet = [lv for lv in levels if not thinks(renders[lv])]
-                loud = [lv for lv in levels if thinks(renders[lv])]
+                quiet = [lv for lv in renders if not thinks(renders[lv])]
+                loud = [lv for lv in renders if thinks(renders[lv])]
+                if not loud:
+                    # no level opens a thought (a Reasoning: <level> system
+                    # prompt never writes THINK_START): the sides cannot be
+                    # classified, so neither is set -- forcing the first
+                    # quiet level would override the template's default
+                    # with a value it may not support
+                    out["switches"][kwarg] = {
+                        "default": next(
+                            (lv for lv in renders if renders[lv] == default),
+                            "neither",
+                        ),
+                        "on": None,
+                        "off": None,
+                    }
+                    continue
                 out["switches"][kwarg] = {
                     "default": next(
-                        (lv for lv in levels if renders[lv] == default), "neither"
+                        (lv for lv in renders if renders[lv] == default), "neither"
                     ),
-                    "on": loud[-1] if loud else None,
+                    "on": loud[-1],
                     "off": quiet[0] if quiet else None,
                 }
                 can_turn_off = can_turn_off or bool(quiet)
@@ -1065,10 +1092,19 @@ class LMEval(Benchmark):
                 "default render does not think, so no kwarg is set"
             )
         elif self.thinking == "off":
-            say(
-                f"{self.id} {head}; this checkpoint's chat template has a thinking "
-                f"switch ({settable}), pass thinking=on to use it"
-            )
+            # only point at thinking=on when some switch has an on value: a
+            # level switch with none (on: None) is refused there, and the
+            # hint must not send the user to a startup error
+            if any(entry.get("on") is not None for entry in probe["switches"].values()):
+                say(
+                    f"{self.id} {head}; this checkpoint's chat template has a thinking "
+                    f"switch ({settable}), pass thinking=on to use it"
+                )
+            else:
+                say(
+                    f"{self.id} {head}; requests set every switch that turns thinking "
+                    f"off ({settable}) in chat_template_kwargs"
+                )
         else:
             say(
                 f"{self.id} {head}; requests set every switch that turns thinking on "

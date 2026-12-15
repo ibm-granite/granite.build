@@ -133,6 +133,17 @@ NO_OFF_LEVEL_PROBE = {
     "always_thinks": False,
     "error": None,
 }
+# a level switch no level of which opens a thought: the kwarg changes the
+# render, but the sides cannot be classified, so neither is ever set
+UNCLASSIFIABLE_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "neither", "on": None, "off": None}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+}
 
 
 def test_tasks_are_loaded_and_checked_before_the_server_starts(tmp_path, monkeypatch):
@@ -738,6 +749,9 @@ def test_thinking_is_off_by_default(tmp_path, monkeypatch):
         # a level switch: the level the probe classified on that side
         (LEVEL_PROBE, "off", {"reasoning_effort": "none"}),
         (LEVEL_PROBE, "on", {"reasoning_effort": "high"}),
+        # an unclassifiable level switch: neither side is set, so the
+        # template's default render stands
+        (UNCLASSIFIABLE_LEVEL_PROBE, "off", {}),
         (NO_SWITCH_PROBE, "off", {}),
         # always thinks: nothing to set, thinking=on just runs with its checks
         (ALWAYS_THINKS_PROBE, "on", {}),
@@ -859,6 +873,14 @@ def test_an_always_thinking_template_runs_with_thinking_on_checks(
             "switch (reasoning_effort), but no level of it turns thinking off -- its "
             "default render does not think, so no kwarg is set",
         ),
+        # a level switch with no on level: thinking=on would be refused, so
+        # the off line must not tell the user to pass it
+        (
+            NO_ON_LEVEL_PROBE,
+            {},
+            "thinking=off (default); requests set every switch that turns thinking "
+            "off (reasoning_effort) in chat_template_kwargs",
+        ),
     ],
 )
 def test_the_startup_status_line(tmp_path, monkeypatch, capsys, probe, options, line):
@@ -921,7 +943,10 @@ class _FakeTokenizer:
     """A chat template as transformers renders it: Granite 4.x-style (an
     enable_thinking switch, on by default), Granite 3.x-style (thinking,
     off by default), a reasoning_effort level switch (medium and high open a
-    thought, the default level is high), a template that always opens one
+    thought, the default level is high), one that rejects a level it does
+    not know (level_raise) or the speculative kwarg outright (level_unknown),
+    a harmony-style one (the level changes the render but no level writes
+    the think token), a template that always opens one
     (no switch at all), a Qwen3-style one (thinking off prefills a closed
     empty thought instead of dropping it), or none."""
 
@@ -951,6 +976,22 @@ class _FakeTokenizer:
             "high",
         ):
             text += generic.THINK_TOKENS[0]
+        if self.style == "level_raise" and kw.get("reasoning_effort") == "none":
+            # the template rejects a level it does not know (jinja's
+            # raise_exception): only that render fails
+            raise ValueError("unknown reasoning_effort none")
+        if self.style == "level_raise" and kw.get("reasoning_effort", "high") in (
+            "medium",
+            "high",
+        ):
+            text += generic.THINK_TOKENS[0]
+        if self.style == "level_unknown" and "reasoning_effort" in kw:
+            # the template rejects the speculative kwarg outright
+            raise ValueError("unknown reasoning_effort")
+        if self.style == "harmony" and "reasoning_effort" in kw:
+            # a Reasoning: <level> system prompt: the level changes the
+            # render, but no level writes the think token
+            text += f"Reasoning: {kw['reasoning_effort']}"
         if self.style == "always":
             text += generic.THINK_TOKENS[0]
         return text
@@ -981,6 +1022,26 @@ class _FakeTokenizer:
             "closed",
             "enable_thinking",
             {"enable_thinking": {"default": "on", "on": True, "off": False}},
+            list(generic.THINK_TOKENS),
+        ),
+        # a level the template rejects drops that level, not the probe: the
+        # sides are classified over the levels that do render
+        (
+            "level_raise",
+            "reasoning_effort",
+            {"reasoning_effort": {"default": "medium", "on": "high", "off": "low"}},
+            list(generic.THINK_TOKENS),
+        ),
+        # a template that rejects the speculative kwarg outright has no
+        # switch, and no error
+        ("level_unknown", None, {}, list(generic.THINK_TOKENS)),
+        # a Reasoning:-style template: no level writes the think token, so
+        # the sides cannot be classified and neither is set -- the first
+        # quiet level must not be forced as the off side
+        (
+            "harmony",
+            "reasoning_effort",
+            {"reasoning_effort": {"default": "neither", "on": None, "off": None}},
             list(generic.THINK_TOKENS),
         ),
         ("plain", None, {}, []),

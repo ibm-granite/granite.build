@@ -91,9 +91,11 @@ a kwarg whose renders differ (the tokenizer's think tokens are only a hint). It 
 one status line, always shown like the CLI's own `granite-evals:` lines, e.g.
 `thinking=off (default); this checkpoint's chat template has a thinking switch
 (enable_thinking), pass thinking=on to use it`, or `... has no thinking switch`, and
-records the probe in `details.thinking_switch`. Requests set every switch found
-(`chat_template_kwargs.<switch>=false`, the switch's on side with `thinking=on`); a
-template without one gets no kwarg and refuses `thinking=on`. A template the probe
+records the probe in `details.thinking_switch`. Requests set every switch found on its
+side of `thinking` (`chat_template_kwargs.<switch>=false` for a bool switch, a level
+switch's off level; the on side with `thinking=on`; a level switch with no level on that
+side is left unset); a template without one gets no kwarg and refuses `thinking=on`
+(unless it always thinks, below). A template the probe
 cannot read is refused — the chat endpoint renders every request with it — and so is
 one that always thinks (no switch turns it off) under `thinking=off`, which cannot
 stop the thought; `thinking=on` runs it, with its checks. With thinking on, a chat task that sets no
@@ -188,7 +190,7 @@ seed in the same dir starts a fresh cache instead of replaying these.
 | `repeats` | `""` (1) | Repeats of the whole run. mmlu-prox-lite samples afresh at temperature 1.0; include-44 reports pass@1[avg-of-k] with `details.pass_at_k`; lm-eval reports the mean over repeats (no pass@k). |
 | `workers` | `64` | Concurrent requests to vLLM. |
 | `dataset` / `dataset_revision` | `""` | Override the data pinned in granite-evals for the selected benchmark (`li-lab/MMLU-ProX-Lite` or `CohereLabs/include-base-44`); `lm-eval` rejects them — its tasks pin their own. |
-| `options` | `""` | Space-separated `key=value` benchmark options. Both: `answers=gold`, `max_retries`, `request_timeout`, `languages`. mmlu-prox-lite: `languages` takes `ibm`, `all` or a comma list; `temperature`, `top_p`, `max_tokens`, `stop` (`task`, `none` or a comma list of up to 4 percent-encoded strings, e.g. `stop=%3C/s%3E,Q:`), `thinking=off`. include-44: `languages` takes a comma list of the language slugs. lm-eval: `tasks` (required), `mode`, `num_fewshot`, `gen_kwargs`, `metric`, `thinking`, `max_failed_frac` (see above). |
+| `options` | `""` | Space-separated `key=value` benchmark options. Both: `answers=gold`, `max_retries`, `request_timeout`, `languages`. mmlu-prox-lite: `languages` takes `ibm`, `all` or a comma list; `temperature`, `top_p`, `max_tokens`, `stop` (`task`, `none` or a comma list of up to 4 percent-encoded strings, e.g. `stop=%3C/s%3E,Q:`), `thinking=off`. include-44: `languages` takes a comma list of the language slugs. lm-eval: `tasks` (required), `mode`, `num_fewshot`, `gen_kwargs`, `metric`, `thinking`, `max_failed_frac`, `max_retries`, `request_timeout` (see above). |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | `1` / `0.9` / `""` | vLLM. |
 | `tool_call_parser` / `reasoning_parser` | `auto` / `auto` | vLLM parsers; `auto` detects them from the checkpoint, `""` disables one. |
 | `vllm_args` | `""` | Space-separated extra `vllm serve` arguments, each passed as `--vllm-arg`. |
