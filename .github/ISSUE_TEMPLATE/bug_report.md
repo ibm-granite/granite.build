@@ -10,8 +10,8 @@ A clear description of the bug.
 
 ## Steps to Reproduce
 
-1. Install gbserver with `pip install gbserver[standalone,docker]`
-2. Run `gbserver standalone --space-dir ./test`
+1. Install from a clone with `make venv` (see the README's quick start)
+2. Run `gbserver standalone --space-dir configurations/spaces/local`
 3. ...
 
 ## Expected Behavior
