@@ -246,6 +246,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
+  family images, built from #995 (the compute-eval data removed from the bird, ifbench
+  and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406
+  accepted until 2027-03-31); 188 image references in recipes/evals and the eval steps'
+  build tests move to `e0f48662`, and no older eval image tag is left in the tree.
+  flores200's unused `IMAGE_CPU` key is removed (its build.yaml never referenced it).
+
 - **A split run whose score needs the served model is refused before the GPU generate
   (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,
   `banking_knowledge`) grades them with the served model, and the score phase of a
