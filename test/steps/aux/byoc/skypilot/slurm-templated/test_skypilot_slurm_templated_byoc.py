@@ -19,7 +19,7 @@ Run it with::
 
     make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
-**Real cluster.** Extended-suite only, marked ``ibm``. Skipped until
+**Real cluster.** Extended-suite only, marked ``templated_cluster``. Skipped until
 ``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and in
 CI (``requires_templated_env``). The environment names its SSH key as a space
 secret (its parameter file's ``SSH_KEY_SECRET``; ``BV_SSH_PRIVATE_KEY`` for
@@ -38,7 +38,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

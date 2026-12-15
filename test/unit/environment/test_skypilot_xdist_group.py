@@ -16,8 +16,8 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 # An uncommented environment_uri naming a SkyPilot environment: a shipped one
 # (environments/skypilot/...) or a templated one (home/environments/skypilot-slurm).
 _SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
-# The `ibm` marker (IBM infrastructure), not `ibm_extra` (an optional dependency).
-_IBM_MARK = re.compile(r"\bpytest\.mark\.ibm\b")
+# The `templated_cluster` marker, not `ibm_extra` (an optional dependency).
+_TEMPLATED_CLUSTER_MARK = re.compile(r"\bpytest\.mark\.templated_cluster\b")
 
 
 class _Item:
@@ -101,11 +101,11 @@ def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
 
 
 def test_every_extended_skypilot_build_test_is_grouped():
-    """ibm-marked tests need IBM infrastructure and never run in CI, so are skipped."""
+    """templated_cluster tests need a cluster you configure and never run in CI, so are skipped."""
     modules = [
         m
         for m in _skypilot_fixture_test_modules()
-        if not _IBM_MARK.search(m.read_text())
+        if not _TEMPLATED_CLUSTER_MARK.search(m.read_text())
     ]
     assert len(modules) > 15, modules  # the fixture scan still finds them
     unmarked = [
@@ -159,24 +159,24 @@ def _load(path: pathlib.Path) -> types.ModuleType:
     return module
 
 
-def test_ibm_skypilot_build_tests_use_the_skypilot_group():
-    """ibm-marked SkyPilot build tests are in the "skypilot" group and no other.
+def test_templated_cluster_skypilot_build_tests_use_the_skypilot_group():
+    """templated_cluster SkyPilot build tests are in the "skypilot" group and no other.
 
     They skip the check above, and they don't all carry ``skypilot_integration``
     (``make integration-test`` selects on it), so the conftest hook doesn't
     regroup them. This imports each module and reads the marks pytest applies
     to each test, so mark constants, base classes and module ``pytestmark``
     count, and comments and docstrings don't. Only modules that mention the
-    ``ibm`` mark are imported: the others are covered above, and many run
+    ``templated_cluster`` mark are imported: the others are covered above, and many run
     reachability probes (ssh, kubectl) at import time.
     """
     wrong = {}
     checked = 0
     for path in sorted(_skypilot_fixture_test_modules()):
-        if not _IBM_MARK.search(path.read_text()):
+        if not _TEMPLATED_CLUSTER_MARK.search(path.read_text()):
             continue
         for item, marks in _test_items(_load(path)).items():
-            if not any(m.name == "ibm" for m in marks):
+            if not any(m.name == "templated_cluster" for m in marks):
                 continue
             checked += 1
             groups = {

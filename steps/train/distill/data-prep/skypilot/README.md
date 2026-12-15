@@ -38,14 +38,14 @@ JSONL), via the templated `skypilot-slurm` environment. Four things gate it:
 `requires_templated_env("skypilot-slurm")` skips it unless that environment is
 rendered in the GB home (`make templated-envs`, see
 `configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it;
-this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
+this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not templated_cluster`, so a plain `make test`
 stays offline even where the environment is rendered; and the class is
 `@extended_testing_only` (the `extended` marker), so the repo's quick and PR
 selections deselect it (`-m "... and not extended"`) — it runs in the extended
 suite (`make extended-tests` at the repo root) or under an explicit `-m` that
 leaves `extended` in. Opt in with
 `make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
-test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
+test with `make test STEP_PYTEST_MARK_EXPR=templated_cluster`. `PYTEST_ARGS` can still narrow
 the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
 `PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
 

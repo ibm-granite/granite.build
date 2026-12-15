@@ -155,8 +155,8 @@ It then writes the whole skeleton:
 * **`Dockerfile`**, for a custom image: a buildable Debian-slim skeleton with a
   non-root user.
 * **One build test per chosen cluster**, in `test/<cluster>/`, with fixtures in
-  `test-data/<cluster>/`. A test whose `space_uri` is an IBM `github.ibm.com` space is
-  marked `ibm` (see [Two test modes](#two-test-modes)). Fixture outputs are `hf://`
+  `test-data/<cluster>/`. A test on a templated environment, or whose `space_uri` is a
+  private git space, is marked `templated_cluster` (see [Two test modes](#two-test-modes)). Fixture outputs are `hf://`
   datasets that `HfPushCleanupMixin` names per run and deletes afterwards.
 * **`USAGE.md` and `README.md`** outlines.
 
@@ -790,11 +790,11 @@ subdirs) are copied — `src/` and cluster-agnostic unit tests at `test/`'s root
 [`eval/eval-example/skypilot/test/test_eval.py`](eval/eval-example/skypilot/test/test_eval.py)) stay Mode-1
 only.
 
-**Remote-space (IBM) build tests.** A cluster whose environment only a remote IBM space
+**Remote-space build tests.** A cluster whose environment only a remote git space
 defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
-`git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config`. Mark such a
-test `pytestmark = pytest.mark.ibm`. `publish-step` copies a **remote** `space_uri`
+`git+ssh://ghe.example.com/<org>/<space-repo>.git@<branch>`. Mark such a
+test `pytestmark = pytest.mark.templated_cluster`, so the default suites skip it. `publish-step` copies a **remote** `space_uri`
 (any `<scheme>://` URI other than `file://`, such as `git://`, `git+ssh://` or
 `https://`, or the scp-like `user@host:path` form) through **unchanged**. It rewrites
 only local ones: a bare path or a `file://` URI. In both modes, a remote-space test resolves
