@@ -458,3 +458,77 @@ def test_label_rejected_where_upload_uses_artifact_name(
     assert result.exit_code != 0
     assert "--label option is not valid" in result.output
     push_env.push.assert_not_called()
+
+
+# --- --retry ---------------------------------------------------------------------
+
+
+def _retry_args(*extra):
+    return ["-t", "model", "--hf-organization", "org", "--artifact-name", "x", *extra]
+
+
+def _statuses(client):
+    return [c.kwargs["status"] for c in client.update_artifact.call_args_list]
+
+
+def test_retry_reuses_failed_registration(push_env, tmp_path):
+    push_env.find_retryable_hf_artifact.return_value = {
+        "uuid": "old-1",
+        "status": "failed",
+    }
+    result = _invoke(tmp_path, _retry_args("--retry"))
+    assert result.exit_code == 0, result.output
+    push_env.register_artifact.assert_not_called()
+    push_env.validate_origins.assert_not_called()
+    push_env.find_retryable_hf_artifact.assert_called_once_with(
+        artifact_name="x", type="model", label="x", space=None, hf_organization="org"
+    )
+    push_env.push.assert_called_once()
+    # Re-claimed as pending before the upload, then success.
+    assert _statuses(push_env) == ["pending", "success"]
+    ids = {c.kwargs["artifact_id"] for c in push_env.update_artifact.call_args_list}
+    assert ids == {"old-1"}
+
+
+def test_retry_of_pending_registration_only_marks_success(push_env, tmp_path):
+    push_env.find_retryable_hf_artifact.return_value = {
+        "uuid": "old-1",
+        "status": "pending",
+    }
+    result = _invoke(tmp_path, _retry_args("--retry"))
+    assert result.exit_code == 0, result.output
+    assert _statuses(push_env) == ["success"]
+
+
+def test_retry_without_reusable_registration_fails(push_env, tmp_path):
+    from gbcli.services.service_artifact import ArtifactRetryError
+
+    push_env.find_retryable_hf_artifact.side_effect = ArtifactRetryError(
+        "already pushed successfully; --retry does not overwrite it."
+    )
+    result = _invoke(tmp_path, _retry_args("--retry"))
+    assert result.exit_code == 1
+    assert "does not overwrite" in result.output
+    push_env.push.assert_not_called()
+    push_env.update_artifact.assert_not_called()
+
+
+def test_retry_upload_failure_marks_failed_again(push_env, tmp_path):
+    push_env.find_retryable_hf_artifact.return_value = {
+        "uuid": "old-1",
+        "status": "failed",
+    }
+    push_env.push.side_effect = RuntimeError("HF down")
+    result = _invoke(tmp_path, _retry_args("--retry"))
+    assert result.exit_code == 1
+    assert _statuses(push_env) == ["pending", "failed"]
+
+
+def test_uri_conflict_without_retry_hints_at_retry(push_env, tmp_path):
+    push_env.register_artifact.side_effect = ValueError(
+        "409: There is already an artifact with the uri hf://... in space s!"
+    )
+    result = _invoke(tmp_path, _retry_args())
+    assert result.exit_code == 1
+    assert "--retry" in result.output
+    push_env.push.assert_not_called()

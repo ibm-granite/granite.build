@@ -18,6 +18,7 @@ from gbcli.commands.common_options import (
     reject_standalone,
 )
 from gbcli.services.service_artifact import (
+    ArtifactRetryError,
     ArtifactURIError,
     lookup_hf_resource_group_id,
 )
@@ -306,6 +307,12 @@ def cli(ctx):
     default=False,
     help="Make the HuggingFace repository public (default is private).",
 )
+@click.option(
+    "--retry",
+    is_flag=True,
+    default=False,
+    help="Retry a push whose upload did not complete: reuse its registration (pending, failed or cancelled; yours or in a space you administer) and mark it success after the upload. Never overwrites a successful artifact. Description, tags and origins stay as registered.",
+)
 @_deprecated_store_option
 @click.option(
     "--calculate-checksum",
@@ -334,6 +341,7 @@ def push(
     hf_organization: str,
     resource_group_id: str,
     public: bool,
+    retry: bool,
     store: str | None,
     calculate_checksum: bool,
     skip_version_check: bool,
@@ -482,11 +490,29 @@ def push(
             status = "failed"
             update_artifact_status(artifact_id, status)
 
+    if retry:
+        ignored = [
+            name
+            for name, given in (
+                ("--description", description),
+                ("--tag/--tags", tag or tags),
+                ("--origin/--origin-list", origin or origin_list),
+                ("--certify-no-restrictions", certify_no_restrictions),
+            )
+            if given
+        ]
+        if ignored and not quiet:
+            click.echo(
+                f"⚠️ Warning: --retry reuses the existing registration; "
+                f"{', '.join(ignored)} ignored.",
+                err=True,
+            )
+
     try:
         total_steps = 5
 
         normalized_tags = []
-        if bool(tag) or bool(tags):
+        if not retry and (bool(tag) or bool(tags)):
 
             normalized_tags = validate_tags(
                 artifact_client.github_token,
@@ -501,11 +527,14 @@ def push(
                 sys.exit(1)  # Exit with a non-zero status
 
         normalized_origins = []
-        local_origins = origins_from_local(from_local)
+        local_origins = [] if retry else origins_from_local(from_local)
         if not quiet:
-            click.echo(f"(1/{total_steps}) Validating origins.")
+            step = "Keeping the registered origins." if retry else "Validating origins."
+            click.echo(f"(1/{total_steps}) {step}")
 
-        if bool(local_origins) or bool(origin) or bool(origin_list):
+        if retry:
+            pass  # The reused registration keeps its origins.
+        elif bool(local_origins) or bool(origin) or bool(origin_list):
             normalized_origins = artifact_client.validate_origins(
                 artifact_name=artifact_name,
                 local_origins=local_origins,
@@ -605,55 +634,79 @@ def push(
                 sys.exit(1)
 
         checksum = None
-
-        if not quiet:
-            click.echo(
-                f"({total_steps-2}/{total_steps}) Registering the artifact with status 'pending'."
-            )
-
         artifact_id = None
-        status = "pending"
 
-        response_register = (
-            artifact_client.register_artifact(
+        if retry:
+            if not quiet:
+                click.echo(
+                    f"({total_steps-2}/{total_steps}) Looking up the registration to retry."
+                )
+            existing = artifact_client.find_retryable_hf_artifact(
                 artifact_name=artifact_name,
-                description=description,
-                checksum=checksum,
                 type=type,
                 label=label,
-                revision=revision,
-                tags=normalized_tags,
-                status=status,
                 space=space,
-                origin_uris=normalized_origins,
                 hf_organization=hf_organization,
-                resource_group_id=resource_group_id,
-                certified_no_restrictions=certify_no_restrictions,
-                callback=echo_callback,
             )
-            if quiet
-            else execute_with_spinner(
-                artifact_client.register_artifact,
-                artifact_name=artifact_name,
-                description=description,
-                checksum=checksum,
-                tags=normalized_tags,
-                status=status,
-                type=type,
-                label=label,
-                revision=revision,
-                space=space,
-                origin_uris=normalized_origins,
-                hf_organization=hf_organization,
-                resource_group_id=resource_group_id,
-                certified_no_restrictions=certify_no_restrictions,
-                callback=echo_callback,
-            )
-        )
+            # Re-claim before uploading: the server allows only the owner or a
+            # space admin, so a refused retry uploads nothing.
+            if existing["status"] != "pending":
+                update_artifact_status(existing["uuid"], "pending")
+            artifact_id = existing["uuid"]
+            if not quiet:
+                click.echo(
+                    f"\nReusing registration {artifact_id} (was '{existing['status']}')"
+                )
+        else:
+            if not quiet:
+                click.echo(
+                    f"({total_steps-2}/{total_steps}) Registering the artifact with status 'pending'."
+                )
 
-        artifact_id = response_register["uuid"]
-        if not quiet:
-            click.echo(f"\nArtifact registered successfully with uuid {artifact_id}")
+            status = "pending"
+
+            response_register = (
+                artifact_client.register_artifact(
+                    artifact_name=artifact_name,
+                    description=description,
+                    checksum=checksum,
+                    type=type,
+                    label=label,
+                    revision=revision,
+                    tags=normalized_tags,
+                    status=status,
+                    space=space,
+                    origin_uris=normalized_origins,
+                    hf_organization=hf_organization,
+                    resource_group_id=resource_group_id,
+                    certified_no_restrictions=certify_no_restrictions,
+                    callback=echo_callback,
+                )
+                if quiet
+                else execute_with_spinner(
+                    artifact_client.register_artifact,
+                    artifact_name=artifact_name,
+                    description=description,
+                    checksum=checksum,
+                    tags=normalized_tags,
+                    status=status,
+                    type=type,
+                    label=label,
+                    revision=revision,
+                    space=space,
+                    origin_uris=normalized_origins,
+                    hf_organization=hf_organization,
+                    resource_group_id=resource_group_id,
+                    certified_no_restrictions=certify_no_restrictions,
+                    callback=echo_callback,
+                )
+            )
+
+            artifact_id = response_register["uuid"]
+            if not quiet:
+                click.echo(
+                    f"\nArtifact registered successfully with uuid {artifact_id}"
+                )
 
         if not quiet:
             click.echo(
@@ -717,8 +770,18 @@ def push(
             click.echo(dict_format)
             return dict_format
 
+    except ArtifactRetryError as e:
+        click.echo(f"\n❌ {e}", err=True)
+        ctx.exit(1)
+
     except ValueError as e:
         click.echo(f"\n❌ {e}", err=True)
+        if artifact_id is None and "409" in str(e):
+            click.echo(
+                "If an earlier push of this artifact did not complete, "
+                "rerun with --retry to reuse its registration.",
+                err=True,
+            )
         handle_push_exception(artifact_id)
         ctx.exit(1)
 
