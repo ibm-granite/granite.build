@@ -255,6 +255,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
   `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
   read one. `gb artifact download --help` now says Hugging Face downloads write that file.
+- **`gb artifact push` warns when `--certify-no-restrictions` meets an origin file; the origin
+  error goes to stderr (#1028)**: `--certify-no-restrictions` is rejected with `--origin`, but
+  push accepted it with an origin file found under `--from-local` without saying so, and recorded
+  both. Push still records both, but now warns on stderr, naming the file to remove to push with only
+  the certification. The "needs origin information" error from `push` and `register` now goes to
+  stderr, like the other errors.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression

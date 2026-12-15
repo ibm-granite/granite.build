@@ -621,13 +621,20 @@ def validate_origins(
             )
         else:
             if callback is not None:
-                callback(
-                    callback_event="origin-file",
-                    callback_args={
-                        "steps": 1,
-                        "reason": f"""📝 An "origin" file was found. Artifact '{artifact_id}' will be used as origin. """,
-                    },
-                )
+                callback_args = {
+                    "steps": 1,
+                    "reason": f"""📝 An "origin" file was found. Artifact '{artifact_id}' will be used as origin. """,
+                }
+                if certify_no_restrictions:
+                    # --certify-no-restrictions is rejected with --origin, but not with an
+                    # origin file: both are recorded, so tell the user.
+                    callback_args["warning"] = (
+                        "--certify-no-restrictions was also given: the artifact is recorded "
+                        "with this origin and with your certification. To push with only the "
+                        "certification, remove the origin file ('artifact.origin' under "
+                        "--from-local, or '<file>.origin' next to a single file)."
+                    )
+                callback(callback_event="origin-file", callback_args=callback_args)
 
             origin_values = [item["artifact_uri"] for item in local_origins]
     elif origin_list_provided:

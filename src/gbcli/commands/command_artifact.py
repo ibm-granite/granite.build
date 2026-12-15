@@ -282,7 +282,7 @@ def cli(ctx):
     "--certify-no-restrictions",
     is_flag=True,
     default=False,
-    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model with restricted use. Your certification information is recorded.",
+    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model with restricted use. Your certification information is recorded. If push finds an origin file, that origin is recorded too, and push says so.",
 )
 @click.option(
     "--yes",
@@ -440,6 +440,8 @@ def push(
             case "origin-file" | "remove-empty-values":
                 reason = callback_args.get("reason", "")
                 click.echo(f"\n{reason}")
+                if callback_args.get("warning"):
+                    click.echo(f"⚠️ Warning: {callback_args['warning']}", err=True)
                 if yes == False:
                     if (
                         click.confirm(
@@ -518,7 +520,7 @@ def push(
                 sys.exit(1)  # Exit with a non-zero status
 
         elif not certify_no_restrictions:
-            click.echo(ORIGIN_CERTIFY_MESSAGE)
+            click.echo(ORIGIN_CERTIFY_MESSAGE, err=True)
             sys.exit(1)  # Exit with a non-zero status
 
         # Initialize tokens
@@ -972,7 +974,7 @@ def register(
                 sys.exit(1)  # Exit with a non-zero status
 
         elif not certify_no_restrictions:
-            click.echo(ORIGIN_CERTIFY_MESSAGE)
+            click.echo(ORIGIN_CERTIFY_MESSAGE, err=True)
             sys.exit(1)  # Exit with a non-zero status
 
         if not quiet:
