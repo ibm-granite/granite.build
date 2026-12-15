@@ -1,0 +1,46 @@
+# sft-eval: what to score, and how. Nothing about the site.
+#
+# Layers, in order: this file, then your site file, the model layer and the
+# catalog layer (--param-file each), then any --param. Every path and partition
+# comes from the site file; a key here may not also be defined there. Values from
+# --param arrive as STRINGS.
+#
+# OUTPUT_ROOT is not here on purpose: it is set per run, on the command line, and
+# the render refuses a build without it.
+
+# ─── Environment ──────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment (its SKYPILOT_SLURM_ENVIRONMENT_URI
+# variable). The environment, not the recipe, names the cluster. Override for one
+# build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+
+# ─── What to score ────────────────────────────────────────────────────
+# A Hugging Face Hub id (org/name), served from the Hub, or an absolute directory
+# holding a Hugging Face model. Empty: the model layer's BASE_MODEL.
+MODEL: ""
+# Or the rungs of an earlier sft run: its OUTPUT_ROOT/rungs, and which rungs, as
+# "epoch:1,2" or "step:500,1000". Exclusive with MODEL.
+RUNGS_DIR: ""
+EVAL_RUNGS: ""
+
+# ─── Evals (the same knobs as ../sft) ─────────────────────────────────
+# A comma list of EVAL_SETS and EVAL_CATALOG names from the catalog layer
+# (../eval-catalog.yaml): full-eval, smoke, code-eval, ... or single entries.
+EVAL_SET: "full-eval"
+# Smoke knob: only the first N examples of each task. Empty is the full benchmark.
+LIMIT: ""
+# Host memory in GB of a GPU eval job (one GPU each), of the CPU score half of a
+# split entry, and of the unitxt job.
+EVAL_MEMORY: 256
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
+UNITXT_MEMORY: 64
+# The results check and the adopt targets: one CPU, enough memory to read JSON.
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8
+
+# ─── Retries and the monitor ──────────────────────────────────────────
+# Evals run where preemption is expected; a retry re-runs only failed targets.
+MAX_RETRIES: 5
+POLL_INTERVAL_SECONDS: 60
+LOG_RETRIEVAL_INTERVAL_SECONDS: 60

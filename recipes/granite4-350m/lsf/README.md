@@ -7,7 +7,6 @@ model on an LSF cluster via the SkyPilot LSF backend.
 
 | Recipe              | Purpose                                                     |
 | ------------------- | ----------------------------------------------------------- |
-| `sft-10k-test`      | Open Instruct SFT training on a 10k sample                  |
 | `bfcl-eval`         | BFCLv3 function-calling evaluation                          |
 | `bcb-server`        | BigCodeBench evaluation server                              |
 | `general-eval`      | General-domain Sage eval suite (5 targets)                  |
@@ -16,9 +15,16 @@ model on an LSF cluster via the SkyPilot LSF backend.
 | `multilingual-eval` | Multilingual Sage eval suite (5 targets)                    |
 | `safety-eval`       | Safety Sage eval suite (2 targets)                          |
 | `full-eval`         | Combined 27-target suite (26 Sage + 1 BFCL)                 |
-| `sft-10k-eval-test` | SFT (2 epochs) chained to the 27-target eval suite via output binding |
 | `ifrl-smoke`        | IFRL GRPO smoke test (rm-server + code-server + 2-update trainer) |
 | `export-results`    | Copy results from shared FS to the configured output store  |
+
+## SFT
+
+The SFT recipes that ran here (`sft-10k-test`, `sft-10k-eval-test`,
+`sft-eval-full-dataset`) were retired with the SkyPilot/LSF backend. SFT and its
+evals now live in [`recipes/post-training/`](../../post-training/README.md): `sft`
+trains and scores the catalog at every rung you name, and `sft-eval` scores models
+that already exist, both on the public steps/eval framework.
 
 ## Distillation
 
@@ -49,11 +55,10 @@ different LSF cluster, override every infrastructure-specific parameter
 on the command line:
 
 ```shell
-gb build start -f recipes/granite4-350m/lsf/sft-10k-test/build.yaml \
-  --parameters-path recipes/granite4-350m/lsf/sft-10k-test/parameters.yaml \
+gb build start -f recipes/granite4-350m/lsf/general-eval/build.yaml \
+  --parameters-path recipes/granite4-350m/lsf/general-eval/parameters.yaml \
   --space <your-space> \
   --param MODEL_PATH=/your/cluster/path/to/model \
-  --param TOKENIZED_DATA_PATH=/your/cluster/path/to/data \
   --param OUTPUT_DIR=/your/cluster/path/to/output \
   --param QUEUE=your-lsf-queue \
   --param ACCELERATORS=H100:8
@@ -70,7 +75,7 @@ interprets as the LSF queue name (e.g. `normal`, `preemptable`).
 ## BigCodeBench server URL
 
 The `olmes-bigcodebench` eval sends its code to a BigCodeBench server. It runs in
-`code-eval`, `full-eval`, `sft-10k-eval-test` and `sft-eval-full-dataset`, and in
+`code-eval` and `full-eval`, and in
 `rl-checkpoint-eval` when the chosen `EVAL_SETS` include it. `OE_EVAL_BCB_API_URL`
 has no usable default: its value in `parameters.yaml` is the placeholder
 `<bcb-server-url>`, and with it that eval cannot reach a server and fails.
