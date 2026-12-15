@@ -264,7 +264,10 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
             )
 
         def thinks(text: str) -> bool:
-            return THINK_START in text
+            # an open thought: the opening token after the last closing one
+            # (a prefilled, closed empty thought -- how some templates turn
+            # thinking off -- does not count)
+            return text.rfind(THINK_START) > text.rfind(THINK_TOKENS[1])
 
         default = render()
         can_turn_off = False
@@ -1005,6 +1008,14 @@ class LMEval(Benchmark):
                 "a chat-mode task cannot run; fix the checkpoint or run mode=base"
             )
         named = ", ".join(probe["switches"])
+        # the switches the requests set on this side of thinking: a level
+        # switch with no level there (a None side) is left to the template's
+        # default render
+        settable = ", ".join(
+            kwarg
+            for kwarg, entry in probe["switches"].items()
+            if entry.get("on" if self.thinking == "on" else "off") is not None
+        )
         if probe["always_thinks"]:
             if self.thinking == "off":
                 why = (
@@ -1037,15 +1048,31 @@ class LMEval(Benchmark):
                 f"{self.id} {head}; this checkpoint's chat template has no thinking "
                 f"switch{hint}"
             )
+        elif not settable:
+            # a switch, but no value on this side: a level switch whose
+            # levels all render the other way, so thinking_kwargs sets
+            # nothing (under thinking=off the default render does not think;
+            # under thinking=on there is nothing to turn on)
+            if self.thinking == "on":
+                raise SystemExit(
+                    f"lm-eval: {head}, but none of this checkpoint's thinking "
+                    f"switches ({named}) has a level that turns thinking on: "
+                    "there is nothing to turn on; drop thinking=on"
+                )
+            say(
+                f"{self.id} {head}; this checkpoint's chat template has a thinking "
+                f"switch ({named}), but no level of it turns thinking off -- its "
+                "default render does not think, so no kwarg is set"
+            )
         elif self.thinking == "off":
             say(
                 f"{self.id} {head}; this checkpoint's chat template has a thinking "
-                f"switch ({named}), pass thinking=on to use it"
+                f"switch ({settable}), pass thinking=on to use it"
             )
         else:
             say(
-                f"{self.id} {head}; requests set every switch the probe found ({named}) "
-                "in chat_template_kwargs"
+                f"{self.id} {head}; requests set every switch that turns thinking on "
+                f"({settable}) in chat_template_kwargs"
             )
         if self.thinking == "on" and (
             stops := self.thinking_stops(self.task_objects, chat)

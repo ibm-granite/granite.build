@@ -78,8 +78,8 @@ as `exact_match,strict-match`; default: each task's own, its config's first
 `metric_list` entry), `thinking` (`off`, the default, or `on`), `max_failed_frac`
 (default 0.05, in [0, 1]), `max_retries` (default 5) and `request_timeout` (default
 3600 seconds). A bad number (`num_fewshot` not a whole number of 0 or more,
-`max_failed_frac` outside [0, 1], `max_retries`/`request_timeout` not a positive
-whole number) fails at startup. With the thinking budget applied, a
+`max_failed_frac` outside [0, 1], `max_retries` not a whole number of 0 or more,
+`request_timeout` not a positive whole number) fails at startup. With the thinking budget applied, a
 served `max_model_len` that cannot hold it is refused before any request, and one that
 leaves under 8192 tokens for the prompt is warned about.
 

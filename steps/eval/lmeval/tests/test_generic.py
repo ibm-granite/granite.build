@@ -113,6 +113,26 @@ LEVEL_PROBE = {
     "always_thinks": False,
     "error": None,
 }
+# a level switch with no level on one side: its levels render differently,
+# but none of them opens (NO_ON) or closes (NO_OFF) a thought on that side
+NO_ON_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "none", "on": None, "off": "none"}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+}
+NO_OFF_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "neither", "on": "high", "off": None}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+}
 
 
 def test_tasks_are_loaded_and_checked_before_the_server_starts(tmp_path, monkeypatch):
@@ -823,14 +843,21 @@ def test_an_always_thinking_template_runs_with_thinking_on_checks(
         (
             GRANITE_PROBE,
             {"thinking": "on"},
-            "thinking=on; requests set every switch the probe found (enable_thinking) "
-            "in chat_template_kwargs",
+            "thinking=on; requests set every switch that turns thinking on "
+            "(enable_thinking) in chat_template_kwargs",
         ),
         (
             ALWAYS_THINKS_PROBE,
             {"thinking": "on"},
             "thinking=on; this checkpoint's chat template always thinks, so the "
             "thinking=on checks apply",
+        ),
+        (
+            NO_OFF_LEVEL_PROBE,
+            {},
+            "thinking=off (default); this checkpoint's chat template has a thinking "
+            "switch (reasoning_effort), but no level of it turns thinking off -- its "
+            "default render does not think, so no kwarg is set",
         ),
     ],
 )
@@ -868,12 +895,35 @@ def test_thinking_on_without_a_switch_is_refused_at_startup(tmp_path, monkeypatc
         generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="on"))
 
 
+def test_thinking_on_without_a_level_to_turn_on_is_refused_at_startup(
+    tmp_path, monkeypatch
+):
+    """A level switch with no thinking level ("on": None) still counts as a
+    switch: thinking=on must be refused (there is no kwarg to set, but the
+    budget and the thinking=on checks would apply) instead of accepted with a
+    status line that says the requests set it."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(NO_ON_LEVEL_PROBE)
+    )
+    with pytest.raises(SystemExit, match="has a level that turns thinking on.*nothing to turn on"):
+        generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="on"))
+    # the same switch under thinking=off is fine: the off level is set
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(NO_ON_LEVEL_PROBE)
+    )
+    bench = generic.LMEval(_config(tmp_path, tasks="gsm8k"))
+    assert bench.thinking_kwargs() == {"reasoning_effort": "none"}
+
+
 class _FakeTokenizer:
     """A chat template as transformers renders it: Granite 4.x-style (an
     enable_thinking switch, on by default), Granite 3.x-style (thinking,
     off by default), a reasoning_effort level switch (medium and high open a
     thought, the default level is high), a template that always opens one
-    (no switch at all), or none."""
+    (no switch at all), a Qwen3-style one (thinking off prefills a closed
+    empty thought instead of dropping it), or none."""
 
     def __init__(self, style):
         self.style = style
@@ -888,6 +938,14 @@ class _FakeTokenizer:
             text += "<think>"
         if self.style == "granite3" and kw.get("thinking", False):
             text = "<|system|>think first" + text
+        if self.style == "closed":
+            # thinking off prefills a closed empty thought (Qwen3's
+            # enable_thinking=False): only a still-open thought counts
+            text += (
+                generic.THINK_START
+                if kw.get("enable_thinking", True)
+                else generic.THINK_START + "\n\n" + generic.THINK_TOKENS[1] + "\n\n"
+            )
         if self.style == "level" and kw.get("reasoning_effort", "high") in (
             "medium",
             "high",
@@ -917,6 +975,14 @@ class _FakeTokenizer:
             ["<think>", "</think>"],
         ),
         ("tokens-only", None, {}, ["<think>", "</think>"]),
+        # thinking off prefills a closed empty thought: the switch still
+        # turns thinking off (it used to be misread as always thinking)
+        (
+            "closed",
+            "enable_thinking",
+            {"enable_thinking": {"default": "on", "on": True, "off": False}},
+            list(generic.THINK_TOKENS),
+        ),
         ("plain", None, {}, []),
     ],
 )
