@@ -28,8 +28,8 @@ source .venv/bin/activate
 make test-pr          # live PR selection: test/unit and test/e2e, not extended (coverage + parallel)
 make test-merge       # test-pr plus the `extended` tests
 # `-setup` targets provision the venv and infra first:
-make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not ibm and not extended"
-make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
+make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not templated_cluster and not extended"
+make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not templated_cluster"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
 make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs pinned kind + kubectl into the venv,
                    # socat + GNU netcat if missing; needs docker; leaves your current kube context as it was)
 make templated-envs ENV_PARAMS_DIR=<dir>  # render the site environments (space://home/environments/<name>)

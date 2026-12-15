@@ -8,7 +8,7 @@ stage the inputs onto shared /proj, the image runs under Pyxis from the shared
 .sqsh cache, and each `adapter` artifact plus the method/peft_version metadata
 are recorded.
 
-IBM infrastructure through the local space, so marked `ibm`. Skips unless
+A templated cluster reached through the local space, so marked `templated_cluster`. Skips unless
 ``~/.ssh/ibm-bluevela.key`` exists on the host — the key the shared environment's
 ``BV_SSH_PRIVATE_KEY`` space secret is created from
 (``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
@@ -29,7 +29,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

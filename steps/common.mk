@@ -225,7 +225,7 @@ PYTEST_CAPTURE ?= -s
 #   make test PYTEST_ARGS='-k "not cancellation"'
 TESTS       ?= $(TEST_DIR)
 PYTEST_ARGS ?=
-# Bare pytest marker expression (no `-m`), e.g. STEP_PYTEST_MARK_EXPR ?= not ibm
+# Bare pytest marker expression (no `-m`), e.g. STEP_PYTEST_MARK_EXPR ?= not templated_cluster
 # to keep `make test` offline even when PYTEST_ARGS is overridden. The test
 # target below passes it as `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS
 # only when non-empty, so steps that do not set it are unaffected. Named
@@ -670,8 +670,8 @@ space:
 # test`). The copied buildtest.yaml files have their space_uri rewritten to
 # $(MODE2_SPACE_URI) so the Mode-2 tests resolve the PUBLISHED step via
 # configurations/spaces/local instead of the local space/. Only LOCAL space_uris
-# are rewritten. A REMOTE one (see REMOTE_SPACE_URI_RE, e.g. the IBM
-# git+ssh://github.ibm.com space used by tests marked `ibm`) is copied unchanged:
+# are rewritten. A REMOTE one (see REMOTE_SPACE_URI_RE, e.g. a private
+# git+ssh:// space used by tests marked `templated_cluster`) is copied unchanged:
 # it already resolves the step from that remote space in both modes. Deliberately NOT part
 # of `all`: publish-step writes the committed assets tree.
 publish-step:

@@ -45,7 +45,7 @@ from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
 
-pytestmark = pytest.mark.ibm
+pytestmark = pytest.mark.templated_cluster
 
 
 # Real-infra build test (launches a BlueVela SLURM job via Skypilot) — only run
