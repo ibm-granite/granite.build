@@ -34,10 +34,19 @@ from gbserver.utils.ssh_tunnel import SshTunnelError
 SVC = "svc-builder"
 
 
+def _epoch_str(iso):
+    if not iso[:1].isdigit():
+        return iso  # "Unknown", "None"
+    return str(
+        int(datetime.fromisoformat(iso).replace(tzinfo=timezone.utc).timestamp())
+    )
+
+
 def job_line(
     job_id, state, *, name="gb-x", comment="(null)", gres="N/A", nodes="1", cpus="8"
 ):
-    start = "N/A" if state == "PENDING" else "2026-11-10T09:00:05"
+    # Times as squeue prints them under SLURM_TIME_FORMAT=%s: epoch seconds.
+    start = "N/A" if state == "PENDING" else _epoch_str("2026-11-10T09:00:05")
     nodelist = "" if state == "PENDING" else "n01"
     reason = "QOSGrpGRES" if state == "PENDING" else "None"
     return "|".join(
@@ -49,7 +58,7 @@ def job_line(
             "normal",
             state,
             reason,
-            "2026-11-10T09:00:00",
+            _epoch_str("2026-11-10T09:00:00"),
             start,
             "1-00:00:00",
             "0:42",
@@ -148,14 +157,6 @@ SINFO = "\n".join(
         sinfo_line("c01", "idle", "(null)", "gpu:0", "cpu"),
     ]
 )
-
-
-def _epoch_str(iso):
-    if not iso[:1].isdigit():
-        return iso  # "Unknown", "None"
-    return str(
-        int(datetime.fromisoformat(iso).replace(tzinfo=timezone.utc).timestamp())
-    )
 
 
 def sacct_line(
@@ -338,7 +339,7 @@ def test_configuring_jobs_count_as_running():
 
 def test_jobs_command_quotes_the_user():
     assert so.squeue_jobs_command(SVC).startswith(
-        f"squeue -h -a -t RUNNING,PENDING -u {SVC} -o '%i|"
+        f"env SLURM_TIME_FORMAT=%s squeue -h -a -t RUNNING,PENDING -u {SVC} -o '%i|"
     )
     assert "-u 'svc builder;id'" in so.squeue_jobs_command("svc builder;id")
     assert so.squeue_jobs_command(SVC).endswith("|%j|%k'")
@@ -770,6 +771,27 @@ def test_cache_shares_one_session(queue, client):
     assert len(queue.opens) == 1
 
 
+def test_queue_times_are_utc():
+    j = so.parse_job_line(job_line("100", "RUNNING"))
+    assert (j.submit_time, j.start_time) == (
+        "2026-11-10T09:00:00+00:00",
+        "2026-11-10T09:00:05+00:00",
+    )
+
+
+@pytest.mark.parametrize(
+    "command, name",
+    [
+        ("env SLURM_TIME_FORMAT=%s sacct -X -n", "sacct"),
+        ("env SLURM_TIME_FORMAT=%s squeue -h", "squeue"),
+        ("squeue -h -a -O 'State:24'", "squeue"),
+        ("sinfo -N -h", "sinfo"),
+    ],
+)
+def test_command_name_skips_env_prefixes(command, name):
+    assert eq.command_name(command) == name
+
+
 def test_squeue_failure_is_503_cached_and_generic(queue, client):
     queue.tunnel = FakeTunnel(rc=1, stderr="slurm_load_jobs error: timed out")
     r1, r2 = client.get(f"/{KEY}/queue"), client.get(f"/{KEY}/queue")
@@ -946,7 +968,7 @@ SACCT = "\n".join(
 def test_history_command_is_fixed_per_window():
     cmd = so.sacct_history_command(SVC, 7)
     assert cmd.startswith(
-        f"SLURM_TIME_FORMAT=%s sacct -X -n -P --truncate -u {SVC} -S now-7days -E now --format=JobID,"
+        f"env SLURM_TIME_FORMAT=%s sacct -X -n -P --truncate -u {SVC} -S now-7days -E now --format=JobID,"
     )
     assert cmd.endswith(",ExitCode,Comment")
     with pytest.raises(AssertionError):
@@ -996,9 +1018,11 @@ def test_history_gpu_hours_count_only_time_inside_the_window():
     assert (job.elapsed_s, job.window_s, job.gpu_hours) == (20 * 86400, 86400, 192.0)
 
 
-def test_history_times_are_utc_and_exact_across_a_dst_change():
-    # 2026-11-01 is a US daylight-saving change: an hour is repeated in local
-    # time. Epoch seconds make End - Start exact and the times are UTC.
+def test_history_times_are_epoch_based_and_returned_in_utc():
+    # sacct prints epoch seconds (SLURM_TIME_FORMAT=%s), so window_s is a plain
+    # subtraction with no local-time arithmetic, and the times come back as UTC.
+    # (Exactness across a daylight-saving change follows from that; there is no
+    # local time here to cross one.)
     line = sacct_line(
         "312",
         "COMPLETED",
