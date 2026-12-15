@@ -80,10 +80,7 @@ def _templated_env_secret_present() -> bool:
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
 @pytest.mark.skipif(
     not _templated_env_secret_present(),
-    reason=(
-        f"no {_SECRET} secret in the local '{_SPACE_NAME}' space "
-        f"(gb secret create {_SECRET} --from-file ~/.ssh/<cluster>.key)"
-    ),
+    reason=f"no {_SECRET} secret in the local '{_SPACE_NAME}' space",
 )
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")
