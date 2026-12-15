@@ -41,6 +41,20 @@ CHAT_TEMPLATE_PATH: ""
 # The SFT image, when your nodes pull from a mirror. Empty: the step's own pin.
 SFT_IMAGE: ""
 
+# ─── RL (rl) ─────────────────────────────────────────────────────────
+# The reward model every RL task scores with: a Hub id (org/name), pulled into the
+# server's job, or an absolute directory holding a Hugging Face sequence-
+# classification checkpoint, adopted in place.
+RM_MODEL: "/shared/models/example-reward-model"
+# Each task's training data, as a URI the environment can stage (as above), in the
+# task layer's RL_DATASET_FORMAT. A directory keeps the files whose path names the
+# train split.
+RL_IF_DATA: "env:///shared/data/example-if-rl"
+RL_IDENTITY_DATA: "env:///shared/data/example-identity-rl"
+# The RL image (trainer, reward model and code server), when your nodes pull from a
+# mirror. Empty: the steps' own pin.
+RL_IMAGE: ""
+
 # ─── Evals ───────────────────────────────────────────────────────────
 # The partition of every GPU eval job, such as a preemptible eval lane. Empty: the
 # environment's GPU_PARTITION. A partition that needs its own QOS gets it from the

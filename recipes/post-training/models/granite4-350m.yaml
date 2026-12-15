@@ -26,3 +26,8 @@ SFT_GPUS: 2
 MAX_SEQ_LENGTH: 8192
 REDUCE_LOSS: "sum"
 PACKING: true
+
+# Identity RL (tasks/identity.yaml): the system prompt the reward model scores a
+# reply under, and the words a reply earns a bonus for naming (case-insensitive).
+IDENTITY_SYSTEM_PROMPT: "You are Granite, a helpful AI assistant developed by IBM."
+IDENTITY_KEYWORDS: ["Granite", "IBM"]

@@ -32,7 +32,7 @@
 # values and the less-than-percent blocks before submission, gbserver the
 # double-brace templates per step.
 ######
-# ─── catalog (shared by sft and sft-eval) ───
+# ─── catalog (shared by sft, sft-eval, rl and rl-eval) ───
 # ── The run's root ───────────────────────────────────────────────────────
 # OUTPUT_ROOT (required, --param): an absolute directory on the cluster's shared
 # filesystem, unique per run. Everything the run writes is under it: the model and
@@ -107,7 +107,7 @@ $${ EVAL_CATALOG_entries_must_be_mappings }
 <%- if not nm or nm[0] == "-" or nm[-1] == "-" or (nm | reject("in", NAME_CHARS) | list) %>
 $${ EVAL_CATALOG_names_must_be_lowercase_letters_digits_or_dashes }
 <%- endif %>
-<%- if nm.endswith("-generate") or nm in ["train", "eval-results"] or nm.startswith("adopt-") %>
+<%- if nm.endswith("-generate") or nm in ["train", "eval-results", "rm-server", "code-server", "teardown"] or nm.startswith("adopt-") %>
 $${ EVAL_CATALOG_names_must_not_end_in_generate_or_take_a_recipe_target_name }
 <%- endif %>
 <%- if nm in EVAL_SETS %>
@@ -293,7 +293,7 @@ granite.build:
                 memory: $${RESULTS_MEMORY}
 <%- endfor %>
 
-    # ─── evals (shared by sft and sft-eval) ───
+    # ─── evals (shared by sft, sft-eval, rl and rl-eval) ───
     # One target per (model in MODELS, entry picked by EVAL_SET): <entry><suffix>,
     # through the entry's family step (space://steps/eval/<family>) and its
     # EVAL_IMAGES pin. A model that arrives through a binding makes each of its

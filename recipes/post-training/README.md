@@ -7,21 +7,24 @@ SkyPilot over SLURM.
 |---|---|
 | [`sft/`](sft/build.yaml) | Supervised fine-tuning with open-instruct (`space://steps/train/openinstruct-sft`), then, optionally, the eval catalog on the final model or on every rung you name. |
 | [`sft-eval/`](sft-eval/build.yaml) | The eval half on its own: scores a Hub model, a model directory, or the rungs of an earlier `sft` run. |
+| [`rl/`](rl/build.yaml) | Reinforcement learning (GRPO) with open-instruct (`space://steps/train/openinstruct-rl`), scored by a reward-model server and, for tasks that run code, a code-execution server; then, optionally, the eval catalog. A task layer picks the task. |
+| [`rl-eval/`](rl-eval/build.yaml) | The eval half of `rl`: scores the rungs of an earlier `rl` run, a model directory, or a Hub model. |
 
 Every eval runs on a public framework step (`space://steps/eval/<family>`) and a
 public image.
 
 ## Layers
 
-A build is the recipe's `parameters.yaml` plus up to four `--param-file` layers,
+A build is the recipe's `parameters.yaml` plus up to five `--param-file` layers,
 then any `--param`, applied in this order:
 
 | Layer | Holds | File |
 |---|---|---|
-| site | what belongs to your cluster: data locations, the eval partition, caches | your own copy of [`site.example.yaml`](site.example.yaml), kept outside the repo |
-| model | what belongs to the model: the base checkpoint, sharding, context length | [`models/granite4-350m.yaml`](models/granite4-350m.yaml) |
+| site | what belongs to your cluster: data locations, the reward model, the eval partition, caches | your own copy of [`site.example.yaml`](site.example.yaml), kept outside the repo |
+| model | what belongs to the model: the base checkpoint, sharding, context length, its identity | [`models/granite4-350m.yaml`](models/granite4-350m.yaml) |
 | catalog | the evals, their sets and their image pins | [`eval-catalog.yaml`](eval-catalog.yaml) |
-| smoke | a minutes-long run of the whole `sft` graph | [`smoke.yaml`](smoke.yaml) |
+| task (`rl` only) | the RL task: its data, its rewards, its sampling, and whether it needs the code server | [`tasks/if.yaml`](tasks/if.yaml), [`tasks/identity.yaml`](tasks/identity.yaml) |
+| smoke | a minutes-long run of the whole `sft` or `rl` graph | [`smoke.yaml`](smoke.yaml) |
 
 A key belongs to exactly one place, and unit tests check this. The cluster itself
 (hosts, partitions, QOS, GPU model) is the templated `skypilot-slurm` environment,
@@ -34,9 +37,10 @@ a build without it. Everything the run writes goes under it:
 
 ```
 OUTPUT_ROOT/
-  model/                      the final model (sft)
-  rungs/<unit>_<N>/           a servable model per rung (sft, with EVAL_RUNGS)
-  models/<name>               symlinks to adopted models (sft-eval)
+  model/                      the final model (sft, rl)
+  rungs/<unit>_<N>/           a servable model per rung (sft, rl, with EVAL_RUNGS)
+  models/<name>               symlinks to adopted models (sft-eval, rl-eval; rl:
+                              start and rm)
   [<unit>_<N>/]<family>/...   each eval's output, per rung when there are rungs
   results/                    summary.csv, summary.md, manifest.txt
 ```
@@ -90,6 +94,68 @@ gb build start -f recipes/post-training/sft-eval/build.yaml \
 checks for a `config.json` and `.safetensors` weights, then links the model under
 this run's root, so each build registers its own URIs.
 
+## RL
+
+`rl` is one recipe for every RL task. Pass a task layer after the catalog layer:
+
+| Task | Layer | Rewards | Code server |
+|---|---|---|---|
+| instruction following | [`tasks/if.yaml`](tasks/if.yaml) | upstream's IFEval verifier on each row's constraints, plus the reward model on every row | yes |
+| identity | [`tasks/identity.yaml`](tasks/identity.yaml) | the reward model, under the model layer's `IDENTITY_SYSTEM_PROMPT`, plus a bonus for its `IDENTITY_KEYWORDS` | no |
+
+The task's data is the site file's `RL_IF_DATA` or `RL_IDENTITY_DATA`, in the row
+format the task layer names (`RL_DATASET_FORMAT`; see the openinstruct-rl step's
+USAGE.md). The reward model is the site file's `RM_MODEL`.
+
+`START_MODEL` is where training starts. IF usually starts from an `sft` model,
+and identity from an IF-trained one. `START_MODEL` and `RM_MODEL` each take a Hub
+id (`org/name`), pulled into the job, or an absolute directory, adopted as in
+`sft-eval`. Empty `START_MODEL` means the model layer's `BASE_MODEL`.
+
+The graph, with the code server only when the task layer sets `CODE_SERVER`:
+
+```
+[adopt-start] [adopt-rm] --> rm-server ---+
+                                           +--> train --> teardown
+                    [code-server] --------+       |
+                                                   +--> evals --> eval-results
+```
+
+`rm-server` serves the reward model on one GPU, and `code-server` runs the code
+server on a CPU node. Both hand the trainer their URL through a `mem://` output;
+the code server also hands over the path of its bearer-token file. `teardown`
+downs both once `train` has written the final model. Each server also stops on
+its own after `SERVER_MAX_LIFETIME_SECONDS` (two days; the smoke layer sets four
+hours). That limit is what frees the nodes when `train` fails for good, since
+`teardown` never runs then.
+
+Read the code-server step's Security section before running a task with code
+rows: the server runs the policy's programs unsandboxed, as your user.
+
+```shell
+# IF from an sft model, scoring two rungs on the full catalog:
+gb build start -f recipes/post-training/rl/build.yaml \
+  --param-file <site.yaml> \
+  --param-file recipes/post-training/models/granite4-350m.yaml \
+  --param-file recipes/post-training/eval-catalog.yaml \
+  --param-file recipes/post-training/tasks/if.yaml \
+  --param OUTPUT_ROOT=/shared/runs/rl-if-$(date +%Y%m%d-%H%M) \
+  --param START_MODEL=/shared/runs/sft-20260101-1200/model \
+  --param EVAL_RUNGS=step:200,400 --param EVAL_SET=full-eval
+
+# Its rungs again, later, with rl-eval:
+gb build start -f recipes/post-training/rl-eval/build.yaml \
+  --param-file <site.yaml> \
+  --param-file recipes/post-training/models/granite4-350m.yaml \
+  --param-file recipes/post-training/eval-catalog.yaml \
+  --param OUTPUT_ROOT=/shared/runs/rl-eval-$(date +%Y%m%d-%H%M) \
+  --param RUNGS_DIR=/shared/runs/rl-if-20260102-0900/rungs \
+  --param EVAL_RUNGS=step:200,400 --param EVAL_SET=full-eval
+```
+
+The smoke layer runs either task in 4 GRPO steps of 32 rollouts on two GPUs, with
+rungs at steps 2 and 4 scored on the smoke set. Pass it after the task layer.
+
 ## Rungs: where to stop training
 
 `EVAL_RUNGS` (`epoch:1,2,3` or `step:500,1000`) makes the SFT step save a
@@ -101,6 +167,9 @@ With `EVAL_RUNGS` set, the rungs are evaluated instead of the final model. To sc
 the final model as well, name the last epoch (or step) as a rung. The render
 refuses a rung that training never reaches: an epoch past `NUM_EPOCHS`, or a step
 past `MAX_TRAIN_STEPS`.
+
+In `rl`, rungs are GRPO steps (`step:200,400`), from step 2 to the last step,
+`TOTAL_EPISODES // (NUM_UNIQUE_PROMPTS_ROLLOUT * NUM_SAMPLES_PER_PROMPT_ROLLOUT)`.
 
 `results/summary.md` has one row per eval and one column per rung. That table is
 the evidence for where to stop.
@@ -164,18 +233,19 @@ because the step never resumes.
 
 GPU eval jobs run on the site's `EVAL_PARTITION` when it is set, and otherwise on
 the environment's `GPU_PARTITION`. CPU score halves and the results check run on
-its `CPU_PARTITION`. Training runs on the environment's default partition, with
-`SFT_GPUS` GPUs of its `GPU_TYPE`.
+its `CPU_PARTITION`, as do the adopt targets and the code server. Training runs on
+the environment's default partition, with `SFT_GPUS` (or `RL_GPUS`) GPUs of its
+`GPU_TYPE`; the reward model takes one more.
 
 ## Shared text
 
 `gb build start` uploads `build.yaml` alone
 ([ibm-granite/granite.build#628](https://github.com/ibm-granite/granite.build/issues/628)),
-so the two recipes cannot include a shared file. Instead:
+so the four recipes cannot include a shared file. Instead:
 
-- `sft` and `sft-eval` carry the same catalog checks and eval targets, between
-  `# ─── catalog …` and `# ─── evals …` markers.
+- `sft`, `sft-eval`, `rl` and `rl-eval` carry the same catalog checks and eval
+  targets, between `# ─── catalog …` and `# ─── evals …` markers.
 - `eval-results` carries `results.py` inline.
 
 [`test_post_training_eval_block.py`](../../test/unit/recipes/test_post_training_eval_block.py)
-holds every copy equal. Change one, then copy it to the other.
+holds every copy equal. Change one, then copy it to the other three.

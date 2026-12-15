@@ -3,9 +3,10 @@
 """The text the post-training recipes share, held equal.
 
 `gb build start` uploads build.yaml alone (ibm-granite/granite.build#628), so the
-sft and sft-eval recipes cannot include a shared file. They carry the same catalog
-checks and eval targets between markers instead, and the results target carries
-results.py inline. These tests fail as soon as one copy changes without the other.
+sft, sft-eval, rl and rl-eval recipes cannot include a shared file. They carry the
+same catalog checks and eval targets between markers instead, and the results
+target carries results.py inline. These tests fail as soon as one copy changes
+without the others.
 """
 
 import re
@@ -14,18 +15,22 @@ import pytest
 from libgbtest.site_template import REPO_ROOT
 
 _ROOT = REPO_ROOT / "recipes" / "post-training"
-_BUILDS = [_ROOT / r / "build.yaml" for r in ("sft", "sft-eval")]
+_BUILDS = [_ROOT / r / "build.yaml" for r in ("sft", "sft-eval", "rl", "rl-eval")]
 _RESULTS_PY = _ROOT / "results.py"
 
 _SHARED = {
     "catalog": re.compile(
-        r"^# ─── catalog \(shared by sft and sft-eval\) ───\n.*?^# ─── end catalog ───\n", re.M | re.S
+        r"^# ─── catalog \(shared by sft, sft-eval, rl and rl-eval\) ───\n.*?^# ─── end catalog ───\n",
+        re.M | re.S,
     ),
     "evals": re.compile(
-        r"^    # ─── evals \(shared by sft and sft-eval\) ───\n.*?^    # ─── end evals ───\n", re.M | re.S
+        r"^    # ─── evals \(shared by sft, sft-eval, rl and rl-eval\) ───\n.*?^    # ─── end evals ───\n",
+        re.M | re.S,
     ),
 }
-_HEREDOC = re.compile(r"cat > results\.py <<'GB_RESULTS_PY'\n(.*?)\n\s*GB_RESULTS_PY\n", re.S)
+_HEREDOC = re.compile(
+    r"cat > results\.py <<'GB_RESULTS_PY'\n(.*?)\n\s*GB_RESULTS_PY\n", re.S
+)
 
 
 def _text(path):
@@ -36,8 +41,13 @@ def _text(path):
 def test_the_shared_block_is_byte_identical(block):
     copies = [_SHARED[block].findall(_text(b)) for b in _BUILDS]
     for build, found in zip(_BUILDS, copies):
-        assert len(found) == 1, f"{build.relative_to(REPO_ROOT)} holds {len(found)} {block} blocks"
-    assert copies[0][0] == copies[1][0], f"the {block} blocks of sft and sft-eval differ"
+        assert (
+            len(found) == 1
+        ), f"{build.relative_to(REPO_ROOT)} holds {len(found)} {block} blocks"
+    for build, found in zip(_BUILDS[1:], copies[1:]):
+        assert (
+            found[0] == copies[0][0]
+        ), f"the {block} block of {build.parent.name} differs from sft's"
 
 
 @pytest.mark.parametrize("build", _BUILDS, ids=lambda b: b.parent.name)
