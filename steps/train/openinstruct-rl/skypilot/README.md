@@ -67,6 +67,7 @@ build if its anchor is not found exactly once.
 | `grpo_no_abbrev.py` | `grpo_fast.py` | Builds the parser with `allow_abbrev=False`, so `args: {learning_rat: ...}` fails instead of setting `learning_rate`. |
 | `rm_reward.py` | `ground_truth_utils.py` | Adds the `general_rm` and `general_identity_rm` verifiers (USAGE.md, "Reward-model rewards"). `build_all_verifiers` registers every direct `VerifierFunction` subclass, so the classes only need to be defined before it. |
 | `chat_template_file.py` | `dataset_transformation.py` | openinstruct-sft's patch, byte for byte: `--chat_template_name` may name a template file. |
+| `code_auth.py` | `ground_truth_utils.py` | `CodeVerifier` sends `Authorization: Bearer <token>`, read from the file `CODE_API_TOKEN_FILE` names (set by the run script from the `code_token_file` input). The file is read in `__init__`, so a bad one fails the run at start-up; upstream would score every refused request 0 with a warning. Applied after `rm_reward.py`. |
 
 The reward-model verifiers take the place of the fork's `general` and
 `general_identity` rewards. Left out, on purpose: thinking-mode rewards, the n-gram
@@ -148,6 +149,7 @@ until the tag exists on the registry.
 | `test_openinstruct_rl_guard_sh.py` | The guard's refusals. |
 | `test_grpo_patches.py` | Each patch, applied to an upstream stand-in and run. The RM verifiers run against a local HTTP server. |
 | `test_rm_server.py` | The rm-server app with a fake scorer. |
+| `test_code_auth_patch.py` | `code_auth.py` on a stand-in CodeVerifier: the token is sent, a wrong or missing one is refused by a local server, a bad token file fails at construction, and each anchor's loss fails the build. |
 | `test_openinstruct_rl_finalize.py` | The finalize is openinstruct-sft's, renamed. |
 | `test_dockerfile.py` | Digest pins, the shared pin and security pins, every patch applied, the scan-ignore scope. |
 | `test_exemplar_build.py` | Every build.yaml this step ships renders through the template's validation. |

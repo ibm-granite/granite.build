@@ -70,15 +70,18 @@ RUN git init -q . \
 # turns prefix matching off. The second adds the reward-model verifiers
 # (general_rm, general_identity_rm) that score replies with the rm-server step's
 # model. The third lets --chat_template_name name a template file (the
-# openinstruct-sft step's patch, byte for byte). Each patch fails the build if its
+# openinstruct-sft step's patch, byte for byte). The fourth makes the code verifier
+# send the code-server step's bearer token. Each patch fails the build if its
 # upstream anchor ever changes. See README.md, "Patches".
 COPY patches/grpo_no_abbrev.py /tmp/grpo_no_abbrev.py
 COPY patches/rm_reward.py /tmp/rm_reward.py
 COPY patches/chat_template_file.py /tmp/chat_template_file.py
+COPY patches/code_auth.py /tmp/code_auth.py
 RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruct/grpo_fast.py \
  && uv run --no-project --python 3.12 python /tmp/rm_reward.py open_instruct/ground_truth_utils.py \
  && uv run --no-project --python 3.12 python /tmp/chat_template_file.py open_instruct/dataset_transformation.py \
- && rm /tmp/grpo_no_abbrev.py /tmp/rm_reward.py /tmp/chat_template_file.py
+ && uv run --no-project --python 3.12 python /tmp/code_auth.py open_instruct/ground_truth_utils.py \
+ && rm /tmp/grpo_no_abbrev.py /tmp/rm_reward.py /tmp/chat_template_file.py /tmp/code_auth.py
 
 # Security patches on top of the frozen lock: the openinstruct-sft image's pins
 # (CRITICAL with a fix, from trivy or quay's scanner; see README.md "Scanning"),

@@ -4,9 +4,11 @@
 
 SUCCESS proves the SERVICE lifecycle: Open-Instruct's code-execution API runs
 from the openinstruct-rl image on a CPU node, the code_url binding is published
-only after /health answers, a CPU consumer in another allocation runs passing,
-failing and stdio programs through it (and checks the job's environment does not
-reach them), and the teardown target downs the server's cluster.
+only after /health answers, a CPU consumer in another allocation is refused
+without the bearer token, reads the token from the published 0600 file and runs
+passing, failing and stdio programs through the server (and checks the job's
+environment does not reach them), and the teardown target downs the server's
+cluster.
 
 IBM infrastructure through the local space, so marked `ibm`. Skips without the
 BlueVela granitebuild SSH key, and in CI/CD. Needs the openinstruct-rl image

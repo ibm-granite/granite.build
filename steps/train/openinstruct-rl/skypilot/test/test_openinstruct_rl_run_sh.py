@@ -40,7 +40,7 @@ if argv[0].endswith("openinstruct_rl_finalize.py"):
     sys.exit(0)
 assert argv[0] == "open_instruct/grpo_fast.py", argv
 args = argv[1:]
-env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "CODE_API_URL")}
+env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "CODE_API_URL", "CODE_API_TOKEN_FILE")}
 with open(os.environ["GRPO_LOG"], "w") as f:
     json.dump({"argv": args, "cwd": os.getcwd(), "env": env,
                "ray_tmp_exists": os.path.isdir(env["RAY_TMPDIR"] or "/nonexistent")}, f)
@@ -205,11 +205,15 @@ class TestLaunch:
 
     def test_services(self, node):
         proc, log = _run(
-            node, rm_url="http://10.0.0.5:8000/", code_url="http://10.0.0.6:1234"
+            node,
+            rm_url="http://10.0.0.5:8000/",
+            code_url="http://10.0.0.6:1234",
+            code_token_file="/shared/run/code-server.token",
         )
         assert proc.returncode == 0, proc.stderr
         assert log["env"]["RM_API_URL"] == "http://10.0.0.5:8000"
         assert log["env"]["CODE_API_URL"] == "http://10.0.0.6:1234"
+        assert log["env"]["CODE_API_TOKEN_FILE"] == "/shared/run/code-server.token"
         assert (
             _flag(log["argv"], "--code_api_url") == "http://10.0.0.6:1234/test_program"
         )
@@ -397,3 +401,13 @@ class TestRungs:
         proc, log = _run(node, hf_rungs="step:2", rungs_path="./r")
         assert proc.returncode == 1 and log is None
         assert "not a rung dir" in proc.stderr
+
+    def test_no_token_file_no_variable(self, node):
+        proc, log = _run(node)
+        assert proc.returncode == 0, proc.stderr
+        assert log["env"]["CODE_API_TOKEN_FILE"] is None
+
+    def test_a_token_file_needs_the_code_url(self, node):
+        proc, log = _run(node, code_token_file="/shared/run/code-server.token")
+        assert proc.returncode == 1 and log is None
+        assert "--code-token-file needs --code-url" in proc.stderr

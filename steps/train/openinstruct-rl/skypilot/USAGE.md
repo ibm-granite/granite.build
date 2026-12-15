@@ -41,6 +41,7 @@ steps:
 | `dataset` | input | no | dataset | Training data as a staged file or directory of `.jsonl`, `.json` or `.parquet` files (for example an `hf:///datasets/...` URI), in `dataset_format`. See [Data](#data). |
 | `rm_url` | input | no | fileset | The reward model's URL: bind an rm-server target's `rm_url` output (a `mem://` value). Needed by `general_rm` / `general_identity_rm` rows. |
 | `code_url` | input | no | fileset | The code server's URL: bind a code-server target's `code_url` output. Needed by `code` / `code_stdio` rows. |
+| `code_token_file` | input | with `code_url` | fileset | The code server's bearer-token file: bind the same code-server target's `code_token_file` output (the file's path on shared storage, never the token). The code verifier sends the token with every request; the step refuses `code_url` without it. |
 | `model` | output | no | model | The trained HF model, registered under `openinstruct_rl_config.output` (default `model`). |
 | `<output>_step_<N>` | output | no | model | With `hf_rungs`, one servable HF model per rung, registered mid-run. The target declares one per rung (`env://{{ binding.path }}`). |
 
@@ -194,4 +195,8 @@ targets:
 
 For reward-model and code rewards, `recipes/post-training/rl` in the granite.build
 repository runs the rm-server and code-server steps next to the trainer and binds
-their URLs.
+their URLs (and the code server's token file).
+
+The code server refuses requests without its token. The trainer reads the token
+file at start-up, so a missing or empty file fails the run then, instead of every
+code row scoring 0.

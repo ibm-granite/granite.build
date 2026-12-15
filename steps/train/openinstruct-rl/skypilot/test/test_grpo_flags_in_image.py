@@ -115,6 +115,8 @@ def test_patches_are_in():
     gtu = (_OI / "ground_truth_utils.py").read_text()
     assert "class GeneralRMVerifier(VerifierFunction)" in gtu
     assert "class GeneralIdentityRMVerifier(VerifierFunction)" in gtu
+    assert "def _code_api_auth_headers()" in gtu
+    assert "**self._auth_headers}" in gtu
 
 
 @pytest.mark.parametrize("name", ["ifeval", "gsm8k", "code"])

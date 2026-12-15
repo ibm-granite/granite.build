@@ -75,6 +75,9 @@ def test_the_server_declares_the_step_outputs():
 
 def test_the_wiring():
     assert _TARGETS["probe"]["inputs"]["code"] == {"binding": "code-server.code_url"}
+    assert _TARGETS["probe"]["inputs"]["code_token_file"] == {
+        "binding": "code-server.code_token_file"
+    }
     td = _TARGETS["teardown"]
     assert td["inputs"]["results"] == {"binding": "probe.results"}
     assert td["inputs"]["code_cluster"] == {"binding": "code-server.cluster_name"}
@@ -92,9 +95,9 @@ def _probe_program() -> str:
     return m[1]
 
 
-def _probe(url, out):
+def _probe(url, out, token_file):
     return subprocess.run(
-        [sys.executable, "-c", _probe_program(), url, str(out)],
+        [sys.executable, "-c", _probe_program(), url, str(out), str(token_file)],
         capture_output=True,
         text=True,
         timeout=120,
@@ -104,7 +107,11 @@ def _probe(url, out):
 
 @pytest.fixture
 def stub():
-    """A stand-in server: answers each probe request with a canned result."""
+    """A stand-in server: answers each probe request with a canned result.
+
+    Like the real one, it refuses every request but GET /health without the token
+    (``srv.token``); ``srv.open`` turns that off, to check the probe notices.
+    """
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -122,6 +129,13 @@ def stub():
 
         def do_POST(self):
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not self.server.open and (
+                self.headers.get("Authorization") != f"Bearer {self.server.token}"
+            ):
+                self.send_response(401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if self.path == "/test_program_stdio":
                 res = [1, 0]
             elif "environ" in req["program"]:
@@ -132,14 +146,23 @@ def stub():
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     srv.env_result = 1
+    srv.token = "s3cret"
+    srv.open = False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv, f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
 
 
-def test_the_probe_against_a_stub(stub, tmp_path):
+@pytest.fixture
+def token_file(tmp_path):
+    t = tmp_path / "code-server.token"
+    t.write_text("s3cret\n")
+    return t
+
+
+def test_the_probe_against_a_stub(stub, tmp_path, token_file):
     _, url = stub
-    p = _probe(url, tmp_path / "r.json")
+    p = _probe(url, tmp_path / "r.json", token_file)
     assert p.returncode == 0, p.stderr
     assert json.loads((tmp_path / "r.json").read_text()) == {
         "pass": [1, 1],
@@ -149,13 +172,30 @@ def test_the_probe_against_a_stub(stub, tmp_path):
     }
 
 
-def test_the_probe_fails_when_the_environment_leaks(stub, tmp_path):
+def test_the_probe_fails_when_the_environment_leaks(stub, tmp_path, token_file):
     srv, url = stub
     srv.env_result = 0
-    p = _probe(url, tmp_path / "r.json")
+    p = _probe(url, tmp_path / "r.json", token_file)
     assert p.returncode != 0
     assert "expected" in p.stderr
     assert not (tmp_path / "r.json").exists()
+
+
+def test_the_probe_fails_when_the_server_is_open(stub, tmp_path, token_file):
+    srv, url = stub
+    srv.open = True
+    p = _probe(url, tmp_path / "r.json", token_file)
+    assert p.returncode != 0
+    assert "a request without the token was served" in p.stdout + p.stderr
+
+
+def test_the_probe_fails_with_the_wrong_token(stub, tmp_path):
+    _, url = stub
+    wrong = tmp_path / "wrong.token"
+    wrong.write_text("other\n")
+    p = _probe(url, tmp_path / "r.json", wrong)
+    assert p.returncode != 0
+    assert "401" in p.stderr
 
 
 def _checkout():
@@ -178,6 +218,7 @@ def test_the_probe_against_the_real_server(tmp_path):
         CODE_SERVER_PYTHON=sys.executable,
         OPEN_INSTRUCT_HOME=_checkout(),
         TMPDIR=str(tmp_path),
+        GB_BUILD_WORKDIR=str(tmp_path / "work"),
         HF_TOKEN="hf_secret",
         SKYPILOT_TASK_ID="t",
     )
@@ -196,7 +237,7 @@ def test_the_probe_against_the_real_server(tmp_path):
             if line.startswith("GB_ARTIFACT_ID:code_url "):
                 url = line.split("GB_ARTIFACT_STATE:", 1)[1].strip()
         assert url, "no URL published"
-        p = _probe(url, tmp_path / "r.json")
+        p = _probe(url, tmp_path / "r.json", tmp_path / "work" / "code-server.token")
         assert p.returncode == 0, p.stdout + p.stderr
     finally:
         proc.terminate()

@@ -33,7 +33,12 @@ _MIX = {"allenai/RLVR-GSM": 64}
 _BASE = {"base_model": {"binding": {"path": "/staged/base it's"}}}
 _DATA = {"dataset": {"binding": {"path": "/staged/ds"}}}
 _RM = {"rm_url": {"binding": {"state": "http://10.0.0.5:8000\n"}}}
-_CODE = {"code_url": {"binding": {"state": "http://10.0.0.6:1234"}}}
+_CODE = {
+    "code_url": {"binding": {"state": "http://10.0.0.6:1234"}},
+    "code_token_file": {
+        "binding": {"state": "/shared/gb/builds/b/runs/r/code-server.token\n"}
+    },
+}
 _SCRIPTS = (
     "openinstruct_rl_guard.sh",
     "openinstruct_rl_setup.sh",
@@ -114,9 +119,10 @@ class TestContract:
     def test_io_schema(self):
         assert set(_TEMPLATE["inputs"]["required"]) == {"base_model"}
         opt = _TEMPLATE["inputs"]["optional"]
-        assert set(opt) == {"dataset", "rm_url", "code_url"}
-        # URLs are mem:// values bound from a SERVICE step, never staged paths.
-        for name in ("rm_url", "code_url"):
+        assert set(opt) == {"dataset", "rm_url", "code_url", "code_token_file"}
+        # URLs and the token-file path are mem:// values bound from a SERVICE
+        # step, never staged paths.
+        for name in ("rm_url", "code_url", "code_token_file"):
             assert opt[name]["accept"] == ["binding"]
         assert _TEMPLATE["outputs"]["optional"]["model"]["type"] == "model"
 
@@ -203,6 +209,16 @@ class TestValidation:
         assert "the `rm_url` input is not bound" in _render_error(
             block, _bound(add_general_reward=True)
         )
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_code_url_needs_the_token_file(self, block):
+        url = {"code_url": _CODE["code_url"]}
+        assert "`code_token_file` is not" in _render_error(block, _bound(url))
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_the_token_file_needs_code_url(self, block):
+        tok = {"code_token_file": _CODE["code_token_file"]}
+        assert "but `code_url` is not" in _render_error(block, _bound(tok))
 
     def test_identity_prompt_needs_the_reward_model(self):
         assert "identity reward is scored by the reward model" in _render_error(
@@ -374,6 +390,8 @@ class TestArgv:
             "http://10.0.0.5:8000",
             "--code-url",
             "http://10.0.0.6:1234",
+            "--code-token-file",
+            "/shared/gb/builds/b/runs/r/code-server.token",
         ]
 
     def test_mixer_run(self):
@@ -382,6 +400,7 @@ class TestArgv:
         assert "--dataset" not in head
         assert _opt(head, "--output-path") == "./model_output"
         assert _opt(head, "--rm-url") == "" and _opt(head, "--code-url") == ""
+        assert _opt(head, "--code-token-file") == ""
         assert _opt(head, "--learners") == "0" and _opt(head, "--engines") == "0"
         assert _tail(argv) == [
             "--dataset_mixer_list",
@@ -418,6 +437,10 @@ class TestArgv:
         assert _opt(head, "--identity-keyword-bonus") == "2"
         assert _opt(head, "--rm-url") == "http://10.0.0.5:8000"
         assert _opt(head, "--code-url") == "http://10.0.0.6:1234"
+        assert (
+            _opt(head, "--code-token-file")
+            == "/shared/gb/builds/b/runs/r/code-server.token"
+        )
         assert _opt(head, "--learners") == "1" and _opt(head, "--engines") == "1"
         assert _tail(argv) == ["--chat_template_name", "/t it's.jinja"]
 

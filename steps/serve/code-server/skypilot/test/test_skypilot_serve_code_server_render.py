@@ -87,12 +87,13 @@ class TestContract:
         out = _TEMPLATE["outputs"]["optional"]
         assert {k: v["type"] for k, v in out.items()} == {
             "code_url": "dataset",
+            "code_token_file": "dataset",
             "cluster_name": "dataset",
         }
 
     def test_scripts_ship_with_the_step(self):
         assert _LAUNCHER["file_mounts"] == {"src": "src"}
-        for s in ("service.sh", "code_server.sh"):
+        for s in ("service.sh", "code_server.sh", "code_server_app.py"):
             assert (_STEP_DIR / "src" / s).is_file()
 
     def test_service_sh_is_the_rm_server_copy(self):
@@ -146,6 +147,8 @@ class TestRun:
         assert _opt(argv, "--port", after=True) == "@PORT@"
         assert _opt(argv, "--workers", after=True) == "0"
         assert _opt(argv, "--memory-mb", after=True) == "4096"
+        # Empty: code_server.sh writes the token under $GB_BUILD_WORKDIR.
+        assert _opt(argv, "--token-dir", after=True) == ""
 
     def test_overrides(self, oi_home):
         argv = _argv(
@@ -155,9 +158,11 @@ class TestRun:
                 memory_mb=0,
                 max_lifetime_seconds=3600,
                 stop_file="/shared/a b/stop",
+                token_dir="/shared/run 1/tok ",
             ),
             oi_home,
         )
+        assert _opt(argv, "--token-dir", after=True) == "/shared/run 1/tok"
         assert _opt(argv, "--port") == "4321"
         assert _opt(argv, "--max-lifetime") == "3600"
         assert _opt(argv, "--stop-file") == "/shared/a b/stop"
@@ -181,6 +186,7 @@ class TestValidation:
             ({"memory_mb": "4G"}, "code_server_config.memory_mb must be a whole"),
             ({"memory_mb": 512}, "memory_mb 512 is below 1024"),
             ({"max_lifetime_seconds": "1d"}, "max_lifetime_seconds must be a whole"),
+            ({"token_dir": "rel/dir"}, "token_dir must be an absolute path"),
         ],
     )
     def test_refused(self, over, message):

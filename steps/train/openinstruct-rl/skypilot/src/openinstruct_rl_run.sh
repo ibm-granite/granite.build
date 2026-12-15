@@ -13,7 +13,7 @@
 #       [--dataset <path>] [--dataset-format native|fork] [--dataset-samples <n>]
 #       [--add-general-reward] [--identity-system-prompt <text>]
 #       [--identity-keywords <json list>] [--identity-keyword-bonus <float>]
-#       [--rm-url <url>] [--code-url <url>]
+#       [--rm-url <url>] [--code-url <url> --code-token-file <path>]
 #       [--learners <n>] [--engines <n>]
 #       [--hf-rungs step:<N>[,<N>...]] [--rungs-path <dir>]
 #       [--rung-watch-interval <seconds>] -- <grpo_fast.py args...>
@@ -28,6 +28,8 @@
 #   --rm-url       the rm-server step's URL, exported as RM_API_URL for the
 #                  general_rm / general_identity_rm verifiers.
 #   --code-url     the code-server step's URL: --code_api_url <url>/test_program.
+#   --code-token-file  the code-server step's token file, exported as
+#                  CODE_API_TOKEN_FILE; the patched CodeVerifier sends its token.
 #   --learners, --engines  GPUs for DeepSpeed learners and for vLLM engines; 0 (the
 #                  default) = half the GPUs learn (rounded down) and the rest
 #                  generate. On one GPU both share it (--single_gpu_mode).
@@ -57,6 +59,7 @@ identity_keywords=""
 identity_keyword_bonus="0"
 rm_url=""
 code_url=""
+code_token_file=""
 learners="0"
 engines="0"
 hf_rungs=""
@@ -76,6 +79,7 @@ while [ "$#" -gt 0 ]; do
     --identity-keyword-bonus) identity_keyword_bonus="$2"; shift 2 ;;
     --rm-url)           rm_url="$2";           shift 2 ;;
     --code-url)         code_url="$2";         shift 2 ;;
+    --code-token-file)  code_token_file="$2";  shift 2 ;;
     --learners)         learners="$2";         shift 2 ;;
     --engines)          engines="$2";          shift 2 ;;
     --hf-rungs)         hf_rungs="$2";         shift 2 ;;
@@ -235,6 +239,10 @@ if [ -n "$code_url" ]; then
   export CODE_API_URL="${code_url%/}"
   services=(--code_api_url "${CODE_API_URL}/test_program")
   echo "openinstruct-rl: code server at ${CODE_API_URL}"
+fi
+if [ -n "$code_token_file" ]; then
+  [ -n "$code_url" ] || fail "--code-token-file needs --code-url"
+  export CODE_API_TOKEN_FILE="$code_token_file"
 fi
 
 # --- runtime ---------------------------------------------------------------------------

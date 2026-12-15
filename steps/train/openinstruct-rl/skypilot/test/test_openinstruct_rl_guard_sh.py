@@ -26,7 +26,15 @@ def _guard(*argv):
     )
 
 
-def test_ok(base, tmp_path):
+@pytest.fixture
+def token(tmp_path):
+    t = tmp_path / "code-server.token"
+    t.write_text("s3cret\n")
+    t.chmod(0o600)
+    return t
+
+
+def test_ok(base, tmp_path, token):
     (tmp_path / "t.jinja").write_text("x")
     proc = _guard(
         "--base-model",
@@ -39,6 +47,8 @@ def test_ok(base, tmp_path):
         "http://10.0.0.5:8000",
         "--code-url",
         "https://code:1234",
+        "--code-token-file",
+        str(token),
     )
     assert proc.returncode == 0, proc.stderr
 
@@ -61,6 +71,38 @@ def test_refusals(base, argv, shown):
     if "--base-model" not in argv and argv[:1] != []:
         argv = ["--base-model", str(base), *argv]
     proc = _guard(*argv)
+    assert proc.returncode == 1
+    assert shown in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "argv,shown",
+    [
+        (["--code-url", "http://c:1234"], "code_url is set but code_token_file is not"),
+        (["--code-token-file", "TOKEN"], "code_token_file is set but code_url is not"),
+        (
+            ["--code-url", "http://c:1234", "--code-token-file", "rel/token"],
+            "is not an absolute path",
+        ),
+        (
+            ["--code-url", "http://c:1234", "--code-token-file", "/nope/token"],
+            "is not a file on this node",
+        ),
+        (
+            ["--code-url", "http://c:1234", "--code-token-file", "EMPTY"],
+            "is empty",
+        ),
+        (
+            ["--code-url", "http://c:1234", "--code-token-file", "{{ x }}"],
+            "unrendered Jinja",
+        ),
+    ],
+)
+def test_token_file_refusals(base, token, tmp_path, argv, shown):
+    empty = tmp_path / "empty.token"
+    empty.write_text("")
+    argv = [{"TOKEN": str(token), "EMPTY": str(empty)}.get(a, a) for a in argv]
+    proc = _guard("--base-model", str(base), *argv)
     assert proc.returncode == 1
     assert shown in proc.stderr
 
