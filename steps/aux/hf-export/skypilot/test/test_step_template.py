@@ -64,8 +64,8 @@ class TestRunScriptIsValidShell:
 
 
 class TestLauncher:
-    def test_runs_on_both_hpc_subtypes(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_runs_on_slurm(self, step):
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_uses_image_id_not_image(self, launcher):
         """``image:`` is not the SkyPilot launcher's key — upstream's template used it,

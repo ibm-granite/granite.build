@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/prep_corpus.py`, `src/merge_shards.py` | here, near-verbatim ports (they carry the 88 tests) | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_prep_corpus.py` | here, near-verbatim port | **upstream**, then re-sync |
+| `test/test_prep_corpus.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `gb_steps_post_training.distillation` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 `merge_shards.py` imports `prep_corpus` by flat name, so the two ship together; a test asserts it.
@@ -19,14 +19,6 @@ released step as its `README.md`.
 
 The package and this step's `src/` are baked into the shared CPU image under `$DISTILL_HOME`
 (`/opt/distill`); nothing is cloned or mounted at launch.
-
-## The fixture is two targets, and that is forced
-
-`test-data/lsf/build.yaml` runs align -> corpus rather than testing this step alone, because no
-pre-existing tokenizer on BlueVela has a `{% generation %}` block tag (see USAGE.md). A
-single-target fixture pointed at any `/proj` overlay fails with an empty assistant mask — the
-step refusing correctly. So the align target is the only source of a usable tokenizer, and the
-fixture proves the cross-target binding as a side effect.
 
 ## Tests
 
@@ -37,11 +29,31 @@ make test                                                   # contract tests + 8
 `test/conftest.py` puts the in-repo `steps/train/distill/src` on `sys.path`, so no external
 checkout is needed.
 
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_distill_corpus_prep.py` runs the
+corpus prep end to end on the SLURM cluster (a real tokenizer from an upstream align
+artifact, conversations rendered and filtered, the corpus registered as the train
+JSONL), via the templated `skypilot-slurm` environment. Four things gate it:
+`requires_templated_env("skypilot-slurm")` skips it unless that environment is
+rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it;
+this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
+stays offline even where the environment is rendered; and the class is
+`@extended_testing_only` (the `extended` marker), so the repo's quick and PR
+selections deselect it (`-m "... and not extended"`) — it runs in the extended
+suite (`make extended-tests` at the repo root) or under an explicit `-m` that
+leaves `extended` in. Opt in with
+`make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
+test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
+the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
+`PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
+
 ## Publishing
 
 ```bash
 make space && make test && make publish-step && make check-published
 ```
 
-Publishes to `configurations/assets/environments/skypilot/steps/train/distill/data-prep/` — not
-under `lsf/ibm-bluevela/`; the step gates itself with `subtypes: [lsf, slurm]`.
+Publishes to `configurations/assets/environments/skypilot/steps/train/distill/data-prep/`; the
+step gates itself with `subtypes: [slurm]`.

@@ -73,8 +73,8 @@ space picks, so one recipe runs on any site's rendered environment.
 | Value | Comes from | Override for one build |
 |---|---|---|
 | The environment | the space's `SKYPILOT_SLURM_ENVIRONMENT_URI` variable (recipe key `ENVIRONMENT_URI`) | `--param ENVIRONMENT_URI=<uri>` |
-| The GPU targets' partition | the environment's `GPU_PARTITION` (recipe key `QUEUE`) | `--param QUEUE=<partition>` |
-| The CPU score targets' partition | the environment's `CPU_PARTITION` (recipe key `CPU_QUEUE`) | `--param CPU_QUEUE=<partition>` |
+| The GPU targets' partition | the environment's `GPU_PARTITION` (recipe key `GPU_PARTITION`) | `--param GPU_PARTITION=<partition>` |
+| The CPU score targets' partition | the environment's `CPU_PARTITION` (recipe key `CPU_PARTITION`) | `--param CPU_PARTITION=<partition>` |
 | The GPU model | the environment's `GPU_TYPE` (the accelerators line; the count is `TENSOR_PARALLEL_SIZE`) | — |
 
 The variables are read as `{{ environment.variables.NAME }}`; see
