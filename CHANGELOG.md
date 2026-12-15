@@ -246,6 +246,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
+  the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
+  given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
+  pointer to a restricted-model list the docs don't have. It now starts with ❌ like the other
+  errors, lists the two options, names both commands' `--help`, and points questions to GitHub
+  Discussions. The notice shown when `push` finds an origin file drops the banner too. The
+  `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
+  `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
+  read one. `gb artifact download --help` now says Hugging Face downloads write that file.
+- **`gb artifact push` warns when `--certify-no-restrictions` meets an origin file; the origin
+  error goes to stderr (#1028)**: `--certify-no-restrictions` is rejected with `--origin`, but
+  push accepted it with an origin file found under `--from-local` without saying so, and recorded
+  both. Push still records both, but now warns on stderr, naming the file to remove to push with only
+  the certification. The "needs origin information" error from `push` and `register` now goes to
+  stderr, like the other errors.
 - **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
   docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
   `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
