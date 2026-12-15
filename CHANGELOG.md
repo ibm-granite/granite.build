@@ -247,9 +247,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
-  They say to check that the server is running and reachable, and that `gb config view` shows
-  the right server. `gb version` reports an error the server returned as that error, rather
-  than as a connection failure.
+  They name the server the command used, and the context with how to view it (`gb config view
+  <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other
+  than the current context's. A server that accepts the connection but doesn't answer in time
+  now gets the same hint, rather than the raw `Read timed out` error. `gb version`:
+  - reports an error the server returned as that error, rather than as a connection failure,
+    with a structured detail (such as a 422's field errors) shown as text;
+  - says to log in again when the server rejects the token. Its old check matched text the
+    server never sends, so an expired token showed the raw 401.
 - **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
   family images, built from #995 (the compute-eval data removed from the bird, ifbench
   and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406

@@ -10,10 +10,26 @@ from gbcli.client.client import GBClient
 from gbcli.commands.command_auth import str_exc_chain
 from gbcli.commands.common_options import context_option
 from gbcli.utils import versionutil
-from gbcli.utils.context import active_context_or_exit
-from gbcli.utils.gbconstants import SERVER_CONNECTION_HINT
+from gbcli.utils.context import active_context_or_exit, server_connection_hint
 from gbcli.utils.gbcredentials import get_user_token
+from gbcli.utils.gbserver_errors import relogin_hint
 from gbcli.utils.versionutil import get_current_version
+
+
+def _version_error_message(callback_args: Dict) -> str:
+    """The message `gb version` shows for an "error" event from make_gbserver_call.
+
+    Branches on ``kind`` rather than on the reason's text (see make_gbserver_call).
+    """
+    kind = callback_args.get("kind")
+    reason = callback_args.get("reason") or ""
+    if kind == "auth":
+        return f"The server rejected your credentials. {relogin_hint()}"
+    if kind == "connection":
+        return f"Unable to connect to the server. {server_connection_hint()}"
+    # A timeout, or the server answered with an error: say what happened rather
+    # than blaming the connection.
+    return reason or "The server request failed."
 
 
 @click.command()
@@ -82,19 +98,8 @@ def cli(ctx, check_updates, client, format, quiet):
 
             def echo_callback(callback_event: str, callback_args: Dict):
                 if callback_event == "error":
-                    reason = callback_args.get("reason", "")
-                    if "The token is invalid" in reason:
-                        error_message = "GitHub token is invalid. Please reauthenticate by obtaining a new token with auth login."
-                    elif SERVER_CONNECTION_HINT in reason:
-                        error_message = (
-                            f"Unable to connect to the server. {SERVER_CONNECTION_HINT}"
-                        )
-                    else:
-                        # The server answered (e.g. an HTTP error): say what it
-                        # returned rather than blaming the connection.
-                        error_message = reason
                     click.echo(
-                        f"{erase_sequence}{error_message}",
+                        f"{erase_sequence}{_version_error_message(callback_args)}",
                         err=True,
                     )
                     sys.exit(1)  # Exit with a non-zero status
