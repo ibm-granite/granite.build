@@ -709,9 +709,11 @@ def test_redact(monkeypatch):
     redact = generic.guard["redact"]
     monkeypatch.setenv("SOME_API_KEY", "k-0123456789")
     text = "['wget', '--header', 'Authorization: Bearer abc.def', 'x'] k-0123456789 token=bearer zzz"
-    assert redact(text) == "['wget', '--header', 'Authorization: <redacted>"
+    assert redact(text) == "['wget', '--header', 'Authorization: <redacted>', 'x'] <redacted> token=bearer <redacted>"
     # quoted Authorization with closing quote preserves trailing text
     assert redact('{"Authorization": "Bearer abc", "x": 1} k-0123456789') == '{"Authorization": "<redacted>", "x": 1} <redacted>'
+    # closing quote missing -> value runs to end of line
+    assert redact("-H 'Authorization: Bearer abc.def") == "-H 'Authorization: <redacted>"
 
 
 def test_wget_shim_forwards_headers(tmp_path, monkeypatch, served):
@@ -919,7 +921,7 @@ def test_registry():
 
 def test_redact_authorization_without_bearer(monkeypatch):
     redact = generic.guard["redact"]
-    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == "-H 'Authorization: <redacted>"
+    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == "-H 'Authorization: <redacted>'"
     assert redact("authorization: tok123456") == "authorization: <redacted>"
 
 
