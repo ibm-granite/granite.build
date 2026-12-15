@@ -102,7 +102,7 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 | `gb artifact download <artifact-id>` | Download by UUID or URI. |
 | `gb artifact describe <artifact-id>` | Show description and tags. |
 | `gb artifact checksum <artifact-id>` | Print the checksum. |
-| `gb artifact update <artifact-id>` | Update description or tags. |
+| `gb artifact update <artifact-id>` | Update description or tags. A status change must move forward (`pending` to `success`/`failed`/`cancelled`, or `failed`/`cancelled` back to `pending`); a `success` status is final. |
 | `gb artifact archive <artifact-id>` / `unarchive` | Toggle archived state. |
 | `gb artifact copy <artifact-id> --space-to <space>` | Copy a model to another space. |
 

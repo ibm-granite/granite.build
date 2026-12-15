@@ -648,8 +648,8 @@ def push(
                 space=space,
                 hf_organization=hf_organization,
             )
-            # Re-claim before uploading: the server allows only the owner or a
-            # space admin, so a refused retry uploads nothing.
+            # Re-claim before uploading: the server refuses non-owners and a row
+            # that has since succeeded, so a refused retry uploads nothing.
             if existing["status"] != "pending":
                 update_artifact_status(existing["uuid"], "pending")
             artifact_id = existing["uuid"]

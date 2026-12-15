@@ -774,6 +774,48 @@ class ArtifactAPITests(AbstractAPITest):
         art = self._get_update_artifact_response(response)
         assert art.status == ArtifactRegistrationStatus.SUCCESS
 
+        def put_status(uuid, new_status):
+            return admin_client.put(
+                f"{base_url}/{uuid}/update",
+                data=ArtifactUpdateRequest(status=new_status).model_dump_json(),
+                headers=headers,
+            )
+
+        # SUCCESS is final, even for a super admin.
+        response = put_status(registration.uuid, ArtifactRegistrationStatus.FAILED)
+        assert response.status_code == 409
+        # Same status is a no-op.
+        response = put_status(registration.uuid, ArtifactRegistrationStatus.SUCCESS)
+        assert response.status_code == 200
+        # Non-status edits on a SUCCESS row still work.
+        response = admin_client.put(
+            f"{base_url}/{registration.uuid}/update",
+            data=ArtifactUpdateRequest(description="still editable").model_dump_json(),
+            headers=headers,
+        )
+        assert self._get_update_artifact_response(response).description == (
+            "still editable"
+        )
+
+        # A FAILED row reaches SUCCESS only through PENDING (a retry).
+        req = self.__get_model_request(1, "")
+        req.status = ArtifactRegistrationStatus.FAILED
+        failed = self._validate_artifact_registration_response(
+            self._register(admin_client, req), req
+        )
+        response = put_status(failed.uuid, ArtifactRegistrationStatus.SUCCESS)
+        assert response.status_code == 409
+        response = put_status(failed.uuid, ArtifactRegistrationStatus.PENDING)
+        assert (
+            self._get_update_artifact_response(response).status
+            == ArtifactRegistrationStatus.PENDING
+        )
+        response = put_status(failed.uuid, ArtifactRegistrationStatus.SUCCESS)
+        assert (
+            self._get_update_artifact_response(response).status
+            == ArtifactRegistrationStatus.SUCCESS
+        )
+
     def test_artifact_uri_decoder_hf_model(self):
         """Test /decode with HF model URI"""
         client = self.get_test_client()
