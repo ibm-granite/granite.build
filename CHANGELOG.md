@@ -952,6 +952,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `steps/eval/src/core`, which every eval image copies, so all 19 eval images need a rebuild
   and repin with it).
 
+- **lm-eval bridge: the thinking probe and two late failures (#797, #818)**, all checked
+  before vLLM starts:
+  - `max_retries=`/`request_timeout=` were cast in `make_lm`, after the server was up, so a
+    malformed value (`max_retries=x`, `request_timeout=1.5`) raised a bare `ValueError`
+    traceback. Both are parsed at construction with the other option checks now (a whole
+    number of 0 or more; `request_timeout` at least 1 second), and the adapters get the
+    parsed values.
+  - A chat-mode task on a checkpoint whose chat template the probe cannot read is refused:
+    the chat endpoint renders every request with it, so there is nothing to render (it
+    used to warn and send `enable_thinking` anyway).
+  - A template whose default render already thinks, with no switch that turns it off, is
+    refused under `thinking=off` (default or given): the thought cannot be stopped, and
+    the text-stop guard that protects `thinking=on` would not run, so a stop like gsm8k's
+    `Question:` could cut the thought into an empty response. `thinking=on` runs such a
+    template, with its checks (budget, stop refusal pointing at `mode=base`).
+  - Requests set every switch the probe finds, not just the first: a template reading both
+    `enable_thinking` and `thinking` gets both. `reasoning_effort`-style switches (a level,
+    not a bool) are probed too, each side the level whose render does/does not open a
+    thought.
+  - The thinking status line is printed the way the CLI prints its `granite-evals:` lines,
+    always shown — it was logged at `INFO`, so a run logged at `WARNING` hid it.
+  - `gen_kwargs=` is refused when no task in the selection runs in chat mode (`mode=base`,
+    or an all-loglikelihood `mode=auto` selection): it applies to chat-mode generation
+    only, so it silently changed nothing but the run-dir name (#818).
 - **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
   gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
   when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
