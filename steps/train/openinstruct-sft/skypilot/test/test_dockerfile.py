@@ -110,6 +110,7 @@ _PATCH_TARGETS = {
     "finetune_tokenized_data.py": "finetune.py",
     "finetune_reduce_loss.py": "finetune.py",
     "chat_template_file.py": "dataset_transformation.py",
+    "finetune_hf_rungs.py": "finetune.py",
 }
 
 

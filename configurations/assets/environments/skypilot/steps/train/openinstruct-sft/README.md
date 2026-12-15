@@ -37,6 +37,7 @@ Inputs are assetstore bindings (portable across endpoints), not `file_mounts`.
 | `dataset` | input | no | dataset | Training data as a staged dataset dir (for example an `hf:///datasets/...` URI). Passed as `--dataset_mixer_list <path> 1.0`. |
 | `tokenized_dataset` | input | no | dataset | Training data already tokenized: a directory written by `datasets.save_to_disk` (a `Dataset`, or a `DatasetDict` with a `train` split) whose columns include `input_ids`, `attention_mask` and `labels`. Passed as `--tokenized_data <path>`; the step skips tokenization and `dataset_mixer_list_splits`. |
 | `model` | output | no | model | The trained HF model. Registered under the name in `openinstruct_sft_config.output` (default `model`). |
+| `<output>_epoch_<N>`, `<output>_step_<N>` | output | no | model | With `hf_rungs`, one servable HF model per rung, registered mid-run. The target declares one per rung (`env://{{ binding.path }}`). See [Rungs: models mid-run](#rungs-models-mid-run). |
 
 **Exactly one data source.** Bind a `dataset` input, bind a `tokenized_dataset`
 input, or set `openinstruct_sft_config.dataset_mixer_list`. Setting more than one, or
@@ -59,6 +60,9 @@ All fields live under the step's `config.openinstruct_sft_config`.
 |---|---|---|---|
 | `output` | string | `model` | Name of the declared target output (type `model`) to register: the artifact marker's ID. Must be one word with no double quote. |
 | `output_path` | string | `""` | Where the trained HF model is written and registered from. Empty means `./model_output` in the per-target workdir, which teardown removes. See [When a downstream target reads the model](#when-a-downstream-target-reads-the-model). |
+| `hf_rungs` | string | `""` | `epoch:<N>[,<N>...]` or `step:<N>[,<N>...]`: also save and register a servable model at each of these points of the run, while training continues. Empty: only the final model. See [Rungs: models mid-run](#rungs-models-mid-run). |
+| `rungs_path` | string | `""` | Where the rungs are written, one `epoch_<N>` or `step_<N>` dir each. Empty means `<output_path>.rungs`. Cleared at the start of every run. Refused without `hf_rungs`. |
+| `rung_watch_interval_seconds` | int | `60` | Seconds between the rung watcher's sweeps. |
 | `dataset_mixer_list` | map | `{}` | HF dataset id to a fraction (`<= 1.0`) or a sample count, rendered as `--dataset_mixer_list <id> <value> ...`. Exactly one of this, a bound `dataset` or a bound `tokenized_dataset` supplies the training data. |
 | `dataset_mixer_list_splits` | list | `["train"]` | Split names, rendered as `--dataset_mixer_list_splits <split> ...`. Must be a non-empty list. |
 | `deepspeed_config` | string | `stage3_no_offloading_accelerate.conf` | A file under the image's `/opt/open-instruct/configs/ds_configs/`. Empty means plain accelerate (no DeepSpeed). A value containing `/` is refused. |
@@ -269,6 +273,71 @@ checkpoint, so the output needs no export step. If the model cannot be finalized
 (for example, a nested RoPE value disagrees with the top-level one), the step
 fails and registers nothing.
 
+## Rungs: models mid-run
+
+`hf_rungs` makes the step register a servable model at named points of the run, so
+a target bound to one (an eval, say) runs while training continues. That is what a
+recipe needs to compare epochs or steps and decide where to stop.
+
+```yaml
+    train:
+      outputs:
+        model:
+          uri: "env:///shared/runs/sft-run1/model"
+          type: model
+        # One output per rung, named <output>_epoch_<N> (or _step_<N>).
+        model_epoch_1:
+          uri: "env://{{ binding.path }}"
+          type: model
+        model_epoch_2:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/openinstruct-sft
+          config:
+            openinstruct_sft_config:
+              output_path: /shared/runs/sft-run1/model
+              hf_rungs: "epoch:1,2"
+              rungs_path: /shared/runs/sft-run1/rungs
+              args:
+                num_train_epochs: 3
+    eval-epoch-1:
+      inputs:
+        model:
+          binding: train.model_epoch_1
+```
+
+- **What a rung is.** `epoch:<N>` is the model after N completed epochs, counted
+  from 1. `step:<N>` is the model after optimizer step N. One unit per run.
+- **How it is written.** At each rung every rank runs upstream's
+  `save_with_accelerate`, the same save the final model gets (FSDP and DeepSpeed
+  state are gathered the same way), into `<rungs_path>/epoch_<N>`, then writes
+  `COMPLETED` (the `--hf_rungs` patch, `patches/finetune_hf_rungs.py`). Training
+  waits for the save; each rung costs one full-model write.
+- **How it is registered.** A watcher in the run script sweeps `rungs_path` every
+  `rung_watch_interval_seconds`. For each rung with a `COMPLETED` file, it applies
+  the final model's finalize (dtype, tied head, RoPE, tokenizer; see above) and
+  prints `GB_ARTIFACT_ID:<output>_epoch_<N>`. The monitor reads it on its next log
+  retrieval (`log_retrieval_interval_seconds`), and a target bound to the rung is
+  dispatched while training goes on. A last sweep after training catches a rung the
+  watcher had not reached.
+- **Checked before training.** A malformed list is refused at step creation. A rung
+  past the end of the run (an epoch above `num_train_epochs`, a step above
+  `max_train_steps`) fails before the first training step.
+- **Checked after training.** A rung that was never written, or could not be
+  finalized, fails the step and the final model is not registered: a target bound
+  to a missing rung would otherwise wait forever. Rungs registered before a training
+  failure stay registered.
+- **Not `checkpointing_steps`.** Upstream's `--checkpointing_steps` saves training
+  state (`accelerator.save_state`), which no server loads, and its cleanup removes
+  only `output_path`'s checkpoints. Rungs are independent of it. `rungs_path` must
+  not overlap `output_path`, its `.partial` staging dir or the base model.
+- **On a retry.** Every run starts fresh, so a retried target clears `rungs_path`,
+  trains again and registers every rung again at the same paths. gbserver accepts
+  the re-registration within one build, and with `target_reuse_enabled` it reuses a
+  bound target that already succeeded instead of re-running it: such an eval keeps
+  the score of the previous attempt's weights.
+
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
@@ -422,7 +491,7 @@ Example:
   `tulu`) or a `chat_template_path`.
 - **Every run starts fresh.** There is no resume. `resume_from_checkpoint` is
   step-owned, and each run trains into a fresh staging dir, so a warm-cluster re-run
-  never resumes an earlier run.
+  never resumes an earlier run. `rungs_path` is cleared the same way.
 - **A gated model or dataset needs `HF_TOKEN`** in the step env (a space secret).
 - **Progress shows in the step status.** `finetune.py` logs a progress line every
   `args.logging_steps` steps. The step's monitor turns each one into a `RUNNING`

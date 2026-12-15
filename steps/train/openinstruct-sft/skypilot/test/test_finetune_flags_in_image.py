@@ -121,6 +121,19 @@ def test_fork_parity_fields_are_patched_in():
     assert "'mean'" in fields["reduce_loss"][1] or '"mean"' in fields["reduce_loss"][1]
 
 
+def test_hf_rungs_patch_is_in():
+    # patches/finetune_hf_rungs.py.
+    fields = _fields(_FINETUNE, "FlatArguments")
+    assert fields["hf_rungs"][0] == "str | None"
+    assert fields["hf_rungs_dir"][0] == "str | None"
+    text = _FINETUNE.read_text()
+    assert 'save_hf_rung(f"step_{completed_steps}")' in text
+    assert 'save_hf_rung(f"epoch_{epoch + 1}")' in text
+
+
 def test_chat_template_file_patch_is_in():
     # patches/chat_template_file.py.
-    assert "granite.build patch: a chat_template_name that is a file" in _DATASETS.read_text()
+    assert (
+        "granite.build patch: a chat_template_name that is a file"
+        in _DATASETS.read_text()
+    )

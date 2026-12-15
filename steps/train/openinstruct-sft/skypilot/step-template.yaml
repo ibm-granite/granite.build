@@ -11,6 +11,24 @@ config:
     # downstream target reads the model, set shared storage here and use the same
     # path in the output's env:/// uri.
     output_path: ""
+    # Rungs: also save a servable Hugging Face model at these points of the run,
+    # "epoch:<N>[,<N>...]" (after N completed epochs, counted from 1) or
+    # "step:<N>[,<N>...]" (after optimizer step N), and register each one MID-RUN,
+    # as soon as it is written and finalized, as the output <output>_epoch_<N> or
+    # <output>_step_<N> (e.g. model_epoch_2). Declare one such output per rung on
+    # the target (env://{{ binding.path }}): a target bound to it dispatches while
+    # training continues. A rung past the end of the run (epoch above
+    # num_train_epochs, step above max_train_steps) fails before training starts;
+    # a declared rung that is never registered fails the step. Empty: only the
+    # final model.
+    hf_rungs: ""
+    # Where the rungs go, one epoch_<N> / step_<N> dir each, cleared at the start
+    # of every run. Empty = <output_path>.rungs. Must not overlap output_path or
+    # the base model.
+    rungs_path: ""
+    # Seconds between the rung watcher's sweeps. The monitor's log retrieval
+    # interval (log_retrieval_interval_seconds) is the other half of the latency.
+    rung_watch_interval_seconds: 60
     # HF dataset id -> fraction (<= 1.0) or sample count, rendered as
     # --dataset_mixer_list <id> <value> ... . Exactly one of this, a bound
     # `dataset` input or a bound `tokenized_dataset` input supplies the training
@@ -78,6 +96,8 @@ outputs:
     # Registered under openinstruct_sft_config.output (default `model`).
     model:
       type: model
+    # With hf_rungs, one more output per rung, <output>_epoch_<N> or
+    # <output>_step_<N>, which the target declares itself (allow_unknown).
 
 environment_configs:
   Skypilot:
@@ -142,6 +162,9 @@ environment_configs:
               --clearml-mode '{{ clearml_mode }}' \
               --clearml-project '{{ q(c.clearml_project) }}' \
               --clearml-task '{{ q(c.clearml_task_name) }}' \
+              --hf-rungs '{{ q(c.hf_rungs | default("", true) | string | replace(" ", "")) }}' \
+              --rungs-path '{{ q(c.rungs_path | default("", true)) }}' \
+              --rung-watch-interval '{{ q(60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) }}' \
               -- \
               {%- if "tokenized_dataset" in b %}
               '--tokenized_data' '{{ q(b.tokenized_dataset.binding.path) }}' \

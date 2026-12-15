@@ -1,6 +1,6 @@
 {#- openinstruct-sft's config checks; setup: and run: both include this file. -#}
 {%- macro validate(c, bound, lc, tbound=false) -%}
-{%- set owned = ["model_name_or_path", "output_dir", "dataset_name", "dataset_mixer", "dataset_mixer_list", "dataset_mixer_list_splits", "with_tracking", "report_to", "wandb_entity", "push_to_hub", "try_launch_beaker_eval_jobs", "try_auto_save_to_beaker", "do_not_randomize_output_dir", "resume_from_checkpoint", "dataset_local_cache_dir", "dataset_cache_mode", "no_push_to_hub", "no_try_launch_beaker_eval_jobs", "no_try_auto_save_to_beaker", "tokenized_data"] -%}
+{%- set owned = ["model_name_or_path", "output_dir", "dataset_name", "dataset_mixer", "dataset_mixer_list", "dataset_mixer_list_splits", "with_tracking", "report_to", "wandb_entity", "push_to_hub", "try_launch_beaker_eval_jobs", "try_auto_save_to_beaker", "do_not_randomize_output_dir", "resume_from_checkpoint", "dataset_local_cache_dir", "dataset_cache_mode", "no_push_to_hub", "no_try_launch_beaker_eval_jobs", "no_try_auto_save_to_beaker", "tokenized_data", "hf_rungs", "hf_rungs_dir"] -%}
 {%- if c.dataset_mixer_list is not mapping %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.dataset_mixer_list must map an HF dataset id to a fraction or count, e.g. {allenai/tulu-3-sft-personas-algebra: 1.0}.") }}{% endif -%}
 {%- if c.dataset_mixer_list_splits is string or c.dataset_mixer_list_splits is not iterable or not c.dataset_mixer_list_splits %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.dataset_mixer_list_splits must be a non-empty list of split names, e.g. [train].") }}{% endif -%}
 {%- set sources = ([1] if bound else []) + ([1] if tbound else []) + ([1] if c.dataset_mixer_list else []) -%}
@@ -13,6 +13,16 @@
 {%- if "/" in (c.deepspeed_config | string) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.deepspeed_config must be a file name under the image's configs/ds_configs/, got '" ~ c.deepspeed_config ~ "'.") }}{% endif -%}
 {%- if "/" in (c.accelerate_config | string) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.accelerate_config must be a file name under the image's /opt/openinstruct-sft/accelerate/, got '" ~ c.accelerate_config ~ "'.") }}{% endif -%}
 {%- if c.accelerate_config and c.deepspeed_config %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.accelerate_config and deepspeed_config are both set; set deepspeed_config to \"\" to launch with accelerate_config '" ~ c.accelerate_config ~ "'.") }}{% endif -%}
+{%- set rs = (c.hf_rungs | default("", true) | string | replace(" ", "")) -%}
+{%- if rs -%}
+{%- set unit, sep, rest = rs.partition(":") -%}
+{%- if not sep or unit not in ["epoch", "step"] %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.hf_rungs must be epoch:<N>[,<N>...] or step:<N>[,<N>...], got '" ~ c.hf_rungs ~ "'.") }}{% endif -%}
+{%- set words = rest.split(",") -%}
+{%- for n in words %}{% if not n.isdigit() or n.startswith("0") %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.hf_rungs: '" ~ n ~ "' in '" ~ c.hf_rungs ~ "' is not a positive integer.") }}{% endif %}{% endfor -%}
+{%- if (words | unique | list | length) != (words | length) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.hf_rungs lists a rung twice: '" ~ c.hf_rungs ~ "'.") }}{% endif -%}
+{%- elif c.rungs_path | default("", true) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.rungs_path is set but hf_rungs is empty; set hf_rungs, or drop rungs_path.") }}{%- endif -%}
+{%- set wi = (60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) | string -%}
+{%- if not wi.isdigit() or (wi | int) <= 0 %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.rung_watch_interval_seconds must be a positive whole number of seconds, got '" ~ c.rung_watch_interval_seconds ~ "'.") }}{% endif -%}
 {%- set a = c.args or {} -%}
 {%- if (a.get("reduce_loss") | string | lower) == "sum" and (a.get("use_liger_kernel") | string | lower) in ["true", "1"] %}{{ raise_error("openinstruct-sft: args.reduce_loss sum and args.use_liger_kernel true are both set; liger's fused cross-entropy returns the mean loss and no logits, so use one.") }}{% endif -%}
 {%- if c.chat_template_path and "chat_template_name" in (c.args or {}) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}

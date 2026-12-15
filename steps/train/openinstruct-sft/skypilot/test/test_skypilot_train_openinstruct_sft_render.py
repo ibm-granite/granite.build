@@ -572,7 +572,9 @@ class TestChatTemplatePath:
     @pytest.mark.parametrize("block", ["setup", "run"])
     def test_reaches_guard(self, block):
         argv = _argv(
-            block, _ctx(chat_template_path="/site/tmpl it's.jinja"), "openinstruct_sft_guard.sh"
+            block,
+            _ctx(chat_template_path="/site/tmpl it's.jinja"),
+            "openinstruct_sft_guard.sh",
         )
         assert _opt(argv, "--chat-template") == "/site/tmpl it's.jinja"
 
@@ -589,12 +591,16 @@ class TestChatTemplatePath:
     def test_with_args_chat_template_name_refused(self):
         msg = _render_error(
             "run",
-            _ctx(chat_template_path="/site/t.jinja", args={"chat_template_name": "tulu"}),
+            _ctx(
+                chat_template_path="/site/t.jinja", args={"chat_template_name": "tulu"}
+            ),
         )
         assert "use one" in msg
 
     def test_args_chat_template_name_alone_passes(self):
-        argv = _argv("run", _ctx(args={"chat_template_name": "tulu"}), "openinstruct_sft_run.sh")
+        argv = _argv(
+            "run", _ctx(args={"chat_template_name": "tulu"}), "openinstruct_sft_run.sh"
+        )
         assert _opt(_tail(argv), "--chat_template_name") == "tulu"
 
 
@@ -651,3 +657,68 @@ class TestAccelerateConfig:
         data = yaml.safe_load(cfg.read_text())
         assert data["distributed_type"] == "FSDP"
         assert data["fsdp_config"]["fsdp_state_dict_type"] == "FULL_STATE_DICT"
+
+
+class TestRungs:
+    def test_off_by_default(self):
+        argv = _argv("run", _ctx(), "openinstruct_sft_run.sh")
+        assert _opt(argv, "--hf-rungs") == ""
+        assert _opt(argv, "--rungs-path") == ""
+        assert _opt(argv, "--rung-watch-interval") == "60"
+
+    @pytest.mark.parametrize(
+        "given, passed",
+        [("epoch:1,2,4", "epoch:1,2,4"), ("step:500, 1000", "step:500,1000")],
+    )
+    def test_passed_to_the_run_script(self, given, passed):
+        argv = _argv(
+            "run",
+            _ctx(
+                hf_rungs=given,
+                rungs_path="/shared/run/rungs",
+                rung_watch_interval_seconds=30,
+            ),
+            "openinstruct_sft_run.sh",
+        )
+        assert _opt(argv, "--hf-rungs") == passed
+        assert _opt(argv, "--rungs-path") == "/shared/run/rungs"
+        assert _opt(argv, "--rung-watch-interval") == "30"
+        # The run script, not args, passes them on to finetune.py.
+        assert "--hf_rungs" not in _tail(argv)
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "epoch",
+            "epochs:1",
+            "epoch:",
+            "epoch:0",
+            "epoch:01",
+            "step:a",
+            "epoch:1,",
+            "step:-1",
+        ],
+    )
+    def test_malformed_refused(self, block, bad):
+        msg = _render_error(block, _ctx(hf_rungs=bad))
+        assert "openinstruct_sft_config.hf_rungs" in msg
+
+    def test_a_rung_listed_twice_refused(self):
+        assert "lists a rung twice" in _render_error(
+            "run", _ctx(hf_rungs="epoch:1,2,1")
+        )
+
+    def test_rungs_path_without_rungs_refused(self):
+        assert "hf_rungs is empty" in _render_error("run", _ctx(rungs_path="/x"))
+
+    @pytest.mark.parametrize("bad", [0, -5, "soon", "1.5"])
+    def test_bad_watch_interval_refused(self, bad):
+        msg = _render_error("run", _ctx(rung_watch_interval_seconds=bad))
+        assert "rung_watch_interval_seconds" in msg
+
+    @pytest.mark.parametrize("key", ["hf_rungs", "hf_rungs_dir"])
+    def test_finetune_flags_are_step_owned(self, key):
+        assert f"args.{key} is set by the step" in _render_error(
+            "run", _ctx(args={key: "epoch:1"})
+        )
