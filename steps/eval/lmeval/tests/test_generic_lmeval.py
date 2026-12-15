@@ -155,8 +155,11 @@ def _bridge(tmp_path, monkeypatch, own_max_gen_toks=None, until=SPECIAL_STOPS, *
         "chat_template_thinking",
         lambda model: {
             "switch": "enable_thinking",
-            "switches": {"enable_thinking": {"default": "on"}},
+            "switches": {
+                "enable_thinking": {"default": "on", "on": True, "off": False}
+            },
             "think_tokens": [],
+            "always_thinks": False,
             "error": None,
         },
     )

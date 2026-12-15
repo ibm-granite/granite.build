@@ -50,16 +50,40 @@ RUN --mount=type=bind,source=nemoskills/extras.sh,target=/tmp/extras/nemoskills.
     UV_NO_CONFIG=1 bash -euxo pipefail /tmp/extras/nemoskills.sh \
     && rm -rf /var/lib/apt/lists/*
 
-RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra nemoskills
+# compute-eval (nemo-skills depends on it) force-includes its problem sets in
+# its wheel as compute_eval/releases; their NVIDIA Evaluation Dataset License
+# bars distributing them (#947). Every layer that syncs the extras deletes the
+# directory from the venv in the same RUN, so the data never lands in an image
+# layer (a deletion in a later layer would leave it in the earlier one and add
+# a whiteout, which the image gate refuses). The venv's own python resolves the
+# path (no hard-coded minor version) and the deletion is verified; a build
+# without compute-eval at all is tolerated.
+RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra nemoskills \
+    && ce_releases="$("/opt/granite-evals/.venv/bin/python" -c \
+        'import importlib.util, pathlib; spec = importlib.util.find_spec("compute_eval"); print(pathlib.Path(spec.origin).parent / "releases" if spec else "")')" \
+    && rm -rf "$ce_releases" \
+    && test ! -e "$ce_releases"
 # The shared core first, then the family's modules merged into the same package.
 COPY --chmod=755 src/core/granite_evals ./src/granite_evals
 COPY --chmod=755 nemoskills/src ./src/granite_evals/benchmarks
 COPY --chmod=755 src/core/tests ./tests
 COPY --chmod=755 nemoskills/tests ./tests
 RUN uv sync --locked --inexact --no-dev --extra torch-stack --extra nemoskills \
+    && ce_releases="$("/opt/granite-evals/.venv/bin/python" -c \
+        'import importlib.util, pathlib; spec = importlib.util.find_spec("compute_eval"); print(pathlib.Path(spec.origin).parent / "releases" if spec else "")')" \
+    && rm -rf "$ce_releases" \
+    && test ! -e "$ce_releases" \
     && uv run --no-sync --with pytest pytest -q -p no:cacheprovider --basetemp=/opt/granite-evals/.pytest-tmp tests \
     && granite-evals list \
     && rm -rf /opt/granite-evals/.pytest-tmp /tmp/pytest-of-root
+
+# #947, assert: the compute-eval problem sets are gone from the venv, so a
+# nemo-skills (or compute-eval) bump that ships them again fails the build.
+# Same tolerant resolution as the sync layers: an empty ce_releases (the extra
+# no longer resolves compute-eval) passes; only the directory's presence fails.
+RUN ce_releases="$("/opt/granite-evals/.venv/bin/python" -c \
+    'import importlib.util, pathlib; spec = importlib.util.find_spec("compute_eval"); print(pathlib.Path(spec.origin).parent / "releases" if spec else "")')" \
+    && test ! -e "$ce_releases"
 
 ENV GRANITE_EVALS_SANDBOX=enroot
 # The HF cache's fixed in-container mount point; the environment bind-mounts its
