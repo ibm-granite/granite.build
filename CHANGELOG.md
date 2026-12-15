@@ -254,6 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flores200's unused `IMAGE_CPU` key is removed (its build.yaml never referenced it).
   lmeval: the thinking probe now checks the combined off-side switches and a tokenizer
   load failure or vLLM `--chat-template` falls back to `enable_thinking` instead of aborting.
+  lmeval's GPU image is rebuilt with that fix at `5ebef4d7` and its five recipes and build test are repinned to it; the other 18 eval images stay at `e0f48662`.
 
 - **A split run whose score needs the served model is refused before the GPU generate
   (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,
