@@ -69,7 +69,7 @@ configurations/
   3. **Within one base.** The environment's own `steps/` first, then shared copies; among shared copies, the one with the fewest `environment_configs` keys. Two equally specific copies are an error (`Ambiguous space uri`), as is selecting a step in the environment's own `steps/` that doesn't admit it.
   4. **Fallback.** If no base has a candidate, `<base>/steps/<name>/` is tried in base order, still subject to the environment check.
 
-  `subtypes` restricts a shared step to environments declaring one of those `subtype` values; for example, `digit`/`sage` are shared by `skypilot/steps/` but limited to `subtypes: [kubernetes, slurm]`. See [docs/environments/step-resolution.md](../docs/environments/step-resolution.md) for the full reference.
+  `subtypes` restricts a shared step to environments declaring one of those `subtype` values; for example, `aux/hf-export` is shared by `skypilot/steps/` but limited to `subtypes: [slurm]`. See [docs/environments/step-resolution.md](../docs/environments/step-resolution.md) for the full reference.
 
 ## Consumers
 

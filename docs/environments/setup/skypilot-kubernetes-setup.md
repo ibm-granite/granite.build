@@ -7,7 +7,7 @@ This guide covers configuring SkyPilot to work with Kubernetes (K8s) or OpenShif
 - [Prerequisites](#prerequisites)
 - [Create SkyPilot Service Account](#create-skypilot-service-account)
 - [Configure SkyPilot (Automated)](#configure-skypilot-automated)
-- [Running DiGiT Builds](#running-digit-builds)
+- [Using Managed Mode](#using-managed-mode)
 - [GPU Setup (Optional)](#gpu-setup-optional)
 - [Troubleshooting](#troubleshooting)
 - [Additional Resources](#additional-resources)
@@ -301,52 +301,15 @@ kubectl get secrets -n skypilot
 
 > **SkyPilot API Server:** To deploy the API server for managed mode, set `SKYPILOT_MANAGED_ENABLED=true` in your `.env.skypilot` and re-run the setup script.
 
-## Running DiGiT Builds
-
-DiGiT generates synthetic training data using the RITS remote inference service. It does not require GPUs — only CPU and memory.
-
-Two build templates are available, each supporting two SkyPilot execution modes:
-
-| Template | Data Strategy | Best For | Details |
-|----------|--------------|----------|---------|
-| [DiGiT_Skypilot](../../../configurations/assets/templates/DiGiT_Skypilot/) | S3 file_mounts | Simple setup, single-step builds | Mounts S3/COS bucket directly into the pod |
-| [DiGiT_Skypilot_PVC](../../../configurations/assets/templates/DiGiT_Skypilot_PVC/) | PVC shared volume | Multi-step pipelines (download → generate → upload) | Data persists on a PVC between steps |
-
-Both templates default to **unmanaged** SkyPilot mode (`space://environments/skypilot/kubernetes`). To switch to **managed** mode, edit the template's `build.yaml` and change:
-
-```yaml
-environment_uri: space://environments/skypilot-managed/kubernetes
-```
-
-### Quick Start
-
-1. Complete [Configure SkyPilot (Automated)](#configure-skypilot-automated) above
-2. Set S3 bucket URIs in `configurations/spaces/local/space.yaml`:
-   ```yaml
-   variables:
-     S3_DIGIT_INPUT_URI: "s3://your-bucket/digit/input"
-     S3_DIGIT_OUTPUT_URI: "s3://your-bucket/digit/output"
-   ```
-3. Launch a build:
-   ```bash
-   gbserver standalone --space-dir configurations/spaces/local &
-   gbserver build run-and-monitor configurations/assets/templates/DiGiT_Skypilot \
-     --space-name public
-   ```
-
-See each template's README for full prerequisites and configuration.
-
-### Using Managed Mode
+## Using Managed Mode
 
 Managed mode submits jobs to a persistent SkyPilot API server instead of launching pods directly. To use it:
 
 1. Set `SKYPILOT_MANAGED_ENABLED=true` in your `.env.skypilot` and re-run the setup script
-2. Edit the template's `build.yaml`: change `environment_uri` to `space://environments/skypilot-managed/kubernetes`
-3. Launch the build as normal — gbserver routes it through the API server
+2. In your build's `build.yaml`, set `environment_uri: space://environments/skypilot-managed/kubernetes`
+3. Launch the build as normal. gbserver routes it through the API server.
 
 ## GPU Setup (Optional)
-
-> **Note:** DiGiT builds do not require GPUs — they use the RITS remote inference service and only need CPU + memory. Skip this section if you are only running DiGiT.
 
 ### Install NVIDIA GPU Operator
 
