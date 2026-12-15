@@ -35,7 +35,7 @@ def _build_test_files() -> List[pathlib.Path]:
     patterns = (
         "steps/**/test-data/slurm-templated*/build*.yaml",
         "test-data/steps/**/slurm-templated*/build*.yaml",
-        "test-data/integration/**/slurm_templated/**/build*.yaml",
+        "test-data/integration/**/skypilot_slurm_templated/**/build*.yaml",
         "autotunex/docker/buildtest/slurm-templated/build*.yaml",
         "steps/train/nemo-rl/skypilot/test-data/slurm-sft/build*.yaml",
         "test-data/steps/train/nemo-rl/skypilot/slurm-sft/build*.yaml",

@@ -2,8 +2,8 @@
 
 """Every published step build-test fixture's ``step_uri`` resolves in its space.
 
-The IBM buildrunner integration fixtures (``test-data/integration/ibm/buildrunner/``),
-which run on the templated environments, are checked the same way.
+The buildrunner integration fixtures that run on the templated environments
+(``test-data/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/``) are checked the same way.
 
 ``make publish-step`` copies each framework step's build tests to
 ``test-data/steps/<category>/<name>/<env>/<cluster>/``, with a ``build.yaml``
@@ -33,9 +33,14 @@ from gbserver.build.space import Space
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TEST_DATA = REPO_ROOT / "test-data"
 FIXTURES = TEST_DATA / "steps"
-# Build fixtures checked here: the published step build tests, and the IBM
-# buildrunner integration tests, which run on the templated environments.
-FIXTURE_ROOTS = (FIXTURES, TEST_DATA / "integration" / "ibm" / "buildrunner")
+# Build fixtures checked here: the published step build tests, and the
+# buildrunner integration tests that run on the templated environments.
+_TEMPLATED_BUILDRUNNER = TEST_DATA / "integration" / "standalone" / "buildrunner"
+FIXTURE_ROOTS = (
+    FIXTURES,
+    _TEMPLATED_BUILDRUNNER / "lsf",
+    _TEMPLATED_BUILDRUNNER / "skypilot_slurm_templated",
+)
 DEFAULT_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 # The builtin steps, one copy per env class: builtins/steps/<class>/<name>/.
 BUILTIN_STEPS = pathlib.Path(gbserver.__file__).parent / "builtins" / "steps"

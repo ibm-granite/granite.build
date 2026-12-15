@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
+  `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
+  benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
+  on the templated `skypilot-slurm` environment), the setup (render the environment,
+  start gbserver on a space defining `SKYPILOT_SLURM_ENVIRONMENT_URI`, add the space
+  secrets the recipes read, listed by name), where the site values come from (the
+  environment and its variables, with the `--param` overrides; no site file), the
+  per-run parameters every recipe needs (`OUTPUT_ROOT`; multi-challenge's
+  `SCORE_REMOTE_HOST` / `GENERATION_PATH` for its local-scoring builds), a running
+  example with `LIMIT` for a quick functional check, and the full recipe table by
+  family with each family's notes.
+
 - **Native-LSF environment template and `command` step (#915)**: a template for the native
   `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
   `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
@@ -20,9 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
   retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
   the native-LSF build test moved back from the internal repo as
-  `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
-  until the environment is rendered. The step-URI resolution unit test now also checks the IBM
-  buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  `test/integration/standalone/buildrunner/lsf/test_1step.py` (moved there by #957), on that step
+  and the template. It skips until the environment is rendered. The step-URI resolution unit test
+  now also checks the templated-environment buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
   (#916).
 
 - **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
@@ -203,6 +215,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
+  IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
+  `test/integration/standalone/buildrunner/lsf/`, and
+  `.../ibm/buildrunner/skypilot/slurm_templated/` is
+  `.../standalone/buildrunner/skypilot_slurm_templated/`, with their fixtures moved the same way
+  under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
+  `requires_templated_env` gating, so they still skip until a template is rendered. Select them
+  by the new paths. The `skypilot_slurm_templated/1step` fixture's `command` step now sets
+  `launcher_config.sbatch_options.time: "00:45:00"`, so SLURM's backfill scheduler can start it
+  early instead of queueing it behind higher-priority work for the partition's maximum time
+  limit. Its `timeout_minutes` rises from 30 to 45 (pytest timeout 3000s): the build is three
+  separate SLURM jobs, each of which queues and sets up its node. The SkyPilot-LSF
+  `skypilot/lsf_templated/` tests and fixtures are deleted rather than moved: SkyPilot-LSF
+  support was removed (#942), so they could no longer run (#741).
+
+- **The `skypilot-slurm` template's I/O steps get a SLURM time limit (`IO_TIME_LIMIT`, default
+  45 minutes) and the CPU partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also
+  set `launcher_config.sbatch_options.time` from the new optional `IO_TIME_LIMIT` parameter
+  (default `"00:45:00"`), and new `s3pull` and `s3push` entries set the same limit and
+  `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's `MaxTime` (days
+  on some sites), so these small jobs could not backfill and waited on `Priority` even with idle
+  nodes. The limit counts from when the job starts (container import, SkyPilot runtime setup,
+  then the transfer), not queue time. A build can't set these auto-queued steps' launcher config,
+  so a site that moves very large models sets `IO_TIME_LIMIT` in its parameter file. Keep it at
+  or below the CPU partition's `MaxTime`: SkyPilot does not clamp it, so a larger value leaves the
+  jobs pending or rejected. **Behavior change:** the S3 pull and push jobs now run on the CPU
+  partition instead of the environment's default GPU partition. A transfer that runs past the
+  limit is killed by SLURM and, since these steps always retry, relaunched up to the
+  environment's `retry.max_retries` times (20 in this template), so a limit that is too small
+  shows up as repeated relaunches rather than one clear failure. `dpk` gets no default, since a
+  data-processing job can legitimately run longer. **Upgrade:** re-run `make templated-envs`.
+  Existing parameter files keep rendering without `IO_TIME_LIMIT`.
 
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
