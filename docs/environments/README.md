@@ -239,9 +239,9 @@ of them.
 Steps are resolved relative to the active environment (see
 [step-resolution.md](step-resolution.md)). A `steps/` folder next to an `environment.yaml` holds
 that environment's own steps and serves only it. Any other `steps/` folder is shared: a **single**
-`step.yaml` there — e.g. `environments/skypilot/steps/digit/step.yaml`, in a folder with no
-`environment.yaml` — serves every environment its `environment_configs` admit
-(`skypilot/kubernetes`, `skypilot/slurm/local`, …). An env's own `steps/<name>/` still overrides a
+`step.yaml` there, such as `environments/skypilot/steps/aux/hf-export/step.yaml` in a folder with no
+`environment.yaml`, serves every environment its `environment_configs` admit (for `aux/hf-export`,
+the SLURM ones such as `skypilot/slurm/local`). An env's own `steps/<name>/` still overrides a
 shared copy for that env. No configuration needed.
 
 ### Restricting a shared step by sub-type (`subtype` / `subtypes`)
@@ -258,13 +258,13 @@ say *which* of them may use a shared step. A **sub-type** provides that discrimi
   environments whose `subtype` is one of the listed values (exact string match); an environment
   with no `subtype` does not match such a step.
 
-Example — one shared `digit` usable only by the kubernetes and slurm endpoints:
+Example: the shared `aux/hf-export` step, usable only by the slurm endpoints:
 
 ```yaml
-# environments/skypilot/steps/digit/step.yaml
+# environments/skypilot/steps/aux/hf-export/step.yaml
 environment_configs:
   Skypilot:
-    subtypes: [kubernetes, slurm]   # aws endpoints are excluded
+    subtypes: [slurm]   # kubernetes and aws endpoints are excluded
     ...
 ```
 

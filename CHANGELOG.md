@@ -955,6 +955,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
+  a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
+  `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and
+  K8s environments, and the local space's `S3_DIGIT_INPUT_URI`, `S3_DIGIT_OUTPUT_URI` and
+  `S3_SAGE_OUTPUT_URI` variables. A build that uses them now fails to resolve the URI.
 - **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
   one specific inference service only. Use any OpenAI-compatible client instead.
 - **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager

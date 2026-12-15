@@ -27,7 +27,7 @@ Templates generally fall into these categories:
 
 | Category | Description |
 |----------|-------------|
-| **Data Generation** | Synthetic data generation using teacher models (e.g. DiGiT pipelines). |
+| **Data Generation** | Synthetic data generation using teacher models. |
 | **Model Tuning** | Full fine-tuning, LoRA, EPT, reinforcement learning. |
 | **Model Evaluation** | Benchmark evaluation, custom metrics, leaderboard generation. |
 | **End-to-End** | Multi-stage pipelines combining data generation, tuning, and evaluation. |
@@ -66,7 +66,7 @@ gb build start
    expected outputs, and configuration knobs.
 
 Follow the naming convention: `<Workflow>_<Variant>` (e.g.
-`DiGiT_Skypilot`, `SFTFull_FMEval`).
+`SFTFull_FMEval`).
 
 ### README structure for templates
 
@@ -78,20 +78,6 @@ A good template README covers:
 - **Prerequisites** — credentials, data, infrastructure.
 - **Configuration** — what to edit in `build.yaml` before running.
 - **Running** — the exact commands to submit and monitor.
-
-See [`configurations/assets/templates/DiGiT_Skypilot/README.md`](../../configurations/assets/templates/DiGiT_Skypilot/README.md)
-for a working example.
-
-## Available templates
-
-Templates shipped with this repo live in [`configurations/assets/templates/`](../../configurations/assets/templates/):
-
-| Template | Description |
-|----------|-------------|
-| `DiGiT_Skypilot` | Synthetic data generation with DiGiT on SkyPilot (S3 file_mounts). |
-| `DiGiT_Skypilot_PVC` | Same as above but outputs to a PVC. |
-| `Sage_Skypilot` | LLM evaluation with Sage on SkyPilot. |
-| `Sage_Skypilot_PVC` | Same as above but outputs to a PVC. |
 
 ## See also
 

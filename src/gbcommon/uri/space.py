@@ -191,7 +191,7 @@ class SpaceURI(URI):
         (:meth:`_longest_step_in_root`) rather than a fixed first-segment split.
 
         Args:
-            uri_suffix: The scheme-stripped URI suffix (e.g. ``steps/digit`` or
+            uri_suffix: The scheme-stripped URI suffix (e.g. ``steps/hello`` or
                 ``steps/distill/foo/helm-charts``).
 
         Returns:
@@ -585,7 +585,7 @@ class SpaceURI(URI):
         Args:
             base_uri: The base URI the target resolved against.
             after: The URI suffix with the leading ``steps/`` stripped
-                (e.g. ``digit`` or ``distill/foo/helm-charts``).
+                (e.g. ``hello`` or ``distill/foo/helm-charts``).
             pinned: The step name the ordered search pinned but found no
                 serving copy of, or ``None``.
 
