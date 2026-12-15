@@ -42,6 +42,7 @@ granite.build:
       outputs:
         scores:
           uri: "env://{{ binding.path }}"
+          type: dataset
       steps:
         - step_uri: space://steps/command
           config:
