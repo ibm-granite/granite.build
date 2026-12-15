@@ -79,7 +79,7 @@ result. `test/test_grpo_flags_in_image.py` checks the real patched files and the
 step-owned flags inside the image:
 
 ```bash
-podman run --rm --platform linux/amd64 --entrypoint bash \
+podman run --rm --platform linux/amd64 --security-opt label=disable --entrypoint bash \
   -v "$PWD/steps/train/openinstruct-rl/skypilot:/step:ro" <IMAGE_REF> \
   -c 'python -m pytest -p no:cacheprovider /step/test/test_grpo_flags_in_image.py'
 ```
@@ -93,8 +93,33 @@ podman run --rm --platform linux/amd64 --entrypoint bash \
 - osv-scanner (pinned image) over the venv's Python packages (`uv pip freeze` out of
   the image), gated by `steps/train/distill/images/osv-gate.py`.
 
-Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package. The
-trivy run also prints the HIGH and CRITICAL table, fixed and unfixed, for the PR.
+Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
+on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. The trivy
+run also prints the HIGH and CRITICAL table, fixed and unfixed, for the PR.
+
+**`wandb-core` is deleted.** wandb bundles a Go binary, `wandb/bin/wandb-core`. The
+first scan of `oi-v0.3.0-1` (2026-12-15) failed on eight fixable, unscored findings in
+it, against the Go stdlib 1.27.4 and `golang.org/x/net` v0.63.0 it links:
+CVE-2026-97044, -97047 (in both), -97048, -97049, -97050 and -97053 (stdlib only).
+wandb 0.31.3, the newest release, links the same versions. Nothing in this image runs
+the binary. wandb starts it only from `wandb.init` or `wandb.login` in a tracking
+mode; grpo_fast calls those only under `--with_tracking`, which the step sets false
+and refuses in `args`; and the step exports `WANDB_MODE=disabled`, whose no-op run
+needs no binary. So the install layer deletes it, rather than listing eight advisories
+in `scan-ignore`. An accidental start would fail loudly (`WandbCoreNotAvailableError`)
+rather than track silently. `test_dockerfile.py` checks the deletion;
+`test_grpo_flags_in_image.py` checks, in the image, that the binary is gone, that a
+disabled run works without it, and that every `wandb.init`/`wandb.login` call in
+grpo_fast.py sits under `with_tracking`, so a pin bump that changes this fails there.
+Restore the binary only with a wandb whose `wandb-core` scans clean.
+
+**GitPython is 3.2.1**, ahead of the openinstruct-sft image's 3.1.59. The second
+scan (2026-12-15) passed trivy and failed osv-gate on GHSA-gq48-pqfc-9p58
+(CVE-2026-110860): GitHub rates it MODERATE, OSV has no score yet, and an unscored
+advisory with a fix fails closed. It is fixed in 3.2.0, which carries another
+(GHSA-83vg-56qc-22m7); 3.2.1 has none. Nothing in the image requires GitPython (wandb
+0.31.2 dropped it; upstream's lock keeps it), so the bump changes no code path.
+`test_dockerfile.py` lists it as the one pin ahead of the SFT image's.
 
 `scan-ignore` holds one advisory, under all three of its ids (trivy reports
 the CVE; osv and quay report the GHSA or the PYSEC id):
@@ -114,7 +139,15 @@ it. Do not widen the gate.
 
 When quay cannot scan a pushed tag, the OSV run above stands in for it.
 
-Result for `oi-v0.3.0-1`: not built or scanned yet.
+Result for `oi-v0.3.0-1` (2026-12-15, the third build): `make scan-image` passed,
+trivy and osv-gate both, with the vllm advisory above the only one accepted. The
+HIGH findings are not gated; the scan lists them. `test_grpo_flags_in_image.py`
+passed in the image (11 tests). Quay's scan of the pushed tag (2026-12-15):
+2 CRITICAL, both the accepted vllm advisory (GHSA-94f4-hr76-p5j6 / PYSEC-2026-226).
+Of its 5 Unknown, the virtualenv ones are OSV HIGHs. vllm's PYSEC-2026-3408 is in the
+Anthropic-compatible router of the API server nothing here starts. `starlette`
+0.50.0's PYSEC-2026-161 (GHSA-86qp-5c8j-p5mr, MODERATE) affects checks on
+`request.url.path`; the code-server's token check reads the raw `scope["path"]`.
 
 ## Bumping IMAGE_VERSION
 

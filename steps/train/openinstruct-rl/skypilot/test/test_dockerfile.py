@@ -49,7 +49,20 @@ def test_security_pins_are_the_sft_images():
             "clearml==2.1.12"
         }
 
-    assert pins(_DOCKERFILE) == pins(_SFT_DOCKERFILE)
+    # Where this image is ahead of the SFT image's published pins, on purpose (see
+    # the Dockerfile): the SFT image takes them in its next tag.
+    ahead = {"GitPython==3.1.59": "GitPython==3.2.1"}
+    sft = pins(_SFT_DOCKERFILE)
+    assert set(ahead) <= sft, "the SFT image moved; drop the entry from `ahead`"
+    assert pins(_DOCKERFILE) == (sft - set(ahead)) | set(ahead.values())
+
+
+def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
+    # In the same RUN as the install, so no layer of the image holds it.
+    install = next(
+        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
+    )
+    assert "rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core" in install
 
 
 def test_every_patch_is_applied():

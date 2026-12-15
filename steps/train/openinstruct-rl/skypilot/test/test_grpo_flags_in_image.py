@@ -5,7 +5,8 @@
 They skip where that source is absent (the repo venv). Run them in the image,
 with this step directory mounted, after a build or an Open-Instruct pin bump:
 
-    podman run --rm --platform linux/amd64 --entrypoint bash \\
+    podman run --rm --platform linux/amd64 --security-opt label=disable \\
+      --entrypoint bash \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
       -c 'python -m pytest -p no:cacheprovider /step/test/test_grpo_flags_in_image.py'
 
@@ -122,6 +123,58 @@ def test_patches_are_in():
 @pytest.mark.parametrize("name", ["ifeval", "gsm8k", "code"])
 def test_verifiers_the_recipes_use_exist(name):
     assert f'super().__init__("{name}"' in (_OI / "ground_truth_utils.py").read_text()
+
+
+def test_wandb_runs_disabled_without_its_core_binary(tmp_path):
+    # The Dockerfile deletes wandb-core (README.md, "Scanning"); the step's
+    # WANDB_MODE=disabled run must not need it.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    import wandb
+
+    assert not (pathlib.Path(wandb.__file__).parent / "bin" / "wandb-core").exists()
+    code = "import wandb; r = wandb.init(project='x'); wandb.log({'a': 1}, step=1); r.finish(); print(r.url)"
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path),
+        "WANDB_MODE": "disabled",
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "None"
+
+
+def test_grpo_fast_calls_wandb_only_under_with_tracking():
+    # What makes deleting wandb-core safe: an upstream bump that starts wandb
+    # outside `if args.with_tracking` fails here first.
+    tree = ast.parse(_GRPO.read_text())
+    guarded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and "with_tracking" in ast.unparse(node.test):
+            guarded |= {id(n) for child in node.body for n in ast.walk(child)}
+    starts = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and ast.unparse(n.func)
+        in ("wandb.init", "wandb.login", "maybe_use_ai2_wandb_entity")
+    ]
+    assert starts
+    for call in starts:
+        assert (
+            id(call) in guarded
+        ), f"grpo_fast.py:{call.lineno} starts wandb outside with_tracking"
 
 
 def test_vllm_is_the_scan_ignored_version():

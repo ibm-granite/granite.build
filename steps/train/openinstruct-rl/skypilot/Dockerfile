@@ -90,20 +90,30 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
 # torch 2.10 + flash-attn training stack. Its one CRITICAL advisory is in vLLM's
 # OpenAI-compatible API server, which nothing in this image starts; it is accepted
 # in scan-ignore, scoped to that package and dated. The rest are upgraded to the
-# first fixed release, except Authlib (1.9.5, the newest when it was pinned).
+# first fixed release, except Authlib (1.9.5, the newest when it was pinned) and
+# GitPython: 3.2.1, ahead of the openinstruct-sft image's 3.1.59, which carries
+# GHSA-gq48-pqfc-9p58 (unscored, fixed in 3.2.0; 3.2.0 carries GHSA-83vg-56qc-22m7).
+# Nothing requires GitPython any more (wandb 0.31.2 dropped it); the lock keeps it.
 # wandb is upgraded past upstream's ==0.23.1 pin for its bundled wandb-core Go
-# binary; the step runs it with WANDB_MODE=disabled. aiohttp 3.13.4 fixes
+# binary, and that binary is then deleted: every wandb release up to 0.31.3 links
+# a Go stdlib and golang.org/x/net with fixable advisories (CVE-2026-97044 and
+# others; see README.md "Scanning"), and nothing here runs it. wandb starts
+# wandb-core only from wandb.init/login in a tracking mode; grpo_fast calls them
+# only under --with_tracking, which the step sets false and refuses in args, and
+# the step exports WANDB_MODE=disabled, whose no-op run needs no binary. An
+# accidental start fails loudly (WandbCoreNotAvailableError). aiohttp 3.13.4 fixes
 # GHSA-63hf-3vf5-4wqf; ray's vendored aiohttp 3.13.2 (its runtime-env agent's) is
 # deleted, so the agent imports the venv's. No clearml (the openinstruct-sft image
 # installs it): this step runs without experiment tracking.
 RUN uv sync --frozen \
  && uv pip install --python .venv/bin/python \
       "pillow==13.0.0" "nltk==3.10.4" "litellm==1.84.0" "PyJWT==2.14.0" \
-      "Authlib==1.9.5" "fastmcp==3.2.0" "anyio==4.14.2" "GitPython==3.1.59" \
+      "Authlib==1.9.5" "fastmcp==3.2.0" "anyio==4.14.2" "GitPython==3.2.1" \
       "certifi==2026.10.19" "cryptography==46.0.7" "wandb==0.31.2" \
       "aiohttp==3.13.4" \
  && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
       .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
+ && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \
  && chmod -R a+rX /opt/open-instruct /opt/uv-python
 
 # The step's scripts, and the rm-server's app. step.yaml's setup:/run: call them
