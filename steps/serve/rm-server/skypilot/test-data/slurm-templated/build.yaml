@@ -1,0 +1,91 @@
+granite.build:
+  name: skypilot-slurm-templated-rm-server
+  # The rm-server SERVICE on IBM BlueVela over SLURM, with a consumer and a teardown.
+  # SUCCESS proves the whole lifecycle: an hfpull stages the reward model, the
+  # openinstruct-rl image runs rm_server.py on one GPU under Pyxis, the step publishes
+  # rm_url (mem://) only after /health answers, a CPU consumer in ANOTHER allocation
+  # reaches that URL and scores two replies, and the teardown target downs the
+  # server's cluster once the consumer is done. The reward model is a public 0.6B
+  # Qwen3 sequence classifier with one label and a chat template, the shape
+  # rm_server.py requires.
+  targets:
+    rm-server:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        model:
+          uri: hf:///Skywork/Skywork-Reward-V2-Qwen3-0.6B
+      outputs:
+        # mem://: env:// would normalise http://host:port into a path.
+        rm_url:
+          uri: "mem://rm-server-test-url"
+        cluster_name:
+          uri: "mem://rm-server-test-cluster"
+      steps:
+        - step_uri: space://steps/serve/rm-server
+          config:
+            poll_interval_seconds: 30
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                memory: "64"
+            rm_server_config:
+              max_length: 1024
+              # A backstop: if the consumer or the teardown fails, the node is
+              # released after two hours anyway.
+              max_lifetime_seconds: 7200
+
+    probe:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        rm:
+          binding: rm-server.rm_url
+      outputs:
+        scores:
+          uri: "env://{{ binding.path }}"
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: 30
+            command_config:
+              image: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+              command: |
+                set -euo pipefail
+                OUT="$PWD/scores.json"
+                python3 - "{{ bindings.rm.binding.state | trim }}" "$OUT" <<'PROBE'
+                import json, math, sys, urllib.request
+                url, out = sys.argv[1], sys.argv[2]
+                q = [{"role": "user", "content": "What is 2 + 2? Answer with a number."}]
+                body = {"chats": [q + [{"role": "assistant", "content": "4"}],
+                                  q + [{"role": "assistant", "content": "5"}]]}
+                with urllib.request.urlopen(url + "/health", timeout=30) as r:
+                    print("rm-server-probe: health", r.status, r.read().decode())
+                req = urllib.request.Request(url + "/get_scores", json.dumps(body).encode(),
+                                             {"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    scores = json.load(r)["scores"]
+                print("rm-server-probe: scores", scores)
+                assert len(scores) == 2 and all(math.isfinite(s) for s in scores), scores
+                assert scores[0] > scores[1], f"the RM ranked 2+2=5 over 2+2=4: {scores}"
+                json.dump({"scores": scores}, open(out, "w"))
+                PROBE
+                echo "GB_ARTIFACT_ID:scores GB_ARTIFACT_PATH:$OUT"
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                cpus: 1
+
+    teardown:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        # Gates the teardown on the consumer, as a recipe gates it on the trainer.
+        scores:
+          binding: probe.scores
+        rm_cluster:
+          binding: rm-server.cluster_name
+      steps:
+        - step_uri: space://steps/skypilot-teardown
+          config:
+            teardown_config:
+              # A LIST, even with one entry.
+              cluster_names:
+                - "{{ bindings.rm_cluster.binding.state }}"
