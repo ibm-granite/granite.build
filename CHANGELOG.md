@@ -60,13 +60,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
   **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
   `make templated-envs`, which otherwise fails naming it.
+- **SLURM build tests for the distill steps and hf-export (#945)**: in each of
+  `steps/train/distill/{data-prep,logit-distill,student-sft,teacher-divergence,
+  tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
+  build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
+  `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
+  its LSF build test were removed (SkyPilot-LSF support was removed in #942). The
+  SkyPilot-LSF `sft-smoke` recipe (`recipes/granite4-350m/lsf/sft-smoke/`) was removed
+  with it; `recipes/distill/distill` is its SLURM counterpart, running the same
+  data-prep → tokenizer-align → student-sft chain. Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
+  `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
+  and name it in `align_config.chat_template`, so the retagged student carries
+  a real `{% generation %}` template and `data-prep`'s corpus job can derive
+  assistant masks from it. The template is the single copy in
+  `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
+  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
+  `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
+  `test/libgbtest/fixture_render.py`; no image is involved. The five fixtures
+  that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
+  and hf-export) pull `HuggingFaceTB/everyday-conversations-llama3.1-2k` (#836):
+  its `messages` column is already in data-prep's format (string
+  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0. The
+  Hub dataset is a directory of Parquet files, but
+  `data-prep`'s `--dataset` only reads a `.jsonl` file, so each fixture has a
+  `dataset-jsonl` target that runs `space://steps/command` on the CPU partition
+  (using the data-prep CPU image
+  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
+  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
+  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of
+  `{"messages": [...]}`; the `corpus` target binds that file.
 - **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
   SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
   no longer name BlueVela's partitions or GPU. A CPU-only target sets
   `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
   environment's GPU partition applies) and requests
   `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
-  zones and accelerators out of them. The LSF tests are unchanged.
+  zones and accelerators out of them.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support
