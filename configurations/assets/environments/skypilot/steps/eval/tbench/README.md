@@ -29,7 +29,7 @@ steps:
 | `limit` | `""` (all runnable tasks) | **Smoke knob:** first N tasks by name. |
 | `repeats` | `""` (1) | Independent agent runs per task (avg-of-k). |
 | `workers` | `8` | Concurrent tasks. Tasks that serve on fixed ports run one at a time. |
-| `dataset` / `dataset_revision` | `""` | Override the tasks pinned in granite-evals (upstream `harborframework/terminal-bench-2.1` at a fixed commit, checked against the published task digests). |
+| `dataset` / `dataset_revision` | `""` | Override the tasks pinned in granite-evals (upstream `harborframework/terminal-bench-2.1` at a fixed commit, checked against the published task digests). On the bridge id a hub id must carry `dataset_revision` (a 40-hex commit); a local path needs no pin. |
 | `options` | `""` | Space-separated `key=value` benchmark options: `temperature`, `top_p`, `max_tokens`, `max_turns`, `timeout_multiplier`, `max_retries`, `tasks` (regex), `exclude` (comma list, or `none`), `agent=oracle`. |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | `1` / `0.9` / `""` | vLLM. |
 | `tool_call_parser` / `reasoning_parser` | `auto` / `auto` | vLLM parsers; `auto` detects them from the checkpoint, `""` disables one. |
@@ -39,7 +39,7 @@ steps:
 | `sandbox_cache` | `""` | Shared squashfs cache for task images; every benchmark in this family sandboxes, so recipes always set this. |
 | `hf_home` | `""` | Overrides `HF_HOME`. |
 | `hf_offline` | `""` | `1`/`true`/`yes`/`on` (empty/`0`/`false`/`no`/`off`: off; anything else fails the run). Warm-cache mode: `HF_HUB_OFFLINE=1` and `HF_DATASETS_OFFLINE=1` — every hub read (datasets; the model if it is a hub id) resolves from `hf_home`'s cache, never the hub. Warm it first (`HF_TOKEN=... make -C steps/eval prefetch HF_HOME=<same cache>`, which also prepares the `datasets.load_dataset` configs the benchmarks request; gated datasets need a token with access) and share it across runs; data the cache lacks fails fast. What runs offline (not terminal-bench; lm-eval bridge tasks only once prepared): steps/eval/README.md, "The warm HF cache". |
-  | `terminal-bench` | pass@1 resolve rate | The generic bridge: `dataset=` (required) runs any Terminal-Bench-format dataset (registry or registry-less layout); `tasks=`/`exclude=` subset. |
+  | `terminal-bench` | pass@1 resolve rate | The generic bridge: `dataset=` (required, pinned: a local path, or a hub id with `dataset_revision` a 40-hex commit -- an unpinned dataset floats with the Hub and is refused) runs any Terminal-Bench-format dataset (registry or registry-less layout); `tasks=`/`exclude=` subset. |
 
 GPUs, queue and memory come from the target's `launcher_config.resources`. The step
 declares none. The dataset and the task images (Docker Hub) are public; no token is
