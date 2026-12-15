@@ -126,7 +126,10 @@ def cmd_run(args) -> int:
         return 0
     print(f"granite-evals: {benchmark.id} = {benchmark_value(path)} ({benchmark.metric})")
     if outcome.get("incomplete"):
-        print("granite-evals: INCOMPLETE: some items failed and were left out; rerun to retry them")
+        if note := outcome.get("generations_failed_note"):
+            print(f"granite-evals: INCOMPLETE: {note}")
+        else:
+            print("granite-evals: INCOMPLETE: some items failed and were left out; rerun to retry them")
     print(f"granite-evals: results {path.resolve()}")
     return 0
 

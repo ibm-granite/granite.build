@@ -334,8 +334,11 @@ def redact(text):
         prefix = m.group(0)
         vq = m.group("vq")
         start = m.end()
-        if vq:
-            closing = text.find(vq, start)
+        q = vq
+        if not q and m.start() > 0 and text[m.start() - 1] in ("'", '"'):
+            q = text[m.start() - 1]
+        if q:
+            closing = text.find(q, start)
             nl = len(text)
             for ch in ("\n", "\r"):
                 idx = text.find(ch, start)
@@ -347,56 +350,24 @@ def redact(text):
             else:
                 end = nl
                 has_closing = False
-            if text[start:end].strip() == "":
-                out.append(text[last:m.start()] + prefix)
-                last = start
-                continue
-            out.append(text[last:m.start()] + prefix + "<redacted>")
-            if has_closing:
-                out.append(vq)
-                last = end + 1
-            else:
-                last = end
         else:
-            opening = None
-            if m.start() > 0 and text[m.start() - 1] in ("'", '"'):
-                opening = text[m.start() - 1]
-            if opening:
-                closing = text.find(opening, start)
-                nl = len(text)
-                for ch in ("\n", "\r"):
-                    idx = text.find(ch, start)
-                    if idx != -1 and idx < nl:
-                        nl = idx
-                if closing != -1 and closing < nl:
-                    end = closing
-                    has_closing = True
-                else:
-                    end = nl
-                    has_closing = False
-                if text[start:end].strip() == "":
-                    out.append(text[last:m.start()] + prefix)
-                    last = start
-                    continue
-                out.append(text[last:m.start()] + prefix + "<redacted>")
-                if has_closing:
-                    out.append(opening)
-                    last = end + 1
-                else:
-                    last = end
-            else:
-                nl = len(text)
-                for ch in ("\n", "\r"):
-                    idx = text.find(ch, start)
-                    if idx != -1 and idx < nl:
-                        nl = idx
-                end = nl
-                if text[start:end].strip() == "":
-                    out.append(text[last:m.start()] + prefix)
-                    last = start
-                    continue
-                out.append(text[last:m.start()] + prefix + "<redacted>")
-                last = end
+            nl = len(text)
+            for ch in ("\n", "\r"):
+                idx = text.find(ch, start)
+                if idx != -1 and idx < nl:
+                    nl = idx
+            end = nl
+            has_closing = False
+        if text[start:end].strip() == "":
+            out.append(text[last:m.start()] + prefix)
+            last = start
+            continue
+        out.append(text[last:m.start()] + prefix + "<redacted>")
+        if has_closing:
+            out.append(q)
+            last = end + 1
+        else:
+            last = end
     out.append(text[last:])
     text = "".join(out)
     return _BEARER_RE.sub(r"\1<redacted>", text)
@@ -586,9 +557,10 @@ class Nemoskills(NemoSkillsBenchmark):
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total
         outcome["incomplete"] = bool(outcome.get("incomplete")) or failed > 0
-        outcome["generations_failed_note"] = (
-            "ns scores failed generations as empty, wrong answers (left in the score)"
-        )
+        if failed > 0:
+            outcome["generations_failed_note"] = (
+                "ns scores failed generations as empty, wrong answers (left in the score)"
+            )
         if failed and (not total or failed / total > self.max_failed_frac):
             raise SystemExit(
                 f"nemoskills: generations_failed {failed}/{total} is above the allowed fraction "

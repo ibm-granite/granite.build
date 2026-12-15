@@ -137,6 +137,28 @@ def test_incomplete_is_true_when_any_generation_failed(tmp_path, monkeypatch):
     assert outcome["incomplete"] is True
 
 
+def test_generations_failed_note_only_when_failed(tmp_path, monkeypatch):
+    """generations_failed_note is only set when some generations failed; without
+    failures the result has no note (the note explains that failed rows are left
+    in the score)."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 10}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed"] == 0
+    assert "generations_failed_note" not in outcome
+    assert outcome["incomplete"] is False
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed"] == 5
+    assert outcome["generations_failed_note"] == "ns scores failed generations as empty, wrong answers (left in the score)"
+    assert outcome["incomplete"] is True
+
+
 def test_bearer_redaction_preserves_trailing_diagnostic_text():
     """A prose or JSON line with 'bearer <token>' must keep everything after
     the token (a URL, a comma, ...): only the token itself is sensitive."""
@@ -934,9 +956,11 @@ def test_an_empty_or_short_secret_redacts_nothing(monkeypatch, value):
     assert redact("prepare.py failed: exit 1") == "prepare.py failed: exit 1"
 
 
-def test_an_empty_token_header_leaves_the_message_alone(monkeypatch):
+def test_empty_bearer_token_is_redacted_without_eating_next_line(monkeypatch):
     redact = generic.guard["redact"]
     monkeypatch.setenv("HF_TOKEN", "")
+    assert redact("Authorization: Bearer \nresult 42 written\n") == "Authorization: <redacted>\nresult 42 written\n"
+    assert redact("['-H', 'Authorization: Bearer ', 'https://x']") == "['-H', 'Authorization: <redacted>', 'https://x']"
     assert redact("Authorization:\nresult 42 written\n") == "Authorization:\nresult 42 written\n"
     assert redact("Authorization:   \nresult 42 written\n") == "Authorization:   \nresult 42 written\n"
     assert redact('Authorization: ""\nresult 42 written\n') == 'Authorization: ""\nresult 42 written\n'
