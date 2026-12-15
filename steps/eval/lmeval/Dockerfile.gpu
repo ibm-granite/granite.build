@@ -24,8 +24,9 @@
 # venv (/opt/granite-evals/.venv: the core's dependencies and the torch stack) and vLLM in a venv of
 # its own (GRANITE_EVALS_VLLM -- granite_evals/serving.py starts it through that path). On top of it
 # the image carries the shared granite_evals core (src/core) overlaid with this family's benchmark
-# modules (lmeval/src), the family's pinned harness (the `lmeval` extra). Nothing is cloned or
-# mounted at launch; datasets come from the mounted HF cache (see scripts/prefetch_datasets.py).
+# modules (lmeval/src), the family's pinned harness (the `lmeval` extra) and NLTK's punkt_tab
+# for ifeval (lmeval/extras.sh). Nothing is cloned or mounted at launch; datasets come from the
+# mounted HF cache (see scripts/prefetch_datasets.py).
 
 # A family layer may only ADD to the base. Replacing or deleting a file the
 # base ships leaves overlay whiteouts, and an unprivileged unsquashfs (Pyxis)
@@ -42,6 +43,10 @@ FROM ${EVAL_BASE}
 # --chmod: the build host's checkout may be unreadable to other users, which
 # COPY would preserve.
 COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
+# Family-specific setup (lmeval/extras.sh: NLTK's punkt_tab, which ifeval would
+# otherwise download at run time), bind-mounted so nothing is left behind in a layer.
+RUN --mount=type=bind,source=lmeval/extras.sh,target=/tmp/extras/lmeval.sh \
+    bash -euxo pipefail /tmp/extras/lmeval.sh
 RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra lmeval
 # The shared core first, then the family's modules merged into the same package.
 COPY --chmod=755 src/core/granite_evals ./src/granite_evals

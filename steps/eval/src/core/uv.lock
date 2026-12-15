@@ -2245,7 +2245,10 @@ judged = [
     { name = "tqdm" },
 ]
 lmeval = [
+    { name = "immutabledict" },
+    { name = "langdetect" },
     { name = "lm-eval", extra = ["api"] },
+    { name = "nltk" },
 ]
 nemoskills = [
     { name = "livecodebench" },
@@ -2293,7 +2296,9 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "huggingface-hub", specifier = ">=0.30" },
     { name = "immutabledict", marker = "extra == 'ifbench'", specifier = "==4.3.1" },
+    { name = "immutabledict", marker = "extra == 'lmeval'", specifier = "==4.3.1" },
     { name = "langdetect", marker = "extra == 'ifbench'", specifier = "==1.0.9" },
+    { name = "langdetect", marker = "extra == 'lmeval'", specifier = "==1.0.9" },
     { name = "livecodebench", marker = "extra == 'nemoskills'", git = "https://github.com/wasiahmad/livecodebench?rev=de8b59485a841a43ee2d66fc058f017e42f638db" },
     { name = "lm-eval", extras = ["api"], marker = "extra == 'lmeval'", specifier = "==0.4.13" },
     { name = "lxml", marker = "extra == 'officeqa'", specifier = ">=5.2" },
@@ -2301,6 +2306,7 @@ requires-dist = [
     { name = "nemo-skills", marker = "extra == 'bird'", git = "https://github.com/NVIDIA-NeMo/Skills?rev=bcf059af55c20a89f797724598f9908d126153e6" },
     { name = "nemo-skills", marker = "extra == 'nemoskills'", git = "https://github.com/NVIDIA-NeMo/Skills?rev=bcf059af55c20a89f797724598f9908d126153e6" },
     { name = "nltk", marker = "extra == 'ifbench'", specifier = "==3.10.4" },
+    { name = "nltk", marker = "extra == 'lmeval'", specifier = "==3.10.4" },
     { name = "nltk", marker = "extra == 'nemoskills'" },
     { name = "numpy", marker = "extra == 'judged'", specifier = ">=1.26" },
     { name = "openai", marker = "extra == 'judged'", specifier = ">=1.99" },
