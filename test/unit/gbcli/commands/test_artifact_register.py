@@ -23,6 +23,15 @@ from gbcommon.types.deploymentconfig import DeploymentConfig
 # These tests exercise a @reject_standalone command; patch is_standalone -> False.
 
 
+def _runner_with_stderr():
+    """A CliRunner whose result keeps stderr separate (click < 8.2 needs
+    mix_stderr=False; 8.2 removed it and always separates)."""
+    try:
+        return CliRunner(mix_stderr=False)
+    except TypeError:
+        return CliRunner()
+
+
 @pytest.fixture
 def register_env():
     """Patch out infra collaborators and yield the mocked `register_artifact`.
@@ -411,4 +420,19 @@ def test_store_lh_rejected(register_env):
     )
     assert result.exit_code != 0
     assert "no longer supported" in result.output
+    register_env.assert_not_called()
+
+
+def test_no_origin_and_no_certify_prints_origin_message(register_env):
+    """register shares push's origin requirement and message (#1024)."""
+    result = _runner_with_stderr().invoke(
+        cli,
+        ["register", "--uri", "hf:///org/repo", "--artifact-name", "x"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 1, result.output
+    # An error, so it goes to stderr like the other ❌ messages (#1028).
+    assert "--certify-no-restrictions" in result.stderr
+    assert "gb artifact register --help" in result.stderr
+    assert "An artifact needs origin information" not in result.stdout
     register_env.assert_not_called()

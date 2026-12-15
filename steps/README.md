@@ -59,7 +59,7 @@ custom-image step like `eval-example`.
   exemplar is sourced too but deliberately unpublished (`STEP_PUBLISHABLE := false`),
   so it has no `configurations/` counterpart.
 * **Hand-authored asset steps** — ~30+ step definitions that exist **only** under
-  `configurations/assets/.../steps/*` with no `steps/` source (e.g. `digit`, `sage`,
+  `configurations/assets/.../steps/*` with no `steps/` source (e.g.
   the `sage-eval-*` / `openinstruct-*` families, the aws-env-only `bfcl-eval` asset,
   `hello`). These predate
   the framework — effectively a release with no corresponding source in the tree.
@@ -300,7 +300,7 @@ The resolver binds that URI by **longest matching prefix**: the step name is the
 longest `steps/`-relative prefix of the URI whose directory holds a `step.yaml`, and
 the remainder is a contained sub-asset. So `space://steps/distill/foo` binds to the
 nested step even when an outer `steps/distill/step.yaml` also exists, and existing
-single-segment URIs (and sub-asset URIs like `space://steps/digit/helm-charts`,
+single-segment URIs (and sub-asset URIs like `space://steps/<name>/helm-charts`,
 where no `step.yaml` sits at the longer prefix) resolve exactly as before.
 
 ## Makefile target conventions

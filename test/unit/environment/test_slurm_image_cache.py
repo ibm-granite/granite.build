@@ -178,7 +178,7 @@ class TestParseCacheConfig:
                 "share_path": SHARE,
                 "partition": "cpu",
                 "sbatch_options": {"exclusive": True, "mem": None, "time": "04:00:00"},
-                "known_hosts": ["login2.bluevela.rmf.ibm.com ssh-ed25519 AAAAC3Nz+/="],
+                "known_hosts": ["login2.example.org ssh-ed25519 AAAAC3Nz+/="],
             }
         )
         assert cfg is not None
@@ -187,9 +187,7 @@ class TestParseCacheConfig:
             "mem": None,
             "time": "04:00:00",
         }
-        assert cfg.known_hosts == (
-            "login2.bluevela.rmf.ibm.com ssh-ed25519 AAAAC3Nz+/=",
-        )
+        assert cfg.known_hosts == ("login2.example.org ssh-ed25519 AAAAC3Nz+/=",)
 
     def test_default_wait_outlasts_the_import_jobs_time_limit(self):
         # The budget includes the import job's queue time, so it must exceed
@@ -315,7 +313,7 @@ class TestImportScript:
     def test_validity_check_holds_under_pipefail(self, tmp_path, root, valid):
         # The import script runs `set -euo pipefail`. A `grep -q` reader exits at
         # the first match and SIGPIPEs a long listing, which made a valid image
-        # read as invalid on BlueVela. Drive the real function with a fake
+        # read as invalid on a SLURM site. Drive the real function with a fake
         # unsquashfs that lists far more than a pipe buffer.
         fake = tmp_path / "unsquashfs"
         fake.write_text(
@@ -379,7 +377,7 @@ class FakeNode:
         self.calls.append(command)
         await asyncio.sleep(0)
         if self.ssh_down:
-            raise RuntimeError("ssh bluevela failed: Connection refused")
+            raise RuntimeError("ssh mycluster failed: Connection refused")
         if "sqsh_valid" in command:
             return (0 if self.cached else 1), "", ""
         if command.startswith("squeue -h -n"):
@@ -415,7 +413,7 @@ def _restore_login_node():
 
 async def _resolve(node: FakeNode, image_id=f"docker:{REF}", **cfg_kw):
     cache._LoginNode = lambda *a, **k: node  # type: ignore[assignment,misc]
-    return await resolve_cached_image(image_id, _cfg(**cfg_kw), "bluevela")
+    return await resolve_cached_image(image_id, _cfg(**cfg_kw), "mycluster")
 
 
 class TestResolve:
@@ -511,7 +509,7 @@ class TestResolve:
         async def flaky(command, stdin=None):
             if command.startswith("squeue -h -j") and blips["n"]:
                 blips["n"] -= 1
-                raise RuntimeError("ssh bluevela timed out")
+                raise RuntimeError("ssh mycluster timed out")
             return await real_run(command, stdin)
 
         node.run = flaky  # type: ignore[method-assign]
@@ -608,8 +606,8 @@ class TestHostKeys:
     def _argv(self, tmp_path, known_hosts=()):
         cfg = tmp_path / ".slurm" / "config"
         cfg.parent.mkdir()
-        cfg.write_text("Host bluevela\n")
-        node = cache._LoginNode("bluevela", cfg, 5, known_hosts)
+        cfg.write_text("Host mycluster\n")
+        node = cache._LoginNode("mycluster", cfg, 5, known_hosts)
         seen = {}
 
         async def fake_exec(*argv, **_):
@@ -633,7 +631,7 @@ class TestHostKeys:
         assert "StrictHostKeyChecking=no" not in argv
 
     def test_pinned_keys_are_written_and_enforced(self, tmp_path):
-        line = "login2.bluevela.rmf.ibm.com ssh-ed25519 AAAAC3Nz"
+        line = "login2.example.org ssh-ed25519 AAAAC3Nz"
         argv, kh = self._argv(tmp_path, (line,))
         assert kh.read_text() == line + "\n"
         assert "StrictHostKeyChecking=yes" in argv
@@ -673,7 +671,7 @@ class TestHostKeys:
 # ---------------------------------------------------------------------------
 _SLURM_ENV = {
     "default_cloud": "slurm",
-    "cluster": "bluevela",
+    "cluster": "mycluster",
     "zone": "gpu-mid",
     "slurm_image_cache": {"share_path": SHARE, "partition": "cpu"},
 }
@@ -701,7 +699,7 @@ class TestLaunchWiring:
         image_id, cfg, alias = resolver.await_args.args
         assert image_id == f"docker:{REF}"
         assert cfg.partition == "cpu"
-        assert alias == "bluevela"
+        assert alias == "mycluster"
 
     @pytest.mark.asyncio
     async def test_build_layer_image_is_the_one_resolved(self):

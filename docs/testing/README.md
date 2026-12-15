@@ -371,7 +371,7 @@ make stop-rabbitmq
 Some build tests run on a real cluster through a **templated environment**: one each developer
 renders from their own parameter file, because the repo ships only its template (see
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
-are the BlueVela tests:
+are the real-cluster tests:
 
 - the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
 - the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
@@ -406,7 +406,7 @@ and the `make templated-envs` command (`requires_templated_env` in
 build will use, so a test that points `GB_HOME_DIR` elsewhere is checked against that home. They
 also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster credentials.
 
-Run BlueVela tests from one clone at a time: two runs at once share the per-user
+Run these tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
 
 ## Build-test fixture placeholders

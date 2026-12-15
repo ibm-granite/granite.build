@@ -173,3 +173,33 @@ def load_templated_env(name: str) -> dict:
     skip_unless_templated_env(name)
     env_yaml = templated_env_dir(name) / "environment.yaml"
     return yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
+
+
+def templated_env_identity_key(name: str) -> str | None:
+    """The secret name the rendered environment's SSH config uses as ``IdentityKey``.
+
+    Safe to call at import time (e.g. inside ``pytest.mark.skipif``): unlike
+    :func:`load_templated_env` it never skips, so an unrendered environment gives
+    ``None`` rather than a collection-time skip.
+
+    Args:
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
+
+    Returns:
+        The first ``IdentityKey`` under ``config.cluster_ssh_configs`` (any cloud),
+        i.e. the value of the parameter file's ``SSH_KEY_SECRET``; ``None`` when the
+        environment is not rendered or no host sets one.
+    """
+    import yaml
+
+    env_yaml = templated_env_dir(name) / "environment.yaml"
+    if not env_yaml.is_file():
+        return None
+    env = yaml.safe_load(env_yaml.read_text(encoding="utf-8")) or {}
+    ssh_configs = (env.get("config") or {}).get("cluster_ssh_configs") or {}
+    for hosts in ssh_configs.values():
+        for host in hosts or []:
+            key = host.get("IdentityKey") if isinstance(host, dict) else None
+            if key:
+                return str(key)
+    return None

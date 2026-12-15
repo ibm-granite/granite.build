@@ -6,6 +6,7 @@ Owned by gbcli (rather than reusing fastapi's ``HTTPException``) so the CLI does
 not import the web framework at startup.
 """
 
+import json
 import os
 from typing import Any
 
@@ -44,6 +45,32 @@ def relogin_hint() -> str:
             provider = "github"
     command = _RELOGIN_COMMANDS.get(provider, _RELOGIN_COMMANDS["github"])
     return f"Run '{command}' to re-authenticate."
+
+
+def format_detail(detail: Any) -> str:
+    """gbserver's error ``detail`` as text for a user.
+
+    Usually a string, but FastAPI's validation errors (422) are a list of
+    ``{"loc": [...], "msg": ...}`` dicts, and any JSON value is possible.
+    """
+    if isinstance(detail, str):
+        return detail
+    if isinstance(detail, list) and all(
+        isinstance(d, dict) and "msg" in d for d in detail
+    ):
+        parts = []
+        for d in detail:
+            loc = d.get("loc")
+            loc = list(loc) if isinstance(loc, (list, tuple)) else []
+            if loc and loc[0] == "body":  # FastAPI's "where": request body, query...
+                loc = loc[1:]
+            loc = ".".join(str(p) for p in loc)
+            parts.append(f"{loc}: {d['msg']}" if loc else str(d["msg"]))
+        return "; ".join(parts)
+    try:
+        return json.dumps(detail)
+    except (TypeError, ValueError):
+        return str(detail)
 
 
 class GBServerHTTPError(Exception):

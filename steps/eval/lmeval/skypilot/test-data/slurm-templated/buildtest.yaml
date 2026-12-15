@@ -20,10 +20,10 @@ target_expectations:
           options: answers=gold
 # The Space rendered by `make space` (the local lmeval step), as for the other
 # clusters; publish-step rewrites it to configurations/spaces/local. The
-# environment comes from the shared BlueVela SLURM space.
+# environment comes from the shared SLURM-site space.
 space_uri: ../../space
 tests:
   - runner
 simulate_step_failure: false
-# Shared-partition queueing on BlueVela can take a while.
+# Shared-partition queueing on the site can take a while.
 timeout_minutes: 30

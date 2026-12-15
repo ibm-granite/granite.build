@@ -33,7 +33,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
 
 # CUDA 12.8, matching torch 2.8.0's bundled runtime (nvidia-cuda-runtime-cu12
-# 12.8.90). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (BlueVela) drivers.
+# 12.8.90). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (SLURM site) drivers.
 FROM nvcr.io/nvidia/cuda:12.8.2-base-ubuntu24.04@sha256:42366aad4eeef8e5a509c9f99db96d611ada727d0685e5b769c19a644dda484c
 
 ARG DEBIAN_FRONTEND=noninteractive

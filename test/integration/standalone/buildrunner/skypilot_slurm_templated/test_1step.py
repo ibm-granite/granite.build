@@ -56,7 +56,7 @@ pytestmark = pytest.mark.templated_cluster
 # would kill it first
 @pytest.mark.timeout(3000)
 class TestSkypilotSlurmTemplated1Step(AbstractYamlBuildRunnerTest):
-    """Single containerized command step on BlueVela SLURM (cpu partition), real hf:// I/O."""
+    """Single containerized command step on the site's SLURM (cpu partition), real hf:// I/O."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""

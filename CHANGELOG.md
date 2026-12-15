@@ -246,6 +246,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
+  They name the server the command used, and the context with how to view it (`gb config view
+  <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other
+  than the current context's. A server that accepts the connection but doesn't answer in time
+  now gets the same hint in `gb version`, rather than the raw `Read timed out` error. A
+  structured error detail from the server, such as a 422's field errors, is shown as text
+  rather than a Python list. `gb version`:
+  - reports an error the server returned as that error, rather than as a connection failure;
+  - says to log in again when the server rejects the token. Its old check matched text the
+    server never sends, so an expired token showed the raw 401.
+- **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
+  the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
+  given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
+  pointer to a restricted-model list the docs don't have. It now starts with ❌ like the other
+  errors, lists the two options, names both commands' `--help`, and points questions to GitHub
+  Discussions. The notice shown when `push` finds an origin file drops the banner too. The
+  `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
+  `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
+  read one. `gb artifact download --help` now says Hugging Face downloads write that file.
+- **`gb artifact push` warns when `--certify-no-restrictions` meets an origin file; the origin
+  error goes to stderr (#1028)**: `--certify-no-restrictions` is rejected with `--origin`, but
+  push accepted it with an origin file found under `--from-local` without saying so, and recorded
+  both. Push still records both, but now warns on stderr, naming the file to remove to push with only
+  the certification. The "needs origin information" error from `push` and `register` now goes to
+  stderr, like the other errors.
+- **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
+  docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
+  `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
+  for the `env` secret manager) as the space secret holding the cluster login node's SSH key.
+  gbserver never hardcoded the name: it reads whatever the parameter file's `SSH_KEY_SECRET`
+  names. A parameter file that sets `SSH_KEY_SECRET` to an existing secret, under any name, keeps
+  working. Nothing needs renaming. The unitxt `slurm-templated` build test now takes the secret
+  name from the rendered environment's `IdentityKey` instead of hardcoding it. Docs, comments
+  and test fixtures no longer name one internal site. The step tests' and READMEs' skip notes now
+  describe the real gate (a rendered templated environment, not a key file on the host). The
+  `llmbuild/...-ssh` node-label key in `k8s/dep-build-runner.yaml` is unchanged, since the
+  sentinel that applies it lives outside this repo.
+
+- **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
+  family images, built from #995 (the compute-eval data removed from the bird, ifbench
+  and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406
+  accepted until 2027-03-31); 188 image references in recipes/evals and the eval steps'
+  build tests move to `e0f48662`, and no older eval image tag is left in the tree.
+  flores200's unused `IMAGE_CPU` key is removed (its build.yaml never referenced it).
+  lmeval: the thinking probe now checks the combined off-side switches and a tokenizer
+  load failure or vLLM `--chat-template` falls back to `enable_thinking` instead of aborting.
+  lmeval's GPU image is rebuilt with that fix at `5ebef4d7` and its five recipes and build test are repinned to it; the other 18 eval images stay at `e0f48662`.
+
+- **A split run whose score needs the served model is refused before the GPU generate
+  (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,
+  `banking_knowledge`) grades them with the served model, and the score phase of a
+  split run serves nothing — such a run used to hold a GPU for the whole generate and
+  fail only at the CPU score, and each retry repeated it. `granite-evals run --phase
+  generate` is now refused the same way `--phase score` already was (naming `--phase
+  all`), in the CLI before vLLM starts, for every benchmark whose `score_needs_server()`
+  can be true (tau3, judged, mcpatlas, safety, nemoskills). A domain without NL
+  assertions (`airline`, `telecom`) still splits. The tau USAGE, README and step
+  template document the new shape.
+
+- **The eval bridges refuse an unpinned dataset (#818)**: the swebench and
+  terminal-bench bridges required `dataset=` but not `dataset_revision=`, where the
+  NeMo-Skills bridge refuses an unpinned dataset. The swebench and terminal-bench bridges
+  now apply the same rule NeMo-Skills does (`granite_evals.data.check_dataset_pin`): a
+  local path is its own pin, and a hub id
+  must carry `dataset_revision=<40-hex commit>` — an unpinned id, or a branch or tag,
+  floats with the Hub and is refused; a URL is refused outside the NeMo-Skills bridge
+  (the one that reads one, pinned by its sha256). The shipped recipes all pin, so only
+  a user's unpinned run changes behavior. Also from #818: a URL `dataset` no longer
+  spells its encoded URL into the run-dir name (`…@dataset-https+3A+2F+2Fgithub.com…`)
+  — it names 16 hex of the URL's sha256 (`@dataset-url-<hash>`) with the
+  `dataset_revision` (the sha256 pin) after it, so `recipes/evals/nemoskills/ns-math-500`'s
+  run dir is readable and stays under the 200-byte cut. An existing URL-dataset run
+  does not resume from or extend its earlier results after the rename — the run dir is
+  how a resume finds them, and the new name is a different directory, so such a run
+  starts from scratch. All eleven eval steps are
+  re-published with the updated run-dir block.
+
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression
@@ -892,6 +969,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
   example `gbserver create-spaces --spaces-path` file.
+- **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
+  a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
+  `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and
+  K8s environments, and the local space's `S3_DIGIT_INPUT_URI`, `S3_DIGIT_OUTPUT_URI` and
+  `S3_SAGE_OUTPUT_URI` variables. A build that uses them now fails to resolve the URI.
 - **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
   one specific inference service only. Use any OpenAI-compatible client instead.
 - **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
@@ -947,6 +1029,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The bird, ifbench and nemoskills eval images no longer ship compute-eval's problem sets
+  (#947)**: nemo-skills depends on compute-eval, whose wheel force-includes its problem sets
+  (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars
+  distributing them — and no curated benchmark uses them. Each of the six family Dockerfiles
+  (`steps/eval/{bird,ifbench,nemoskills}/Dockerfile.{gpu,cpu}`) now deletes the directory from
+  the venv in every `RUN` that syncs the extras (a same-layer deletion, so the data never
+  lands in an image layer), and asserts after the install layer that it is absent, so a
+  nemo-skills bump cannot bring it back unnoticed; an offline unit test
+  (`test/unit/asset/test_eval_compute_eval_data.py`) checks all six Dockerfiles keep both.
+  The images are rebuilt and republished in this round; the already-published digests that
+  contain the data (the bird, ifbench and nemoskills GPU and CPU images at `f866aa72` and
+  earlier tags) will be removed from the registry once the recipes pinning the new
+  `e0f48662` images are on `main` (docs/dependency-licenses.md).
+- **A refused mini-swe-agent submission now warns, and a failing preamble probe no longer
+  escapes into the agent loop (#813)**: follow-up to #784's fix in the steps/eval core
+  (`SandboxEnvironment._check_finished`, `minisweagent_env.py`), which accepts the submit
+  marker only right after the measured startup output. A refusal left no trace — how the
+  original bug went unnoticed, a whole smoke run scoring 0.0 — and was still reachable
+  (startup output that differs between runs, `$$`/`$RANDOM`; a nested
+  `bash -c 'echo <marker>'` whose inner shell prints the startup output again). A successful
+  command whose output holds the marker but is declined now logs a warning with the start of
+  the output and of the measured preamble. The probe that measures the startup output could
+  raise an `OSError` from the container exec, and ignored its own timeout and return code;
+  since `_check_finished` raised nothing but `Submitted`, such an exception escaped into the
+  agent loop and could lose a good submission. The probe now returns an empty preamble on an
+  exception, a timeout or a nonzero return code. The swebench tests also pin the safety rule
+  the fix relied on — startup output of the same length but different text, blank lines
+  between the startup output and the marker, the marker inside a longer line, a probe that
+  times out — which a mutation run of #784's fix had left unchecked (the refusal warning and
+  the probe hardening change `steps/eval/src/core`, which every eval image copies, so all 19
+  eval images need a rebuild and repin with it).
+
+- **lm-eval bridge: the thinking probe and two late failures (#797, #818)**, all checked
+  before vLLM starts:
+  - `max_retries=`/`request_timeout=` were cast in `make_lm`, after the server was up, so a
+    malformed value (`max_retries=x`, `request_timeout=1.5`) raised a bare `ValueError`
+    traceback. Both are parsed at construction with the other option checks now (a whole
+    number of 0 or more; `request_timeout` at least 1 second), and the adapters get the
+    parsed values.
+  - A chat-mode task on a checkpoint whose chat template the probe cannot read is refused:
+    the chat endpoint renders every request with it, so there is nothing to render (it
+    used to warn and send `enable_thinking` anyway).
+  - A template whose default render already thinks, with no switch that turns it off, is
+    refused under `thinking=off` (default or given): the thought cannot be stopped, and
+    the text-stop guard that protects `thinking=on` would not run, so a stop like gsm8k's
+    `Question:` could cut the thought into an empty response. `thinking=on` runs such a
+    template, with its checks (budget, stop refusal pointing at `mode=base`).
+  - Requests set every switch the probe finds, not just the first: a template reading both
+    `enable_thinking` and `thinking` gets both. `reasoning_effort`-style switches (a level,
+    not a bool) are probed too, each side the level whose render does/does not open a
+    thought.
+  - The thinking status line is printed the way the CLI prints its `granite-evals:` lines,
+    always shown — it was logged at `INFO`, so a run logged at `WARNING` hid it.
+  - `gen_kwargs=` is refused when no task in the selection runs in chat mode (`mode=base`,
+    or an all-loglikelihood `mode=auto` selection): it applies to chat-mode generation
+    only, so it silently changed nothing but the run-dir name (#818).
 - **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
   gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
   when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
@@ -1266,6 +1404,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSO login with several rest-server workers (#723).** Pending logins lived in one worker's
   memory, so the browser could show "Session not found or expired" or the CLI could poll
   `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
+- **nemoskills: `fetch_pinned` retry and `incomplete` parity (#797 §§5–6).** The
+  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries transport errors
+  (`NetworkError`/`RemoteProtocolError`), timeouts and 5xx a few times with backoff,
+  keeps the sha256 check on the final body and never retries 4xx. The
+  `nemoskills` bridge's `run` now sets `incomplete: true` when any generation
+  failed (parity with `lm-eval`'s `incomplete`) and, in that case, adds a
+  `generations_failed_note` that ns, not the bridge, scores failed rows as
+  empty, wrong answers.
 
 ### Security
 
@@ -1310,3 +1456,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
+- **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
+  redaction matches the key `Authorization` case-insensitively, optionally quoted
+  (`"Authorization"`/`'Authorization'`), followed by optional whitespace, `:` or
+  `=`, optional whitespace and an optional opening quote, and redacts the whole
+  value, scheme included, to the matching closing quote on the same line — a
+  quote after `:`/`=` or directly before the key delimits it, backslash escapes
+  honoured (`\"`/`\'` never close) — or to the end of the line if there is no
+  such closing quote, as `<key part><redacted>`, preserving any trailing text
+  after the closing quote (e.g. `Authorization: <redacted>`,
+  `{"Authorization": "<redacted>", "x": 1}`); a bare `Authorization:` with no
+  value (whitespace only to the terminator) is left alone and does not redact
+  the next line, and the standalone `bearer <token>` rule is unchanged.
+- **The orjson advisory PYSEC-2026-4406 is accepted until 2027-03-31 because no release
+  fixes it (#770).** Heap buffer overflow in `orjson.dumps()` when closing nested arrays
+  (also GHSA-x24x-6cph-g679, CVE-2026-120506), published 2026-12-08. The latest orjson
+  release, 3.13.0, is affected; the fix exists only as an upstream commit, which
+  osv-scanner counts as a fix, so the gate fails without an entry. The job venv
+  (`steps/eval/src/core/uv.lock`) resolves 3.12.0 and the GPU base's vLLM server venv
+  (`steps/eval/images/base/vllm/uv.lock`) resolves 3.13.0.

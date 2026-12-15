@@ -20,7 +20,7 @@ from granite_evals.serving import ServerConfig, VLLMServer, server_env
             "docker://swebench/sweb.eval.x86_64.a_1776_b-1:latest",
         ),
         ("docker.io/swebench/x:latest", "docker://swebench/x:latest"),
-        ("us.icr.io/ns/img:1.0", "docker://us.icr.io#ns/img:1.0"),
+        ("registry.example.com/ns/img:1.0", "docker://registry.example.com#ns/img:1.0"),
         ("localhost:5000/img", "docker://localhost:5000#img"),
     ],
 )
@@ -59,12 +59,12 @@ def test_enroot_sandbox_localhost_is_ipv4(tmp_path, monkeypatch):
 
 
 def test_ipv4_localhost():
-    bluevela = (
+    rhel_hosts = (
         "127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4\n"
         "::1         localhost localhost.localdomain localhost6 localhost6.localdomain6\n"
         "10.0.0.5 node5 # compute\n"
     )
-    assert enroot.ipv4_localhost(bluevela) == (
+    assert enroot.ipv4_localhost(rhel_hosts) == (
         "127.0.0.1   localhost localhost.localdomain localhost4 localhost4.localdomain4\n"
         "::1 localhost.localdomain localhost6 localhost6.localdomain6\n"
         "10.0.0.5 node5 # compute\n"
@@ -125,6 +125,21 @@ def test_dataset_source_pin_and_override(tmp_path):
     assert len(cls.dataset_revision) == 40
     other = cls(RunConfig(model="m", output_dir=tmp_path, dataset="/local/ds"))
     assert other.dataset_source() == ("/local/ds", None)
+
+
+def test_check_dataset_pin():
+    # #818: the pinning rule every bridge that requires dataset= shares. A
+    # local path is its own pin; a hub id needs its 40-hex commit (a branch or
+    # tag moves); a URL is not a form outside the NeMo-Skills bridge.
+    local = Path(__file__).parent  # any existing path
+    data.check_dataset_pin("b", str(local), None)
+    data.check_dataset_pin("b", "org/set", "a" * 40)
+    with pytest.raises(SystemExit, match="b: dataset=org/set is a hub id"):
+        data.check_dataset_pin("b", "org/set", None)
+    with pytest.raises(SystemExit, match="b: dataset=org/set is a hub id"):
+        data.check_dataset_pin("b", "org/set", "main")
+    with pytest.raises(SystemExit, match="b: dataset=https://x/y is a URL"):
+        data.check_dataset_pin("b", "https://x/y", "sha256:" + "0" * 64)
 
 
 def test_every_benchmark_pins_its_dataset():
