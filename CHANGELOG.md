@@ -1405,3 +1405,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"Authorization": "<redacted>", "x": 1}`); a bare `Authorization:` with no
   value (whitespace only to the terminator) is left alone and does not redact
   the next line, and the standalone `bearer <token>` rule is unchanged.
+- **The orjson advisory PYSEC-2026-4406 is accepted until 2027-03-31 because no release
+  fixes it (#770).** Heap buffer overflow in `orjson.dumps()` when closing nested arrays
+  (also GHSA-x24x-6cph-g679, CVE-2026-120506), published 2026-12-08. The latest orjson
+  release, 3.13.0, is affected; the fix exists only as an upstream commit, which
+  osv-scanner counts as a fix, so the gate fails without an entry. The job venv
+  (`steps/eval/src/core/uv.lock`) resolves 3.12.0 and the GPU base's vLLM server venv
+  (`steps/eval/images/base/vllm/uv.lock`) resolves 3.13.0.
