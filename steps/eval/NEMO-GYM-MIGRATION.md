@@ -3,6 +3,8 @@
 Draft for maintainer discussion. No implementation until this plan is approved.
 It proposes replacing NVIDIA NeMo-Skills with NeMo-Gym in the eval steps.
 
+Upstream facts in this document (NeMo-Gym commit, benchmark counts, NeMo-Skills state) are as of 2026-12-15 and must be re-checked when work starts.
+
 ## 1. Why
 
 - NeMo-Skills is deprecated upstream. Commit `b123c1ac` (2026-12-04,
@@ -19,7 +21,7 @@ It proposes replacing NVIDIA NeMo-Skills with NeMo-Gym in the eval steps.
   and it still pins `litellm==1.84.10`, and the repo has no GitHub releases.
 - `compute-eval` data under the NVIDIA Evaluation Dataset License is pulled
   into the published images via NeMo-Skills. Issue #947 tracks this; round 7
-  (open [PR #995](https://github.com/granite-build/granite.build/pull/995),
+  (open PR #995,
   not yet merged) would delete the data at build time as a workaround, not a
   fix — until it merges the data is still shipped in the `bird`, `ifbench`
   and `nemoskills` images.
@@ -177,7 +179,7 @@ Old images stay published until every recipe that pins them is moved — no
 deletion in this phase. Two remaining pieces, handled separately:
 
 - **Compute-eval data** — depends on
-  [#995](https://github.com/granite-build/granite.build/pull/995):
+  #995:
   - *If #995 is merged by Phase 3:* it deletes `compute_eval/releases/`
     from the `bird`, `ifbench` and `nemoskills` images at build time with an
     assert. If the migration added its own temporary `compute-eval` deletion
