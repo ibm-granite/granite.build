@@ -1,4 +1,4 @@
-# student-sft step for the SkyPilot environment (LSF / BlueVela).
+# student-sft step for the SkyPilot environment.
 #
 # Plain SFT on the distillation corpus, with NO teacher. Runs in the shared
 # distillation GPU image (built by steps/train/distill/Makefile). No Dockerfile
@@ -12,5 +12,19 @@
 #   make help     # list targets; see the shared steps/README.md
 
 STEP_NAME := student-sft
+
+# `make test` stays offline by default. The SLURM build test
+# (test/slurm-templated/, `ibm`-marked) submits a real cluster job, so it is
+# deselected with `not ibm` unless asked for. Opt in with
+# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=ibm for only
+# the cluster test). Set BEFORE the include: common.mk also uses `?=`, so this
+# value wins. The expression is bare (no `-m`): common.mk passes it as
+# `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS, so `make test
+# PYTEST_ARGS='-k ...'` can narrow the run without dropping the filter, and an
+# explicit `-m` in PYTEST_ARGS replaces it (pytest keeps the last `-m`). Named
+# STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS so an exported root-Makefile
+# PYTEST_MARKERS (a bare expression for the repo-root suites) cannot leak into
+# this step's pytest argv.
+STEP_PYTEST_MARK_EXPR ?= not ibm
 
 include ../../../../common.mk
