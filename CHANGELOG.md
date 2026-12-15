@@ -1295,6 +1295,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSO login with several rest-server workers (#723).** Pending logins lived in one worker's
   memory, so the browser could show "Session not found or expired" or the CLI could poll
   `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
+- **nemoskills: `fetch_pinned` retry and `incomplete` parity (#797 §§5–6).** The
+  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries transport errors
+  (`NetworkError`/`RemoteProtocolError`), timeouts and 5xx a few times with backoff,
+  keeps the sha256 check on the final body and never retries 4xx. The
+  `nemoskills` bridge's `run` now sets `incomplete: true` when any generation
+  failed (parity with `lm-eval`'s `incomplete`) and, in that case, adds a
+  `generations_failed_note` that ns, not the bridge, scores failed rows as
+  empty, wrong answers.
 
 ### Security
 
@@ -1338,3 +1346,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
+- **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
+  redaction matches the key `Authorization` case-insensitively, optionally quoted
+  (`"Authorization"`/`'Authorization'`), followed by optional whitespace, `:` or
+  `=`, optional whitespace and an optional opening quote, and redacts the whole
+  value, scheme included, to the matching closing quote on the same line — a
+  quote after `:`/`=` or directly before the key delimits it, backslash escapes
+  honoured (`\"`/`\'` never close) — or to the end of the line if there is no
+  such closing quote, as `<key part><redacted>`, preserving any trailing text
+  after the closing quote (e.g. `Authorization: <redacted>`,
+  `{"Authorization": "<redacted>", "x": 1}`); a bare `Authorization:` with no
+  value (whitespace only to the terminator) is left alone and does not redact
+  the next line, and the standalone `bearer <token>` rule is unchanged.
