@@ -117,8 +117,8 @@ try:
 except ImportError:
     HAS_K8S = False
 
-# An ``ibm_extra`` mark: test/conftest.py skips the test when the module is missing.
-requires_k8s = pytest.mark.ibm_extra("kubernetes_asyncio")
+# An ``optional_module`` mark: test/conftest.py skips the test when the module is missing.
+requires_k8s = pytest.mark.optional_module("kubernetes_asyncio")
 
 
 # Marker for manual-only tests that depend on external, possibly-unpushed

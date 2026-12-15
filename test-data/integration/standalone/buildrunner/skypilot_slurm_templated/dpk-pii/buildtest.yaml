@@ -32,8 +32,6 @@ target_expectations:
 # Same space as the sibling 1step/2target fixtures: this repo's public space.
 #   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
 #   * space://steps/data/dpk -> this repo's published dpk step
-# (An internal copy of this test in granite.build.internal keeps the remote
-# gb-test space and its assets repo's space://steps/dpk.)
 # The step resolves for this env because its step.yaml declares
 # `environment_configs: {Skypilot: ...}` with NO `subtypes:` restriction, so it
 # admits all four SkyPilot endpoints, slurm included. If someone later adds a

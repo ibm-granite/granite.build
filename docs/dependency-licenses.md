@@ -98,7 +98,7 @@ compatible with the project Apache 2.0 license.
 - **tqdm** (MPL-2.0 AND MIT): MPL-2.0 is weak copyleft (file-level); also offered under MIT.
 - **psycopg[binary]** ([postgres] extra, LGPL-3.0): Compatible as unmodified library dep; not in core install.
 - **asyncssh** ([ssh] extra, EPL-2.0 OR GPL-2.0-or-later): EPL-2.0 is ASF Category B. Users may elect EPL-2.0. Not in core or standalone path.
-- **IBM-only extras** (ibm_cloud_sdk_core, ibm_secrets_manager_sdk): IBM-specific packages, not for OSS use. (dmf-lib and aspera were dropped with the Lakehouse removal.)
+- **`ibm` extra** (ibm_cloud_sdk_core, ibm_secrets_manager_sdk): IBM Cloud client packages; not in the core or standalone install. (dmf-lib and aspera were dropped with the Lakehouse removal.)
 - **getdaft replaced with daft**: getdaft was a deprecated stub with no declared license; daft is Apache-2.0.
 
 ## JavaScript Dependencies (NOTICE review, 2026-11-12)

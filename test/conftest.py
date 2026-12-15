@@ -426,11 +426,11 @@ def pytest_unconfigure(config):
     _PREVIOUS_SIGNAL_HANDLERS.clear()
 
 
-def _skip_missing_ibm_extra(items) -> None:
-    """Skip each test marked ``ibm_extra(<module>, ...)`` whose named module is missing.
+def _skip_missing_optional_module(items) -> None:
+    """Skip each test marked ``optional_module(<module>, ...)`` whose named module is missing.
 
     The marker names the optional packages (e.g. from the ``thirdparty`` extra) the test
-    needs (e.g. ``kubernetes_asyncio``), so ``-m "not ibm_extra"``
+    needs (e.g. ``kubernetes_asyncio``), so ``-m "not optional_module"``
     selects the tests a venv without the extra can run, and with it the tests
     run like any other. Tests that need a cluster you configure carry the
     ``templated_cluster`` marker.
@@ -439,7 +439,7 @@ def _skip_missing_ibm_extra(items) -> None:
         missing = sorted(
             {
                 module
-                for mark in item.iter_markers("ibm_extra")
+                for mark in item.iter_markers("optional_module")
                 for module in mark.args
                 if not _can_import(module)
             }
@@ -454,12 +454,12 @@ def _skip_missing_ibm_extra(items) -> None:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """Skip tests missing their ``ibm_extra`` packages or ``requires_env`` variables,
+    """Skip tests missing their ``optional_module`` packages or ``requires_env`` variables,
     and serialize the SkyPilot tests.
 
     tryfirst: xdist reads the groups after.
     """
-    _skip_missing_ibm_extra(items)
+    _skip_missing_optional_module(items)
     live_env.skip_missing_env(items)
     xdist_groups.group_skypilot_integration_tests(
         items, strict=xdist_groups.is_loadgroup(config)

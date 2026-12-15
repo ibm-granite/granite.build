@@ -19,7 +19,7 @@ This build template runs a Sage LLM evaluation on a SkyPilot environment. Evalua
    export HF_TOKEN=hf_xxxxx
    bash docs/operators/setup/create-hf-secret.sh
    ```
-2. **GitHub Enterprise token** — required for sage to clone IBM-internal repos at runtime:
+2. **GitHub Enterprise token** — required for sage to clone private GitHub Enterprise repos at runtime:
    ```bash
    export GHE_TOKEN=ghp_xxxxx
    bash docs/operators/setup/create-ghe-secret.sh

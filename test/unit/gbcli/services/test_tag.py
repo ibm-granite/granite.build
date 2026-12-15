@@ -5,7 +5,7 @@
 """Unit tests for gbcli tag service.
 
 Ported from gbcli-upstream test/unit_tests/services/test_tag.py. All collaborators
-are mocked — no IBM infrastructure required.
+are mocked — no external services required.
 
 Adapted to the current API: ``get_tags(github_token, resource_type, username=None,
 space=None, callback=None)`` takes the user token as its first positional argument

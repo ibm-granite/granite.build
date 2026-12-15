@@ -39,8 +39,6 @@ target_expectations:
 # Same space as the sibling skypilot_slurm_templated fixtures: this repo's public space.
 #   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
 #   * space://steps/data/dpk -> this repo's published dpk step
-# (An internal copy of this test in granite.build.internal keeps the remote
-# gb-test space and its assets repo's space://steps/dpk.)
 space_uri: ../../../../../../configurations/spaces/local
 # Happy-path run only. The workload is short, so there is no stable RUNNING window to
 # cancel in; cancellation on this environment is covered by test_1step.py.

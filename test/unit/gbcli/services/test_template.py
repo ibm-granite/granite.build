@@ -5,7 +5,7 @@
 """Unit tests for gbcli template service.
 
 Ported from gbcli-upstream test/unit_tests/services/test_template.py. The repo tree
-listing is mocked — no IBM infrastructure or network required.
+listing is mocked — no network required.
 
 Adapted to the current ``list_templates(github_token, space=None,
 template_repo=None, ...)`` signature: ``github_token`` is now a required positional,

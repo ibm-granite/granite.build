@@ -94,10 +94,10 @@ The two you'll reach for most:
   `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
   on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
   needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
-- **`ibm_extra(<module>, ...)`** — needs an optional package (e.g.
-  `kubernetes_asyncio`, from the `thirdparty` extra), not IBM infrastructure. Without the named module the test is
-  skipped with that reason, so a venv without it needs no `-m` filter; `-m "not ibm_extra"`
-  lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `ibm_extra("kubernetes_asyncio")`.
+- **`optional_module(<module>, ...)`** — needs an optional package (e.g.
+  `kubernetes_asyncio`, from the `thirdparty` extra). Without the named module the test is
+  skipped with that reason, so a venv without it needs no `-m` filter; `-m "not optional_module"`
+  lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `optional_module("kubernetes_asyncio")`.
 - **`extended`** — slow / real-infrastructure tests (defined as `extended_testing_only = pytest.mark.extended`
   in [`test/libgbtest/constants.py`](../../test/libgbtest/constants.py)). The fast suites run `-m "not extended"`;
   `make extended-tests` (or `pytest -m extended`) includes them. There is **no enable-flag environment
