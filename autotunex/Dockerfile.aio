@@ -16,10 +16,9 @@
 # 127.0.0.1 for every caller — identical fix in Podman and on OpenShift. Clients
 # keep using :8080 unchanged. See docker/aio/Caddyfile.
 #
-# granite.build is installed via its PUBLIC standalone path from THIS checkout (no
-# internal Artifactory), so an image built from a commit runs the gbserver in that
-# commit. Build from the repository root; autotunex/Dockerfile.aio.dockerignore
-# sets what enters the context:
+# granite.build is installed via its PUBLIC standalone path from THIS checkout,
+# so an image built from a commit runs the gbserver in that commit. Build from the
+# repository root; autotunex/Dockerfile.aio.dockerignore sets what enters the context:
 #   docker build -f autotunex/Dockerfile.aio -t autotunex-aio:local .
 # From a git worktree or a shallow clone, which reach no v* tag, pass the version:
 # --build-arg GB_VERSION=0.3.10 (see the py-builder stage).

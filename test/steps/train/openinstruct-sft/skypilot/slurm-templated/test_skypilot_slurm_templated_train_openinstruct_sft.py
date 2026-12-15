@@ -7,7 +7,7 @@ dataset onto shared /proj, the image runs under Pyxis from the shared .sqsh
 cache, finetune.py trains with ClearML on (offline mode) and plain accelerate,
 and the `model` artifact plus the open_instruct_commit metadata are recorded.
 
-IBM infrastructure through the local space, so marked `ibm`. Skips without the
+A templated cluster reached through the local space, so marked `templated_cluster`. Skips without the
 BlueVela granitebuild SSH key, and in CI/CD. The image comes from the
 environment's shared .sqsh cache (slurm_image_cache, #560): a cold cache imports
 it once in a CPU job before the GPU job starts.
@@ -23,7 +23,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

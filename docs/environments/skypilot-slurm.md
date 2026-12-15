@@ -622,8 +622,8 @@ A malformed block (a bad path, partition or `sbatch_options` key or value, a non
 rejected when the environment loads. Partition names and `sbatch_options` keys and values are
 allowlisted because they become `#SBATCH` lines in the import script.
 
-File names are the image reference with `/` and `:` replaced by `-` (`us.icr.io/a/b:tag` →
-`us.icr.io-a-b-tag.sqsh`).
+File names are the image reference with `/` and `:` replaced by `-` (`registry.example.com/a/b:tag` →
+`registry.example.com-a-b-tag.sqsh`).
 
 The cache never fails a launch. If the import fails, times out or the login node is unreachable, gbserver
 logs a warning and launches from the registry reference as before. An `image_id` that is already a

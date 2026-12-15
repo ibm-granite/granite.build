@@ -86,22 +86,22 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
+from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
 
-pytestmark = pytest.mark.ibm
+pytestmark = pytest.mark.templated_cluster
 
 # NOTE: to validate SSH auth against a freshly edited key/credential, set
 # GBTEST_SKY_SSH_RESET=true in gbserver's environment before running — SkyPilot
 # otherwise reuses a persisted SSH ControlMaster socket keyed on
 # (host, port, user), not the key, masking an edited cluster_ssh_config for the
 # ControlPersist window. Intentionally NOT an autouse fixture; see the longer
-# note in test_1step.py for why forcing it on every run is unsafe under xdist.
+# note in test_1step.py for why forcing it on every run is unsafe on a shared machine.
 
 
 @extended_testing_only
-# Shares the bluevela xdist group with the sibling fixtures so the BlueVela tests
-# serialize rather than contending for the same login node / SSH ControlMaster
-# socket.
-@pytest.mark.xdist_group(name="buildtest_bv")
+# SkyPilot tests share one ~/.sky/config.yaml, so this one joins the serialized
+# "skypilot" group (see libgbtest.xdist_groups).
+@SKYPILOT_XDIST_GROUP
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")
 class TestDPKSlurmTemplated(AbstractYamlBuildRunnerTest):

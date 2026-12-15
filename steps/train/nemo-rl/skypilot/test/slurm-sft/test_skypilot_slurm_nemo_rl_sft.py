@@ -12,7 +12,7 @@ produces a non-empty HF dir, and the ``model`` artifact is registered from the
 step's marker.
 
 **Real cluster — never runs by accident.** It is extended-suite only, marked
-``ibm`` (it needs IBM infrastructure), and skips unless
+``templated_cluster`` (it needs a templated cluster), and skips unless
 ``~/.ssh/ibm-bluevela.key`` exists on the host — the key the shared
 environment's ``BV_SSH_PRIVATE_KEY`` space secret is created from
 (``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
@@ -35,7 +35,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

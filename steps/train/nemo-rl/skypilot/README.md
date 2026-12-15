@@ -100,7 +100,7 @@ can succeed (see the last bullet). To run it:
 
 ### slurm-sft (real BlueVela SLURM)
 
-Marked `ibm`. Skips unless the BlueVela key for the shared `granitebuild` functional
+Marked `templated_cluster`. Skips unless the BlueVela key for the shared `granitebuild` functional
 ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on CI. It
 runs against `space://home/environments/skypilot-slurm` and needs:
 

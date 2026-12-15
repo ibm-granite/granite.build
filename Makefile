@@ -49,7 +49,7 @@ DEFAULT_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_
 # PR runs the quick (non-extended) selection; merge includes extended tests.
 PR_PYTEST_MARKERS ?= $(DEFAULT_PYTEST_MARKERS) and not extended
 MERGE_PYTEST_MARKERS ?=  $(DEFAULT_PYTEST_MARKERS)
-STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_required and not ibm and not nats and not extended and not browser
+STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_required and not templated_cluster and not nats and not extended and not browser
 
 # `make` with no target lists the targets.
 .DEFAULT_GOAL := help
@@ -250,9 +250,9 @@ quick-tests-setup: ## Build the standalone venv for quick-tests
 # HF is never touched — the action has no HF_TOKEN secret on PRs and we don't want
 # CI flaking on HF rate limits. A test needing real HF opts in via @pytest.mark.live("hf").
 .PHONY: quick-tests
-quick-tests: ## Fast suite: mock mode, not ibm, not extended (narrow with PYTEST_TEST_TARGETS)
+quick-tests: ## Fast suite: mock mode, not templated_cluster, not extended (narrow with PYTEST_TEST_TARGETS)
 	$(MAKE) GBTEST_MODE=mock				\
-		PYTEST_MARKERS="not ibm and not extended and not browser" \
+		PYTEST_MARKERS="not templated_cluster and not extended and not browser" \
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
 		.test
 
@@ -287,9 +287,9 @@ extended-tests-teardown: ## Stop what extended-tests-setup started
 # point rather than just this target. No export is needed here; set it in the
 # environment to override that default.
 .PHONY: extended-tests
-extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, extended tests included
+extended-tests: check-image-tag-not-dirty ## Full suite in live mode without the templated-cluster tests, extended tests included
 	$(MAKE) GBTEST_MODE=live				\
-		PYTEST_MARKERS="not ibm and not browser" 	\
+		PYTEST_MARKERS="not templated_cluster and not browser" 	\
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
 		.test
 

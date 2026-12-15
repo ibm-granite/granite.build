@@ -2018,21 +2018,21 @@ class TestResolveBaseUris:
         assert out == "file:///abs/assets"
 
     def test_non_file_scheme_passes_through(self):
-        git_uri = "git://github.ibm.com/org/repo"
+        git_uri = "git://ghe.example.com/org/repo"
         assert _resolve_one_base_uri(git_uri, None, git_uri) == git_uri
 
     def test_space_dir_none_for_non_local_uri(self):
-        assert _space_dir_from_uri("git://github.ibm.com/org/repo") is None
+        assert _space_dir_from_uri("git://ghe.example.com/org/repo") is None
 
     def test_relative_base_with_nonlocal_space_raises(self):
         """The non-local ValueError path: a relative base_uri has no anchor
         when the space URI is not a local file:// URI."""
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError, match="Cannot resolve relative base_uri"):
             _resolve_base_uris(["../assets"], _space(space_uri))
 
     def test_relative_file_uri_with_nonlocal_space_raises(self):
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError) as exc:
             _resolve_one_base_uri("file://rel/path", None, space_uri)
         # Error names both the offending entry and the space URI.

@@ -275,6 +275,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts from scratch. All eleven eval steps are
   re-published with the updated run-dir block.
 
+- **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
+  that run on a cluster you configure with `make templated-envs`. The repository's suites, the
+  step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression
+  that still names `ibm` selects nothing with `-m ibm` and everything with `-m "not ibm"`,
+  including the cluster tests: change it to `templated_cluster`.
 - **The eval recipes' partition parameters are `GPU_PARTITION` and `CPU_PARTITION` (#966)**:
   the SLURM eval recipes' `QUEUE` and `CPU_QUEUE` parameters — the GPU targets' zone and the
   CPU-only score targets' — are renamed to `GPU_PARTITION` and `CPU_PARTITION`, after the

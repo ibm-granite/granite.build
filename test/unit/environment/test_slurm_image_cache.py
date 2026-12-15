@@ -30,11 +30,9 @@ from gbserver.environment._slurm_image_cache import (
     sqsh_name,
 )
 
-REF = "us.icr.io/cil15-shared-registry/gb-step-eval-judged:5a6fc8c"
+REF = "registry.example.com/ns/gb-step-eval-judged:5a6fc8c"
 SHARE = "/proj/granite-build/g4os"
-SQSH = (
-    f"{SHARE}/enroot/us.icr.io-cil15-shared-registry-gb-step-eval-judged-5a6fc8c.sqsh"
-)
+SQSH = f"{SHARE}/enroot/registry.example.com-ns-gb-step-eval-judged-5a6fc8c.sqsh"
 
 
 def _cfg(**kw) -> SlurmImageCacheConfig:
@@ -53,13 +51,13 @@ class TestNaming:
     def test_sqsh_name_matches_the_lsf_driver(self):
         # sky/provision/lsf/instance.py:_sqsh_name_from_image -- shared files.
         assert sqsh_name(REF) == (
-            "us.icr.io-cil15-shared-registry-gb-step-eval-judged-5a6fc8c.sqsh"
+            "registry.example.com-ns-gb-step-eval-judged-5a6fc8c.sqsh"
         )
 
     @pytest.mark.parametrize(
         "ref, uri",
         [
-            (REF, "us.icr.io#cil15-shared-registry/gb-step-eval-judged:5a6fc8c"),
+            (REF, "registry.example.com#ns/gb-step-eval-judged:5a6fc8c"),
             ("localhost:5000/a/b:1", "localhost:5000#a/b:1"),
             ("nvcr.io/nvidia/nemo-rl:v0.7.0", "nvcr.io#nvidia/nemo-rl:v0.7.0"),
             ("vllm/vllm-openai:latest", "vllm/vllm-openai:latest"),
@@ -305,7 +303,7 @@ class TestImportScript:
 
     def test_uses_the_enroot_registry_syntax(self):
         assert (
-            "docker://us.icr.io#cil15-shared-registry/gb-step-eval-judged:5a6fc8c"
+            "docker://registry.example.com#ns/gb-step-eval-judged:5a6fc8c"
             in self._script()
         )
 

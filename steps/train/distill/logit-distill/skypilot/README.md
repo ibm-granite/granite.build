@@ -59,14 +59,14 @@ a failure mode worse than "wrong number".
 
 ```shell
 # Safe everywhere — contract + unit tests only, never submits a cluster job
-# (the Makefile defaults STEP_PYTEST_MARK_EXPR ?= not ibm):
+# (the Makefile defaults STEP_PYTEST_MARK_EXPR ?= not templated_cluster):
 make -C steps/train/distill/logit-distill/skypilot test
 # Also runs the SLURM build test when the skypilot-slurm environment is rendered (see below):
 make -C steps/train/distill/logit-distill/skypilot test STEP_PYTEST_MARK_EXPR=
 ```
 
 What actually gates the SLURM build test (`skypilot/test/slurm-templated/`, marked
-`ibm`, `extended` and `skypilot_integration`): `requires_templated_env("skypilot-slurm")`
+`templated_cluster`, `extended` and `skypilot_integration`): `requires_templated_env("skypilot-slurm")`
 skips it unless that templated environment is rendered in the GB home
 (`make templated-envs`), and it is always skipped on CI (`RUNNING_IN_CICD=true`).
 The markers gate nothing on their own — `common.mk`'s `test` target passes no
@@ -74,8 +74,8 @@ The markers gate nothing on their own — `common.mk`'s `test` target passes no
 only when `-m` reaches pytest. The consequence: on a machine
 where `skypilot-slurm` IS rendered, the SLURM build test would submit a real
 two-node job (up to buildtest.yaml's 180-minute timeout), so this step's Makefile
-defaults `STEP_PYTEST_MARK_EXPR ?= not ibm` — a plain `make test` never submits
+defaults `STEP_PYTEST_MARK_EXPR ?= not templated_cluster` — a plain `make test` never submits
 it. Run `make test STEP_PYTEST_MARK_EXPR=` to opt in to the cluster run, or
-`make test STEP_PYTEST_MARK_EXPR=ibm` to run only the cluster test.
+`make test STEP_PYTEST_MARK_EXPR=templated_cluster` to run only the cluster test.
 `PYTEST_ARGS` can still narrow the run (`-k ...`) without dropping the filter;
 an explicit `-m` there replaces it, because pytest keeps the last `-m` it sees.
