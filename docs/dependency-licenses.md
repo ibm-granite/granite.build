@@ -206,7 +206,7 @@ CUDA wheels torch pulls in, are covered by the NVIDIA rows below.
 | GPL | pglast (7.21) | GPL-3.0-or-later | mcpmark (the postgres-mcp venv) |
 | GPL | nvitop (1.6.1) | Apache-2.0 AND GPL-3.0-only | openinstruct-sft (a direct dependency of open-instruct) |
 | GPL | imageio-ffmpeg (0.6.0) | BSD-2-Clause (the wrapper); bundles a static FFmpeg 7.0.2 binary built with `--enable-gpl --enable-version3`, libx264 and libx265, for which the wheel carries no notice | judged GPU and CPU (through stirrup and moviepy) |
-| Data license | compute-eval (0.1.0, from git, a dependency of nemo-skills): the problem sets in `compute_eval/releases/` | the code is Apache-2.0; the data is under the NVIDIA Evaluation Dataset License, which as worded grants use for internal evaluation and benchmarking, and bars training on it, distributing or hosting it, and using it in a way that makes it subject to an open-source license | bird, ifbench, nemoskills (GPU and CPU); no curated benchmark uses it |
+| Data license | compute-eval (0.1.0, from git, a dependency of nemo-skills): the problem sets in `compute_eval/releases/` | the code is Apache-2.0; the data is under the NVIDIA Evaluation Dataset License, which as worded grants use for internal evaluation and benchmarking, and bars training on it, distributing or hosting it, and using it in a way that makes it subject to an open-source license | bird, ifbench, nemoskills (GPU and CPU), the code only: the images built in this round delete `compute_eval/releases/` from the venv (#947); no curated benchmark uses it |
 | Mixed classifiers | docutils (0.22.4) | classifiers BSD, GPL and Public Domain | openinstruct-sft (through fastmcp, cyclopts and rich-rst). The one GPL-3.0-or-later file upstream is an Emacs mode that is not in the wheel; the wheel carries only the GPL text. |
 | NVIDIA proprietary | `nvidia-*` CUDA wheels (cuBLAS, cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, NCCL, nvJitLink, NVSHMEM, CUTLASS DSL, ...) | NVIDIA proprietary (CUDA EULA) | every GPU image; bird, ifbench and nemoskills CPU. Not every `nvidia-*` wheel: nvidia-ml-py is BSD, nvidia-nccl-cu12 (fms-hf-tuning, openinstruct-sft) declares BSD-3-Clause (classifier: proprietary), nvidia-nvtx declares Apache 2.0 in some releases (classifier: proprietary) and no license in others (13.2.86, in hf-peft-sft), and nvidia-cudnn-frontend is Apache-2.0 AND MIT except in openinstruct-sft. |
 | NVIDIA proprietary | cuda-bindings, cuda-python (12.9.4, 13.0.3), nvidia-cudnn-frontend (1.17.0) | NVIDIA Software License (cuda-bindings, cuda-python); NVIDIA Proprietary Software (nvidia-cudnn-frontend) | openinstruct-sft only; the newer releases in the other images are Apache-2.0 |
@@ -321,14 +321,18 @@ with legal review where the project can get it.
   and what notice of NVIDIA's terms they should carry; the license text alone doesn't
   settle it.
 - **Restricted, share-alike and unlicensed data in the images.** The bird, ifbench and
-  nemoskills images include compute-eval's problem sets, whose NVIDIA Evaluation Dataset
+  nemoskills images included compute-eval's problem sets, whose NVIDIA Evaluation Dataset
   License bars distributing them; nemo-skills pulls compute-eval in, and no curated
-  benchmark uses it. The nemoskills image also includes the CC-BY-SA-4.0 RULER data, and
+  benchmark uses it. Removed from the images built in this round (#947): every layer
+  that syncs those extras deletes `compute_eval/releases/` from the venv, and a
+  build-time assert keeps it out. Open: whether the already-published digests that
+  contain the data should be removed from the registry. The nemoskills image also
+  includes the CC-BY-SA-4.0 RULER data, and
   the essays and SciCode file for which no license was found (checked: the upstream
   repositories, Hugging Face cards and source sites); the openinstruct-sft image
   includes open-instruct's human-eval data, with no license stated. Unresolved: whether
-  to keep them (and with which notices), fetch them at run time like the non-commercial
-  and undeclared datasets above, or, for compute-eval, keep its data out of the images.
+  to keep them (and with which notices) or fetch them at run time like the non-commercial
+  and undeclared datasets above.
 - **Not audited:** the contents of every manylinux x86_64 wheel in the images' locks
   were listed, but not: statically linked third-party code inside the bundled
   executables other than `wandb-core` (for example ray's `gcs_server` and `raylet`, z3,
