@@ -63,7 +63,9 @@ Generation failures: a request that kept failing is an ns soft failure
 computes the metrics, so the bridge cannot leave it out). Over
 ``max_failed_frac`` (default 0.05, in [0, 1]) of all generations the run
 fails instead of reporting that score; ``generations_failed`` and
-``generations_total`` record the counts.
+``generations_total`` record the counts. ``incomplete`` is true when any
+generation failed (parity with lm-eval's ``incomplete``; ns, not the bridge,
+scores the failed rows as wrong).
 
 ``metric=`` overrides the headline metric key (the class default, ns's
 ``symbolic_correct``). ``split=`` picks which prepared ``<split>.jsonl`` the
@@ -205,14 +207,31 @@ def fetch_pinned(url, headers=(), via="wget"):
         )
     fetch, sha = pins[url]
     import httpx
+    import time
 
     sent = {}
     for header in headers:
         key, _, value = header.partition(":")
         sent[key.strip()] = value.strip()
-    response = httpx.get(fetch, headers=sent, follow_redirects=True, timeout=300)
-    if response.status_code >= 400:
-        raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+    response = None
+    for attempt in range(4):
+        try:
+            response = httpx.get(fetch, headers=sent, follow_redirects=True, timeout=300)
+        except (httpx.ConnectError, httpx.TimeoutException) as e:
+            if attempt < 3:
+                time.sleep(1 * (2 ** attempt))
+                continue
+            raise GuardError(f"{safe_url(fetch)}: {type(e).__name__}") from None
+        if response.status_code >= 500:
+            if attempt < 3:
+                time.sleep(1 * (2 ** attempt))
+                continue
+            raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+        if response.status_code >= 400:
+            raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+        break
+    else:
+        raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code if response else 'no response'}")
     digest = hashlib.sha256(response.content).hexdigest()
     if digest != sha:
         raise GuardError(f"{safe_url(fetch)}: sha256 {digest} != pinned {sha}")
@@ -311,11 +330,11 @@ def redact(text):
     # eating the next line's first word.
     scheme = r"(?:bearer|basic|token|digest)"
     text = re.sub(
-        rf"(?i)(authorization:[ \t]*)({scheme}[ \t]+)?(?!{scheme}\b)[^\s'\",\]]+",
+        rf"(?i)(authorization:[ \t]*)({scheme}[ \t]+)?(?!{scheme}\b)[^ \t'\]\r\n][^'\]\r\n]*",
         r"\1\2<redacted>",
         text,
     )
-    return re.sub(r"(?i)(bearer[ \t]+)[^\s'\",\]]+", r"\1<redacted>", text)
+    return re.sub(r"(?i)(bearer[ \t]+)[^ \t'\]\r\n][^'\]\r\n]*", r"\1<redacted>", text)
 
 
 def redact_urls(text):
@@ -495,11 +514,16 @@ class Nemoskills(NemoSkillsBenchmark):
         request that kept failing is an ns soft failure (``finish_reason:
         error``), which ns scores as an empty, wrong answer. Over
         ``max_failed_frac`` of all generations the run fails instead of
-        reporting that score."""
+        reporting that score. ``incomplete`` parity with lm-eval: true when any
+        generation failed; ns, not the bridge, scores failed rows as wrong."""
         outcome = super().run(base_url, served_model_name)
         statuses = outcome.get("statuses") or {}
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total
+        outcome["incomplete"] = failed > 0
+        outcome["generations_failed_note"] = (
+            "ns scores failed generations as empty, wrong answers (left in the score)"
+        )
         if failed and (not total or failed / total > self.max_failed_frac):
             raise SystemExit(
                 f"nemoskills: generations_failed {failed}/{total} is above the allowed fraction "

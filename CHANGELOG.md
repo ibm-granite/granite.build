@@ -1258,3 +1258,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
+
+- **nemoskills: Authorization redaction, wget retry and incomplete parity (#797 §§4–6).**
+  The guards' `Authorization` redaction now redacts a `Digest` value (or any
+  scheme's) to the end of the header, not just its first token, so the nonce
+  and response hash are no longer left in the log; `authorization:[ \t]*`
+  stays newline-safe (a bare `Authorization:` followed by a newline no longer
+  redacts the next line's first word). The `fetch_pinned` helper (`wget` shim
+  and `urlopen` guard) retries connect errors, timeouts and 5xx a few times
+  with backoff, keeps the sha256 check on the final body and never retries
+  4xx. The `nemoskills` bridge's `run` now sets `incomplete: true` when any
+  generation failed (parity with `lm-eval`'s `incomplete`), with a note that
+  ns, not the bridge, scores failed rows as empty, wrong answers.
