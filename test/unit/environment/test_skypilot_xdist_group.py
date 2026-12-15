@@ -7,7 +7,6 @@ import inspect
 import pathlib
 import re
 import types
-from collections.abc import Callable
 
 import pytest
 from libgbtest import xdist_groups
@@ -19,23 +18,6 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 _SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
 # The `ibm` marker (IBM infrastructure), not `ibm_extra` (an optional dependency).
 _IBM_MARK = re.compile(r"\bpytest\.mark\.ibm\b")
-# The SkyPilot environment_uri values in a build.yaml.
-_SKYPILOT_ENV_URIS = re.compile(
-    r"^\s*environment_uri:\s*(\S*environments/skypilot[/-]\S*)", re.M
-)
-
-
-def _lsf_pending_removal(env_uris: list[str]) -> bool:
-    """Whether a fixture runs only on SkyPilot-LSF.
-
-    SkyPilot-LSF support is gone (#942) and its last tests are being deleted
-    (#962), so they keep their old group until then. Remove this exclusion once
-    no fixture matches it.
-
-    :param env_uris: the fixture's SkyPilot ``environment_uri`` values.
-    :returns: True if every one of them is a ``skypilot-lsf`` environment.
-    """
-    return bool(env_uris) and all("skypilot-lsf" in uri for uri in env_uris)
 
 
 class _Item:
@@ -98,21 +80,15 @@ def test_another_group_is_tolerated_without_loadgroup():
     assert "skypilot" in aws.groups()
 
 
-def _skypilot_fixture_test_modules(
-    exclude: Callable[[list[str]], bool] | None = None,
-) -> set[pathlib.Path]:
+def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
     """Test modules whose build.yaml fixture (test-data/<dir>, any depth) targets SkyPilot.
 
-    :param exclude: skip fixtures for which this returns True, given their
-        SkyPilot ``environment_uri`` values.
     :returns: the test modules next to those fixtures.
     """
     modules = set()
     for build in (_REPO / "test-data").rglob("build.yaml"):
         text = build.read_text()
         if not _SKYPILOT_ENV.search(text):
-            continue
-        if exclude is not None and exclude(_SKYPILOT_ENV_URIS.findall(text)):
             continue
         for parent in build.parents:
             if parent == _REPO / "test-data":
@@ -195,7 +171,7 @@ def test_ibm_skypilot_build_tests_use_the_skypilot_group():
     """
     wrong = {}
     checked = 0
-    for path in sorted(_skypilot_fixture_test_modules(exclude=_lsf_pending_removal)):
+    for path in sorted(_skypilot_fixture_test_modules()):
         for item, marks in _test_items(_load(path)).items():
             if not any(m.name == "ibm" for m in marks):
                 continue

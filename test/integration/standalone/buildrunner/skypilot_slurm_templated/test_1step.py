@@ -43,9 +43,8 @@ pytestmark = pytest.mark.ibm
 # ControlPersist window. This is intentionally NOT an autouse fixture: the
 # socket clear globs the whole per-user root (/tmp/skypilot_ssh_<hash>/*/*), so
 # forcing it on every run could yank the ControlMaster socket of another
-# skypilot build on this machine: a concurrent pytest run, a developer's own
-# build, or, until #741 deletes them, a SkyPilot-LSF test, which is still in
-# another xdist group. Leave it unset for normal runs (the key is unchanged); set it manually
+# skypilot build on this machine: a concurrent pytest run or a developer's own
+# build. Leave it unset for normal runs (the key is unchanged); set it manually
 # only when testing a credential change.
 
 
