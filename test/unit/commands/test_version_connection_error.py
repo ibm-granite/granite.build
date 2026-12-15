@@ -36,6 +36,17 @@ FROM_HOST_ENV = gbcontext.Context(
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_local_credentials():
+    """GBServerAuthError builds its re-login hint from ~/.gbcli; keep the tests off
+    the developer's config."""
+    with patch(
+        "gbcli.utils.gbserver_errors.relogin_hint",
+        return_value="Run 'gb auth login' to re-authenticate.",
+    ):
+        yield
+
+
 def _run_version(side_effect):
     """Run `gb version` with get_server_version raising ``side_effect``."""
     with (
@@ -117,22 +128,23 @@ def test_empty_reason_falls_back_to_a_message():
 
 
 @pytest.mark.parametrize(
-    "exc, kind",
+    "make_exc, kind",
     [
-        (GBServerAuthError("bad token"), "auth"),
-        (GBServerHTTPError(500, "boom"), "http"),
-        (requests.exceptions.ConnectionError("refused"), "connection"),
+        # Factories, so GBServerAuthError is built under the relogin_hint patch.
+        (lambda: GBServerAuthError("bad token"), "auth"),
+        (lambda: GBServerHTTPError(500, "boom"), "http"),
+        (lambda: requests.exceptions.ConnectionError("refused"), "connection"),
         # ConnectTimeout is both a ConnectionError and a Timeout: it never connected.
-        (requests.exceptions.ConnectTimeout("connect timed out"), "connection"),
-        (requests.exceptions.ReadTimeout("read timed out"), "timeout"),
+        (lambda: requests.exceptions.ConnectTimeout("connect timed out"), "connection"),
+        (lambda: requests.exceptions.ReadTimeout("read timed out"), "timeout"),
     ],
 )
-def test_make_gbserver_call_reports_the_failure_kind(exc, kind):
+def test_make_gbserver_call_reports_the_failure_kind(make_exc, kind):
     """Callers branch on ``kind`` rather than matching the reason's text."""
     events = []
 
     def call():
-        raise exc
+        raise make_exc()
 
     with patch.object(gbcontext, "active_context", return_value=SAVED):
         assert make_gbserver_call(call, callback=lambda **kw: events.append(kw)) is None
@@ -163,6 +175,37 @@ def test_hint_for_gbserver_host_names_only_the_server():
     )
 
 
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        gbcontext.Context(
+            name="local", server="http://127.0.0.1:8080", origin=gbcontext._BUILTIN
+        ),
+        gbcontext.Context(
+            name="new",
+            server="http://127.0.0.1:8080",
+            origin=gbcontext._FROM_CONFIG,
+            pending=True,
+        ),
+    ],
+    ids=["builtin-local", "pending"],
+)
+def test_hint_for_an_unsaved_context_names_only_the_server(ctx):
+    """The built-in `local` and a not-yet-saved login target aren't in the config."""
+    with patch.object(gbcontext, "active_context", return_value=ctx):
+        hint = gbcontext.server_connection_hint()
+    assert "http://127.0.0.1:8080" in hint
+    assert "context '" not in hint
+
+
+@pytest.mark.parametrize("exc", [OSError("unreadable"), SystemExit(1)])
+def test_hint_survives_an_unreadable_config(exc):
+    """Resolving the context can exit on a corrupt ~/.gbcli/config; the hint
+    falls back instead."""
+    with patch.object(gbcontext, "active_context", side_effect=exc):
+        assert gbcontext.server_connection_hint() == SERVER_CONNECTION_HINT
+
+
 def test_hint_without_a_context_falls_back():
     """No resolvable context → the generic hint, without exiting."""
     with patch.object(
@@ -181,6 +224,12 @@ def test_hint_without_a_context_falls_back():
             "spec.name: field required",
         ),
         ([{"loc": [], "msg": "a"}, {"msg": "b"}], "a; b"),
+        # Only a leading "body" is FastAPI's location; a field named body is kept.
+        ([{"loc": ["body", "spec", "body"], "msg": "x"}], "spec.body: x"),
+        ([{"loc": ["query", "limit"], "msg": "x"}], "query.limit: x"),
+        # A null or non-list loc doesn't crash.
+        ([{"loc": None, "msg": "x"}], "x"),
+        ([{"loc": "body", "msg": "x"}], "x"),
         ({"error": "x"}, '{"error": "x"}'),
     ],
 )

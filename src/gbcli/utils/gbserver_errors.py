@@ -60,7 +60,11 @@ def format_detail(detail: Any) -> str:
     ):
         parts = []
         for d in detail:
-            loc = ".".join(str(p) for p in d.get("loc", []) if p != "body")
+            loc = d.get("loc")
+            loc = list(loc) if isinstance(loc, (list, tuple)) else []
+            if loc and loc[0] == "body":  # FastAPI's "where": request body, query...
+                loc = loc[1:]
+            loc = ".".join(str(p) for p in loc)
             parts.append(f"{loc}: {d['msg']}" if loc else str(d["msg"]))
         return "; ".join(parts)
     try:

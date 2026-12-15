@@ -660,7 +660,7 @@ def server_connection_hint() -> str:
     """
     try:
         ctx = active_context()
-    except ContextError:
+    except (ContextError, OSError, SystemExit):  # e.g. an unreadable ~/.gbcli/config
         return SERVER_CONNECTION_HINT
     if ctx.is_saved:
         return (

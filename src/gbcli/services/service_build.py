@@ -67,7 +67,7 @@ from gbcli.utils.gbserver import (
     update_build_gserver,
     validate_build,
 )
-from gbcli.utils.gbserver_errors import GBServerHTTPError
+from gbcli.utils.gbserver_errors import GBServerHTTPError, format_detail
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.gh_clone import (  # get_prs,
     clone_github_repo,
@@ -2809,7 +2809,7 @@ def validate_helper(
                 callback(
                     callback_event="error",
                     callback_args={
-                        "reason": f"gbserver returned '{e.status_code} {e.detail}'."
+                        "reason": f"gbserver returned '{e.status_code} {format_detail(e.detail)}'."
                     },
                 )
         return None
