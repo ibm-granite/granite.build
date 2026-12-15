@@ -944,9 +944,9 @@ class _FakeTokenizer:
     enable_thinking switch, on by default), Granite 3.x-style (thinking,
     off by default), a reasoning_effort level switch (medium and high open a
     thought, the default level is high), one that rejects a level it does
-    not know (level_raise) or the speculative kwarg outright (level_unknown),
-    a harmony-style one (the level changes the render but no level writes
-    the think token), a template that always opens one
+    not know (level_raise) or the speculative kwarg outright (level_unknown,
+    bool_unknown), a harmony-style one (the level changes the render but no
+    level writes the think token), a template that always opens one
     (no switch at all), a Qwen3-style one (thinking off prefills a closed
     empty thought instead of dropping it), or none."""
 
@@ -988,6 +988,12 @@ class _FakeTokenizer:
         if self.style == "level_unknown" and "reasoning_effort" in kw:
             # the template rejects the speculative kwarg outright
             raise ValueError("unknown reasoning_effort")
+        if self.style == "bool_unknown" and (
+            "enable_thinking" in kw or "thinking" in kw
+        ):
+            # the template rejects the speculative bool kwarg outright (the
+            # default render works): the kwarg is dropped, not the probe
+            raise ValueError("unknown thinking switch")
         if self.style == "harmony" and "reasoning_effort" in kw:
             # a Reasoning: <level> system prompt: the level changes the
             # render, but no level writes the think token
@@ -1035,6 +1041,10 @@ class _FakeTokenizer:
         # a template that rejects the speculative kwarg outright has no
         # switch, and no error
         ("level_unknown", None, {}, list(generic.THINK_TOKENS)),
+        # a template that rejects the bool kwargs outright (its default
+        # render works) has no switch either, and no error: the kwarg is
+        # dropped, not the run
+        ("bool_unknown", None, {}, list(generic.THINK_TOKENS)),
         # a Reasoning:-style template: no level writes the think token, so
         # the sides cannot be classified and neither is set -- the first
         # quiet level must not be forced as the off side

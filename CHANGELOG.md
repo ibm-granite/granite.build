@@ -259,8 +259,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The eval bridges refuse an unpinned dataset (#818)**: the swebench and
   terminal-bench bridges required `dataset=` but not `dataset_revision=`, where the
-  NeMo-Skills bridge refuses an unpinned dataset. The rule is now the same everywhere
-  (`granite_evals.data.check_dataset_pin`): a local path is its own pin, and a hub id
+  NeMo-Skills bridge refuses an unpinned dataset. The swebench and terminal-bench bridges
+  now apply the same rule NeMo-Skills does (`granite_evals.data.check_dataset_pin`): a
+  local path is its own pin, and a hub id
   must carry `dataset_revision=<40-hex commit>` — an unpinned id, or a branch or tag,
   floats with the Hub and is refused; a URL is refused outside the NeMo-Skills bridge
   (the one that reads one, pinned by its sha256). The shipped recipes all pin, so only
@@ -268,7 +269,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spells its encoded URL into the run-dir name (`…@dataset-https+3A+2F+2Fgithub.com…`)
   — it names 16 hex of the URL's sha256 (`@dataset-url-<hash>`) with the
   `dataset_revision` (the sha256 pin) after it, so `recipes/evals/nemoskills/ns-math-500`'s
-  run dir is readable and stays under the 200-byte cut. All eleven eval steps are
+  run dir is readable and stays under the 200-byte cut. An existing URL-dataset run
+  does not resume from or extend its earlier results after the rename — the run dir is
+  how a resume finds them, and the new name is a different directory, so such a run
+  starts from scratch. All eleven eval steps are
   re-published with the updated run-dir block.
 
 - **The eval recipes' partition parameters are `GPU_PARTITION` and `CPU_PARTITION` (#966)**:
@@ -985,9 +989,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception, a timeout or a nonzero return code. The swebench tests also pin the safety rule
   the fix relied on — startup output of the same length but different text, blank lines
   between the startup output and the marker, the marker inside a longer line, a probe that
-  times out — which a mutation run of #784's fix had left unchecked (items 2 and 3 change
-  `steps/eval/src/core`, which every eval image copies, so all 19 eval images need a rebuild
-  and repin with it).
+  times out — which a mutation run of #784's fix had left unchecked (the refusal warning and
+  the probe hardening change `steps/eval/src/core`, which every eval image copies, so all 19
+  eval images need a rebuild and repin with it).
 
 - **lm-eval bridge: the thinking probe and two late failures (#797, #818)**, all checked
   before vLLM starts:

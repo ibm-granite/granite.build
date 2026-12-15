@@ -275,7 +275,14 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
         default = render()
         can_turn_off = False
         for kwarg in THINKING_SWITCHES:
-            on, off = render(**{kwarg: True}), render(**{kwarg: False})
+            # a template may reject a kwarg it does not know (jinja's
+            # raise_exception) the same way it rejects a level: a failed
+            # render drops the kwarg, not the probe -- the kwarg is
+            # speculative too, and must not turn `error` into a refusal
+            try:
+                on, off = render(**{kwarg: True}), render(**{kwarg: False})
+            except Exception:  # noqa: BLE001 - this kwarg is not read
+                continue
             if on != off:
                 out["switches"][kwarg] = {
                     "default": (
