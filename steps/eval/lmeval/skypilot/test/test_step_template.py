@@ -103,6 +103,22 @@ def test_script_hygiene(run_script):
     assert "unset RANK WORLD_SIZE" in run_script  # vLLM under torch.distributed env
 
 
+def test_run_script_re_exports_the_vllm_path(run_script):
+    # ENV GRANITE_EVALS_VLLM can be lost the same way ENV PATH can (a provider
+    # flattening enroot's layers in reverse order), and serving.py then falls
+    # back to a bare `vllm` the harness venv does not have: the run script
+    # re-sets it right after the PATH export — a no-op on the CPU images
+    # (no /opt/vllm) and wherever the image's own value survived.
+    path = 'export PATH="/opt/granite-evals/.venv/bin:$PATH"'
+    vllm = (
+        'if [ -z "${GRANITE_EVALS_VLLM:-}" ] && [ -x /opt/vllm/.venv/bin/vllm ]; '
+        "then export GRANITE_EVALS_VLLM=/opt/vllm/.venv/bin/vllm; fi"
+    )
+    assert path in run_script
+    assert vllm in run_script
+    assert run_script.index(vllm) > run_script.index(path)
+
+
 def test_image_is_chosen_at_runtime_not_built(step):
     # The family image is built by steps/eval/Makefile from the Dockerfile one
     # directory up from this template's skypilot/ dir, never by this step.

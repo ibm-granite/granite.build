@@ -432,7 +432,11 @@ def test_empty_gpu_constraint_drops_the_directive(tmp_path):
     site_path.write_text(yaml.safe_dump(site), encoding="utf-8")
     cfg = yaml.safe_load(_render(site_path, tmp_path))["config"]
     assert "sbatch_options" not in cfg
-    assert "launcher_config" not in cfg["steps"]["hfpull"]
+    # The CPU I/O steps carry only their time limit: no constraint to clear.
+    for slug in ("hfpull", "hfpush", "s3pull", "s3push"):
+        assert cfg["steps"][slug]["launcher_config"]["sbatch_options"] == {
+            "time": "00:45:00"
+        }, slug
     assert cfg["steps"]["hfpull"]["zone"] == site["CPU_PARTITION"]
 
 
