@@ -232,6 +232,31 @@ LEVEL_SWITCHES = {"reasoning_effort": ("none", "low", "medium", "high")}
 PROBE_MESSAGES = [{"role": "user", "content": "What is 2 + 2?"}]
 
 
+def _off_kwargs(switches: dict[str, Any]) -> dict[str, Any]:
+    """The off-side kwargs for thinking=off: every switch whose off value is
+    not None, set to that value (empty dict = default render). Single helper
+    for the probe and thinking_kwargs() so they cannot drift."""
+    return {kw: entry["off"] for kw, entry in switches.items() if entry.get("off") is not None}
+
+
+def _has_vllm_chat_template(argv: list[str] | None = None) -> bool:
+    """Whether the CLI was given an extra vLLM --chat-template (the step passes
+    vllm_args as repeated --vllm-arg=<token>). Both --vllm-arg X and
+    --vllm-arg=X forms, like cli_max_model_len."""
+    import sys
+
+    argv = sys.argv if argv is None else argv
+    for i, arg in enumerate(argv):
+        value = None
+        if arg == "--vllm-arg" and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif arg.startswith("--vllm-arg="):
+            value = arg.split("=", 1)[1]
+        if value is not None and (value == "--chat-template" or value.startswith("--chat-template=")):
+            return True
+    return False
+
+
 def chat_template_thinking(model: str) -> dict[str, Any]:
     """Whether ``model``'s chat template has a thinking switch: the template
     rendered on a fixed message with each of THINKING_SWITCHES set True and
@@ -243,23 +268,32 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
     THINK_START -- None when no level is on that side, and on both sides
     when no level opens one, the sides being then unclassifiable; a level
     the template rejects only drops that level, and a switch whose every
-    render fails is not a switch). ``always_thinks``
-    says the default render thinks and no switch can turn it off. The
-    tokenizer's think tokens are recorded as a hint only (a template may
-    carry them with no switch). Never raises: an unreadable template is
-    recorded in ``error`` (the run is then refused). Separate function so
-    tests can fake it."""
+    render fails is not a switch). ``always_thinks`` says the combined
+    off-side render (exactly what thinking_kwargs() would send for
+    thinking=off) still opens a thought. The tokenizer's think tokens are
+    recorded as a hint only (a template may carry them with no switch).
+    Never raises: a tokenizer load failure is recorded in ``load_error`` (the
+    run falls back), an unreadable template in ``error`` (the run is
+    refused). Separate function so tests can fake it."""
     out: dict[str, Any] = {
         "switch": None,
         "switches": {},
         "think_tokens": [],
         "always_thinks": False,
         "error": None,
+        "load_error": None,
     }
     try:
         from transformers import AutoTokenizer
-
+    except Exception as e:  # noqa: BLE001 - recorded; the run is refused
+        out["error"] = f"{type(e).__name__}: {e}"[:300]
+        return out
+    try:
         tok = AutoTokenizer.from_pretrained(model, trust_remote_code=True)
+    except Exception as e:  # noqa: BLE001 - load failure: fallback
+        out["load_error"] = f"{type(e).__name__}: {e}"[:300]
+        return out
+    try:
 
         def render(**kwargs):
             return tok.apply_chat_template(
@@ -273,7 +307,6 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
             return text.rfind(THINK_START) > text.rfind(THINK_TOKENS[1])
 
         default = render()
-        can_turn_off = False
         for kwarg in THINKING_SWITCHES:
             # a template may reject a kwarg it does not know (jinja's
             # raise_exception) the same way it rejects a level: a failed
@@ -293,7 +326,6 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
                     "on": True,
                     "off": False,
                 }
-                can_turn_off = can_turn_off or not thinks(off)
         for kwarg, levels in LEVEL_SWITCHES.items():
             # a template may reject a level it does not know (jinja's
             # raise_exception): a failed render drops that level, not the
@@ -330,8 +362,15 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
                     "on": loud[-1],
                     "off": quiet[0] if quiet else None,
                 }
-                can_turn_off = can_turn_off or bool(quiet)
-        out["always_thinks"] = thinks(default) and not can_turn_off
+        # Fix 1: combined off-side render (exactly what thinking_kwargs() sends
+        # for thinking=off) and whether it still opens a thought.
+        off_kwargs = _off_kwargs(out["switches"])
+        try:
+            combined = render(**off_kwargs) if off_kwargs else default
+        except Exception as e:  # noqa: BLE001 - recorded; the run is refused
+            out["error"] = f"{type(e).__name__}: {e}"[:300]
+            return out
+        out["always_thinks"] = thinks(combined)
         vocab = tok.get_vocab()
         out["think_tokens"] = [t for t in THINK_TOKENS if t in vocab]
     except Exception as e:  # noqa: BLE001 - recorded; the run is refused
@@ -996,12 +1035,17 @@ class LMEval(Benchmark):
         ``thinking`` gets both), on or off as ``thinking`` says -- a bool
         switch as that bool, a level switch as the level the probe
         classified on that side; a level switch with no level there is left
-        alone (the template's default render)."""
+        alone (the template's default render). When the tokenizer could not be
+        loaded or the template comes from vLLM's --chat-template (load_error),
+        falls back to enable_thinking."""
         probe = self.thinking_switch or {}
-        on = self.thinking == "on"
+        if probe.get("load_error") is not None:
+            return {"enable_thinking": self.thinking == "on"}
+        if self.thinking == "off":
+            return _off_kwargs(probe.get("switches") or {})
         kwargs: dict[str, Any] = {}
         for kwarg, entry in (probe.get("switches") or {}).items():
-            if (value := entry.get("on" if on else "off")) is not None:
+            if (value := entry.get("on")) is not None:
                 kwargs[kwarg] = value
         return kwargs
 
@@ -1032,9 +1076,60 @@ class LMEval(Benchmark):
                 "lm-eval: thinking does not apply (no task in this selection runs in chat mode)"
             )
             return None
+        # Fix 2: vLLM --chat-template override skips the probe.
+        if _has_vllm_chat_template():
+            given = "thinking" in self.config.options
+            head = f"thinking={self.thinking}{'' if given else ' (default)'}"
+            say(
+                f"{self.id} {head}; chat template comes from vLLM's --chat-template, "
+                f"so requests set chat_template_kwargs.enable_thinking={str(self.thinking == 'on').lower()}"
+            )
+            probe: dict[str, Any] = {
+                "switch": None,
+                "switches": {},
+                "think_tokens": [],
+                "always_thinks": False,
+                "error": None,
+                "load_error": "vllm --chat-template",
+            }
+            if self.thinking == "on" and (stops := self.thinking_stops(self.task_objects, chat)):
+                named_stops = "; ".join(f"{t} stops on {s!r}" for t, s in sorted(stops.items())[:5])
+                way_out = (
+                    "this template always thinks, so use mode=base"
+                    if probe["always_thinks"]
+                    else "Use thinking=off (the harness's protocol for its generation tasks)"
+                )
+                raise SystemExit(
+                    f"lm-eval: thinking=on, but {named_stops}"
+                    f"{'; ...' if len(stops) > 5 else ''}: vLLM matches stop strings against the "
+                    "whole generation, thought included, so a thought that writes one ends the "
+                    f"response with no answer; {way_out}, or replace the stops with "
+                    "gen_kwargs=until=<stop>"
+                )
+            return probe
         probe = chat_template_thinking(self.config.model)
         given = "thinking" in self.config.options
         head = f"thinking={self.thinking}{'' if given else ' (default)'}"
+        if probe.get("load_error"):
+            say(
+                f"{self.id} {head}; could not load this checkpoint's chat template ({probe['load_error']}), "
+                f"so requests set chat_template_kwargs.enable_thinking={str(self.thinking == 'on').lower()}"
+            )
+            if self.thinking == "on" and (stops := self.thinking_stops(self.task_objects, chat)):
+                named_stops = "; ".join(f"{t} stops on {s!r}" for t, s in sorted(stops.items())[:5])
+                way_out = (
+                    "this template always thinks, so use mode=base"
+                    if probe["always_thinks"]
+                    else "Use thinking=off (the harness's protocol for its generation tasks)"
+                )
+                raise SystemExit(
+                    f"lm-eval: thinking=on, but {named_stops}"
+                    f"{'; ...' if len(stops) > 5 else ''}: vLLM matches stop strings against the "
+                    "whole generation, thought included, so a thought that writes one ends the "
+                    f"response with no answer; {way_out}, or replace the stops with "
+                    "gen_kwargs=until=<stop>"
+                )
+            return probe
         if probe["error"]:
             raise SystemExit(
                 f"lm-eval: {head}, but this checkpoint's chat template could not be read "

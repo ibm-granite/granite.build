@@ -252,6 +252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepted until 2027-03-31); 188 image references in recipes/evals and the eval steps'
   build tests move to `e0f48662`, and no older eval image tag is left in the tree.
   flores200's unused `IMAGE_CPU` key is removed (its build.yaml never referenced it).
+  lmeval: the thinking probe now checks the combined off-side switches and a tokenizer
+  load failure or vLLM `--chat-template` falls back to `enable_thinking` instead of aborting.
 
 - **A split run whose score needs the served model is refused before the GPU generate
   (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,

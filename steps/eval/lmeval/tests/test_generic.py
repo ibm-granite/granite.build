@@ -89,6 +89,7 @@ GRANITE_PROBE = {
     "think_tokens": [],
     "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 NO_SWITCH_PROBE = {
     "switch": None,
@@ -96,6 +97,7 @@ NO_SWITCH_PROBE = {
     "always_thinks": False,
     "think_tokens": ["<think>"],
     "error": None,
+    "load_error": None,
 }
 ALWAYS_THINKS_PROBE = {
     "switch": None,
@@ -103,6 +105,7 @@ ALWAYS_THINKS_PROBE = {
     "think_tokens": list(generic.THINK_TOKENS),
     "always_thinks": True,
     "error": None,
+    "load_error": None,
 }
 LEVEL_PROBE = {
     "switch": "reasoning_effort",
@@ -112,6 +115,7 @@ LEVEL_PROBE = {
     "think_tokens": [],
     "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 # a level switch with no level on one side: its levels render differently,
 # but none of them opens (NO_ON) or closes (NO_OFF) a thought on that side
@@ -123,6 +127,7 @@ NO_ON_LEVEL_PROBE = {
     "think_tokens": [],
     "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 NO_OFF_LEVEL_PROBE = {
     "switch": "reasoning_effort",
@@ -132,6 +137,7 @@ NO_OFF_LEVEL_PROBE = {
     "think_tokens": [],
     "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 # a level switch no level of which opens a thought: the kwarg changes the
 # render, but the sides cannot be classified, so neither is ever set
@@ -143,6 +149,7 @@ UNCLASSIFIABLE_LEVEL_PROBE = {
     "think_tokens": [],
     "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 
 
@@ -1082,6 +1089,7 @@ def test_chat_template_thinking_renders_the_template(
         "think_tokens": tokens,
         "always_thinks": False,
         "error": None,
+        "load_error": None,
     }
 
 
@@ -1134,7 +1142,8 @@ def test_chat_template_thinking_never_raises(monkeypatch):
     fake.AutoTokenizer = AutoTokenizer
     monkeypatch.setitem(sys.modules, "transformers", fake)
     probe = REAL_PROBE("x")
-    assert probe["switch"] is None and probe["error"] == "OSError: not a model dir"
+    assert probe["switch"] is None and probe["load_error"] == "OSError: not a model dir"
+    assert probe["error"] is None
 
 
 def _mixed_run(tmp_path, monkeypatch, tasks, samples=None, repeats=None, **options):
