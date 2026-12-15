@@ -352,7 +352,7 @@ PYSEC-2025-217 exp:2027-05-31 pkg:pypi/transformers@4.57.6
 # corruption); 3.10.6 through 3.13.0 are affected. The fix (ijl/orjson@506b3fa4)
 # is in no release yet: 3.13.0 is the latest on PyPI. Unscored, so the CVSS gate
 # fails closed. Short expiry: bump orjson and delete this once a fixed release ships.
-# Issue: not filed yet. Until 2027-01-31.
+# Issue: #1008. Until 2027-01-31.
 CVE-2026-120506 exp:2027-01-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
 GHSA-x24x-6cph-g679 exp:2027-01-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
 PYSEC-2026-4406 exp:2027-01-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
