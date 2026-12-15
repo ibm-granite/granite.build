@@ -19,7 +19,7 @@ Run it with::
 
     make -C steps/eval/nemoskills/skypilot test TESTS=test/slurm-templated
 
-**Real cluster.** Extended-suite only, marked ``ibm``, and skipped unless the
+**Real cluster.** Extended-suite only, marked ``templated_cluster``, and skipped unless the
 BlueVela key for the ``granitebuild`` functional ID is at the path the
 environment names. Also skipped in CI, which has no key on the host.
 """
@@ -34,7 +34,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

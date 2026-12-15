@@ -27,10 +27,10 @@ the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space from
 also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (default
 ibm-research).
 
-IBM infrastructure through the local space, so marked ``ibm``; extended suite only.
+A templated cluster reached through the local space, so marked ``templated_cluster``; extended suite only.
 Skips unless the local space holds the ``BV_SSH_PRIVATE_KEY`` secret (the environment
 authenticates with it, not with the key file), and in CI/CD. Run it by hand from the
-IBM venv built by granite.build.internal's ``make venv``::
+venv ``make venv`` builds::
 
     make -C steps/eval/unitxt/skypilot space
     cd steps/eval/unitxt/skypilot
@@ -53,7 +53,7 @@ from libgbtest.hfpush import HfPushCleanupMixin
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 # The environment authenticates with this space secret (cluster_ssh_configs
 # IdentityKey), not with a key file, so the test skips when the secret is missing.

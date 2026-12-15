@@ -290,7 +290,7 @@ markers = [
     "live_deployment_config: unit test that lets gbcli fetch /deployment-config for real",
     "browser: opens a real web browser; excluded from quick/extended/CI runs (no browser there)",
     "thirdparty: tests requiring third-party open-source deps (testable in GH Actions)",
-    "ibm: tests requiring IBM infrastructure: IBM's network, clusters or accounts (here only step build tests on BlueVela)",
+    "templated_cluster: tests that run on a cluster you configure with `make templated-envs`; the default suites exclude them",
     "ibm_extra(*modules): tests needing an optional package (e.g. kubernetes_asyncio, in the `thirdparty` and `ibm` extras); skipped, with the reason, when a named module is missing",
     "requires_env(*names): tests needing the named environment variables (e.g. HF_TOKEN), from the environment, .env.test or a pytest_gbtest_load_test_env plugin; skipped, naming the missing ones, when any is unset",
     "secret_manager: tests requiring IBM Cloud Secret Manager",

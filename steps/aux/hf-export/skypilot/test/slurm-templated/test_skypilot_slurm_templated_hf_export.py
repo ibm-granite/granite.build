@@ -5,8 +5,8 @@
 A step-level test, living beside the hf-export step's Makefile in a per-cluster
 subdir (``steps/aux/hf-export/skypilot/test/slurm-templated/``) with its fixtures
 in the matching ``test-data/slurm-templated/``. It is the step's
-``ibm``-marked build test and the Makefile defaults
-``STEP_PYTEST_MARK_EXPR ?= not ibm``, so a plain ``make test`` stays offline;
+``templated_cluster``-marked build test and the Makefile defaults
+``STEP_PYTEST_MARK_EXPR ?= not templated_cluster``, so a plain ``make test`` stays offline;
 run it from the step directory with::
 
     make -C steps/aux/hf-export/skypilot test STEP_PYTEST_MARK_EXPR=
@@ -39,7 +39,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

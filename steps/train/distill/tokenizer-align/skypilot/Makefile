@@ -15,9 +15,9 @@
 STEP_NAME := tokenizer-align
 
 # `make test` stays offline by default. The SLURM build test
-# (test/slurm-templated/, `ibm`-marked) submits a real cluster job, so it is
-# deselected with `not ibm` unless asked for. Opt in with
-# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=ibm for only
+# (test/slurm-templated/, `templated_cluster`-marked) submits a real cluster job, so it is
+# deselected with `not templated_cluster` unless asked for. Opt in with
+# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=templated_cluster for only
 # the cluster test). Set BEFORE the include: common.mk also uses `?=`, so this
 # value
 # wins. The expression is bare (no `-m`): common.mk passes it as
@@ -27,6 +27,6 @@ STEP_NAME := tokenizer-align
 # STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS so an exported root-Makefile
 # PYTEST_MARKERS (a bare expression for the repo-root suites) cannot leak into
 # this step's pytest argv.
-STEP_PYTEST_MARK_EXPR ?= not ibm
+STEP_PYTEST_MARK_EXPR ?= not templated_cluster
 
 include ../../../../common.mk
