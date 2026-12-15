@@ -220,3 +220,15 @@ they default `HF_HOME` to `$OUTPUT_ROOT/hf-cache` (a recipe-level default, not
 the step's — the step refuses `hf_offline` without `hf_home`), stage the model
 with hfpull, and their runbooks warm that cache with
 `python scripts/prefetch_datasets.py --hf-home <cache> --benchmark <id>`.
+
+## Gated datasets and models
+
+Hugging Face grants access to a gated repo (gpqa, hle, officeqa, XCOMET-XXL,
+...) by the account that owns `HF_TOKEN`, not by the user the step runs as.
+Accept the terms on the repo's page while signed in as the account that owns
+the token. A fine-grained token also needs "Read access to contents of all
+public gated repos you can access", or it gets a 403 even after the terms are
+accepted. A personal secret (`gb secret create HF_TOKEN`, no `--space`) is fine
+for builds you start yourself. A space secret that others' builds share should
+belong to a shared service account that has accepted the terms itself, so the
+builds don't depend on one person's access.
