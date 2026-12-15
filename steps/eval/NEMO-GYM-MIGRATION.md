@@ -86,13 +86,24 @@ it does support Python 3.13. Options:
 
 | Option | How | Trade-off |
 |---|---|---|
-| A — separate 3.13 env in the image | New venv at `/opt/nemogym` (like `/opt/vllm/.venv`), base stays 3.12 | Smaller blast radius, matches existing pattern, larger image, two Pythons |
+| A — separate 3.13 env in the image | New venv at `/opt/nemogym` (like `/opt/vllm/.venv`) on a uv-managed 3.13 interpreter, base stays 3.12 | Smaller blast radius, matches existing pattern, larger image, two Pythons |
 | B — bump base to 3.13 | `FROM python:3.13-slim-bookworm` for this family only (new base tag) | Simpler inside the image; vLLM 0.33.0 does support 3.13, but bumping the shared bases to 3.13 means a new base image and relocking the vLLM env and core for 3.13, which touches every eval family if done for the shared bases — can be scoped to the nemogym family only |
 
 Recommended: **A** for the first implementation. It keeps the shared bases
 unchanged and isolates the risk. B is viable — vLLM 0.33.0 supports 3.13 — and
 can be scoped to the nemogym family with a family-only base tag to avoid
 touching every family; revisit the choice in §6 Q3.
+
+For option A, the 3.13 interpreter comes from uv's managed Python:
+`uv python install 3.13.<patch>` with the exact patch version pinned in the
+Dockerfile, installed at image build time — no network at run time. This is
+the recommended mechanism, since uv is already pinned in the base image
+(`COPY --from=ghcr.io/astral-sh/uv:...`). The alternative is a
+digest-pinned `python:3.13-slim` stage copied into the image; do not use a
+distro package. Whichever mechanism is chosen, pin it exactly (exact patch
+version for `uv python install`, digest for a `python:3.13-slim` stage) and
+install it at build time only, like the vLLM env — nothing may download a
+Python at run time.
 
 ### Pinning and environments
 
@@ -123,41 +134,63 @@ wire the three Gym processes and the vLLM server.
 
 Benchmarks: human-eval, mbpp, mmlu-pro, gpqa, bigcodebench (including its
 grading — Gym ships it, we do not run it today). These unblock #943.
-`human-eval-tools` and `mbpp-tools` are variants of `human-eval`/`mbpp` and
-move with their base benchmark. `bigcodebench` has no recipe under
-`recipes/evals/nemoskills/` today — it is new in this phase.
+`bigcodebench` has no recipe under `recipes/evals/nemoskills/` today — it is
+new in this phase. `human-eval-tools` and `mbpp-tools` are not in this
+batch; they stay in Phase 2 (they are tool-use variants of
+`human-eval`/`mbpp` and map to the same Gym benchmarks).
 
-Exit: all five run on the SLURM environment, each passes §5 checks
+Exit: all five benchmarks (human-eval, mbpp, mmlu-pro, gpqa, bigcodebench)
+run on the SLURM environment, each passes §5 checks
 (bigcodebench exempt from check 2 per §5), recipes for them exist under the
 new layout and are referenced in `docs/dependency-licenses.md`.
 
 ### Phase 2 — remaining benchmarks, family by family
 
-Migrate the other 29 recipes that have a Gym counterpart (33 of 34 do;
+Migrate the other 29 recipes that have a Gym counterpart (33 of the 34 do;
 `browsecomp-plus` has no counterpart — see §6; of the 33, 4 are already in
-Phase 1 — `human-eval`, `mbpp`, `mmlu-pro`, `gpqa` — leaving 29; `bigcodebench`
-is not among the 34 and is introduced in Phase 1). `human-eval-tools` and
-`mbpp-tools` move with `human-eval`/`mbpp` (they are tool-use variants of the
-same benchmark). Order: non-code benchmarks first, then code-execution and
-RULER last (they need sandbox and larger per-server envs).
+Phase 1 — `human-eval`, `mbpp`, `mmlu-pro`, `gpqa` — leaving 29;
+`bigcodebench` is not among the 34 and is introduced in Phase 1):
+`aa-lcr`, `aime24`, `aime25`, `aime26`, `arena-hard-v2`, `browsecomp`,
+`critpt`, `critpt-tools`, `flores200`, `hle`, `hle-tools`, `hmmt-feb25`,
+`human-eval-tools`, `imo-answerbench`, `livecodebench-v6`, `math-500`,
+`mbpp-tools`, `ns-math-500`, `omniscience`, `omniscience-hallucination`,
+`ruler-64k`, `ruler-128k`, `ruler-256k`, `ruler-512k`, `ruler-1m`, `scicode`,
+`wmt24pp`, `birdbench`, `ifbench`. The `-tools` variants map to the same Gym
+benchmarks as their base recipes. Order: non-code benchmarks first, then
+code-execution and RULER last (they need sandbox and larger per-server envs).
+
+That accounts for all 34: 4 in Phase 1 + 29 in Phase 2 + `browsecomp-plus`
+with no counterpart. (32 are under `recipes/evals/nemoskills/`, plus
+`birdbench` and `ifbench`; the 32 split as 4 in Phase 1, 27 in Phase 2 and
+`browsecomp-plus`.)
 
 Exit: per-family green builds, parity and licence checks passing.
 
 ### Phase 3 — repin and retire
 
-Repin recipes to the new image tags, remove the `compute-eval` workaround
-conditioned on [#995](https://github.com/granite-build/granite.build/pull/995)
-being merged (that PR deletes `compute_eval/releases/` from the `bird`,
-`ifbench` and `nemoskills` images at build time with an assert; without it
-`steps/eval/nemoskills/Dockerfile.gpu` has no deletion and
-`docs/dependency-licenses.md` still describes the data as shipped — in that
-case add the deletion instead of removing a workaround), drop the
-`litellm@1.84.10` purl from the shared `GHSA-g5ff-637f-6q2m` entry in
-`steps/eval/scan-ignore` (issue #769 — the only `scan-ignore` line that lists
-`1.84.10`, alongside `1.80.0` and `1.82.6`; the other `litellm` entries are for
-`tau` at `1.82.6` and `mcpmark` at `1.80.0`) where it is no longer needed, and
-mark the old families deprecated. Old images stay published until every
-recipe that pins them is moved — no deletion in this phase.
+Repin recipes to the new image tags, and mark the old families deprecated.
+Old images stay published until every recipe that pins them is moved — no
+deletion in this phase. Two remaining pieces, handled separately:
+
+- **Compute-eval data** — depends on
+  [#995](https://github.com/granite-build/granite.build/pull/995):
+  - *If #995 is merged by Phase 3:* it deletes `compute_eval/releases/`
+    from the `bird`, `ifbench` and `nemoskills` images at build time with an
+    assert. If the migration added its own temporary `compute-eval` deletion
+    to the `nemogym` image as a stopgap, drop it now that #995 carries the
+    deletion — do not ship two deletions of the same data path.
+  - *If #995 is not merged by Phase 3:* `steps/eval/nemoskills/Dockerfile.gpu`
+    has no deletion and `docs/dependency-licenses.md` still describes the
+    data as shipped. Phase 3 must add the deletion (with an assert) to the
+    `nemogym` image itself — there is no workaround to remove — and update
+    `docs/dependency-licenses.md` to match.
+- **scan-ignore cleanup** — drop the `litellm@1.84.10` purl from the shared
+  `GHSA-g5ff-637f-6q2m` entry in `steps/eval/scan-ignore` (issue #769 — the
+  only `scan-ignore` line that lists `1.84.10`, alongside `1.80.0` and
+  `1.82.6`; the other `litellm` entries are for `tau` at `1.82.6` and
+  `mcpmark` at `1.80.0`) where it is no longer needed. The comment block at
+  the top of that section also mentions `1.84.10` and needs updating along
+  with the purl.
 
 ## 5. Checks per benchmark
 
@@ -191,7 +224,8 @@ recipe is switched:
    or add a Gym benchmark for it?
 2. Should #451's agentic step and this family share one image? If so, which
    agent and sandbox defaults does the shared image carry?
-3. Python 3.13: confirm option A (separate 3.13 venv in the image) vs B
+3. Python 3.13: confirm option A (separate 3.13 venv in the image, on a
+   uv-managed 3.13 interpreter installed at build time) vs B
    (bump base to 3.13). vLLM 0.33.0 already supports 3.13
    (`requires_python >=3.11,<3.15`, abi3 wheel); the `==3.12.*` in
    `images/base/vllm/pyproject.toml` is a repo convention. B means a new base
