@@ -2,6 +2,9 @@
 
 """Unit tests for installing the Slurm login key as SkyPilot's sky-key."""
 
+import base64
+import hashlib
+import logging
 import stat
 from pathlib import Path
 
@@ -66,7 +69,7 @@ def _write_login_key(tmp_path: Path, private: str, name: str = "login.key") -> P
 
 @pytest.fixture(name="home")
 def fixture_home(tmp_path, monkeypatch) -> Path:
-    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "true")
+    monkeypatch.delenv(REUSE_LOGIN_KEY_ENV_VAR, raising=False)
     monkeypatch.setattr("sky.utils.common_utils.get_user_hash", lambda: USER_HASH)
     h = tmp_path / "home"
     h.mkdir()
@@ -89,8 +92,8 @@ def test_installs_login_key_as_sky_key(home, tmp_path, make_key):
     assert stat.S_IMODE(key_dir.stat().st_mode) == 0o700
 
 
-def test_noop_without_flag(home, tmp_path, monkeypatch):
-    monkeypatch.delenv(REUSE_LOGIN_KEY_ENV_VAR)
+def test_noop_when_opted_out(home, tmp_path, monkeypatch):
+    monkeypatch.setenv(REUSE_LOGIN_KEY_ENV_VAR, "false")
     login = _write_login_key(tmp_path, _ed25519_key()[0])
 
     assert install_sky_key(str(login), home=home) is False
@@ -179,18 +182,34 @@ def test_same_key_is_idempotent(home, tmp_path):
     assert sky_key.stat().st_mtime_ns == mtime
 
 
-def test_existing_different_key_is_kept(home, tmp_path):
-    """A key SkyPilot already uses (e.g. for a Kubernetes step) must survive."""
+def test_existing_different_key_is_kept(home, tmp_path, caplog):
+    """A key SkyPilot already uses (e.g. for a Kubernetes step) must survive,
+    with a warning naming both keys, since the launch will append it."""
     key_dir = _key_dir(home)
     key_dir.mkdir(parents=True)
     old_private, old_public = _rsa_pem_key()
     (key_dir / "sky-key").write_text(old_private)
     (key_dir / "sky-key.pub").write_text(old_public + " skypilot\n")
-    login = _write_login_key(tmp_path, _ed25519_key()[0])
+    login_private, login_public = _ed25519_key()
+    login = _write_login_key(tmp_path, login_private)
 
-    assert install_sky_key(str(login), home=home) is False
+    with caplog.at_level(logging.WARNING):
+        assert install_sky_key(str(login), home=home) is False
     assert (key_dir / "sky-key").read_text() == old_private
     assert (key_dir / "sky-key.pub").read_text() == old_public + " skypilot\n"
+
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    message = warning.getMessage()
+    assert str(login) in message
+    assert REUSE_LOGIN_KEY_ENV_VAR in message
+    for public in (old_public, login_public):
+        assert _ssh_keygen_fingerprint(public) in message
+
+
+def _ssh_keygen_fingerprint(public: str) -> str:
+    """The SHA256 fingerprint ``ssh-keygen -l`` prints for ``public``."""
+    digest = hashlib.sha256(base64.b64decode(public.split()[1])).digest()
+    return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
 
 
 def test_existing_equal_key_counts_as_installed(home, tmp_path):

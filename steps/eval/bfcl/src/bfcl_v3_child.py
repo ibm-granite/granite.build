@@ -342,7 +342,7 @@ class VLLMTokens:
         try:
             out = self._json(url, {"model": self.model, "prompt": prompt, "add_special_tokens": False})
         except EndpointError as e:
-            # vLLM 0.27.1's /tokenize never length-checks (its TokenizeParams has no
+            # vLLM 0.33.0's /tokenize never length-checks (its TokenizeParams has no
             # max_total_tokens; read from its source), so an over-length prompt is counted,
             # sent and rejected with a 400, scored as the entry's wrong answer as in BFCL's
             # prompt mode. Should a later vLLM reject it here with its over-length 400, keep

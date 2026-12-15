@@ -66,6 +66,14 @@ def _cpu(f: str) -> str:
     return f"{REG}/steps/eval/{f}/images/cpu:v1"
 
 
+def _base_gpu() -> str:
+    return f"{REG}/steps/eval/images/base/gpu:v1"
+
+
+def _base_cpu() -> str:
+    return f"{REG}/steps/eval/images/base/cpu:v1"
+
+
 @pytest.fixture
 def evaldir(tmp_path: pathlib.Path) -> pathlib.Path:
     if shutil.which("make") is None:
@@ -73,6 +81,19 @@ def evaldir(tmp_path: pathlib.Path) -> pathlib.Path:
     d = tmp_path / "steps" / "eval"
     d.mkdir(parents=True)
     shutil.copy(EVAL_MAKEFILE, d / "Makefile")
+    # The Makefile includes images/base/digests.mk and hashes the lock files;
+    # copy them so the temp tree can be parsed (do not weaken the Makefile).
+    for rel in (
+        "images/base/digests.mk",
+        "src/core/pyproject.toml",
+        "src/core/uv.lock",
+        "images/base/vllm/pyproject.toml",
+        "images/base/vllm/uv.lock",
+    ):
+        src = REPO_ROOT / "steps" / "eval" / rel
+        dst = d / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dst)
     scripts = tmp_path / "steps" / "scripts"
     scripts.mkdir()
     for name, body in (
@@ -235,3 +256,73 @@ def test_publish_images_leaves_no_temp_list(evaldir, tmp_path):
     proc = _make(evaldir, "publish-images", TMPDIR=str(env_tmp))
     assert proc.returncode == 0, proc.stderr
     assert not list(env_tmp.iterdir())
+
+
+def test_publish_image_base_gpu_attaches_the_sbom_after_its_push(evaldir):
+    proc = _make(evaldir, "publish-image-base-gpu")
+    assert proc.returncode == 0, proc.stderr
+    assert _pushes(evaldir) == [_base_gpu()]
+    assert _log(evaldir, "sbom") == [_base_gpu()]
+
+
+def test_publish_image_base_gpu_a_failed_sbom_names_its_retry_target(evaldir):
+    proc = _make(evaldir, "publish-image-base-gpu", FAKE_SBOM_FAIL=_base_gpu())
+    assert proc.returncode != 0
+    assert _pushes(evaldir) == [_base_gpu()]
+    assert "make sbom-image-base-gpu" in proc.stderr
+
+
+def test_publish_images_base_pushes_both_before_any_sbom(evaldir):
+    refs = [_base_gpu(), _base_cpu()]
+    proc = _make(evaldir, "publish-images-base")
+    assert proc.returncode == 0, proc.stderr
+    assert _pushes(evaldir) == refs
+    assert _log(evaldir, "sbom") == refs
+
+
+def test_publish_images_base_a_failed_push_still_attaches_first_sbom(evaldir):
+    proc = _make(evaldir, "publish-images-base", FAKE_PUSH_FAIL=_base_cpu())
+    assert proc.returncode != 0
+    assert _pushes(evaldir) == [_base_gpu(), _base_cpu()]
+    assert _log(evaldir, "sbom") == [_base_gpu()]
+    assert "a push failed" in proc.stderr
+
+
+def test_make_parses_without_digests_mk_and_the_locks(evaldir):
+    # A tree without images/base/digests.mk (before the bases are published) or
+    # the lock files must still run every make target that parses the Makefile:
+    # `help` exits 0 with no `cat:` errors or "No such file" on stderr. Building
+    # there still refuses (require-eval-base, require-lock-sha), so a -include
+    # and the silenced `cat` weaken nothing.
+    for rel in (
+        "images/base/digests.mk",
+        "src/core/pyproject.toml",
+        "src/core/uv.lock",
+        "images/base/vllm/pyproject.toml",
+        "images/base/vllm/uv.lock",
+    ):
+        (evaldir / rel).unlink()
+    proc = _make(evaldir, "help")
+    assert proc.returncode == 0, proc.stderr
+    assert "cat:" not in proc.stderr
+    assert "No such file" not in proc.stderr
+
+
+def test_push_image_base_cpu_refuses_without_scan(evaldir):
+    # Run without SKIP_SCAN=true or PUSH_AFTER_SCAN=1: the push target must refuse.
+    log = evaldir.parents[1] / "bin"
+    base_env = {k: v for k, v in os.environ.items() if k not in _MAKE_VARS + _ENV_VARS}
+    base_env.update(PATH=f"{log}{os.pathsep}{os.environ['PATH']}", FAKE_LOG=str(log))
+    proc = subprocess.run(
+        ["make", "push-image-base-cpu", f"REGISTRY={REG}", "IMAGE_VERSION=v1"],
+        cwd=evaldir,
+        env=base_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "publish-image-base-cpu" in proc.stderr
+    assert _pushes(evaldir) == []
+    assert _log(evaldir, "sbom") == []
