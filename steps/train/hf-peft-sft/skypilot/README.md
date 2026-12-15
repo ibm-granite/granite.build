@@ -488,7 +488,7 @@ Marked `templated_cluster`. Skips until `make templated-envs` has rendered the
 `skypilot-slurm` environment, and in CI. The environment authenticates with the
 space secret its parameter file's `SSH_KEY_SECRET` names (`IdentityKey`, #519), so
 the space the test runs in must hold it
-(`gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key`). A cold
+(`gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<cluster>.key`). A cold
 image cache adds an import job before the GPU jobs (see
 [the site image cache](#the-site-image-cache)).
 

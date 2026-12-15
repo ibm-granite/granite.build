@@ -39,7 +39,7 @@ rendered the environment, and in CI/CD):
 ```python
 from libgbtest.templated_envs import requires_templated_env
 
-@requires_templated_env("skypilot-slurm")  # or "skypilot-lsf"
+@requires_templated_env("skypilot-slurm")  # or "lsf" (native LSF)
 ```
 
 The environment authenticates with the space secret its parameter file's `SSH_KEY_SECRET`
