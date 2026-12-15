@@ -1,6 +1,6 @@
 # Spaces for `gbserver create-spaces --spaces-path samples/config/create-spaces.yaml`.
 # Replace the placeholder URIs with your own space repos. Without --spaces-path,
-# create-spaces registers only the predefined public space (PUBLIC_SPACE_GIT_URI).
+# create-spaces registers only the public space, from GBSERVER_PUBLIC_SPACE_GIT_URI.
 # See docs/spaces/README.md and docs/cli/gbserver-cli-reference.md.
 spaces:
   # The space builds use when they name no other. Its repo holds the shared
@@ -12,8 +12,9 @@ spaces:
     # Omit it to let the server resolve and cache it on the first push.
     # hf_default_resource_group_id: "0123456789abcdef01234567"
     # Optional: the group that id is for. The server uses the id only while
-    # this matches the default group's name as it derives it.
-    # hf_default_resource_group_name: "<org>-<space>"
+    # this matches the name it derives: gbspace-<space name>, plus
+    # -<suffix> when the deployment sets hf_resource_group_suffix.
+    # hf_default_resource_group_name: "gbspace-public"
   # Another space, for a team or for testing, with its own repo.
   - name: "testspace"
     git_repo_uri: "https://github.example.com/<org>/<test-space-repo>"
