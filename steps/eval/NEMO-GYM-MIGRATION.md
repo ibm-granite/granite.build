@@ -209,16 +209,22 @@ recipe is switched:
    ±2 percentage points for accuracy/win-rate, or within the existing
    `pass@k` variance for `k>1`; record the reference model, the two scores
    and the delta in the PR description. `bigcodebench` has no NeMo-Skills
-   recipe under `recipes/evals/nemoskills/` and no baseline to compare against.
-   Its parity check is against published reference numbers for the same model
-   and protocol (e.g. the model card or the BigCodeBench leaderboard), within
-   the same ±2 percentage points tolerance as above. The repo's only
-   `olmes-bigcodebench` recipes (the `recipes/granite4-350m/lsf/*` Sage
-   BigCodeBench targets via `space://steps/sage-eval`, which also need an
-   external BigCodeBench server via `OE_EVAL_BCB_API_URL`) are LSF recipes
-   being retired in #943 and hold no results, so they are not a baseline. If no
-   published number exists for the model, exempt it from this check, record
-   why there is no baseline, and require only a grading sanity check.
+   recipe under `recipes/evals/nemoskills/` and no NeMo-Skills baseline to
+   compare against. Its parity check is against the `olmes-bigcodebench`
+   result from the distill eval recipes for the same model, where one
+   exists (`EVAL_CATALOG` entries `olmes-bigcodebench` in
+   `recipes/distill/distill-eval/parameters.yaml` and
+   `recipes/distill/distill/parameters.yaml` — image `sage-py311-olmes`,
+   script `code_olmes_bigcodebench_slim.sh`, needing a running BigCodeBench
+   server via `OE_EVAL_BCB_API_URL`). Note that OLMES and NeMo-Gym may
+   differ in prompt and protocol, so the tolerance may need to be wider
+   than ±2 percentage points; any widened tolerance must be stated in the
+   PR. If no `olmes-bigcodebench` result exists for the model, fall back to
+   published reference numbers for the same model and protocol (e.g. the
+   model card or the BigCodeBench leaderboard). If neither exists, exempt
+   `bigcodebench` from this check, record why there is no baseline, and
+   require only a grading sanity check. No benchmark results are stored in
+   the repo.
 3. **Scan gate** — `make scan-deps` and `make scan-image-nemogym` (and
    `scan-image-cpu-nemogym` if there is a CPU image) pass without new
    `scan-ignore` entries, or with entries justified as for the other families.
