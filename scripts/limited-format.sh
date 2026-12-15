@@ -40,7 +40,7 @@ files=()
 while IFS= read -r -d '' x; do
     files+=("${x}")
 done < "${difflist}"
-# To format against `dev` instead, change `main...HEAD` above.
+# To format against another base branch, change `main...HEAD` above.
 
 if [[ "${#files[@]}" -eq 0 ]]; then
     echo "no changed files vs main; nothing to format"
