@@ -24,7 +24,7 @@ Run it with::
 CI (``requires_templated_env``). The environment names its SSH key as a space
 secret (its parameter file's ``SSH_KEY_SECRET``; ``BV_SSH_PRIVATE_KEY`` for
 BlueVela, created with
-``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``), so the
+``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``), so the
 space this test runs in must hold that secret.
 """
 

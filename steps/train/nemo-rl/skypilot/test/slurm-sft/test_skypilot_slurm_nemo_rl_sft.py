@@ -12,13 +12,12 @@ produces a non-empty HF dir, and the ``model`` artifact is registered from the
 step's marker.
 
 **Real cluster — never runs by accident.** It is extended-suite only, marked
-``templated_cluster`` (it needs a templated cluster), and skips unless
-``~/.ssh/ibm-bluevela.key`` exists on the host — the key the shared
-environment's ``BV_SSH_PRIVATE_KEY`` space secret is created from
-(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
-the environment resolves the secret, never an on-host path, so the space this
-test runs in must hold that secret. It also skips in CI, which has no key
-on the host.
+``templated_cluster`` (it needs a templated cluster), and skips until
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment
+(``requires_templated_env``), and in CI/CD. The environment authenticates with the
+``BV_SSH_PRIVATE_KEY`` space secret, never an on-host key file, so the space this
+test runs in must hold that secret, created once with
+``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``.
 
 Fixtures (build.yaml/buildtest.yaml) live in the ``test-data/`` dir mirroring this
 file, resolved by the repo's ``test/`` <-> ``test-data/`` helper so the pairing

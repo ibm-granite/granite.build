@@ -100,8 +100,10 @@ can succeed (see the last bullet). To run it:
 
 ### slurm-sft (real BlueVela SLURM)
 
-Marked `templated_cluster`. Skips unless the BlueVela key for the shared `granitebuild` functional
-ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on CI. It
+Marked `templated_cluster`. Skips until `make templated-envs` has rendered the `skypilot-slurm`
+environment, and in CI. The environment authenticates with the `BV_SSH_PRIVATE_KEY`
+space secret, never an on-host key file, so the space the test runs in must hold it
+(`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key`). It
 runs against `space://home/environments/skypilot-slurm` and needs:
 
 - The step's image in bluevela's shared image cache

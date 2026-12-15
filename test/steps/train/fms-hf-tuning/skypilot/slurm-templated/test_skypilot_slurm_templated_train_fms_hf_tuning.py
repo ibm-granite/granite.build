@@ -10,13 +10,12 @@ onto shared /proj, the image runs under Pyxis from the shared .sqsh cache, and
 each `model` artifact plus the peft_method/fms_hf_tuning_version metadata are
 recorded.
 
-A templated cluster reached through the local space, so marked `templated_cluster`. Skips unless
-``~/.ssh/ibm-bluevela.key`` exists on the host — the key the shared environment's
-``BV_SSH_PRIVATE_KEY`` space secret is created from
-(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
-the environment resolves the secret, never an on-host path, so the space this
-test runs in must hold that secret. Also skips in CI/CD, which has no key on
-the host. The image comes from the environment's shared .sqsh cache
+A templated cluster reached through the local space, so marked `templated_cluster`. Skips until
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment
+(``requires_templated_env``), and in CI/CD. The environment authenticates with the
+``BV_SSH_PRIVATE_KEY`` space secret, never an on-host key file, so the space this
+test runs in must hold that secret, created once with
+``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``. The image comes from the environment's shared .sqsh cache
 (slurm_image_cache): a cold cache imports it once in a CPU job before the
 GPU job starts.
 """

@@ -325,8 +325,10 @@ reuses the published image.
 
 ### slurm-templated
 
-Marked `templated_cluster`. Skips unless the BlueVela key for the `granitebuild` functional ID is
-at `~/.ssh/ibm-bluevela.key`, and skips in CI. A cold image cache adds an
+Marked `templated_cluster`. Skips until `make templated-envs` has rendered the `skypilot-slurm`
+environment, and in CI. The environment authenticates with the `BV_SSH_PRIVATE_KEY`
+space secret, never an on-host key file, so the space the test runs in must hold it
+(`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key`). A cold image cache adds an
 import job before the GPU job (about 10 minutes, plus CPU-partition queueing; see
 [BlueVela image cache](#bluevela-image-cache)).
 

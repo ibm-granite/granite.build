@@ -21,9 +21,8 @@ of torch. Ten instances make the score noisy; reaching SUCCESS proves:
 It uses the step's local space and the in-repo environment
 ``space://home/environments/skypilot-slurm``, so the step resolves from this
 source tree. That environment logs in as the shared functional ID with the key in
-the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space from
-``~/.ssh/ibm-bluevela.key``
-(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``). It
+the ``BV_SSH_PRIVATE_KEY`` space secret, created once in the local space
+(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``). It
 also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (default
 ibm-research).
 
@@ -83,7 +82,7 @@ def _templated_env_secret_present() -> bool:
     not _templated_env_secret_present(),
     reason=(
         f"no {_SECRET} secret in the local '{_SPACE_NAME}' space "
-        f"(gb secret create {_SECRET} --from-file ~/.ssh/ibm-bluevela.key)"
+        f"(gb secret create {_SECRET} --from-file ~/.ssh/<cluster>.key)"
     ),
 )
 @requires_templated_env("skypilot-slurm")

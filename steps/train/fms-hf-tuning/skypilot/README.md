@@ -451,7 +451,7 @@ UP (removed with `sky down`). If a BlueVela run fails that way, rerun it, and ru
 ```bash
 # aws (costs money)
 AWS_PROFILE=gb-skypilot PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/aws
-# BlueVela (needs ~/.ssh/ibm-bluevela.key and the BV_SSH_PRIVATE_KEY space secret)
+# BlueVela (needs the BV_SSH_PRIVATE_KEY space secret)
 env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-templated
 ```
 
