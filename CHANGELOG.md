@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
+  `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
+  benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
+  on the templated `skypilot-slurm` environment), the setup (render the environment,
+  start gbserver on a space defining `SKYPILOT_SLURM_ENVIRONMENT_URI`, add the space
+  secrets the recipes read, listed by name), where the site values come from (the
+  environment and its variables, with the `--param` overrides; no site file), the
+  per-run parameters every recipe needs (`OUTPUT_ROOT`; multi-challenge's
+  `SCORE_REMOTE_HOST` / `GENERATION_PATH` for its local-scoring builds), a running
+  example with `LIMIT` for a quick functional check, and the full recipe table by
+  family with each family's notes.
+
 - **Native-LSF environment template and `command` step (#915)**: a template for the native
   `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
   `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
@@ -20,9 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
   retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
   the native-LSF build test moved back from the internal repo as
-  `test/integration/ibm/buildrunner/lsf/test_1step.py`, on that step and the template. It skips
-  until the environment is rendered. The step-URI resolution unit test now also checks the IBM
-  buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  `test/integration/standalone/buildrunner/lsf/test_1step.py` (moved there by #957), on that step
+  and the template. It skips until the environment is rendered. The step-URI resolution unit test
+  now also checks the templated-environment buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
   (#916).
 
 - **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
@@ -48,13 +60,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
   **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
   `make templated-envs`, which otherwise fails naming it.
+- **SLURM build tests for the distill steps and hf-export (#945)**: in each of
+  `steps/train/distill/{data-prep,logit-distill,student-sft,teacher-divergence,
+  tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
+  build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
+  `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
+  its LSF build test were removed (SkyPilot-LSF support was removed in #942). The
+  SkyPilot-LSF `sft-smoke` recipe (`recipes/granite4-350m/lsf/sft-smoke/`) was removed
+  with it; `recipes/distill/distill` is its SLURM counterpart, running the same
+  data-prep → tokenizer-align → student-sft chain. Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
+  `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
+  and name it in `align_config.chat_template`, so the retagged student carries
+  a real `{% generation %}` template and `data-prep`'s corpus job can derive
+  assistant masks from it. The template is the single copy in
+  `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
+  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
+  `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
+  `test/libgbtest/fixture_render.py`; no image is involved. The five fixtures
+  that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
+  and hf-export) pull `HuggingFaceTB/everyday-conversations-llama3.1-2k` (#836):
+  its `messages` column is already in data-prep's format (string
+  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0. The
+  Hub dataset is a directory of Parquet files, but
+  `data-prep`'s `--dataset` only reads a `.jsonl` file, so each fixture has a
+  `dataset-jsonl` target that runs `space://steps/command` on the CPU partition
+  (using the data-prep CPU image
+  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
+  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
+  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of
+  `{"messages": [...]}`; the `corpus` target binds that file.
 - **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
   SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
   no longer name BlueVela's partitions or GPU. A CPU-only target sets
   `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
   environment's GPU partition applies) and requests
   `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
-  zones and accelerators out of them. The LSF tests are unchanged.
+  zones and accelerators out of them.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support
@@ -143,6 +185,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Granite 4.0 prompt format; with `temperature=0.001` it reproduces the granite-4.0-micro
   and granite-4.0-h-small model cards' BFCL v3 numbers within 0.4 points). Recipe
   `recipes/evals/bfcl/bfcl-v3`; the SLURM build test covers both handlers.
+- **Shared base images for the eval families** — `steps/eval/images/base/{gpu,cpu}`
+  (`make -C steps/eval images-base REGISTRY=...`): what every family image installs
+  anyway, carried once so a family rebuild stops reinstalling it (~9 GB on GPU). Both
+  bases carry the core's dependencies in the harness venv. The GPU base also carries
+  vLLM 0.33.0 in a virtualenv of its own, `/opt/vllm/.venv`, resolved from
+  `images/base/vllm/{pyproject.toml,uv.lock}` at the distill GPU image's torch,
+  transformers and tokenizers versions: vLLM >= 0.32 cannot share an environment with
+  the harnesses (its `mcp` and `filelock` floors clash with nemo-skills' and
+  bfcl-eval's pins). Its binary is exposed as `GRANITE_EVALS_VLLM` rather than on
+  `PATH`. Both venvs are built in one `RUN` from one shared uv cache with
+  `UV_LINK_MODE=hardlink`, so a package both install is stored once. The bases are
+  gated like the family images (`scan-deps` covers both locks) and labelled with a
+  lock hash (`org.granitebuild.eval-lock-sha256`) and `org.granitebuild.vllm-version`;
+  a build with an empty lock hash is refused. `test/unit/asset/test_eval_base_shared_set.py`
+  compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
+  and checks the vLLM lock against the version label and the distill stack; CI installs
+  a pinned uv to run it. The families build on the bases from the vLLM raise (#768)
+  onward. The bases are published with SBOMs like the family images
+  (`publish-image-base-gpu|cpu` / `sbom-image-base-gpu|cpu`, `publish-images-base`
+  with `fleet-push`), and the license audit in `docs/dependency-licenses.md` covers
+  them.
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
@@ -182,6 +245,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments. See `docs/spaces/README.md`.
 
 ### Changed
+
+- **The eval recipes' partition parameters are `GPU_PARTITION` and `CPU_PARTITION` (#966)**:
+  the SLURM eval recipes' `QUEUE` and `CPU_QUEUE` parameters — the GPU targets' zone and the
+  CPU-only score targets' — are renamed to `GPU_PARTITION` and `CPU_PARTITION`, after the
+  environment variables they default to. **Breaking:** `--param QUEUE=<partition>` and
+  `--param CPU_QUEUE=<partition>` no longer apply to the eval recipes; use
+  `--param GPU_PARTITION=<partition>` and `--param CPU_PARTITION=<partition>` instead.
+
+- **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
+  IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
+  `test/integration/standalone/buildrunner/lsf/`, and
+  `.../ibm/buildrunner/skypilot/slurm_templated/` is
+  `.../standalone/buildrunner/skypilot_slurm_templated/`, with their fixtures moved the same way
+  under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
+  `requires_templated_env` gating, so they still skip until a template is rendered. Select them
+  by the new paths. The `skypilot_slurm_templated/1step` fixture's `command` step now sets
+  `launcher_config.sbatch_options.time: "00:45:00"`, so SLURM's backfill scheduler can start it
+  early instead of queueing it behind higher-priority work for the partition's maximum time
+  limit. Its `timeout_minutes` rises from 30 to 45 (pytest timeout 3000s): the build is three
+  separate SLURM jobs, each of which queues and sets up its node. The SkyPilot-LSF
+  `skypilot/lsf_templated/` tests and fixtures are deleted rather than moved: SkyPilot-LSF
+  support was removed (#942), so they could no longer run (#741).
+
+- **The `skypilot-slurm` template's I/O steps get a SLURM time limit (`IO_TIME_LIMIT`, default
+  45 minutes) and the CPU partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also
+  set `launcher_config.sbatch_options.time` from the new optional `IO_TIME_LIMIT` parameter
+  (default `"00:45:00"`), and new `s3pull` and `s3push` entries set the same limit and
+  `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's `MaxTime` (days
+  on some sites), so these small jobs could not backfill and waited on `Priority` even with idle
+  nodes. The limit counts from when the job starts (container import, SkyPilot runtime setup,
+  then the transfer), not queue time. A build can't set these auto-queued steps' launcher config,
+  so a site that moves very large models sets `IO_TIME_LIMIT` in its parameter file. Keep it at
+  or below the CPU partition's `MaxTime`: SkyPilot does not clamp it, so a larger value leaves the
+  jobs pending or rejected. **Behavior change:** the S3 pull and push jobs now run on the CPU
+  partition instead of the environment's default GPU partition. A transfer that runs past the
+  limit is killed by SLURM and, since these steps always retry, relaunched up to the
+  environment's `retry.max_retries` times (20 in this template), so a limit that is too small
+  shows up as repeated relaunches rather than one clear failure. `dpk` gets no default, since a
+  data-processing job can legitimately run longer. **Upgrade:** re-run `make templated-envs`.
+  Existing parameter files keep rendering without `IO_TIME_LIMIT`.
 
 - **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
   multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
@@ -305,6 +408,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `space://home/environments/skypilot-slurm`; a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
+- **The eval images serve with vLLM 0.33.0, from the shared base images (#768).** The
+  `serve` extra (vllm==0.27.1) leaves the shared eval lock: vLLM cannot share the
+  harness venv (its `mcp` and `filelock` floors clash with nemo-skills' and bfcl-eval's
+  pins), so it lives in the GPU base image's venv of its own and
+  `granite_evals/serving.py` starts it through `GRANITE_EVALS_VLLM`. The harness venv
+  instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
+  family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
+  0.23.2 → 0.23.3 (triton and the CUDA wheels with them); the CPU images of bird, ifbench
+  and nemoskills move the same, and swebench's and tau's tokenizers only. The CUDA runtime
+  stays at 13.0 (cuda-toolkit 13.0.3.0, which torch 2.13.0 already depended on), so the
+  minimum NVIDIA driver the images need is unchanged. Every family Dockerfile now
+  builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
+  only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
+  cannot carry an overlay whiteout, the image gate refuses an image with one, and a
+  family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
+  accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
+  still records vLLM's version, read from its venv without importing it.
+- **The eval bases were rebuilt from 1cb43cf5 and republished (#877, #949).** The GPU
+  and CPU base images picked up Debian security fixes (glibc and util-linux, and
+  on GPU the kernel headers) and the enroot `.deb` sha256 check, and were published on
+  2026-12-10; their SBOMs were attached later to the already-published digests,
+  without a rebuild or a new tag. `images/base/digests.mk` names the
+  rebuilt bases by digest; the family images build FROM them, and the license
+  audit covers the two bases.
 - **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
   lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
   where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs

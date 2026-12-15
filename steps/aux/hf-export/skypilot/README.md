@@ -42,12 +42,25 @@ schema shared with `steps/train/distill/src/.../step_state.py`.
 
 ```bash
 make test                          # contract + unit tests, no cluster needed
-GB_STEP_BLUEVELA_BUILD=1 make test # + the end-to-end run on BlueVela
 ```
 
-The end-to-end test is `test/lsf/test_skypilot_lsf_hf_export.py`, with fixtures in
-`test-data/lsf/`. Without `GB_STEP_BLUEVELA_BUILD=1`, or when the BlueVela login node is
-unreachable, it skips.
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_hf_export.py` runs the full
+train → export pipeline on the SLURM cluster, via the templated `skypilot-slurm`
+environment. Four things gate it: `requires_templated_env("skypilot-slurm")` skips it
+unless that environment is rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it;
+this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
+stays offline even where the environment is rendered; and the class is
+`@extended_testing_only` (the `extended` marker), so the repo's quick and PR
+selections deselect it (`-m "... and not extended"`) — it runs in the extended
+suite (`make extended-tests` at the repo root) or under an explicit `-m` that
+leaves `extended` in. Opt in with
+`make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
+test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
+the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
+`PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
 
 ## Image and publishing
 

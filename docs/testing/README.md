@@ -93,7 +93,7 @@ The two you'll reach for most:
 
 - **`ibm`** — requires **IBM infrastructure**: IBM's network, clusters or accounts. Here that is
   only the build tests that run on BlueVela: the integration tests under
-  `test/integration/ibm/` and the step tests.
+  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step tests.
   Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
   [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
 - **`ibm_extra(<module>, ...)`** — needs an optional package (e.g.
@@ -276,9 +276,9 @@ test/
 ├── unit/                  # unit tests
 ├── integration/
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
-│   ├── ibm/               # @pytest.mark.ibm — the BlueVela build tests (buildrunner/skypilot/)
 │   ├── messaging/         # NATS / RabbitMQ messaging
-│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials)
+│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials;
+│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.ibm, templated envs)
 └── e2e/                   # end-to-end
 ```
 
@@ -375,11 +375,17 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the BlueVela tests:
 
-- the integration tests under `test/integration/ibm/buildrunner/skypilot/{slurm_templated,lsf_templated}/`
-- the native-LSF integration test `test/integration/ibm/buildrunner/lsf/test_1step.py`, on the
+- the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
+- the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
+
+`skypilot_slurm/` and `skypilot_slurm_templated/` sit side by side under
+`test/integration/standalone/buildrunner/` but target different clusters: `skypilot_slurm/` runs
+against the local slurm-docker cluster (`make integration-test`, no site credentials), while
+`skypilot_slurm_templated/` runs against a real site through the rendered `skypilot-slurm`
+template and skips until that template is rendered.
 
 To run them, render the environments once (and again after editing a parameter file or pulling a
 template change), define the secrets the parameter files name, and then run the tests as usual:
@@ -393,7 +399,7 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 # its published copy, or an integration test, by path: no make test target selects `ibm`
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-templated/
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/ibm/buildrunner/skypilot/slurm_templated/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
@@ -404,6 +410,26 @@ also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster cre
 
 Run BlueVela tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
+
+## Build-test fixture placeholders
+
+Like the `__GBTEST_HF_PUSH_ORG__` / `__GBTEST_HF_PUSH_RUN__` placeholders in
+`test/libgbtest/hfpush.py` (replaced at run time with the push org and a per-run
+suffix) and `__GBTEST_S3_RUN__` in `test/libgbtest/s3.py`, a fixture may mount a
+local test-data file via SkyPilot `file_mounts` with
+`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py` for
+`repo_root()` and `GBTEST_REPO_ROOT`). The harness renders the `build.yaml`
+automatically before the build runs — in
+`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), which every build
+test that goes through the harness's build-test runner passes — so fixtures do
+not need their own rendering and the same replacement covers pytest classes,
+published copies, step-local tests, and the `gbtest` CLI. A test that calls
+`_run_build_test_build` directly instead (for example
+`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
+keeps the literal placeholder. The only file currently mounted this way is the
+distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
+template.
 
 ## Build-level tests: `gbtest`
 

@@ -8,6 +8,7 @@ End-to-end build tests.
 
 import os
 import re
+import tempfile
 import threading
 from abc import abstractmethod
 from datetime import timedelta
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, List, Optional, Self, Union
 
 import pytest
 import yaml
+from libgbtest import fixture_render
 from libgbtest.abort_cleanup import (
     CleanupWatchdog,
     SerializedCleanup,
@@ -640,63 +642,82 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
         self.class_tested = tested_class
         logger.info(f"Testing build {test_spec}")
         build_yaml = test_spec.build_yaml
-        space = self._check_and_setup_space(test_spec)
-        logger.info(f"Creating the build")
-        stored_build = StoredBuild.create(
-            name="test",
-            space_name=space.name,
-            source_uri="",
-            username=GBTEST_USER_NAME,  # No @, only characters allowed in openshift labels (for now)
-            build_yaml_path=build_yaml,
-            targets=test_spec.targets,
-        )
-        logger.info(f"Done creating the build")
-        timeout_seconds = build_count * test_spec.timeout_minutes * 60
-        self._set_wait_deadline(timeout_seconds)
-
-        if test_spec.simulate_step_failure:
-            enable_failure_simulation()
-
+        # Single point every build test passes through: render __GBTEST_REPO_ROOT__
+        # (via libgbtest.fixture_render) before the build is created. This covers
+        # pytest classes, published copies, step-local tests, and the gbtest CLI.
+        # Relative file:// URIs inside the build.yaml are preserved by mirroring
+        # the original's parent directory into the temp dir when the file is
+        # build.yaml (see fixture_render.maybe_render_repo_root_build_yaml); the
+        # archived build dir then resolves identically to the original.
+        _render_tmp: tempfile.TemporaryDirectory | None = None
         try:
-            build_ids = []
-            if (
-                tested_class == ClassTestedEnum.TEST_BUILDRUNNER
-                or tested_class == ClassTestedEnum.TEST_BUILDRUNNERJOB
-            ):
-                assert (
-                    build_count == 1
-                ), "Build runner/job tests do not support more than 1 build (yet)."
-                stored_build.status = (
-                    Status.PENDING
-                )  #  BuildRunner handles, FAILED and PENDING.  Here we just do a normal PENDING.
-                build_ids = self._run_build_test_build(
-                    stored_build,
-                    tested_class,
-                    test_cancel,
-                    test_spec.expected_status,
-                    timeout_seconds,
-                    space_uri=test_spec.space_uri,
+            _src = Path(build_yaml)
+            _rendered, _render_tmp = fixture_render.maybe_render_repo_root_build_yaml(
+                _src
+            )
+            build_yaml = str(_rendered)
+            space = self._check_and_setup_space(test_spec)
+            logger.info(f"Creating the build")
+            stored_build = StoredBuild.create(
+                name="test",
+                space_name=space.name,
+                source_uri="",
+                username=GBTEST_USER_NAME,  # No @, only characters allowed in openshift labels (for now)
+                build_yaml_path=build_yaml,
+                targets=test_spec.targets,
+            )
+            logger.info(f"Done creating the build")
+            timeout_seconds = build_count * test_spec.timeout_minutes * 60
+            self._set_wait_deadline(timeout_seconds)
+
+            if test_spec.simulate_step_failure:
+                enable_failure_simulation()
+
+            try:
+                build_ids = []
+                if (
+                    tested_class == ClassTestedEnum.TEST_BUILDRUNNER
+                    or tested_class == ClassTestedEnum.TEST_BUILDRUNNERJOB
+                ):
+                    assert (
+                        build_count == 1
+                    ), "Build runner/job tests do not support more than 1 build (yet)."
+                    stored_build.status = (
+                        Status.PENDING
+                    )  #  BuildRunner handles, FAILED and PENDING.  Here we just do a normal PENDING.
+                    build_ids = self._run_build_test_build(
+                        stored_build,
+                        tested_class,
+                        test_cancel,
+                        test_spec.expected_status,
+                        timeout_seconds,
+                        space_uri=test_spec.space_uri,
+                    )
+                elif tested_class == ClassTestedEnum.TEST_BUILDWATCHER:
+                    stored_build.status = (
+                        Status.SUBMITTED
+                    )  #    Buildwatcher handles SUBMITTED builds.
+                    build_ids = self.__run_buildwatcher_test_build(
+                        test_spec,
+                        stored_build,
+                        build_count,
+                        test_cancel,
+                        test_spec.expected_status,
+                        timeout_seconds,
+                    )
+
+                else:
+                    assert False, "Did not get a known test class type enum"
+
+                self._verify_build_results(
+                    build_ids, test_spec, tested_class, test_cancel
                 )
-            elif tested_class == ClassTestedEnum.TEST_BUILDWATCHER:
-                stored_build.status = (
-                    Status.SUBMITTED
-                )  #    Buildwatcher handles SUBMITTED builds.
-                build_ids = self.__run_buildwatcher_test_build(
-                    test_spec,
-                    stored_build,
-                    build_count,
-                    test_cancel,
-                    test_spec.expected_status,
-                    timeout_seconds,
-                )
 
-            else:
-                assert False, "Did not get a known test class type enum"
-
-            self._verify_build_results(build_ids, test_spec, tested_class, test_cancel)
-
+            finally:
+                disable_failure_simulation()
         finally:
-            disable_failure_simulation()
+            if _render_tmp is not None:
+                _render_tmp.cleanup()
 
     def _verify_build_cancellations(self: Self, build_ids: list[str]) -> None:
         for build_id in build_ids:

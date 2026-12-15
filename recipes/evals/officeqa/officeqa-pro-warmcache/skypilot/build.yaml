@@ -53,7 +53,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
     officeqa-pro-warmcache:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -86,6 +86,6 @@ granite.build:
             hf_offline: "$${HF_OFFLINE}"
             launcher_config:
               resources:
-                zone: "$${CPU_QUEUE}"
+                zone: "$${CPU_PARTITION}"
                 memory: $${SCORE_MEMORY}
                 cpus: "$${SCORE_CPUS}"

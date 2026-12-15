@@ -179,6 +179,6 @@ where the cluster forces it:
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | NGC registry ref (pulled at launch) | same ref, launched from the environment's shared `.sqsh` cache |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`) |
+| GPU | `A10G:1` | `{{ environment.variables.GPU_TYPE }}:1` (the environment's GPU model) |
 | `step_count` | 1 (aws stages `hf://` inline) | 2 (separate hfpull step) |
 | Hub push | yes (`hf_output_repo`) | no |
