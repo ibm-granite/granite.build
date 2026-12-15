@@ -15,6 +15,8 @@ benchmark runtime those images are built from, and the image recipes themselves.
 | `scripts/prefetch_datasets.py` | Pins and pre-fetches the HF datasets into a cache the (offline) jobs read. |
 | `eval-example/` | The framework's generic eval exemplar step — pre-existing, not one of the granite-evals families. |
 
+Planned migration from NeMo-Skills to NeMo-Gym: [NEMO-GYM-MIGRATION.md](NEMO-GYM-MIGRATION.md).
+
 The eleven families — `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`,
 `nemoskills`, `officeqa`, `swebench`, `tau`, `tbench` — exist because
 the upstream harnesses' own dependencies conflict (see the `[tool.uv]` conflicts
