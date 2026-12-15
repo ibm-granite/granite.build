@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/run-eval.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_divergence.py` | here, a near-verbatim port | **upstream**, then re-sync |
+| `test/test_divergence.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `gb_steps_post_training.distillation` (`run_divergence`, `eval_state`) | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## One upstream bug the port fixed
@@ -37,7 +37,6 @@ The package and this step's `src/` are baked into the shared GPU image under `$D
 
 ```bash
 make test                                                   # contract + 21 ported tests (10 skip without torch)
-GB_STEP_BLUEVELA_BUILD=1 make test                           # + the end-to-end run on BlueVela
 ```
 
 `test/conftest.py` puts the in-repo `steps/train/distill/src` on `sys.path`, so no external
@@ -47,11 +46,24 @@ Ten of the ported tests need torch and skip without it. That is upstream's desig
 oversight: the metric arithmetic is worth testing against real tensors, and the image that has
 torch is the cluster's, not CI's.
 
-The end-to-end test (`test/lsf/test_skypilot_lsf_distill_eval.py`, fixtures in
-`test-data/lsf/`) is a three-target chain (align -> corpus -> eval-transfer-baseline),
-because the student has to be a retagged model whose tokenizer agrees with the teacher's and
-the corpus has to be an eval split. It asks for one H100 and eight samples, so it costs minutes. Without
-`GB_STEP_BLUEVELA_BUILD=1`, or when the BlueVela login node is unreachable, it skips.
+### SLURM build test
+
+`test/slurm-templated/test_skypilot_slurm_templated_distill_eval.py` runs the full
+align → dataset-jsonl → corpus → eval-transfer-baseline pipeline on the SLURM cluster, via the templated
+`skypilot-slurm` environment. Four things gate it:
+`requires_templated_env("skypilot-slurm")` skips it unless that environment is
+rendered in the GB home (`make templated-envs`, see
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it;
+this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
+stays offline even where the environment is rendered; and the class is
+`@extended_testing_only` (the `extended` marker), so the repo's quick and PR
+selections deselect it (`-m "... and not extended"`) — it runs in the extended
+suite (`make extended-tests` at the repo root) or under an explicit `-m` that
+leaves `extended` in. Opt in with
+`make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
+test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
+the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in
+`PYTEST_ARGS` replaces it, because pytest keeps the last `-m` it sees.
 
 ## Publishing
 

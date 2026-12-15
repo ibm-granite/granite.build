@@ -78,8 +78,8 @@ config:
     # The completion boundary. THE TRAILING NEWLINE IS DATA — it is where the labelled span
     # begins — and it CANNOT cross gbserver's config fill as a real character: Jinja strips
     # exactly one trailing newline from each value, so '<|im_start|>assistant\n' would arrive
-    # as '<|im_start|>assistant' and key the index to a span one token off. Measured on
-    # logit-distill (build d8470f14) and carried the same way here: single-quoted YAML holding
+    # as '<|im_start|>assistant' and key the index to a span one token off. Measured on a
+    # logit-distill run and carried the same way here: single-quoted YAML holding
     # a literal backslash-n, decoded once by the launcher inside the container.
     response_template: '<|im_start|>assistant\n'
 
@@ -129,7 +129,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: precompute
     launchers:
@@ -147,15 +146,14 @@ environment_configs:
             VIRTUAL_ENV: /stage/.venv
             # NO HF_HUB_OFFLINE: this step loads the TEACHER, and granite loading resolves
             # kernels-community/causal-conv1d through the Hub API, which offline mode turns
-            # into OfflineModeIsEnabled after the load has begun (measured on teacher-divergence,
-            # build 15267e81).
+            # into OfflineModeIsEnabled after the load has begun (measured on a
+            # teacher-divergence run).
             # The image caches no hub kernels (HF_HOME=/opt/hf-cache, which the image
             # does not create), and the pinned mamba-ssm / causal-conv1d and
             # kernels-community/flash-attn2 (major version 3 under transformers 5.20.2)
             # resolve at import or model-load time, so the step preflights them and
             # fetches them in-job on a cold cache rather than failing after the
-            # allocation. A warm shared cache via upstream's prefetch-kernels.sh is the
-            # better production answer.
+            # allocation. A warm shared cache is the better production answer.
             GOLD_PREFETCH_KERNELS: "1"
             PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
             DS_SKIP_CUDA_CHECK: "1"
@@ -176,7 +174,7 @@ environment_configs:
             # Absolute, not a bare "python": the ACCELERATE export below takes
             # dirname "$PYBIN", and dirname of a bare name is "." — which made the
             # trainer launch die rc=127 on "./accelerate: No such file or
-            # directory" (smoke builds 04be7abd/74ceb755) once the steps moved to
+            # directory" (measured on smoke runs) once the steps moved to
             # baked images and stopped hardcoding the venv path.
             # The :? guard, not a plain assignment: if the venv were ever
             # missing from PATH, command -v returns empty and the ACCELERATE
@@ -217,7 +215,7 @@ environment_configs:
             # The image's Dockerfile puts the venv on PATH, but run-precompute.sh calls both
             # `"$PYBIN" -m ...` and a BARE `accelerate` (ACCELERATE="${ACCELERATE:-accelerate}").
             # Without this the run reaches the launch and dies rc=127 — measured on
-            # student-sft, build 75fa47d2. The dispatcher runs this with
+            # a student-sft run. The dispatcher runs this with
             # `bash <file>` (non-login), so the export sticks.
             export ACCELERATE="$(dirname "$PYBIN")/accelerate"
 
@@ -226,7 +224,7 @@ environment_configs:
             # no vendor/ tree — but it computes CHECKOUT_ROOT UNCONDITIONALLY as three levels
             # above STEP_HOME, which assumes the step directory sits inside the checkout. So
             # exporting CHECKOUT_ROOT is silently discarded; these two are the guarded knobs.
-            # Learned the expensive way on student-sft (builds 739898ab, 07b9e09a).
+            # Learned the expensive way on student-sft runs.
             export PRECOMPUTE_SRC="$CODE_DIR/src/gb_steps_post_training/distillation"
             export LIB_DIR="$DISTILL_HOME/shell"
 
