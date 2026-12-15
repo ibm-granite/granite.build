@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""fms-hf-tuning end to end on a SLURM site (gpu-mid, two H200s per target).
+"""fms-hf-tuning end to end on a SLURM site (GPU partition, two H200s per target).
 
 SUCCESS proves the SLURM path under fms-hf-tuning's FSDP1 defaults: LoRA on a
 bound dataset (a non-empty adapter: the step refuses a 0-tensor one, the

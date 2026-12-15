@@ -11,13 +11,13 @@ RL_NAME: "identity"
 
 # ─── Model + data ─────────────────────────────────────────────────────
 # Identity RL takes an IFRL output checkpoint as its starting point.
-MODEL_PATH: "/proj/granite-build/g4os/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2/step_480"
-DATASET_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/general_data/general_identity/train.jsonl":1.0}'
-DATASET_EVAL_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/general_data/general_identity/validation.jsonl":1.0}'
+MODEL_PATH: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2/step_480"
+DATASET_MIXER: '{"<shared-fs>/RLHF/data/long_context/general_data/general_identity/train.jsonl":1.0}'
+DATASET_EVAL_MIXER: '{"<shared-fs>/RLHF/data/long_context/general_data/general_identity/validation.jsonl":1.0}'
 
 # ─── Output  ─────────────
-OUTPUT_DIR: "/proj/granite-build/g4os/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl/"
-CHECKPOINT_STATE_DIR: "/proj/granite-build/g4os/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl/_state"
+OUTPUT_DIR: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl/"
+CHECKPOINT_STATE_DIR: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl/_state"
 
 # ─── Full-run training length ─
 TOTAL_EPISODES: "120000"
@@ -37,7 +37,7 @@ TEMP_FINAL: "1.15"
 ADD_GENERAL_REWARD: "false"
 
 # ─── Servers (RM only — identity RL has no code server) ───────────────
-RM_SERVER_MODEL: "/proj/checkpoints/ashishagr/model_downloads/phi4-multilingual"
+RM_SERVER_MODEL: "<shared-fs>/models/phi4-multilingual"
 RM_IDLE_TIMEOUT: ""
 RM_ACCELERATORS: "H100:1"
 RM_MEMORY: "128"
@@ -93,5 +93,5 @@ ITERATOR_TYPE: "random"
 LR_SCHEDULER_TYPE: "linear"
 LOSS_MODE: "vanilla"
 TEMP_SCHEDULE_TYPE: "constant"
-DATASET_LOCAL_CACHE_DIR: "/proj/granite-build/g4os/data_downloads/"
+DATASET_LOCAL_CACHE_DIR: "<shared-fs>/data_downloads/"
 TORCHDYNAMO_DISABLE: "false"

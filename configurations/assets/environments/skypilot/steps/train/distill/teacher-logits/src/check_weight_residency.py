@@ -14,7 +14,7 @@ readable -- `open()` succeeds, the bytes are correct -- and reading it blocks on
 that can run to tens of GB. So every cheap gate passes and the expensive one pays: on
 2026-09-21 a teacher checkpoint cleared a tokenizer-load gate, a config-key gate and a
 dry-run gate, because all three ask questions a migrated file answers correctly. Its nine
-shards were symlinks into another account's archive on fileset `data-eng-cos`, eight of
+shards were symlinks into another account's archive on a tape-backed fileset, eight of
 them with ONE 512-byte block allocated against ~5 GB logical each: ~44 GB of tape recall
 away. The first read would have been the trainer's, with the GPUs already held, in the
 PREEMPTABLE queue, killable before step 1 and paying the recall again on requeue.

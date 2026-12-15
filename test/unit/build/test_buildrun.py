@@ -91,7 +91,7 @@ class TestBuildRun:
                     event_selectors=[
                         BuildTargetOutputEventSelectorsConfig(
                             field_name="binding.path",
-                            field_value_regex="^/proj/data-eng/step_.*$",
+                            field_value_regex="^/shared/gb/step_.*$",
                         )
                     ]
                 ),
@@ -105,12 +105,12 @@ class TestBuildRun:
                     event_selectors=[
                         BuildTargetOutputEventSelectorsConfig(
                             field_name="binding.path",
-                            field_value_regex="^/proj/data-eng/step_.*$",
+                            field_value_regex="^/shared/gb/step_.*$",
                         )
                     ]
                 ),
                 "payload": ArtifactEventPayload(
-                    binding={"path": "/proj/data-eng/step_1234"},
+                    binding={"path": "/shared/gb/step_1234"},
                 ),
                 "matched": True,
             },
@@ -129,7 +129,7 @@ class TestBuildRun:
                 ),
                 "payload": ArtifactEventPayload(
                     binding_id="final_checkpoint",
-                    binding={"path": "/proj/data-eng/checkpoint-10"},
+                    binding={"path": "/shared/gb/checkpoint-10"},
                 ),
                 "matched": True,
             },
@@ -148,7 +148,7 @@ class TestBuildRun:
                 ),
                 "payload": ArtifactEventPayload(
                     binding_id="final_checkpoint",
-                    binding={"path": "/proj/data-eng/checkpoint-10"},
+                    binding={"path": "/shared/gb/checkpoint-10"},
                 ),
                 "matched": False,
             },

@@ -229,7 +229,7 @@ to the template, `src/`, `USAGE.md` or a build test.
 ## The site image cache
 
 The `skypilot-slurm` environment's `slurm_image_cache` block (#560) caches the
-step's registry image as `/proj/granite-build/g4os/enroot/<image>.sqsh`. A cold cache
+step's registry image as `<share_path>/enroot/<image>.sqsh`. A cold cache
 is filled by a CPU import job before the first GPU job (gbserver waits up to 5 h,
 queueing included); later launches start the container from the `.sqsh` in seconds.
 Bumping `IMAGE_VERSION` therefore needs nothing on the site: the next run imports

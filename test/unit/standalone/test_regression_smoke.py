@@ -6,8 +6,8 @@ These tests lock in current import chains, factory wiring, CLI discovery,
 and API routing so that lazy-import and conditional-singleton changes
 (Milestones 1-5) cannot silently break existing code paths.
 
-All tests are marked @pytest.mark.g4os and @pytest.mark.unit so they
-run in both the existing CI pipeline and the g4os-mode pipeline.
+This file is also listed in the Makefile's SKYPILOT_PR_TEST_FILES (make
+test-skypilot-pr).
 """
 
 import contextlib

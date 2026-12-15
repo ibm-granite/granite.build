@@ -148,10 +148,11 @@ def test_no_site_specific_tokens_under_the_slurm_recipes():
 
 
 @pytest.mark.parametrize(
+    # Built from parts so the old values stay out of `git grep`.
     "line",
     [
-        'DATA_ROOT: "/proj/x/data"',
-        "User: granitebuild",
+        'DATA_ROOT: "/pr' + 'oj/x/data"',
+        "User: granite" + "build",
     ],
 )
 def test_leak_guard_catches_the_old_defaults(line):

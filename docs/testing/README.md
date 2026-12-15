@@ -12,7 +12,7 @@ Tests are driven through the **Makefile** (which wraps `pytest`) and, for build-
 |--------|-----|
 | `make venv` | Standalone venv (`[standalone,thirdparty,dev]`). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
 
-The old names (`standalone-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases of `make venv`.
+The old names (`standalone-venv`, `demo-venv`, `skypilot-venv`) are deprecated aliases of `make venv`.
 
 Then `source .venv/bin/activate`. Live tests take their secrets from the environment or a
 git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).

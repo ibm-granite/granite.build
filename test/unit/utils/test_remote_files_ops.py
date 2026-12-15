@@ -41,7 +41,7 @@ from gbserver.utils.remote_files_ops import (
     validate_peek_args,
 )
 
-ROOT = PurePosixPath("/proj/demo")
+ROOT = PurePosixPath("/shared/demo")
 
 
 def _tunnel(run_remote):
@@ -86,12 +86,12 @@ class TestNoMatchOr500:
 
 class TestParseGrepLine:
     def test_match_line(self):
-        ln = "/proj/demo/notes.txt\x0012:hello world"
+        ln = "/shared/demo/notes.txt\x0012:hello world"
         assert _parse_grep_line(ln, ROOT) == ("notes.txt", 12, "hello world", True)
 
     def test_context_line_uses_dash_separator(self):
         # '-' separator (from -A/-B context) → is_match False.
-        ln = "/proj/demo/notes.txt\x0011-prev line"
+        ln = "/shared/demo/notes.txt\x0011-prev line"
         assert _parse_grep_line(ln, ROOT) == ("notes.txt", 11, "prev line", False)
 
     def test_no_nul_returns_none(self):
@@ -101,7 +101,7 @@ class TestParseGrepLine:
     def test_text_may_contain_colon_digits_colon(self):
         # The NUL delimiter means embedded ':<digits>:' in text can't be
         # mistaken for the record boundary.
-        ln = "/proj/demo/a.py\x005:x = {1:2, 3:4}"
+        ln = "/shared/demo/a.py\x005:x = {1:2, 3:4}"
         assert _parse_grep_line(ln, ROOT) == ("a.py", 5, "x = {1:2, 3:4}", True)
 
     def test_path_outside_root_returns_none(self):
@@ -109,7 +109,7 @@ class TestParseGrepLine:
         assert _parse_grep_line(ln, ROOT) is None
 
     def test_malformed_after_nul_returns_none(self):
-        ln = "/proj/demo/a.txt\x00not-a-lineno"
+        ln = "/shared/demo/a.txt\x00not-a-lineno"
         assert _parse_grep_line(ln, ROOT) is None
 
 
@@ -125,7 +125,7 @@ class TestParseFindPrintf:
         assert entry.mtime == 1700000000  # .5 dropped, not rounded to ...001
         assert entry.size == 10
         assert entry.type == "file"
-        assert entry.path == "/proj/demo/notes.txt"
+        assert entry.path == "/shared/demo/notes.txt"
 
     def test_type_char_mapping(self):
         assert _parse_find_printf("sub\td\t4096\t1", ROOT).type == "dir"
@@ -162,16 +162,16 @@ class TestRemoteStatBatch:
         # stat returns rc=1 (some paths missing) and only lines for the paths
         # that exist; the missing one is simply absent from the dict.
         async def run_remote(cmd, raise_on_error=True):
-            return (1, "/proj/demo/a.txt\t10\t1700000000\n", "")
+            return (1, "/shared/demo/a.txt\t10\t1700000000\n", "")
 
         out = asyncio.run(
             _remote_stat_batch(
                 _tunnel(run_remote),
-                [PurePosixPath("/proj/demo/a.txt"), PurePosixPath("/proj/demo/gone")],
+                [PurePosixPath("/shared/demo/a.txt"), PurePosixPath("/shared/demo/gone")],
             )
         )
-        assert out == {"/proj/demo/a.txt": (10, 1700000000)}
-        assert "/proj/demo/gone" not in out
+        assert out == {"/shared/demo/a.txt": (10, 1700000000)}
+        assert "/shared/demo/gone" not in out
 
     def test_rc2_returns_empty(self):
         # rc not in (0,1) → hard failure, empty dict (caller leaves meta None).
@@ -179,7 +179,7 @@ class TestRemoteStatBatch:
             return (2, "", "stat: fatal")
 
         out = asyncio.run(
-            _remote_stat_batch(_tunnel(run_remote), [PurePosixPath("/proj/demo/a")])
+            _remote_stat_batch(_tunnel(run_remote), [PurePosixPath("/shared/demo/a")])
         )
         assert out == {}
 
@@ -187,16 +187,16 @@ class TestRemoteStatBatch:
         async def run_remote(cmd, raise_on_error=True):
             return (
                 0,
-                "/proj/demo/a.txt\t10\t1700000000\n"
+                "/shared/demo/a.txt\t10\t1700000000\n"
                 "shortline\n"
-                "/proj/demo/b.txt\tNaN\t1\n",
+                "/shared/demo/b.txt\tNaN\t1\n",
                 "",
             )
 
         out = asyncio.run(
-            _remote_stat_batch(_tunnel(run_remote), [PurePosixPath("/proj/demo/a.txt")])
+            _remote_stat_batch(_tunnel(run_remote), [PurePosixPath("/shared/demo/a.txt")])
         )
-        assert out == {"/proj/demo/a.txt": (10, 1700000000)}
+        assert out == {"/shared/demo/a.txt": (10, 1700000000)}
 
 
 # ------------------------------------------------------------ validate_peek_args
@@ -240,7 +240,7 @@ class TestPeekFile:
         with pytest.raises(RemoteFileBadRequest):
             asyncio.run(
                 peek_file(
-                    _tunnel(run_remote), PurePosixPath("/proj/demo/d"), ("head", (2,))
+                    _tunnel(run_remote), PurePosixPath("/shared/demo/d"), ("head", (2,))
                 )
             )
 
@@ -254,7 +254,7 @@ class TestRemoteStat:
             return (0, "42\tregular file\n", "")
 
         size, is_dir = asyncio.run(
-            remote_stat(_tunnel(run_remote), PurePosixPath("/proj/demo/a"))
+            remote_stat(_tunnel(run_remote), PurePosixPath("/shared/demo/a"))
         )
         assert (size, is_dir) == (42, False)
 
@@ -263,7 +263,7 @@ class TestRemoteStat:
             return (0, "4096\tdirectory\n", "")
 
         size, is_dir = asyncio.run(
-            remote_stat(_tunnel(run_remote), PurePosixPath("/proj/demo/d"))
+            remote_stat(_tunnel(run_remote), PurePosixPath("/shared/demo/d"))
         )
         assert is_dir is True
 

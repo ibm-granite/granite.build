@@ -6,7 +6,7 @@
 
 The ``/files/{environment}/{folder}`` API browses a named folder on the login
 nodes of a *supported environment*. An "environment folder" is the directory
-``config.gpfs_base/{folder}`` (e.g. ``/proj/demo``) guarded by
+``config.gpfs_base/{folder}`` (e.g. ``/shared/demo``) guarded by
 the POSIX group ``proj_{folder}``. Access is governed entirely by that group
 membership — NOT by build ownership or space membership — so this module
 replaces ``authorize_build_access`` with a ``getent``-based check.

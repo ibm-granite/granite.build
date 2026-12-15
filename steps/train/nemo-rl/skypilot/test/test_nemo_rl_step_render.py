@@ -182,14 +182,14 @@ class TestImageSelection:
         # through extract_docker_image(), which needs the prefix, then hands a
         # `.sqsh` path to Pyxis as-is. A bare path would silently run WITHOUT the
         # container. See test_skypilot_extracts_a_docker_prefixed_sqsh_path.
-        sqsh = "/proj/x/images/nemo-rl-v0.7.0.sqsh"
+        sqsh = "/shared/x/images/nemo-rl-v0.7.0.sqsh"
         cfg = _cfg(nrl_defaults, image_id=sqsh)
         assert _render(launcher["image_id"], cfg) == f"docker:{sqsh}"
 
     def test_skypilot_extracts_a_docker_prefixed_sqsh_path(self):
         # Pins the SkyPilot half of the contract above, against the installed SkyPilot.
         sky = pytest.importorskip("sky", reason="skypilot not installed")
-        sqsh = "/proj/x/images/nemo-rl-v0.7.0.sqsh"
+        sqsh = "/shared/x/images/nemo-rl-v0.7.0.sqsh"
         assert sky.Resources(image_id=f"docker:{sqsh}").extract_docker_image() == sqsh
         assert sky.Resources(image_id=sqsh).extract_docker_image() is None
 

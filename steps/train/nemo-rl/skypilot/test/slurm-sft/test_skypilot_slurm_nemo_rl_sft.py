@@ -3,7 +3,7 @@
 """NeMo-RL SFT end to end on skypilot/slurm against a SLURM site (real GPU node).
 
 The SLURM counterpart of ``test/aws-sft``: the same short SFT run on a tiny base
-model, on the site's gpu-mid partition via
+model, on the site's GPU partition via
 ``space://home/environments/skypilot-slurm``. Reaching SUCCESS proves the
 step's SLURM path: the base model is staged by a separate hfpull step onto the
 shared /proj filesystem, the NeMo-RL image runs as a Pyxis/enroot container from
@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 @extended_testing_only
 @requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmNemoRlSft(AbstractYamlBuildRunnerTest):
-    """nemo-rl step: single-node SFT end to end on a SLURM site (gpu-mid)."""
+    """nemo-rl step: single-node SFT end to end on a SLURM site (GPU partition)."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""

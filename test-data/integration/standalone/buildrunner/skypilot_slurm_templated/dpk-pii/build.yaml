@@ -39,7 +39,7 @@ granite.build:
       # parameters), resolved through this repo's local space and the GB home's assets
       # (same space_uri the sibling 1step/2target fixtures use). This transform asks
       # for zero GPUs, and the site rejects GPU-less jobs on its GPU partition
-      # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
+      # ("This job requests no GPUs, so it cannot run in <gpu-partition>. CPU-only work
       # runs in the cpu lane"), so the environment's `config.steps.dpk` runs dpk
       # on its CPU_PARTITION, the partition it uses for hfpull/hfpush.
       environment_uri: space://home/environments/skypilot-slurm

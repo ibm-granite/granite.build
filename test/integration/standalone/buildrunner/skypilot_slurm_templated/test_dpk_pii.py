@@ -52,13 +52,13 @@ Why, because it applies to any bare-host step that ships files, not just dpk:
 
 1. The dpk step ships its scripts via ``file_mounts: {src: src}``, a RELATIVE
    destination that gbserver's ``_remap_relative_dest`` (environment/skypilot.py)
-   rewrites onto the shared ``${build_workdir}/src`` — an absolute ``/proj/...``
+   rewrites onto the shared ``${build_workdir}/src`` — an absolute ``<shared_workdir>/...``
    path on the site.
 2. SkyPilot's ``_execute_file_mounts`` sudo-symlink-wraps every absolute
    destination not under ``~/``/``/tmp/`` unless the runner's
    ``get_unwrapped_mount_prefixes()`` exempts it. On SLURM every runner command is
    ``srun``'d to the compute node, so on the bare path that wrap's ``sudo mkdir``
-   runs as ``granitebuild``, which has no passwordless sudo.
+   runs as the cluster user, which has no passwordless sudo.
 3. The fix gives ``SlurmCommandRunner`` the exemption ``LsfCommandRunner`` already
    had, rooted at the SLURM ``workdir`` (``cloud_config.slurm.cluster_configs.
    <cluster>.workdir`` in the skypilot-slurm env, an ancestor of

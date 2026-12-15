@@ -3,10 +3,10 @@
 # Override any of these with: gb build start --param KEY=VALUE
 
 # ─── Base model + training data (consumed by sft-training) ─────────────────
-MODEL_PATH: "/proj/granite-build/g4os/granite-4.0-350m-base/r251014a"
-TOKENIZED_DATA_PATH: "/proj/granite-build/g4os/datasets/tokenized/all_combined/tokenized/8192/data_filtered"
-CHAT_TEMPLATE_PATH: "/proj/granite-build/g4os/chat_template.jinja"
-OUTPUT_DIR: "/proj/granite-build/g4os/sft/checkpoints"
+MODEL_PATH: "<shared-fs>/granite-4.0-350m-base/r251014a"
+TOKENIZED_DATA_PATH: "<shared-fs>/datasets/tokenized/all_combined/tokenized/8192/data_filtered"
+CHAT_TEMPLATE_PATH: "<shared-fs>/chat_template.jinja"
+OUTPUT_DIR: "<shared-fs>/sft/checkpoints"
 
 # ─── SFT hyperparameters ───────────────────────────────────────────────────
 # NUM_EPOCHS=2: evals consume <run_output_dir>-hf/epoch_hf_2 (see build.yaml).
@@ -34,8 +34,8 @@ NUM_GPUS: 1
 
 # Eval output roots — kept separate from OUTPUT_DIR so SFT checkpoints and
 # eval results don't collide on the shared filesystem.
-SAGE_OUTPUT_DIR: "/proj/granite-build/g4os/sage"
-BFCL_OUTPUT_DIR: "/proj/granite-build/g4os/bfcl"
+SAGE_OUTPUT_DIR: "<shared-fs>/sage"
+BFCL_OUTPUT_DIR: "<shared-fs>/bfcl"
 
 # BigCodeBench API server (external service). Required: launch
 # recipes/granite4-350m/lsf/bcb-server/ and pass the URL from its build status

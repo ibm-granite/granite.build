@@ -32,7 +32,7 @@ existing exports.
 
 The `parameters.yaml` files in this directory carry default values for
 paths, queues, and resources that are specific to the original LSF cluster
-and the granite-build project layout — for example:
+and its shared-filesystem layout — for example:
 
 ```yaml
 MODEL_PATH: "<shared-fs>/granite-4.0-350m-base/r251014a"

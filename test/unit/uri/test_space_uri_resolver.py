@@ -852,7 +852,7 @@ class TestEnvFolderOwnership:
         family = _write_step(
             assets / "environments" / "skypilot" / "steps" / "hello", ["Skypilot"]
         )
-        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "bv"
+        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(assets)
 
@@ -865,7 +865,7 @@ class TestEnvFolderOwnership:
         aws = assets / "environments" / "skypilot" / "aws"
         _write_step(aws / "steps" / "hello", ["Skypilot"])
         _write_env(aws, "Skypilot", "aws")
-        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "bv"
+        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(assets)
 

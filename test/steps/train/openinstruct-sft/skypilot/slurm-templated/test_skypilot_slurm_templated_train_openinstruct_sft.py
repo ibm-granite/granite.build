@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""openinstruct-sft end to end on a SLURM site (gpu-mid, one H200).
+"""openinstruct-sft end to end on a SLURM site (GPU partition, one H200).
 
 SUCCESS proves the SLURM path: hfpull steps stage the base model and the bound
 dataset onto shared /proj, the image runs under Pyxis from the shared .sqsh

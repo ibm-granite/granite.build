@@ -3,7 +3,7 @@
 # Launches 28 parallel eval jobs (one H100 GPU per job)
 
 # Model
-MODEL_PATH: "/proj/granite-build/g4os/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
+MODEL_PATH: "<shared-fs>/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
 EXPERIMENT: "eval-full"
 
 # Evaluation settings
@@ -12,7 +12,7 @@ MAX_LENGTH: 4096
 NUM_GPUS: 1
 
 # Output
-OUTPUT_DIR: "/proj/granite-build/g4os/sage"
+OUTPUT_DIR: "<shared-fs>/sage"
 
 # Infrastructure
 ACCELERATORS: "H100:1"
@@ -32,4 +32,4 @@ BFCL_TEST_CATEGORIES: "all"
 BFCL_NUM_GPUS_GENERATE: 1
 BFCL_NUM_GPUS_EVALUATE: 1
 BFCL_GPU_MEMORY_UTILIZATION: "0.5"
-BFCL_OUTPUT_DIR: "/proj/granite-build/g4os/bfcl"
+BFCL_OUTPUT_DIR: "<shared-fs>/bfcl"
