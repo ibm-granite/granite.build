@@ -412,3 +412,12 @@ def test_store_lh_rejected(register_env):
     assert result.exit_code != 0
     assert "no longer supported" in result.output
     register_env.assert_not_called()
+
+
+def test_no_origin_and_no_certify_prints_origin_message(register_env):
+    """register shares push's origin requirement and message (#1024)."""
+    result = _invoke(["--uri", "hf:///org/repo", "--artifact-name", "x"])
+    assert result.exit_code == 1, result.output
+    assert "--certify-no-restrictions" in result.output
+    assert "gb artifact register --help" in result.output
+    register_env.assert_not_called()

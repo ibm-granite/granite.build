@@ -625,8 +625,7 @@ def validate_origins(
                     callback_event="origin-file",
                     callback_args={
                         "steps": 1,
-                        "reason": f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide the origin information.
-📝 An "origin" file was found. Artifact '{artifact_id}' will be used as origin. """,
+                        "reason": f"""📝 An "origin" file was found. Artifact '{artifact_id}' will be used as origin. """,
                     },
                 )
 

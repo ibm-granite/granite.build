@@ -267,6 +267,104 @@ def test_missing_type_without_uri_errors(push_env, tmp_path):
     push_env.push.assert_not_called()
 
 
+# --- origin requirement ------------------------------------------------------------
+
+
+def test_no_origin_and_no_certify_prints_origin_message(push_env, tmp_path):
+    """Neither --origin/--origin-list nor --certify-no-restrictions (and no origin
+    file) → the origin message, exit 1, nothing pushed."""
+    from_local = tmp_path / "artifact"
+    from_local.mkdir()
+    result = CliRunner().invoke(
+        cli,
+        [
+            "push",
+            "--from-local",
+            str(from_local),
+            "-t",
+            "model",
+            "--artifact-name",
+            "x",
+            "--yes",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 1, result.output
+    assert "--certify-no-restrictions" in result.output
+    assert "--origin or --origin-list" in result.output
+    assert "https://github.com/ibm-granite/granite.build/discussions" in result.output
+    push_env.push.assert_not_called()
+
+
+def test_origin_message_has_no_internal_references():
+    """The message is shown to every user, so it must not point at internal channels
+    or at a model list the docs don't have (#1024)."""
+    from gbcli.utils.gbconstants import ORIGIN_CERTIFY_MESSAGE
+
+    text = ORIGIN_CERTIFY_MESSAGE.lower()
+    for stale in ("#llm-dot-build-users", "new requirement", "list of both"):
+        assert stale not in text
+    # It's shared by push and register, so it names both.
+    assert "gb artifact push --help" in ORIGIN_CERTIFY_MESSAGE
+    assert "gb artifact register --help" in ORIGIN_CERTIFY_MESSAGE
+
+
+def _option_help(command, name):
+    """An option's raw help string, unaffected by Click's line wrapping."""
+    return {p.name: p.help for p in cli.commands[command].params}[name]
+
+
+@pytest.mark.parametrize("command", ["push", "register"])
+@pytest.mark.parametrize("option", ["origin", "certify_no_restrictions"])
+def test_origin_help_has_no_stale_wording(command, option):
+    """`--origin`/`--certify-no-restrictions` help drops the "new requirement" and
+    "restricted license" wording and the "use keep" typo (#1024)."""
+    text = _option_help(command, option)
+    for stale in ("new requirement", "use keep", "restricted license"):
+        assert stale not in text.lower()
+
+
+def test_origin_help_matches_across_commands():
+    """push and register describe the options the same way; only push (which reads
+    --from-local) describes the origin file."""
+    assert _option_help("push", "certify_no_restrictions") == _option_help(
+        "register", "certify_no_restrictions"
+    )
+    push_origin = _option_help("push", "origin")
+    register_origin = _option_help("register", "origin")
+    assert push_origin.startswith(register_origin)
+    assert "artifact.origin" in push_origin
+    assert "origin file" not in register_origin
+
+
+def test_origin_file_notice_has_no_banner():
+    """The notice shown when push finds an origin file drops the "New Requirement"
+    banner and still names the artifact it will use (#1024)."""
+    from gbcli.services import service_artifact
+
+    uri = "hf://huggingface.co/models/org/base"
+    events = []
+    with patch.object(
+        service_artifact,
+        "artifact_list",
+        return_value=[{"uuid": "uuid-base", "uri": uri}],
+    ):
+        result = service_artifact.validate_origins(
+            github_token="tok",
+            artifact_name="x",
+            local_origins=[{"artifact_id": "uuid-base", "artifact_uri": uri}],
+            origin=(),
+            origin_list=None,
+            certify_no_restrictions=False,
+            callback=lambda **kw: events.append(kw),
+        )
+    assert result == [uri]
+    (event,) = [e for e in events if e["callback_event"] == "origin-file"]
+    reason = event["callback_args"]["reason"]
+    assert "new requirement" not in reason.lower()
+    assert "uuid-base" in reason
+
+
 # --- deprecated flags --------------------------------------------------------------
 
 

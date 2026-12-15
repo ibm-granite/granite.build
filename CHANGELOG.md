@@ -246,6 +246,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
+  the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
+  given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
+  pointer to a restricted-model list the docs don't have. It now starts with ❌ like the other
+  errors, lists the two options, names both commands' `--help`, and points questions to GitHub
+  Discussions. The notice shown when `push` finds an origin file drops the banner too. The
+  `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
+  `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
+  read one. `gb artifact download --help` now says Hugging Face downloads write that file.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression
