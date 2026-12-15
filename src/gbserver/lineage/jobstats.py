@@ -195,17 +195,17 @@ def _resolve_lineage_provider() -> str:
     """
     import os
 
-    from gbserver.types.constants import ENV_VAR_PREFIX
+    from gbserver.types.constants import ENV_VAR_LINEAGE_PROVIDER
     from gbserver.types.deployment import is_standalone_server
 
     default = (
         LINEAGE_PROVIDER_NONE if is_standalone_server() else LINEAGE_PROVIDER_WANDB
     )
-    provider = os.getenv(ENV_VAR_PREFIX + "_LINEAGE_PROVIDER", default).strip()
+    provider = os.getenv(ENV_VAR_LINEAGE_PROVIDER, default).strip()
 
     if provider not in VALID_LINEAGE_PROVIDERS:
         raise UnknownLineageProvider(
-            f"{ENV_VAR_PREFIX}_LINEAGE_PROVIDER is {provider!r}; expected one of "
+            f"{ENV_VAR_LINEAGE_PROVIDER} is {provider!r}; expected one of "
             f"{', '.join(VALID_LINEAGE_PROVIDERS)}"
         )
     return provider

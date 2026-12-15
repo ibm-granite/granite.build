@@ -136,6 +136,9 @@ celerybeat.pid
 
 # Environments
 .env
+# Local test secrets (libgbtest.live_env) and secret files: never in an image.
+.env.test
+.secrets/
 .venv
 env/
 venv/

@@ -77,13 +77,18 @@ Unauthenticated endpoints in `src/gbserver/api/auth_routes.py` implement this: a
 |---|---|
 | `GET /api/v1/auth/oidc/authorize` | Redirects the browser to the SSO provider, passing the CLI's PKCE `code_challenge` and `state` through. `redirect_uri` is optional. |
 | `GET /api/v1/auth/oidc/remote-callback` | `--remote` only: the provider redirects here; the page shows a verification code (the `state` and authorization code, base64url-encoded) to paste into the CLI. |
-| `POST /api/v1/auth/oidc/token` | Redeems `code` with the provider, adding `client_secret`; the provider checks `code_verifier`. Returns the tokens and `user_info`. The only POST exempt from auth. |
+| `POST /api/v1/auth/oidc/token` | Redeems `code` with the provider, adding `client_secret`; the provider checks `code_verifier`. Returns the tokens and `user_info`. Exempt from auth. |
+| `POST /api/v1/auth/oidc/refresh` | Trades `refresh_token` for a new id_token (`grant_type=refresh_token`), adding `client_secret`. Returns `id_token`, `refresh_token` (empty unless the provider rotated it), `username` and `user_info`. Exempt from auth, since the caller's id_token may have expired. |
 
 `redirect_uri` is the CLI's loopback listener (`http://127.0.0.1:<port>/callback`), or omitted for `--remote`, meaning gbserver's remote-callback URL. Anything else is rejected, and the provider's client registration must list the exact URIs used.
 
 Nothing is stored server-side, so any worker or replica can serve each request. A code can be redeemed only with the PKCE verifier of the CLI that started the login.
 
-`POST /oidc/token` is unauthenticated, and each call sends gbserver's client credentials to the provider. A call needs a valid code to succeed, but anyone who can reach gbserver can make the provider see failing requests under gbserver's `client_id`, which may count against provider-side rate limits or lockouts for all users. gbserver doesn't rate-limit this endpoint; rely on network exposure and ingress limits.
+`/oidc/refresh` answers 400 with a `code` when the refresh token can't be used again: `invalid_grant` (the provider answered `invalid_grant`, e.g. the token expired or was revoked) or `refresh_unsupported` (the provider returned no id_token, which OIDC Core 12.2 allows). The CLI then drops its refresh token. Any other provider error (e.g. a 429 rate limit, `unauthorized_client`, an outage or an unreadable response) is a 502, which the CLI retries on a later command. gbserver gives provider discovery and the token call 10s together (at most 3s to connect, the rest for the answer), and doesn't call the provider at all if discovery leaves too little of it. The CLI waits 20s for gbserver's answer, so gbserver gives up first and a rotated refresh token it receives isn't lost in between. `requests` read timeouts apply per socket read, so this bounds a stalled provider, not a slow trickle. A 400 without one of these codes (e.g. from a proxy) is treated like a 502. The CLI reads the id_token's expiry from its `exp` claim; the token response's `expires_in` is the access token's.
+
+Because `/oidc/refresh` adds gbserver's client secret, a refresh token alone is enough to get new id_tokens through any reachable gbserver until the provider ends the session. A confidential client's refresh token is normally useless without its secret; `/oidc/token` has no such exposure, since it also needs the PKCE verifier. The CLI keeps the refresh token in `~/.gbcli/credentials`, readable only by its owner (0600). Enable refresh-token rotation with reuse detection at the provider, so reuse of a stolen token revokes the session.
+
+`POST /oidc/token` and `POST /oidc/refresh` are unauthenticated, and each call sends gbserver's client credentials to the provider. A call needs a valid code or refresh token to succeed, but anyone who can reach gbserver can make the provider see failing requests under gbserver's `client_id`, which may count against provider-side rate limits or lockouts for all users. gbserver doesn't rate-limit these endpoints; rely on network exposure and ingress limits.
 
 The `--remote` verification code is read with hidden input, which macOS terminals cap at 1024 bytes per line. The code is base64 of the `state` and the provider's code, so a provider code longer than about 700 characters is cut off and rejected as "not valid". (The server accepts codes up to 2048 characters.)
 
@@ -166,7 +171,7 @@ Changing the setting on a running deployment changes every SSO user's username, 
 
 SSO authentication requires:
 
-1. An OIDC client registration with the SSO provider (confidential client type) with the `authorization_code` grant type enabled
+1. An OIDC client registration with the SSO provider (confidential client type) with the `authorization_code` grant type enabled, and the `refresh_token` grant for [SSO refresh](../cli/gb-cli-reference.md#sso-refresh)
 2. Register the redirect URIs: `http://127.0.0.1:48731/callback` and `https://<gbserver-host>/api/v1/auth/oidc/remote-callback` (plus `https://<gbserver-host>/api/v1/auth/callback` for older CLIs)
 3. Configure the gbserver with `GBSERVER_OIDC_ISSUER`, `GBSERVER_OIDC_CLIENT_ID`, `GBSERVER_OIDC_CLIENT_SECRET`, and `GBSERVER_OIDC_CALLBACK_URL`
 
@@ -184,6 +189,7 @@ gbcli auth login --token
 # SSO (browser-based Authorization Code + PKCE via gbserver proxy)
 gbcli auth login --sso
 gbcli auth login --sso --remote # CLI can't receive the browser redirect (e.g. over SSH)
+gbcli auth refresh              # renew the SSO login now (also done automatically near expiry)
 
 # Standalone gbserver (static API key)
 gbcli auth login --api-key

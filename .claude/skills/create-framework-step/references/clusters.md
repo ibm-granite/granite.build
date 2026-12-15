@@ -14,8 +14,8 @@ For a variant on the same cluster, suffix the dir: `slurm-pii`, `aws-tok`.
 
 **`hf://` outputs, on every cluster.** Each one is pushed by its own hfpush step, so the
 run needs an `HF_TOKEN` that can write `GBTEST_HF_PUSH_ORG` (default `ibm-research`;
-locally set it to your own HF user, plus `GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true` so the
-secret manager's token doesn't replace yours). On aws, no step fixture in this repo
+locally set it to your own HF user). Gate the test with `@requires_env("HF_TOKEN")`
+(`libgbtest.live_env`), so it skips without a token. On aws, no step fixture in this repo
 pushes `hf://` yet (dpk's aws fixtures use `env://`), so treat aws push counts as
 unverified until calibrated.
 
@@ -39,7 +39,7 @@ The BlueVela CI skip used by existing tests:
 ```python
 @pytest.mark.skipif(
     os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in SPS CI/CD until the bluevela environment.yaml references BV_SSH_PRIVATE_KEY in the space repos",
+    reason="Skip in CI/CD until the bluevela environment.yaml references BV_SSH_PRIVATE_KEY in the space repos",
 )
 ```
 

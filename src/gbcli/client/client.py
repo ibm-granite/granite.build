@@ -21,8 +21,8 @@ from gbcli.services.service_auth import (
     gh_login,
     gh_token,
     gh_token_verify,
-    rits_user_api_key,
     sso_login,
+    sso_refresh,
 )
 from gbcli.services.service_build import (
     build_cancel,
@@ -46,12 +46,6 @@ from gbcli.services.service_cleanup import (
     remove_credentials,
     remove_local_cache,
     remove_user_fork_from_default,
-)
-from gbcli.services.service_model import (
-    get_rits_models,
-    lookup_model_url,
-    model_chat,
-    prompt_model,
 )
 from gbcli.services.service_secret import (
     create_secret,
@@ -198,6 +192,7 @@ class GBClient:
             type: str,
             label: str = None,
             revision: str = None,
+            space: Optional[str] = None,
             origin_uris: Optional[list[str]] = None,
             certified_no_restrictions: bool = False,
             hf_organization: Optional[str] = None,
@@ -214,6 +209,7 @@ class GBClient:
                 tags=tags,
                 status=status,
                 revision=revision,
+                space=space,
                 origin_uris=origin_uris,
                 certified_no_restrictions=certified_no_restrictions,
                 hf_organization=hf_organization,
@@ -316,9 +312,6 @@ class GBClient:
             gh_access_token = token_obj.access_token[0]
             return gh_login(gh_access_token)
 
-        def rits_user_api_key(self):
-            return rits_user_api_key()
-
         def hf_token(self) -> str:
             import os
 
@@ -336,6 +329,9 @@ class GBClient:
                 read_code=read_code,
                 redirect_port=redirect_port,
             )
+
+        def refresh_sso(self) -> str:
+            return sso_refresh()
 
     class Build:
         def __init__(self, github_token: str):
@@ -648,55 +644,6 @@ class GBClient:
 
         def remove_default_fork(self, callback=None):
             return remove_user_fork_from_default(self.github_token, callback)
-
-    class Model:
-        def __init__(self, github_token: str):
-            self.github_token = github_token
-
-        def lookup_model(self, rits_api_key: str, model_url: str, callback=None):
-            return lookup_model_url(rits_api_key, model_url, callback)
-
-        def get_rits_models(self, rits_api_key: str, callback=None):
-            return get_rits_models(rits_api_key, callback)
-
-        def prompt_model(
-            self,
-            rits_api_key: str,
-            prompt: str,
-            url: str,
-            model_id: str,
-            temp: float,
-            max: int,
-            top_p: float,
-            callback=None,
-        ):
-            return prompt_model(
-                rits_api_key, prompt, url, model_id, temp, max, top_p, callback
-            )
-
-        def model_chat(
-            self,
-            rits_api_key: str,
-            url: str,
-            model_id: str,
-            messages: List[Any],
-            temp: float,
-            max: int,
-            top_p: float,
-            chat_template: Optional[Any] = None,
-            callback=None,
-        ):
-            return model_chat(
-                rits_api_key,
-                url,
-                model_id,
-                messages,
-                temp,
-                max,
-                top_p,
-                chat_template,
-                callback,
-            )
 
     class Space:
         def __init__(self, github_token: str):

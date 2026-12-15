@@ -19,15 +19,14 @@ gbserver is the build orchestration server for LLM.Build (Granite.Build). It man
 ### Virtual Environment Setup
 ```shell
 make venv        # standalone: [standalone,thirdparty,dev], PyPI only
-make ibm-venv    # IBM: [all,dev]
 source .venv/bin/activate
 ```
 
 ### Running Tests
-`pytest -s test` runs the suite (requires `GBTEST_SPS_IBMCLOUD_API_KEY` for secret retrieval); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
+`pytest -s test` runs the suite (live tests take their secrets from the environment or a git-ignored `.env.test`, and skip the ones that need a secret that isn't set; see `docs/testing/README.md#live-test-secrets`); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
 ```shell
-make cicd-pr-test     # abbreviated CI set (coverage + parallel)
-make cicd-merge-test  # extended CI set (the `extended` marker)
+make test-pr          # live PR selection: test/unit and test/e2e, not extended (coverage + parallel)
+make test-merge       # test-pr plus the `extended` tests
 # `-setup` targets provision the venv and infra first:
 make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not ibm and not extended"
 make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not ibm"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
@@ -77,7 +76,7 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 
 ### Test Layout (`test/`)
 
-- **conftest.py** — Session fixture fetching test secrets from IBM Cloud Secret Manager via `GBTEST_SPS_IBMCLOUD_API_KEY`; also dumps build state on pytest failure.
+- **conftest.py** — Session setup loading the live test secrets (environment, `.env.test`, and plugins implementing the `pytest_gbtest_load_test_env` hook in `libgbtest/hookspecs.py`); also dumps build state on pytest failure.
 - **unit/** — Mirrors source structure. `secret_manager`-marked tests need real IBM Cloud and are excluded by default.
 - Parallelism via `pytest-xdist` `--dist=loadgroup`.
 
@@ -89,7 +88,7 @@ The central registry is `src/gbserver/types/constants.py`. All gbserver env vars
 - `GBSERVER_GITHUB_TOKEN` — GitHub Enterprise access token
 - `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` — `job` (k8s), `process`, or `thread` (useful for local dev: set to `thread` to avoid needing a cluster)
 - `GBSERVER_METADATA_STORAGE` — Storage backend selection (default: `sql`)
-- `GBTEST_SPS_IBMCLOUD_API_KEY` — IBM Cloud API key for test secret retrieval
+- `GBTEST_ENV_FILE` — env file for the live test secrets (default: `.env.test` at the repo root)
 
 ## Code Style
 

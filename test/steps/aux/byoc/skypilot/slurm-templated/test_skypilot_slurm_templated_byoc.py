@@ -20,7 +20,7 @@ Run it with::
     make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
 **Real cluster.** Extended-suite only, marked ``ibm``. Skipped until
-``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and in SPS
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and in
 CI (``requires_templated_env``). The environment names its SSH key as a space
 secret (its parameter file's ``SSH_KEY_SECRET``; ``BV_SSH_PRIVATE_KEY`` for
 BlueVela, created with
