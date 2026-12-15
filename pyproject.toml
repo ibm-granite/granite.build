@@ -96,7 +96,8 @@ thirdparty = [
     "skypilot[kubernetes,slurm,aws]==0.14.2",
     "wandb",
 ]
-# Tier 3: IBM Cloud integrations (Secrets Manager, Cloud Logs) and their dependencies
+# Tier 3: IBM Cloud Secrets Manager, plus the full deployment's dependencies
+# (RabbitMQ, PostgreSQL, SkyPilot, kubernetes_asyncio, ...); see #991
 ibm = [
     "aio-pika",
     "aiormq",
