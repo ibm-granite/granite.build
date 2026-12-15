@@ -216,6 +216,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A split run whose score needs the served model is refused before the GPU generate
+  (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,
+  `banking_knowledge`) grades them with the served model, and the score phase of a
+  split run serves nothing — such a run used to hold a GPU for the whole generate and
+  fail only at the CPU score, and each retry repeated it. `granite-evals run --phase
+  generate` is now refused the same way `--phase score` already was (naming `--phase
+  all`), in the CLI before vLLM starts, for every benchmark whose `score_needs_server()`
+  can be true (tau3, judged, mcpatlas, safety, nemoskills). A domain without NL
+  assertions (`airline`, `telecom`) still splits. The tau USAGE, README and step
+  template document the new shape.
+
+- **The eval bridges refuse an unpinned dataset (#818)**: the swebench and
+  terminal-bench bridges required `dataset=` but not `dataset_revision=`, where the
+  NeMo-Skills bridge refuses an unpinned dataset. The rule is now the same everywhere
+  (`granite_evals.data.check_dataset_pin`): a local path is its own pin, and a hub id
+  must carry `dataset_revision=<40-hex commit>` — an unpinned id, or a branch or tag,
+  floats with the Hub and is refused; a URL is refused outside the NeMo-Skills bridge
+  (the one that reads one, pinned by its sha256). The shipped recipes all pin, so only
+  a user's unpinned run changes behavior. Also from #818: a URL `dataset` no longer
+  spells its encoded URL into the run-dir name (`…@dataset-https+3A+2F+2Fgithub.com…`)
+  — it names 16 hex of the URL's sha256 (`@dataset-url-<hash>`) with the
+  `dataset_revision` (the sha256 pin) after it, so `recipes/evals/nemoskills/ns-math-500`'s
+  run dir is readable and stays under the 200-byte cut. All eleven eval steps are
+  re-published with the updated run-dir block.
+
 - **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
   IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
   `test/integration/standalone/buildrunner/lsf/`, and

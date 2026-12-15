@@ -10,6 +10,7 @@ test_published_steps_match_their_templates.py only checks that a published step
 matches its template, not that the names it composes are right.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -430,6 +431,12 @@ NS_MATH_500_SHA = (
 )
 
 
+def _url_word(url):
+    """The run-dir word a URL dataset names: 16 hex of its sha256, like the
+    >200-byte cut's @h- (#818: the encoded URL is unreadable)."""
+    return hashlib.sha256(url.encode()).hexdigest()[:16]
+
+
 @pytest.mark.parametrize(
     ("benchmark", "dataset", "revision", "options", "name"),
     [
@@ -448,14 +455,6 @@ NS_MATH_500_SHA = (
             "",
             "",
             "terminal-bench@dataset-harborframework+2Fterminal-bench-2.1@dataset_revision-",
-        ),
-        (
-            "nemoskills",
-            "https://example.org/t.jsonl",
-            "sha256:00",
-            "benchmark=math-500",
-            "nemoskills@benchmark-math-500@dataset-https+3A+2F+2Fexample.org+2Ft.jsonl"
-            "@dataset_revision-sha256+3A00",
         ),
         (
             "swebench-verified",
@@ -490,11 +489,41 @@ def test_a_dataset_pinned_bridge_names_its_pin(
     assert _dir(proc) == str(tmp_path / "out" / "model-x" / name)
 
 
+def test_a_url_dataset_names_its_hash_and_pin(step, tmp_path):
+    # #818: an encoded URL is unreadable (https+3A+2F+2Fexample.org...) and
+    # alone pushes the name past the 200-byte cut. A URL dataset names 16 hex
+    # of its sha256 instead, and the dataset_revision (the sha256 pin the run
+    # is pinned by) after it: distinct URLs, or distinct pins, never share a
+    # dir.
+    def run_dir(dataset, revision, i):
+        sub = tmp_path / f"run{i}"
+        sub.mkdir(exist_ok=True)
+        proc = _run_until_output_dir(
+            step,
+            sub,
+            benchmark="nemoskills",
+            dataset=dataset,
+            dataset_revision=revision,
+            options="benchmark=math-500",
+        )
+        return Path(_dir(proc)).name
+
+    url_a, url_b = "https://example.org/a.jsonl", "https://example.org/b.jsonl"
+    a = run_dir(url_a, "sha256:00", 0)
+    b = run_dir(url_b, "sha256:00", 1)
+    a_other_pin = run_dir(url_a, "sha256:01", 2)
+    assert a == (
+        "nemoskills@benchmark-math-500"
+        f"@dataset-url-{_url_word(url_a)}@dataset_revision-sha256+3A00"
+    )
+    assert b != a and a_other_pin != a
+
+
 def test_ns_math_500s_dir_is_hydra_safe_and_stable(step, tmp_path):
-    # The shipped nemoskills bridge recipe: its pin is long, so the name is
-    # cut and hashed, but it starts with the readable selection, is the same
-    # for every render (generate and score share it), and parses as a Hydra
-    # override value.
+    # The shipped nemoskills bridge recipe: the URL names its hash and the
+    # sha256 pin, so the name stays under the 200-byte cut (readable, no @h-),
+    # is the same for every render (generate and score share it), and parses
+    # as a Hydra override value.
     names = set()
     for phase in ("generate", "score"):
         sub = tmp_path / phase
@@ -510,10 +539,12 @@ def test_ns_math_500s_dir_is_hydra_safe_and_stable(step, tmp_path):
         )
         names.add(Path(_dir(proc)).name)
     (name,) = names
-    assert name.startswith(
-        "nemoskills@benchmark-math-500@dataset-https+3A+2F+2Fgithub.com"
+    assert name == (
+        "nemoskills@benchmark-math-500"
+        f"@dataset-url-{_url_word(NS_MATH_500_URL)}"
+        "@dataset_revision-" + NS_MATH_500_SHA.replace(":", "+3A")
     )
-    assert name[180:183] == "@h-"
+    assert len(name) <= 200 and "@h-" not in name
 
 
 @pytest.mark.parametrize("workdir", [True, False])

@@ -86,9 +86,12 @@ def cmd_run(args) -> int:
     if args.phase != "all":
         if not benchmark.splittable:
             raise SystemExit(f"{benchmark.id} scores inside generation; run it with --phase all")
+        if benchmark.score_needs_server():
+            # Refused for generate too, before vLLM starts: the score phase of a
+            # split run serves nothing, so the generate would only hold a GPU
+            # for outputs no CPU job could ever grade (#797).
+            raise SystemExit(f"{benchmark.id}: these options score with the served model; run --phase all")
         if args.phase == "score":
-            if benchmark.score_needs_server():
-                raise SystemExit(f"{benchmark.id}: these options score with the served model; run --phase all")
             generation = read_generation(benchmark)
             served = args.served_model_name or generation["served_model_name"]
             config.served_model_name = served
