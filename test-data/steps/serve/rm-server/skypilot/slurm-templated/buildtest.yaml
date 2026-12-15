@@ -1,0 +1,26 @@
+# YAML spec for test_skypilot_slurm_templated_serve_rm_server.py.
+targets:
+  - rm-server
+  - probe
+  - teardown
+target_expectations:
+  - target_name: rm-server
+    # skypilot/slurm runs the hf:// pull as its own hfpull step.
+    step_count: 2               # hfpull(model) + step  # CALIBRATE against the first green run
+    input_artifact_count: 1     # model
+    output_artifact_count: 2    # rm_url, cluster_name (mem://, from the step's markers)
+  - target_name: probe
+    step_count: 1               # CALIBRATE against the first green run
+    input_artifact_count: 1     # rm
+    output_artifact_count: 1    # scores
+  - target_name: teardown
+    step_count: 1               # CALIBRATE against the first green run
+    input_artifact_count: 2     # scores, rm_cluster
+    output_artifact_count: 0
+space_uri: ../../../../../../configurations/spaces/local
+tests:
+  - runner
+simulate_step_failure: false
+# A cold image cache imports the openinstruct-rl image (with vLLM) in a CPU job
+# first, then one GPU, one hfpull job, a CPU consumer and the teardown.
+timeout_minutes: 180

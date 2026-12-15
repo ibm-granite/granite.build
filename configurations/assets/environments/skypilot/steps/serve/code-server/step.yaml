@@ -1,0 +1,133 @@
+name: code-server
+version: 1.0.0
+# Serve Open-Instruct's code-execution API as a long-lived CPU SERVICE, and publish
+# its URL so the openinstruct-rl trainer's code and code_stdio verifiers can reach it.
+#
+# The server is upstream's open_instruct.code_utils.api (POST /test_program, POST
+# /test_program_stdio, GET /health) in the openinstruct-rl image. This step ships
+# src/service.sh (start, wait for /health, publish code_url, hold until the teardown
+# target ends it), src/code_server.sh (starts uvicorn in a scratch directory with an
+# empty environment and an address-space cap: the server runs model-written code)
+# and src/code_server_app.py (upstream's app behind a bearer token, whose 0600 file
+# the step publishes as code_token_file).
+type: SERVICE
+config:
+  code_server_config:
+    port: 1234
+    # uvicorn worker processes. Each scores one request at a time, and the trainer
+    # gives a request 30 s (at its default 1 s per test) before scoring it 0, so
+    # match the workers to the CPUs requested. 0 = one per CPU the job may use.
+    workers: 0
+    # Address-space cap per process, the server and every test it forks, in MiB.
+    # 0 = none.
+    memory_mb: 4096
+    health_timeout_seconds: 600
+    health_poll_seconds: 5
+    # Ceiling on how long the server holds its allocation once healthy. 0 = none:
+    # hold until the teardown target downs the cluster. Set it as a backstop: a
+    # teardown gated on the trainer's model never runs when the trainer fails.
+    max_lifetime_seconds: 0
+    # A file on storage the trainer also sees; when it appears, the server stops
+    # and this target fails with the file's contents. Empty = off.
+    stop_file: ""
+    stop_poll_seconds: 30
+    # Where the bearer-token file (code-server.token, mode 0600) is written: an
+    # absolute directory on storage the trainer's node shares. Empty = this run's
+    # $GB_BUILD_WORKDIR, on the environment's shared workdir.
+    token_dir: ""
+    # The openinstruct-rl image, which carries upstream Open-Instruct. Keep it at
+    # that step's IMAGE_VERSION (test/test_skypilot_serve_code_server_render.py
+    # holds them equal).
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-1"
+
+# No inputs: the server needs nothing staged. allow_unknown stays true so a recipe
+# can bind inputs purely to order targets.
+inputs:
+  allow_unknown: true
+outputs:
+  optional:
+    # The URL, as a mem:// value (env:// would normalise http://host:port into a
+    # path). Bind it to openinstruct-rl's code_url input.
+    code_url:
+      type: dataset
+    # The bearer-token FILE's path (mem://; the token itself is never printed).
+    # Bind it to openinstruct-rl's code_token_file input, next to code_url.
+    code_token_file:
+      type: dataset
+    # The SkyPilot cluster, for the teardown target (space://steps/skypilot-teardown).
+    cluster_name:
+      type: dataset
+
+environment_configs:
+  Skypilot:
+    single_node: true
+    subtypes:
+      - slurm
+    default_launcher: code_server
+    launchers:
+      code_server:
+        type: skypilot
+        monitors:
+          - skypilot_monitor
+        config:
+          image_id: '{{ config.code_server_config.image_id if (config.code_server_config.image_id | string).startswith("docker:") else "docker:" ~ config.code_server_config.image_id }}'
+          # CPUs and the partition come from the build's launcher_config.resources.
+          resources: {}
+          file_mounts:
+            src: src
+          run: |
+            set -u
+            {#- included from steps/train/shared/q.j2 -#}
+            {#- q(v): v as the inside of a single-quoted shell word; null renders as empty (unset). Included by openinstruct-sft, hf-peft-sft and fms-hf-tuning; after an edit, re-run make publish-step in each (CI's test_published_steps_match_their_templates.py fails until then). -#}
+            {%- macro q(v) -%}
+            {{ ("" if v is none else v) | string | replace("'", "'\"'\"'") }}
+            {%- endmacro %}
+            {#- included from steps/serve/code-server/skypilot/macros/validate.j2 -#}
+            {#- code-server's config checks. lc: the build's launcher_config. -#}
+            {%- macro validate(c, lc) -%}
+            {%- for key in ["port", "health_timeout_seconds", "health_poll_seconds", "stop_poll_seconds"] %}
+            {%- set v = c[key] | string %}
+            {%- if not v.isdigit() or (v | int) <= 0 %}{{ raise_error("code-server: code_server_config." ~ key ~ " must be a positive whole number, got '" ~ c[key] ~ "'.") }}{% endif -%}
+            {%- endfor -%}
+            {%- if (c.port | int) > 65535 %}{{ raise_error("code-server: code_server_config.port must be 1-65535, got " ~ c.port ~ ".") }}{% endif -%}
+            {%- for key in ["workers", "memory_mb", "max_lifetime_seconds"] %}
+            {%- if not (c[key] | string).isdigit() %}{{ raise_error("code-server: code_server_config." ~ key ~ " must be a whole number (0 = " ~ ({"workers": "one per CPU", "memory_mb": "no cap", "max_lifetime_seconds": "no cap"}[key]) ~ "), got '" ~ c[key] ~ "'.") }}{% endif -%}
+            {%- endfor -%}
+            {%- if (c.memory_mb | int) > 0 and (c.memory_mb | int) < 1024 %}{{ raise_error("code-server: code_server_config.memory_mb " ~ c.memory_mb ~ " is below 1024: the cap covers the server itself, which would not start.") }}{% endif -%}
+            {%- set td = c.token_dir | default("", true) | string | trim -%}
+            {%- if td and not td.startswith("/") %}{{ raise_error("code-server: code_server_config.token_dir must be an absolute path on shared storage, got '" ~ td ~ "'.") }}{% endif -%}
+            {%- set res = lc.get("resources") or {} -%}
+            {%- if res.get("accelerators") %}{{ raise_error("code-server: launcher_config.resources.accelerators is set ('" ~ res.accelerators ~ "'); the code server runs on CPU only. Request cpus (and a CPU partition) instead.") }}{% endif -%}
+            {%- endmacro %}
+            {%- set c = config.code_server_config %}
+            {{- validate(c, config.get("launcher_config") or {}) }}
+            [ -f "${OPEN_INSTRUCT_HOME:-/opt/open-instruct}/open_instruct/code_utils/api.py" ] || { echo "code-server: FATAL: no open_instruct/code_utils/api.py under ${OPEN_INSTRUCT_HOME:-/opt/open-instruct}; image_id must be the openinstruct-rl image" >&2; exit 1; }
+            exec bash ./src/service.sh \
+              --name code-server \
+              --url-id code_url \
+              --port '{{ q(c.port) }}' \
+              --health-path /health \
+              --health-timeout '{{ q(c.health_timeout_seconds) }}' \
+              --health-poll '{{ q(c.health_poll_seconds) }}' \
+              --max-lifetime '{{ q(c.max_lifetime_seconds) }}' \
+              --stop-file '{{ q(c.stop_file | default("", true) | string | trim) }}' \
+              --stop-poll '{{ q(c.stop_poll_seconds) }}' \
+              -- bash ./src/code_server.sh --host @ADDR@ --port @PORT@ \
+                --workers '{{ q(c.workers) }}' --memory-mb '{{ q(c.memory_mb) }}' \
+                --token-dir '{{ q(c.token_dir | default("", true) | string | trim) }}'
+    monitors:
+      skypilot_monitor:
+        ref: space://monitors/skypilot
+        config:
+          poll_interval_seconds: "{{ config.poll_interval_seconds | default(60) }}"
+          log_retrieval:
+            # Periodic, not a startup window: the URL marker must be seen whenever
+            # it is printed, or the trainer never dispatches.
+            mode: "{{ config.log_retrieval_mode | default('periodic') }}"
+            interval_seconds: "{{ config.log_retrieval_interval_seconds | default(15) }}"
+          extra_event_configs:
+            - event_type: WORKLOAD_STATUS_EVENT
+              line_regex: "code-server: healthy after .+"
+              event_fields:
+                - field_name: status
+                  field_value_template: "RUNNING"

@@ -71,6 +71,15 @@ EXPECTED = {
     # tokenized_dataset are optional (bind one, or train on
     # openinstruct_sft_config.dataset_mixer_list instead).
     f"{_SKY}/train/openinstruct-sft": ({"base_model"}, {"dataset", "tokenized_dataset"}),
+    # Open-Instruct GRPO: new, so base_model is required outright; dataset is
+    # optional (or openinstruct_rl_config.dataset_mixer_list), and the servers'
+    # rm_url / code_url / code_token_file bindings are optional mem:// values.
+    f"{_SKY}/train/openinstruct-rl": (
+        {"base_model"},
+        {"dataset", "rm_url", "code_url", "code_token_file"},
+    ),
+    # The reward-model SERVICE step serves the bound model.
+    f"{_SKY}/serve/rm-server": ({"model"}, set()),
     # HF-PEFT SFT: new, so base_model is required outright; dataset is optional
     # (omit it to train on hf_peft_sft_config.dataset_name instead).
     f"{_SKY}/train/hf-peft-sft": ({"base_model"}, {"dataset"}),
@@ -120,6 +129,7 @@ EXPECTED = {
     # Exceptions: no named inputs, by design.
     f"{_SKY}/aux/byoc": (set(), set()),  # free-form command, any number of inputs
     f"{_SKY}/skypilot-teardown": (set(), set()),  # variable-length cluster list
+    f"{_SKY}/serve/code-server": (set(), set()),  # the server needs nothing staged
     f"{_LSF}/rm-server": (set(), set()),
     f"{_LSF}/code-server": (set(), set()),
     f"{_LSF}/bcb-server": (set(), set()),
