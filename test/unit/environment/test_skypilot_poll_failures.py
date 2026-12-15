@@ -3,7 +3,7 @@
 """When a failing job-status poll means the cluster is gone, and when it does not.
 
 The rule used to be three failed polls, or ONE poll saying "does not exist". At a
-30 s poll interval that is a ~90 s SSH blip, and on BlueVela it tore down healthy
+30 s poll interval that is a ~90 s SSH blip, and on a SLURM site it tore down healthy
 training runs: gbserver ran ``sky.down`` against a job that was still training.
 Now, on SLURM, the failures have to last a grace period.
 """

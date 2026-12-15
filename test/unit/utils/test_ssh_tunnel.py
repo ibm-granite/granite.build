@@ -172,7 +172,7 @@ async def test_run_returns_stdout_stderr_on_success():
 @pytest.mark.asyncio
 async def test_run_applies_command_timeout_when_set():
     """command_timeout should be forwarded to conn.run so a slow server-side
-    session/exec setup is bounded (the bluevela symptom)."""
+    session/exec setup is bounded (the slow-login-node symptom)."""
     mock_conn, _ = _make_mock_conn(run_exit_status=0, run_stdout="ok\n")
 
     with patch("asyncssh.connect", new=AsyncMock(return_value=mock_conn)):

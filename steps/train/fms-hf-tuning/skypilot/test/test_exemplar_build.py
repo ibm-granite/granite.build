@@ -160,7 +160,7 @@ def test_fixtures_cover_both_data_paths():
 
 def test_templated_fixture_stages_a_small_base_model():
     # hfpull pulls the whole repo; SmolLM2-135M-Instruct's 1.7 GB of onnx
-    # exports got it OOM-killed in BlueVela's 1 GiB cpu-partition default before
+    # exports got it OOM-killed in the site's 1 GiB cpu-partition default before
     # #659 sent hfpull's 10Gi (#597). The base repo has no chat template, so the
     # Instruct ChatML template is passed inline, inside {% raw %} so gbserver
     # keeps it.

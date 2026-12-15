@@ -130,7 +130,7 @@ def _looks_like_secret_name(value: str) -> bool:
 
     The secret resolver falls back to the literal when a name is not found, so an
     unresolved secret silently becomes a bogus literal (e.g. an ``IdentityFile``
-    pointing at a path named ``BV_SSH_PRIVATE_KEY``). This flags the common
+    pointing at a path named ``CLUSTER_SSH_PRIVATE_KEY``). This flags the common
     secret-identifier shape — an UPPER_SNAKE token containing at least one letter
     and no path/whitespace/punctuation chars — so callers can warn. Real literals
     like ``~/.ssh/id_ed25519``, ``login.example.com`` or ``yes`` do not match.

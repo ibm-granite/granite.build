@@ -246,6 +246,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
+  docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
+  `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
+  for the `env` secret manager) as the space secret holding the cluster login node's SSH key.
+  gbserver never hardcoded the name: it reads whatever the parameter file's `SSH_KEY_SECRET`
+  names. A parameter file that sets `SSH_KEY_SECRET` to an existing secret, under any name, keeps
+  working. Nothing needs renaming. The unitxt `slurm-templated` build test now takes the secret
+  name from the rendered environment's `IdentityKey` instead of hardcoding it. Docs, comments
+  and test fixtures no longer name one internal site. The step tests' and READMEs' skip notes now
+  describe the real gate (a rendered templated environment, not a key file on the host). The
+  `llmbuild/...-ssh` node-label key in `k8s/dep-build-runner.yaml` is unchanged, since the
+  sentinel that applies it lives outside this repo.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression

@@ -5,7 +5,7 @@
 # num_processes is overridden on the accelerate command line.
 # FSDP1 + peft: huggingface/peft#3876 saves an empty adapter under FSDP1 on peft
 # 0.21; this stack has peft 0.19.1. fms_hf_tuning_job.py check-output refuses a
-# 0-tensor adapter either way, and the BlueVela lora-fsdp build test decides.
+# 0-tensor adapter either way, and the SLURM lora-fsdp build test decides.
 compute_environment: LOCAL_MACHINE
 distributed_type: FSDP
 fsdp_config:

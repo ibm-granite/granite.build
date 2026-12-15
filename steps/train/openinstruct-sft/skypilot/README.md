@@ -10,7 +10,7 @@ multi-GPU, tracked with ClearML. It is a custom-image step: the `Dockerfile` her
 bakes Open-Instruct and `src/` into the image. It is referenced as
 `space://steps/train/openinstruct-sft` (the URI follows the nested
 `steps/train/openinstruct-sft` authoring path). It has build tests on two clusters,
-AWS and IBM BlueVela SLURM. The framework it follows is described in
+AWS and SLURM. The framework it follows is described in
 [steps/README.md](../../../README.md).
 
 ## Layout
@@ -40,14 +40,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_openinstruct_sft_setup_sh.py
   test_skypilot_train_openinstruct_sft_render.py
   aws/test_skypilot_aws_train_openinstruct_sft.py                   real EC2 (A10G:1)
-  slurm-templated/test_skypilot_slurm_templated_train_openinstruct_sft.py  real BlueVela (H200:1)
+  slurm-templated/test_skypilot_slurm_templated_train_openinstruct_sft.py  real SLURM (H200:1)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture
   aws/buildtest.yaml        aws build test expectations
-  slurm-templated/build.yaml       BlueVela build test fixture
-  slurm-templated/buildtest.yaml   BlueVela build test expectations
+  slurm-templated/build.yaml       the SLURM build test fixture
+  slurm-templated/buildtest.yaml   the SLURM build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -189,15 +189,15 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 ### Bumping IMAGE_VERSION
 
 The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-10`), not the
-per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
+per-commit git SHA. The image is large, and the site's image cache keeps a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
 - Bump the suffix (`-1` to `-2`) when the Dockerfile or `src/` changes.
 - Bump the prefix with the Open-Instruct pin (for example `oi-v0.4.0-1`).
 
-After a bump, publish the image, then re-run `make publish-step`. BlueVela
+After a bump, publish the image, then re-run `make publish-step`. The site
 re-imports the new tag automatically on its next run (see
-[BlueVela image cache](#bluevela-image-cache)).
+[the site image cache](#the-site-image-cache)).
 
 ## Publishing the image
 
@@ -226,13 +226,13 @@ build needs well over 60 GB free in the podman machine.
 registry, so publish the image first. Run `make check-published` after any change
 to the template, `src/`, `USAGE.md` or a build test.
 
-## BlueVela image cache
+## The site image cache
 
-The `bluevela` SLURM environment's `slurm_image_cache` block (#560) caches the
+The `skypilot-slurm` environment's `slurm_image_cache` block (#560) caches the
 step's registry image as `/proj/granite-build/g4os/enroot/<image>.sqsh`. A cold cache
 is filled by a CPU import job before the first GPU job (gbserver waits up to 5 h,
 queueing included); later launches start the container from the `.sqsh` in seconds.
-Bumping `IMAGE_VERSION` therefore needs nothing on BlueVela: the next run imports
+Bumping `IMAGE_VERSION` therefore needs nothing on the site: the next run imports
 the new tag. To force a re-import of an unchanged tag, delete its `.sqsh` there.
 See `docs/environments/skypilot-slurm.md`, "slurm_image_cache".
 
@@ -280,11 +280,11 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 | `test_openinstruct_sft_guard_sh.py` | staged-path checks: empty or unrendered `base_model`, missing dir, no `config.json`, missing dataset, unknown option; valid paths pass silently |
 | `test_openinstruct_sft_setup_sh.py` | the image check: passes on a good image, fails without `finetune.py` or when the training stack does not import |
 | `test_openinstruct_sft_run_sh.py` | the `accelerate launch` argv and cwd, step-owned flags before build args, no-DeepSpeed, GPU count (SkyPilot, `nvidia-smi` fallback, none), ClearML off/on/auto and default names with `WANDB_MODE=disabled`, the staging swap and re-run, refusing a non-model `output_path` or one overlapping `base_model` (same, inside, containing, via a symlink, or at the staging dir), no marker without a model, and the markers last and absolute |
-| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested, no step-owned `args` (parsed from the template's `owned` list, 19 names), single node, the BlueVela GPU matching the environment's constraint, every exemplar parameter defined |
+| `test_exemplar_build.py` | every shipped build.yaml (exemplar and both fixtures) against the contract: step URI, `output` names a model output, exactly one data source, `base_model` bound, GPUs requested, no step-owned `args` (parsed from the template's `owned` list, 19 names), single node, the site's GPU matching the environment's constraint, every exemplar parameter defined |
 
 Run the unit tests only with `-m "not extended"`, and with AWS credentials unset.
 `make test` and a plain `pytest test` do not deselect `extended`, so with AWS
-credentials or the BlueVela key present they provision real clusters:
+credentials or a rendered `skypilot-slurm` environment present they provision real clusters:
 
 ```bash
 cd steps/train/openinstruct-sft/skypilot
@@ -306,7 +306,7 @@ need the image published first.
 | `step_count` | 1 (hf:// staged inline) | 3 (two hfpull steps + the step) |
 
 Both check the `model` artifact and the `open_instruct_commit` metadata. The
-BlueVela `step_count` is calibrated (3) against a green run (build 5cf7d460).
+SLURM `step_count` is calibrated (3) against a green run (build 5cf7d460).
 
 ### aws
 
@@ -325,10 +325,13 @@ reuses the published image.
 
 ### slurm-templated
 
-Marked `templated_cluster`. Skips unless the BlueVela key for the `granitebuild` functional ID is
-at `~/.ssh/ibm-bluevela.key`, and skips in CI. A cold image cache adds an
+Marked `templated_cluster`. Skips until `make templated-envs` has rendered the
+`skypilot-slurm` environment, and in CI. The environment authenticates with the
+space secret its parameter file's `SSH_KEY_SECRET` names (`IdentityKey`, #519), so
+the space the test runs in must hold it
+(`gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key`). A cold image cache adds an
 import job before the GPU job (about 10 minutes, plus CPU-partition queueing; see
-[BlueVela image cache](#bluevela-image-cache)).
+[the site image cache](#the-site-image-cache)).
 
 ```bash
 make -C steps/train/openinstruct-sft/skypilot space

@@ -9,7 +9,7 @@ standalone script, not part of the gbserver package, so it is loaded here by
 path via importlib. These tests cover its pure, edge-case-prone functions —
 the checkpoint schedule math, eval-set resolution, --param typing/dot-notation,
 and the common-flag override shorthand — so a schedule or resolution regression
-is caught in CI rather than only as a hung live BlueVela run.
+is caught in CI rather than only as a hung live LSF run.
 """
 
 import importlib.util
