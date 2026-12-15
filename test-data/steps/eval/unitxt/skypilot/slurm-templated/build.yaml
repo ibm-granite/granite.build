@@ -25,7 +25,7 @@ granite.build:
 
     evaluate:
       # The in-repo env: SSH as the shared functional ID with the key in the
-      # BV_SSH_PRIVATE_KEY space secret (see the test's docstring for creating it).
+      # CLUSTER_SSH_PRIVATE_KEY space secret (see the test's docstring for creating it).
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
         model:

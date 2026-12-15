@@ -276,7 +276,7 @@ async def _run_workdir_teardown(default_cloud, stream_side_effect=None):
 class TestWorkdirTeardownReleasesHpcCluster:
     """teardown_skypilot's td- cluster relies on autodown, which SLURM does
     not support, so on those clouds it must be downed explicitly or it keeps
-    its allocation (observed on BlueVela: td- jobs still RUNNING 40 min on)."""
+    its allocation (observed on a SLURM site: td- jobs still RUNNING 40 min on)."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("cloud", ["slurm"])

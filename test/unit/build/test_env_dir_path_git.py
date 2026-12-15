@@ -55,11 +55,11 @@ def test_read_env_types_materializes_git_backed_env(tmp_path):
     URL path, not a dir), so it returned ``(None, None)`` and left builtin
     ``space://steps/<name>`` URIs unresolvable during validation.
     """
-    env_dir = tmp_path / "clone" / "environments" / "skypilot" / "slurm" / "bluevela"
+    env_dir = tmp_path / "clone" / "environments" / "skypilot" / "slurm" / "mycluster"
     _write_env_yaml(env_dir, env_type="Skypilot", subtype="slurm")
     git_uri = _FakeGitEnvURI(
         "git+ssh://ghe.example.com/example-org/space-repo.git@space-config"
-        "#subdirectory=environments/skypilot/slurm/bluevela",
+        "#subdirectory=environments/skypilot/slurm/mycluster",
         local_dir=env_dir,
     )
 
@@ -70,7 +70,7 @@ def test_read_env_types_git_clone_failure_degrades_to_none(tmp_path):
     """A git env URI whose clone can't be materialized skips the facet (no raise)."""
     git_uri = _FakeGitEnvURI(
         "git+ssh://ghe.example.com/example-org/space-repo.git@space-config"
-        "#subdirectory=environments/skypilot/slurm/bluevela",
+        "#subdirectory=environments/skypilot/slurm/mycluster",
         local_dir=None,
     )
 
@@ -79,7 +79,7 @@ def test_read_env_types_git_clone_failure_degrades_to_none(tmp_path):
 
 def test_read_env_types_local_file_uri_unchanged(tmp_path):
     """A local ``file://`` env dir is read directly from ``uri.path`` (no regression)."""
-    env_dir = tmp_path / "environments" / "skypilot" / "slurm" / "bluevela"
+    env_dir = tmp_path / "environments" / "skypilot" / "slurm" / "mycluster"
     _write_env_yaml(env_dir, env_type="Skypilot", subtype=None)
     file_uri = SimpleNamespace(uri=urlparse(f"file://{env_dir}"))
 

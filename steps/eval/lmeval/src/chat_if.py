@@ -44,10 +44,11 @@ lm-eval chat protocol); ``--option thinking=off`` sends
 language's "Question:" word, ``<|im_end|>``); ``stop=none`` sends none (only
 the tokenizer's EOS, which lm-eval always appends); anything else is a
 comma-separated list of at most 4 strings, each percent-decoded, so the value
-has no spaces or shell characters and survives bv-smoke's space-split OPTIONS
-and its inner ``bash -c``: ``stop=%3C/s%3E,Q:`` is ``["</s>", "Q:"]``, ``%2C``
-is a comma, ``%20`` a space. The stops the task actually used (per language)
-are recorded in results.json as ``generation_kwargs``.
+has no spaces or shell characters and survives a launcher that space-splits
+OPTIONS and re-parses them in an inner ``bash -c``: ``stop=%3C/s%3E,Q:`` is
+``["</s>", "Q:"]``, ``%2C`` is a comma, ``%20`` a space. The stops the task
+actually used (per language) are recorded in results.json as
+``generation_kwargs``.
 Per request, the samples record what the server said about the generation
 (``granite_request``: ``finish_reason`` "length" or "stop", vLLM's
 ``stop_reason``, i.e. the stop string that matched, or None for EOS,
