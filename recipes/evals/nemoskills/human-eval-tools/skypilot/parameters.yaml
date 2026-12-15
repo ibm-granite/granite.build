@@ -1,4 +1,4 @@
-# human-eval-tools on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# human-eval-tools on SkyPilot/SLURM, nemoskills family image.
 # Data: https://huggingface.co/datasets/openai/openai_humaneval @ 7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544
 # (164 problems, MIT, not gated; pinned in the image's code — fetch it into the HF cache with
 # `make -C steps/eval prefetch HF_HOME=<cache>`). The model gets a python tool (its own enroot

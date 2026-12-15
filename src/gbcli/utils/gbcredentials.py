@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import logging
 import os
 import sys
@@ -11,7 +12,10 @@ from toml import TomlDecodeError
 
 from gbcli.utils.cli_config import get_local_gb_config
 from gbcli.utils.context import cli_config, github_domain
-from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
+from gbcli.utils.gbconstants import (
+    SSO_REFRESH_TIMEOUT_S,
+    USER_NOT_LOGGED_IN_ERROR_MESSAGE,
+)
 from gbcommon.types.constants import get_gh_credentials_section
 
 logger = logging.getLogger(__name__)
@@ -22,6 +26,10 @@ SSO_SECTION = "user.sso"
 
 # Every default_provider value this gbcli writes.
 _KNOWN_PROVIDERS = ("github", SSO_PROVIDER, "apikey")
+
+
+# Outlasts an SSO refresh, which holds the credentials lock during its HTTP call.
+_LOCK_TIMEOUT_S = sum(SSO_REFRESH_TIMEOUT_S) + 5
 
 
 class ConfigLockException(Exception):
@@ -63,13 +71,25 @@ class GBTomlConfig:
         os.makedirs(self._config_dir, exist_ok=True)
         # Sidecar lock: the file itself is replaced on every write, so a lock on
         # its inode would not exclude the next writer.
+        lock = portalocker.Lock(f"{self._config_path}.lock", "a")
         try:
-            with portalocker.Lock(f"{self._config_path}.lock", "a", timeout=3):
-                yield
+            try:
+                lock.acquire(timeout=0, fail_when_locked=True)
+            except portalocker.AlreadyLocked:
+                # The holder may be an SSO refresh: say why this may take a while.
+                print(
+                    f"Waiting for another gb process to update {self._config_path}...",
+                    file=sys.stderr,
+                )
+                lock.acquire(timeout=_LOCK_TIMEOUT_S, fail_when_locked=False)
         except portalocker.LockException as e:
             raise ConfigLockException(
                 f"Error: {self._config_path} is being modified by another process: {str(e)}"
             )
+        try:
+            yield
+        finally:
+            lock.release()
 
     def _write_atomic(self):
         if self._config_path.endswith("credentials"):
@@ -106,14 +126,17 @@ class GBTomlConfig:
         """Run ``fn(self)`` on freshly read content under the lock, then write it.
 
         For read-modify-write changes that must not interleave with another
-        process; ``save()`` alone is last-writer-wins per key.
+        process; ``save()`` alone is last-writer-wins per key. Nothing is
+        written if ``fn`` raises or changes nothing.
         """
         with self._locked():
             self._pending = []
             self.load()
+            before = copy.deepcopy(self._config)
             result = fn(self)
             self._pending = []
-            self._write_atomic()
+            if self._config != before:
+                self._write_atomic()
         return result
 
     def _apply(self, op, section, key, value):
@@ -274,8 +297,10 @@ def get_user_token() -> str:
     if default_provider == SSO_PROVIDER:
         if creds.check_sso_values():
             creds.check_permissions()
-            token = creds.get("id_token", section=creds.sso_section)
-            return token or ""
+            token = creds.get("id_token", section=creds.sso_section) or ""
+            from gbcli.utils.sso_refresh import auto_refresh
+
+            return auto_refresh(creds, token)
 
     if default_provider == "apikey":
         if creds.check_gbserver_values():

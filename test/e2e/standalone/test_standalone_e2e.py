@@ -74,7 +74,7 @@ class TestStandaloneE2E(AbstractIsolatedSqliteStorageTest):
         ), f"Build run did not succeed. Status: {build_run.status}"
 
     @pytest.mark.skip(
-        reason="This is failing in the DEV environment and SPS pipeline. "
+        reason="This is failing in the DEV environment and CI pipeline. "
         "It seems redundant if only to test sqlite.  "
         "We should be using git action matrix to use sqlite with the other mainline build integration tests."
     )

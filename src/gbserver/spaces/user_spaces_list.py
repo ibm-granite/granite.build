@@ -27,28 +27,36 @@ def user_spaces_list(username: str) -> list[dict]:
 
     Returns:
         List of dicts with keys: uuid, name, git_repo_uri, space_uri,
-        hf_default_resource_group_id, is_admin
+        hf_default_resource_group_name, hf_default_resource_group_id (None
+        unless cached for that name), is_admin
         Always includes the "public" space (with is_admin=False) if it exists
         in storage and the user doesn't already have an explicit membership --
         guaranteed by get_user_spaces_with_access()'s own contract (see its
         docstring), not re-checked here.
     """
+    # Lazy: only this function needs the HF client.
+    from gbserver.spaces.hf_push_config import space_default_resource_group
+
     manager = get_space_access_manager()
     spaces = manager.get_user_spaces_with_access(username)
 
     # Convert SpaceAccessInfo objects to dicts
     # Flatten the StoredSpace attributes into the dict
-    return [
-        {
-            "uuid": space.space.uuid,
-            "name": space.space.name,
-            "git_repo_uri": space.space.git_repo_uri,
-            "space_uri": space.space.space_uri,
-            "hf_default_resource_group_id": space.space.hf_default_resource_group_id,
-            "is_admin": space.is_admin,
-        }
-        for space in spaces
-    ]
+    result = []
+    for space in spaces:
+        rg_name, rg_id = space_default_resource_group(space.space)
+        result.append(
+            {
+                "uuid": space.space.uuid,
+                "name": space.space.name,
+                "git_repo_uri": space.space.git_repo_uri,
+                "space_uri": space.space.space_uri,
+                "hf_default_resource_group_name": rg_name,
+                "hf_default_resource_group_id": rg_id,
+                "is_admin": space.is_admin,
+            }
+        )
+    return result
 
 
 def space_admin_check(

@@ -300,17 +300,25 @@ def register_artifact_gbserver_hf(
     status: str,
     label: Optional[str] = None,
     revision: Optional[str] = None,
+    space: Optional[str] = None,
     origin_uris: Optional[list[str]] = None,
     certified_no_restrictions: bool = False,
     hf_organization: Optional[str] = None,
     resource_group_id: Optional[str] = None,
 ):
-    """Register artifact to HF store without space validation."""
+    """Register an HF artifact in ``space`` (default: the current default space)."""
     if not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     if revision is None:
         revision = HF_REVISION_DEFAULT
+
+    def _log_resolve(callback_event, callback_args):
+        if callback_event == "error":
+            logger.debug("space resolution: %s", callback_args.get("reason"))
+
+    resolved = resolve_space(github_token, space, callback=_log_resolve)
+    space_name = (resolved or {}).get("name") or space or "public"
 
     return register_artifact_hf(
         github_token=github_token,
@@ -322,7 +330,7 @@ def register_artifact_gbserver_hf(
         tags=tags,
         status=status,
         revision=revision,
-        space_name="public",
+        space_name=space_name,
         hf_organization=hf_organization,
         origin_uris=origin_uris,
         certified_no_restrictions=certified_no_restrictions,

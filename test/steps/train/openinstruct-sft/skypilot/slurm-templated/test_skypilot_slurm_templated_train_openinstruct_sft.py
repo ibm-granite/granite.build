@@ -8,7 +8,7 @@ cache, finetune.py trains with ClearML on (offline mode) and plain accelerate,
 and the `model` artifact plus the open_instruct_commit metadata are recorded.
 
 IBM infrastructure through the local space, so marked `ibm`. Skips without the
-BlueVela granitebuild SSH key, and in SPS CI/CD. The image comes from the
+BlueVela granitebuild SSH key, and in CI/CD. The image comes from the
 environment's shared .sqsh cache (slurm_image_cache, #560): a cold cache imports
 it once in a CPU job before the GPU job starts.
 """

@@ -89,6 +89,7 @@ thirdparty = [
     "asyncssh",	# SSH tunnel util (also in [ibm]); here so non-ibm CI can test it
     "docker>=7.0.0",
     "kubernetes<36.0.0",	# Avoids missing watch import created in kubernetes==36.0.0
+    "kubernetes_asyncio>=35.0.1",	# Async K8s client (also in [ibm]); here so non-ibm CI can test the K8s environment
     "psycopg[binary]>=3.3.6",	# PostgreSQL driver (also in [ibm]); here so the local-PostgreSQL storage tests run in non-ibm CI
     # Exact pin: gbserver/utils/sky_patches.py patches this release and refuses
     # any other. See docs/environments/skypilot-slurm.md#skypilot-patches.
@@ -103,7 +104,7 @@ ibm = [
     "daft",
     "ibm_cloud_sdk_core==3.24.1",
     "ibm_secrets_manager_sdk",
-    "kubernetes_asyncio>=35.0.1",	# Avoids missing watch import created in kubernetes==36.0.0
+    "kubernetes_asyncio>=35.0.1",
     "kubernetes<36.0.0",	# Avoids missing watch import created in kubernetes==36.0.0
     "psycopg[binary]>=3.3.6",
     # Exact pin: gbserver/utils/sky_patches.py patches this release and refuses
@@ -285,7 +286,8 @@ markers = [
     "browser: opens a real web browser; excluded from quick/extended/CI runs (no browser there)",
     "thirdparty: tests requiring third-party open-source deps (testable in GH Actions)",
     "ibm: tests requiring IBM infrastructure: IBM's network, clusters or accounts (here only step build tests on BlueVela)",
-    "ibm_extra(*modules): tests needing packages from the optional `ibm` extra (e.g. kubernetes_asyncio); skipped, with the reason, when a named module is missing",
+    "ibm_extra(*modules): tests needing an optional package (e.g. kubernetes_asyncio, in the `thirdparty` and `ibm` extras); skipped, with the reason, when a named module is missing",
+    "requires_env(*names): tests needing the named environment variables (e.g. HF_TOKEN), from the environment, .env.test or a pytest_gbtest_load_test_env plugin; skipped, naming the missing ones, when any is unset",
     "secret_manager: tests requiring IBM Cloud Secret Manager",
     "nats_server: tests requiring a running NATS server",
     "docker_required: tests requiring Docker/Podman daemon",

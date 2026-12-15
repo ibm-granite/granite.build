@@ -43,6 +43,7 @@ from libgbtest.buildrunner.buildtest import (
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin
+from libgbtest.live_env import requires_env
 
 pytestmark = pytest.mark.skypilot_integration
 
@@ -52,6 +53,7 @@ pytestmark = pytest.mark.skypilot_integration
     not _slurm_cluster_reachable(),
     reason="Docker SLURM cluster not reachable (run: make slurm-setup)",
 )
+@requires_env("HF_TOKEN")
 class TestSkypilotSlurmUnitxtCpu(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """eval/unitxt step: hf mode on CPU against a bound hf:// model input."""
 

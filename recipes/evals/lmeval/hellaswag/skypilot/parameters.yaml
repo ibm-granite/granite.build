@@ -1,4 +1,4 @@
-# hellaswag on BlueVela (SkyPilot / SLURM), lmeval family image -- the generic
+# hellaswag on SkyPilot/SLURM, lmeval family image -- the generic
 # lm-eval bridge: lm-eval's own `hellaswag` task, base-mode multiple choice over
 # the served model's loglikelihoods (mode=auto picks base for it), reported as
 # acc_norm -- the leaderboard-standard metric; the task's first-listed is acc.

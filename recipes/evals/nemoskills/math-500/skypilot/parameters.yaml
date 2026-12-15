@@ -1,4 +1,4 @@
-# math-500 on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# math-500 on SkyPilot/SLURM, nemoskills family image.
 # Data: openai/prm800k's math_splits/test.jsonl (the MATH-500 subset), downloaded at run time
 # from the commit-pinned URL, sha256-pinned in the image's code (https://github.com/openai/prm800k).
 #

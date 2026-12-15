@@ -14,6 +14,7 @@ so every flag combination is rendered here.
 
 import itertools
 import pathlib
+import subprocess
 
 import pytest
 import yaml
@@ -94,3 +95,40 @@ def test_build_yaml_has_no_local_targets(tmp_path):
         "multi-challenge-generate",
         "multi-challenge",
     }
+
+
+def _fetch_command(params, tmp_path):
+    return _commands("build-local.yaml", _REQUIRED + params, tmp_path)[
+        "multi-challenge-fetch"
+    ]
+
+
+def _rendered_guard(command):
+    """The SCORE_REMOTE_HOST check as rendered, one runnable shell statement.
+
+    The whole fetch command cannot run here (it resolves the gbserver user's
+    home through /usr/bin/getent, which only exists on the Bash environment's
+    Linux), so the guard statement is run on its own.
+    """
+    start = command.index("test -n ")
+    end = command.index("exit 1; }", start) + len("exit 1; }")
+    return command[start:end]
+
+
+def test_fetch_fails_fast_when_score_remote_host_is_empty(tmp_path):
+    command = _fetch_command([], tmp_path)
+    guard = _rendered_guard(command)
+    assert guard.startswith('test -n "" ||')
+    assert command.index(guard) < command.index("/usr/bin/scp")
+    run = subprocess.run(["bash", "-c", guard], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert "fetch: SCORE_REMOTE_HOST is empty" in run.stdout
+
+
+def test_fetch_score_remote_host_reaches_scp(tmp_path):
+    command = _fetch_command(["SCORE_REMOTE_HOST=cluster"], tmp_path)
+    guard = _rendered_guard(command)
+    assert guard.startswith('test -n "cluster" ||')
+    run = subprocess.run(["bash", "-c", guard], capture_output=True, text=True)
+    assert run.returncode == 0
+    assert '"cluster:$SRC_DIR"' in command

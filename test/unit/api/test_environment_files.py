@@ -34,19 +34,34 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from gbserver.api import environment_files as environment_files_mod
+from gbserver.api import environment_files_paths as epaths_mod
 from gbserver.api.environment_files import files_api
 from gbserver.api.environment_files_paths import (
     parse_gecos_email,
     parse_group_members,
 )
 from gbserver.api.login_tunnel import LsfTunnelConfig
+from gbserver.types import constants as constants_mod
 from gbserver.types.constants import EnvironmentFilesConfig
 
-# The one supported environment (today) and a configured stand-in for it.
-ENVIRONMENT = "bluevela"
+# The supported environment (GBSERVER_FILES_ENVIRONMENT) and a configured
+# stand-in for it.
+ENVIRONMENT = "lsf-cluster"
 TEST_ENV_CONFIG = EnvironmentFilesConfig(
     gpfs_base="/proj", space_name="public", environment_uri="env://x"
 )
+
+
+@pytest.fixture(autouse=True)
+def _files_environment(monkeypatch):
+    """Configure ENVIRONMENT as the supported one (unset by default)."""
+    registry = {
+        ENVIRONMENT: EnvironmentFilesConfig(gpfs_base="/proj", space_name="public")
+    }
+    for mod in (constants_mod, epaths_mod):
+        monkeypatch.setattr(mod, "SUPPORTED_ENV_FOR_FILES", ENVIRONMENT)
+        monkeypatch.setattr(mod, "ENVIRONMENT_FILES_REGISTRY", registry)
+
 
 # getent-passwd shape from a login node (GECOS: email;serial;full name):
 #   alice:*:1001:2001:alice@example.com;NNNNNN;Alice Example:/u/alice:/bin/bash
@@ -104,7 +119,7 @@ def _fake_tunnel_cm(tunnel_mock):
 def _patch_tunnel(tunnel_mock):
     """Patch open_lsf_tunnel + pin resolve_environment to a configured env.
 
-    ``resolve_environment`` would otherwise 503 for bluevela (its
+    ``resolve_environment`` would otherwise 503 for ENVIRONMENT (its
     ``environment_uri`` is unset in the test env), so we pin it to a config
     with a dummy URI.
     """
@@ -716,7 +731,7 @@ class TestEnvironmentUriResolution:
         # token: get_gb_space_config_uri binds its token default at import time, so
         # patching the module attribute would be a no-op and the real call could
         # hit the network. Here we return the branchless base (no config branch
-        # found) to confirm append_path still targets environments/bluevela.
+        # found) to confirm append_path still targets environments/<ENVIRONMENT>.
         monkeypatch.setattr(
             GitURI,
             "get_gb_space_config_uri",
@@ -726,8 +741,8 @@ class TestEnvironmentUriResolution:
         )
         uri = c.get_supported_env_for_files_uri()
         assert uri.startswith("git+ssh://example.com/org/gbspace-public.git")
-        # subdirectory fragment points at environments/bluevela (URL-encoded '/').
-        assert "subdirectory=environments%2Fbluevela" in uri
+        # subdirectory fragment points at environments/<ENVIRONMENT> (URL-encoded '/').
+        assert f"subdirectory=environments%2F{ENVIRONMENT}" in uri
 
     def test_derived_preserves_config_branch_suffix(self, monkeypatch):
         from gbcommon.uri.git import GitURI
@@ -751,7 +766,7 @@ class TestEnvironmentUriResolution:
         uri = c.get_supported_env_for_files_uri()
         assert "@gbspace-config" in uri
         assert uri.count("#") == 1  # single fragment, not two
-        assert "subdirectory=environments%2Fbluevela" in uri
+        assert f"subdirectory=environments%2F{ENVIRONMENT}" in uri
 
     def test_derived_from_file_public_space(self, monkeypatch):
         from gbserver.types import constants as c
@@ -760,7 +775,7 @@ class TestEnvironmentUriResolution:
         # returns it unmodified, and append_path extends the path. No network.
         monkeypatch.setattr(c, "PUBLIC_SPACE_GIT_URI", "file:///tmp/gbspace-public")
         uri = c.get_supported_env_for_files_uri()
-        assert uri == "file:///tmp/gbspace-public/environments/bluevela"
+        assert uri == f"file:///tmp/gbspace-public/environments/{ENVIRONMENT}"
 
     def test_empty_when_no_public_space(self, monkeypatch):
         from gbserver.types import constants as c
@@ -811,7 +826,7 @@ class TestEnvironmentUriResolution:
         first = c.get_supported_env_for_files_uri()
         second = c.get_supported_env_for_files_uri()
         assert first == second
-        assert "subdirectory=environments%2Fbluevela" in first
+        assert f"subdirectory=environments%2F{ENVIRONMENT}" in first
         assert calls["n"] == 2  # re-derived, not memoized
         assert c.PUBLIC_SPACE_GIT_URI not in c._DERIVED_ENV_FOR_FILES_URI_CACHE
 
@@ -851,7 +866,7 @@ def test_resolve_environment_runs_off_the_event_loop():
 
     async def call():
         seen["loop_thread"] = threading.current_thread()
-        return await environment_files_mod._resolve_environment("bluevela")
+        return await environment_files_mod._resolve_environment(ENVIRONMENT)
 
     with patch.object(environment_files_mod, "resolve_environment", fake_resolve):
         assert asyncio.run(call()) is TEST_ENV_CONFIG

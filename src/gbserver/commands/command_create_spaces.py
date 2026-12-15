@@ -88,6 +88,33 @@ def _check_local_secrets_collisions(
         accepted.append(space)
 
 
+def _warn_on_resource_group_names(spaces: List[StoredSpace]) -> None:
+    """Warn about a spec name the server won't use its id for.
+
+    A spec's ``hf_default_resource_group_name`` is stored as given: the server
+    uses the spec's id only while that name is the default group's name as the
+    server derives it, and otherwise resolves the group again. Only warns,
+    since this process's resource group suffix may not be the server's.
+
+    Args:
+        spaces: The spaces about to be added.
+    """
+    from gbcommon.uri.hf import HfURI
+
+    for space in spaces:
+        name = space.hf_default_resource_group_name
+        derived = HfURI.space_name_to_resource_group_name(space.name)
+        if space.hf_default_resource_group_id and name and name != derived:
+            logger.warning(
+                "Space '%s': hf_default_resource_group_name '%s' isn't the default "
+                "group '%s' derived here; a server deriving the same won't use "
+                "hf_default_resource_group_id.",
+                space.name,
+                name,
+                derived,
+            )
+
+
 def _keep_db_snapshots(storage, spaces: List[StoredSpace]) -> List[StoredSpace]:
     """Carry registered rows' space_uri and snapshots over to specs re-creating them.
 
@@ -176,6 +203,7 @@ def cli(
     logger.info("spaces to create: %s", spaces_to_create)
 
     storage = singleton_storage.get_admin_storage().space_storage
+    _warn_on_resource_group_names(spaces_to_create)
     spaces_to_create = _keep_db_snapshots(storage, spaces_to_create)
     # Before --clear/--replace delete anything, so a refusal never leaves the
     # table emptied. PROD without --force keeps its rows: check against them.

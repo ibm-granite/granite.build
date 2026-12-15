@@ -1,4 +1,4 @@
-# officeqa-full on BlueVela (SkyPilot / SLURM), officeqa family image.
+# officeqa-full on SkyPilot/SLURM, officeqa family image.
 #
 # Data: huggingface.co/datasets/databricks/OfficeQA @ 763a8366abf2a3605c381d53586d844dc60fa756
 # — the 246 officeqa_full.csv questions plus the parsed U.S. Treasury Bulletin

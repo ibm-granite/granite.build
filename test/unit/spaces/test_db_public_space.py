@@ -22,6 +22,7 @@ from gbserver.storage.stored_space import RepoSnapshot, StoredSpace
 from gbserver.types import constants as c
 
 PUBLIC_GIT = "https://github.example.com/org/gbspace-public"
+FILES_ENV = "lsf-cluster"
 SPACE_YAML = "name: public\nsecret_manager:\n  type: env\n  config: {}\n"
 
 
@@ -29,7 +30,7 @@ def _snapshot() -> RepoSnapshot:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("space.yaml", SPACE_YAML)
-        zf.writestr("environments/bluevela/environment.yaml", "type: lsf\n")
+        zf.writestr(f"environments/{FILES_ENV}/environment.yaml", "type: lsf\n")
     snap = RepoSnapshot(source_uri=PUBLIC_GIT, source_ref="gbspace-config")
     snap.save_archive(buf.getvalue())
     return snap
@@ -40,6 +41,7 @@ def no_git(tmp_path, monkeypatch):
     """Snapshot cache under tmp_path; any git/GitHub access fails the test."""
     monkeypatch.setattr(c, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
     monkeypatch.setattr(create_spaces, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
+    monkeypatch.setattr(c, "SUPPORTED_ENV_FOR_FILES", FILES_ENV)
 
     def reached_git(*_a, **_k):
         raise AssertionError("git was reached for a db-backed public space")
@@ -66,7 +68,7 @@ def test_env_files_uri_from_snapshot(no_git):
     """A db:// URI the reader unpacks only while it reads environment.yaml."""
     _add_db_public(no_git)
     uri = c.get_supported_env_for_files_uri()
-    assert uri == "db://spaces/public#subdirectory=environments/bluevela"
+    assert uri == f"db://spaces/public#subdirectory=environments/{FILES_ENV}"
     with db_space.local_uri(uri) as local:
         path = Path(local[len("file://") :])
         assert (path / "environment.yaml").is_file()
@@ -129,6 +131,22 @@ def test_create_spaces_other_repo_replaces(no_git):
     spec = StoredSpace(name=c.PUBLIC_SPACE_NAME, git_repo_uri=other)
     kept = create_spaces._keep_db_snapshots(no_git, [spec])
     assert kept == [spec]
+
+
+def test_create_spaces_warns_on_a_non_default_resource_group_name(caplog):
+    """A spec's name is stored as given; one the server won't use the id for warns."""
+    from gbcommon.uri.hf import HfURI
+
+    derived = HfURI.space_name_to_resource_group_name("team")
+    base = StoredSpace(
+        name="team", git_repo_uri=PUBLIC_GIT, hf_default_resource_group_id="rg-1"
+    )
+    named = base.model_copy(update={"hf_default_resource_group_name": derived})
+    other = base.model_copy(update={"hf_default_resource_group_name": "custom"})
+    create_spaces._warn_on_resource_group_names([base, named])
+    assert "isn't the default group" not in caplog.text
+    create_spaces._warn_on_resource_group_names([other])
+    assert "'custom' isn't the default group" in caplog.text
 
 
 def test_load_paths_never_reach_git(no_git, monkeypatch):

@@ -1,4 +1,4 @@
-# imo-answerbench on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# imo-answerbench on SkyPilot/SLURM, nemoskills family image.
 # Data: google-deepmind/superhuman's imobench/answerbench_v2.csv, downloaded at run time from the
 # commit-pinned URL, sha256-pinned in the image's code (https://github.com/google-deepmind/superhuman).
 #
