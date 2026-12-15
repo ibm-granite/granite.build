@@ -64,7 +64,11 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
     "Error: User not logged in. Obtain a new token with 'auth login'"
 )
 
-VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
+# Appended to "can't reach the server" errors.
+SERVER_CONNECTION_HINT = (
+    "Check that the server is running and reachable, and that "
+    "'gb config view' shows the right server."
+)
 
 ORIGIN_CERTIFY_MESSAGE = """❌ An artifact needs origin information, so its lineage can be tracked. Provide one of:
 1. --origin or --origin-list: the registered artifacts (UUID or URI) this one was created from. 'gb artifact push' also picks up an origin file that 'gb artifact download' left in --from-local.

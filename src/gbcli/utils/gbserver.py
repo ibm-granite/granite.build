@@ -4,15 +4,13 @@ import logging
 from typing import Any, List, Optional
 
 import requests
-from requests.exceptions import ConnectionError
+from requests.exceptions import ConnectionError, Timeout
 
-from gbcli.utils.context import cli_config, server_api
-from gbcli.utils.gbconstants import (
-    VPN_CONNECTION_ERROR_MESSAGE,
-)
+from gbcli.utils.context import cli_config, server_api, server_connection_hint
 from gbcli.utils.gbserver_errors import (
     GBServerAuthError,
     GBServerHTTPError,
+    format_detail,
     gbserver_http_error,
 )
 
@@ -547,6 +545,14 @@ def submit_build(
 
 
 def make_gbserver_call(gbserver_call, callback=None, final_command=None):
+    """Run ``gbserver_call``; on a gbserver failure, report it to ``callback`` and
+    return None.
+
+    The "error" event's ``callback_args`` carry ``reason`` (text for the user) and
+    ``kind``, so callers can branch without matching the text:
+    ``"auth"`` (401: the credentials were rejected), ``"http"`` (another error
+    response), ``"connection"`` (no connection) or ``"timeout"`` (no answer in time).
+    """
     try:
         result = gbserver_call()
     except GBServerHTTPError as e:
@@ -555,17 +561,31 @@ def make_gbserver_call(gbserver_call, callback=None, final_command=None):
                 callback_event="error",
                 callback_args={
                     "steps": 1,
-                    "reason": f"gbserver returned '{e.status_code} {e.detail}'.",
+                    "kind": "auth" if isinstance(e, GBServerAuthError) else "http",
+                    "reason": f"gbserver returned '{e.status_code} {format_detail(e.detail)}'.",
                 },
             )
         return None
     except ConnectionError:
+        # Before Timeout: ConnectTimeout is both, and is a failure to connect.
         if callback is not None:
             callback(
                 callback_event="error",
                 callback_args={
                     "steps": 1,
-                    "reason": f"gbserver connection error. {VPN_CONNECTION_ERROR_MESSAGE}",
+                    "kind": "connection",
+                    "reason": f"gbserver connection error. {server_connection_hint()}",
+                },
+            )
+        return None
+    except Timeout:
+        if callback is not None:
+            callback(
+                callback_event="error",
+                callback_args={
+                    "steps": 1,
+                    "kind": "timeout",
+                    "reason": f"gbserver didn't respond in time. {server_connection_hint()}",
                 },
             )
         return None

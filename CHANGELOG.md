@@ -246,6 +246,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
+  They name the server the command used, and the context with how to view it (`gb config view
+  <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other
+  than the current context's. A server that accepts the connection but doesn't answer in time
+  now gets the same hint in `gb version`, rather than the raw `Read timed out` error. A
+  structured error detail from the server, such as a 422's field errors, is shown as text
+  rather than a Python list. `gb version`:
+  - reports an error the server returned as that error, rather than as a connection failure;
+  - says to log in again when the server rejects the token. Its old check matched text the
+    server never sends, so an expired token showed the raw 401.
 - **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
   the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
   given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
