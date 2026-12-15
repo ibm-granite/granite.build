@@ -1,0 +1,72 @@
+# YAML spec for test_skypilot_slurm_templated_distill_gold.py.
+
+# Runs align -> dataset-jsonl -> corpus -> gold-smoke on the SkyPilot SLURM environment
+# with a small model pair, proving the multi-node path end to end: two allocated
+# nodes, per-node rank, the config rendered inside the container, and a checkpoint
+# registered.
+
+targets:
+  - align
+  - dataset-jsonl
+  - corpus
+  - gold-smoke
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step
+    input_artifact_count: 2
+    output_artifact_count: 3
+    expected_steps:
+      - step_uri: space://steps/train/distill/tokenizer-align
+        config:
+          align_config:
+            chat_template: gbtest/chat_template.jinja
+            require_chatml: false
+  - target_name: dataset-jsonl
+    step_count: 2                # hfpull(hf_dataset) + command — confirmed on a SLURM run (2026-12-14)
+    input_artifact_count: 1
+    output_artifact_count: 1
+    expected_steps:
+      - step_uri: space://steps/command
+        config:
+          command_config:
+            image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
+  - target_name: corpus
+    step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — confirmed on a SLURM run (2026-12-14)
+    input_artifact_count: 2
+    output_artifact_count: 1
+  - target_name: gold-smoke
+    step_count: 2                # hfpull(teacher) + step — confirmed on a SLURM run (2026-12-14)
+    input_artifact_count: 3
+    output_artifact_count: 1
+    expected_steps:
+      - step_uri: space://steps/train/distill/logit-distill
+        metadata_matches:
+          # The trainer source is baked into the shared image, and the step records
+          # the commit it was baked from. Asserting it here is what keeps that
+          # lineage hook honest.
+          distill_code_commit: "^[0-9a-f]{40}$"
+          # Training health (#869): builds PASSED over a ruined model (loss
+          # exactly 0, grad_norm sqrt(2)) because nothing looked at the trainer's
+          # own log. The step records it from the final trainer_state.json; these
+          # hold it to what a healthy run of this fixture looks like. A key that
+          # never arrived fails the fullmatch too, so a step that stopped
+          # emitting any one of them fails here rather than passing silently.
+          train_steps: "^[1-9][0-9]*$"
+          # A plain decimal below 1000, or %.6g's exponent form for a tiny
+          # value (below 1e-4 the format switches, e.g. 5e-05); a norm of
+          # 1000 or more, nan and inf stay rejected.
+          train_grad_norm_max: "^(?:[0-9]{1,3}(?:\\.[0-9]+)?|[0-9](?:\\.[0-9]+)?e-[0-9]+)$"
+          # Not exactly 0: loss 0 from step 2 on was #869's silent-ruin signature.
+          train_loss_last: "^(?!0(\\.0+)?$)[0-9]+(\\.[0-9]+)?(e-?[0-9]+)?$"
+          train_nonfinite_steps: "^0$"
+        config:
+          gold_config:
+            run_name: "gold-smoke"
+            use_liger_fused_jsd: false
+            vllm_num_servers: 0
+            response_template: '<|start_of_role|>assistant<|end_of_role|>'
+space_uri: ../../space
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 180
