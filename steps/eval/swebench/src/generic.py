@@ -6,8 +6,10 @@ One registered id (``swebench``) for every swebench-format dataset that carries
 each instance's ``image``, ``eval_script`` and ``log_parser`` -- the
 SWE-bench_Verified / SWE-bench_Multilingual shape, which is also what a team
 building its own set produces. The recipe names the data: ``dataset=`` is
-required (with ``dataset_revision=`` for reproducibility -- an unpinned set
-floats with the Hub). Everything else is the Verified/Multilingual pipeline as
+required and pinned (a local path, or a hub id with
+``dataset_revision=<40-hex commit>`` -- an unpinned set floats with the Hub,
+so it is refused, as every bridge refuses it). Everything else is the
+Verified/Multilingual pipeline as
 is: mini-swe-agent generates, the dataset's own eval script and log parser
 grade, both phases split, instances resume. SWE-bench Pro keeps its own
 curated id (its verifier and images are a different protocol).
@@ -17,6 +19,7 @@ curated ids. The class-level pin is the harness wheel (the grading); the
 recipe's ``dataset``/``dataset_revision`` pin the data.
 """
 
+from granite_evals import data
 from granite_evals.benchmarks.swebench import SWEBench
 from granite_evals.registry import register
 
@@ -36,7 +39,8 @@ class SWEBenchSet(SWEBench):
         if not config.dataset:
             raise SystemExit(
                 "swebench: dataset= is required (a set carrying each instance's image, "
-                "eval_script and log_parser), with dataset_revision= for reproducibility; "
-                "the curated ids pin the official sets"
+                "eval_script and log_parser), pinned: a local path, or a hub id with "
+                "dataset_revision=<40-hex commit>; the curated ids pin the official sets"
             )
+        data.check_dataset_pin("swebench", config.dataset, config.dataset_revision)
         super().__init__(config)

@@ -69,25 +69,36 @@ Options: `tasks` (required, comma-separated task/group ids; unknown names fail f
 before vLLM starts, with near-miss suggestions), `mode` (`auto` — the default —
 `chat` or `base`), `num_fewshot`, `gen_kwargs` (comma-separated `key=value` overrides
 of the tasks' generation kwargs, values percent-decoded like `stop=`, `do_sample` as
-`true`/`false`; `model`, `messages`, `prompt` and `stop` are refused, since the request
+`true`/`false`; applies to chat-mode generation only, and is refused at startup when
+no task in the selection runs in chat mode, where it would change nothing but the
+run-dir name; `model`, `messages`, `prompt` and `stop` are refused, since the request
 sets them itself: stop strings are `until=`), and `metric`
 (the primary metric for every task, or one exact results key `<metric>,<filter>` such
 as `exact_match,strict-match`; default: each task's own, its config's first
-`metric_list` entry), `thinking` (`off`, the default, or `on`) and `max_failed_frac`
-(default 0.05, in [0, 1]). A bad number (`num_fewshot` not a whole number of 0 or more,
-`max_failed_frac` outside [0, 1]) fails at startup. With the thinking budget applied, a
+`metric_list` entry), `thinking` (`off`, the default, or `on`), `max_failed_frac`
+(default 0.05, in [0, 1]), `max_retries` (default 5) and `request_timeout` (default
+3600 seconds). A bad number (`num_fewshot` not a whole number of 0 or more,
+`max_failed_frac` outside [0, 1], `max_retries` not a whole number of 0 or more,
+`request_timeout` not a positive whole number) fails at startup. With the thinking budget applied, a
 served `max_model_len` that cannot hold it is refused before any request, and one that
 leaves under 8192 tokens for the prompt is warned about.
 
 `thinking` applies to chat-mode tasks. Before vLLM starts, the bridge renders the
-checkpoint's chat template on a fixed message with each known switch
-(`enable_thinking`, Granite 3.x's `thinking`) set true and false: a switch is a kwarg
-whose two renders differ (the tokenizer's think tokens are only a hint). It prints one
-status line, e.g. `thinking=off (default); this checkpoint's chat template has a
-thinking switch (enable_thinking), pass thinking=on to use it`, or `... has no thinking
-switch`, and records the probe in `details.thinking_switch`. Requests set that switch
-(`chat_template_kwargs.<switch>=false`, `true` with `thinking=on`); a template without
-one gets no kwarg and refuses `thinking=on`. With thinking on, a chat task that sets no
+checkpoint's chat template on a fixed message with each known switch on each of its
+sides — the bool switches (`enable_thinking`, Granite 4.x; `thinking`, Granite 3.x)
+true and false, the level switch `reasoning_effort` at each of its levels: a switch is
+a kwarg whose renders differ (the tokenizer's think tokens are only a hint). It prints
+one status line, always shown like the CLI's own `granite-evals:` lines, e.g.
+`thinking=off (default); this checkpoint's chat template has a thinking switch
+(enable_thinking), pass thinking=on to use it`, or `... has no thinking switch`, and
+records the probe in `details.thinking_switch`. Requests set every switch found on its
+side of `thinking` (`chat_template_kwargs.<switch>=false` for a bool switch, a level
+switch's off level; the on side with `thinking=on`; a level switch with no level on that
+side is left unset); a template without one gets no kwarg and refuses `thinking=on`
+(unless it always thinks, below). A template the probe
+cannot read is refused — the chat endpoint renders every request with it — and so is
+one that always thinks (no switch turns it off) under `thinking=off`, which cannot
+stop the thought; `thinking=on` runs it, with its checks. With thinking on, a chat task that sets no
 `max_gen_toks` or `max_tokens` (and none in `gen_kwargs`) gets a 32768-token budget:
 lm-eval's 256-token default ends the thought before `</think>`, and the server's
 reasoning parser returns no content. `thinking=on` with a task that stops on text (any
@@ -179,7 +190,7 @@ seed in the same dir starts a fresh cache instead of replaying these.
 | `repeats` | `""` (1) | Repeats of the whole run. mmlu-prox-lite samples afresh at temperature 1.0; include-44 reports pass@1[avg-of-k] with `details.pass_at_k`; lm-eval reports the mean over repeats (no pass@k). |
 | `workers` | `64` | Concurrent requests to vLLM. |
 | `dataset` / `dataset_revision` | `""` | Override the data pinned in granite-evals for the selected benchmark (`li-lab/MMLU-ProX-Lite` or `CohereLabs/include-base-44`); `lm-eval` rejects them — its tasks pin their own. |
-| `options` | `""` | Space-separated `key=value` benchmark options. Both: `answers=gold`, `max_retries`, `request_timeout`, `languages`. mmlu-prox-lite: `languages` takes `ibm`, `all` or a comma list; `temperature`, `top_p`, `max_tokens`, `stop` (`task`, `none` or a comma list of up to 4 percent-encoded strings, e.g. `stop=%3C/s%3E,Q:`), `thinking=off`. include-44: `languages` takes a comma list of the language slugs. lm-eval: `tasks` (required), `mode`, `num_fewshot`, `gen_kwargs`, `metric`, `thinking`, `max_failed_frac` (see above). |
+| `options` | `""` | Space-separated `key=value` benchmark options. Both: `answers=gold`, `max_retries`, `request_timeout`, `languages`. mmlu-prox-lite: `languages` takes `ibm`, `all` or a comma list; `temperature`, `top_p`, `max_tokens`, `stop` (`task`, `none` or a comma list of up to 4 percent-encoded strings, e.g. `stop=%3C/s%3E,Q:`), `thinking=off`. include-44: `languages` takes a comma list of the language slugs. lm-eval: `tasks` (required), `mode`, `num_fewshot`, `gen_kwargs`, `metric`, `thinking`, `max_failed_frac`, `max_retries`, `request_timeout` (see above). |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | `1` / `0.9` / `""` | vLLM. |
 | `tool_call_parser` / `reasoning_parser` | `auto` / `auto` | vLLM parsers; `auto` detects them from the checkpoint, `""` disables one. |
 | `vllm_args` | `""` | Space-separated extra `vllm serve` arguments, each passed as `--vllm-arg`. |
