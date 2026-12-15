@@ -53,7 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
   build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
   `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
-  its LSF build test were removed (SkyPilot-LSF support was removed in #942). Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  its LSF build test were removed (SkyPilot-LSF support was removed in #942). The
+  SkyPilot-LSF `sft-smoke` recipe (`recipes/granite4-350m/lsf/sft-smoke/`) was removed
+  with it; `recipes/distill/distill` is its SLURM counterpart, running the same
+  data-prep → tokenizer-align → student-sft chain. Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
   templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
   `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
   and name it in `align_config.chat_template`, so the retagged student carries

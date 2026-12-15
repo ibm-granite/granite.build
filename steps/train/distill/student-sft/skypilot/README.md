@@ -52,12 +52,16 @@ because it cannot be imported here (it pulls torch at module scope).
 
 `test/slurm-templated/test_skypilot_slurm_templated_distill_sft.py` runs a real SFT
 training job on the SLURM cluster (the trainer under accelerate + DeepSpeed ZeRO-3,
-a checkpoint registered), via the templated `skypilot-slurm` environment. Three
+a checkpoint registered), via the templated `skypilot-slurm` environment. Four
 things gate it: `requires_templated_env("skypilot-slurm")` skips it unless that
 environment is rendered in the GB home (`make templated-envs`, see
-`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it; and
+`configurations/templates/environments/`); `RUNNING_IN_CICD=true` always skips it;
 this Makefile defaults `STEP_PYTEST_MARK_EXPR ?= not ibm`, so a plain `make test`
-stays offline even where the environment is rendered. Opt in with
+stays offline even where the environment is rendered; and the class is
+`@extended_testing_only` (the `extended` marker), so the repo's quick and PR
+selections deselect it (`-m "... and not extended"`) — it runs in the extended
+suite (`make extended-tests` at the repo root) or under an explicit `-m` that
+leaves `extended` in. Opt in with
 `make test STEP_PYTEST_MARK_EXPR=` (runs everything), or run only the cluster
 test with `make test STEP_PYTEST_MARK_EXPR=ibm`. `PYTEST_ARGS` can still narrow
 the run (e.g. `-k ...`) without dropping the filter; an explicit `-m` in

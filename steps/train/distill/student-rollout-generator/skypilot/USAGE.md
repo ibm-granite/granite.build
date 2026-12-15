@@ -227,8 +227,9 @@ both directions.
 
 The step declares `subtypes: [slurm]`: it reads only SkyPilot's generic topology
 variables. SLURM is the supported path (server-only manual run; NCCL sync not yet verified
-there — see [Status](#status)). The image is an SM90
-(H100) build, which is why other subtypes are not listed.
+there — see [Status](#status)). LSF support was removed on purpose (with the other distill
+steps); the cross-allocation NCCL run above predates that. The image is an SM90 (H100)
+build, which is why the cloud and other GPU subtypes are not listed.
 
 ### Why it is a separate target
 
