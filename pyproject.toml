@@ -246,20 +246,29 @@ known_third_party = ["huggingface_hub", "wandb"]
 # own CI (.github/workflows/autotunex-ci.yml); keep the repo-wide isort profile off
 # it (AutoTuneX import, PR #297). The granite-evals suite is vendored upstream code
 # as well: the runtime core under steps/eval/src/ and the per-family modules under
-# steps/eval/<family>/{src,tests}/ keep their upstream formatting.
+# steps/eval/<family>/{src,tests}/ keep their upstream formatting. filter_files
+# makes extend_skip_glob apply to files passed explicitly too, as pre-commit does.
 extend_skip_glob = [
     "autotunex/*",
     "steps/eval/src/*",
     "steps/eval/*/src/*",
     "steps/eval/*/tests/*",
 ]
+filter_files = true
 
 [tool.black]
 target-version = ["py311"]
 # See the isort note above: exclude the vendored autotunex/ and granite-evals
 # subtrees from repo-wide black so their upstream formatting is not reflowed
-# (AutoTuneX PR #297).
+# (AutoTuneX PR #297). force-exclude makes the exclude apply to files passed
+# explicitly too, as pre-commit does.
 extend-exclude = '''
+/autotunex/
+|/steps/eval/src/
+|/steps/eval/[^/]+/src/
+|/steps/eval/[^/]+/tests/
+'''
+force-exclude = '''
 /autotunex/
 |/steps/eval/src/
 |/steps/eval/[^/]+/src/
