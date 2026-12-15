@@ -28,8 +28,8 @@ DATASET: ""
 DATASET_REVISION: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/bird/images/gpu:a3e62a3b"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/bird/images/cpu:a3e62a3b"
+IMAGE: "quay.io/granitebuild/steps/eval/bird/images/gpu:f866aa72"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/bird/images/cpu:f866aa72"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
