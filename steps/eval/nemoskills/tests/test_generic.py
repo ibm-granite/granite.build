@@ -147,6 +147,162 @@ def test_bearer_redaction_preserves_trailing_diagnostic_text(monkeypatch):
     assert redact(jline) == '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'
 
 
+def test_authorization_redaction(monkeypatch):
+    """Authorization header redaction: Digest is fully redacted, other schemes
+    stop at whitespace/quotes/comma, and bare headers do not eat next line."""
+    redact = generic.guard["redact"]
+    # Digest — value contains spaces, commas and quotes, fully redacted
+    digest = 'Authorization: Digest username="u", nonce="abc", response="def"'
+    assert redact(digest) == 'Authorization: Digest <redacted>'
+    # Digest inside single quotes (argv repr) stops at closing '
+    assert redact("'Authorization: Digest username=\"u\", nonce=\"abc\"' next") == "'Authorization: Digest <redacted>' next"
+    # Bare Authorization: or Authorization: Bearer with no value must not eat next line
+    assert redact("Authorization:\nnext line") == "Authorization:\nnext line"
+    assert redact("Authorization: Bearer \nnext line") == "Authorization: Bearer \nnext line"
+    assert redact("Authorization: Digest \nnext line") == "Authorization: Digest \nnext line"
+    # Quoted Bearer header — closing quote and trailing URL preserved
+    assert redact('wget --header "Authorization: Bearer tok123" https://host/file') == 'wget --header "Authorization: Bearer <redacted>" https://host/file'
+    # JSON-like string with Authorization: Bearer — closing quote and URL preserved
+    assert redact('"Authorization: Bearer x", "url": "https://h.example/x"') == '"Authorization: Bearer <redacted>", "url": "https://h.example/x"'
+    # Bearer token inside Authorization stops at comma/quote/bracket
+    assert redact('Authorization: Bearer abc, next') == 'Authorization: Bearer <redacted>, next'
+    assert redact("Authorization: Bearer abc] next") == "Authorization: Bearer <redacted>] next"
+
+
+def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
+    """fetch_pinned retries on 5xx and transport errors, not on 4xx, and
+    raises GuardError after retries are exhausted. Monkeypatches httpx.get
+    and time.sleep."""
+    import httpx
+
+    url = "https://example.org/file.jsonl"
+    body = b"hello"
+    sha = hashlib.sha256(body).hexdigest()
+    monkeypatch.setenv("GRANITE_NS_PINNED_URLS", json.dumps({url: [url, sha]}))
+    monkeypatch.setenv("GRANITE_NS_READS", str(tmp_path / "reads.jsonl"))
+
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+
+    # 5xx retries then succeeds
+    calls: list[int] = []
+
+    def fake_500_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return types.SimpleNamespace(status_code=500, content=b"")
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_500_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 3
+    assert sleeps == [1, 2]
+    sleeps.clear()
+
+    # 4xx does not retry
+    calls.clear()
+
+    def fake_404(*args, **kwargs):
+        calls.append(1)
+        return types.SimpleNamespace(status_code=404, content=b"")
+
+    monkeypatch.setattr("httpx.get", fake_404)
+    with pytest.raises(generic.guard["GuardError"], match="HTTP 404"):
+        generic.guard["fetch_pinned"](url)
+    assert len(calls) == 1
+    assert sleeps == []
+
+    # ConnectError retries then succeeds
+    calls.clear()
+
+    def fake_connect_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            raise httpx.ConnectError("connect failed", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_connect_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 3
+    sleeps.clear()
+
+    # Timeout retries then succeeds
+    calls.clear()
+
+    def fake_timeout_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.TimeoutException("timeout", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_timeout_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    sleeps.clear()
+
+    # ReadError (mid-download drop) retries — this is the transport-error gap
+    calls.clear()
+
+    def fake_read_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadError("read failed", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_read_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    sleeps.clear()
+
+    # RemoteProtocolError retries
+    calls.clear()
+
+    def fake_remote_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("remote protocol", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_remote_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    sleeps.clear()
+
+
+def test_fetch_pinned_exhausts_retries(monkeypatch, tmp_path):
+    """After 4 attempts, fetch_pinned raises GuardError with the HTTP status
+    or exception type, never leaking the raw exception."""
+    import httpx
+
+    url = "https://example.org/file.jsonl"
+    sha = hashlib.sha256(b"ok").hexdigest()
+    monkeypatch.setenv("GRANITE_NS_PINNED_URLS", json.dumps({url: [url, sha]}))
+    monkeypatch.setenv("GRANITE_NS_READS", str(tmp_path / "reads.jsonl"))
+    monkeypatch.setattr("time.sleep", lambda s: None)
+
+    monkeypatch.setattr("httpx.get", lambda *a, **k: types.SimpleNamespace(status_code=500, content=b""))
+    with pytest.raises(generic.guard["GuardError"], match="HTTP 500"):
+        generic.guard["fetch_pinned"](url)
+
+    def always_connect(*a, **k):
+        raise httpx.ConnectError("fail", request=None)
+
+    monkeypatch.setattr("httpx.get", always_connect)
+    with pytest.raises(generic.guard["GuardError"], match="ConnectError"):
+        generic.guard["fetch_pinned"](url)
+
+    def always_read(*a, **k):
+        raise httpx.ReadError("fail", request=None)
+
+    monkeypatch.setattr("httpx.get", always_read)
+    with pytest.raises(generic.guard["GuardError"], match="ReadError"):
+        generic.guard["fetch_pinned"](url)
+
+    # guarded_urlopen converts GuardError to SystemExit with granite: prefix
+    with pytest.raises(SystemExit, match="granite:"):
+        generic.guard["guarded_urlopen"](url)
+
+
 @pytest.mark.parametrize(("value", "match"), [("lots", "a number in"), ("1.5", r"in \[0, 1\]"), ("-1", r"in \[0, 1\]")])
 def test_a_bad_max_failed_frac_is_refused_at_startup(tmp_path, value, match):
     with pytest.raises(SystemExit, match=match):

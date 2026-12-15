@@ -217,7 +217,7 @@ def fetch_pinned(url, headers=(), via="wget"):
     for attempt in range(4):
         try:
             response = httpx.get(fetch, headers=sent, follow_redirects=True, timeout=300)
-        except (httpx.ConnectError, httpx.TimeoutException) as e:
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError) as e:
             if attempt < 3:
                 time.sleep(1 * (2 ** attempt))
                 continue
@@ -325,10 +325,16 @@ def redact(text):
             text = text.replace(value, "<redacted>")
     # A header value never spans a line, and a scheme word is not a value: an
     # empty token (HF_TOKEN=) leaves "Authorization: Bearer " alone instead of
-    # eating the next line's first word.
-    scheme = r"(?:bearer|basic|token|digest)"
+    # eating the next line's first word. Digest may contain spaces, commas and
+    # quotes — redact to end of line; others are single tokens and stop at
+    # whitespace, quotes, comma or ].
     text = re.sub(
-        rf"(?i)(authorization:[ \t]*)({scheme}[ \t]+)?(?!{scheme}\b)[^ \t'\]\r\n][^'\]\r\n]*",
+        r"(?i)(authorization:[ \t]*)(digest[ \t]+)[^'\]\r\n]+",
+        r"\1\2<redacted>",
+        text,
+    )
+    text = re.sub(
+        r"(?i)(authorization:[ \t]*)((?:bearer|basic|token)[ \t]+)?(?!(?:bearer|basic|token|digest)\b)[^\s'\",\]\r\n]+",
         r"\1\2<redacted>",
         text,
     )
