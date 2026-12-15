@@ -6,8 +6,8 @@
  * ui-core is consumed by more than one app, and those apps do not agree on URL
  * shape: this repo's standalone app serves a single detail shell per resource
  * and passes the id as a query param (`/dashboard/builds/_/?id=…`), while the
- * internal gb-ui deployment uses path segments (`/builds/:id`). Components that
- * hardcoded the former could not be shared at all — which is why gb-ui keeps
+ * other consumer uses path segments (`/builds/:id`). Components that
+ * hardcoded the former could not be shared at all — which is why that consumer keeps
  * local copies of BuildsTable and several detail panels that are otherwise
  * identical to the ones here.
  *

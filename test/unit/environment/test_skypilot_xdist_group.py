@@ -16,7 +16,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 # An uncommented environment_uri naming a SkyPilot environment: a shipped one
 # (environments/skypilot/...) or a templated one (home/environments/skypilot-slurm).
 _SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
-# The `templated_cluster` marker, not `ibm_extra` (an optional dependency).
+# The `templated_cluster` marker, not `optional_module` (an optional dependency).
 _TEMPLATED_CLUSTER_MARK = re.compile(r"\bpytest\.mark\.templated_cluster\b")
 
 

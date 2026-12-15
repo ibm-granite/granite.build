@@ -197,8 +197,8 @@ backend is reachable:
 > for the kind node's architecture (arm64 on Apple Silicon) and Debian/Ubuntu-based or
 > carrying SkyPilot's bootstrap packages (see docs/environments/skypilot-kubernetes.md,
 > "Custom images"). An image for this step must
-> provide **public** DPK (`dpk_<transform>.runtime`), not IBM-internal DPK, whose module
-> names differ.
+> provide **public** DPK (`dpk_<transform>.runtime`); a DPK build with other module
+> names fails.
 
 > Container images require the Pyxis SPANK plugin on SLURM/LSF, which the local Docker
 > SLURM cluster does not have — so the slurm fixtures leave `dpk_image` empty and run on the

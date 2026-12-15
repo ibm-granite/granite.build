@@ -21,9 +21,7 @@ The co-located test space chains to ``configurations/assets`` for
 ``monitors/skypilot`` is auto-resolved. It uses the ``local`` secret manager, so
 the SSH key secret the environment's ``IdentityKey`` names (the parameter file's
 ``SSH_KEY_SECRET``) must be defined for this space
-(``filemount-slurm-templated-test``) — see the note in its space.yaml. (An internal
-copy of this test, in granite.build.internal, keeps the remote gb-test space and
-the ``ibmcloud`` secret manager.)
+(``filemount-slurm-templated-test``) — see the note in its space.yaml.
 
 Runs against a real SLURM cluster (like the sibling SLURM-site build
 tests): no local cluster probe. Skipped until `make templated-envs` has rendered

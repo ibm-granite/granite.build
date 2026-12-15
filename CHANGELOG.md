@@ -323,6 +323,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts from scratch. All eleven eval steps are
   re-published with the updated run-dir block.
 
+- **Breaking: the `ibm_extra` pytest marker is now `optional_module` (#990).** It marks the
+  tests that need an optional package (e.g. `kubernetes_asyncio`), and `test/conftest.py` skips
+  them, naming the module, when it is missing. `requires_k8s` in `test/libgbtest/constants.py`
+  uses the new name. pytest accepts an unknown name in `-m` even with `--strict-markers`, so an
+  expression that still names `ibm_extra` fails silently: `-m "not ibm_extra"` selects everything,
+  including these tests, which then skip on the missing module. Change it to `optional_module`.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression

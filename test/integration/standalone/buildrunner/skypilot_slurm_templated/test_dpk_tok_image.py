@@ -34,7 +34,7 @@ is precisely why this fixture also exercises the containerized file_mounts path.
 **The image must provide PUBLIC DPK.** The step runs ``python -m
 dpk_<transform>.runtime``, public DPK's layout. The ``dpk-1.1.8`` tag is built from the
 Dockerfile beside this fixture's build.yaml; the earlier ``gb_v1`` was built from
-IBM-internal DPK, whose ``tokenization2arrow_transform_python`` module name does not
+a non-public DPK, whose ``tokenization2arrow_transform_python`` module name does not
 match, and failed with "No module named 'dpk_tokenization2arrow'".
 
 **Credentials.** The image is private, but granite.build supplies no registry

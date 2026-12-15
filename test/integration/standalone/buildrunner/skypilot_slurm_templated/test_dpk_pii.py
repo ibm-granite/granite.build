@@ -18,10 +18,9 @@ so what this fixture adds is the CLUSTER, not the transform.
 
 Both assets resolve through this repo's local space, as for the sibling fixtures:
 the templated ``space://home/environments/skypilot-slurm`` environment, from the
-developer's GB home assets, and the published ``space://steps/data/dpk`` step. (An internal copy of this test, in granite.build.internal, keeps the remote
-gb-test space.) The step admits this env
-because its ``environment_configs`` declares ``Skypilot`` with no ``subtypes:``
-restriction.
+developer's GB home assets, and the published ``space://steps/data/dpk`` step. The
+step admits this env because its ``environment_configs`` declares ``Skypilot`` with
+no ``subtypes:`` restriction.
 
 **No container, so no Pyxis.** The sibling ``test_1step.py`` / ``test_2target.py``
 set ``command_config.image`` and therefore exercise the site's Pyxis SPANK plugin.

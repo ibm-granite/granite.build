@@ -24,8 +24,7 @@ Each template directory holds:
    the template: `<dir>/skypilot-slurm.yaml` fills `skypilot-slurm/environment.yaml`, and so on.
    Start from the template's `example-parameters.yaml`. Keep the directory out of this repo, for
    example in a private repo: the files name your hosts, users and paths. Secrets are only named
-   in them (for example the space secret holding an SSH key), never given. IBM developers: theirs are in granite.build.internal's
-   `configurations/parameters/environments/`.
+   in them (for example the space secret holding an SSH key), never given.
 2. **Render them**, from the repo root:
 
    ```bash
