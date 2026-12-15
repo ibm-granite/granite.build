@@ -3,28 +3,41 @@
 Draft for maintainer discussion. No implementation until this plan is approved.
 It proposes replacing NVIDIA NeMo-Skills with NeMo-Gym in the eval steps.
 
-Upstream facts in this document (NeMo-Gym commit, benchmark counts, NeMo-Skills state) are as of 2026-12-15 and must be re-checked when work starts.
+Upstream facts in this document are as of 2026-12-15 and must be re-checked
+when work starts — see the block below.
+
+### Upstream facts as of 2026-12-15
+
+- **NeMo-Skills** is deprecated at commit `b123c1ac` (2026-12-04,
+  [NVIDIA-NeMo/Skills#1565](https://github.com/NVIDIA-NeMo/Skills/pull/1565));
+  past that commit no fixes are expected. The repo has no GitHub releases and
+  its latest commit still pins `litellm==1.84.10`, so no newer NeMo-Skills pin
+  can lift the `1.84.10` advisories.
+- **NeMo-Gym** is at `aede5ceaa` on `main` (clone 2026-12-15), Apache-2.0,
+  `requires >=3.13.14`, last release `v0.7.0` (2026-10-08) ~1,578 commits behind
+  `main`. It ships 207 benchmark dirs, 229 resources servers and 239
+  `pyproject.toml` files (one per server, some with `uv.lock`, e.g. RULER).
+- **Recipe accounting:** NeMo-Skills is used today by three image families and
+  34 recipes — `nemoskills` with 32 recipes under `recipes/evals/nemoskills/`,
+  `bird` with `recipes/evals/bird/birdbench` and `ifbench` with
+  `recipes/evals/ifbench/ifbench` (32 + 1 + 1 = 34). Of the 34, 33 have a Gym
+  counterpart; `browsecomp-plus` has none (see §6). `bigcodebench` has no
+  recipe under `recipes/evals/nemoskills/` and is new in this plan.
 
 ## 1. Why
 
-- NeMo-Skills is deprecated upstream. Commit `b123c1ac` (2026-12-04,
-  [NVIDIA-NeMo/Skills#1565](https://github.com/NVIDIA-NeMo/Skills/pull/1565))
-  deprecates it in favour of [NeMo-Gym](https://github.com/NVIDIA-NeMo/Gym).
-  Past that commit no fixes are expected.
-- `steps/eval/src/core/pyproject.toml` pins `nemo-skills` at
-  `bcf059af` (`nemoskills` extra, also used by `ifbench` and `bird`) at
+- NeMo-Skills is deprecated upstream (see upstream facts above).
+- `steps/eval/src/core/pyproject.toml` pins `nemo-skills` at `bcf059af`
+  (`nemoskills` extra and the `bird` extra — both pin the same commit — with
+  `ifbench` reusing the `nemoskills` extra via `granite-evals[nemoskills]`) at
   `litellm==1.84.10`. That version carries advisories accepted in
-  `steps/eval/scan-ignore` under issue #769 (the NeMo-Skills bump). No newer
-  NeMo-Skills pin can lift it: the latest commit on `main` is the deprecation
-  commit `b123c1ac` (2026-12-04,
-  [NVIDIA-NeMo/Skills#1565](https://github.com/NVIDIA-NeMo/Skills/pull/1565))
-  and it still pins `litellm==1.84.10`, and the repo has no GitHub releases.
+  `steps/eval/scan-ignore` under issue #769.
 - `compute-eval` data under the NVIDIA Evaluation Dataset License is pulled
-  into the published images via NeMo-Skills. Issue #947 tracks this; round 7
-  (open PR #995,
-  not yet merged) would delete the data at build time as a workaround, not a
-  fix — until it merges the data is still shipped in the `bird`, `ifbench`
-  and `nemoskills` images.
+  into the published `bird`, `ifbench` and `nemoskills` images through the
+  `nemo-skills` dependency (see `docs/dependency-licenses.md`). Issue #947
+  tracks this; round 7 (open PR #995, not yet merged) would delete the data at
+  build time as a workaround, not a fix — until it merges the data is still
+  shipped.
 - Issue #979 (laminair, cmadam) asks for a NeMo-Gym step that keeps
   NeMo-Skills only for backward compatibility, prioritising human-eval, mbpp,
   mmlu-pro, bigcodebench and gpqa so the recipes consolidated in #943 can move
@@ -34,12 +47,6 @@ Upstream facts in this document (NeMo-Gym commit, benchmark counts, NeMo-Skills 
   This plan must coordinate with #451 so there is one NeMo-Gym step, not two.
 
 ## 2. Scope
-
-NeMo-Skills is used today by three image families and 34 recipes:
-
-- `nemoskills` — 32 recipes under `recipes/evals/nemoskills/`
-- `bird` — 1 recipe, `recipes/evals/bird/birdbench` (see [bird/src/birdbench.py](bird/src/birdbench.py))
-- `ifbench` — 1 recipe, `recipes/evals/ifbench/ifbench` (see [ifbench/src/ifbench.py](ifbench/src/ifbench.py))
 
 The bridge layer is in [src/core/granite_evals/benchmarks/nemo_skills.py](src/core/granite_evals/benchmarks/nemo_skills.py)
 (`nemo_skills.inference.generate`, `nemo_skills.evaluation.metrics`, judge
@@ -69,13 +76,19 @@ benchmark needs split generate/score). It builds `FROM` the shared bases
 `steps/eval` layout: `nemogym/skypilot/step-template.yaml`, `nemogym/src/`,
 `nemogym/Dockerfile.gpu`.
 
-NeMo-Gym (clone of `main` at `aede5ceaa`, 2026-12-15) is Apache-2.0,
-requires `>=3.13.14`, last release `v0.7.0` (2026-10-08) is ~1,578 commits
-behind `main`. We would pin a `main` commit, as we do for NeMo-Skills today.
-It runs three processes — resources server (task + grading), agent, model
-server — via `gym eval prepare` / `gym env start` / `gym eval run`.
-Benchmarks are `benchmarks/<name>/config.yaml` chaining to a resources server
-(e.g. `gpqa` → `resources_servers/mcqa`, `grading_mode: lenient_answer_colon_md`,
+To expose `make image-nemogym`, `make scan-image-nemogym` and
+`make publish-image-nemogym` (and the `*-cpu-*` variants when there is a CPU
+image), register `nemogym` in `steps/eval/Makefile` `FAMILIES` and, if it has
+a CPU image, `CPU_FAMILIES`. The scan gate in §5 depends on those targets.
+Any new pinned HF datasets for the migrated benchmarks must be added to
+`steps/eval/scripts/prefetch_datasets.py` so `make prefetch` and
+`make check-pins` cover them (see that script's `DATASETS` map and `check_pins()`).
+
+NeMo-Gym (see upstream facts for commit and release) runs three processes —
+resources server (task + grading), agent, model server — via
+`gym eval prepare` / `gym env start` / `gym eval run`. Benchmarks are
+`benchmarks/<name>/config.yaml` chaining to a resources server (e.g. `gpqa` →
+`resources_servers/mcqa`, `grading_mode: lenient_answer_colon_md`,
 `num_repeats: 8`). Model access is `responses_api_models/vllm_model`
 with `base_url`/`api_key`/`model`, so it can point at the vLLM server the
 steps already start (`GRANITE_EVALS_VLLM` in [src/core/granite_evals/serving.py](src/core/granite_evals/serving.py)).
@@ -117,10 +130,9 @@ Python at run time.
   manifest) and vendor the needed `benchmarks/*/config.yaml` and
   `resources_servers/*` files.
 - Per-server environments are locked at image build time — no run-time `pip`.
-  Gym ships 207 benchmark dirs, 229 resources servers and 239
-  `pyproject.toml` files (one per server, some with `uv.lock`, e.g. RULER).
   Build one venv per server that the migrated benchmarks need, from its
-  `pyproject.toml`/`uv.lock`, and bake it into the image.
+  `pyproject.toml`/`uv.lock`, and bake it into the image (Gym's counts are in
+  the upstream facts above).
 - Code-execution benchmarks need `nemo-gym[sandbox]`. Providers include
   enroot, apptainer, docker, local, bwrap. On the SLURM environment there is
   no Docker — use enroot (already in the base at 4.2.1) or apptainer.
@@ -132,6 +144,13 @@ Python at run time.
 Benchmark: `gpqa`. Run it on the SLURM environment through the new family
 against the same model used for the current NeMo-Skills `gpqa` recipe.
 
+Tasks: create the `nemogym` family skeleton (`nemogym/src/`,
+`nemogym/Dockerfile.gpu`, `nemogym/skypilot/step-template.yaml`), register
+`nemogym` in `steps/eval/Makefile` (`FAMILIES` and `CPU_FAMILIES` if a CPU
+image is added), and add any new HF dataset pins to
+`steps/eval/scripts/prefetch_datasets.py` so `make prefetch`/`make check-pins`
+cover them.
+
 Exit: one green SLURM build-test, score parity check within tolerance
 (see §5), scan gate passes, and a short write-up of what was changed to
 wire the three Gym processes and the vLLM server.
@@ -139,21 +158,23 @@ wire the three Gym processes and the vLLM server.
 ### Phase 1 — #979 first batch
 
 Benchmarks: human-eval, mbpp, mmlu-pro, gpqa, bigcodebench (including its
-grading — Gym ships it, we do not run it today). These unblock #943.
+grading — Gym ships it; not run in the eval steps or via NeMo-Skills today,
+only in the distill `olmes-bigcodebench` recipe). These unblock #943.
 `bigcodebench` has no recipe under `recipes/evals/nemoskills/` today — it is
 new in this phase. `human-eval-tools` and `mbpp-tools` are not in this
 batch; they stay in Phase 2 (they are tool-use variants of
 `human-eval`/`mbpp` and map to the same Gym benchmarks).
 
 Exit: all five benchmarks (human-eval, mbpp, mmlu-pro, gpqa, bigcodebench)
-run on the SLURM environment, each passes §5 checks
-(bigcodebench exempt from check 2 per §5), recipes for them exist under the
-new layout and are referenced in `docs/dependency-licenses.md`.
+run on the SLURM environment, each passes §5 checks (bigcodebench: check 2
+against `olmes-bigcodebench` or published numbers, with the §5 fallback),
+recipes for them exist under the new layout and are referenced in
+`docs/dependency-licenses.md`.
 
 ### Phase 2 — remaining benchmarks, family by family
 
-Migrate the other 29 recipes that have a Gym counterpart (33 of the 34 do;
-`browsecomp-plus` has no counterpart — see §6; of the 33, 4 are already in
+Migrate the other 29 recipes that have a Gym counterpart (see §2 accounting —
+33 of the 34 do; `browsecomp-plus` has none; of the 33, 4 are already in
 Phase 1 — `human-eval`, `mbpp`, `mmlu-pro`, `gpqa` — leaving 29;
 `bigcodebench` is not among the 34 and is introduced in Phase 1):
 `aa-lcr`, `aime24`, `aime25`, `aime26`, `arena-hard-v2`, `browsecomp`,
@@ -165,11 +186,6 @@ Phase 1 — `human-eval`, `mbpp`, `mmlu-pro`, `gpqa` — leaving 29;
 benchmarks as their base recipes. Order: non-code benchmarks first, then
 code-execution and RULER last (they need sandbox and larger per-server envs).
 
-That accounts for all 34: 4 in Phase 1 + 29 in Phase 2 + `browsecomp-plus`
-with no counterpart. (32 are under `recipes/evals/nemoskills/`, plus
-`birdbench` and `ifbench`; the 32 split as 4 in Phase 1, 27 in Phase 2 and
-`browsecomp-plus`.)
-
 Exit: per-family green builds, parity and licence checks passing.
 
 ### Phase 3 — repin and retire
@@ -178,25 +194,28 @@ Repin recipes to the new image tags, and mark the old families deprecated.
 Old images stay published until every recipe that pins them is moved — no
 deletion in this phase. Two remaining pieces, handled separately:
 
-- **Compute-eval data** — depends on
-  #995:
-  - *If #995 is merged by Phase 3:* it deletes `compute_eval/releases/`
-    from the `bird`, `ifbench` and `nemoskills` images at build time with an
-    assert. If the migration added its own temporary `compute-eval` deletion
-    to the `nemogym` image as a stopgap, drop it now that #995 carries the
-    deletion — do not ship two deletions of the same data path.
-  - *If #995 is not merged by Phase 3:* `steps/eval/nemoskills/Dockerfile.gpu`
-    has no deletion and `docs/dependency-licenses.md` still describes the
-    data as shipped. Phase 3 must add the deletion (with an assert) to the
-    `nemogym` image itself — there is no workaround to remove — and update
-    `docs/dependency-licenses.md` to match.
-- **scan-ignore cleanup** — drop the `litellm@1.84.10` purl from the shared
+- **Compute-eval data** — the data reaches the `bird`, `ifbench` and
+  `nemoskills` images through the `nemo-skills` dependency (see
+  `docs/dependency-licenses.md`); the `nemogym` image without `nemo-skills`
+  never contains `compute_eval/releases/`. On PR #995 the `bird`, `ifbench`
+  and `nemoskills` images delete `compute_eval/releases/` at build time
+  (verified in the built images: the package is installed, `releases/` is
+  absent). Images published before #995 still contain the data; deleting
+  those old digests is a separate maintainer decision taken after the
+  replacement images are in and the steps are merged. Phase 3 therefore needs
+  no `nemogym` deletion: retiring NeMo-Skills removes the dependency and
+  with it both the data and the build-time deletion. Until #995's images
+  replace the old digests and those digests are handled, the licence exposure
+  lasts.
+- **scan-ignore cleanup** — the `litellm@1.84.10` purl in the shared
   `GHSA-g5ff-637f-6q2m` entry in `steps/eval/scan-ignore` (issue #769 — the
   only `scan-ignore` line that lists `1.84.10`, alongside `1.80.0` and
   `1.82.6`; the other `litellm` entries are for `tau` at `1.82.6` and
-  `mcpmark` at `1.80.0`) where it is no longer needed. The comment block at
-  the top of that section also mentions `1.84.10` and needs updating along
-  with the purl.
+  `mcpmark` at `1.80.0`) must stay as long as any image built from the
+  NeMo-Skills lock is still built or scanned. It can be dropped only when the
+  `nemoskills`, `bird` and `ifbench` families stop being built from this repo.
+  The comment block at the top of that section also mentions `1.84.10` and
+  needs updating together with the purl when that condition is met.
 
 ## 5. Checks per benchmark
 
@@ -230,6 +249,8 @@ recipe is switched:
 3. **Scan gate** — `make scan-deps` and `make scan-image-nemogym` (and
    `scan-image-cpu-nemogym` if there is a CPU image) pass without new
    `scan-ignore` entries, or with entries justified as for the other families.
+   These targets exist once `nemogym` is registered in `steps/eval/Makefile`
+   (see §3).
 4. **SLURM build test** — the family's `skypilot/test-data/slurm-templated`
    build test passes (as the other families do).
 
@@ -247,7 +268,8 @@ recipe is switched:
    tag and relocking the vLLM env and core for 3.13 — scoped to the nemogym
    family's base only, or shared (which touches every eval family).
 4. How much of Gym's per-server env sprawl to ship — one venv per needed
-   server, or a smaller shared venv where versions allow?
+   server, or a smaller shared venv where versions allow? (Counts in upstream
+   facts above.)
 5. `bigcodebench` grading details: which sandbox provider is canonical on the
    SLURM environment (enroot vs apptainer)?
 6. Whether `birdbench` and `ifbench` stay as separate families or move into
@@ -255,9 +277,9 @@ recipe is switched:
 
 ## 7. Risks
 
-- Gym `main` is far ahead of its last release; pinning a commit tracks
-  upstream churn with no stability guarantee.
-- Per-server envs (239 `pyproject.toml` files) are large to vendor and
+- Gym `main` is far ahead of its last release (see upstream facts); pinning a
+  commit tracks upstream churn with no stability guarantee.
+- Per-server envs (see upstream facts for counts) are large to vendor and
   cache; image size and build time will grow.
 - Python 3.13 in a 3.12 base image (option A) adds two-Python operational
   complexity; option B avoids it but needs a new base tag and a 3.13 relock
