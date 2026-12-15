@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from gbcommon.types.deploymentconfig import DEPLOYMENT_CONFIG_PATH
 from gbserver.api import (  # noqa: F401  registers routes on builds_api
     build_files as _build_files,
 )
@@ -20,7 +21,9 @@ from gbserver.api.auth_routes import auth_api
 from gbserver.api.autotunex_proxy import AUTOTUNEX_URL
 from gbserver.api.autotunex_proxy import router as autotunex_router
 from gbserver.api.builds import builds_api
+from gbserver.api.deployment_config import current_deployment_config
 from gbserver.api.environment_files import files_api
+from gbserver.api.environment_queue import queue_api
 from gbserver.api.lineage import lineage_api
 from gbserver.api.logs import logs_api
 from gbserver.api.node_health import node_health_api
@@ -64,6 +67,12 @@ def read_root():
     }
 
 
+@root_api.get(f"{API_BASE_PATH}/{DEPLOYMENT_CONFIG_PATH}")
+def read_deployment_config() -> dict:
+    """This deployment's public configuration (unauthenticated)."""
+    return current_deployment_config().model_dump(exclude_none=True)
+
+
 # Mount each sub-app and advertise the Bearer-token scheme on it, so its /docs
 # page shows an Authorize button that sends the header on "Try it out". This is
 # purely a docs/UI convenience — enforcement stays in AuthMiddleware.
@@ -74,6 +83,7 @@ def read_root():
 enable_api(root_api, f"{API_BASE_PATH}/auth", auth_api, advertise_auth=False)
 enable_api(root_api, f"{API_BASE_PATH}/artifacts", artifacts_api)
 enable_api(root_api, f"{API_BASE_PATH}/builds", builds_api)
+enable_api(root_api, f"{API_BASE_PATH}/environments", queue_api)
 enable_api(root_api, f"{API_BASE_PATH}/files", files_api)
 enable_api(root_api, f"{API_BASE_PATH}/lineage", lineage_api)
 enable_api(root_api, f"{API_BASE_PATH}/logs", logs_api)

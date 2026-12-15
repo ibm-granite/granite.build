@@ -135,7 +135,7 @@ class CosURI(URI):
         format is as follows:
             <scheme_prefix>://<bucket_name>/<path>
 
-            Example: s3://fm-openshift-training/granite-dot-build/gbxvsh3wc
+            Example: s3://my-bucket/my-prefix/gbxvsh3wc
 
     Args:
         URI (_type_): _description_

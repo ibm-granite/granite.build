@@ -5,6 +5,43 @@
 generateResourcesForLLMBBackendCluster: true
 # generateResourcesForLLMBBackendCluster: false
 # ----------------------------------------------
+# ----------------------------------------------
+# A generic base: a deployment supplies its own values in a second values file
+# (helm --values values.yaml --values <deployment>.yaml). Empty strings below are
+# placeholders to fill in there.
+# ----------------------------------------------
+
+# Deployment settings (docs/configuration/deployment.md), passed as env to every
+# gbserver component (build watcher, REST server, lineage watcher/indexer); a
+# component's own `env` wins on a clash. Empty values are not set, so the
+# server's default applies. Build-runner pods get them from the server.
+deploymentSettings:
+  GBSERVER_MODE: shared
+  GBSERVER_DEPLOYMENT_NAME: ""             # REQUIRED: a label, e.g. "prod"
+  GBSERVER_IMAGE_REPOSITORY: ""            # REQUIRED for the k8s job runner: the gbserver image, no tag
+  GBSERVER_BUILDRUNNERJOB_NAMESPACE: ""    # namespace for build-runner jobs
+  GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML: k8s/dep-build-runner.yaml
+  GBSERVER_PUBLIC_SPACE_GIT_URI: ""        # the public space's repo
+  GBSERVER_SPACE_CONFIG_BRANCH_NAME: gbspace-config
+  GBSERVER_BRANCH_ASSETS: ""               # branch the CLI reads step/template assets from
+  GBSERVER_ASSETS_REPO_URL: ""             # repo the CLI lists templates and steps from
+  GBSERVER_DEFAULT_SPACE: public
+  GBSERVER_WEB_UI_URL: ""
+  GBSERVER_DASHBOARD_INSTANCE: ""
+  GBSERVER_LOG_APPLICATION_NAME: ""
+  GBSERVER_HF_ORGANIZATION: ""
+  GBSERVER_HF_ENTERPRISE_ORGANIZATIONS: "" # comma-separated; unset means every org
+  GBSERVER_HF_RESOURCE_GROUP_SUFFIX: ""
+  GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS: ""
+  GBSERVER_FILES_ENVIRONMENT: ""           # LSF environment the /files API serves; unset disables it
+  GBSERVER_FILES_BASE: ""                  # default /proj
+  GBSERVER_FILES_SPACE_NAME: ""            # default public
+  GB_GH_DOMAIN: ""                         # GitHub host of the space repos (default github.com)
+  # Lineage (W&B): the provider defaults to wandb on a shared server.
+  GBSERVER_LINEAGE_PROVIDER: ""
+  GBSERVER_WANDB_BASE_URL: ""             # default https://api.wandb.ai
+  GBSERVER_WANDB_PROJECT: lineage-tracking
+
 configmaps:
   enable: false
   mainConfigMap:
@@ -15,10 +52,8 @@ configmaps:
 deployments:
   enable: true
   # enable: false
-  # image: us.icr.io/cil15-shared-registry/gb-prod/gbserver:commit-d5132ca4ddd7d5ba07b6ea26c9f811f03420a482
-  image: us.icr.io/cil15-shared-registry/gb-prod/gbserver:latest
-  imagePullSecrets:
-  - all-icr-io-cil15-2
+  image: ""            # REQUIRED: <registry>/<repo>/gbserver:<tag>
+  imagePullSecrets: []
   buildWatcher:
     enable: true
     # enable: false
@@ -33,14 +68,9 @@ deployments:
         ephemeral-storage: 10Gi
         memory: 4Gi
     env:
-      GB_ENVIRONMENT: PROD
       GBSERVER_DEFAULT_WORKSPACE_DIR: /tmp/build-watcher-workspace
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert
-      DMF_CACHE: /tmp/dmf_cache
+      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
       GBSERVER_GIT_TRANSPORT: https
-      GBSERVER_LINEAGE_PROVIDER: wandb
-      GBSERVER_WANDB_BASE_URL: https://ibm.wandb.io
-      GBSERVER_WANDB_PROJECT: lineage-tracking
     envFromMainSecret:
     - GBSERVER_SQL_USER
     - GBSERVER_SQL_PASSWD
@@ -54,7 +84,6 @@ deployments:
     - GBSERVER_GITHUB_TOKEN
     - IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
     - IBM_CLOUD_API_KEY
-    - LAKEHOUSE_TOKEN
     # Metrics ----------------
     - GBSERVER_METRICS_ENDPOINT
     - GBSERVER_METRICS_AUTH_TOKEN
@@ -98,12 +127,8 @@ deployments:
         ephemeral-storage: 1Gi
         memory: 512Mi
     env:
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert
-      GBSERVER_LINEAGE_PROVIDER: wandb
-      GBSERVER_WANDB_BASE_URL: https://ibm.wandb.io
-      GBSERVER_WANDB_PROJECT: lineage-tracking
+      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
     envFromMainSecret:
-    - GB_ENVIRONMENT
     # Admin DB access (reconciliation reads builds/targets from admin storage).
     - GBSERVER_SQL_USER
     - GBSERVER_SQL_PASSWD
@@ -140,12 +165,8 @@ deployments:
         ephemeral-storage: 1Gi
         memory: 512Mi
     env:
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert
-      GBSERVER_LINEAGE_PROVIDER: wandb
-      GBSERVER_WANDB_BASE_URL: https://ibm.wandb.io
-      GBSERVER_WANDB_PROJECT: lineage-tracking
+      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
     envFromMainSecret:
-    - GB_ENVIRONMENT
     # Admin DB access (reconciliation reads builds/targets from admin storage).
     - GBSERVER_SQL_USER
     - GBSERVER_SQL_PASSWD
@@ -164,15 +185,7 @@ deployments:
     # enable: false
     replicas: 1
     port: 8080
-    # LSF file API SSHes to BlueVela; same sentinel rule as k8s/dep-build-runner.yaml.
-    affinity:
-      podAntiAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-        - labelSelector:
-            matchLabels:
-              llmbuild/bluevela-ssh: broken
-          namespaceSelector: {}
-          topologyKey: ibm-cloud.kubernetes.io/subnet-id
+    affinity: {}         # optional pod affinity rules for the REST server
     resources:
       limits:
         cpu: "4"
@@ -181,19 +194,14 @@ deployments:
         cpu: "4"
         memory: 4Gi
     env:
-      DMF_CACHE: /tmp/dmf_cache
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert
+      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
       GBSERVER_RABBITMQ_TLS_VERIFY: /app/ibm-cloud-databases.cert
       GBSERVER_EVENT_PUBLISHING_ENABLED: "true"
       RABBITMQ_TLS: "true"
       GBSERVER_REST_SERVER_WORKERS: "4"
       GBSERVER_AUTH_MODE: multi
       GBSERVER_GIT_TRANSPORT: https
-      GBSERVER_LINEAGE_PROVIDER: wandb
-      GBSERVER_WANDB_BASE_URL: https://ibm.wandb.io
-      GBSERVER_WANDB_PROJECT: lineage-tracking
     envFromMainSecret:
-    - GB_ENVIRONMENT
     - GBSERVER_SQL_USER
     - GBSERVER_SQL_PASSWD
     - GBSERVER_SQL_HOST
@@ -209,9 +217,6 @@ deployments:
     - IBM_CLOUD_LOGS_API_KEY
     - IBM_CLOUD_LOGS_API_URL
     - IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
-    - LAKEHOUSE_TOKEN
-    - LAKEHOUSE_ENVIRONMENT
-    - LAKEHOUSE_TOKEN_ARTIFACTS
     - GBSERVER_OIDC_CLIENT_ID
     - GBSERVER_OIDC_CLIENT_SECRET
     - GBSERVER_OIDC_CALLBACK_URL
@@ -228,29 +233,29 @@ deployments:
 ingresses:
   enable: true
   # enable: false
-  host: granite-build-prod.bx.cloud9.ibm.com
+  host: ""             # REQUIRED when enabled
 pvcs:
   enable: true
   # enable: false
   buildWorkspace:
     enable: true
     # enable: false
-    storageClassName: ibmc-vpc-file-500-iops
+    storageClassName: ""  # empty: the cluster's default storage class
     storageSize: 1000Gi
   workloadReadWrite:
     enable: true
     # enable: false
-    storageClassName: ibm-spectrum-scale-afm-sw
+    storageClassName: ""
     storageSize: 4Ti
   workloadReadOnly:
     enable: true
     # enable: false
-    storageClassName: ibm-spectrum-scale-afm-ro
+    storageClassName: ""
     storageSize: 2Ti
 routes:
   enable: true
   # enable: false
-  host: granite-build-prod.ris3-int-dal12-ocp-9ca4d14d48413d18ce61b80811ba4308-0000.us-south.containers.appdomain.cloud
+  host: ""             # REQUIRED when enabled
   haproxy_timeout: '600s'
 services:
   enable: true
@@ -259,33 +264,30 @@ secrets:
   enable: true
   # enable: false
   mainSecret:
+    # Every key the deployments reference must exist; "xxxx" / "" are placeholders.
     stringData:
-      GB_ENVIRONMENT: PROD
       GBSERVER_METADATA_STORAGE: sql
       GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_NAME: Granitebuild
       GBSERVER_GITHUB_TOKEN: xxxx
-      GBSERVER_SQL_SCHEMA: granite_dot_build_prod
-      GBSERVER_SQL_PORT: '31842'
+      GBSERVER_SQL_SCHEMA: ""    # REQUIRED in shared mode
+      GBSERVER_SQL_PORT: "5432"
       GBSERVER_SQL_ECHO: ''
-      GBSERVER_SQL_HOST: 05ed7d0c-3027-412e-bc75-23351a34b8fa.blrrvkdw0thh68l98t20.databases.appdomain.cloud
-      GBSERVER_SQL_DBNAME: ibmclouddb
-      GBSERVER_SQL_USER: ibm_cloud_f4e6a63c_6fb8_4868_83c0_a2ebda977f0e
+      GBSERVER_SQL_HOST: ""
+      GBSERVER_SQL_DBNAME: ""
+      GBSERVER_SQL_USER: ""
       GBSERVER_SQL_PASSWD: xxxx
-      IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL: https://3a634e1e-2591-4a19-baa8-34cf8f12defb.us-east.secrets-manager.appdomain.cloud
+      IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL: ""
       IBM_CLOUD_API_KEY: xxxx
-      IBM_CLOUD_LOGS_API_URL: https://597e0cf2-90e2-47e8-8085-8d74afabeb14.api.us-east.logs.cloud.ibm.com
-      IBM_CLOUD_SERVER_LOGS_API_KEY: xxxx # previously IBM_CLOUD_LOGS_RIS3_API_KEY
-      IBM_CLOUD_SERVER_LOGS_API_URL: https://00b7b15b-c169-4b6e-b503-f0dde14c16ac.api.us-south.logs.cloud.ibm.com # previously IBM_CLOUD_LOGS_RIS3_API_URL
+      IBM_CLOUD_LOGS_API_URL: ""
+      IBM_CLOUD_SERVER_LOGS_API_KEY: xxxx
+      IBM_CLOUD_SERVER_LOGS_API_URL: ""
       IBM_CLOUD_LOGS_API_KEY: xxxx
-      LAKEHOUSE_ENVIRONMENT: PROD
-      LAKEHOUSE_TOKEN: xxxx
-      LAKEHOUSE_TOKEN_ARTIFACTS: xxxx
       id_ed25519: xxxx
       id_ed25519.pub: xxxx
       ibm-cloud-databases.cert: xxxx
       known_hosts: xxxx
       ssh-config: xxxx
-      ris3-kube-config: xxxx # this is poorly named- would prefer e.g. build-runner-kube-config. It's still need to launch build-runner
+      ris3-kube-config: xxxx # kubeconfig the build watcher uses to launch build runners
       # Node Health Alerting (BuildWatcher only)
       GBSERVER_ALERT_WEBHOOK_URL: ''
       GBSERVER_ALERT_SLACK_WEBHOOK_URL: ''
@@ -293,7 +295,7 @@ secrets:
       GBSERVER_ALERT_SLACK_MENTION_USERS: ''
       # OpenLineage / WandB
       GBSERVER_WANDB_API_KEY: xxxx
-      GBSERVER_WANDB_ENTITY: granite-lineage
+      GBSERVER_WANDB_ENTITY: ""
       # RabbitMQ for notification subscription
       GBSERVER_RABBITMQ_MGMT_URL: xxxx
       GBSERVER_RABBITMQ_MGMT_USER: xxxx

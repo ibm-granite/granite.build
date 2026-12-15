@@ -12,13 +12,14 @@ point ``GB_CONFIG`` at a throwaway directory so the test starts from an empty st
 and never touches the developer's real ``~/.gbcli/credentials``.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
 from gbcli.services.service_auth import gh_login
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcommon.types.constants import get_gh_credentials_section
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 pytestmark = pytest.mark.standalone
 
@@ -33,7 +34,9 @@ def isolated_gb_config(monkeypatch, tmp_path):
 
 
 class TestAuth:
-    @patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False)
+    @patch.object(
+        DeploymentConfig, "api_key_only", new_callable=PropertyMock, return_value=False
+    )
     @patch("gbcli.services.service_auth._request_github_user")
     def test_gh_login(self, mock_request_user, _standalone):
         """
@@ -56,12 +59,16 @@ class TestAuth:
         assert mock_user_obj.login == credentials.get("login", section=gh_section)
         assert mock_user_obj.email == credentials.get("email", section=gh_section)
 
-    @patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False)
+    @patch.object(
+        DeploymentConfig, "api_key_only", new_callable=PropertyMock, return_value=False
+    )
     @patch("gbcli.utils.gh_auth.requests.get")
     def test_gh_login_after_sso_stores_github_identity(
         self, mock_get, _standalone, isolated_gb_config
     ):
         """A prior SSO login must not leak its identity into the GitHub section."""
+        # Already migrated: the legacy [user] sections are the local context's.
+        (isolated_gb_config / "config").write_text("config_version = 2\n")
         (isolated_gb_config / "credentials").write_text(
             '[user]\ndefault_provider = "sso"\n'
             '[user.sso]\nid_token = "i"\n'
@@ -85,7 +92,9 @@ class TestAuth:
         assert credentials.get("default_provider", section="user") == "github"
         assert credentials.get("login", section="user.sso") == "sso@example.com"
 
-    @patch("gbcommon.types.gbenvconfig.is_standalone", return_value=True)
+    @patch.object(
+        DeploymentConfig, "api_key_only", new_callable=PropertyMock, return_value=True
+    )
     @patch(
         "gbcli.utils.gh_auth.requests.get",
         side_effect=AssertionError("unexpected network"),
@@ -99,7 +108,9 @@ class TestAuth:
             "standalone"
         )
 
-    @patch("gbcommon.types.gbenvconfig.is_standalone", return_value=False)
+    @patch.object(
+        DeploymentConfig, "api_key_only", new_callable=PropertyMock, return_value=False
+    )
     @patch("gbcli.utils.gh_auth.requests.get")
     def test_gh_login_private_email(self, mock_get, _standalone):
         """GitHub returns null name/email for a private profile; login still works."""

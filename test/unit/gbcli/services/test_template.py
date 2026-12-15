@@ -9,7 +9,7 @@ listing is mocked — no IBM infrastructure or network required.
 
 Adapted to the current ``list_templates(github_token, space=None,
 template_repo=None, ...)`` signature: ``github_token`` is now a required positional,
-the branch comes from ``gb_environment_config().space_config_branch_name`` (explicit
+the branch comes from ``(cli_config().spaces.config_branch or "main")`` (explicit
 repo) or ``.branch_assets`` (default assets repo), and the rendered ``description``
 URL is built from ``DEFAULT_GH_DOMAIN`` plus the org/name parsed out of the repo URL.
 """
@@ -19,11 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from gbcli.services.service_template import list_templates
-from gbcli.utils.gbconstants import (
-    ASSETS_REPO_NAME,
-    ASSETS_REPO_ORG,
-    gb_environment_config,
-)
+from gbcli.utils.context import cli_config
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 
 pytestmark = pytest.mark.standalone
@@ -39,7 +35,7 @@ class TestTemplate:
         template_repo = "https://github.com/ibm-watsonx/watsonx-code-assistant-assets"
         org = "ibm-watsonx"
         name = "watsonx-code-assistant-assets"
-        branch_name = gb_environment_config().space_config_branch_name
+        branch_name = cli_config().spaces.config_branch or "main"
 
         mock_list_repo_tree.return_value = {
             "tree": [
@@ -68,9 +64,12 @@ class TestTemplate:
         assert actual_output == expected_output
 
     @patch("gbcli.services.service_template.list_repo_tree")
-    def test_list_templates(self, mock_list_repo_tree):
-        """List templates from the default assets repo (no callback)."""
-        branch_name = gb_environment_config().branch_assets
+    def test_list_templates(self, mock_list_repo_tree, monkeypatch):
+        """List templates from the deployment's assets repo (no callback)."""
+        monkeypatch.setenv(
+            "GBCLI_ASSETS_REPO_URL", f"https://{DEFAULT_GH_DOMAIN}/my-org/my-assets.git"
+        )
+        branch_name = cli_config().spaces.assets_branch or ""
 
         mock_list_repo_tree.return_value = {
             "tree": [
@@ -89,7 +88,7 @@ class TestTemplate:
             {
                 "template_name": "python-flask-template",
                 "description": (
-                    f"https://{DEFAULT_GH_DOMAIN}/{ASSETS_REPO_ORG}/{ASSETS_REPO_NAME}"
+                    f"https://{DEFAULT_GH_DOMAIN}/my-org/my-assets"
                     f"/tree/{branch_name}/templates/python-flask-template"
                 ),
             }

@@ -219,7 +219,6 @@ $${ model_input(N) }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${SAGE_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endif %>
@@ -260,7 +259,6 @@ $${ model_input(N) }
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${BFCL_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endfor %>
@@ -296,7 +294,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -323,7 +320,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -361,7 +357,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endif %>

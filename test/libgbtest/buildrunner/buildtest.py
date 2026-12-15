@@ -180,7 +180,7 @@ class BuildTestSpecification(BaseModel):
     space_uri: str
     """Required. Overrides the space's git_repo_uri so the build resolves space:// URIs
     from this space: a local path/``file://`` URI, or a git URI such as
-    ``git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config``.  A direct
+    ``git+ssh://git@github.com/<org>/<space-repo>.git@gbspace-config``.  A direct
     BuildRunner never creates PRs; BuildWatcher/BuildRunnerJob runs against a git space
     still create (and are verified for) PRs."""
     tests: list[str] = ["runner", "runner_cancellation"]
@@ -363,7 +363,7 @@ def get_test_data_root() -> Path:
     ``.parent.parent`` levels — those break the moment a test file moves up or
     down a directory.  Top-down reads like::
 
-        get_test_data_root() / "ibm" / "buildrunner" / "k8s"
+        get_test_data_root() / "standalone" / "buildrunner" / "bash"
 
     are stable against test-tree reorganization.
 
@@ -514,7 +514,6 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
             space = StoredSpace(
                 name=test_spec.space_name,
                 git_repo_uri=test_spec.space_uri,
-                lakehouse_namespace="",
             )
             self.storage.space_storage.add([space])
         else:

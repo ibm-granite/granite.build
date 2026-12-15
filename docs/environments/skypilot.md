@@ -10,8 +10,7 @@ The **Skypilot** environment fronts several compute backends through the
 [SkyPilot](https://docs.skypilot.co/) SDK. For each step it provisions a fresh SkyPilot cluster via
 `sky.launch()`, runs the step's `run:` command on it, downloads the job log, then tears the cluster
 down on cleanup. One environment definition can therefore target very different clusters — a
-Kubernetes namespace, an AWS account, a SLURM partition, or an LSF queue — with a uniform launcher
-shape.
+Kubernetes namespace, an AWS account, or a SLURM partition, with a uniform launcher shape.
 
 The implementation is [`Skypilot`](../../src/gbserver/environment/skypilot.py). A managed-jobs variant,
 `Skypilot_managed` ([skypilot_managed.py](../../src/gbserver/environment/skypilot_managed.py)), runs the
@@ -25,12 +24,13 @@ own provisioning, credentials, and resource story:
 | `default_cloud` | Backend | Page |
 |-----------------|---------|------|
 | `slurm` | SLURM cluster (SSH-provisioned) | [skypilot-slurm.md](skypilot-slurm.md) |
-| `lsf` | IBM LSF cluster (SSH-provisioned) | [skypilot-lsf.md](skypilot-lsf.md) |
 | `kubernetes` (alias `k8s`) | Existing Kubernetes cluster | [skypilot-kubernetes.md](skypilot-kubernetes.md) |
 | `aws` | AWS (EC2 provisioning) | [skypilot-aws.md](skypilot-aws.md) |
 
+For an LSF cluster, use the native `Lsf` environment ([lsf.md](lsf.md)).
+
 SkyPilot supports further clouds (GCP, Azure, Lambda, RunPod, …) that gbserver passes straight through
-as the `infra` argument; only the four above are documented here. To try SLURM locally, see
+as the `infra` argument; only the three above are documented here. To try SLURM locally, see
 [skypilot-slurm-setup.md](setup/skypilot-slurm-setup.md).
 
 ## `environment.yaml` — config common to all clouds
@@ -47,22 +47,21 @@ config:
   idle_minutes_to_autostop: 10      # Stop the cluster after N idle minutes. Default: 10. 0 = ASAP,
                                     # null = disable. Per-step cleanup already runs `sky down` after
                                     # each step, so this is a safety net for crashed processes.
-                                    # SLURM and LSF do not support autostop — gbserver ignores this
-                                    # value when the resolved cloud is `slurm` or `lsf`.
+                                    # SLURM does not support autostop, so gbserver ignores this
+                                    # value when the resolved cloud is `slurm`.
 
   cluster: <name>                   # Optional. SLURM convenience field composed into
                                     # infra=slurm/<cluster>. Other clouds: use resources.infra instead.
 
-  zone: <zone>                      # Optional. Forwarded to sky.Resources(zone=...). Overloaded
-                                    # per-cloud: for LSF it maps to the queue name (normal,
-                                    # preemptable, ...).
+  zone: <zone>                      # Optional. Forwarded to sky.Resources(zone=...). On SLURM it
+                                    # is the partition.
 
   shared_workdir: <path>            # Optional. A filesystem mounted on every worker the env launches
                                     # against, used as the base dir for gbserver-managed cross-step
                                     # caches (HF cache) and exported as GB_SHARED_WORKDIR. See below.
 
   # Inline SkyPilot config — three optional, mostly cloud-specific blocks (see "Inline config"):
-  cluster_ssh_configs: { ... }      # SSH reachability for slurm/lsf. See skypilot-slurm/-lsf pages.
+  cluster_ssh_configs: { ... }      # SSH reachability for slurm. See the skypilot-slurm page.
   cloud_config: { ... }             # Behavioral SkyPilot config, deep-merged into ~/.sky/config.yaml.
   aws_credentials: [ ... ]          # AWS credential profiles. See skypilot-aws page.
 
@@ -190,9 +189,6 @@ How the shared filesystem is exposed to a container differs by backend:
 - **SLURM** — the enroot container mounts only the account home, ccache, and the SkyPilot `workdir`;
   set `workdir` to an ancestor of `shared_workdir`. See
   [skypilot-slurm.md](skypilot-slurm.md#workdir-containerized-steps).
-- **LSF** — the shared-FS roots (`/proj`, `/opt/share`) are bind-mounted *identity* into the container
-  automatically, so a `shared_workdir` under one of them just works. See
-  [skypilot-lsf.md](skypilot-lsf.md#file_mounts-inside-enroot-containers).
 - **Kubernetes** — the step image *is* the pod, so a PVC attached as a pod volume is already the
   container's filesystem (no host/container split). See
   [skypilot-kubernetes.md](skypilot-kubernetes.md#shared_workdir).
@@ -284,14 +280,14 @@ environment_configs:
             infra: <infra-string> # Optional. Full infra spec, e.g. "slurm/cluster/partition".
                                   # If unset and `cluster` is set, gbserver builds "<cloud>/<cluster>[/<zone>]".
             cluster: <name>       # Optional. Combined with cloud to produce infra.
-            zone: <zone>          # Optional. Cloud zone (LSF: queue name).
+            zone: <zone>          # Optional. Cloud zone (SLURM: partition).
 
           # ---- sky config overrides (SkyPilot's task-level `config:`) ----
           docker:                 # Optional. Deep-merged into sky.Resources._cluster_config_overrides.
             run_options:          # The `docker` and (SLURM-only) `sbatch_options` sections are passed
               - "--shm-size=8g"   # through per-step; other SkyPilot config belongs in env `cloud_config`.
           sbatch_options:         # Optional, SLURM-only. #SBATCH directives (no `--`), forwarded verbatim.
-            time: "4:00:00"       # e.g. --time=4:00:00, --qos=high. No-op on aws/k8s/lsf (WARNING).
+            time: "4:00:00"       # e.g. --time=4:00:00, --qos=high. No-op on aws/k8s (WARNING).
             qos: high             # NOTE: SkyPilot-managed keys (gres, mem, cpus-per-task, partition,
                                   # nodes, ...) are silently dropped — use resources.accelerators etc.
                                   # See skypilot-slurm.md#sbatch_options--slurm-sbatch-directives.
@@ -314,7 +310,7 @@ environment_configs:
               ./start-sidecar.sh  # is logged + surfaced as a MESSAGE_EVENT but does not fail the step.
 
           idle_minutes_to_autostop: 10         # Optional. Per-step override of the env-level value.
-                                               # Ignored on slurm/lsf (they don't support autostop).
+                                               # Ignored on slurm (it doesn't support autostop).
     monitors:
       skypilot_monitor:
         ref: space://monitors/skypilot   # shared monitor (GB_ARTIFACT_* rules, 300s default poll)
@@ -381,9 +377,9 @@ bodies run under `set -eu` (see **Failure semantics** below).
 Maps onto [`sky.Resources`](https://docs.skypilot.co/en/latest/reference/api.html#sky.Resources).
 gbserver passes through only `cloud`, `cpus`, `memory`, `accelerators`, `disk_size`, `instance_type`,
 `use_spot`, `infra`, `cluster`, and `zone`. `infra` is assembled from `cluster`/`zone` when not given
-explicitly (`<cloud>/<cluster>[/<zone>]`). Prefer numeric/`"N+"` strings for `cpus`/`memory`; note
-`cpus: "1+"` **breaks on the LSF cloud** (it parses the value as a float without stripping `+`), so
-cloud-agnostic steps leave `resources` empty and let the build.yaml supply them.
+explicitly (`<cloud>/<cluster>[/<zone>]`). Prefer numeric/`"N+"` strings for `cpus`/`memory`. Cloud
+catalogs need the `"N+"` minimum form and SLURM takes a bare int, so cloud-agnostic steps leave
+`resources` empty and let the build.yaml supply them.
 
 > `compute_config` is read only partially by this launcher (unlike K8s/LSF) — see the dedicated note below.
 
@@ -398,7 +394,7 @@ SkyPilot tasks accept a top-level `config:` block that overrides `~/.sky/config.
 - **`sbatch_options`** (**SLURM-only**) — a map of SLURM `#SBATCH` directive names (no `--`) forwarded
   verbatim to the job (`time`, `gres`, `qos`, `account`, …). Merged **per key** across env
   (`environment.yaml` `config.sbatch_options`) → step.yaml → build.yaml (highest last). A no-op on
-  aws/kubernetes/lsf (a WARNING is logged). See
+  aws/kubernetes (a WARNING is logged). See
   [skypilot-slurm.md](skypilot-slurm.md#sbatch_options--slurm-sbatch-directives).
 
 Broader SkyPilot config (kubernetes, aws, nvidia, etc.) is not per-step — set it once at the env level
@@ -426,7 +422,7 @@ confined to the step's own assets.
 
 **Host paths are standalone-only.** Local sources are copied from the gbserver host, so an **absolute
 path or `file://` source** names a file on the server itself. Only a standalone server
-(`GB_ENVIRONMENT=STANDALONE`, your own machine) uses them unchanged. On any other server they are
+(`gbserver standalone`, your own machine) uses them unchanged. On any other server they are
 rejected, as is a relative source that leaves the `step.yaml` dir through a symlink, or a relative
 source with no step directory to resolve it against. This applies wherever `file_mounts` comes from:
 `step.yaml`, the build.yaml step `config:`, or the environment.
@@ -466,7 +462,7 @@ relative destinations fall back to SkyPilot's default (`~/sky_workdir/…`).
   `config.launcher_config.envs`; the auto-injected `GB_*` vars (below) always win.
 - `post_launch_task.run` — commands run on the host over SSH *after* the job starts (e.g. launching an
   evaluator sidecar). A failure is logged and emitted as a `MESSAGE_EVENT` but does not fail the step.
-- `idle_minutes_to_autostop` — per-step override of the env-level autostop; ignored on `slurm`/`lsf`.
+- `idle_minutes_to_autostop`: per-step override of the env-level autostop; ignored on `slurm`.
 
 ### Step `config` blocks read by SkyPilot
 
@@ -517,23 +513,13 @@ dual-accept the legacy `LLMB_` prefix) to the job log. These config keys shape i
   fixtures override it *down* (e.g. `5`). Written as `{{ config.poll_interval_seconds | default(300) }}`,
   so a `build.yaml` step `config:` sets it without touching the monitor.
 - **`log_retrieval.mode`** — when the job log is pulled and parsed for artifact events (below).
-- **`poll_failure_grace_seconds`** / **`poll_failure_max_seconds`** — how long failing status polls
-  are tolerated before the cluster is declared gone (FAILED, handed to the retry handler). The grace
-  defaults to **900s** on SLURM/LSF, whose polls ride an SSH login node, and to **0** elsewhere (where
-  a lost cluster is usually a real preemption). At least three polls must fail either way. Off
-  SLURM/LSF a "does not exist" poll is final at once. On LSF, once the grace is over the monitor asks
-  `bjobs` directly (at most every 5 min): a job LSF reports as gone is final, one it reports alive (or
-  cannot be asked about) is kept until the ceiling (default **7200s**). At the ceiling the job is
-  `bkill`-ed before the retry; if the `bkill` fails too, the step fails **without** a retry so two
-  allocations are never held. Values must be finite, non-negative numbers (a boolean is rejected);
-  anything else falls back to the default.
-  - A ceiling of **0** (or any value at or below the grace) means "`bkill` as soon as the grace is
-    over", with no `bjobs` check in between.
-  - A `bkill` LSF accepts does not always free the allocation at once: a job in `UNKWN` (its
-    execution host unreachable) moves to `ZOMBI` and keeps its hosts until LSF reaches them again, so
-    the retry can briefly overlap it.
-  - SLURM has no counterpart yet: after the grace a SLURM cluster is declared gone and handed to the
-    retry handler without an `scancel`, so an allocation SkyPilot lost track of is not killed.
+- **`poll_failure_grace_seconds`**: how long failing status polls are tolerated before the cluster
+  is declared gone (FAILED, handed to the retry handler). It defaults to **900s** on SLURM, whose
+  polls ride an SSH login node, and to **0** elsewhere (where a lost cluster is usually a real
+  preemption). At least three polls must fail either way. Off SLURM a "does not exist" poll is final
+  at once. Values must be finite, non-negative numbers (a boolean is rejected); anything else falls
+  back to the default. After the grace a SLURM cluster is declared gone and handed to the retry
+  handler without an `scancel`, so an allocation SkyPilot lost track of is not killed.
 
 #### Log retrieval modes
 
@@ -566,8 +552,8 @@ pre-provisioning SkyPilot config files on the gbserver host, gbserver materializ
 (in `setup_skypilot` and again just before `sky.launch`, via
 [skypilot_config.py](../../src/gbserver/environment/skypilot_config.py)).
 
-- **Where each lands.** `cluster_ssh_configs` writes the slurm/lsf reachability files SkyPilot reads
-  (`~/.<cloud>/config`); `cloud_config` is deep-merged into `~/.sky/config.yaml`; `aws_credentials`
+- **Where each lands.** `cluster_ssh_configs` writes the slurm reachability file SkyPilot reads
+  (`~/.slurm/config`); `cloud_config` is deep-merged into `~/.sky/config.yaml`; `aws_credentials`
   writes `~/.aws/credentials` (mode 0600).
 - **`cloud_config` edits take effect on the next build.** After the merge gbserver reloads its
   in-process SkyPilot client config, so no gbserver restart is needed. Changed, added and *deleted* keys
@@ -585,10 +571,9 @@ pre-provisioning SkyPilot config files on the gbserver host, gbserver materializ
   every `aws_credentials` value is looked up by exact name in the environment's secrets; a match is
   substituted, otherwise the literal is used. Keep credentials and sensitive hostnames as secret
   *names* so a git-tracked asset carries no secret material.
-- **Content-aware merge.** Different clusters (distinct `Host` aliases) and AWS profiles coexist, and a
-  SLURM env and an LSF env run concurrently (separate files). An *identical* pre-existing entry is a
-  no-op; a *foreign* (non-gbserver) entry for the same alias always conflicts
-  (`SkypilotConfigCollisionError`) — gbserver never overwrites user-owned entries.
+- **Content-aware merge.** Different clusters (distinct `Host` aliases) and AWS profiles coexist. An
+  *identical* pre-existing entry is a no-op; a *foreign* (non-gbserver) entry for the same alias
+  always conflicts (`SkypilotConfigCollisionError`): gbserver never overwrites user-owned entries.
 - **Last-writer-wins (SSH `Host` blocks).** A *differing* gbserver-managed block for the same alias is
   **overwritten** — this self-heals a stale or re-keyed entry left by an earlier run, so no manual `rm`
   is ever needed. The *same* block is a no-op (shared freely by concurrent steps/builds). Only a
@@ -606,9 +591,8 @@ pre-provisioning SkyPilot config files on the gbserver host, gbserver materializ
   unconditional); production never clears sockets. It is not an environment-config key.
 
 The exact contents of each block are cloud-specific — see the per-cloud pages:
-[SLURM](skypilot-slurm.md) and [LSF](skypilot-lsf.md) use `cluster_ssh_configs` (and LSF often
-`cloud_config`); [AWS](skypilot-aws.md) uses `aws_credentials`; [Kubernetes](skypilot-kubernetes.md)
-uses neither.
+[SLURM](skypilot-slurm.md) uses `cluster_ssh_configs`; [AWS](skypilot-aws.md) uses
+`aws_credentials`; [Kubernetes](skypilot-kubernetes.md) uses neither.
 
 ## `compute_config` is only partially honored by the Skypilot launcher
 
@@ -618,7 +602,7 @@ Three keys are read:
 |---|---|
 | `num_nodes` | Becomes `sky.Task(num_nodes=...)`. Overridable by `launcher_config.num_nodes`. |
 | `num_cpus_per_node` | A low-precedence `cpus` floor on `sky.Resources`. |
-| `total_memory_per_node` | A low-precedence `memory` floor. Skipped on LSF, and on SLURM clusters that don't track memory (see [skypilot-slurm.md](skypilot-slurm.md#step-memory-total_memory_per_node)). |
+| `total_memory_per_node` | A low-precedence `memory` floor. Skipped on SLURM clusters that don't track memory (see [skypilot-slurm.md](skypilot-slurm.md#step-memory-total_memory_per_node)). |
 
 `num_gpus_per_node` is **not** read. Request GPUs with `resources.accelerators` (in the step.yaml or
 the build.yaml), e.g. `accelerators: "H100:8"`. A step that needs the count at runtime can read
@@ -662,6 +646,6 @@ without the flag.
 
 ## See also
 
-- Cloud pages: [SLURM](skypilot-slurm.md) · [LSF](skypilot-lsf.md) · [Kubernetes](skypilot-kubernetes.md) · [AWS](skypilot-aws.md)
+- Cloud pages: [SLURM](skypilot-slurm.md) · [Kubernetes](skypilot-kubernetes.md) · [AWS](skypilot-aws.md)
 - [Local SLURM setup](setup/skypilot-slurm-setup.md) — Docker SLURM + local S3 for local testing
 - [Environments overview](README.md) and the shared [event_configs schema](README.md#event_configs--log-line-parsing-rules)

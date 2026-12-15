@@ -22,6 +22,7 @@ from gbserver.storage.stored_space import RepoSnapshot, StoredSpace
 from gbserver.types import constants as c
 
 PUBLIC_GIT = "https://github.example.com/org/gbspace-public"
+FILES_ENV = "lsf-cluster"
 SPACE_YAML = "name: public\nsecret_manager:\n  type: env\n  config: {}\n"
 
 
@@ -29,7 +30,7 @@ def _snapshot() -> RepoSnapshot:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("space.yaml", SPACE_YAML)
-        zf.writestr("environments/bluevela/environment.yaml", "type: lsf\n")
+        zf.writestr(f"environments/{FILES_ENV}/environment.yaml", "type: lsf\n")
     snap = RepoSnapshot(source_uri=PUBLIC_GIT, source_ref="gbspace-config")
     snap.save_archive(buf.getvalue())
     return snap
@@ -40,6 +41,7 @@ def no_git(tmp_path, monkeypatch):
     """Snapshot cache under tmp_path; any git/GitHub access fails the test."""
     monkeypatch.setattr(c, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
     monkeypatch.setattr(create_spaces, "PUBLIC_SPACE_GIT_URI", PUBLIC_GIT)
+    monkeypatch.setattr(c, "SUPPORTED_ENV_FOR_FILES", FILES_ENV)
 
     def reached_git(*_a, **_k):
         raise AssertionError("git was reached for a db-backed public space")
@@ -56,7 +58,6 @@ def _add_db_public(storage) -> StoredSpace:
         name=c.PUBLIC_SPACE_NAME,
         git_repo_uri=PUBLIC_GIT,
         space_uri=db_space.make_db_uri(c.PUBLIC_SPACE_NAME),
-        lakehouse_namespace="old",
         space=_snapshot(),
     )
     storage.add(row)
@@ -67,7 +68,7 @@ def test_env_files_uri_from_snapshot(no_git):
     """A db:// URI the reader unpacks only while it reads environment.yaml."""
     _add_db_public(no_git)
     uri = c.get_supported_env_for_files_uri()
-    assert uri == "db://spaces/public#subdirectory=environments/bluevela"
+    assert uri == f"db://spaces/public#subdirectory=environments/{FILES_ENV}"
     with db_space.local_uri(uri) as local:
         path = Path(local[len("file://") :])
         assert (path / "environment.yaml").is_file()
@@ -108,7 +109,9 @@ def test_create_spaces_keeps_db_public(no_git, extra):
     """The predefined public spec (PUBLIC_SPACE_GIT_URI) keeps the snapshot."""
     before = _add_db_public(no_git)
     spec = StoredSpace(
-        name=c.PUBLIC_SPACE_NAME, git_repo_uri=PUBLIC_GIT, lakehouse_namespace="new"
+        name=c.PUBLIC_SPACE_NAME,
+        git_repo_uri=PUBLIC_GIT,
+        hf_default_resource_group_id="new",
     )
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(create_spaces, "predefined_spaces", [spec])
@@ -118,7 +121,7 @@ def test_create_spaces_keeps_db_public(no_git, extra):
     assert row.git_repo_uri == PUBLIC_GIT
     assert row.space_uri == before.space_uri
     assert row.space.archive == before.space.archive
-    assert row.lakehouse_namespace == "new"  # other fields come from the spec
+    assert row.hf_default_resource_group_id == "new"  # other fields come from the spec
 
 
 def test_create_spaces_other_repo_replaces(no_git):
@@ -128,6 +131,22 @@ def test_create_spaces_other_repo_replaces(no_git):
     spec = StoredSpace(name=c.PUBLIC_SPACE_NAME, git_repo_uri=other)
     kept = create_spaces._keep_db_snapshots(no_git, [spec])
     assert kept == [spec]
+
+
+def test_create_spaces_warns_on_a_non_default_resource_group_name(caplog):
+    """A spec's name is stored as given; one the server won't use the id for warns."""
+    from gbcommon.uri.hf import HfURI
+
+    derived = HfURI.space_name_to_resource_group_name("team")
+    base = StoredSpace(
+        name="team", git_repo_uri=PUBLIC_GIT, hf_default_resource_group_id="rg-1"
+    )
+    named = base.model_copy(update={"hf_default_resource_group_name": derived})
+    other = base.model_copy(update={"hf_default_resource_group_name": "custom"})
+    create_spaces._warn_on_resource_group_names([base, named])
+    assert "isn't the default group" not in caplog.text
+    create_spaces._warn_on_resource_group_names([other])
+    assert "'custom' isn't the default group" in caplog.text
 
 
 def test_load_paths_never_reach_git(no_git, monkeypatch):
@@ -143,7 +162,7 @@ def test_load_paths_never_reach_git(no_git, monkeypatch):
     assert space.identity_uri.startswith("git+ssh://github.example.com/org/")
     # space.yaml readers (local-secrets isolation, standalone secrets admin).
     assert load_space_config(get_space_config_uri(row)).name == "public"
-    monkeypatch.setattr("gbcommon.types.gbenvconfig.is_standalone", lambda: True)
+    monkeypatch.setattr("gbserver.types.deployment.is_standalone_server", lambda: True)
     secrets_api._space_secret_manager_cache.clear()
     admin = secrets_api._get_space_secret_admin(
         {
@@ -179,7 +198,7 @@ def test_env_files_storage_error_falls_back_to_git(monkeypatch):
 def _create(specs, *args, env=None):
     with pytest.MonkeyPatch.context() as mp:
         if env:
-            mp.setattr(create_spaces, "LAKEHOUSE_ENVIRONMENT", env)
+            mp.setattr(create_spaces, "GB_ENVIRONMENT", env)
         mp.setattr(create_spaces, "predefined_spaces", specs)
         return CliRunner().invoke(create_spaces.cli, list(args))
 
@@ -224,9 +243,7 @@ def test_create_spaces_prod_clear_without_force_checks_kept_rows(tmp_path):
 
     storage = get_admin_storage().space_storage  # per-test SQLite (conftest)
     storage.add(StoredSpace(name="kept", git_repo_uri=local_space("a")))
-    spec = StoredSpace(
-        name="new", git_repo_uri=local_space("b"), lakehouse_namespace=""
-    )
+    spec = StoredSpace(name="new", git_repo_uri=local_space("b"))
     result = _create([spec], "--clear", env="PROD")
     assert result.exit_code != 0
     assert "kept" in str(result.exception)

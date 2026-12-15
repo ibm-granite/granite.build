@@ -24,7 +24,8 @@ needs_v3_venv = pytest.mark.skipif(not Path(V3_PYTHON).exists(), reason=f"no BFC
 def test_registered_with_suite_metric():
     cls = get("bfcl-v3")
     assert cls is bfcl_v3.BFCLv3
-    assert cls.metric == "overall_accuracy accuracy" and cls.extra == "bfcl" and cls.splittable
+    # No job-venv extra either: the harness runs in the side venv, like bfcl-v4's.
+    assert cls.metric == "overall_accuracy accuracy" and cls.extra == "" and cls.splittable
     # The harness lives in the side venv: the job venv's bfcl-eval is v4's, never v3's.
     assert cls.harness_packages == ()
     assert cls.dataset == "https://pypi.org/project/bfcl-eval/2025.8.6.2/"
@@ -785,7 +786,7 @@ OVER_LENGTH = {"object": "error", "type": "BadRequestError", "code": 400, "param
 
 
 def test_a_tokenize_that_length_checks_counts_an_over_length_prompt(fake_vllm, quick_retries):
-    """vLLM 0.27.1's /tokenize never length-checks (TokenizeParams has no
+    """vLLM 0.33.0's /tokenize never length-checks (TokenizeParams has no
     max_total_tokens), so an over-length prompt is counted, sent, rejected with a 400 and
     scored as the entry's wrong answer, as in BFCL's prompt mode. Should an upgrade's
     /tokenize reject it with vLLM's over-length 400 instead, it still is: the count is

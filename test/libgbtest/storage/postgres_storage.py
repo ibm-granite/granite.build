@@ -15,9 +15,8 @@ class PostgresStorageTestMixin:
 
         class SQLBuildStorageTests(PostgresStorageTestMixin, BaseBuildStorageTest): ...
 
-    Which server is used comes from the GBSERVER_SQL_* connection settings: the
-    local test PostgreSQL (test/unit/storage/postgres) or the hosted one
-    (test/integration/ibm/storage/sql).
+    Which server is used comes from the GBSERVER_SQL_* connection settings, e.g.
+    the local test PostgreSQL (test/unit/storage/postgres) or a hosted one.
     """
 
     @classmethod

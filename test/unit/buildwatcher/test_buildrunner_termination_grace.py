@@ -37,7 +37,6 @@ _TEMPLATE_DATA = {
     "main_secret_name": "test-secret",
     "build_workspace_pvc_name": "test-pvc",
     "configmap_name": "test-configmap",
-    "dev_staging_prod_env": "DEV",
     "build_runner_labels": {},
     "build_runner_annotations": {},
     "build_runner_extra_env_vars": {},

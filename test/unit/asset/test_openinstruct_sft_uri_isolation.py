@@ -34,8 +34,8 @@ COMMITTED_ENVS = {
     "kubernetes-local": (SKY / "kubernetes" / "local", "kubernetes"),
 }
 TEMPLATED_ENVS = {
-    "lsf-bluevela": ("skypilot-lsf", "lsf"),
-    "slurm-bluevela": ("skypilot-slurm", "slurm"),
+    "lsf-templated": ("skypilot-lsf", "lsf"),
+    "slurm-templated": ("skypilot-slurm", "slurm"),
 }
 ENV_NAMES = sorted({*COMMITTED_ENVS, *TEMPLATED_ENVS})
 _TL_ATTRS = (
@@ -61,7 +61,7 @@ def _legacy(envs):
     """The env-owned legacy copies of openinstruct-sft (lsf's and aws's)."""
     return {
         (envs[e][0] / "steps" / "openinstruct-sft").resolve()
-        for e in ("lsf-bluevela", "aws")
+        for e in ("lsf-templated", "aws")
     }
 
 
@@ -111,20 +111,20 @@ def test_new_uri_resolves_to_the_new_step(env, envs):
     assert resolved == NEW_STEP.resolve()
 
 
-@pytest.mark.parametrize("env", ["slurm-bluevela", "kubernetes-local"])
+@pytest.mark.parametrize("env", ["slurm-templated", "kubernetes-local"])
 def test_legacy_copies_never_serve_another_env(env, envs):
     """An env-owned legacy copy is not a candidate for any other environment."""
     resolved = _try_resolve("space://steps/openinstruct-sft", env, envs)
     assert resolved not in _legacy(envs)
 
 
-@pytest.mark.parametrize("env", ["lsf-bluevela", "aws"])
+@pytest.mark.parametrize("env", ["lsf-templated", "aws"])
 def test_legacy_uri_keeps_its_env_colocated_asset(env, envs):
     expected = envs[env][0] / "steps" / "openinstruct-sft"
     assert _resolve("space://steps/openinstruct-sft", env, envs) == expected.resolve()
 
 
-@pytest.mark.parametrize("env", ["lsf-bluevela", "aws"])
+@pytest.mark.parametrize("env", ["lsf-templated", "aws"])
 def test_env_gets_its_own_copy_without_a_subtype(env, envs):
     """An env's own steps/ is scoped by location (the ``environment.yaml``
     beside it), so the env gets its own copy even when it runs with no sub-type
@@ -143,4 +143,4 @@ def test_env_gets_its_own_copy_without_a_subtype(env, envs):
 
 def test_lsf_never_gets_an_aws_only_step(envs):
     """``hello`` exists only in aws/steps, so the lsf env can't resolve it."""
-    assert _try_resolve("space://steps/hello", "lsf-bluevela", envs) is None
+    assert _try_resolve("space://steps/hello", "lsf-templated", envs) is None

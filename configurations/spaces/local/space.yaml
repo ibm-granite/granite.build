@@ -14,7 +14,7 @@ base_uris:
   # space://home/environments/skypilot-slurm. After assets, so they add URIs and
   # never shadow a committed environment; skipped when the directory is absent.
   # See configurations/templates/environments/README.md.
-  - file://$GB_HOME/local-space/overlay
+  - file://$GB_HOME/configurations/assets
 variables:
   DEFAULT_ENVIRONMENT: skypilot/kubernetes
   # The SkyPilot SLURM environment the eval recipes run on (their ENVIRONMENT_URI):

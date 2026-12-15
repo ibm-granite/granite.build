@@ -44,7 +44,6 @@ granite.build:
             hf_offline: "$${HF_OFFLINE}"
             launcher_config:
               resources:
-                accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
-                cluster: "$${CLUSTER}"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}

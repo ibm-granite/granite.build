@@ -470,7 +470,7 @@ class TestSavedAdapter:
 
 
 _STEP_DIR = __import__("pathlib").Path(__file__).resolve().parents[1]
-_SHIPPED_BUILDS = ["build.yaml", "aws/build.yaml", "slurm-bluevela/build.yaml"]
+_SHIPPED_BUILDS = ["build.yaml", "aws/build.yaml", "slurm-templated/build.yaml"]
 
 
 def _args_maps(node):

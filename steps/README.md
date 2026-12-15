@@ -318,6 +318,10 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   it. Bump `IMAGE_VERSION`, or pass `PUBLISH_OVERWRITE=true` to replace a tag on
   purpose. On quay.io it also makes sure the step's repository is public before the
   first push; see [A custom image-based step's image repository](#a-custom-image-based-steps-image-repository).
+  After the push it attaches the image's SPDX SBOM to the pushed digest, and fails if
+  it can't; see [SBOMs](#sboms).
+* **`sbom`** — generate the SBOM of the published `$(IMAGE_REF)` and attach it to its
+  digest: `publish-image`'s last step on its own, to retry it.
 * **`space`** — render a self-contained Space into `$(SPACE_DIR)/`: a generated
   `space.yaml` plus `steps/<path>/step.yaml` (from `step-template.yaml`) and
   bundled `src/`. Cheap and offline; it does *not* rebuild/push.
@@ -391,20 +395,17 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
   with `OSError: [Errno 9] Bad file descriptor`. A single-launch test survives by luck, so
   the failure appears only in multi-target fixtures and looks intermittent.
   Step tests get the repo's [`test/conftest.py`](../test/conftest.py) through
-  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So
-  `GBTEST_SPS_IBMCLOUD_API_KEY` loads `IBM_CLOUD_API_KEY`, `HF_TOKEN` and the other test
-  secrets from SPS, exactly as for the repo suites (needs `make ibm-venv`), and the same
-  env-restore and mock fixtures apply. Unlike the repo suites, `ibm`-marked step tests
-  are not required to have IBM credentials: a test that needs one checks for it itself.
-  Their published copies under `test/steps/` are: they run under `test/conftest.py`'s
-  own check, which needs `IBM_CLOUD_API_KEY` and a GitHub token for `ibm` tests.
-  `make ibm-extended-tests`, the suite that selects them, gets both from
-  `GBTEST_SPS_IBMCLOUD_API_KEY`.
-  `make test` also defaults `GB_ENVIRONMENT=STANDALONE` (unset, gbserver defaults to
-  PROD and the build-test base refuses to run) and `GBTEST_STANDALONE_ENVIRONMENT=STAGING`
-  (sends an `hf://` push to the staging resource group), each only if you haven't set
-  it. A `GB_ENVIRONMENT=STAGING` left in your shell sends the test to the hosted staging
-  database instead, so unset it for step tests.
+  [`steps/conftest.py`](conftest.py), which registers it as a plugin. So they take
+  `HF_TOKEN` and the other test secrets from the environment, `.env.test` or a
+  `pytest_gbtest_load_test_env` plugin, exactly as the repo suites do (see
+  [Live test secrets](../docs/testing/README.md#live-test-secrets)), and the same
+  env-restore and mock fixtures apply. A test that needs a secret declares it with
+  `@requires_env(...)` (`libgbtest.live_env`) or its own `skipif`, and skips without it.
+  `make test` also defaults `GBTEST_STANDALONE_ENVIRONMENT=STAGING` (sends an `hf://`
+  push to the staging resource group) if you haven't set it. Step tests run as a
+  standalone server by default; a `GBSERVER_MODE=shared` (or an old `GB_ENVIRONMENT`)
+  left in your shell points them at a shared server's settings instead, so unset it
+  for step tests.
 * **`test-setup`** — optional per-step hook that stands up the infrastructure a
   step's tests need (e.g. a local Docker SLURM cluster). It is a **separate
   target, deliberately not a prerequisite of `test`**, so the (often slow) infra
@@ -435,6 +436,9 @@ Defined once in [`common.mk`](common.mk) and shared by every step:
 | `PUBLISH_OVERWRITE` | `false`                                 | set exactly `true` to let `publish-image` replace an existing tag (or push without checking) |
 | `TEST_PUBLISHED`  | `false`                                   | set exactly `true` to skip `make test`'s comparison of the local build with the published `IMAGE_REF`, and its registry query (see [Two test modes](#two-test-modes)) |
 | `QUAY_API_TOKEN`  | *(unset; environment only)*               | quay.io OAuth token (*Create Repositories* scope); `publish-image` creates a new repository public with it |
+| `SKIP_SBOM`       | `false`                                   | set exactly `true` to let `publish-image` push without attaching an SBOM (see [SBOMs](#sboms)) |
+| `SYFT_IMAGE` / `ORAS_IMAGE` | *(empty: the pins in `scripts/publish-sbom.sh`)* | override the syft / oras container images the SBOM step runs |
+| `SBOM_DIR`        | `~/.cache/gb-image-scan/sbom`             | where the SBOM step keeps a local copy of each SBOM |
 | `SPACE_DIR`       | `space`                                   | generated Space directory name   |
 | `SPACE_NAME`      | `public`                                  | `name:` in the generated `space.yaml`. Matches the shared `configurations/spaces/local`, because an `hf://` push derives its HF resource group from the space name (`gbspace-<space>`); a step-named space would look for a group that doesn't exist |
 | `SPACE_BASE_URI`  | relative `file://` to `configurations/assets` (resolved against the space.yaml's dir) | base_uri chained by the generated Space |
@@ -481,6 +485,64 @@ otherwise the login a `podman login` stored in `$REGISTRY_AUTH_FILE` or
 quay.io for a step's first publish: quay answers an anonymous check of a repository
 that does not exist yet with 401. A login kept in a credential helper instead of the
 auth file is not read; export `REGISTRY_USER`/`REGISTRY_PASSWORD` then.
+
+### SBOMs
+
+Every image the repo publishes gets an [SPDX 2.3](https://spdx.dev/) JSON SBOM
+attached to its registry digest (#948): `publish-image` here, the eval and distill
+images' `publish-image-*` targets, and autotunex's `publish-base-image` all run
+[`scripts/publish-sbom.sh`](scripts/publish-sbom.sh) after their push. It
+
+1. resolves the pushed tag to the digest the registry serves;
+2. saves the image to a tar and scans it, offline, with
+   [syft](https://github.com/anchore/syft): Debian/Ubuntu packages with the licenses
+   from their copyright files, Python packages with their wheel metadata's licenses,
+   and the other ecosystems syft knows. The local image is used only when it is the
+   pushed one (its ID is the pushed manifest's config digest, or the pushed digest
+   itself with docker's containerd image store). Otherwise (it was rebuilt under the
+   same tag since, it isn't local, or the two can't be compared) the pushed digest is
+   pulled and scanned, so the SBOM describes what the digest names, and removed from
+   local storage again afterwards. A multi-platform index is refused (one platform's
+   SBOM would misstate it); the images here are single-platform. An index of one
+   image plus its provenance attestations, which `docker build` pushes from Docker's
+   containerd image store, counts as that image (it must be of `PLATFORM`);
+3. keeps a copy under `$(SBOM_DIR)/<repository, / as _>/<tag>.spdx.json`;
+4. attaches it to `<repository>@<digest>` as an OCI referrer with
+   [oras](https://oras.land/) (artifact type `application/spdx+json`). The image and
+   its digest are unchanged. quay.io has no OCI referrers API, so oras uses the
+   referrers tag scheme there: the repository gains a `sha256-<image digest>` tag that
+   indexes the image's SBOMs. Leave it in place; `oras discover` reads it.
+
+syft and oras run as containers pinned by digest, like the trivy gate. If any step
+fails, the publish target fails with the image already pushed; run `make sbom` (eval:
+`sbom-image-<family>` / `sbom-image-cpu-<family>`, distill: `sbom-image-<x>`,
+autotunex: `sbom-base-image`) to retry just the SBOM. A digest that already has an
+SBOM is left alone, so a retry never adds a second one. The eval `publish-images` /
+`publish-images-cpu` push every image first and attach the SBOMs after, so one failed
+SBOM doesn't leave the set half pushed; if a push fails partway, the images pushed
+before it still get their SBOMs. Every failure is listed, a failed SBOM with its retry
+target; interrupted, they list the images pushed whose SBOM is not attached yet.
+`SKIP_SBOM=true` pushes without one, and says so.
+
+Attaching pushes to the image's repository, so it uses the same login as the push,
+read the same way as the [registry checks](#registry-credentials):
+`REGISTRY_USER`/`REGISTRY_PASSWORD` when set (the password reaches oras on stdin
+only), else the first of `$REGISTRY_AUTH_FILE`,
+`$XDG_RUNTIME_DIR/containers/auth.json`, `~/.config/containers/auth.json` and the
+docker config (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`; tried
+right after `$REGISTRY_AUTH_FILE` when `DOCKER=docker`) with a login for the image's
+repository, namespace or host
+(so `podman login quay.io/my-org` works). Only that one login reaches the oras
+container, as a temporary copy. A login kept in a credential helper can't be read
+there; export `REGISTRY_USER`/`REGISTRY_PASSWORD` then. The script needs `python3`
+on the host.
+
+To read an image's SBOM (anonymous for a public repository):
+
+```sh
+oras discover quay.io/granitebuild/steps/aux/hf-export:<tag>   # lists the SBOM's digest
+oras pull quay.io/granitebuild/steps/aux/hf-export@<sbom-digest>  # writes sbom.spdx.json
+```
 
 ### A custom image-based step's image repository
 
@@ -759,10 +821,10 @@ both test modes: `make publish-step` copies the whole `test-data/<cluster>/` fol
 environment included. The step still comes from the generated space, so the test
 exercises your local source.
 
-For example, [`aux/byoc/skypilot/test-data/slurm-bluevela/`](aux/byoc/skypilot/test-data/slurm-bluevela/)
+For example, [`aux/byoc/skypilot/test-data/slurm-templated/`](aux/byoc/skypilot/test-data/slurm-templated/)
 runs on the templated `space://home/environments/skypilot-slurm`. To test changes to
 that environment, copy your rendered one
-(`$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, from
+(`$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, from
 `make templated-envs`) beside its `build.yaml`, edit it, and switch to
 `environment_uri: file:.`. Don't commit a copy of a templated environment: it holds your
 site's hosts, users and paths. Notes:

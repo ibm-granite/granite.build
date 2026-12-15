@@ -12,12 +12,12 @@ from gbserver.types.environmentconfig import EnvironmentConfig
 
 
 @pytest.fixture
-def lsf_env():
+def slurm_env():
     event_q = asyncio.Queue()
     config = EnvironmentConfig(
-        name="test-lsf",
+        name="test-slurm",
         type="Skypilot",
-        config={"default_cloud": "lsf"},
+        config={"default_cloud": "slurm"},
     )
     return Skypilot(event_q=event_q, environment_config=config)
 
@@ -29,13 +29,13 @@ def _teardown_config(names):
 
 class TestSkypilotTeardown:
     @pytest.mark.asyncio
-    async def test_downs_each_bound_cluster_via_cleanup(self, lsf_env):
-        lsf_env._cluster_names["rm-launch-id-1"] = "gb-rm-launch-i"
-        lsf_env._cluster_names["code-launch-id"] = "gb-code-launch"
+    async def test_downs_each_bound_cluster_via_cleanup(self, slurm_env):
+        slurm_env._cluster_names["rm-launch-id-1"] = "gb-rm-launch-i"
+        slurm_env._cluster_names["code-launch-id"] = "gb-code-launch"
 
         cleanup = AsyncMock()
-        with patch.object(lsf_env, "cleanup_skypilot", cleanup):
-            await lsf_env.launch_skypilot_teardown(
+        with patch.object(slurm_env, "cleanup_skypilot", cleanup):
+            await slurm_env.launch_skypilot_teardown(
                 launch_id="teardown-1",
                 **_teardown_config(["gb-rm-launch-i", "gb-code-launch"]),
             )
@@ -44,13 +44,13 @@ class TestSkypilotTeardown:
         assert called_ids == {"rm-launch-id-1", "code-launch-id"}
 
     @pytest.mark.asyncio
-    async def test_unknown_cluster_falls_back_to_sky_down(self, lsf_env):
+    async def test_unknown_cluster_falls_back_to_sky_down(self, slurm_env):
         mock_sky = MagicMock()
         with (
             patch("gbserver.environment.skypilot.sky", mock_sky),
             patch("gbserver.environment.skypilot.HAS_SKYPILOT", True),
         ):
-            await lsf_env.launch_skypilot_teardown(
+            await slurm_env.launch_skypilot_teardown(
                 launch_id="teardown-2",
                 **_teardown_config(["gb-orphan-xxxx"]),
             )
@@ -59,17 +59,17 @@ class TestSkypilotTeardown:
         mock_sky.get.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_one_failure_does_not_skip_the_other(self, lsf_env):
-        lsf_env._cluster_names["id-a"] = "gb-a"
-        lsf_env._cluster_names["id-b"] = "gb-b"
+    async def test_one_failure_does_not_skip_the_other(self, slurm_env):
+        slurm_env._cluster_names["id-a"] = "gb-a"
+        slurm_env._cluster_names["id-b"] = "gb-b"
 
         async def flaky(launch_id, **kw):
             if launch_id == "id-a":
                 raise RuntimeError("down failed")
 
         cleanup = AsyncMock(side_effect=flaky)
-        with patch.object(lsf_env, "cleanup_skypilot", cleanup):
-            await lsf_env.launch_skypilot_teardown(
+        with patch.object(slurm_env, "cleanup_skypilot", cleanup):
+            await slurm_env.launch_skypilot_teardown(
                 launch_id="teardown-3",
                 **_teardown_config(["gb-a", "gb-b"]),
             )
@@ -78,17 +78,17 @@ class TestSkypilotTeardown:
         assert called_ids == {"id-a", "id-b"}
 
     @pytest.mark.asyncio
-    async def test_empty_or_blank_names_are_skipped(self, lsf_env):
+    async def test_empty_or_blank_names_are_skipped(self, slurm_env):
         cleanup = AsyncMock()
-        with patch.object(lsf_env, "cleanup_skypilot", cleanup):
-            await lsf_env.launch_skypilot_teardown(
+        with patch.object(slurm_env, "cleanup_skypilot", cleanup):
+            await slurm_env.launch_skypilot_teardown(
                 launch_id="teardown-4",
                 **_teardown_config(["", "   ", None]),
             )
         cleanup.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_teardown_records_cluster_names_globally(self, lsf_env):
+    async def test_teardown_records_cluster_names_globally(self, slurm_env):
         # Even with NO tracked launch_ids (teardown runs in its own instance),
         # the cluster names are recorded in the process-global set so the
         # SERVICE monitors (in other instances) can match by cluster name.
@@ -98,7 +98,7 @@ class TestSkypilotTeardown:
             patch("gbserver.environment.skypilot.sky", mock_sky),
             patch("gbserver.environment.skypilot.HAS_SKYPILOT", True),
         ):
-            await lsf_env.launch_skypilot_teardown(
+            await slurm_env.launch_skypilot_teardown(
                 launch_id="teardown-5",
                 **_teardown_config(["gb-rm", "gb-code"]),
             )
@@ -192,15 +192,13 @@ class TestSkypilotTeardown:
             f"{res_kwargs!r}"
         )
 
-    @pytest.mark.parametrize("cloud", ["slurm", "lsf"])
+    @pytest.mark.parametrize("cloud", ["slurm"])
     @pytest.mark.asyncio
     async def test_cleanup_vm_cpus_floor_is_a_bare_int_on_hpc_clouds(self, cloud):
-        # SkyPilot's LSF/SLURM cloud matches CPUs directly and rejects the "N+"
-        # minimum form (sky.Resources(infra="lsf", cpus="2+") raises), so the
-        # floor must be a bare int there -- the same gating _resources_from_
-        # compute_config applies. Regression guard: an unconditional "2+" would
-        # crash teardown on these backends, get swallowed by the except, and leak
-        # the per-run workdir. See issue #425.
+        # SkyPilot's SLURM cloud matches CPUs directly, so the floor must be a
+        # bare int there -- the same gating _resources_from_compute_config
+        # applies. Regression guard: a failing cleanup launch is swallowed by the
+        # except and leaks the per-run workdir. See issue #425.
         event_q = asyncio.Queue()
         config = EnvironmentConfig(
             name="test-skypilot",
@@ -230,11 +228,10 @@ class TestSkypilotTeardown:
             await env.teardown_skypilot(setup_id)
 
         res_kwargs = mock_sky.Resources.call_args.kwargs
-        assert res_kwargs.get("cpus") == 1, (
-            f"teardown on {cloud} must pass a bare int cpus (the 'N+' form crashes "
-            f"the HPC cloud), got: {res_kwargs!r}"
-        )
-        # slurm/lsf match CPUs directly and don't track memory as a consumable, so
+        assert (
+            res_kwargs.get("cpus") == 1
+        ), f"teardown on {cloud} must pass a bare int cpus, got: {res_kwargs!r}"
+        # slurm matches CPUs directly and may not track memory as a consumable, so
         # a --memory request fails resource matching: the floor must be skipped.
         assert "memory" not in res_kwargs, (
             f"teardown on {cloud} must NOT pass memory (breaks HPC matching), got: "
@@ -277,12 +274,12 @@ async def _run_workdir_teardown(default_cloud, stream_side_effect=None):
 
 
 class TestWorkdirTeardownReleasesHpcCluster:
-    """teardown_skypilot's td- cluster relies on autodown, which SLURM/LSF do
+    """teardown_skypilot's td- cluster relies on autodown, which SLURM does
     not support, so on those clouds it must be downed explicitly or it keeps
     its allocation (observed on BlueVela: td- jobs still RUNNING 40 min on)."""
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("cloud", ["slurm", "lsf"])
+    @pytest.mark.parametrize("cloud", ["slurm"])
     async def test_hpc_td_cluster_is_downed(self, cloud):
         mock_sky, td_name = await _run_workdir_teardown(cloud)
         mock_sky.down.assert_called_once_with(td_name, purge=True)
@@ -314,10 +311,12 @@ class TestMonitorTreatsTeardownAsSuccess:
         Skypilot._intentionally_torn_down_clusters.clear()
 
     @pytest.mark.asyncio
-    async def test_poll_returns_cleanly_when_cluster_gone_after_teardown(self, lsf_env):
+    async def test_poll_returns_cleanly_when_cluster_gone_after_teardown(
+        self, slurm_env
+    ):
         launch_id = "srv-1"
-        lsf_env._cluster_names[launch_id] = "gb-srv-1"
-        lsf_env._job_ids[launch_id] = 1
+        slurm_env._cluster_names[launch_id] = "gb-srv-1"
+        slurm_env._job_ids[launch_id] = 1
         # A *different* instance's teardown recorded this cluster name.
         Skypilot._intentionally_torn_down_clusters.add("gb-srv-1")
 
@@ -335,15 +334,15 @@ class TestMonitorTreatsTeardownAsSuccess:
             patch("gbserver.environment.skypilot.HAS_SKYPILOT", True),
         ):
             # Must return cleanly (no WorkloadFailedException) -> step SUCCESS.
-            await lsf_env._poll_skypilot_job(launch_id=launch_id, poll_interval=0)
+            await slurm_env._poll_skypilot_job(launch_id=launch_id, poll_interval=0)
 
     @pytest.mark.asyncio
-    async def test_poll_still_raises_when_not_intentional(self, lsf_env):
+    async def test_poll_still_raises_when_not_intentional(self, slurm_env):
         from gbserver.types.errors import WorkloadFailedException
 
         launch_id = "srv-2"
-        lsf_env._cluster_names[launch_id] = "gb-srv-2"
-        lsf_env._job_ids[launch_id] = 1
+        slurm_env._cluster_names[launch_id] = "gb-srv-2"
+        slurm_env._job_ids[launch_id] = 1
         # NOT recorded: a genuine cluster loss must still fail the step.
 
         mock_sky = MagicMock()
@@ -360,7 +359,7 @@ class TestMonitorTreatsTeardownAsSuccess:
             pytest.raises(WorkloadFailedException),
         ):
             # No grace: a genuinely lost cluster fails after the minimum polls.
-            await lsf_env._poll_skypilot_job(
+            await slurm_env._poll_skypilot_job(
                 launch_id=launch_id, poll_interval=0, poll_failure_grace_seconds=0
             )
 

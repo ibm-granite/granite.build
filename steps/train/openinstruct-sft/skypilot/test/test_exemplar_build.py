@@ -12,13 +12,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from libgbtest.templated_envs import skip_unless_gpu_fits_env
 
 _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
 _TEMPLATE = yaml.safe_load((_HERE.parent / "step-template.yaml").read_text())
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-_FIXTURES = ["aws/build.yaml", "slurm-bluevela/build.yaml"]
+_FIXTURES = ["aws/build.yaml", "slurm-templated/build.yaml"]
 BUILDS = ["build.yaml", *_FIXTURES]
 
 
@@ -111,13 +110,12 @@ def test_single_node(build):
     assert config.get("launcher_config", {}).get("num_nodes", 1) == 1
 
 
-def test_bluevela_fixture_matches_the_environment():
-    target = _target(_load("slurm-bluevela/build.yaml"))
+def test_templated_fixture_asks_for_the_environments_gpu():
+    target = _target(_load("slurm-templated/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
-    skip_unless_gpu_fits_env(
-        acc.split(":")[0], "slurm-bluevela/build.yaml", "skypilot-slurm"
-    )
+    # The environment's own GPU model, so it runs on any site's environment.
+    assert acc.startswith("{{ environment.variables.GPU_TYPE }}:"), acc
 
 
 def test_every_referenced_param_is_defined():

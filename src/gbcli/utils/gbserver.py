@@ -6,8 +6,8 @@ from typing import Any, List, Optional
 import requests
 from requests.exceptions import ConnectionError
 
+from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
-    GBSERVER_SPACES_API,
     VPN_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbserver_errors import (
@@ -15,7 +15,6 @@ from gbcli.utils.gbserver_errors import (
     GBServerHTTPError,
     gbserver_http_error,
 )
-from gbcommon.types.gbenvconfig import is_standalone
 
 logger = logging.getLogger(__name__)
 
@@ -115,95 +114,6 @@ def get_build_status(user_token: str, build_id: str, gbserver_api: str) -> Any:
     )
 
 
-def get_artifact_body(
-    namespace: str,
-    table: str,
-    artifact_name: str,
-    username: str,
-    space_name: str,
-    type: str,
-    label: str,
-    revision: str,
-    dataset_name: str,
-    lh_env: str,
-    version: str,
-    tags: list[str],
-    status: str,
-    description: str,
-    checksum: str,
-    origin_uris: Optional[list[str]] = None,
-    certified_no_restrictions: bool = False,
-):
-    if type == "table":
-        body = {
-            "space_name": space_name,
-            "username": username,
-            "namespace": namespace,
-            "table_name": table,
-            "description": description,
-            "checksum": checksum,
-            "name": artifact_name,
-            "lh_env": lh_env,
-            "tags": tags,
-            "status": status,
-            "origin_uris": origin_uris,
-            "certified_no_restrictions": certified_no_restrictions,
-        }
-
-    elif type == "dataset":
-        body = {
-            "space_name": space_name,
-            "username": username,
-            "namespace": namespace,
-            "table_name": table,
-            "name": artifact_name,
-            "lh_env": lh_env,
-            "tags": tags,
-            "status": status,
-            "dataset_name": dataset_name if dataset_name else artifact_name,
-            "description": description,
-            "checksum": checksum,
-            "origin_uris": origin_uris,
-            "certified_no_restrictions": certified_no_restrictions,
-        }
-
-    elif type == "model":
-        body = {
-            "space_name": space_name,
-            "username": username,
-            "namespace": namespace,
-            "table_name": table,
-            "name": artifact_name,
-            "lh_env": lh_env,
-            "tags": tags,
-            "status": status,
-            "model_label": label,
-            "model_revision": revision,
-            "description": description,
-            "checksum": checksum,
-            "origin_uris": origin_uris,
-            "certified_no_restrictions": certified_no_restrictions,
-        }
-    elif type == "fileset":
-        body = {
-            "space_name": space_name,
-            "username": username,
-            "namespace": namespace,
-            "table_name": table,
-            "name": artifact_name,
-            "lh_env": lh_env,
-            "tags": tags,
-            "status": status,
-            "fileset_label": label,
-            "fileset_version": version,
-            "description": description,
-            "checksum": checksum,
-            "origin_uris": origin_uris,
-            "certified_no_restrictions": certified_no_restrictions,
-        }
-    return body
-
-
 def get_build_status_with_targets_runs(
     user_token: str, build_id: str, gbserver_api: str
 ) -> Any:
@@ -216,80 +126,6 @@ def get_build_status_with_targets_runs(
         body=None,
         params=None,
     )
-
-
-def register_artifact(
-    namespace: str,
-    table: str,
-    artifact_name: str,
-    username: str,
-    space_name: str,
-    server_api: str,
-    user_token: str,
-    type: str,
-    label: str,
-    revision: str,
-    dataset_name: str,
-    lh_env: str,
-    version: str,
-    description: str,
-    checksum: str,
-    tags: list[str],
-    status: str,
-    origin_uris: Optional[list[str]] = None,
-    certified_no_restrictions: bool = False,
-):
-    if server_api and user_token:
-        push_url = f"{server_api}lh/{type}"
-
-        new_artifact = get_artifact_body(
-            namespace=namespace,
-            table=table,
-            artifact_name=artifact_name,
-            username=username,
-            space_name=space_name,
-            type=type,
-            label=label,
-            revision=revision,
-            dataset_name=dataset_name,
-            lh_env=lh_env,
-            version=version,
-            tags=tags,
-            status=status,
-            description=description,
-            checksum=checksum,
-            origin_uris=origin_uris,
-            certified_no_restrictions=certified_no_restrictions,
-        )
-
-        try:
-            # response = gbserver_post(user_token, push_url, new_artifact)
-            response = gb_server_request(
-                user_token=user_token,
-                url=push_url,
-                http_method="post",
-                body=new_artifact,
-                params=None,
-            )
-        except GBServerHTTPError as e:
-            if e.status_code == 409:
-                raise ValueError(f"{e.detail}")
-            else:
-                if "UniqueViolation" in e.detail:
-                    raise ValueError(
-                        f"Artifact may already exist; registration was not completed."
-                    )
-                raise ValueError(
-                    f"gbserver returned '{e.status_code} {e.detail}' for url: {push_url}."
-                )
-
-        if response.get("registered") != None:
-            obj = response.get("registered")
-            return {"uuid": obj.get("uuid"), "uri": obj.get("uri")}
-        else:
-            raise Exception(
-                f"There was a problem registering the artifact type: {type}."
-            )
 
 
 def get_builds(
@@ -423,7 +259,7 @@ def get_remote_spaces(token: str, callback=None):
     if callback:
         callback(callback_event="fetching_spaces", callback_args={"steps": 1})
 
-    url = f"{GBSERVER_SPACES_API}spaces_for_user"
+    url = f"{server_api('spaces')}spaces_for_user"
     response = make_gbserver_call(lambda: gbserver_get(token, url), callback)
 
     if not response or "spaces" not in response:
@@ -433,7 +269,7 @@ def get_remote_spaces(token: str, callback=None):
 
 
 def get_space_members(token: str, space_name: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members"
+    url = f"{server_api('spaces')}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -444,7 +280,7 @@ def get_space_members(token: str, space_name: str) -> Any:
 
 
 def add_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members"
+    url = f"{server_api('spaces')}{space_name}/members"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -455,7 +291,7 @@ def add_space_member(token: str, space_name: str, username: str, role: str) -> A
 
 
 def update_space_member(token: str, space_name: str, username: str, role: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members/{username}"
+    url = f"{server_api('spaces')}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -466,7 +302,7 @@ def update_space_member(token: str, space_name: str, username: str, role: str) -
 
 
 def delete_space_member(token: str, space_name: str, username: str) -> Any:
-    url = f"{GBSERVER_SPACES_API}{space_name}/members/{username}"
+    url = f"{server_api('spaces')}{space_name}/members/{username}"
     return gb_server_request(
         user_token=token,
         url=url,
@@ -791,7 +627,7 @@ def update_build_gserver(
     # In standalone mode an empty token is legitimate (the local gbserver allows
     # localhost access when no GBSERVER_API_KEY is configured). Without this, an empty
     # token would silently skip the update and the change would never be sent.
-    if server_api and (user_token or is_standalone()):
+    if server_api and (user_token or not cli_config().requires_token):
         put_url = f"{server_api}{build_id}/update"
         try:
 

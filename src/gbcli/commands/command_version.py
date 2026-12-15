@@ -8,13 +8,15 @@ import click
 
 from gbcli.client.client import GBClient
 from gbcli.commands.command_auth import str_exc_chain
+from gbcli.commands.common_options import context_option
 from gbcli.utils import versionutil
-from gbcli.utils.gbconstants import gb_environment
+from gbcli.utils.context import active_context_or_exit
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.versionutil import get_current_version
 
 
 @click.command()
+@context_option
 @click.pass_context
 @click.option(
     "--check-updates",
@@ -107,7 +109,9 @@ def cli(ctx, check_updates, client, format, quiet):
         if format == "simple":
             click.echo(f"{erase_sequence}Client Version: {client_version}")
             if gbserver_version:
-                click.echo(f"Server Version: {gb_environment()} @{gbserver_version}")
+                click.echo(
+                    f"Server Version: {active_context_or_exit().name} @{gbserver_version}"
+                )
         else:
             client_version_scheme = client_version.split(".")
             version_obj = {

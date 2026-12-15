@@ -1,14 +1,17 @@
+# BEING REMOVED (#741): gbserver no longer runs SkyPilot on LSF, so this template
+# does not work. For an LSF cluster, use the native template in ../lsf/.
+#
 # SkyPilot-on-LSF environment TEMPLATE. It is not an environment and is in no space:
 # every site-specific value is a placeholder filled from a private parameter file
 # that never enters this repo. example-parameters.yaml beside it lists every key with a fake
 # value.
 #
 # Render it, with every other template that has a parameter file, into the
-# developer's home space:
+# developer's GB home assets:
 #
 #   make templated-envs ENV_PARAMS_DIR=<dir>      # <dir>/skypilot-lsf.yaml pairs with this file
 #
-# which writes $GB_HOME/local-space/overlay/home/environments/skypilot-lsf/, copying
+# which writes $GB_HOME/configurations/assets/home/environments/skypilot-lsf/, copying
 # the companion directory skypilot-lsf/ (this environment's own steps/) beside the
 # rendered environment.yaml. Builds reference it as
 # space://home/environments/skypilot-lsf. See README.md in this directory.

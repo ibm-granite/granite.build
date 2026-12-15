@@ -37,7 +37,15 @@ spec:
         - -c
         - gbserver lineage-watch{{ with .Values.deployments.lineageWatcher.baseBuildId }} --base-build-id {{ . | quote }}{{ end }}
         env:
+        {{- /* Shared deploymentSettings (empty or null skipped; false and 0 kept), then this component's env. */}}
+        {{- $env := dict }}
+        {{- range $key, $value := .Values.deploymentSettings }}
+        {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") }}{{- $_ := set $env $key $value }}{{- end }}
+        {{- end }}
         {{- range $key, $value := .Values.deployments.lineageWatcher.env }}
+        {{- $_ := set $env $key $value }}
+        {{- end }}
+        {{- range $key, $value := $env }}
         - name: {{ $key | quote }}
           value: {{ $value | quote }}
         {{- end }}

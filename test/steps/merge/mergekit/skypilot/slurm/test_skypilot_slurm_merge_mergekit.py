@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 from integration.environment.test_skypilot_slurm_e2e import _slurm_cluster_reachable
-from integration.ibm.buildrunner.skypilot.slurm_local.cluster import remove_from_shared
 from libgbtest.buildrunner.buildtest import (
     AbstractYamlBuildRunnerTest,
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.shared_paths import step_output_dir
+from libgbtest.slurm_cluster import remove_from_shared
 
 pytestmark = pytest.mark.skypilot_integration
 

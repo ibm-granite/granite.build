@@ -22,6 +22,7 @@ Quick reference for terms used throughout Granite.Build documentation.
 |------|------------|
 | **`run_metadata`** | Per-run variables available in Jinja expressions (`targetsteprun_id`, `build_id`). |
 | **`space.variables`** | Variables defined in the space's `space.yaml`, accessible in build.yaml templates. |
+| **`environment.variables`** | Variables defined in the target's `environment.yaml`, accessible in a step's `config` (for example a partition or GPU type). |
 | **`bindings`** | Map of resolved input artifacts, accessible as `{{ bindings.<name>.binding.path }}`. |
 | **`short_hash`** | Jinja filter producing a short alphanumeric hash — useful for unique artifact names. |
 

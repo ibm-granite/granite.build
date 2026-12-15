@@ -379,7 +379,7 @@ Run them with `-m "not extended"` and AWS credentials unset:
 ```bash
 cd steps/train/fms-hf-tuning/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE PYTHONPATH=src ../../../../.venv/bin/python -m pytest test -m "not extended"
+  PYTHONPATH=src ../../../../.venv/bin/python -m pytest test -m "not extended"
 ```
 
 ### The CPU venv
@@ -405,7 +405,7 @@ published, and need `PYTEST_ADDOPTS=-s` (two launches in one pytest process).
 | Cluster | Targets (peft_method / distributed) | Proves |
 |---|---|---|
 | `test/aws` (A10G:1) | `full` (none / ddp), `alora` (alora / ddp) | image pull, inline `hf download`, full fine-tuning with flash-attn on Ampere, aLoRA, the chat handler on HF-id data |
-| `test/slurm-bluevela` (H200:2, `ibm`) | `lora-fsdp` (lora / fsdp, bound `dataset`), `full-fsdp` (none / fsdp, `data_config`) | Pyxis + `.sqsh`, FSDP1 saving a non-empty adapter, `data_config` reading a bound input, ClearML offline |
+| `test/slurm-templated` (H200:2, `ibm`) | `lora-fsdp` (lora / fsdp, bound `dataset`), `full-fsdp` (none / fsdp, `data_config`) | Pyxis + `.sqsh`, FSDP1 saving a non-empty adapter, `data_config` reading a bound input, ClearML offline |
 
 **aws result on `fms-v3.2.2-5`** (build `bffe21f8`, 2026-11-13): passed in 6m57s, both
 targets on g5.xlarge, loss to about 1.62 as on `-4`. The new `tensor_count` metadata
@@ -452,7 +452,7 @@ UP (removed with `sky down`). If a BlueVela run fails that way, rerun it, and ru
 # aws (costs money)
 AWS_PROFILE=gb-skypilot PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/aws
 # BlueVela (needs ~/.ssh/ibm-bluevela.key and the BV_SSH_PRIVATE_KEY space secret)
-env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-bluevela
+env -u AWS_PROFILE PYTEST_ADDOPTS=-s make -C steps/train/fms-hf-tuning/skypilot test TESTS=test/slurm-templated
 ```
 
 ## Follow-ups

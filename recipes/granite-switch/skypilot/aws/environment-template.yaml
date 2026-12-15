@@ -4,7 +4,7 @@
 # Not an environment by itself: it is not in any space, and `fs-REPLACE-ME` /
 # `REGION-REPLACE-ME` are placeholders. `setup-local-space.sh <region>` (next to
 # this file) fills them in with your EFS id and region and writes the result to
-# your own space under ~/.granite.build, as
+# ~/.granite.build/configurations/assets, as
 # space://environments/skypilot-local/aws-gb-shared[-<region>], the recipes'
 # ENVIRONMENT_URI (README.md, step 4).
 #

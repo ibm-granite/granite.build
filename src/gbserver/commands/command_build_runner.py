@@ -434,7 +434,7 @@ def cli(
     finished_build_id = build_runner.stored_build.uuid
     finished_stored_build: StoredBuild = build_storage.get_by_uuid(finished_build_id)  # type: ignore[assignment]
     if finished_stored_build is None:
-        # This should NEVER be the case, but we are occasionally seeing this with LH.
+        # This should NEVER be the case, but storage-level loss has been seen.
         logger.error(
             "Build with id %s could not be found after completion?!", finished_build_id
         )

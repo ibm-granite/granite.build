@@ -50,7 +50,7 @@ Everything is in **`references/`** next to this `SKILL.md` (the index below list
 **Environments / config / secrets / troubleshooting**
 - `references/help/troubleshooting.md` — **diagnosing failures** (server or build).
 - `references/environments/bash.md` — the **standalone bash backend** (most relevant here); also `docker.md`, `k8s.md`, `lsf.md`, `runpod.md`, `skypilot*.md`, `step-resolution.md`, and `setup/`.
-- `references/configuration/` — `config-files.md`, `environment-variables.md`, `gb-environment.md`.
+- `references/configuration/` — `config-files.md`, `environment-variables.md`, `deployment.md`.
 - `references/secrets/` — `local-secrets-manager.md`, `env-secrets-manager.md`, `ibmcloud-secrets-manager.md`; `references/rest-api/multi-provider-authentication.md`.
 
 `references/README.md` is the repo's own index if you need the full catalog.

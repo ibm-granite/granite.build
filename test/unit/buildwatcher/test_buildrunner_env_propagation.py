@@ -27,8 +27,9 @@ _TEMPLATE = Path(__file__).resolve().parents[3] / "k8s" / "dep-build-runner.yaml
 
 # The (env-var-name constant -> value constant) pairs BuildRunnerJob must forward.
 _FORWARDED_PAIRS = {
-    "ENV_VAR_GBSERVER_K8S_USE_ASPERA": "K8S_USE_ASPERA",
-    "ENV_VAR_GBSERVER_LSF_USE_ASPERA": "LSF_USE_ASPERA",
+    "ENV_VAR_GH_DOMAIN": "DEFAULT_GH_DOMAIN",
+    "ENV_VAR_WANDB_BASE_URL": "GBSERVER_WANDB_BASE_URL",
+    "ENV_VAR_WANDB_PROJECT": "GBSERVER_WANDB_PROJECT",
 }
 
 
@@ -81,6 +82,33 @@ def test_forwarded_names_are_imported(name):
         for alias in node.names
     }
     assert name in imported
+
+
+def test_lineage_provider_is_forwarded():
+    """The runner records lineage with the provider this server resolved."""
+    tree = ast.parse(_BUILDRUNNERJOB.read_text(encoding="utf-8"))
+    keys = {
+        key.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "build_runner_extra_env_vars"
+        and isinstance(node.value, ast.Dict)
+        for key in node.value.keys
+        if isinstance(key, ast.Name)
+    }
+    assert "ENV_VAR_LINEAGE_PROVIDER" in keys
+
+
+def test_template_does_not_hardcode_lineage_settings():
+    """Hardcoded entries would override, or duplicate, the forwarded values."""
+    template = _TEMPLATE.read_text(encoding="utf-8")
+    for name in (
+        "GBSERVER_LINEAGE_PROVIDER",
+        "GBSERVER_WANDB_BASE_URL",
+        "GBSERVER_WANDB_PROJECT",
+    ):
+        assert f"- name: {name}" not in template
 
 
 def test_template_renders_the_extra_env_vars():

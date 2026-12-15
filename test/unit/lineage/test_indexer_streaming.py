@@ -23,7 +23,7 @@ KEY = idx._checkpoint_key_for_provider("none")
 @pytest.fixture(autouse=True)
 def _standalone():
     with (
-        patch.object(idx, "is_standalone", return_value=True),
+        patch.object(idx, "is_standalone_server", return_value=True),
         patch.object(idx, "_resolve_lineage_provider", return_value="none"),
     ):
         yield

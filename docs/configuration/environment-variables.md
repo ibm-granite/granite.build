@@ -6,14 +6,16 @@
 gbserver reads its configuration from `GBSERVER_*` / `GB_*` environment variables. The authoritative,
 exhaustive list — with exact defaults — is the central registry
 [`src/gbserver/types/constants.py`](../../src/gbserver/types/constants.py); the tables below group the
-important ones by concern. Defaults shown are the built-in values (before any `GB_ENVIRONMENT` or
-`--server-runtime-config` overrides).
+important ones by concern. Defaults shown are the built-in values (before any
+`GBSERVER_DEPLOYMENT_CONFIG` file). The deployment settings are listed in [deployment.md](deployment.md).
 
 ## Core
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GB_ENVIRONMENT` | `PROD` | Deployment environment: `DEV` / `STAGING` / `PROD` / `STANDALONE`. See [gb-environment.md](gb-environment.md). |
+| `GBSERVER_MODE` | `standalone` | `standalone` (one user's own server) or `shared` (a server several users share). See [Server mode](deployment.md#server-mode-gbserver_mode). |
+| `GBSERVER_DEPLOYMENT_CONFIG` | — | YAML file with the deployment settings. |
+| `GB_ENVIRONMENT` | — | Deprecated; only supplies the deployment name and mode. See [deployment.md](deployment.md#gb_environment-deprecated). |
 | `GBSERVER_METADATA_STORAGE` | `sql` | Metadata backend: `sql` (PostgreSQL) or `sqlite`. |
 | `GBSERVER_DEFAULT_BUILDRUNNER_TYPE` | `job` | `job` (k8s), `process`, or `thread`. |
 | `GBSERVER_DEFAULT_LOG_LEVEL` | `info` | `debug`/`info`/`warning`/`error`/`critical`. |
@@ -81,7 +83,7 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | `latest` | Monitoring-sidecar image tag. |
 | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | per-environment | Namespace for build-runner jobs. |
 | `GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE` | (gbserver image) | Override the runner image. |
-| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | (svc-acct secret) | Pull/service-account secret. |
+| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | `gb-buildrunner-secret` | Pull/service-account secret. |
 | `GBSERVER_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME` | `gb-buildws-pvc` | Workspace PVC. |
 | `GBSERVER_BUILDRUNNERJOB_CONFIGMAP_NAME` | `granite-dot-build-configmap` | ConfigMap. |
 | `GBSERVER_BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS` | `60` | Seconds between SIGTERM and SIGKILL when a build-runner pod is deleted (e.g. on cancel); covers workload teardown and status finalization. |
@@ -115,7 +117,6 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 |----------|---------|---------|
 | `GBSERVER_USER_SECRET_MANAGER` | `ibmcloud` (standalone `local`) | Per-user secret backend. See [secrets](../secrets/README.md). |
 | `GBSERVER_USER_SECRET_DIR` / `_MANAGER_CONFIG` | — | Local backend dir / JSON config. |
-| `GBSERVER_IBM_SEC_MAN_ENDPOINT` / `_API_KEY` | — | IBM Secrets Manager endpoint + key. |
 | `GBSERVER_LINEAGE_PROVIDER` | `wandb` (standalone `none`) | Lineage backend. See [lineage](../builds/lineage.md). |
 | `GBSERVER_WANDB_API_KEY` / `_PROJECT` / `_ENTITY` / `_BASE_URL` | (W&B) | W&B lineage settings. |
 
@@ -127,7 +128,6 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 | `GBSERVER_SKYPILOT_PROVISION_MAX_ATTEMPTS` / `_BACKOFF_MAX` | `4` / `30` | Provision retry policy (also drives login-node failover — see [SkyPilot SLURM](../environments/skypilot-slurm.md)). |
 | `GBSERVER_LSF_TRANSIENT_ERROR_MAX_RETRIES` / `_RETRY_DELAY` | `3` / `30` | LSF transient-error retry policy. |
 | `GBSERVER_DOCKER_PULL_MAX_ATTEMPTS` / `_RETRY_BASE_DELAY` / `_RETRY_MAX_DELAY` | `4` / `5.0` / `30.0` | Docker image pull retry policy for transient registry errors (rate limits, 5xx). |
-| `GBSERVER_K8S_USE_ASPERA` / `GBSERVER_LSF_USE_ASPERA` | `true` / `false` | Use Aspera for asset transfer. |
 | `GBSERVER_ENABLE_STEP_RETRY` | `true` | Master switch for step-level retry. See [step retry](../builds/step-retry-configuration.md). |
 | `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` | `false` | Verify SSH host keys. |
 
@@ -137,6 +137,25 @@ Limits on the build-files REST endpoints: `GBSERVER_BUILD_FILES_DOWNLOAD_MAX_BYT
 `_LIST_MAX_ENTRIES` (10000), `_GREP_MAX_HITS` (5000), `_GREP_LINE_MAX_BYTES` (512),
 `_GREP_MAX_CONTEXT` (50), `_PEEK_MAX_LINES` (10000), `_PEEK_MAX_BYTES` (256 KiB),
 `_STAT_BATCH_MAX` (500).
+
+## Environment queue API
+
+`GET /api/v1/environments/{space}/{env_path}/queue` (running and pending granite.build jobs),
+`…/capacity` (GPU capacity from `sinfo`) and `…/history?days=1|7|30` (finished jobs and
+GPU-hours from `sacct`) read a Slurm cluster over SSH. The environment is the asset at
+`environments/{env_path}` in `{space}`; login nodes, user and key secret come from its
+`cluster_ssh_configs.slurm` host, so no server configuration names environments. Each route is
+a 404 unless the caller has access to the space and the asset is a Slurm environment. `…/history` needs
+the cluster to keep job comments in accounting (`AccountingStoreFlags=job_comment`); without
+them its jobs can't be linked to builds and are all shown redacted (`comments_recorded: false`).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GBSERVER_ENV_QUEUE_CACHE_TTL_S` | `30` | One `squeue` refresh per environment per TTL; a failed refresh is cached too. `…/history` is cached for 5 minutes. |
+| `GBSERVER_ENV_QUEUE_CAPACITY_TTL_S` | `120` | One `sinfo` refresh for `…/capacity` per environment per TTL (failures included). |
+| `GBSERVER_ENV_QUEUE_SSH_BUDGET_S` | `20` | Time budget for trying the login nodes in turn. |
+| `GBSERVER_ENV_QUEUE_COMMAND_TIMEOUT_S` | `20` | Timeout per remote command. |
+| `GBSERVER_ENV_QUEUE_MAX_JOBS` | `5000` | Cap on jobs returned; `truncated` is set beyond it. |
 
 ## See also
 

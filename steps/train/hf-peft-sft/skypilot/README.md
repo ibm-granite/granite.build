@@ -46,14 +46,14 @@ test/                       unit tests at the root; one dir per cluster build te
   test_hf_peft_sft_train_cpu.py
   test_skypilot_train_hf_peft_sft_render.py
   aws/test_skypilot_aws_train_hf_peft_sft.py                         real EC2 (A10G:1)
-  slurm-bluevela/test_skypilot_slurm_bluevela_train_hf_peft_sft.py   real BlueVela (H200:2)
+  slurm-templated/test_skypilot_slurm_templated_train_hf_peft_sft.py   real BlueVela (H200:2)
 test-data/
   build.yaml                exemplar build a user copies (pasted into USAGE.md)
   parameters.yaml           parameters for the exemplar
   aws/build.yaml            aws build test fixture (qlora, alora)
   aws/buildtest.yaml        aws build test expectations
-  slurm-bluevela/build.yaml       BlueVela build test fixture (lora/fsdp, qlora/deepspeed)
-  slurm-bluevela/buildtest.yaml   BlueVela build test expectations
+  slurm-templated/build.yaml       BlueVela build test fixture (lora/fsdp, qlora/deepspeed)
+  slurm-templated/buildtest.yaml   BlueVela build test expectations
 USAGE.md                    user doc; published as the released step's README.md
 README.md                   this file; not published
 ```
@@ -388,7 +388,7 @@ credentials or the BlueVela key present they provision real clusters:
 ```bash
 cd steps/train/hf-peft-sft/skypilot
 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  GB_ENVIRONMENT=STANDALONE PYTHONPATH=src pytest test -m "not extended"
+  PYTHONPATH=src pytest test -m "not extended"
 ```
 
 ### The CPU smoke test
@@ -423,7 +423,7 @@ GPUs. Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: ea
 runs two targets (two launches in one pytest process), which otherwise fails on
 click's captured file descriptors.
 
-| | aws | slurm-bluevela |
+| | aws | slurm-templated |
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
@@ -438,7 +438,7 @@ click's captured file descriptors.
 Both check each target's `adapter` artifact and the `method` and `peft_version`
 metadata.
 
-| Result | aws | slurm-bluevela |
+| Result | aws | slurm-templated |
 |---|---|---|
 | status | **passed** 2026-11-03, 7m56s for both targets (`peft-v0.21.2-6`; first passed 2026-10-30 on `-1`) | **passed** 2026-11-03, 20m01s for both targets, build e09542a3 (`peft-v0.21.2-6`, `.sqsh` cache hit) |
 | loss, steps 1→3 | qlora 1.94 → 1.71 → 2.79, alora 2.13 → 1.87 → 2.97 (same as `-4` and `-5`) | lora/fsdp 2.15 → 4.26 → 2.27, qlora/deepspeed 2.39 → 4.54 → 2.52 (same as `-4` and `-5`) |
@@ -475,17 +475,17 @@ generated space's secrets, per `docs/environments/skypilot-aws.md`.
 ```bash
 export AWS_PROFILE=gb-skypilot
 make -C steps/train/hf-peft-sft/skypilot space
-cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
+cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s PYTHONPATH=src \
   python -m pytest test/aws -k test_runner    # with the repo .venv active
 ```
 
 `make test` would also rebuild the image (needs >60 GB free); the direct pytest call
 reuses the published image.
 
-#### slurm-bluevela
+#### slurm-templated
 
 Marked `ibm`. Skips unless `~/.ssh/ibm-bluevela.key` exists on the host, and skips
-in SPS CI. The `bluevela` environment does not read that path: it authenticates
+in CI. The `bluevela` environment does not read that path: it authenticates
 with the `BV_SSH_PRIVATE_KEY` space secret (`IdentityKey`, #519), so the space the
 test runs in must hold it
 (`gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key`). A cold
@@ -494,8 +494,8 @@ image cache adds an import job before the GPU jobs (see
 
 ```bash
 make -C steps/train/hf-peft-sft/skypilot space
-cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s GB_ENVIRONMENT=STANDALONE PYTHONPATH=src \
-  python -m pytest test/slurm-bluevela -k test_runner    # with the repo .venv active
+cd steps/train/hf-peft-sft/skypilot && PYTEST_ADDOPTS=-s PYTHONPATH=src \
+  python -m pytest test/slurm-templated -k test_runner    # with the repo .venv active
 ```
 
 ## Follow-ups

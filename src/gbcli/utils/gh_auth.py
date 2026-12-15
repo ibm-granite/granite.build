@@ -9,6 +9,7 @@ from urllib.parse import parse_qs
 import requests
 from pydantic import BaseModel, field_validator
 
+from gbcli.utils.context import github_domain
 from gbcommon.types.constants import (
     get_gh_api_base,
     get_gh_credentials_section,
@@ -21,12 +22,11 @@ from gbcommon.types.constants import (
 oauthClientID = "178c6fc778ccc68e1d6a"
 ContentTypeAppFormUrlEncoded = "application/x-www-form-urlencoded"
 DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
-MyBaseURL = get_gh_web_base()
-DeviceCodeURL = MyBaseURL + "/login/device/code"
-AuthorizeURL = MyBaseURL + "/login/oauth/authorize"
-TokenURL = MyBaseURL + "/login/oauth/access_token"
-UserInfoURL = f"{get_gh_api_base()}/user"
-UserReposURL = f"{get_gh_api_base()}/users/{{username}}/repos"
+
+
+def _login_url(path: str) -> str:
+    """``https://<the context's GitHub host>/login/<path>``, resolved per call."""
+    return f"{get_gh_web_base(github_domain())}/login/{path}"
 
 
 class DeviceCodeURLResponse(BaseModel):
@@ -79,7 +79,7 @@ def get_device_code() -> DeviceCodeURLResponse:
     minimumScopes = ["repo", "read:org", "notifications"]
     data = {"client_id": oauthClientID, "scope": " ".join(minimumScopes)}
     headers = {"Content-Type": ContentTypeAppFormUrlEncoded}
-    response = requests.post(DeviceCodeURL, headers=headers, data=data)
+    response = requests.post(_login_url("device/code"), headers=headers, data=data)
     response.raise_for_status()
     data = response.text
     data_obj = parse_qs(data)
@@ -96,7 +96,9 @@ def get_token_using_device_code(
         "grant_type": DeviceGrantType,
     }
     headers = {"Content-Type": ContentTypeAppFormUrlEncoded}
-    response = requests.post(TokenURL, headers=headers, data=data)
+    response = requests.post(
+        _login_url("oauth/access_token"), headers=headers, data=data
+    )
     response.raise_for_status()
     data = response.text
     data_obj = parse_qs(data)
@@ -125,12 +127,12 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     """Identity for ``token``. ``verify=True`` always asks GitHub (used at login)."""
     import os
 
-    from gbcli.utils.gbcredentials import SSO_PROVIDER, SSO_SECTION, GBCredentials
-    from gbcommon.types.gbenvconfig import is_standalone
+    from gbcli.utils.context import cli_config
+    from gbcli.utils.gbcredentials import SSO_PROVIDER, GBCredentials
 
-    if is_standalone():
+    if cli_config().api_key_only:
         creds = GBCredentials()
-        login = creds.get("login", section="user.gbserver") or os.environ.get(
+        login = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", "standalone"
         )
         return UserInfoResponse(
@@ -138,18 +140,18 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
         )
 
     creds = GBCredentials()
-    default_provider = creds.get("default_provider", section="user")
+    default_provider = creds.provider
 
     if default_provider == SSO_PROVIDER:
-        login = creds.get("login", section=SSO_SECTION) or ""
-        name = creds.get("name", section=SSO_SECTION) or login
-        email = creds.get("email", section=SSO_SECTION) or ""
+        login = creds.get("login", section=creds.sso_section) or ""
+        name = creds.get("name", section=creds.sso_section) or login
+        email = creds.get("email", section=creds.sso_section) or ""
         return UserInfoResponse(
             login=login, id=0, url="", html_url="", name=name, email=email
         )
 
     if default_provider == "apikey":
-        login = creds.get("login", section="user.gbserver") or os.environ.get(
+        login = creds.get("login", section=creds.apikey_section) or os.environ.get(
             "GBSERVER_API_USER", ""
         )
         return UserInfoResponse(
@@ -162,7 +164,7 @@ def get_user(token: str, verify: bool = False) -> UserInfoResponse:
     # The stored token's identity was recorded by `gb auth login`; reuse it instead
     # of a GitHub round-trip on every command. gbserver still authenticates the
     # token itself (a bad one surfaces as GBServerAuthError).
-    gh_section = get_gh_credentials_section()
+    gh_section = get_gh_credentials_section(github_domain())
     if token and token == creds.get("token", section=gh_section):
         login = creds.get("login", section=gh_section)
         if login:
@@ -180,7 +182,7 @@ def _request_github_user(token: str) -> UserInfoResponse:
         "Authorization": f"Bearer {token}",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    response = requests.get(UserInfoURL, headers=headers)
+    response = requests.get(f"{get_gh_api_base(github_domain())}/user", headers=headers)
     response.raise_for_status()
     data_obj = response.json()
     data_obj_parsed = UserInfoResponse.model_validate(data_obj)

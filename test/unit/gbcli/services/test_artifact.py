@@ -282,9 +282,8 @@ class TestRegisterArtifactHFRepoId:
             status="success",
             revision="main",
             space_name="public",
-            env="staging",
             hf_organization="org",
-            server_api="https://example/",
+            artifacts_url="https://example/",
         )
         return mock_request.call_args.kwargs["body"]
 

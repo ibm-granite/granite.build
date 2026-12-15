@@ -103,24 +103,26 @@ def _env(env_dir: Path):
 
 @pytest.fixture
 def local_overlay(tmp_path: Path) -> Path:
-    """The standalone layout ``scripts/setup-local-space.sh`` writes: a SLURM env
-    under ``<space>/overlay/environments/skypilot-local/<name>``, with the overlay
-    ahead of ``configurations/assets`` in base_uris."""
+    """The GB home's assets as ``scripts/render-env.sh`` writes them: a SLURM
+    env under ``$GB_HOME/configurations/assets/environments/skypilot-local/<name>``,
+    which configurations/spaces/local lists after ``configurations/assets``."""
+    assets = tmp_path / "configurations/assets"
     render_templated_env(
-        "skypilot-slurm", tmp_path / "overlay/environments/skypilot-local/test-slurm"
+        "skypilot-slurm", assets / "environments/skypilot-local/test-slurm"
     )
     # The templated environments (make templated-envs), rendered from their
-    # example parameters into the overlay's home/environments/.
+    # example parameters into the home assets' home/environments/.
     for name in ("skypilot-slurm", "skypilot-lsf"):
-        render_templated_env(name, tmp_path / "overlay/home/environments" / name)
-    return tmp_path / "overlay"
+        render_templated_env(name, assets / "home/environments" / name)
+    return assets
 
 
 def _setup(env_key: str, overlay: Optional[Path]) -> Path:
     """Point base_uris for ``env_key`` and return its env dir."""
     if env_key == "local":
         assert overlay is not None
-        SpaceURI.set_baseuris([f"file://{overlay}", f"file://{ASSETS}"], {})
+        # As configurations/spaces/local orders them: the home assets last.
+        SpaceURI.set_baseuris([f"file://{ASSETS}", f"file://{overlay}"], {})
         return overlay / "environments/skypilot-local/test-slurm"
     SpaceURI.set_baseuris([f"file://{ASSETS}"], {})
     assert overlay is not None

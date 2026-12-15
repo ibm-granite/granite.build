@@ -31,8 +31,7 @@ granite.build:
             hf_home: "$${HF_HOME}"
             launcher_config:
               resources:
-                accelerators: "H200:$${TENSOR_PARALLEL_SIZE}"
-                cluster: "$${CLUSTER}"
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
                 zone: "$${QUEUE}"
                 memory: $${GPU_MEMORY}
     aime25:
@@ -64,7 +63,6 @@ granite.build:
             hf_home: "$${HF_HOME}"
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_QUEUE}"
                 memory: $${SCORE_MEMORY}
                 cpus: "$${SCORE_CPUS}"

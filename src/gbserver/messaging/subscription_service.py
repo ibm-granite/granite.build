@@ -26,7 +26,7 @@ from gbserver.utils.optional_imports import HAS_NATS
 logger = get_logger(__name__)
 
 
-from gbcommon.types.gbenvconfig import is_standalone as _is_standalone
+from gbserver.types.deployment import is_standalone_server as _is_standalone
 
 
 async def provision_subscription(build_id: str) -> Dict[str, Any]:

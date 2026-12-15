@@ -26,7 +26,6 @@ from gbserver.types.auth import User
 from gbserver.types.constants import (
     ENV_VAR_PREFIX,
     GBSERVER_GITHUB_TOKEN,
-    PUBLIC_SPACE_LH_NAMESPACE,
     PUBLIC_SPACE_NAME,
 )
 
@@ -235,15 +234,16 @@ def github_test_client(token: Optional[str] = GBSERVER_GITHUB_TOKEN) -> TestClie
     Returns:
         A TestClient for the gbserver API sending the token as a Bearer credential.
 
-    Raises:
-        AssertionError: if neither ``token`` nor $GITHUB_TOKEN is set.
+    Skips the calling test if neither ``token`` nor $GITHUB_TOKEN is set.
     """
     __tracebackhide__ = True  # Hide token during stack traces
-    if token == None or token == "":
+    if not token:
         token = os.environ.get("GITHUB_TOKEN")
-        assert (
-            token != None
-        ), "GBSERVER_GITHUB_TOKEN or GITHUB_TOKEN env var must be set to enable server authentication"
+        if not token:
+            pytest.skip(
+                "GBSERVER_GITHUB_TOKEN or GITHUB_TOKEN not set: export one or add it "
+                "to .env.test at the repo root"
+            )
     return TestClient(root_api, headers={"authorization": "Bearer " + token})
 
 
@@ -326,7 +326,6 @@ class AbstractStandaloneAPITest(AbstractAPITest):
             StoredSpace(
                 name=PUBLIC_SPACE_NAME,
                 git_repo_uri=f"file://{_LOCAL_SPACE_DIR}",
-                lakehouse_namespace=PUBLIC_SPACE_LH_NAMESPACE,
             )
         ]
 
@@ -392,6 +391,106 @@ class AbstractStandaloneAPITest(AbstractAPITest):
         return _ApiKeyUserClient(
             self._API_KEY, identity or self.default_identity() or ""
         )
+
+
+class AbstractMockedGitHubAPITest(AbstractStandaloneAPITest):
+    """Base for REST API tests on GitHub-token auth, with GitHub itself mocked.
+
+    The server runs ``GBSERVER_AUTH_MODE=github``, so requests go through the
+    GitHub auth provider and the middleware's token cache, but the provider's call
+    to GitHub's ``/user`` endpoint is patched: each identity is a fake token that
+    maps to its own GitHub user. Admin and non-admin are therefore distinct users,
+    with no GitHub account, token, or network access. Storage and spaces are those
+    of :class:`AbstractStandaloneAPITest`.
+    """
+
+    auth_mode: ClassVar[str] = "github"
+    _TOKEN_PREFIX: ClassVar[str] = "gbtest-mock-gh"
+
+    _LOGINS: ClassVar[dict[str, str]] = {
+        "default": "gbtest-user",
+        "admin": "gbtest-admin",
+        "non-admin": "gbtest-nonadmin",
+    }
+
+    @classmethod
+    def _token(cls, role: str) -> str:
+        return f"{cls._TOKEN_PREFIX}-{role}"
+
+    @classmethod
+    def _user_for_token(cls, token: str) -> Optional[User]:
+        """The GitHub user a fake token stands for, or None for an unknown token."""
+        for n, (role, login) in enumerate(cls._LOGINS.items(), start=1):
+            if token == cls._token(role):
+                return User(
+                    login=login,
+                    id=n,
+                    url=f"https://api.github.com/users/{login}",
+                    html_url=f"https://github.com/{login}",
+                    name=login,
+                    email=f"{login}@example.com",
+                    auth_provider="github",
+                )
+        return None
+
+    @pytest.fixture(autouse=True)
+    def _mock_github_users(self):
+        """Patch the server's GitHub token validation to the fake users."""
+        from gbserver.api.auth_providers import GitHubAuthProvider
+
+        def validate_token(_provider, token: str) -> tuple[Optional[User], str]:
+            user = self._user_for_token(token)
+            return (user, "") if user is not None else (None, "401 Bad credentials")
+
+        with patch.object(GitHubAuthProvider, "validate_token", validate_token):
+            yield
+
+    def _server_env(self) -> dict[str, str]:
+        """Run the server on GitHub-token auth, with no lineage provider.
+
+        Returns:
+            GBSERVER_AUTH_MODE=github and GBSERVER_LINEAGE_PROVIDER=none.
+        """
+        return {
+            "GBSERVER_AUTH_MODE": "github",
+            f"{ENV_VAR_PREFIX}_LINEAGE_PROVIDER": "none",
+        }
+
+    def default_identity(self) -> Optional[str]:
+        """Identity of the default caller: the fake token of ``gbtest-user``."""
+        return self._token("default")
+
+    def admin_identity(self) -> Optional[str]:
+        """Identity of a caller that tests make a super-admin: ``gbtest-admin``'s token."""
+        return self._token("admin")
+
+    def non_admin_identity(self) -> Optional[str]:
+        """Identity of a caller that is never an admin: ``gbtest-nonadmin``'s token."""
+        return self._token("non-admin")
+
+    def get_caller_user(self, identity: Optional[str] = None) -> User:
+        """The GitHub user the (mocked) provider resolves ``identity`` to.
+
+        Args:
+            identity: A fake token; defaults to :meth:`default_identity`.
+
+        Returns:
+            The user the server attaches to requests made as ``identity``.
+        """
+        user = self._user_for_token(identity or self.default_identity() or "")
+        assert user is not None, "not one of this class's fake GitHub tokens"
+        return user
+
+    def get_test_client(self, identity: Optional[str] = None) -> TestClient:
+        """A client sending ``identity``'s fake token as a Bearer credential.
+
+        Args:
+            identity: A fake token; defaults to :meth:`default_identity`.
+
+        Returns:
+            A TestClient authenticating through the GitHub auth provider.
+        """
+        return github_test_client(identity or self.default_identity())
 
 
 if __name__ == "__main__":

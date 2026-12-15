@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 
 def _build_client(monkeypatch, space_dir):
-    monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+    monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
     import gbserver.api.secrets as secrets_module
 

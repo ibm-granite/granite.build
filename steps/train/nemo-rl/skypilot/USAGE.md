@@ -171,8 +171,12 @@ cloud endpoint:
     SkyPilot passes a `.sqsh` path to Pyxis as-is.
 - **Match the partition's GPU type.** The `accelerators` type becomes a typed
   GRES request (`--gres=gpu:<type>:<count>`), so use a type the partition has,
-  and one that any environment-wide `sbatch_options.constraint` allows
-  (`bluevela` pins `h200`, so use `H200:<count>`).
+  and one that the partition's GPU constraint allows.
+  Environments created from the `skypilot-slurm` template define `GPU_TYPE`, the
+  GPU model that the environment's GPU partition and its constraint schedule jobs
+  on, so request `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`.
+  In an environment that does not define `GPU_TYPE`, use the partition's GPU type
+  literally (for example `H200:<count>`).
 - **The base model is staged by its own step.** SLURM endpoints usually stage
   `hf://` inputs with a separate hfpull job onto shared storage rather than
   inside this step, so a build shows one extra step.
