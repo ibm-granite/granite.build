@@ -988,9 +988,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lands in an image layer), and asserts after the install layer that it is absent, so a
   nemo-skills bump cannot bring it back unnoticed; an offline unit test
   (`test/unit/asset/test_eval_compute_eval_data.py`) checks all six Dockerfiles keep both.
-  The images are rebuilt and republished in this round; whether the already-published digests
-  that contain the data should be removed from the registry stays open
-  (docs/dependency-licenses.md).
+  The images are rebuilt and republished in this round; the already-published digests that
+  contain the data (the bird, ifbench and nemoskills GPU and CPU images at `f866aa72` and
+  earlier tags) will be removed from the registry once the recipes pinning the new
+  `e0f48662` images are on `main` (docs/dependency-licenses.md).
 - **A refused mini-swe-agent submission now warns, and a failing preamble probe no longer
   escapes into the agent loop (#813)**: follow-up to #784's fix in the steps/eval core
   (`SandboxEnvironment._check_finished`, `minisweagent_env.py`), which accepts the submit

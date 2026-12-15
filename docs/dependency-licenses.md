@@ -332,8 +332,11 @@ with legal review where the project can get it.
   License bars distributing them; nemo-skills pulls compute-eval in, and no curated
   benchmark uses it. Removed from the images built in this round (#947): every layer
   that syncs those extras deletes `compute_eval/releases/` from the venv, and a
-  build-time assert keeps it out. Open: whether the already-published digests that
-  contain the data should be removed from the registry. The nemoskills image also
+  build-time assert keeps it out. Decision: the eval images published before this round
+  that contain the data (the `bird`, `ifbench` and `nemoskills` GPU and CPU images at
+  `f866aa72` and earlier tags) are removed from the registry once the recipes pinning
+  the new `e0f48662` images are on `main`; the recipes and build tests now pin
+  `e0f48662`. The nemoskills image also
   includes the CC-BY-SA-4.0 RULER data, and
   the essays and SciCode file for which no license was found (checked: the upstream
   repositories, Hugging Face cards and source sites); the openinstruct-sft image
