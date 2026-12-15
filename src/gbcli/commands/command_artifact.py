@@ -272,7 +272,7 @@ def cli(ctx):
 @click.option(
     "--origin",
     multiple=True,
-    help="""A registered artifact this one was created from, as a UUID or URI. Repeat the option for several. Recorded as the artifact's lineage, so use of models with restricted use can be tracked. If omitted, push uses an origin file left by 'gb artifact download' ('artifact.origin' in a --from-local directory, or '<file>.origin' next to a single file), asking first unless --yes is given.""",
+    help="""A registered artifact this one was created from, as a UUID or URI. Repeat the option for several. Recorded as the artifact's lineage, so use of models with restricted use can be tracked. Push also looks for an origin file: 'artifact.origin' in a --from-local directory (written by 'gb artifact download'), or '<file>.origin' next to a single file. A file it finds is used unless --origin or --origin-list is given, and push asks before going on unless --yes is given.""",
 )
 @click.option(
     "--origin-list",

@@ -285,7 +285,6 @@ def test_no_origin_and_no_certify_prints_origin_message(push_env, tmp_path):
             "model",
             "--artifact-name",
             "x",
-            "--yes",
         ],
         catch_exceptions=False,
     )
@@ -307,6 +306,10 @@ def test_origin_message_has_no_internal_references():
     # It's shared by push and register, so it names both.
     assert "gb artifact push --help" in ORIGIN_CERTIFY_MESSAGE
     assert "gb artifact register --help" in ORIGIN_CERTIFY_MESSAGE
+
+
+# The help-text tests below cover both push and register (the options are shared);
+# register's own origin-message test is in test_artifact_register.py.
 
 
 def _option_help(command, name):
