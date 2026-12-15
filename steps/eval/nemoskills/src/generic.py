@@ -230,8 +230,6 @@ def fetch_pinned(url, headers=(), via="wget"):
         if response.status_code >= 400:
             raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
         break
-    else:
-        raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code if response else 'no response'}")
     digest = hashlib.sha256(response.content).hexdigest()
     if digest != sha:
         raise GuardError(f"{safe_url(fetch)}: sha256 {digest} != pinned {sha}")
@@ -334,7 +332,7 @@ def redact(text):
         r"\1\2<redacted>",
         text,
     )
-    return re.sub(r"(?i)(bearer[ \t]+)[^ \t'\]\r\n][^'\]\r\n]*", r"\1<redacted>", text)
+    return re.sub(r"(?i)(bearer[ \t]+)[^\s'\",\]]+", r"\1<redacted>", text)
 
 
 def redact_urls(text):
@@ -520,7 +518,7 @@ class Nemoskills(NemoSkillsBenchmark):
         statuses = outcome.get("statuses") or {}
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total
-        outcome["incomplete"] = failed > 0
+        outcome["incomplete"] = bool(outcome.get("incomplete")) or failed > 0
         outcome["generations_failed_note"] = (
             "ns scores failed generations as empty, wrong answers (left in the score)"
         )

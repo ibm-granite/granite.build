@@ -116,6 +116,37 @@ def test_the_generation_failure_threshold(tmp_path, monkeypatch, statuses, optio
     assert outcome["generations_total"] == sum(statuses.values())
 
 
+def test_incomplete_is_true_without_generation_errors(tmp_path, monkeypatch):
+    """A judged run can be incomplete (judge_invalid > 0) even with no
+    generation errors: the bridge must not hide the judge warning."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 10}, "incomplete": True},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["incomplete"] is True
+
+
+def test_incomplete_is_true_when_any_generation_failed(tmp_path, monkeypatch):
+    """Generation errors alone mark the run incomplete (lm-eval parity)."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["incomplete"] is True
+
+
+def test_bearer_redaction_preserves_trailing_diagnostic_text(monkeypatch):
+    """A prose or JSON line with 'bearer <token>' must keep everything after
+    the token (a URL, a comma, ...): only the token itself is sensitive."""
+    redact = generic.guard["redact"]
+    line = '401: invalid bearer tok123 for https://h.example/x'
+    assert redact(line) == '401: invalid bearer <redacted> for https://h.example/x'
+    jline = '{"auth": "Bearer abc", "url": "https://h.example/x"}'
+    assert redact(jline) == '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'
+
+
 @pytest.mark.parametrize(("value", "match"), [("lots", "a number in"), ("1.5", r"in \[0, 1\]"), ("-1", r"in \[0, 1\]")])
 def test_a_bad_max_failed_frac_is_refused_at_startup(tmp_path, value, match):
     with pytest.raises(SystemExit, match=match):
