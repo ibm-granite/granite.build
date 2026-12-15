@@ -27,21 +27,24 @@ from gbserver.environment.skypilot import aws_credentials_present               
 from libgbtest.kube import KUBE_XDIST_GROUP, kind_cluster_reachable, kind_skip_reason  # kube
 ```
 
-**BlueVela memory.** BlueVela enforces per-job memory. On SLURM gbserver sends
-`compute_config.total_memory_per_node` as `--mem` only on clusters that track memory (BlueVela
-does); without it SkyPilot defaults to 1 GB per CPU (4 GB per CPU with GPUs). LSF never applies
-it. Pin the request in the fixture's step config, which wins on every cluster:
+**Memory-tracking sites.** Some SLURM sites enforce per-job memory. On SLURM gbserver sends
+`compute_config.total_memory_per_node` as `--mem` only on clusters that track memory; without it SkyPilot defaults to 1 GB per CPU (4 GB per CPU
+with GPUs). LSF never applies it. Pin the request in the fixture's step config, which wins on every cluster:
 `launcher_config: {resources: {memory: "16"}}` (bare GiB, as a string). See
 `docs/environments/skypilot-slurm.md#step-memory-total_memory_per_node`.
 
-The BlueVela CI skip used by existing tests:
+The gate used by existing templated-cluster tests (skips until `make templated-envs` has
+rendered the environment, and in CI/CD):
 
 ```python
-@pytest.mark.skipif(
-    os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
-    reason="Skip in CI/CD until the bluevela environment.yaml references BV_SSH_PRIVATE_KEY in the space repos",
-)
+from libgbtest.templated_envs import requires_templated_env
+
+@requires_templated_env("skypilot-slurm")  # or "lsf" (native LSF)
 ```
+
+The environment authenticates with the space secret its parameter file's `SSH_KEY_SECRET`
+names (`CLUSTER_SSH_PRIVATE_KEY` in the example parameters), so the space the test runs in
+must hold it.
 
 ## Docker steps (`steps/<path>/docker/`)
 

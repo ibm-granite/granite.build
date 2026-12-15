@@ -261,6 +261,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both. Push still records both, but now warns on stderr, naming the file to remove to push with only
   the certification. The "needs origin information" error from `push` and `register` now goes to
   stderr, like the other errors.
+- **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
+  docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
+  `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
+  for the `env` secret manager) as the space secret holding the cluster login node's SSH key.
+  gbserver never hardcoded the name: it reads whatever the parameter file's `SSH_KEY_SECRET`
+  names. A parameter file that sets `SSH_KEY_SECRET` to an existing secret, under any name, keeps
+  working. Nothing needs renaming. The unitxt `slurm-templated` build test now takes the secret
+  name from the rendered environment's `IdentityKey` instead of hardcoding it. Docs, comments
+  and test fixtures no longer name one internal site. The step tests' and READMEs' skip notes now
+  describe the real gate (a rendered templated environment, not a key file on the host). The
+  `llmbuild/...-ssh` node-label key in `k8s/dep-build-runner.yaml` is unchanged, since the
+  sentinel that applies it lives outside this repo.
+
 - **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
   family images, built from #995 (the compute-eval data removed from the bird, ifbench
   and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406

@@ -236,7 +236,7 @@ The same step runs on a SkyPilot SLURM endpoint (for example
 endpoint:
 
 - **The image is cached automatically.** SLURM environments with a `slurm_image_cache`
-  block (`bluevela` has one) import the step's registry image once into a shared
+  block (the `skypilot-slurm` template has one) import the step's registry image once into a shared
   `.sqsh` and launch every later run from it. The first run on a cold cache imports
   it in a CPU job before the GPU job starts (about 10 minutes for this 11 GB image
   once the CPU job starts, plus queueing); later runs start the container in seconds. No manual `enroot` import and no `image_id`
