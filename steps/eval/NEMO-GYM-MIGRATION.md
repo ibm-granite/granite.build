@@ -42,9 +42,13 @@ NeMo-Skills is used today by three image families and 34 recipes:
 The bridge layer is in [src/core/granite_evals/benchmarks/nemo_skills.py](src/core/granite_evals/benchmarks/nemo_skills.py)
 (`nemo_skills.inference.generate`, `nemo_skills.evaluation.metrics`, judge
 endpoint helpers, `scicode_utils`, `nemo_skills.dataset.ruler` / `.wmt24pp`)
-and the family modules under [nemoskills/src/](nemoskills/src/),
-[bird/src/](bird/src/) and [ifbench/src/](ifbench/src/) (`nemo_skills.dataset.birdbench.prepare`,
+and the family modules under [nemoskills/src/](nemoskills/src/) and
+[bird/src/](bird/src/) (`nemo_skills.dataset.birdbench.prepare`,
 `nemo_skills.evaluation.evaluator.bird`, `nemo_skills.prompt.utils`).
+[ifbench/src/](ifbench/src/) is different: `ifbench.py` is a thin `NemoSkillsBenchmark`
+subclass with no direct `nemo_skills` imports. It reaches NeMo-Skills through the bridge,
+the `ifbench` extra (`granite-evals[nemoskills]`, the pinned NeMo-Skills commit) and
+[ifbench/extras.sh](ifbench/extras.sh) (the `ifbench.patch` fetched at `NS_COMMIT`).
 
 What stays: the three families and their images stay published until their
 recipes are moved. NeMo-Skills is kept for backward compatibility per #979;
@@ -205,13 +209,16 @@ recipe is switched:
    ±2 percentage points for accuracy/win-rate, or within the existing
    `pass@k` variance for `k>1`; record the reference model, the two scores
    and the delta in the PR description. `bigcodebench` has no NeMo-Skills
-   recipe under `recipes/evals/nemoskills/` and no baseline to compare against:
-   use published reference numbers for the same model/protocol where available,
-   or the existing OLMES BigCodeBench result in this repo
-   (`recipes/granite4-350m/*/code-eval` `olmes-bigcodebench` via
-   `space://steps/sage-eval`) where a comparable model run exists; otherwise
-   exempt it from this check, record why there is no baseline, and require
-   only a grading sanity check.
+   recipe under `recipes/evals/nemoskills/` and no baseline to compare against.
+   Its parity check is against published reference numbers for the same model
+   and protocol (e.g. the model card or the BigCodeBench leaderboard), within
+   the same ±2 percentage points tolerance as above. The repo's only
+   `olmes-bigcodebench` recipes (the `recipes/granite4-350m/lsf/*` Sage
+   BigCodeBench targets via `space://steps/sage-eval`, which also need an
+   external BigCodeBench server via `OE_EVAL_BCB_API_URL`) are LSF recipes
+   being retired in #943 and hold no results, so they are not a baseline. If no
+   published number exists for the model, exempt it from this check, record
+   why there is no baseline, and require only a grading sanity check.
 3. **Scan gate** — `make scan-deps` and `make scan-image-nemogym` (and
    `scan-image-cpu-nemogym` if there is a CPU image) pass without new
    `scan-ignore` entries, or with entries justified as for the other families.
