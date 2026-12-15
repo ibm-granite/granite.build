@@ -908,6 +908,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The images are rebuilt and republished in this round; whether the already-published digests
   that contain the data should be removed from the registry stays open
   (docs/dependency-licenses.md).
+- **A refused mini-swe-agent submission now warns, and a failing preamble probe no longer
+  escapes into the agent loop (#813)**: follow-up to #784's fix in the steps/eval core
+  (`SandboxEnvironment._check_finished`, `minisweagent_env.py`), which accepts the submit
+  marker only right after the measured startup output. A refusal left no trace — how the
+  original bug went unnoticed, a whole smoke run scoring 0.0 — and was still reachable
+  (startup output that differs between runs, `$$`/`$RANDOM`; a nested
+  `bash -c 'echo <marker>'` whose inner shell prints the startup output again). A successful
+  command whose output holds the marker but is declined now logs a warning with the start of
+  the output and of the measured preamble. The probe that measures the startup output could
+  raise an `OSError` from the container exec, and ignored its own timeout and return code;
+  since `_check_finished` raised nothing but `Submitted`, such an exception escaped into the
+  agent loop and could lose a good submission. The probe now returns an empty preamble on an
+  exception, a timeout or a nonzero return code. The swebench tests also pin the safety rule
+  the fix relied on — startup output of the same length but different text, blank lines
+  between the startup output and the marker, the marker inside a longer line, a probe that
+  times out — which a mutation run of #784's fix had left unchecked (items 2 and 3 change
+  `steps/eval/src/core`, which every eval image copies, so all 19 eval images need a rebuild
+  and repin with it).
+
 - **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
   gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
   when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
