@@ -16,7 +16,7 @@ granite.build:
             poll_interval_seconds: 5
             log_retrieval_interval_seconds: 30
             benchmark: "math-500"
-            image: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
+            image: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:f866aa72"
             model_path: "ibm-granite/granite-4.2-3b"
             options: "answers=gold"
             # Relative: composes and then resolves against the per-run
@@ -54,7 +54,7 @@ granite.build:
             poll_interval_seconds: 5
             log_retrieval_interval_seconds: 30
             benchmark: "math-500"
-            image: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
+            image: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:f866aa72"
             model_path: "ibm-granite/granite-4.2-3b"
             options: "answers=gold"
             # The generate target's output dir, followed from the artifact:
