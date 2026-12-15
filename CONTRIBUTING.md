@@ -176,11 +176,19 @@ Every commit must be signed off under the [Developer Certificate of Origin](http
 Signed-off-by: Your Name <you@example.com>
 ```
 
-The DCO check runs on every pull request and fails if any commit is missing the trailer, or if the trailer doesn't match the commit's author. To fix it:
+The DCO check runs on every pull request. It fails if a commit has no trailer, or if the trailer's name and email don't match the commit's author. To add missing trailers:
 
 ```bash
-git commit --amend -s --no-edit      # only the last commit
-git rebase --signoff main            # every commit since your branch left main
+git commit --amend -s --no-edit      # the last commit
+git rebase --signoff HEAD~3          # the last 3 commits; use your pull request's commit count
+git push --force-with-lease
+```
+
+If the author doesn't match, set `user.name` and `user.email` to the identity you sign off with, then rewrite the author too:
+
+```bash
+git commit --amend --no-edit --reset-author -s                              # the last commit
+git rebase HEAD~3 --exec 'git commit --amend --no-edit --reset-author -s'   # the last 3 commits
 git push --force-with-lease
 ```
 
