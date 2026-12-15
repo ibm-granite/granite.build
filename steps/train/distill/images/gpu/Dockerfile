@@ -21,13 +21,9 @@
 # logit-distill and teacher-logits (the only two steps with
 # resolved locks) pin IDENTICAL torch 2.8.0 / transformers 5.8.0 /
 # accelerate 1.12.0 / tokenizers 0.22.2, and every other GPU step's declared
-# range (e.g. transformers>=5.8.0,<6) is satisfied by that same set. The 11
-# distillation steps (then named gold, sft, ...) already ran on one opaque
-# shared image (kd-sandbox-distill:0.1.0-uv) with no reported incompatibility; splitting
-# into one image per step (tried, then reverted) would only have turned
-# into a full-time job keeping N sets of pins mutually compatible for no
-# real isolation benefit. This image replaces that opaque one with a known,
-# source-controlled build -- same one-shared-image shape, not a new one.
+# range (e.g. transformers>=5.8.0,<6) is satisfied by that same set. One
+# image per step would mean keeping N sets of pins mutually compatible for no
+# isolation benefit.
 #
 # Dependency manifest below (pyproject.toml + uv.lock, next to this
 # Dockerfile) started as upstream distill-gold-train's own at the pinned

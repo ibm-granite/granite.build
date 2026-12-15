@@ -53,7 +53,7 @@ Within each table rows sort by the full Step path. Unit/render tests (`test/test
 
 - Listing untracked step directories: the script reads `git ls-files`, so local scratch steps are skipped on purpose.
 - Reporting the platforms test builds use as the Environments column: that column is the template's declared `subtypes`, not what's tested.
-- Calling a registry image "public": the Image column shows any non-Dockerfile image; say so if it's from a private registry (e.g. `us.icr.io/...`).
+- Calling a registry image "public": the Image column shows any non-Dockerfile image; say so if it's from a private registry.
 
 ## Code layout
 
