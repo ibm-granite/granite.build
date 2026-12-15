@@ -43,16 +43,17 @@ from libgbtest.buildrunner.buildtest import (
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
+from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
 
 pytestmark = pytest.mark.ibm
 
 
 # Real-infra build test (launches a BlueVela SLURM job via Skypilot) — only run
-# in the extended suite (make extended-tests), grouped with the other bluevela
-# build tests so they don't launch concurrent jobs, and skipped until the
-# skypilot-slurm environment is rendered, or in CI/CD.
+# in the extended suite (make extended-tests), in the serialized "skypilot"
+# xdist group (SkyPilot tests share one ~/.sky/config.yaml), and skipped
+# until the skypilot-slurm environment is rendered, or in CI/CD.
 @extended_testing_only
-@pytest.mark.xdist_group(name="buildtest_bv")
+@SKYPILOT_XDIST_GROUP
 @requires_templated_env("skypilot-slurm")
 # above buildtest.yaml's timeout_minutes (30); pyproject's global 1200s would kill it first
 @pytest.mark.timeout(2100)
