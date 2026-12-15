@@ -229,8 +229,18 @@ def test_the_smoke_layer_trains_briefly_and_scores_both_rungs():
 # * bfcl's run_name is derived like every other entry's (the reference spelled
 #   "smoke");
 # * unitxt writes under OUTPUT_ROOT rather than its run directory, which teardown
-#   removes.
+#   removes;
+# * the lmeval image moved from the reference's f866aa72 to 1d61c2e3b, which
+#   installs ifeval's packages.
+_REFERENCE_LMEVAL = "quay.io/granitebuild/steps/eval/lmeval/images/gpu:f866aa72"
+_LMEVAL = "quay.io/granitebuild/steps/eval/lmeval/images/gpu:1d61c2e3b"
+_LMEVAL_TARGETS = [
+    name
+    for name, t in json.loads(_FIXTURE.read_text(encoding="utf-8"))["targets"].items()
+    if t.get("steps.config.image") == _REFERENCE_LMEVAL
+]
 _DOCUMENTED_DIFFS = {
+    **{(t, "steps.config.image"): (_REFERENCE_LMEVAL, _LMEVAL) for t in _LMEVAL_TARGETS},
     **{
         (t, "steps.config.limit"): ("5", "2")
         for t in ("judged-salad-generate", "judged-salad", "judged-salad-refusal-generate", "judged-salad-refusal")
@@ -273,6 +283,7 @@ def test_sft_eval_reproduces_the_reference_smoke():
             a, b = want.get(key), got.get(key)
             if str(a) != str(b):
                 diffs[(name, key)] = (a, b)
+    assert len(_LMEVAL_TARGETS) == 10
     assert diffs == _DOCUMENTED_DIFFS
 
 

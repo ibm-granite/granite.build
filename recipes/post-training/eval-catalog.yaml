@@ -27,7 +27,7 @@
 # eval image is named; a family's pin changes here and nowhere else.
 EVAL_IMAGES:
   lmeval:
-    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:f866aa72"
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:1d61c2e3b"
   olmes:
     gpu: "quay.io/granitebuild/steps/eval/olmes/images/gpu:d3d71fd4"
   nemoskills:
@@ -201,8 +201,9 @@ EVAL_CATALOG:
     category: general
     status: verify
     todo: >-
-      ifeval does not yet run on the f866aa72 lmeval image; the EVAL_IMAGES
-      lmeval pin moves when a fixed image is published.
+      The 1d61c2e3b lmeval image installs ifeval's packages (langdetect,
+      immutabledict) and bakes nltk's punkt_tab; needs a smoke run with LIMIT
+      that writes results.json.
     was: "olmes ifeval::tulu (batch_size 30)"
 
   lmeval-mmlu:
