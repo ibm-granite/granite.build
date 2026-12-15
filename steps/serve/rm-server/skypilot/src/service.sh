@@ -99,7 +99,16 @@ on_signal() {
   echo "${name}: FATAL: received $1; stopping the server. Unless the teardown target sent it, this target fails." >&2
   [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2>/dev/null || true
   [ -z "$stop_watch_pid" ] || kill "$stop_watch_pid" 2>/dev/null || true
-  [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
+  if [ -n "$server_pid" ]; then
+    # Wait for it (a server cleans up on TERM), then force it, so nothing it
+    # started outlives this script.
+    kill "$server_pid" 2>/dev/null || true
+    local waited=0
+    while kill -0 "$server_pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
+      sleep 1; waited=$(( waited + 1 ))
+    done
+    kill -9 "$server_pid" 2>/dev/null || true
+  fi
   exit "$2"
 }
 trap 'on_signal SIGTERM 143' TERM

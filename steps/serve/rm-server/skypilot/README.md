@@ -37,7 +37,9 @@ Why it is shaped the way it is:
   whatever the script's status. Anything else (cap, stop file, signal, crash) must
   fail, or a retried consumer would bind a dead URL.
 - **The traps go up before the server starts**, so a cancel during a long model
-  load stops the server too.
+  load stops the server too. On a signal the script waits up to 30 s for the
+  server to exit (a server cleans up on TERM), then kills it, so nothing it started
+  outlives the job.
 - **The cluster-name and URL markers are on separate lines**: the monitor narrows a
   line to the first marker it matches.
 - **Watchers sleep through `nap`**, a background sleep plus `wait`, so killing a

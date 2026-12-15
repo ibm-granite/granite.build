@@ -13,7 +13,8 @@ Rewards come from upstream's verifiers (IFEval constraints, math answers, code
 tests, ...) plus two the image adds: `general_rm` and `general_identity_rm`, which
 score a reply with a reward model served by the
 `space://steps/serve/rm-server` step. Code rows (`code`, `code_stdio`) are
-scored by the `space://steps/serve/code-server` step.
+scored by the `space://steps/serve/code-server` step, which runs the model's
+programs unsandboxed as your user: read that step's Security section first.
 
 The step runs in its own image: the pinned Open-Instruct source, its locked
 training and generation stack (torch, DeepSpeed, Ray, vLLM, transformers), and the
