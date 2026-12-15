@@ -2,7 +2,7 @@
 # test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
-# DPK tokenization on BlueVela SLURM in IMAGE MODE (dpk_config.dpk_image set), i.e.
+# DPK tokenization on the site's SLURM in IMAGE MODE (dpk_config.dpk_image set), i.e.
 # the containerized Pyxis path. Modeled on
 # steps/data/dpk/skypilot/test-data/slurm-tok/buildtest.yaml, which runs the same
 # transform bare on the local Docker SLURM cluster.

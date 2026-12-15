@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-fms-hf-tuning
-  # fms-hf-tuning on IBM BlueVela over SLURM: both targets FSDP (fms-hf-tuning's
+  # fms-hf-tuning on a SLURM site: both targets FSDP (fms-hf-tuning's
   # FSDP1 defaults) on two H200s. SUCCESS proves: hfpull steps stage inputs onto
   # shared /proj, the image runs under Pyxis from the shared .sqsh cache, LoRA
   # trains under FSDP1 on a BOUND dataset and saves a NON-EMPTY adapter (the
@@ -10,7 +10,7 @@ granite.build:
   #
   # The base model is SmolLM2-135M, not -Instruct as on aws: hfpull pulls the
   # whole repo, and the Instruct repo's 1.7 GB of onnx exports got it OOM-killed
-  # in BlueVela's 1 GiB cpu-partition default before #659 sent hfpull's 10Gi
+  # in the site's 1 GiB cpu-partition default before #659 sent hfpull's 10Gi
   # (#597). The base repo has no chat template, so args.chat_template passes
   # SmolLM2-Instruct's ChatML template inline ({% raw %} keeps gbserver from
   # rendering it).

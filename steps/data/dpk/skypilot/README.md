@@ -190,7 +190,7 @@ backend is reachable:
 > build.yaml). Nothing exercises a two-target `env://` handoff end to end now; restore the
 > two-target form from git history if a handoff regression is ever suspected.
 
-> **Image mode is covered only on BlueVela**, not by `make test`: the local Docker SLURM
+> **Image mode is covered only on a real SLURM site with Pyxis** (the `slurm-templated` tests), not by `make test`: the local Docker SLURM
 > cluster has no Pyxis SPANK plugin and so cannot run container images at all, and the
 > current aws and kube fixtures are bare-node. Kube runs images natively, so a kube image
 > fixture is the natural local home for this coverage; it needs a public-DPK image built

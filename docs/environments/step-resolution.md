@@ -28,14 +28,14 @@ So to share one step among several environments, put it in a shared folder and l
 ```
 configurations/assets/environments/skypilot/      # no environment.yaml: its steps/ are shared
 ├── steps/
-│   └── digit/step.yaml          # shared: serves every env its environment_configs admit
+│   └── my-step/step.yaml        # shared: serves every env its environment_configs admit
 ├── kubernetes/
 │   ├── environment.yaml
 │   └── steps/
-│       └── digit/step.yaml      # kubernetes's own copy: wins over ../steps/digit for kubernetes
+│       └── my-step/step.yaml    # kubernetes's own copy: wins over ../steps/my-step for kubernetes
 └── slurm/
     └── local/
-        └── environment.yaml     # no steps/ of its own: gets the shared ../../steps/digit
+        └── environment.yaml     # no steps/ of its own: gets the shared ../../steps/my-step
 ```
 
 > **A misconfigured own step is an error.**  A step in an environment's own `steps/` whose `environment_configs` don't admit that environment (wrong class, or `subtypes` that exclude it) raises `Invalid step for its environment` when it would be the copy selected.  It is not skipped in favour of a shared copy, since a step placed in an environment's folder is meant for that environment.  If an earlier base supplies the step anyway, the misconfigured copy is never reached and nothing is reported.
@@ -48,14 +48,14 @@ A shared step serves **every** environment of a class its `environment_configs` 
 - A step's `environment_configs.<Class>` may declare an optional `subtypes` list.  **Empty (the default) = universal**, matching any env of that class (so builtins and general shared steps keep resolving everywhere).  A **non-empty** list restricts the step to environments whose `subtype` is one of the listed values (exact string match); an env with no `subtype` does not match such a step.  This applies wherever the step lives, including an environment's own `steps/` (where a mismatch is an error, above).  A step in one environment's own `steps/` doesn't need `subtypes` at all: its folder already limits it to that environment, which is how the steps under `skypilot/aws/steps/` and `home/environments/skypilot-lsf/steps/` are scoped.
 
 ```yaml
-# environments/skypilot/steps/digit/step.yaml — shared by kubernetes + slurm only
+# environments/skypilot/steps/aux/hf-export/step.yaml: shared by the slurm endpoints only
 environment_configs:
   Skypilot:
-    subtypes: [kubernetes, slurm]   # aws / lsf endpoints are excluded
+    subtypes: [slurm]   # kubernetes and aws endpoints are excluded
     ...
 ```
 
-So a single shared `skypilot/steps/digit` is resolved by `skypilot/kubernetes` and `skypilot/slurm/local` but is unresolvable for `skypilot/aws` and `skypilot/lsf/...`.  The filter is applied wherever a copy is found (space root, the ordered search, and the env-agnostic fallback), so a copy excluded by sub-type is never a candidate, whichever base it is in.
+So the shared `skypilot/steps/aux/hf-export` is resolved by `skypilot/slurm/local` and the templated `skypilot-slurm` environment, and is unresolvable for `skypilot/kubernetes` and `skypilot/aws`.  The filter is applied wherever a copy is found (space root, the ordered search, and the env-agnostic fallback), so a copy excluded by sub-type is never a candidate, whichever base it is in.
 
 ## Env-class matching against existing `environment_configs`
 

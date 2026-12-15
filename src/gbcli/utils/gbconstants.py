@@ -66,12 +66,10 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
 
 VPN_CONNECTION_ERROR_MESSAGE = "Make sure you are connected to the VPN and try again."
 
-ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.
-1. If the artifact was created from existing {PROJECT_NAME} artifacts: Use --origin or --origin-list
-2. If the artifact was created using a model under restricted use: Use --origin or --origin-list
-3. If the artifact was created using a model under non-restricted use: Use --certify-no-restrictions (this will log your certification)
-View the list of both unrestricted use and restricted-use models in the project documentation.
-For any help on how to use each option in more details see `gb artifact push --help`. For more information, ask a question in the `#llm-dot-build-users` channel."""
+ORIGIN_CERTIFY_MESSAGE = """❌ An artifact needs origin information, so its lineage can be tracked. Provide one of:
+1. --origin or --origin-list: the registered artifacts (UUID or URI) this one was created from. 'gb artifact push' also picks up an origin file that 'gb artifact download' left in --from-local.
+2. --certify-no-restrictions: certify that this artifact was not created from a model with restricted use. Your certification is recorded.
+See 'gb artifact push --help' or 'gb artifact register --help' for details. Questions: https://github.com/ibm-granite/granite.build/discussions"""
 
 
 ARTIFACT_LIST_HEADERS = [

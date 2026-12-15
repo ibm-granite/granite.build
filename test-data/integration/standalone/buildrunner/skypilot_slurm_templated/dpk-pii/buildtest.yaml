@@ -2,7 +2,7 @@
 # test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_pii.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
-# The shared `dpk` step running a real DPK transform (pii_redactor) on BlueVela
+# The shared `dpk` step running a real DPK transform (pii_redactor) on the site
 # SLURM (Skypilot), cpu partition, on the BARE launcher node (no dpk_image,
 # so no Pyxis — unlike the sibling 1step/2target fixtures).
 targets:
@@ -39,7 +39,7 @@ target_expectations:
 space_uri: ../../../../../../configurations/spaces/local
 # Happy-path run only. Cancellation on this environment is already covered by
 # test_1step.py's runner_cancellation; this fixture is about the dpk step
-# resolving and running on BlueVela SLURM, not about cancel/retry behavior.
+# resolving and running on the site's SLURM, not about cancel/retry behavior.
 tests:
   - runner
 # No simulated failure: the step fails the build on a DPK non-zero exit, so
@@ -47,7 +47,7 @@ tests:
 simulate_step_failure: false
 # REQUIRES the Slurm file-mount wrap-exemption fix in sky_patches.py; without it this fails in SkyPilot's file-mount stage (`sudo mkdir -p
 # /proj/...` needs a password on the compute node). See test_dpk_pii.py.
-# 60 minutes, rather than the 20-30 the sibling bluevela fixtures use. The
+# 60 minutes, rather than the 20-30 the sibling SLURM-site fixtures use. The
 # [pii-redactor] extra resolves to 125 packages including torch, flair, and
 # presidio (numpy pinned <1.29 by DPK's own constraint) and the transform
 # downloads a flair NER model on first use — that pip install alone measured

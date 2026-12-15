@@ -24,7 +24,7 @@ LOGIN_HOSTS:
 SSH_USER: "my-user"
 # The SSH identity, one of the two: NAME of the space secret holding the private key
 # (preferred), or "" and a key file on the gbserver host in SSH_IDENTITY_FILE.
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_KEY_SECRET: "CLUSTER_SSH_PRIVATE_KEY"
 SSH_IDENTITY_FILE: ""
 
 # ─── Filesystems ─────────────────────────────────────────────────────

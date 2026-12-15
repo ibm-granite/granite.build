@@ -401,7 +401,7 @@ slurm-teardown: ## Stop the local SLURM cluster
 ##@ Setup
 # Render the templated environments (configurations/templates/environments/<name>/)
 # from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
-# GB home's assets, as space://home/environments/<name>. The BlueVela build tests and
+# GB home's assets, as space://home/environments/<name>. The real-cluster build tests and
 # recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
 # no default); keep it out of this repo, e.g. in a private repo. See
 # configurations/templates/environments/README.md.

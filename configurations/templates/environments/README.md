@@ -119,7 +119,7 @@ Two cases the scripts can't see, which you fix by hand:
 The build tests that use these environments skip until the environment is rendered, saying to
 run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated_envs.py`). The
 check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
-CI/CD hosts, which have no cluster credentials. Today these are the BlueVela tests: the
+CI/CD hosts, which have no cluster credentials. Today these are the real-cluster tests: the
 `skypilot_slurm_templated/` integration tests under
 `test/integration/standalone/buildrunner/`, the native-LSF test
 `test/integration/standalone/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
@@ -132,7 +132,7 @@ The SLURM tests name no site values: the `skypilot-slurm` template renders `vari
 `build.yaml` files use `zone: "{{ environment.variables.CPU_PARTITION }}"` for a CPU-only target
 and `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"` for a GPU one (see
 [Environment variables](../../../docs/environments/README.md#environment-variables)). So they
-run on any site's rendering of the template. The SkyPilot-LSF tests still set BlueVela's queue,
+run on any site's rendering of the template. The SkyPilot-LSF tests still set one site's queue,
 cluster and GPU model (ibm-granite/granite.build#876). The native-LSF test names none: its queue
 and group come from the `lsf` environment's `config.lsf.bsub`, and the template also renders
 `QUEUE` and `GPU_MODEL` as `variables:` for tests that need them.

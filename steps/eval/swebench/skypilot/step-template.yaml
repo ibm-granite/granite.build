@@ -61,7 +61,9 @@ config:
   workers: "8"
   # Dataset: empty = the upstream dataset and commit this benchmark pins in
   # granite-evals (e.g. SWE-bench/SWE-bench_Verified for swebench-verified). A hub id
-  # or local path overrides it.
+  # or local path overrides it; on the swebench bridge a hub id must carry
+  # dataset_revision (a 40-hex commit -- an unpinned set floats with the Hub and
+  # is refused), and a local path needs no pin.
   dataset: ""
   dataset_revision: ""
   # Space-separated key=value benchmark options passed as --option, e.g.

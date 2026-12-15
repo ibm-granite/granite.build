@@ -2,8 +2,8 @@
 
 """Tests for SkyPilot HPC (slurm) control-plane SSH resilience.
 
-Covers the defenses added after a bluevela launch failed with
-``ValueError: Failed to get partitions for cluster bluevela`` whose real cause was
+Covers the defenses added after a SLURM-site launch failed with
+``ValueError: Failed to get partitions for cluster mycluster`` whose real cause was
 ``Connection timed out during banner exchange``:
 
 1. the retry classifier (``_is_transient_provision_error``) treats an SSH
@@ -30,7 +30,7 @@ from gbserver.environment.skypilot import (
 # 00cb68b4-1f58-4802-b802-adcf681e254a), ANSI colour codes included, since the
 # classifier sees the raw string.
 PROD_BANNER_FAILURE = (
-    "Failed to get partitions for cluster bluevela: sky.exceptions.CommandError: "
+    "Failed to get partitions for cluster mycluster: sky.exceptions.CommandError: "
     "Command scontrol show partitions -o failed with return code 255.\n"
     "\x1b[31mFailed to get Slurm partitions.\x1b[0m\n\n"
     "Connection timed out during banner exchange\n"
@@ -81,7 +81,7 @@ _GENERIC_NETWORK_MSGS = [
 
 
 @pytest.mark.parametrize("msg", _GENERIC_NETWORK_MSGS)
-@pytest.mark.parametrize("cloud", ["slurm", "slurm/bluevela", "SLURM"])
+@pytest.mark.parametrize("cloud", ["slurm", "slurm/mycluster", "SLURM"])
 def test_generic_network_error_is_transient_on_hpc(msg, cloud):
     """On the HPC SSH path these mean the control-plane SSH blipped — retry.
 
@@ -114,9 +114,9 @@ def test_hpc_cloud_does_not_rescue_auth_rejection():
     [
         # Auth rejections carry the same exit-255 vocabulary as the transient SSH
         # blips but will never succeed on retry, so they must stay fatal.
-        "Failed to get partitions for cluster bluevela: CommandError: Command "
+        "Failed to get partitions for cluster mycluster: CommandError: Command "
         "scontrol show partitions -o failed with return code 255.\n"
-        "ubuntu@bluevela: Permission denied (publickey,password).",
+        "ubuntu@mycluster: Permission denied (publickey,password).",
         "Host key verification failed.",
         "Too many authentication failures",
         "Permission denied, please try again.",
@@ -155,7 +155,7 @@ def test_auth_rejection_wins_over_transient_substring():
 class TestRemoteStacktraceLogging:
     """``_log_remote_stacktrace`` surfaces the SkyPilot API server's traceback.
 
-    Regression guard for the bluevela/SLURM failure that reported only
+    Regression guard for the SLURM-site failure that reported only
     ``OSError: [Errno 30] Read-only file system`` with no frames and no path:
     the exception crossed the API-server boundary, so ``exc_info=True`` had no
     ``__traceback__`` to render and the errno-only OSError carried no filename.
@@ -193,7 +193,7 @@ class TestIsTransientSshError:
         [
             # Unambiguously-SSH wording: a reason to fail over on any cloud.
             "Connection timed out during banner exchange",
-            "Failed to get partitions for cluster bluevela",
+            "Failed to get partitions for cluster mycluster",
             "Failed to get Slurm partitions.",
             "Failed to query Slurm jobs.",
             "kex_exchange_identification: Connection closed by remote host",
@@ -207,7 +207,7 @@ class TestIsTransientSshError:
         assert _is_transient_ssh_error(ValueError(msg), cloud="k8s") is True
 
     @pytest.mark.parametrize("msg", _GENERIC_NETWORK_MSGS)
-    @pytest.mark.parametrize("cloud", ["slurm", "slurm/bluevela", "SLURM"])
+    @pytest.mark.parametrize("cloud", ["slurm", "slurm/mycluster", "SLURM"])
     def test_generic_network_error_fails_over_on_hpc(self, msg, cloud):
         """Generic TCP/DNS wording is an SSH blip only on the HPC path — fail over."""
         assert _is_transient_ssh_error(ValueError(msg), cloud=cloud) is True
@@ -222,7 +222,7 @@ class TestIsTransientSshError:
         [
             # Capacity/resource failures ARE retried by the provision classifier,
             # but every login node hits them alike, so they must NOT rotate.
-            "Failed to acquire resources in normal for cluster bluevela",
+            "Failed to acquire resources in normal for cluster mycluster",
             "Failed to provision all possible launchable resources",
             "Resources unavailable",
         ],
@@ -236,7 +236,7 @@ class TestIsTransientSshError:
     @pytest.mark.parametrize(
         "msg",
         [
-            "ubuntu@bluevela: Permission denied (publickey,password).",
+            "ubuntu@mycluster: Permission denied (publickey,password).",
             "Host key verification failed.",
             "Too many authentication failures",
             "no such identity: /keys/id_rsa: No such file or directory",

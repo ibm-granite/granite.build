@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""DPK tokenization on BlueVela SLURM in IMAGE MODE (containerized Pyxis path).
+"""DPK tokenization on the site's SLURM in IMAGE MODE (containerized Pyxis path).
 
-Runs the shared `dpk` step's ``tokenization2arrow`` transform against the BlueVela
+Runs the shared `dpk` step's ``tokenization2arrow`` transform against the site
 SLURM environment (space://home/environments/skypilot-slurm, cpu partition)
 with ``dpk_config.dpk_image`` set to a prebaked DPK image from IBM Container
 Registry. This is the real-cluster counterpart of the step's own local fixture at
@@ -11,7 +11,7 @@ what differs is the environment and the image.
 
 **First image-mode coverage anywhere.** The dpk README records that ``dpk_image`` was
 "exercised only by render tests", because image mode needs the Pyxis SPANK plugin that
-``make slurm-setup``'s local Docker cluster does not install. BlueVela provides Pyxis
+``make slurm-setup``'s local Docker cluster does not install. The site provides Pyxis
 (proven by the sibling ``test_1step.py``), so this fixture closes that gap.
 
 **Complementary to the pii fixture, not a replacement.** The two dpk fixtures here
@@ -39,7 +39,7 @@ match, and failed with "No module named 'dpk_tokenization2arrow'".
 
 **Credentials.** The image is private, but granite.build supplies no registry
 credentials on this path (SkyPilot's ``_docker_login_config`` is not wired into
-``provision/slurm``, and the pull happens at provision time). The BlueVela nodes'
+``provision/slurm``, and the pull happens at provision time). The site's nodes'
 enroot already holds credentials for the ``cil15-shared-registry`` namespace —
 confirmed by the green runs. A registry auth error would mean that changed
 cluster-side. A ``ResourcesUnavailableError`` instead most likely means the image is
@@ -86,7 +86,7 @@ pytestmark = pytest.mark.templated_cluster
 @SKYPILOT_XDIST_GROUP
 @requires_templated_env("skypilot-slurm")
 class TestDPKImageSlurmTemplated(AbstractYamlBuildRunnerTest):
-    """dpk step in image mode: tokenization2arrow from a prebaked ICR image on BlueVela SLURM."""
+    """dpk step in image mode: tokenization2arrow from a prebaked ICR image on the site's SLURM."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""
