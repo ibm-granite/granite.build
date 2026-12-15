@@ -32,17 +32,28 @@ runs either BFCL version, `bfcl-v4` or `bfcl-v3`, from one image pair (its
 
 `make images REGISTRY=...` from this directory builds every family image from
 `<family>/Dockerfile.{gpu,cpu}` (build context: this directory; see the
-[Makefile](Makefile)). The steps themselves build nothing at run time: each picks
+[Makefile](Makefile)). Every family image builds `FROM` one of the shared
+base images ([images/base/README.md](images/base/README.md)): the base carries
+the system layer and the harness venv (the core's dependencies, plus the torch
+stack on GPU, plus vLLM in a venv of its own), so a family rebuild reinstalls
+only the family's own packages. `images/base/digests.mk` names the bases by
+digest (`EVAL_BASE_GPU` / `EVAL_BASE_CPU`); a family build refuses an empty
+reference or a base whose lock-hash label differs from this tree's, and a
+command-line override (`make image-bird EVAL_BASE_GPU=<ref>`) builds against
+a local base. The steps themselves build nothing at run time: each picks
 its pinned image (`config.image`, set by the recipe — e.g. the `IMAGE` /
-`IMAGE_CPU` parameters), serves the checkpoint with vLLM, and shells out to
+`IMAGE_CPU` parameters), serves the checkpoint with vLLM (through
+`GRANITE_EVALS_VLLM`, the vLLM venv's binary), and shells out to
 `granite-evals run <benchmark>` inside the job.
 
 Bumping a benchmark's behavior means editing `src/` or the family's
 `<family>/src/`, rebuilding the family image,
 pushing it (`make publish-image-<family> REGISTRY=quay.io/granitebuild`, and
 `publish-image-cpu-<family>` for its CPU image; `IMAGE_VERSION` defaults to the short
-SHA of the commit you build from, each publish first runs the vulnerability gate, and
-publishing refuses a tag that already exists), and re-pinning its tag in the recipe
+SHA of the commit you build from, each publish first runs the vulnerability gate,
+publishing refuses a tag that already exists, and after the push it attaches the
+image's SPDX SBOM to its digest; see [SBOMs](../README.md#sboms)), and re-pinning
+its tag in the recipe
 `parameters.yaml` — recipes under
 `recipes/evals/<family>/<benchmark>/skypilot/` choose which benchmarks a model
 family is scored on and own the image pins.
