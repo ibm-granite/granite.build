@@ -14,9 +14,14 @@ New public repository: on quay.io, with QUAY_API_TOKEN in the environment, a
 repository the registry reports absent is first created as public through quay's
 API (a repo created by a push is private, and SkyPilot pulls anonymously).
 
+SBOM: after the push, publish-image runs scripts/publish-sbom.sh on the pushed ref
+(#948) and fails, the image already pushed, when it fails; SKIP_SBOM=true skips it
+and `make sbom` runs it alone.
+
 Runs the real steps/common.mk against a throwaway step, with a fake `podman` and
-`curl` first on PATH that record their argv and stdin, and a fake
-`registry-tag-status.sh` that answers present / absent / unknown.
+`curl` first on PATH that record their argv and stdin, a fake
+`registry-tag-status.sh` that answers present / absent / unknown, and a fake
+`publish-sbom.sh` that records its argv and exits $FAKE_SBOM_RC.
 """
 
 import json
@@ -37,6 +42,10 @@ _LOGIN_VARS = (
     "PUBLISH_OVERWRITE",
     "DOCKER",
     "QUAY_API_TOKEN",
+    "SKIP_SBOM",
+    "SYFT_IMAGE",
+    "ORAS_IMAGE",
+    "SBOM_DIR",
 )
 _TOKEN = "s3cr3t-robot-token"
 _REF = "quay.io/org/steps/train/foo/skypilot:v1"
@@ -56,6 +65,13 @@ s="${FAKE_TAG_STATUS:-absent}"
 case "$*" in *--repository*) s="${FAKE_REPO_STATUS:-present}" ;; esac
 echo "$s"
 case "$s" in present) exit 0 ;; absent) exit 1 ;; *) exit 2 ;; esac
+"""
+
+# Stands in for steps/scripts/publish-sbom.sh: records its argv and the DOCKER and
+# image overrides it was given, then exits $FAKE_SBOM_RC (default 0).
+_FAKE_SBOM = """#!/bin/sh
+echo "$* DOCKER=$DOCKER SYFT_IMAGE=$SYFT_IMAGE ORAS_IMAGE=$ORAS_IMAGE" >> "$FAKE_LOG/sbom.calls"
+exit "${FAKE_SBOM_RC:-0}"
 """
 
 # Records argv, the stdin config (the Authorization header) and the request body
@@ -86,6 +102,9 @@ def step(tmp_path: pathlib.Path) -> pathlib.Path:
     status = steps / "scripts" / "registry-tag-status.sh"
     status.write_text(_FAKE_STATUS)
     status.chmod(0o755)
+    sbom = steps / "scripts" / "publish-sbom.sh"
+    sbom.write_text(_FAKE_SBOM)
+    sbom.chmod(0o755)
     step_dir = steps / "train" / "foo" / "skypilot"
     step_dir.mkdir(parents=True)
     (step_dir / "Makefile").write_text(
@@ -362,3 +381,62 @@ class TestPublishStepImageCheck:
     def test_podman_manifest_inspect_is_not_used(self, step, fakes):
         self._publish_step(step, fakes, FAKE_TAG_STATUS="present")
         assert not [c for c in _calls(fakes) if c.startswith("manifest")]
+
+
+class TestSbom:
+    """publish-image attaches the pushed image's SBOM; `make sbom` retries that."""
+
+    def test_the_sbom_follows_the_push(self, step, fakes):
+        proc = _publish(step, fakes)
+        assert proc.returncode == 0, proc.stderr
+        assert _calls(fakes) == [f"push {_REF}"]
+        assert _calls(fakes, "sbom") == [
+            f"{_REF} DOCKER=podman SYFT_IMAGE= ORAS_IMAGE="
+        ]
+
+    def test_make_variables_reach_the_script(self, step, fakes):
+        proc = _publish(
+            step, fakes, "DOCKER=podman", "SYFT_IMAGE=s:1", "ORAS_IMAGE=o:2"
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert _calls(fakes, "sbom") == [
+            f"{_REF} DOCKER=podman SYFT_IMAGE=s:1 ORAS_IMAGE=o:2"
+        ]
+
+    def test_a_failed_sbom_fails_the_publish_after_the_push(self, step, fakes):
+        proc = _publish(step, fakes, FAKE_SBOM_RC="1")
+        assert proc.returncode != 0
+        assert _calls(fakes) == [f"push {_REF}"]
+        assert "is pushed, but its SBOM was not attached" in proc.stderr
+        assert "make sbom" in proc.stderr
+
+    def test_skip_sbom_pushes_without_one(self, step, fakes):
+        proc = _publish(step, fakes, "SKIP_SBOM=true")
+        assert proc.returncode == 0, proc.stderr
+        assert _calls(fakes) == [f"push {_REF}"]
+        assert _calls(fakes, "sbom") == []
+        assert "WITHOUT an SBOM" in proc.stdout
+
+    def test_a_refused_push_attaches_nothing(self, step, fakes):
+        proc = _publish(step, fakes, FAKE_TAG_STATUS="present")
+        assert proc.returncode != 0
+        assert _calls(fakes, "sbom") == []
+
+    def test_make_sbom_runs_the_script_alone(self, step, fakes):
+        proc = _make(step, fakes, "sbom")
+        assert proc.returncode == 0, proc.stderr
+        assert _calls(fakes) == []
+        assert _calls(fakes, "sbom") == [
+            f"{_REF} DOCKER=podman SYFT_IMAGE= ORAS_IMAGE="
+        ]
+
+    def test_make_sbom_fails_when_the_script_does(self, step, fakes):
+        proc = _make(step, fakes, "sbom", FAKE_SBOM_RC="1")
+        assert proc.returncode != 0
+
+    def test_a_step_without_an_image_has_no_sbom(self, step, fakes):
+        (step / "Dockerfile").unlink()
+        proc = _make(step, fakes, "sbom")
+        assert proc.returncode == 0, proc.stderr
+        assert _calls(fakes, "sbom") == []
+        assert "no SBOM" in proc.stdout
