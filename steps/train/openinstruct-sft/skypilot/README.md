@@ -200,8 +200,20 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
-`oi-v0.3.0-13` adds the `--hf_rungs` patch to `finetune.py` and the rung watcher to
-`src/`; its packages are `-12`'s. Its scan result goes here once it is published.
+Result for `oi-v0.3.0-13` (trivy 0.76.2 and osv-scanner 2.7.1, both run 2026-12-15 on
+the published tag). `-13` adds the `--hf_rungs` patch to `finetune.py` and the rung
+watcher to `src/`. Its deb packages are `-12`'s, but three Python packages moved,
+because the build resolved them anew: `aiofile` 3.12.3 to 3.14.0 and `caio` 0.12.10 to
+1.0.0 (nothing in the venv requires `aiofile`), and `uncalled-for` 0.6.4 to 0.7.0 (a
+dependency of `fastmcp`).
+
+- trivy (CRITICAL+HIGH): 0 fixable CRITICAL. 49 CRITICAL have no fix, all in Ubuntu's
+  `linux-libc-dev`. 885 HIGH, 83 of them fixable, tracked in #567. That is `-11`'s
+  picture under a newer vulnerability DB.
+- OSV, over the venv's 314 Python packages: no CRITICAL; the three moved packages
+  have no advisory.
+- quay's scan of the pushed tag failed on quay's side ("The manifest for this tag
+  could not be scanned for vulnerabilities"), so the OSV check above stands in for it.
 
 Result for `oi-v0.3.0-12` (trivy 0.76.2 and osv-scanner 2.7.1,
 both run 2026-12-12): the same as `-11`'s below. `-12` adds only the finalize script
