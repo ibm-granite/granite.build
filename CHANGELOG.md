@@ -1216,11 +1216,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   memory, so the browser could show "Session not found or expired" or the CLI could poll
   `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
 - **nemoskills: `fetch_pinned` retry and `incomplete` parity (#797 §§5–6).** The
-  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries connect errors,
-  timeouts and 5xx a few times with backoff, keeps the sha256 check on the final body
-  and never retries 4xx. The `nemoskills` bridge's `run` now sets `incomplete: true`
-  when any generation failed (parity with `lm-eval`'s `incomplete`), with a note that
-  ns, not the bridge, scores failed rows as empty, wrong answers.
+  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries transport errors
+  (`NetworkError`/`RemoteProtocolError`), timeouts and 5xx a few times with backoff,
+  keeps the sha256 check on the final body and never retries 4xx. The
+  `nemoskills` bridge's `run` now sets `incomplete: true` when any generation
+  failed (parity with `lm-eval`'s `incomplete`) and always adds a note that ns,
+  not the bridge, scores failed rows as empty, wrong answers.
 
 ### Security
 
@@ -1264,7 +1265,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
-
 - **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
   redaction now redacts the value of any scheme whose credentials are not a single
   token (`Digest`, `Negotiate`, `AWS4-HMAC-SHA256`, ...) to the end of the line, not
@@ -1272,5 +1272,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Digest` stops only at `'` and `]` (its value may contain `"`), other multi-token
   schemes also stop at `"`. `Bearer`/`Basic`/`Token` and scheme-less values stay
   single-token (they stop at whitespace, quotes, comma or `]`).
-  `authorization:[ \t]*` stays newline-safe (a bare `Authorization:` followed by a
-  newline no longer redacts the next line's first word).
+  `authorization:[ \t]*` is still newline-safe (a bare `Authorization:` followed
+  by a newline still doesn't redact the next line's first word).

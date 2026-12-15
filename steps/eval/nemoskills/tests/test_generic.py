@@ -181,9 +181,62 @@ def test_authorization_multi_token_schemes_redacted_to_end_of_line():
     # Multi-token scheme stops at a closing quote, not after it
     assert redact('"Authorization: Negotiate abc def", "url": "https://h.example/x"') == \
         '"Authorization: Negotiate <redacted>", "url": "https://h.example/x"'
-    # Bare multi-token scheme with no value: only the scheme word is redacted,
-    # the next line is untouched
-    assert redact("Authorization: Negotiate \nnext line") == "Authorization: <redacted> \nnext line"
+    # Bare multi-token scheme with no value: the scheme word is kept, the
+    # next line is untouched (a scheme word is not a value)
+    assert redact("Authorization: Negotiate \nnext line") == "Authorization: Negotiate \nnext line"
+
+
+@pytest.mark.parametrize(
+    ("inp", "expected"),
+    [
+        # single-token Bearer/Basic/Token inside Authorization: header
+        ("Authorization: Bearer abc123", "Authorization: Bearer <redacted>"),
+        ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: Basic <redacted>"),
+        ("Authorization: Token tok123", "Authorization: Token <redacted>"),
+        # single-token stops at comma, quote, bracket, whitespace
+        ("Authorization: Bearer abc, next", "Authorization: Bearer <redacted>, next"),
+        ("Authorization: Bearer abc] next", "Authorization: Bearer <redacted>] next"),
+        ("Authorization: Bearer abc' next", "Authorization: Bearer <redacted>' next"),
+        ('Authorization: Bearer abc" next', 'Authorization: Bearer <redacted>" next'),
+        # scheme-less (no scheme) single-token, with trailing text
+        ("authorization: tok123456", "authorization: <redacted>"),
+        ("Authorization: tok123456 trailing", "Authorization: <redacted> trailing"),
+        ("Authorization: hf_abc123 trailing", "Authorization: <redacted> trailing"),
+        ("Authorization: sk-abc123 retrying", "Authorization: <redacted> retrying"),
+        ("Authorization: tok123, next", "Authorization: <redacted>, next"),
+        # quoted scheme-less and Bearer in JSON / Python repr
+        ('"Authorization: Bearer abc", "url": "https://h.example/x"', '"Authorization: Bearer <redacted>", "url": "https://h.example/x"'),
+        ("'Authorization: Bearer abc', 'next'", "'Authorization: Bearer <redacted>', 'next'"),
+        ('"authorization: tok123456", "url": "https://h.example/x"', '"authorization: <redacted>", "url": "https://h.example/x"'),
+        ('wget --header "Authorization: Bearer tok123" https://host/file', 'wget --header "Authorization: Bearer <redacted>" https://host/file'),
+        ("['-H', 'Authorization: Bearer abc']", "['-H', 'Authorization: Bearer <redacted>']"),
+        # Digest multi-token to end of line (may contain ", stops at ' and ])
+        ('Authorization: Digest username="u", nonce="abc", response="def"', 'Authorization: Digest <redacted>'),
+        ("'Authorization: Digest username=\"u\", nonce=\"abc\"' next", "'Authorization: Digest <redacted>' next"),
+        # other multi-token schemes to end of line, stop at " ' ]
+        ("Authorization: Negotiate YIIabcDEF==", "Authorization: Negotiate <redacted>"),
+        ("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=deadbeefcafe", "Authorization: AWS4-HMAC-SHA256 <redacted>"),
+        ('"Authorization: Negotiate abc def", "url": "https://h.example/x"', '"Authorization: Negotiate <redacted>", "url": "https://h.example/x"'),
+        ("'Authorization: Negotiate abc def' next", "'Authorization: Negotiate <redacted>' next"),
+        # bare scheme word with no credential: scheme word is not a value
+        ("Authorization:\nnext line", "Authorization:\nnext line"),
+        ("Authorization: Bearer \nnext line", "Authorization: Bearer \nnext line"),
+        ("Authorization: Digest \nnext line", "Authorization: Digest \nnext line"),
+        ("Authorization: Negotiate \nnext line", "Authorization: Negotiate \nnext line"),
+        ("Authorization: AWS4-HMAC-SHA256 \nnext line", "Authorization: AWS4-HMAC-SHA256 \nnext line"),
+        # standalone Bearer in prose and JSON
+        ("401: invalid bearer tok123 for https://h.example/x", "401: invalid bearer <redacted> for https://h.example/x"),
+        ('{"auth": "Bearer abc", "url": "https://h.example/x"}', '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'),
+    ],
+)
+def test_redact_authorization_contract(inp, expected):
+    """Contract: the credential is redacted; text after the credential that is
+    not part of it is kept. Covers Authorization: <scheme> <token> (single-
+    and multi-token schemes, scheme-less, quoted in JSON and Python repr,
+    followed by , \" ' ] or more text), standalone Bearer in prose/JSON, and
+    bare scheme word with no credential."""
+    redact = generic.guard["redact"]
+    assert redact(inp) == expected
 
 
 def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
@@ -241,6 +294,7 @@ def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
     monkeypatch.setattr("httpx.get", fake_connect_then_ok)
     assert generic.guard["fetch_pinned"](url) == body
     assert len(calls) == 3
+    assert sleeps == [1, 2]
     sleeps.clear()
 
     # Timeout retries then succeeds
@@ -255,6 +309,7 @@ def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
     monkeypatch.setattr("httpx.get", fake_timeout_then_ok)
     assert generic.guard["fetch_pinned"](url) == body
     assert len(calls) == 2
+    assert sleeps == [1]
     sleeps.clear()
 
     # ReadError (mid-download drop) retries — this is the transport-error gap
@@ -269,6 +324,7 @@ def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
     monkeypatch.setattr("httpx.get", fake_read_then_ok)
     assert generic.guard["fetch_pinned"](url) == body
     assert len(calls) == 2
+    assert sleeps == [1]
     sleeps.clear()
 
     # RemoteProtocolError retries
@@ -283,6 +339,7 @@ def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
     monkeypatch.setattr("httpx.get", fake_remote_then_ok)
     assert generic.guard["fetch_pinned"](url) == body
     assert len(calls) == 2
+    assert sleeps == [1]
     sleeps.clear()
 
 
@@ -295,25 +352,44 @@ def test_fetch_pinned_exhausts_retries(monkeypatch, tmp_path):
     sha = hashlib.sha256(b"ok").hexdigest()
     monkeypatch.setenv("GRANITE_NS_PINNED_URLS", json.dumps({url: [url, sha]}))
     monkeypatch.setenv("GRANITE_NS_READS", str(tmp_path / "reads.jsonl"))
-    monkeypatch.setattr("time.sleep", lambda s: None)
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
 
-    monkeypatch.setattr("httpx.get", lambda *a, **k: types.SimpleNamespace(status_code=500, content=b""))
+    calls: list[int] = []
+
+    def always_500(*a, **k):
+        calls.append(1)
+        return types.SimpleNamespace(status_code=500, content=b"")
+
+    monkeypatch.setattr("httpx.get", always_500)
     with pytest.raises(generic.guard["GuardError"], match="HTTP 500"):
         generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
+    sleeps.clear()
+    calls.clear()
 
     def always_connect(*a, **k):
+        calls.append(1)
         raise httpx.ConnectError("fail", request=None)
 
     monkeypatch.setattr("httpx.get", always_connect)
     with pytest.raises(generic.guard["GuardError"], match="ConnectError"):
         generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
+    sleeps.clear()
+    calls.clear()
 
     def always_read(*a, **k):
+        calls.append(1)
         raise httpx.ReadError("fail", request=None)
 
     monkeypatch.setattr("httpx.get", always_read)
     with pytest.raises(generic.guard["GuardError"], match="ReadError"):
         generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
 
     # guarded_urlopen converts GuardError to SystemExit with granite: prefix
     with pytest.raises(SystemExit, match="granite:"):
