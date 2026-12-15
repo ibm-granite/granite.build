@@ -1266,11 +1266,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
 - **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
-  redaction now redacts the value of any scheme whose credentials are not a single
-  token (`Digest`, `Negotiate`, `AWS4-HMAC-SHA256`, ...) to the end of the line, not
-  just its first word, so nonces and signatures are no longer left in the log:
-  `Digest` stops only at `'` and `]` (its value may contain `"`), other multi-token
-  schemes also stop at `"`. `Bearer`/`Basic`/`Token` and scheme-less values stay
-  single-token (they stop at whitespace, quotes, comma or `]`).
+  redaction now keeps at most one leading scheme word (if followed by whitespace
+  and more value) and redacts everything after it to the end of the line, stopping
+  only at a closing quote that matches the opening quote or at `]`; a single-token
+  (scheme-less) value is redacted entirely. This covers any scheme, including
+  unlisted vendor schemes like `ApiKey`, `Signature`, `MAC` or `PrivateToken`, and
+  over-redaction of trailing text on the same line is acceptable.
   `authorization:[ \t]*` is still newline-safe (a bare `Authorization:` followed
   by a newline still doesn't redact the next line's first word).

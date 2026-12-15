@@ -323,29 +323,59 @@ def redact(text):
     for key, value in os.environ.items():
         if len(value) >= 8 and any(w in key.upper() for w in SECRET_ENV_WORDS):
             text = text.replace(value, "<redacted>")
-    # A header value never spans a line, and a scheme word is not a value: an
-    # empty token (HF_TOKEN=) leaves "Authorization: Bearer " alone instead of
-    # eating the next line's first word. Digest and other multi-token schemes
-    # (Negotiate, NTLM, AWS4-HMAC-SHA256, HOBA, Mutual, VAPID, SCRAM-SHA-*)
-    # may contain spaces, commas and quotes — their values are redacted to the
-    # end of the line, stopping at a quote or ] (Digest's value may contain ",
-    # so it stops only at ' and ]); Bearer/Basic/Token and scheme-less values
-    # are single tokens and stop at whitespace, quotes, comma or ].
-    text = re.sub(
-        r"(?i)(authorization:[ \t]*)(digest[ \t]+)[^'\]\r\n]+",
-        r"\1\2<redacted>",
-        text,
-    )
-    text = re.sub(
-        r"(?i)(authorization:[ \t]*)((?:negotiate|ntlm|aws4-hmac-sha256|hoba|mutual|vapid|scram-sha-\d+)[ \t]+)[^'\"\]\r\n]+",
-        r"\1\2<redacted>",
-        text,
-    )
-    text = re.sub(
-        r"(?i)(authorization:[ \t]*)((?:bearer|basic|token)[ \t]+)?(?!(?:bearer|basic|token|digest|negotiate|ntlm|aws4-hmac-sha256|hoba|mutual|vapid|scram-sha-\d+)\b)(?![a-z0-9][a-z0-9_.-]*[ \t]+<redacted>)[^\s'\",\]\r\n]+",
-        r"\1\2<redacted>",
-        text,
-    )
+    # Authorization: after the colon and optional whitespace, keep at most one
+    # leading scheme word (if followed by whitespace and more value) and redact
+    # everything after it to the end of the line, stopping only at a closing
+    # quote that matches the opening quote or at ]. A single-token (scheme-less)
+    # value is redacted entirely. Over-redaction of trailing text is acceptable.
+    # A bare "Authorization:" or "Authorization: Bearer " with no value does not
+    # redact the next line.
+    _pat = re.compile(r"(?i)authorization:[ \t]*")
+    _scheme_pat = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*[ \t]+")
+    _out = []
+    _last = 0
+    for _m in _pat.finditer(text):
+        _start = _m.start()
+        _end = _m.end()
+        _out.append(text[_last:_end])
+        _opening = text[_start - 1] if _start > 0 and text[_start - 1] in ('"', "'") else None
+        if _opening == "'":
+            _terms = {"'", "]", "\r", "\n"}
+        elif _opening == '"':
+            _terms = {'"', "]", "\r", "\n"}
+        else:
+            _terms = {"]", "\r", "\n"}
+        _pos = _end
+        _sm = _scheme_pat.match(text, _pos)
+        _redact_start = None
+        if _sm:
+            _scheme_full = _sm.group(0)
+            _scheme_word = _scheme_full.strip()
+            _after_scheme = _pos + len(_scheme_full)
+            _has_value = _after_scheme < len(text) and text[_after_scheme] not in _terms
+            if not _has_value:
+                _out.append(_scheme_full)
+                _last = _after_scheme
+                continue
+            if any(c.isupper() for c in _scheme_word):
+                _out.append(_scheme_full)
+                _redact_start = _after_scheme
+            else:
+                _redact_start = _pos
+        else:
+            _redact_start = _pos
+        _end_idx = len(text)
+        for _i in range(_redact_start, len(text)):
+            if text[_i] in _terms:
+                _end_idx = _i
+                break
+        if _redact_start < _end_idx:
+            _out.append("<redacted>")
+            _last = _end_idx
+        else:
+            _last = _redact_start
+    _out.append(text[_last:])
+    text = "".join(_out)
     return re.sub(r"(?i)(bearer[ \t]+)[^\s'\",\]]+", r"\1<redacted>", text)
 
 
