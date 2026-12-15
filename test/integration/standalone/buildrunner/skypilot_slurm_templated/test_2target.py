@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Two bash-step targets on BlueVela SLURM (via Skypilot) with hf:// I/O.
+"""Two bash-step targets on the site's SLURM (via Skypilot) with hf:// I/O.
 
-`first` runs the generic `command` step against the BlueVela SLURM
+`first` runs the generic `command` step against the site's SLURM
 environment (space://home/environments/skypilot-slurm, resolved through this repo's
 public space — see the naming note in docs/environments/skypilot-slurm.md): it pulls an hf://
 dataset input, writes a real output file on the allocated compute node, and
@@ -12,7 +12,7 @@ reads the bound path, and registers its own hf:// output `out2`. This exercises
 cross-target output -> input binding over REAL HuggingFace pulls/pushes. Both
 targets run INSIDE a container image (`command_config.image` set → image_id
 docker:<image>), the SLURM containerized path that needs the Pyxis SPANK plugin
-BlueVela provides.
+the site provides.
 
 Because the hf:// URIs drive live HuggingFace pulls/pushes (real files, real
 uploads to ibm-research), this is @extended_testing_only and needs HF_TOKEN with
@@ -55,7 +55,7 @@ pytestmark = pytest.mark.templated_cluster
 # above buildtest.yaml's timeout_minutes (45); pyproject's global 1200s would kill it first
 @pytest.mark.timeout(3000)
 class TestSkypilotSlurmTemplated2Target(AbstractYamlBuildRunnerTest):
-    """Two hf:// command targets on BlueVela SLURM; target 2 binds target 1's output."""
+    """Two hf:// command targets on the site's SLURM; target 2 binds target 1's output."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""

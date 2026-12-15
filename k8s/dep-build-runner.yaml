@@ -41,8 +41,10 @@ spec:
       # Time between SIGTERM and SIGKILL on pod deletion (e.g. `gb build cancel`),
       # so the runner can tear down its workload and record the final status.
       terminationGracePeriodSeconds: {{ termination_grace_period_seconds }}
-      # Stay off subnets that can't reach BlueVela SSH: a sentinel pod labelled
-      # llmbuild/bluevela-ssh=broken marks its whole subnet (no-op without one).
+      # Stay off subnets that can't reach the cluster login nodes over SSH: a
+      # sentinel pod carrying the label below (=broken) marks its whole subnet
+      # (no-op without one). The label key belongs to that sentinel, which lives
+      # outside this repo, and changes only with it.
       # Pod anti-affinity, since cluster admission overwrites required node affinity.
       affinity:
         podAntiAffinity:
