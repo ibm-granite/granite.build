@@ -5,19 +5,24 @@ It proposes replacing NVIDIA NeMo-Skills with NeMo-Gym in the eval steps.
 
 ## 1. Why
 
-- NeMo-Skills is deprecated upstream. Commit `b123c1ac` (2026-12-03,
+- NeMo-Skills is deprecated upstream. Commit `b123c1ac` (2026-12-04,
   [NVIDIA-NeMo/Skills#1565](https://github.com/NVIDIA-NeMo/Skills/pull/1565))
   deprecates it in favour of [NeMo-Gym](https://github.com/NVIDIA-NeMo/Gym).
   Past that commit no fixes are expected.
 - `steps/eval/src/core/pyproject.toml` pins `nemo-skills` at
   `bcf059af` (`nemoskills` extra, also used by `ifbench` and `bird`) at
-  `litellm==1.84.10`. That version carries advisories we accept in
-  `steps/eval/scan-ignore` (issue #769). The acceptance cannot end without
-  leaving NeMo-Skills.
+  `litellm==1.84.10`. That version carries advisories accepted in
+  `steps/eval/scan-ignore` under issue #769 (the NeMo-Skills bump). No newer
+  NeMo-Skills pin can lift it: the latest commit on `main` is the deprecation
+  commit `b123c1ac` (2026-12-04,
+  [NVIDIA-NeMo/Skills#1565](https://github.com/NVIDIA-NeMo/Skills/pull/1565))
+  and it still pins `litellm==1.84.10`, and the repo has no GitHub releases.
 - `compute-eval` data under the NVIDIA Evaluation Dataset License is pulled
   into the published images via NeMo-Skills. Issue #947 tracks this; round 7
-  ([PR #995](https://github.com/granite-build/granite.build/pull/995)) deletes
-  the data at build time as a workaround, not a fix.
+  (open [PR #995](https://github.com/granite-build/granite.build/pull/995),
+  not yet merged) would delete the data at build time as a workaround, not a
+  fix — until it merges the data is still shipped in the `bird`, `ifbench`
+  and `nemoskills` images.
 - Issue #979 (laminair, cmadam) asks for a NeMo-Gym step that keeps
   NeMo-Skills only for backward compatibility, prioritising human-eval, mbpp,
   mmlu-pro, bigcodebench and gpqa so the recipes consolidated in #943 can move
@@ -72,16 +77,22 @@ steps already start (`GRANITE_EVALS_VLLM` in [src/core/granite_evals/serving.py]
 ### Python 3.13
 
 The eval GPU base is `FROM python:3.12-slim-bookworm` and the vLLM env
-requires `==3.12.*`. The core package allows `>=3.11.5`. Gym requires
-`>=3.13.14`. Options:
+declares `requires-python = "==3.12.*"` in
+`images/base/vllm/pyproject.toml` — a repo convention so the lock matches the
+base image's interpreter, not a statement about vLLM's own support. The core
+package allows `>=3.11.5`. Gym requires `>=3.13.14`. vLLM 0.33.0 on PyPI
+declares `requires_python = ">=3.11,<3.15"` and ships an abi3 (cp38) wheel, so
+it does support Python 3.13. Options:
 
 | Option | How | Trade-off |
 |---|---|---|
 | A — separate 3.13 env in the image | New venv at `/opt/nemogym` (like `/opt/vllm/.venv`), base stays 3.12 | Smaller blast radius, matches existing pattern, larger image, two Pythons |
-| B — bump base to 3.13 | `FROM python:3.13-slim-bookworm` for this family only (new base tag) | Simpler inside the image, but vLLM 0.33 does not support 3.13 — needs a vLLM upgrade or a separate base |
+| B — bump base to 3.13 | `FROM python:3.13-slim-bookworm` for this family only (new base tag) | Simpler inside the image; vLLM 0.33.0 does support 3.13, but bumping the shared bases to 3.13 means a new base image and relocking the vLLM env and core for 3.13, which touches every eval family if done for the shared bases — can be scoped to the nemogym family only |
 
 Recommended: **A** for the first implementation. It keeps the shared bases
-unchanged and isolates the risk. Revisit B when vLLM supports 3.13.
+unchanged and isolates the risk. B is viable — vLLM 0.33.0 supports 3.13 — and
+can be scoped to the nemogym family with a family-only base tag to avoid
+touching every family; revisit the choice in §6 Q3.
 
 ### Pinning and environments
 
@@ -112,24 +123,39 @@ wire the three Gym processes and the vLLM server.
 
 Benchmarks: human-eval, mbpp, mmlu-pro, gpqa, bigcodebench (including its
 grading — Gym ships it, we do not run it today). These unblock #943.
+`human-eval-tools` and `mbpp-tools` are variants of `human-eval`/`mbpp` and
+move with their base benchmark. `bigcodebench` has no recipe under
+`recipes/evals/nemoskills/` today — it is new in this phase.
 
-Exit: all five run on the SLURM environment, each passes §5 checks, recipes
-for them exist under the new layout and are referenced in `docs/dependency-licenses.md`.
+Exit: all five run on the SLURM environment, each passes §5 checks
+(bigcodebench exempt from check 2 per §5), recipes for them exist under the
+new layout and are referenced in `docs/dependency-licenses.md`.
 
 ### Phase 2 — remaining benchmarks, family by family
 
-Migrate the other 28 recipes that have a Gym counterpart (33 of 34 do;
-`browsecomp-plus` has no counterpart — see §6). Order: non-code benchmarks
-first, then code-execution and RULER last (they need sandbox and larger
-per-server envs).
+Migrate the other 29 recipes that have a Gym counterpart (33 of 34 do;
+`browsecomp-plus` has no counterpart — see §6; of the 33, 4 are already in
+Phase 1 — `human-eval`, `mbpp`, `mmlu-pro`, `gpqa` — leaving 29; `bigcodebench`
+is not among the 34 and is introduced in Phase 1). `human-eval-tools` and
+`mbpp-tools` move with `human-eval`/`mbpp` (they are tool-use variants of the
+same benchmark). Order: non-code benchmarks first, then code-execution and
+RULER last (they need sandbox and larger per-server envs).
 
 Exit: per-family green builds, parity and licence checks passing.
 
 ### Phase 3 — repin and retire
 
 Repin recipes to the new image tags, remove the `compute-eval` workaround
-added in #995, remove the `litellm==1.84.10` entries from
-`steps/eval/scan-ignore` (issue #769) where they are no longer needed, and
+conditioned on [#995](https://github.com/granite-build/granite.build/pull/995)
+being merged (that PR deletes `compute_eval/releases/` from the `bird`,
+`ifbench` and `nemoskills` images at build time with an assert; without it
+`steps/eval/nemoskills/Dockerfile.gpu` has no deletion and
+`docs/dependency-licenses.md` still describes the data as shipped — in that
+case add the deletion instead of removing a workaround), drop the
+`litellm@1.84.10` purl from the shared `GHSA-g5ff-637f-6q2m` entry in
+`steps/eval/scan-ignore` (issue #769 — the only `scan-ignore` line that lists
+`1.84.10`, alongside `1.80.0` and `1.82.6`; the other `litellm` entries are for
+`tau` at `1.82.6` and `mcpmark` at `1.80.0`) where it is no longer needed, and
 mark the old families deprecated. Old images stay published until every
 recipe that pins them is moved — no deletion in this phase.
 
@@ -145,7 +171,14 @@ recipe is switched:
    NeMo-Skills number for the same model and protocol. Suggested default:
    ±2 percentage points for accuracy/win-rate, or within the existing
    `pass@k` variance for `k>1`; record the reference model, the two scores
-   and the delta in the PR description.
+   and the delta in the PR description. `bigcodebench` has no NeMo-Skills
+   recipe under `recipes/evals/nemoskills/` and no baseline to compare against:
+   use published reference numbers for the same model/protocol where available,
+   or the existing OLMES BigCodeBench result in this repo
+   (`recipes/granite4-350m/*/code-eval` `olmes-bigcodebench` via
+   `space://steps/sage-eval`) where a comparable model run exists; otherwise
+   exempt it from this check, record why there is no baseline, and require
+   only a grading sanity check.
 3. **Scan gate** — `make scan-deps` and `make scan-image-nemogym` (and
    `scan-image-cpu-nemogym` if there is a CPU image) pass without new
    `scan-ignore` entries, or with entries justified as for the other families.
@@ -158,8 +191,12 @@ recipe is switched:
    or add a Gym benchmark for it?
 2. Should #451's agentic step and this family share one image? If so, which
    agent and sandbox defaults does the shared image carry?
-3. Python 3.13: confirm option A (separate env) vs B (base bump) and whether
-   the vLLM version can move to one that supports 3.13.
+3. Python 3.13: confirm option A (separate 3.13 venv in the image) vs B
+   (bump base to 3.13). vLLM 0.33.0 already supports 3.13
+   (`requires_python >=3.11,<3.15`, abi3 wheel); the `==3.12.*` in
+   `images/base/vllm/pyproject.toml` is a repo convention. B means a new base
+   tag and relocking the vLLM env and core for 3.13 — scoped to the nemogym
+   family's base only, or shared (which touches every eval family).
 4. How much of Gym's per-server env sprawl to ship — one venv per needed
    server, or a smaller shared venv where versions allow?
 5. `bigcodebench` grading details: which sandbox provider is canonical on the
@@ -173,8 +210,9 @@ recipe is switched:
   upstream churn with no stability guarantee.
 - Per-server envs (239 `pyproject.toml` files) are large to vendor and
   cache; image size and build time will grow.
-- Python 3.13 in a 3.12 base image adds operational complexity until vLLM
-  supports 3.13.
+- Python 3.13 in a 3.12 base image (option A) adds two-Python operational
+  complexity; option B avoids it but needs a new base tag and a 3.13 relock
+  of the vLLM env and core. vLLM 0.33.0 itself already supports 3.13.
 - Score parity may not hold exactly — prompts, grading and sandbox
   differences can shift numbers even when the benchmark name matches.
 - Sandbox on the SLURM environment (enroot/apptainer) needs validation for
