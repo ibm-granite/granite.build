@@ -4,31 +4,28 @@
 
 pytest only loads a conftest from a test's own directory and its parents, so a
 step test (``steps/<path>/<env>/test/...``, run by ``make test``) would otherwise
-miss everything ``test/conftest.py`` sets up: SPS secret loading from
-``GBTEST_SPS_IBMCLOUD_API_KEY`` (``IBM_CLOUD_API_KEY``, ``HF_TOKEN``, GitHub tokens,
-...), the GB* env baseline and restore, the mock-mode fixtures, the ``ibm``
-marker's credential check, the SkyPilot xdist grouping, and the stall watchdog.
+miss everything ``test/conftest.py`` sets up: loading the live tests' secrets
+(``HF_TOKEN``, GitHub tokens, ...) from the environment, ``.env.test`` and any
+``pytest_gbtest_load_test_env`` plugin (see ``libgbtest.live_env``), the ``requires_env``
+skips, the GB* env baseline and restore, the mock-mode fixtures, the SkyPilot xdist
+grouping, and the stall watchdog.
 
 It can't be pulled in with ``pytest_plugins`` (pytest rejects that outside the
 rootdir conftest) or ``import conftest`` (this file is also module ``conftest``).
 So it is loaded from its path under its own module name and registered as a
-plugin, under its path. pytest replays the historic hooks (``pytest_addoption``,
+plugin, under its path. pytest replays the historic hooks (``pytest_addhooks``, ``pytest_addoption``,
 ``pytest_configure``) for it, and its hooks apply everywhere. Its fixtures do
 not: pytest scopes the fixtures of a plugin whose name ends in ``conftest.py``
 to that file's directory (``test/``). So its fixtures are registered again in a
 second plugin, under a name that doesn't, which makes them global. The
 ``collect_ignore`` it defines is not applied: those paths are relative to
 ``test/``.
-
-One of its fixtures is overridden below: ``_check_test_env``, whose credential
-check for ``ibm``-marked tests doesn't fit step tests.
 """
 
 import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Iterator
 
 import pytest
 
@@ -104,33 +101,6 @@ def _fixtures_plugin(module: ModuleType) -> ModuleType:
         if not name.startswith(("pytest_", "__")):
             setattr(plugin, name, value)
     return plugin
-
-
-@pytest.fixture(autouse=True)
-def _check_test_env() -> Iterator[None]:
-    """Override ``test/conftest.py``'s guard of the same name for step tests.
-
-    Keeps its refusal to run as the PROD deployment but drops its
-    ``check_cloud_config()`` for ``ibm``-marked tests, which asserts that
-    ``IBM_CLOUD_API_KEY`` and a GitHub token are set. ``ibm`` step tests don't
-    use those: they run on the space ``make space`` renders (``type: local``
-    secret manager) and reach the cluster with an SSH key file, which each one
-    gates on with its own ``skipif`` (e.g. the lsf distill-* tests and the
-    slurm-templated tests of byoc and nemo-rl). A step test that does need the
-    IBM Cloud credentials (e.g. one whose space uses the ``ibmcloud`` secret
-    manager) should call ``libgbtest.utils.check_cloud_config()`` itself, so it
-    fails up front with a clear message. As the fixture closest to ``steps/``,
-    this one is used instead of the plugin's.
-
-    It does not cover the published copies under ``test/steps/``: those run
-    under ``test/conftest.py``'s own check, so an ``ibm`` one needs
-    ``IBM_CLOUD_API_KEY`` and a GitHub token, both of which
-    ``GBTEST_SPS_IBMCLOUD_API_KEY`` supplies.
-    """
-    from gbserver.types.constants import GB_ENVIRONMENT
-
-    assert GB_ENVIRONMENT != "PROD", "Refusing to run tests as the PROD deployment."
-    yield
 
 
 def pytest_addoption(

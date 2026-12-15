@@ -20,7 +20,7 @@ The implementation is [`Lsf`](../../src/gbserver/environment/lsf.py).
 ## Templated environment
 
 > **Work in progress.** The `lsf` template, the Lsf `command` step and the native-LSF build test
-> (`test/integration/ibm/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
+> (`test/integration/standalone/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
 > They have not yet run on an LSF cluster: that waits on a compute environment to verify the
 > build tests against (tracked in ibm-granite/granite.build#916).
 

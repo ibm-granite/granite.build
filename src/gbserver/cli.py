@@ -173,7 +173,9 @@ def gbserver(
     # current and future commands. No-op outside STANDALONE; idempotent within it.
     # command_standalone makes its own call with the space_dir it alone knows.
     from gbserver.commands.utils import check_and_init_for_standalone
+    from gbserver.types.deployment import warn_legacy_gb_environment
 
+    warn_legacy_gb_environment()
     _require_explicit_mode()  # before any standalone setup
     check_and_init_for_standalone()
     _require_shared_settings()

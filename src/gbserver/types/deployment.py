@@ -20,11 +20,12 @@ import functools
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from gbcommon.utils.env import parse_boolean
 
@@ -39,6 +40,9 @@ MODE_SHARED = "shared"
 _MODES = (MODE_STANDALONE, MODE_SHARED)
 
 ServerMode = Literal["standalone", "shared"]
+
+# One path segment: it names environments/<name> in the public space config repo.
+_ENV_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
 class GBServerDeploymentSettings(BaseModel):
@@ -98,9 +102,29 @@ class GBServerDeploymentSettings(BaseModel):
     require_prod_safe_artifacts: bool = False
     """Reject artifact registrations whose URI is not production-safe."""
 
+    files_environment: str = ""
+    """The LSF environment the ``/files`` API serves (``environments/<name>`` in
+    the public space config repo); unset disables the API."""
+
+    files_base: str = "/proj"
+    """The base directory holding ``/files`` folders on that environment."""
+
+    files_space_name: str = "public"
+    """The space whose secrets hold the SSH key the ``/files`` API logs in with."""
+
     # Capabilities advertised to clients (they gate which APIs the CLI uses).
     build_update: bool = True
     build_events: bool = True
+
+    @field_validator("files_environment")
+    @classmethod
+    def _check_files_environment(cls, value: str) -> str:
+        if value and (not _ENV_NAME.fullmatch(value) or value in (".", "..")):
+            raise ValueError(
+                f"files_environment {value!r} must be one path segment of "
+                "letters, digits, '.', '_' or '-'"
+            )
+        return value
 
 
 # Field -> env var. Existing variable names are kept where one already existed.
@@ -124,6 +148,9 @@ ENV_VARS: Dict[str, str] = {
     "image_repository": "GBSERVER_IMAGE_REPOSITORY",
     "user_secret_group": "GBSERVER_USER_SECRET_GROUP",
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
+    "files_environment": "GBSERVER_FILES_ENVIRONMENT",
+    "files_base": "GBSERVER_FILES_BASE",
+    "files_space_name": "GBSERVER_FILES_SPACE_NAME",
     "build_update": "GBSERVER_BUILD_UPDATE",
     "build_events": "GBSERVER_BUILD_EVENTS",
 }
@@ -148,6 +175,10 @@ EXPECTED_WHEN_SHARED = (
 )
 
 _warned_gb_environment = False
+# The GB_ENVIRONMENT value the process settings took a name/mode from; warned
+# about by the gbserver command (warn_legacy_gb_environment), not on import,
+# since the gb CLI imports these settings too and warns on its own.
+_legacy_in_use: Optional[str] = None
 
 
 def _parse_mode(value: str, source: str) -> str:
@@ -176,14 +207,15 @@ def _legacy_mode(legacy: str) -> str:
     return MODE_STANDALONE if legacy == "STANDALONE" else MODE_SHARED
 
 
-def _warn_gb_environment(value: str) -> None:
+def warn_legacy_gb_environment() -> None:
+    """Warn once if the process settings came from the deprecated GB_ENVIRONMENT."""
     global _warned_gb_environment
-    if not _warned_gb_environment:
+    if _legacy_in_use and not _warned_gb_environment:
         _warned_gb_environment = True
         logger.warning(
             "GB_ENVIRONMENT=%s is deprecated; set %s / %s (or the deployment config "
             "file) instead.",
-            value,
+            _legacy_in_use,
             ENV_VAR_MODE,
             ENV_VARS["deployment_name"],
         )
@@ -282,6 +314,8 @@ def _yaml_values(path: Path) -> Dict[str, Any]:
 
 def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
     """Resolve the settings from defaults, the YAML file and env."""
+    global _legacy_in_use
+    is_process_env = environ is None
     environ = os.environ if environ is None else environ
     values = _file_values(
         environ.get(ENV_VAR_DEPLOYMENT_CONFIG),
@@ -290,8 +324,10 @@ def load_deployment_settings(environ=None) -> GBServerDeploymentSettings:
     values.update(_env_values(environ))
 
     legacy = legacy_gb_environment(environ) or _legacy_name(values.get("env"))
-    if legacy and ("deployment_name" not in values or "mode" not in values):
-        _warn_gb_environment(legacy)
+    applies = bool(legacy) and ("deployment_name" not in values or "mode" not in values)
+    if is_process_env:
+        _legacy_in_use = legacy if applies else None
+    if applies:
         values.setdefault("deployment_name", legacy)
         values.setdefault("mode", _legacy_mode(legacy))
     # What the legacy names implied before these settings existed.

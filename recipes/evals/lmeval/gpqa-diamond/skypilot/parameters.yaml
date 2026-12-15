@@ -1,4 +1,4 @@
-# GPQA Diamond on BlueVela (SkyPilot / SLURM), lmeval family image -- the generic
+# GPQA Diamond on SkyPilot/SLURM, lmeval family image -- the generic
 # lm-eval bridge: lm-eval's own `gpqa_diamond_zeroshot` task (198 questions,
 # 4-choice), base-mode multiple choice over the served model's loglikelihoods,
 # acc_norm. The curated nemoskills-family `gpqa` benchmark (NeMo-Skills'

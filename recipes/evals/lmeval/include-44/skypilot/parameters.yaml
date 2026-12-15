@@ -1,4 +1,4 @@
-# include-44 on BlueVela (SkyPilot / SLURM), lmeval family image.
+# include-44 on SkyPilot/SLURM, lmeval family image.
 # Data: https://huggingface.co/datasets/CohereLabs/include-base-44 @ d2e1f6015f67a43c02a9a68db98e2298e2d6a660
 # (pinned in the image's code; fetch it into the HF cache with `make -C steps/eval prefetch HF_HOME=<cache>`).
 #

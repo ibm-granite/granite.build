@@ -351,11 +351,18 @@ The same step runs on a SkyPilot SLURM endpoint (for example
   ```yaml
   launcher_config:
     resources:
-      accelerators: "H200:2"
+      accelerators: "{{ environment.variables.GPU_TYPE }}:2"
       memory: "128"
   ```
 
-- **Match the partition's GPU type** (`bluevela` pins `h200`).
+- **Match the partition's GPU type.** `accelerators` becomes a typed GRES request
+  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that the
+  partition's GPU constraint allows.
+  Environments created from the `skypilot-slurm` template define `GPU_TYPE`, the
+  GPU model that the environment's GPU partition and its constraint schedule jobs
+  on, so request `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`.
+  In an environment that does not define `GPU_TYPE`, use the partition's GPU type
+  literally (for example `H200:<count>`).
 - **Inputs are staged by their own steps**: one hfpull job per `hf://` input.
   hfpull downloads the whole repo with parallel workers, large extra files (for
   example SmolLM2-135M-Instruct's onnx exports) included

@@ -234,15 +234,16 @@ def github_test_client(token: Optional[str] = GBSERVER_GITHUB_TOKEN) -> TestClie
     Returns:
         A TestClient for the gbserver API sending the token as a Bearer credential.
 
-    Raises:
-        AssertionError: if neither ``token`` nor $GITHUB_TOKEN is set.
+    Skips the calling test if neither ``token`` nor $GITHUB_TOKEN is set.
     """
     __tracebackhide__ = True  # Hide token during stack traces
-    if token == None or token == "":
+    if not token:
         token = os.environ.get("GITHUB_TOKEN")
-        assert (
-            token != None
-        ), "GBSERVER_GITHUB_TOKEN or GITHUB_TOKEN env var must be set to enable server authentication"
+        if not token:
+            pytest.skip(
+                "GBSERVER_GITHUB_TOKEN or GITHUB_TOKEN not set: export one or add it "
+                "to .env.test at the repo root"
+            )
     return TestClient(root_api, headers={"authorization": "Bearer " + token})
 
 

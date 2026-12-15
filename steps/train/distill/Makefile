@@ -93,14 +93,26 @@ SCAN_CACHE        ?= $(HOME)/.cache/gb-image-scan
 TRIVY_TIMEOUT     ?= 30m
 TRIVY_IMAGE       ?= ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 SKIP_SCAN         ?= false
+# After each push, the image's SPDX 2.3 SBOM is attached to its registry digest (#948):
+# ../../scripts/publish-sbom.sh scans the image with syft and attaches the result as an
+# OCI referrer with oras, keeping a copy under SBOM_DIR. A failure fails the publish with
+# the image already pushed; sbom-image-<x> retries just the SBOM. SKIP_SBOM=true (exactly
+# `true`) pushes without one. SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR are empty here so the
+# script's own pins and default apply; set them to override.
+SKIP_SBOM         ?= false
+SYFT_IMAGE        ?=
+ORAS_IMAGE        ?=
+SBOM_DIR          ?=
+PUBLISH_SBOM       = DOCKER='$(DOCKER)' PLATFORM='$(PLATFORM)' SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	SCAN_CACHE='$(SCAN_CACHE)' sh ../../scripts/publish-sbom.sh
 OSV_IMAGE         ?= ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
 
 image_ref = $(REGISTRY)/$(IMAGE_PREFIX)/$(1):$(IMAGE_VERSION)
 
-.PHONY: repin help test-in-image images publish-images scan-images scan-locks fix-locks $(addprefix fix-lock-,$(IMAGES)) $(addprefix image-,$(IMAGES)) $(addprefix publish-image-,$(IMAGES)) $(addprefix scan-image-,$(IMAGES)) $(addprefix scan-lock-,$(IMAGES))
+.PHONY: repin help test-in-image images publish-images scan-images scan-locks fix-locks $(addprefix fix-lock-,$(IMAGES)) $(addprefix image-,$(IMAGES)) $(addprefix publish-image-,$(IMAGES)) $(addprefix sbom-image-,$(IMAGES)) $(addprefix scan-image-,$(IMAGES)) $(addprefix scan-lock-,$(IMAGES))
 
 help:
-	@echo "Targets: images, scan-locks, fix-locks, scan-images, publish-images, repin, test-in-image, image-<x>, scan-lock-<x>, fix-lock-<x>, scan-image-<x>, publish-image-<x> (x: $(IMAGES))"
+	@echo "Targets: images, scan-locks, fix-locks, scan-images, publish-images, repin, test-in-image, image-<x>, sbom-image-<x>, scan-lock-<x>, fix-lock-<x>, scan-image-<x>, publish-image-<x> (x: $(IMAGES))"
 	@echo "Set REGISTRY (e.g. quay.io/granitebuild); IMAGE_VERSION defaults to the git short SHA ($(IMAGE_VERSION))."
 
 define require_registry
@@ -146,6 +158,17 @@ $(addprefix publish-image-,$(IMAGES)): publish-image-%: $(if $(filter true,$(SKI
 		esac; \
 	fi
 	$(DOCKER) push $(call image_ref,$*)
+	@if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[publish] SKIP_SBOM=true: $(call image_ref,$*) is published WITHOUT an SBOM; attach one later with 'make sbom-image-$*'."; \
+	else \
+		$(PUBLISH_SBOM) '$(call image_ref,$*)' || { echo "[publish] ERROR: $(call image_ref,$*) is pushed, but its SBOM was not attached (see above); retry with 'make sbom-image-$* REGISTRY=$(REGISTRY) IMAGE_VERSION=$(IMAGE_VERSION)'." >&2; exit 1; }; \
+	fi
+
+# sbom-image-<x>: attach the SBOM of an already published image to its digest, as
+# publish-image-<x> does after its push (a retry of that step).
+$(addprefix sbom-image-,$(IMAGES)): sbom-image-%:
+	$(require_registry)
+	@$(PUBLISH_SBOM) '$(call image_ref,$*)'
 
 # osv-scanner exits 1 on ANY finding (0 clean, 128 nothing scanned) and has no
 # severity filter, so its JSON goes through images/osv-gate.py, which prints the HIGH
