@@ -971,6 +971,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
+  `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
+  repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
+  example `gbserver create-spaces --spaces-path` file.
 - **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
   a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
   `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and
