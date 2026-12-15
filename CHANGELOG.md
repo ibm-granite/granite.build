@@ -1215,6 +1215,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSO login with several rest-server workers (#723).** Pending logins lived in one worker's
   memory, so the browser could show "Session not found or expired" or the CLI could poll
   `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
+- **nemoskills: `fetch_pinned` retry and `incomplete` parity (#797 §§5–6).** The
+  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries connect errors,
+  timeouts and 5xx a few times with backoff, keeps the sha256 check on the final body
+  and never retries 4xx. The `nemoskills` bridge's `run` now sets `incomplete: true`
+  when any generation failed (parity with `lm-eval`'s `incomplete`), with a note that
+  ns, not the bridge, scores failed rows as empty, wrong answers.
 
 ### Security
 
@@ -1259,14 +1265,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
   from this Dockerfile.
 
-- **nemoskills: Authorization redaction, wget retry and incomplete parity (#797 §§4–6).**
-  The guards' `Authorization` redaction now redacts a `Digest` value (or any
-  scheme's) to the end of the header, not just its first token, so the nonce
-  and response hash are no longer left in the log; `authorization:[ \t]*`
-  stays newline-safe (a bare `Authorization:` followed by a newline no longer
-  redacts the next line's first word). The `fetch_pinned` helper (`wget` shim
-  and `urlopen` guard) retries connect errors, timeouts and 5xx a few times
-  with backoff, keeps the sha256 check on the final body and never retries
-  4xx. The `nemoskills` bridge's `run` now sets `incomplete: true` when any
-  generation failed (parity with `lm-eval`'s `incomplete`), with a note that
-  ns, not the bridge, scores failed rows as empty, wrong answers.
+- **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
+  redaction now redacts the value of any scheme whose credentials are not a single
+  token (`Digest`, `Negotiate`, `AWS4-HMAC-SHA256`, ...) to the end of the line, not
+  just its first word, so nonces and signatures are no longer left in the log:
+  `Digest` stops only at `'` and `]` (its value may contain `"`), other multi-token
+  schemes also stop at `"`. `Bearer`/`Basic`/`Token` and scheme-less values stay
+  single-token (they stop at whitespace, quotes, comma or `]`).
+  `authorization:[ \t]*` stays newline-safe (a bare `Authorization:` followed by a
+  newline no longer redacts the next line's first word).

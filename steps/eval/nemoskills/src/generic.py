@@ -325,16 +325,25 @@ def redact(text):
             text = text.replace(value, "<redacted>")
     # A header value never spans a line, and a scheme word is not a value: an
     # empty token (HF_TOKEN=) leaves "Authorization: Bearer " alone instead of
-    # eating the next line's first word. Digest may contain spaces, commas and
-    # quotes — redact to end of line; others are single tokens and stop at
-    # whitespace, quotes, comma or ].
+    # eating the next line's first word. Any scheme whose credentials are not a
+    # single token (Digest, Negotiate, AWS4-HMAC-SHA256, ...) may contain
+    # spaces, commas and quotes — its value is redacted to the end of the line,
+    # stopping at a quote or ] (Digest's value may contain ", so it stops only
+    # at ' and ]); bearer/basic/token values and the
+    # scheme-less credential are single tokens and stop at whitespace, quotes,
+    # comma or ].
     text = re.sub(
         r"(?i)(authorization:[ \t]*)(digest[ \t]+)[^'\]\r\n]+",
         r"\1\2<redacted>",
         text,
     )
     text = re.sub(
-        r"(?i)(authorization:[ \t]*)((?:bearer|basic|token)[ \t]+)?(?!(?:bearer|basic|token|digest)\b)[^\s'\",\]\r\n]+",
+        r"(?i)(authorization:[ \t]*)(?!(?:bearer|basic|token)[ \t])([a-z0-9][a-z0-9_.-]*[ \t]+)[^'\"\]\r\n]+",
+        r"\1\2<redacted>",
+        text,
+    )
+    text = re.sub(
+        r"(?i)(authorization:[ \t]*)((?:bearer|basic|token)[ \t]+)?(?!(?:bearer|basic|token|digest)\b)(?![a-z0-9][a-z0-9_.-]*[ \t]+<redacted>)[^\s'\",\]\r\n]+",
         r"\1\2<redacted>",
         text,
     )

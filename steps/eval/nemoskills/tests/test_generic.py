@@ -137,7 +137,7 @@ def test_incomplete_is_true_when_any_generation_failed(tmp_path, monkeypatch):
     assert outcome["incomplete"] is True
 
 
-def test_bearer_redaction_preserves_trailing_diagnostic_text(monkeypatch):
+def test_bearer_redaction_preserves_trailing_diagnostic_text():
     """A prose or JSON line with 'bearer <token>' must keep everything after
     the token (a URL, a comma, ...): only the token itself is sensitive."""
     redact = generic.guard["redact"]
@@ -147,9 +147,10 @@ def test_bearer_redaction_preserves_trailing_diagnostic_text(monkeypatch):
     assert redact(jline) == '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'
 
 
-def test_authorization_redaction(monkeypatch):
-    """Authorization header redaction: Digest is fully redacted, other schemes
-    stop at whitespace/quotes/comma, and bare headers do not eat next line."""
+def test_authorization_redaction():
+    """Authorization header redaction: multi-part schemes are redacted to the
+    end of the line, bearer/basic/token and scheme-less values stop at
+    whitespace/quotes/comma, and bare headers do not eat the next line."""
     redact = generic.guard["redact"]
     # Digest — value contains spaces, commas and quotes, fully redacted
     digest = 'Authorization: Digest username="u", nonce="abc", response="def"'
@@ -167,6 +168,22 @@ def test_authorization_redaction(monkeypatch):
     # Bearer token inside Authorization stops at comma/quote/bracket
     assert redact('Authorization: Bearer abc, next') == 'Authorization: Bearer <redacted>, next'
     assert redact("Authorization: Bearer abc] next") == "Authorization: Bearer <redacted>] next"
+
+
+def test_authorization_multi_token_schemes_redacted_to_end_of_line():
+    """Multi-part credentials (AWS4 signature, Negotiate blob) contain spaces
+    and commas; the whole value is sensitive, not just its first word."""
+    redact = generic.guard["redact"]
+    aws = ('Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, '
+           'SignedHeaders=host, Signature=deadbeefcafe')
+    assert redact(aws) == 'Authorization: AWS4-HMAC-SHA256 <redacted>'
+    assert redact('Authorization: Negotiate YIIabcDEF==') == 'Authorization: Negotiate <redacted>'
+    # Multi-token scheme stops at a closing quote, not after it
+    assert redact('"Authorization: Negotiate abc def", "url": "https://h.example/x"') == \
+        '"Authorization: Negotiate <redacted>", "url": "https://h.example/x"'
+    # Bare multi-token scheme with no value: only the scheme word is redacted,
+    # the next line is untouched
+    assert redact("Authorization: Negotiate \nnext line") == "Authorization: <redacted> \nnext line"
 
 
 def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
