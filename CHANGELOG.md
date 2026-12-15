@@ -246,6 +246,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
+  They say to check that the server is running and reachable, and that `gb config view` shows
+  the right server. `gb version` reports an error the server returned as that error, rather
+  than as a connection failure.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression

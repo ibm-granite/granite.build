@@ -67,7 +67,7 @@ USER_NOT_LOGGED_IN_ERROR_MESSAGE = (
 # Appended to "can't reach the server" errors.
 SERVER_CONNECTION_HINT = (
     "Check that the server is running and reachable, and that "
-    "`gb config current-context` points at it."
+    "'gb config view' shows the right server."
 )
 
 ORIGIN_CERTIFY_MESSAGE = f"""🚨 New Requirement: To track artifacts from models with restricted use, you must provide one of the following when pushing an artifact.

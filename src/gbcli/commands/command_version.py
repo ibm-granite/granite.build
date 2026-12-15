@@ -85,10 +85,14 @@ def cli(ctx, check_updates, client, format, quiet):
                     reason = callback_args.get("reason", "")
                     if "The token is invalid" in reason:
                         error_message = "GitHub token is invalid. Please reauthenticate by obtaining a new token with auth login."
-                    else:
+                    elif SERVER_CONNECTION_HINT in reason:
                         error_message = (
                             f"Unable to connect to the server. {SERVER_CONNECTION_HINT}"
                         )
+                    else:
+                        # The server answered (e.g. an HTTP error): say what it
+                        # returned rather than blaming the connection.
+                        error_message = reason
                     click.echo(
                         f"{erase_sequence}{error_message}",
                         err=True,
