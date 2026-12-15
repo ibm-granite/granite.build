@@ -988,7 +988,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default, no CUDA), all three call sites, and the guard (inf, NaN, finite, `None`);
   its source-lifted tests run anywhere, and its real-trainer tests need torch, so they
   run in the GPU image (`make test-in-image`). Rollout: the fix reaches a run once the
-  distill images are rebuilt and the steps repinned.
+  distill images are rebuilt and the steps repinned. The steps are pinned to the images
+  built at `b5ff181f`, and so are the SLURM build-test fixtures that #836 added for the
+  distill steps and `hf-export`.
 
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
