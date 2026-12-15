@@ -901,7 +901,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars
   distributing them — and no curated benchmark uses them. Each of the six family Dockerfiles
   (`steps/eval/{bird,ifbench,nemoskills}/Dockerfile.{gpu,cpu}`) now deletes the directory from
-  the venv in the same `RUN` that syncs the extras (a same-layer deletion, so the data never
+  the venv in every `RUN` that syncs the extras (a same-layer deletion, so the data never
   lands in an image layer), and asserts after the install layer that it is absent, so a
   nemo-skills bump cannot bring it back unnoticed; an offline unit test
   (`test/unit/asset/test_eval_compute_eval_data.py`) checks all six Dockerfiles keep both.

@@ -68,11 +68,12 @@ def test_every_extras_sync_deletes_compute_eval_releases_in_layer(dockerfile):
     syncs = [r for r in _runs(dockerfile.read_text()) if "uv sync" in r]
     assert syncs, f"{dockerfile} has no `uv sync` layer"
     for sync in syncs:
+        last_sync = sync.rfind("uv sync")
         for piece in (_VENV_PYTHON, _RESOLVE, _REMOVE, _VERIFY):
-            assert piece in sync, (
-                f"{dockerfile}: the `uv sync` layer\n{sync}\ndeletes "
-                f"compute_eval/releases in the same RUN, but is missing the "
-                f"{piece!r} the removal is built from (#947)"
+            assert piece in sync[last_sync:], (
+                f"{dockerfile}: the `uv sync` layer\n{sync}\nmust delete "
+                f"compute_eval/releases after its last sync, but {piece!r} "
+                f"is missing there (#947)"
             )
 
 
