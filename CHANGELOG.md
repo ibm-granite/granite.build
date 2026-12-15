@@ -216,6 +216,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The eval recipes and build tests pin the `f866aa72` eval images (#881).** All 19
+  family images, rebuilt on the shared vLLM 0.33.0 base images from #877 (#768, #784);
+  189 image references in recipes/evals and the eval steps' build tests move to
+  `f866aa72`, and no older eval image tag is left in the tree.
+
 - **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
   IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
   `test/integration/standalone/buildrunner/lsf/`, and
@@ -1228,7 +1233,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `error_description` was put into the HTML unescaped; it is now escaped.
 - **Eval step images: security baseline and a publish gate (#764).** All 19 images
   under `quay.io/granitebuild/steps/eval/<family>/images/{gpu,cpu}` were rebuilt, and the
-  recipes now pin `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`). The images:
+  recipes pinned `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`); they now pin
+  `f866aa72` (#881). The images:
   - start from a base pinned by digest and take Debian security updates;
   - ship no compiler in the CPU images, and no pip or uv cache in any;
   - raise the shared lock's vulnerable packages to their fixes, and drop wandb, which
