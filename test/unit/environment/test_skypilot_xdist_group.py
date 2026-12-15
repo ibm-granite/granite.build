@@ -128,8 +128,8 @@ def _test_items(module: types.ModuleType) -> dict[str, list[pytest.Mark]]:
     """Each test pytest would collect from a module, with the marks it carries.
 
     As pytest applies them: the module's marks, the class's marks through its
-    MRO, and the function's (order doesn't matter here, only the set). Classes named ``Test*`` and functions named ``test*``, defined
-    in the module itself.
+    MRO, and the function's (order doesn't matter here, only the set). Classes
+    named ``Test*`` and functions named ``test*``, defined in the module itself.
     """
     module_marks = _own_marks(module)
     items: dict[str, list[pytest.Mark]] = {}
@@ -166,11 +166,15 @@ def test_ibm_skypilot_build_tests_use_the_skypilot_group():
     (``make integration-test`` selects on it), so the conftest hook doesn't
     regroup them. This imports each module and reads the marks pytest applies
     to each test, so mark constants, base classes and module ``pytestmark``
-    count, and comments and docstrings don't.
+    count, and comments and docstrings don't. Only modules that mention the
+    ``ibm`` mark are imported: the others are covered above, and many run
+    reachability probes (ssh, kubectl) at import time.
     """
     wrong = {}
     checked = 0
     for path in sorted(_skypilot_fixture_test_modules()):
+        if not _IBM_MARK.search(path.read_text()):
+            continue
         for item, marks in _test_items(_load(path)).items():
             if not any(m.name == "ibm" for m in marks):
                 continue
