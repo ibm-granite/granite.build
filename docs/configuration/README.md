@@ -33,7 +33,7 @@ The variables an operator most often sets. (Full grouped list in [environment-va
 | `GBSERVER_SQL_HOST` / `_PORT` / `_DBNAME` / `_SCHEMA` / `_USER` / `_PASSWD` | PostgreSQL connection (when `GBSERVER_METADATA_STORAGE=sql`). |
 | `GBSERVER_EVENT_PUBLISHING_ENABLED` | Publish build events (default `false`; standalone `true`). |
 | `GBSERVER_NATS_EMBEDDED` | Start an embedded NATS server (standalone default `true`); otherwise set `RABBITMQ_HOST` + `GBSERVER_RABBITMQ_MGMT_*` for RabbitMQ. |
-| `GBSERVER_IMAGE_TAG` / `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | Build-runner and monitoring-sidecar image tags (IBM/Kubernetes deployments). |
+| `GBSERVER_IMAGE_TAG` / `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | Build-runner and monitoring-sidecar image tags (Kubernetes deployments); the repository is the `GBSERVER_IMAGE_REPOSITORY` [deployment setting](deployment.md#images), with the sidecar beside it. |
 
 Credentials themselves are resolved per space by a [secret manager](../secrets/README.md), not set here.
 

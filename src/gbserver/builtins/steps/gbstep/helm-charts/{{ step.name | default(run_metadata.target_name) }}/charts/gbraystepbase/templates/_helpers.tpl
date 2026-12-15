@@ -231,7 +231,7 @@ spec:
     ) 
     }}
     - name: sidecar
-      image: "{{ .Values.k8s.monitoring_sidecar_image }}"
+      image: "{{ required "no monitoring sidecar image: set GBSERVER_IMAGE_REPOSITORY on the server; the sidecar is gb-sidecar-monitoring beside it (needed by sidecar_monitor and event_monitor)" .Values.k8s.monitoring_sidecar_image }}"
       env:
       - name: MESSAGING_TYPE
         value: {{ .Values.k8s.messaging.type }}

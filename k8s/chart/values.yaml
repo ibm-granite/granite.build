@@ -18,7 +18,7 @@ generateResourcesForLLMBBackendCluster: true
 deploymentSettings:
   GBSERVER_MODE: shared
   GBSERVER_DEPLOYMENT_NAME: ""             # REQUIRED: a label, e.g. "prod"
-  GBSERVER_IMAGE_REPOSITORY: ""            # REQUIRED for the k8s job runner: the gbserver image, no tag
+  GBSERVER_IMAGE_REPOSITORY: ""            # REQUIRED for the k8s job runner: the gbserver image, no tag (the sidecar is gb-sidecar-monitoring beside it)
   GBSERVER_BUILDRUNNERJOB_NAMESPACE: ""    # namespace for build-runner jobs
   GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML: k8s/dep-build-runner.yaml
   GBSERVER_PUBLIC_SPACE_GIT_URI: ""        # the public space's repo
@@ -53,7 +53,7 @@ deployments:
   enable: true
   # enable: false
   image: ""            # REQUIRED: <registry>/<repo>/gbserver:<tag>
-  imagePullSecrets: []
+  imagePullSecrets: []  # also passed to build-runner jobs (GBSERVER_IMAGE_PULL_SECRETS)
   buildWatcher:
     enable: true
     # enable: false

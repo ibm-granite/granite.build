@@ -51,6 +51,7 @@ from gbserver.types.constants import (
 from gbserver.types.deployment import forwarded_settings_env
 from gbserver.types.status import Status
 from gbserver.utils.logger import get_logger
+from gbserver.utils.step_image import image_without_tag
 from gbserver.utils.template import fill_template
 from gbserver.utils.utils import sanitize_k8s_label_value
 
@@ -102,8 +103,11 @@ class BuildRunnerJob(AbstractBuildRunner):
             "or GBSERVER_IMAGE_REPOSITORY"
         )
         if GBSERVER_GBSERVER_IMAGE_TAG is not None:
-            image_without_tag, _ = self.override_image.split(":")
-            self.override_image = image_without_tag + ":" + GBSERVER_GBSERVER_IMAGE_TAG
+            self.override_image = (
+                image_without_tag(self.override_image)
+                + ":"
+                + GBSERVER_GBSERVER_IMAGE_TAG
+            )
         logger.info("self.override_image: %s", self.override_image)
         # Load the deployment yaml template
         deployment_path = Path(
@@ -141,6 +145,7 @@ class BuildRunnerJob(AbstractBuildRunner):
             "build_workspace_pvc_name": BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
             "configmap_name": BUILDRUNNERJOB_CONFIGMAP_NAME,
             "termination_grace_period_seconds": BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
+            "image_pull_secrets": constants.DEPLOYMENT_SETTINGS.image_pull_secrets,
             "build_runner_extra_env_vars": build_runner_extra_env_vars,
         }
         logger.info("self.build_runner_data: %s", self.build_runner_data)
