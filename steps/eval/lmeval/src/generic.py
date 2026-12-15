@@ -33,24 +33,39 @@ Options (all through ``--option`` / the step's ``options`` config):
   generation kwargs, e.g. ``gen_kwargs=temperature=0.6,max_gen_toks=2048``.
   Values are int/float when they parse, else percent-decoded strings
   (``%2C`` a comma, ``%20`` a space -- the ``stop=`` convention),
-  ``do_sample`` as ``true``/``false``; applies to chat-mode generation only.
-  ``model``, ``messages``, ``prompt`` and ``stop`` are refused: the request
-  sets them itself (a task's stop strings are ``until=``).
+  ``do_sample`` as ``true``/``false``; applies to chat-mode generation only,
+  and is refused at startup when no task in the selection runs in chat mode
+  (``mode=base``, or an all-loglikelihood ``mode=auto`` selection): it would
+  change nothing but the run-dir name. ``model``, ``messages``, ``prompt``
+  and ``stop`` are refused: the request sets them itself (a task's stop
+  strings are ``until=``).
 * ``thinking``: ``off`` (default) or ``on``, chat mode only. Before the
   server starts, the bridge renders the checkpoint's chat template on a
-  fixed message with each known switch (``enable_thinking``, Granite 3.x's
-  ``thinking``) set true and false; a switch is a kwarg whose two renders
-  differ (the tokenizer's think tokens are recorded as a hint only). It
-  prints one status line saying which, e.g. ``thinking=off (default); this
-  checkpoint's chat template has a thinking switch (enable_thinking), pass
-  thinking=on to use it``, and records the probe in
-  ``details.thinking_switch``. Requests then set that switch
-  (``chat_template_kwargs.<switch>=false``, or ``true`` with ``thinking=on``);
-  a template without one gets no kwarg, and ``thinking=on`` is refused
-  there (nothing to turn on). A template that cannot be read falls back to
-  ``enable_thinking``. With thinking on, a chat task that sets no
-  ``max_gen_toks`` or ``max_tokens`` (and none in ``gen_kwargs``) gets a
-  32768-token budget (chat_if's ``CARD_SAMPLING``): lm-eval's default of 256
+  fixed message with each known switch on each of its sides -- the bool
+  switches (``enable_thinking``, Granite 4.x; ``thinking``, Granite 3.x)
+  set true and false, the level switch ``reasoning_effort`` at each of its
+  levels; a switch is a kwarg whose renders differ, a level switch's sides
+  the levels whose render does and does not open a thought (the tokenizer's
+  think tokens are recorded as a hint only). It prints one status line
+  saying which, the CLI's own ``granite-evals:`` way (always shown, not
+  through the logger), e.g. ``thinking=off (default); this checkpoint's
+  chat template has a thinking switch (enable_thinking), pass thinking=on
+  to use it``, and records the probe in ``details.thinking_switch``.
+  Requests then set every switch found, not just the first (a template
+  that reads both ``enable_thinking`` and ``thinking`` gets both): bool
+  switches as ``chat_template_kwargs.<switch>=false``, or ``true`` with
+  ``thinking=on``; a level switch as the level the probe classified on
+  that side. A template that cannot be read is refused: the chat endpoint
+  renders every request with it, so a chat-mode task has nothing to render
+  (run ``mode=base``). One whose default render already thinks, with no
+  switch that turns it off, is refused under ``thinking=off`` (default or
+  given): the thought cannot be stopped, and the text-stop check below
+  would not run -- ``thinking=on`` runs it, with its checks. A template
+  with no switch gets no kwarg, and ``thinking=on`` is refused there
+  (nothing to turn on). With thinking on, a chat task that
+  sets no ``max_gen_toks`` or ``max_tokens`` (and none in ``gen_kwargs``)
+  gets a 32768-token budget (chat_if's ``CARD_SAMPLING``): lm-eval's
+  default of 256
   ends a Granite thought before its ``</think>``, and the server's
   reasoning parser then returns no content. ``thinking=on`` with a task
   that stops on text (any stop but a special token such as ``</s>`` or
@@ -61,6 +76,11 @@ Options (all through ``--option`` / the step's ``options`` config):
   is the harness's own protocol for its generation tasks.
 * ``max_failed_frac`` (default 0.05, in [0, 1]; ``num_fewshot`` and it are
   checked at startup): see the response check below.
+* ``max_retries`` (default 5) and ``request_timeout`` (default 3600
+  seconds): the request adapters' retry count and per-request timeout,
+  checked at startup with the other numbers (``max_retries`` a whole
+  number of 0 or more, ``request_timeout`` of at least 1 second) -- not
+  cast silently once the server is up.
 * ``metric``: the primary metric to report, for every task (e.g.
   ``acc_norm``), or one exact results key ``<metric>,<filter>`` (e.g.
   ``exact_match,strict-match``) to pick a filter. Unset uses each task's own
@@ -203,21 +223,34 @@ def text_stops(until: Any) -> list[str]:
 # reads thinking.
 THINKING_SWITCHES = ("enable_thinking", "thinking")
 THINK_TOKENS = ("<think>", "</think>")
+# The token a template opens a thought with (THINK_TOKENS[0]; the closing
+# one only says a thought happened, not that one is starting).
+THINK_START = THINK_TOKENS[0]
+# A level-valued switch (a reasoning effort, not a bool), with the levels
+# the probe tries, in order.
+LEVEL_SWITCHES = {"reasoning_effort": ("none", "low", "medium", "high")}
 PROBE_MESSAGES = [{"role": "user", "content": "What is 2 + 2?"}]
 
 
 def chat_template_thinking(model: str) -> dict[str, Any]:
     """Whether ``model``'s chat template has a thinking switch: the template
     rendered on a fixed message with each of THINKING_SWITCHES set True and
-    False; a switch is a kwarg whose two renders differ, and ``default`` says
-    which of them the template renders with no kwarg. The tokenizer's think
-    tokens are recorded as a hint only (a template may carry them with no
-    switch). Never raises: an unreadable template is recorded in ``error``.
-    Separate function so tests can fake it."""
+    False, and each LEVEL_SWITCHES kwarg at each of its levels; a switch is
+    a kwarg whose renders differ. Each switch's entry says which side the
+    template renders with no kwarg (``default``) and the value to set for
+    each side (``on``/``off``: True and False for a bool switch; for a
+    level switch, the levels whose render does and does not open a thought,
+    THINK_START -- None when no level is on that side). ``always_thinks``
+    says the default render thinks and no switch can turn it off. The
+    tokenizer's think tokens are recorded as a hint only (a template may
+    carry them with no switch). Never raises: an unreadable template is
+    recorded in ``error`` (the run is then refused). Separate function so
+    tests can fake it."""
     out: dict[str, Any] = {
         "switch": None,
         "switches": {},
         "think_tokens": [],
+        "always_thinks": False,
         "error": None,
     }
     try:
@@ -230,7 +263,11 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
                 PROBE_MESSAGES, tokenize=False, add_generation_prompt=True, **kwargs
             )
 
+        def thinks(text: str) -> bool:
+            return THINK_START in text
+
         default = render()
+        can_turn_off = False
         for kwarg in THINKING_SWITCHES:
             on, off = render(**{kwarg: True}), render(**{kwarg: False})
             if on != off:
@@ -239,15 +276,39 @@ def chat_template_thinking(model: str) -> dict[str, Any]:
                         "on"
                         if default == on
                         else "off" if default == off else "neither"
-                    )
+                    ),
+                    "on": True,
+                    "off": False,
                 }
+                can_turn_off = can_turn_off or not thinks(off)
+        for kwarg, levels in LEVEL_SWITCHES.items():
+            renders = {level: render(**{kwarg: level}) for level in levels}
+            if len(set(renders.values())) > 1:
+                quiet = [lv for lv in levels if not thinks(renders[lv])]
+                loud = [lv for lv in levels if thinks(renders[lv])]
+                out["switches"][kwarg] = {
+                    "default": next(
+                        (lv for lv in levels if renders[lv] == default), "neither"
+                    ),
+                    "on": loud[-1] if loud else None,
+                    "off": quiet[0] if quiet else None,
+                }
+                can_turn_off = can_turn_off or bool(quiet)
+        out["always_thinks"] = thinks(default) and not can_turn_off
         vocab = tok.get_vocab()
         out["think_tokens"] = [t for t in THINK_TOKENS if t in vocab]
-    except Exception as e:  # noqa: BLE001 - recorded; the run falls back
+    except Exception as e:  # noqa: BLE001 - recorded; the run is refused
         out["error"] = f"{type(e).__name__}: {e}"[:300]
         return out
     out["switch"] = next(iter(out["switches"]), None)
     return out
+
+
+def say(line: str) -> None:
+    """Print a status line the way the CLI prints its ``granite-evals:``
+    lines: always shown, not through the logger, which a run logged at
+    WARNING silences."""
+    print(f"granite-evals: {line}")
 
 
 def parse_tasks(spec: str) -> list[str]:
@@ -834,6 +895,17 @@ class LMEval(Benchmark):
         self.max_failed_frac = parse_fraction(
             "max_failed_frac", config.options.get("max_failed_frac", MAX_FAILED_FRAC)
         )
+        # Parsed here, with the other option checks, so a malformed value
+        # fails in seconds and names the option -- not a bare ValueError from
+        # the cast in make_lm once the server is up (#797).
+        self.max_retries = parse_count(
+            "max_retries", config.options.get("max_retries", 5)
+        )
+        self.request_timeout = parse_count(
+            "request_timeout", config.options.get("request_timeout", 3600)
+        )
+        if not self.request_timeout:
+            raise SystemExit("lm-eval: request_timeout must be more than 0 seconds")
         self.gen_kwargs = (
             parse_gen_kwargs(config.options["gen_kwargs"])
             if "gen_kwargs" in config.options
@@ -855,6 +927,25 @@ class LMEval(Benchmark):
             {name: task.OUTPUT_TYPE for name, task in self.task_objects.items()},
             self.mode,
         )
+        if self.gen_kwargs and "chat" not in self.mode_groups:
+            # It applies to chat-mode generation only (#818): under mode=base,
+            # or an all-loglikelihood mode=auto selection, it would silently
+            # change nothing but the run-dir name.
+            why = (
+                "mode=base sends every task through the completions endpoint"
+                if self.mode == "base"
+                else "every task in this selection scores by loglikelihood"
+            )
+            raise SystemExit(
+                f"lm-eval: gen_kwargs applies to chat-mode generation only, and no "
+                f"task in this selection runs in chat mode ({why}): it would change "
+                "nothing but the run-dir name. Drop it"
+                + (
+                    ", or run mode=auto so generation tasks go through the chat endpoint"
+                    if self.mode == "base"
+                    else ""
+                )
+            )
         self.primary = self.primary_metrics(self.task_objects)
         self.thinking_switch = self.check_thinking()
         if self.thinking == "on" and self.budget_candidates():
@@ -862,16 +953,20 @@ class LMEval(Benchmark):
             # run() checks the served one too (vLLM's own default).
             self.check_context(cli_max_model_len())
 
-    def thinking_kwargs(self) -> dict[str, bool]:
-        """The chat-template kwarg the requests set: the detected switch, on
-        or off as ``thinking`` says; none for a template without one; the
-        ``enable_thinking`` fallback when the template could not be read."""
+    def thinking_kwargs(self) -> dict[str, Any]:
+        """The chat-template kwargs the requests set: every switch the probe
+        found (a template that reads both ``enable_thinking`` and
+        ``thinking`` gets both), on or off as ``thinking`` says -- a bool
+        switch as that bool, a level switch as the level the probe
+        classified on that side; a level switch with no level there is left
+        alone (the template's default render)."""
         probe = self.thinking_switch or {}
-        if probe.get("error"):
-            return {"enable_thinking": self.thinking == "on"}
-        if probe.get("switch"):
-            return {probe["switch"]: self.thinking == "on"}
-        return {}
+        on = self.thinking == "on"
+        kwargs: dict[str, Any] = {}
+        for kwarg, entry in (probe.get("switches") or {}).items():
+            if (value := entry.get("on" if on else "off")) is not None:
+                kwargs[kwarg] = value
+        return kwargs
 
     def chat_gen_kwargs(self) -> dict[str, Any] | None:
         """The chat pass's gen_kwargs: ``gen_kwargs=`` plus the thinking
@@ -883,9 +978,13 @@ class LMEval(Benchmark):
 
     def check_thinking(self) -> dict[str, Any] | None:
         """Before the server starts: probe the chat template (chat tasks
-        only), print the status line, and refuse thinking=on where it cannot
-        work -- a template with no switch, or a task that stops on text.
-        Returns the probe (None without a chat task)."""
+        only), print the status line (say: always shown, like the CLI's own
+        lines), and refuse a selection thinking cannot run as asked -- a
+        template that cannot be read (the chat endpoint renders every
+        request with it), one that always thinks under thinking=off (no
+        switch turns it off), thinking=on with nothing to turn on, or a
+        task that stops on text. Returns the probe (None without a chat
+        task)."""
         chat = self.mode_groups.get("chat", [])
         if not chat:
             if self.thinking == "on":
@@ -900,14 +999,29 @@ class LMEval(Benchmark):
         given = "thinking" in self.config.options
         head = f"thinking={self.thinking}{'' if given else ' (default)'}"
         if probe["error"]:
-            log.warning(
-                "lm-eval: %s; could not read this checkpoint's chat template (%s), so requests "
-                "set chat_template_kwargs.enable_thinking=%s",
-                head,
-                probe["error"],
-                str(self.thinking == "on").lower(),
+            raise SystemExit(
+                f"lm-eval: {head}, but this checkpoint's chat template could not be read "
+                f"({probe['error']}): the chat endpoint renders every request with it, so "
+                "a chat-mode task cannot run; fix the checkpoint or run mode=base"
             )
-        elif probe["switch"] is None:
+        named = ", ".join(probe["switches"])
+        if probe["always_thinks"]:
+            if self.thinking == "off":
+                why = (
+                    f" (its {named} switch cannot turn it off)"
+                    if named
+                    else " (it has no switch)"
+                )
+                raise SystemExit(
+                    f"lm-eval: {head}, but this checkpoint's chat template always "
+                    f"thinks{why}: thinking=off cannot stop it. Pass thinking=on (its "
+                    "checks then apply) or run mode=base"
+                )
+            say(
+                f"{self.id} {head}; this checkpoint's chat template always thinks, so "
+                "the thinking=on checks apply"
+            )
+        elif not named:
             hint = (
                 f" (its tokenizer has {' and '.join(probe['think_tokens'])}, but the template "
                 "renders the same either way)"
@@ -919,36 +1033,38 @@ class LMEval(Benchmark):
                     f"lm-eval: thinking=on, but this checkpoint's chat template has no thinking "
                     f"switch{hint}: there is nothing to turn on; drop thinking=on"
                 )
-            log.info(
-                "lm-eval: %s; this checkpoint's chat template has no thinking switch%s",
-                head,
-                hint,
+            say(
+                f"{self.id} {head}; this checkpoint's chat template has no thinking "
+                f"switch{hint}"
             )
         elif self.thinking == "off":
-            log.info(
-                "lm-eval: %s; this checkpoint's chat template has a thinking switch (%s), "
-                "pass thinking=on to use it",
-                head,
-                probe["switch"],
+            say(
+                f"{self.id} {head}; this checkpoint's chat template has a thinking "
+                f"switch ({named}), pass thinking=on to use it"
             )
         else:
-            log.info(
-                "lm-eval: %s; requests set chat_template_kwargs.%s=true",
-                head,
-                probe["switch"],
+            say(
+                f"{self.id} {head}; requests set every switch the probe found ({named}) "
+                "in chat_template_kwargs"
             )
         if self.thinking == "on" and (
             stops := self.thinking_stops(self.task_objects, chat)
         ):
-            named = "; ".join(
+            named_stops = "; ".join(
                 f"{t} stops on {s!r}" for t, s in sorted(stops.items())[:5]
             )
+            way_out = (
+                "this template always thinks, so use mode=base"
+                if probe["always_thinks"]
+                else "Use thinking=off (the harness's protocol for its "
+                "generation tasks)"
+            )
             raise SystemExit(
-                f"lm-eval: thinking=on, but {named}"
+                f"lm-eval: thinking=on, but {named_stops}"
                 f"{'; ...' if len(stops) > 5 else ''}: vLLM matches stop strings against the "
                 "whole generation, thought included, so a thought that writes one ends the "
-                "response with no answer. Use thinking=off (the harness's protocol for its "
-                "generation tasks), or replace the stops with gen_kwargs=until=<stop>"
+                f"response with no answer; {way_out}, or replace the stops with "
+                "gen_kwargs=until=<stop>"
             )
         return probe
 
@@ -1047,10 +1163,6 @@ class LMEval(Benchmark):
                 out[name] = stops
         return out
 
-    def opt(self, key: str, default: Any) -> Any:
-        value = self.config.options.get(key)
-        return default if value is None else type(default)(value)
-
     def make_lm(self, mode: str, base_url: str, served: str, seed: int):
         """The curated modules' robust adapters, as is: bounded retries per
         request, then an error marker instead of an exception, plus progress
@@ -1063,8 +1175,8 @@ class LMEval(Benchmark):
                 base_url=f"{base_url.rstrip('/')}/chat/completions",
                 model=served,
                 num_concurrent=self.config.workers,
-                max_retries=self.opt("max_retries", 5),
-                timeout=self.opt("request_timeout", 3600),
+                max_retries=self.max_retries,
+                timeout=self.request_timeout,
                 tokenized_requests=False,
                 tokenizer_backend=None,
                 seed=seed,
@@ -1075,8 +1187,8 @@ class LMEval(Benchmark):
             model=served,
             tokenizer=self.config.model,
             num_concurrent=self.config.workers,
-            max_retries=self.opt("max_retries", 5),
-            timeout=self.opt("request_timeout", 3600),
+            max_retries=self.max_retries,
+            timeout=self.request_timeout,
             tokenized_requests=False,
             tokenizer_backend="huggingface",
             seed=seed,
