@@ -33,7 +33,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
     ruler-512k:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -65,6 +65,6 @@ granite.build:
             sandbox_cache: "$${SANDBOX_CACHE if SANDBOX_CACHE else OUTPUT_ROOT ~ '/' ~ RUN_NAME ~ '/enroot-cache'}"
             launcher_config:
               resources:
-                zone: "$${CPU_QUEUE}"
+                zone: "$${CPU_PARTITION}"
                 memory: $${SCORE_MEMORY}
                 cpus: "$${SCORE_CPUS}"
