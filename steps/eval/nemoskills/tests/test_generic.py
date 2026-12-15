@@ -240,6 +240,11 @@ def test_authorization_multi_token_schemes_redacted_to_end_of_line():
         ("401: invalid bearer tok123 for https://h.example/x", "401: invalid bearer <redacted> for https://h.example/x"),
         ('{"auth": "Bearer abc", "url": "https://h.example/x"}', '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'),
         ("Authorization: Bearer a Authorization: SeCrEt \nnext", "Authorization: <redacted>\nnext"),
+        # escaped quotes inside a quoted value must not terminate it
+        ('{"Authorization": "Digest username=\\"u\\", response=\\"abc\\"", "x": 1}', '{"Authorization": "<redacted>", "x": 1}'),
+        ("{'Authorization': 'Digest username=\\'u\\', response=\\'abc\\'', 'x': 1}", "{'Authorization': '<redacted>', 'x': 1}"),
+        # value ending in an escaped backslash: \\" closes the value
+        ('Authorization: "ab\\\\"', 'Authorization: "<redacted>"'),
     ],
 )
 def test_redact_authorization_contract(inp, expected):

@@ -338,13 +338,27 @@ def redact(text):
         if not q and m.start() > 0 and text[m.start() - 1] in ("'", '"'):
             q = text[m.start() - 1]
         if q:
-            closing = text.find(q, start)
             nl = len(text)
             for ch in ("\n", "\r"):
                 idx = text.find(ch, start)
                 if idx != -1 and idx < nl:
                     nl = idx
-            if closing != -1 and closing < nl:
+            closing = -1
+            pos = start
+            while True:
+                idx = text.find(q, pos)
+                if idx == -1 or idx >= nl:
+                    break
+                bs = 0
+                j = idx - 1
+                while j >= start and text[j] == "\\":
+                    bs += 1
+                    j -= 1
+                if bs % 2 == 0:
+                    closing = idx
+                    break
+                pos = idx + 1
+            if closing != -1:
                 end = closing
                 has_closing = True
             else:

@@ -1220,8 +1220,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`NetworkError`/`RemoteProtocolError`), timeouts and 5xx a few times with backoff,
   keeps the sha256 check on the final body and never retries 4xx. The
   `nemoskills` bridge's `run` now sets `incomplete: true` when any generation
-  failed (parity with `lm-eval`'s `incomplete`) and always adds a note that ns,
-  not the bridge, scores failed rows as empty, wrong answers.
+  failed (parity with `lm-eval`'s `incomplete`) and, in that case, adds a
+  `generations_failed_note` that ns, not the bridge, scores failed rows as
+  empty, wrong answers.
 
 ### Security
 
@@ -1269,10 +1270,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   redaction matches the key `Authorization` case-insensitively, optionally quoted
   (`"Authorization"`/`'Authorization'`), followed by optional whitespace, `:` or
   `=`, optional whitespace and an optional opening quote, and redacts the whole
-  value, scheme included, to the matching closing quote if an opening quote was
-  present or to the end of the line otherwise as `<key part><redacted>`,
-  preserving any trailing text after the closing quote (e.g.
-  `Authorization: <redacted>`, `{"Authorization": "<redacted>", "x": 1}`); a bare
-  `Authorization:` with no value (whitespace only to the terminator) is left
-  alone and does not redact the next line, and the standalone
-  `bearer <token>` rule is unchanged.
+  value, scheme included, to the matching closing quote on the same line — a
+  quote after `:`/`=` or directly before the key delimits it, backslash escapes
+  honoured (`\"`/`\'` never close) — or to the end of the line if there is no
+  such closing quote, as `<key part><redacted>`, preserving any trailing text
+  after the closing quote (e.g. `Authorization: <redacted>`,
+  `{"Authorization": "<redacted>", "x": 1}`); a bare `Authorization:` with no
+  value (whitespace only to the terminator) is left alone and does not redact
+  the next line, and the standalone `bearer <token>` rule is unchanged.
