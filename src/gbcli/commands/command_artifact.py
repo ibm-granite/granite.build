@@ -648,10 +648,11 @@ def push(
                 space=space,
                 hf_organization=hf_organization,
             )
-            # Re-claim before uploading: the server refuses non-owners and a row
-            # that has since succeeded, so a refused retry uploads nothing.
-            if existing["status"] != "pending":
-                update_artifact_status(existing["uuid"], "pending")
+            # Claim before uploading, even when already pending (a no-op): the
+            # server refuses non-owners and a row that has since succeeded, so a
+            # refused retry uploads nothing. Not exclusive: alongside a concurrent
+            # push of the same artifact, a failure in either leaves it failed.
+            update_artifact_status(existing["uuid"], "pending")
             artifact_id = existing["uuid"]
             if not quiet:
                 click.echo(

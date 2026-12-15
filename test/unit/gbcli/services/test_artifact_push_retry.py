@@ -104,3 +104,18 @@ def test_space_admin_reuses_other_users_registration(env):
     request.return_value = {"artifacts": [_row(username="someone-else")]}
     is_admin.return_value = True
     assert _find()["uuid"] == "a1"
+
+
+def test_archived_registration_fails(env):
+    request, _ = env
+    request.return_value = {"artifacts": [_row(is_archived=True)]}
+    with pytest.raises(sa.ArtifactRetryError, match="gb artifact unarchive a1"):
+        _find()
+
+
+def test_no_organization_fails_before_lookup(env):
+    request, _ = env
+    sa.cli_config.return_value.huggingface.organization = None
+    with pytest.raises(sa.ArtifactRetryError, match="--hf-organization"):
+        _find(hf_organization=None)
+    request.assert_not_called()

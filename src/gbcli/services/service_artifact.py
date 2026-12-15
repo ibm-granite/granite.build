@@ -334,9 +334,9 @@ def find_retryable_hf_artifact(
         The artifact registration (as listed by gbserver).
 
     Raises:
-        ArtifactRetryError: No registration for the URI, it already succeeded
-            or is otherwise not retryable, or the caller is neither its owner
-            nor an admin of its space.
+        ArtifactRetryError: No organization, no registration for the URI, it
+            already succeeded or is otherwise not retryable, the caller is
+            neither its owner nor an admin of its space, or it is archived.
     """
     from gbcommon.uri.hf import HfType, HfURI
 
@@ -344,6 +344,11 @@ def find_retryable_hf_artifact(
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
     org = hf_organization or cli_config().huggingface.organization or ""
+    if not org:
+        raise ArtifactRetryError(
+            "No HuggingFace organization configured. Use --hf-organization "
+            "(the server advertises none)."
+        )
     try:
         uri = HfURI.get_uristr(
             HfURI.from_parts(
@@ -393,6 +398,13 @@ def find_retryable_hf_artifact(
         raise ArtifactRetryError(
             f"Artifact {artifact['uuid']} ({uri}) belongs to another user; "
             f"only its owner or an admin of space {space_name} can retry it."
+        )
+
+    # A success would stay hidden from `artifact list`.
+    if artifact.get("is_archived"):
+        raise ArtifactRetryError(
+            f"Artifact {artifact['uuid']} ({uri}) is archived; run "
+            f"`gb artifact unarchive {artifact['uuid']}` before retrying."
         )
 
     return artifact

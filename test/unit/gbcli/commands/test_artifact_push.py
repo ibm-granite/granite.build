@@ -490,14 +490,30 @@ def test_retry_reuses_failed_registration(push_env, tmp_path):
     assert ids == {"old-1"}
 
 
-def test_retry_of_pending_registration_only_marks_success(push_env, tmp_path):
+def test_retry_of_pending_registration_still_claims(push_env, tmp_path):
+    """The no-op claim gets the server's write-access check before the upload."""
     push_env.find_retryable_hf_artifact.return_value = {
         "uuid": "old-1",
         "status": "pending",
     }
     result = _invoke(tmp_path, _retry_args("--retry"))
     assert result.exit_code == 0, result.output
-    assert _statuses(push_env) == ["success"]
+    assert _statuses(push_env) == ["pending", "success"]
+
+
+def test_retry_refused_claim_uploads_nothing(push_env, tmp_path):
+    push_env.find_retryable_hf_artifact.return_value = {
+        "uuid": "old-1",
+        "status": "failed",
+    }
+    push_env.update_artifact.side_effect = ValueError(
+        "Artifact status cannot change from success to pending"
+    )
+    result = _invoke(tmp_path, _retry_args("--retry"))
+    assert result.exit_code == 1
+    push_env.push.assert_not_called()
+    # Not marked failed: the row was never claimed.
+    assert _statuses(push_env) == ["pending"]
 
 
 def test_retry_without_reusable_registration_fails(push_env, tmp_path):
