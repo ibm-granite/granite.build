@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """lm-eval's ifeval task in the lmeval environment: its instruction checkers import
-langdetect, immutabledict and nltk (pinned in the `lmeval` extra), and download NLTK's
-punkt_tab at import unless nltk finds it (the image bakes it, lmeval/extras.sh)."""
+langdetect and immutabledict (lmeval/ifeval-requirements.txt, installed beside the
+lock) and nltk (from the lock), and download NLTK's punkt_tab at import unless nltk
+finds it (the image bakes it, lmeval/extras.sh)."""
 
 import importlib
 import os
@@ -11,6 +12,22 @@ from pathlib import Path
 import pytest
 
 IMAGE_NLTK_DATA = Path("/usr/local/share/nltk_data")  # lmeval/extras.sh
+# The family directory: ifeval.in and its compiled file sit one up from the tests
+# (in the repo and in make test-src; the image does not carry them).
+FAMILY = Path(__file__).resolve().parent.parent
+
+
+def _pins(path):
+    return sorted(line.split()[0] for line in path.read_text().splitlines()
+                  if line and not line[0].isspace() and not line.startswith("#"))
+
+
+def test_ifeval_requirements_are_compiled_from_ifeval_in():
+    src, compiled = FAMILY / "ifeval.in", FAMILY / "ifeval-requirements.txt"
+    if not (src.exists() and compiled.exists()):
+        pytest.skip("ifeval.in is not beside the tests (the image)")
+    assert _pins(compiled) == _pins(src) == ["immutabledict==4.3.1", "langdetect==1.0.9"]
+    assert compiled.read_text().count("--hash=sha256:") >= 2
 
 
 def _import_ifeval(monkeypatch):

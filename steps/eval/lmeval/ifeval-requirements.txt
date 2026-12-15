@@ -1,0 +1,13 @@
+# ifeval: langdetect and immutabledict, installed into the harness venv with --no-deps
+# (lmeval/Dockerfile.gpu); their one dependency (six) and nltk come from the shared lock.
+# Compiled from ifeval.in:
+#   UV_NO_CONFIG=1 uvx --from uv==0.13.6 uv pip compile ifeval.in --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --generate-hashes --no-deps --no-header -o ifeval-requirements.txt
+immutabledict==4.3.1 \
+    --hash=sha256:c9facdc0ff30fdb8e35bd16532026cac472a549e182c94fa201b51b25e4bf7bf \
+    --hash=sha256:f844a669106cfdc73f47b1a9da003782fb17dc955a54c80972e0d93d1c63c514
+    # via -r ifeval.in
+langdetect==1.0.9 \
+    --hash=sha256:7cbc0746252f19e76f77c0b1690aadf01963be835ef0cd4b56dddf2a8f1dfc2a \
+    --hash=sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0
+    # via -r ifeval.in

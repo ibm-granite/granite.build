@@ -24,9 +24,10 @@
 # venv (/opt/granite-evals/.venv: the core's dependencies and the torch stack) and vLLM in a venv of
 # its own (GRANITE_EVALS_VLLM -- granite_evals/serving.py starts it through that path). On top of it
 # the image carries the shared granite_evals core (src/core) overlaid with this family's benchmark
-# modules (lmeval/src), the family's pinned harness (the `lmeval` extra) and NLTK's punkt_tab
-# for ifeval (lmeval/extras.sh). Nothing is cloned or mounted at launch; datasets come from the
-# mounted HF cache (see scripts/prefetch_datasets.py).
+# modules (lmeval/src), the family's pinned harness (the `lmeval` extra), ifeval's extra
+# packages (lmeval/ifeval-requirements.txt) and NLTK's punkt_tab (lmeval/extras.sh).
+# Nothing is cloned or mounted at launch; datasets come from the mounted HF cache (see
+# scripts/prefetch_datasets.py).
 
 # A family layer may only ADD to the base. Replacing or deleting a file the
 # base ships leaves overlay whiteouts, and an unprivileged unsquashfs (Pyxis)
@@ -48,6 +49,15 @@ COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 RUN --mount=type=bind,source=lmeval/extras.sh,target=/tmp/extras/lmeval.sh \
     bash -euxo pipefail /tmp/extras/lmeval.sh
 RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra lmeval
+# ifeval's langdetect and immutabledict (lmeval/ifeval-requirements.txt, hash-locked),
+# into the harness venv. Not in the shared lock: its sha256 is the base images' label,
+# so an edit there would invalidate the published bases for every family. --no-deps:
+# their one dependency (six) and nltk are already in the venv from the lock, so
+# nothing the lock installed is replaced. UV_NO_CONFIG: the project's [tool.uv]
+# settings are for the lock, not for this install.
+RUN --mount=type=bind,source=lmeval/ifeval-requirements.txt,target=/tmp/extras/ifeval-requirements.txt \
+    UV_NO_CONFIG=1 uv pip install --python ${EVALS_HOME}/.venv/bin/python --no-deps --require-hashes \
+        -r /tmp/extras/ifeval-requirements.txt
 # The shared core first, then the family's modules merged into the same package.
 COPY --chmod=755 src/core/granite_evals ./src/granite_evals
 COPY --chmod=755 lmeval/src ./src/granite_evals/benchmarks

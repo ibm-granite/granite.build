@@ -63,11 +63,6 @@ ifbench = [
 # lm-evaluation-harness, against the served model's OpenAI API (mmlu-prox-lite).
 lmeval = [
     "lm-eval[api]==0.4.13",
-    # ifeval's instruction checkers (lm_eval/tasks/ifeval) import these; lm-eval
-    # declares them only in its own `ifeval` extra. Same versions as the ifbench extra.
-    "langdetect==1.0.9",
-    "immutabledict==4.3.1",
-    "nltk==3.10.4",
 ]
 # Terminal-Bench 2.x: Harbor (terminus-2 agent, oracle, verifier). Harbor needs
 # Python >= 3.12 (the image's); on 3.11 the extra is empty and tbench is unavailable.
