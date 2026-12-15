@@ -71,9 +71,10 @@ Some benchmark data is not under a permissive license either:
 - Baked into the image: the RULER (`ruler-*`) source data, SQuAD v2 and HotpotQA
   (CC-BY-SA-4.0) and Paul Graham essays (no license found), and SciCode's `test_data.h5`
   (no declared license).
-- Also in the image: the problem sets of `compute-eval`, which NeMo-Skills depends on, under
-  the NVIDIA Evaluation Dataset License (internal evaluation and benchmarking only). No
-  benchmark here uses them.
+- Removed from the image (#947): the problem sets of `compute-eval`, which NeMo-Skills
+  depends on, under the NVIDIA Evaluation Dataset License (internal evaluation and
+  benchmarking only). No benchmark here uses them; the image build deletes them, and a
+  build-time assert keeps them out.
 
 The full inventory, for every step, is in docs/dependency-licenses.md ("Steps: Published
 Images and Run-time Downloads").
