@@ -29,7 +29,7 @@ comes from #596.
 step-template.yaml          the step: config defaults, step-creation validation, launcher blocks
 macros/validate.j2          the validate macro; setup: and run: both gb-include it
 Makefile                    STEP_NAME, REGISTRY, IMAGE_VERSION, `make lock`; includes steps/common.mk
-Dockerfile, .dockerignore   the image: CUDA 12.8 base, uv, the hashed lock, the patch, src/
+Dockerfile, .dockerignore   the image: CUDA 12.8 base, the hashed lock, the patch, src/
 patches/                    image build only (not published)
   lightglue_no_remote_code.py   CVE-2026-5241 backport on transformers 4.55.4
 requirements.in             direct pins (fms-hf-tuning, the flash-attn wheel, clearml)
@@ -126,12 +126,13 @@ ever saves 0 tensors, either switch `fsdp.yaml` to FSDP2 for adapters or refuse
 
 ## Image
 
-`nvcr.io/nvidia/cuda:12.8.2-base-ubuntu24.04` (digest-pinned), uv 0.13.6 (digest-
-pinned), Python 3.12 under `/opt/uv-python`, and a venv at
-`/opt/fms-hf-tuning/.venv` installed from `requirements.lock` with
-`--require-hashes --no-deps`. torch 2.8 is the newest fms-hf-tuning 3.2.2 allows; it
-bundles the CUDA 12.8 runtime, so the base is `base`, not `devel` (nothing compiles
-at runtime). Its `NVIDIA_REQUIRE_CUDA` admits the aws 580 and SLURM-site 590 drivers.
+`nvcr.io/nvidia/cuda:12.8.2-base-ubuntu24.04` (digest-pinned), Python 3.12 under
+`/opt/uv-python`, and a venv at `/opt/fms-hf-tuning/.venv` installed from
+`requirements.lock` with `--require-hashes --no-deps`, by uv 0.13.6 (digest-pinned),
+which the build mounts and the image does not keep. torch 2.8 is the newest
+fms-hf-tuning 3.2.2 allows; it bundles the CUDA 12.8 runtime, so the base is `base`,
+not `devel` (nothing compiles at runtime). Its `NVIDIA_REQUIRE_CUDA` admits the aws
+580 and SLURM-site 590 drivers.
 
 flash-attn comes from the project's GitHub release wheel
 (`flash_attn-2.8.3+cu12torch2.8cxx11abiTRUE-cp312-cp312-linux_x86_64.whl`), hashed

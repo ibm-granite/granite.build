@@ -69,6 +69,9 @@ IMAGES := gpu cpu
 
 REGISTRY          ?=
 PLATFORM          ?= linux/amd64
+# The `image-support` build context every image's last step mounts: the /licenses
+# generator (see ../../scripts/image-support/finalize-image.sh).
+IMAGE_SUPPORT_DIR ?= $(abspath ../../scripts/image-support)
 DOCKER            ?= podman
 IMAGE_VERSION     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo latest)
 IMAGE_PREFIX      ?= steps/train/distill/images
@@ -144,7 +147,7 @@ repin:
 
 $(addprefix image-,$(IMAGES)): image-%:
 	$(require_registry)
-	$(DOCKER) build --platform $(PLATFORM) -f images/$*/Dockerfile . -t $(call image_ref,$*)
+	$(DOCKER) build --platform $(PLATFORM) --build-context image-support=$(IMAGE_SUPPORT_DIR) -f images/$*/Dockerfile . -t $(call image_ref,$*)
 
 $(addprefix publish-image-,$(IMAGES)): publish-image-%: $(if $(filter true,$(SKIP_SCAN)),,scan-image-%)
 	$(require_registry)
@@ -227,16 +230,19 @@ $(addprefix scan-image-,$(IMAGES)): scan-image-%: scan-lock-%
 # image's own venv and its baked trainer package (/opt/distill/src), with the tests read
 # from this checkout. test_step_template.py is left out, and conftest.py with it
 # (--noconftest): both need gbserver's test helpers, which only the repo venv has, and the
-# step's `make test` runs them. pytest is installed into /tmp in the container (needs the
-# network). MOUNT_SRC=1 mounts this checkout's src/ over the baked package, to test changed
-# trainer code against an existing image.
+# step's `make test` runs them. The image has neither uv nor pip, so pytest is installed on
+# this host, with uv (from the network), into TEST_IN_IMAGE_PT, which is mounted at /tmp/pt.
+# Its wheels are pure Python, picked for the image's Python (TEST_IN_IMAGE_PYTHON); the
+# directory is kept and reused. MOUNT_SRC=1 mounts this checkout's src/ over the baked
+# package, to test changed trainer code against an existing image.
 #   make test-in-image IMAGE=quay.io/granitebuild/steps/train/distill/images/gpu:<tag>
 TEST_IN_IMAGE_STEPS  ?= logit-distill student-sft teacher-logits teacher-divergence repetition-check preflight-check
 TEST_IN_IMAGE_PYTEST ?= pytest==9.1.1
+TEST_IN_IMAGE_PYTHON ?= 3.12
+TEST_IN_IMAGE_PT     ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/granite.build/test-in-image/$(subst ==,-,$(TEST_IN_IMAGE_PYTEST))-py$(TEST_IN_IMAGE_PYTHON)
 TEST_IN_IMAGE_SRC_MOUNT = $(if $(filter 1,$(MOUNT_SRC)),-v "$(CURDIR)/src/gb_steps_post_training:/opt/distill/src/gb_steps_post_training:ro$(comma)Z")
 comma := ,
 define TEST_IN_IMAGE_SCRIPT
-uv pip install -q --target /tmp/pt "$$PYTEST_PIN" >/dev/null 2>&1 || { echo "[test-in-image] could not install $$PYTEST_PIN" >&2; exit 2; }
 python -c 'import gb_steps_post_training as p; print("[test-in-image] trainer package:", p.__path__[0])'
 rc=0
 for s in $$STEPS; do
@@ -250,10 +256,14 @@ export TEST_IN_IMAGE_SCRIPT
 
 test-in-image:
 	@[ -n "$(IMAGE)" ] || { echo "[test-in-image] set IMAGE=<GPU image ref>" >&2; exit 2; }
-	$(DOCKER) run --rm --network=host -v "$(CURDIR):/w:ro,Z" \
+	@command -v uv >/dev/null 2>&1 || { echo "[test-in-image] uv is not on PATH (https://docs.astral.sh/uv/); it installs pytest for the image" >&2; exit 1; }
+	@mkdir -p "$(TEST_IN_IMAGE_PT)" && uv pip install -q --target "$(TEST_IN_IMAGE_PT)" \
+		--python-version $(TEST_IN_IMAGE_PYTHON) --only-binary :all: "$(TEST_IN_IMAGE_PYTEST)" \
+		|| { echo "[test-in-image] could not install $(TEST_IN_IMAGE_PYTEST) into $(TEST_IN_IMAGE_PT)" >&2; exit 2; }
+	$(DOCKER) run --rm --network=host -v "$(CURDIR):/w:ro,Z" -v "$(TEST_IN_IMAGE_PT):/tmp/pt:ro,Z" \
 		$(TEST_IN_IMAGE_SRC_MOUNT) \
 		-e CUDA_VISIBLE_DEVICES= -e TRL_EXPERIMENTAL_SILENCE=1 -e HF_HOME=/tmp/hf \
-		-e STEPS="$(TEST_IN_IMAGE_STEPS)" -e PYTEST_PIN="$(TEST_IN_IMAGE_PYTEST)" \
+		-e STEPS="$(TEST_IN_IMAGE_STEPS)" \
 		$(IMAGE) bash -c "$$TEST_IN_IMAGE_SCRIPT"
 
 $(addprefix fix-lock-,$(IMAGES)): fix-lock-%:

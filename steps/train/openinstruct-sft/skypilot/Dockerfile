@@ -23,7 +23,12 @@
 # vulnerability scan before `make publish-image`. The container runs as root,
 # like the other step images, because SkyPilot's docker runtime requires it (see
 # the end of this file and README.md).
+#
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
 FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 
 FROM nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu22.04@sha256:a99a1860ba8e2916e5c3e73b72ec4c4301653a84586e05bfc9a2aa2d58027e97
 
@@ -41,8 +46,6 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl sudo \
  && apt-get purge -y cuda-nsight-compute-12-8 nsight-compute-2025.1.1 \
  && rm -rf /var/lib/apt/lists/*
-
-COPY --from=uv /uv /uvx /usr/local/bin/
 
 # Managed Python (open-instruct pins python-preference = only-managed) goes under
 # /opt, not root's home: the venv's interpreter is a symlink into it, and the job
@@ -87,7 +90,8 @@ COPY patches/finetune_tokenized_data.py /tmp/finetune_tokenized_data.py
 COPY patches/finetune_reduce_loss.py /tmp/finetune_reduce_loss.py
 COPY patches/chat_template_file.py /tmp/chat_template_file.py
 COPY patches/finetune_hf_rungs.py /tmp/finetune_hf_rungs.py
-RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_instruct/finetune.py \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_instruct/finetune.py \
  && uv run --no-project --python 3.12 python /tmp/finetune_no_abbrev.py open_instruct/finetune.py \
  && uv run --no-project --python 3.12 python /tmp/finetune_tokenized_data.py open_instruct/finetune.py \
  && uv run --no-project --python 3.12 python /tmp/finetune_reduce_loss.py open_instruct/finetune.py \
@@ -119,7 +123,8 @@ RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_i
 # runtime-env agent, which SFT never starts; that copy is deleted, so the agent
 # would import the venv's.
 COPY requirements-overrides.txt /tmp/requirements-overrides.txt
-RUN uv sync --frozen \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv sync --frozen \
  && uv pip uninstall --python .venv/bin/python vllm \
  && uv pip install --python .venv/bin/python --no-deps --require-hashes \
       -r /tmp/requirements-overrides.txt \
@@ -143,6 +148,14 @@ RUN chmod -R a+rX /opt/openinstruct-sft
 ENV OPEN_INSTRUCT_HOME=/opt/open-instruct \
     OPEN_INSTRUCT_COMMIT=${OPEN_INSTRUCT_COMMIT} \
     PATH=/opt/open-instruct/.venv/bin:${PATH}
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/openinstruct-sft python-tools python-wheels tokenizers python-build-standalone cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Runs as root, like the repo's other step images. SkyPilot's docker runtime sets
 # the container up as root and saves root's environment (HOME=/root) to

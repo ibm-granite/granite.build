@@ -5,10 +5,16 @@
 They skip where that source is absent (the repo venv). Run them in the image,
 with this step directory mounted, after a build or an Open-Instruct pin bump:
 
+    # The image has no uv; `uv pip check` runs the Dockerfile's uv stage, mounted.
+    UV=ghcr.io/astral-sh/uv:0.13.5@sha256:\\
+32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
+    podman pull "$UV"
     podman run --rm --platform linux/amd64 --security-opt label=disable \\
       --entrypoint bash \\
+      --mount type=image,source="$UV",destination=/opt/gb-uv \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
-      -c 'python -m pytest -p no:cacheprovider /step/test/test_grpo_flags_in_image.py'
+      -c 'PATH=/opt/gb-uv:$PATH python -m pytest -p no:cacheprovider \\
+            /step/test/test_grpo_flags_in_image.py'
 
 OPEN_INSTRUCT_HOME (default /opt/open-instruct) points them at another checkout.
 """
@@ -18,6 +24,7 @@ import importlib.metadata
 import os
 import pathlib
 import re
+import shutil
 import tomllib
 
 import pytest
@@ -420,11 +427,14 @@ def test_the_venv_is_consistent():
         pytest.skip(
             f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
         )
-    uv = pathlib.Path("/usr/local/bin/uv")
-    if not uv.is_file():
-        pytest.skip("no uv at /usr/local/bin/uv")
+    # The image carries no uv: the docstring's podman line mounts the build's pinned
+    # uv at /opt/gb-uv and puts it on PATH.
+    uv = shutil.which("uv")
+    assert (
+        uv
+    ), "no uv on PATH: mount the Dockerfile's uv stage (see this file's docstring)"
     p = subprocess.run(
-        [str(uv), "pip", "check", "--python", sys.executable],
+        [uv, "pip", "check", "--python", sys.executable],
         capture_output=True,
         text=True,
         check=False,

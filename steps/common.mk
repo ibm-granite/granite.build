@@ -103,6 +103,12 @@ DOCKER     ?= podman
 # result in the local image store.
 PLATFORM   ?= linux/amd64
 
+# steps/scripts/image-support, passed to the image build as the named build context
+# `image-support`: a Dockerfile's last root step bind-mounts it to write /licenses
+# (see steps/README.md, "Licenses in images"). Needs podman 4.3+ or
+# docker with BuildKit.
+IMAGE_SUPPORT_DIR ?= $(abspath $(COMMON_MK_DIR)scripts/image-support)
+
 # Image registry + namespace (e.g. quay.io/my-org). This has NO default: an image
 # step must declare where its image is published. The including Makefile is
 # expected to set it (e.g. 'REGISTRY := quay.io/my-org'); it can still be
@@ -406,7 +412,7 @@ help:
 image:
 ifeq ($(STEP_USES_IMAGE),true)
 	$(call require-image-tag)
-	$(DOCKER) build --platform $(PLATFORM) --label org.opencontainers.image.revision=$(IMAGE_REVISION) -f $(DOCKERFILE) . -t $(IMAGE_REF)
+	$(DOCKER) build --platform $(PLATFORM) --label org.opencontainers.image.revision=$(IMAGE_REVISION) --build-context image-support=$(IMAGE_SUPPORT_DIR) -f $(DOCKERFILE) . -t $(IMAGE_REF)
 else
 	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; no custom image to build."
 endif

@@ -97,7 +97,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 | Part | Pin |
 |---|---|
 | Base | `nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu22.04`, by digest. `devel` because DeepSpeed JIT-compiles its ops. |
-| uv | `ghcr.io/astral-sh/uv:0.13.5`, by digest (copied in as a stage). |
+| uv | `ghcr.io/astral-sh/uv:0.13.5`, by digest: bind-mounted into the build steps that run it, not in the image. |
 | Open-Instruct | allenai/open-instruct tag v0.3.0, commit `26de99604002d6a7b25a2c5f2ee880e388a21dca` (Apache-2.0), at `/opt/open-instruct`. The build fetches exactly that commit and fails if `HEAD` differs. |
 | Training stack | `uv sync --frozen` from Open-Instruct's own `uv.lock` into `/opt/open-instruct/.venv`. |
 | clearml | `clearml==2.1.12`, installed into the same venv. |
@@ -216,8 +216,9 @@ Python packages against the OSV database, the source quay uses for Python.
 `make scan-image` is the openinstruct-rl step's gate, with this step's `scan-ignore`:
 
 - trivy 0.76.2 (pinned image) over the built image;
-- osv-scanner 2.7.1 (pinned image) over the venv's Python packages (`uv pip freeze`
-  out of the image), gated by `steps/train/distill/images/osv-gate.py`.
+- osv-scanner 2.7.1 (pinned image) over the venv's Python packages (listed out of the
+  image by `steps/train/shared/venv_freeze.py`, run with the venv's python), gated by
+  `steps/train/distill/images/osv-gate.py`.
 
 Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
 on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. trivy runs
@@ -350,8 +351,10 @@ Result for `oi-v0.3.0-9`, the previous image:
 - OSV, for all 316 Python packages in the venv: none has a CRITICAL advisory.
 - quay's scan of the tag stayed `queued` (the `-8` scan ended `failed` on quay's side).
 
-Build a published image with `podman build --no-cache`. A cached build reuses an
-old `apt-get upgrade` layer: a cached `-7` build had a fixable `linux-libc-dev`
+Build a published image without the cache, from this directory: `podman build
+--no-cache --build-context image-support=../../../scripts/image-support -t <ref> .`
+(`make image` builds with the cache). A cached build reuses an old `apt-get upgrade`
+layer: a cached `-7` build had a fixable `linux-libc-dev`
 CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION

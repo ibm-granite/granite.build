@@ -102,9 +102,14 @@ def test_every_family_has_dockerfiles():
 )
 def test_family_dockerfile_builds_on_the_base_and_only_adds(dockerfile):
     text = dockerfile.read_text()
-    assert "ARG EVAL_BASE\nFROM ${EVAL_BASE}" in text
+    # A global ARG (before the first FROM), so `FROM ${EVAL_BASE}` can read it; the
+    # stages between them are the build-time-only uv and Syft (bind-mounted, not in
+    # the image).
+    first_from = re.search(r"^FROM ", text, re.M).start()
+    assert re.search(r"^ARG EVAL_BASE$", text[:first_from], re.M)
+    assert re.search(r"^FROM \$\{EVAL_BASE\}( AS \S+)?$", text, re.M)
     assert "FROM python:" not in text and "AS sysdeps" not in text
-    syncs = [r for r in _runs(text) if r.startswith("RUN uv sync")]
+    syncs = [r for r in _runs(text) if re.search(r"(^RUN |&& )uv sync", r, re.M)]
     assert syncs
     for sync in syncs:
         assert "--inexact" in sync

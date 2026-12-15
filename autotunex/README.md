@@ -181,7 +181,8 @@ CUDA stage at another kernel base, e.g. one you built yourself (below).
 > on a small builder. To build it locally instead of pulling it:
 >
 > ```bash
-> docker build --platform linux/amd64 -f docker/cuda-base/Dockerfile -t autotunex-cuda-base:local .
+> docker build --platform linux/amd64 --build-context image-support=../steps/scripts/image-support \
+>   -f docker/cuda-base/Dockerfile -t autotunex-cuda-base:local .
 > docker build --platform linux/amd64 -f Dockerfile -t autotunex:cuda --build-arg DEVICE=cuda \
 >   --build-arg CUDA_KERNEL_BASE=autotunex-cuda-base:local ..
 > ```

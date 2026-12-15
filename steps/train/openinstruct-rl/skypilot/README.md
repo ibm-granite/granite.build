@@ -87,10 +87,15 @@ iterator options. Upstream's own GRPO options cover what the recipes need.
 result. `test/test_grpo_flags_in_image.py` checks the real patched files and the
 step-owned flags inside the image:
 
+The image has no uv, so its `uv pip check` runs the Dockerfile's uv stage, mounted:
+
 ```bash
+UV=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
+podman pull "$UV"
 podman run --rm --platform linux/amd64 --security-opt label=disable --entrypoint bash \
+  --mount type=image,source="$UV",destination=/opt/gb-uv \
   -v "$PWD/steps/train/openinstruct-rl/skypilot:/step:ro" <IMAGE_REF> \
-  -c 'python -m pytest -p no:cacheprovider /step/test/test_grpo_flags_in_image.py'
+  -c 'PATH=/opt/gb-uv:$PATH python -m pytest -p no:cacheprovider /step/test/test_grpo_flags_in_image.py'
 ```
 
 ## Scanning
@@ -99,8 +104,9 @@ podman run --rm --platform linux/amd64 --security-opt label=disable --entrypoint
 
 - trivy (pinned image, `trivy-ignore.py` turns `scan-ignore` into its ignore file)
   over the saved image;
-- osv-scanner (pinned image) over the venv's Python packages (`uv pip freeze` out of
-  the image), gated by `steps/train/distill/images/osv-gate.py`.
+- osv-scanner (pinned image) over the venv's Python packages (listed out of the image
+  by `steps/train/shared/venv_freeze.py`, run with the venv's python), gated by
+  `steps/train/distill/images/osv-gate.py`.
 
 Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
 on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. The trivy

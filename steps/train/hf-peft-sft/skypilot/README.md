@@ -24,7 +24,7 @@ CLI (it has no aLoRA) and not peft's example scripts (not a stable API).
 step-template.yaml          the step: config defaults, render-time validation, launcher blocks
 macros/validate.j2          the validate macro; setup: and run: both gb-include it
 Makefile                    STEP_NAME, REGISTRY, IMAGE_VERSION, `make lock`; includes steps/common.mk
-Dockerfile                  the image: CUDA base, uv, the hashed lock, src/
+Dockerfile                  the image: CUDA base, the hashed lock, src/
 requirements.in             direct pins (torch, peft, trl, transformers, accelerate, ...)
 requirements.lock           full closure with hashes, compiled from requirements.in by `make lock`
 .gbignore                   files gbserver ships without Jinja-rendering (docs, src/)
