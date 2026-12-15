@@ -1,5 +1,5 @@
 
-GB_PR_MESSAGE: Aim dashboard: https://granite-dot-build-aim-dashboard-tuning.apps.dmf.dipc.res.ibm.com/runs?select=O-JTdCJTIyb3B0aW9ucyUyMjolNUIlNUQsJTIycXVlcnklMjI6JTIycnVuLmV4cGVyaW1lbnQlMjA9PSUyMCdnYmhjNW5rc3AwJyUyMiwlMjJhZHZhbmNlZE1vZGUlMjI6ZmFsc2UsJTIyYWR2YW5jZWRRdWVyeSUyMjolMjIlMjIlN0Q=
+GB_PR_MESSAGE: Aim dashboard: https://aim.example.com/runs?select=O-JTdCJTIyb3B0aW9ucyUyMjolNUIlNUQsJTIycXVlcnklMjI6JTIycnVuLmV4cGVyaW1lbnQlMjA9PSUyMCdnYmhjNW5rc3AwJyUyMiwlMjJhZHZhbmNlZE1vZGUlMjI6ZmFsc2UsJTIyYWR2YW5jZWRRdWVyeSUyMjolMjIlMjIlN0Q=
 Starting experiment gbhc5nksp0
 running command...
 creating the log file directory: "/gb-afm-read-write/outputs/tuning"

@@ -28,7 +28,7 @@ from libgbtest.constants import extended_testing_only
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = pytest.mark.ibm
+pytestmark = pytest.mark.templated_cluster
 
 
 @extended_testing_only

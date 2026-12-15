@@ -432,8 +432,8 @@ def _skip_missing_ibm_extra(items) -> None:
     The marker names the optional packages (e.g. from the ``thirdparty`` extra) the test
     needs (e.g. ``kubernetes_asyncio``), so ``-m "not ibm_extra"``
     selects the tests a venv without the extra can run, and with it the tests
-    run like any other. It says nothing about IBM infrastructure; that is the
-    ``ibm`` marker.
+    run like any other. Tests that need a cluster you configure carry the
+    ``templated_cluster`` marker.
     """
     for item in items:
         missing = sorted(

@@ -58,7 +58,7 @@ def test_read_env_types_materializes_git_backed_env(tmp_path):
     env_dir = tmp_path / "clone" / "environments" / "skypilot" / "slurm" / "bluevela"
     _write_env_yaml(env_dir, env_type="Skypilot", subtype="slurm")
     git_uri = _FakeGitEnvURI(
-        "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config"
+        "git+ssh://ghe.example.com/example-org/space-repo.git@space-config"
         "#subdirectory=environments/skypilot/slurm/bluevela",
         local_dir=env_dir,
     )
@@ -69,7 +69,7 @@ def test_read_env_types_materializes_git_backed_env(tmp_path):
 def test_read_env_types_git_clone_failure_degrades_to_none(tmp_path):
     """A git env URI whose clone can't be materialized skips the facet (no raise)."""
     git_uri = _FakeGitEnvURI(
-        "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config"
+        "git+ssh://ghe.example.com/example-org/space-repo.git@space-config"
         "#subdirectory=environments/skypilot/slurm/bluevela",
         local_dir=None,
     )

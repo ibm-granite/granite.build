@@ -1,3 +1,4 @@
+# The file: paths are relative to the repository root: start gbserver from there.
 granite.build:
   name: dg-tune-eval
   targets:
@@ -12,7 +13,7 @@ granite.build:
       steps:
         - step_uri: file:samples/steps/copy
           config:
-            path: "/Users/ashokponkumar/workspace/temp/"
+            path: "samples/data/dg-tune-eval/"
     tunedmodel:
       environment_uri: file:samples/environments/local
       inputs:
