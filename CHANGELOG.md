@@ -933,6 +933,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Nine eval recipes no longer define CPU score keys nothing used (#978)**: the
+  `lmeval` (`gpqa-diamond`, `gsm8k`, `hellaswag`, `include-44`, `mmlu-prox-lite`),
+  `nemoskills` (`flores200`, `wmt24pp`) and `tbench` (`terminal-bench-2.0`,
+  `terminal-bench-2.1`) recipes declared `CPU_PARTITION`, `SCORE_CPUS` and `SCORE_MEMORY`
+  in their `parameters.yaml`, but no target in their `build.yaml` referenced them — none of
+  the nine has a CPU-only score target (their scoring runs on the GPU), so
+  `--param CPU_PARTITION=...` did nothing. The keys and the comment lines that described
+  them are gone; the partition comment now names only `GPU_PARTITION`, as in the mcpmark
+  recipes. A guard test fails any eval recipe whose `parameters.yaml` defines one of the
+  three keys without another `*.yaml` build file in the same directory referencing it.
 - **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
   gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
   when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
