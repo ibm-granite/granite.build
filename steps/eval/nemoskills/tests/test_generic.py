@@ -159,6 +159,23 @@ def test_generations_failed_note_only_when_failed(tmp_path, monkeypatch):
     assert outcome["incomplete"] is True
 
 
+def test_generations_failed_note_keeps_other_incomplete_cause(tmp_path, monkeypatch):
+    """cli.py prints generations_failed_note instead of its generic INCOMPLETE
+    message, so when the run is incomplete for another reason as well (judged
+    items left out, say) the note must say so too, not hide it behind the
+    generation-failure sentence."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}, "incomplete": True},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed_note"] == (
+        "ns scores failed generations as empty, wrong answers (left in the score)"
+        "; some other items failed and were left out; rerun to retry them"
+    )
+    assert outcome["incomplete"] is True
+
+
 def test_bearer_redaction_preserves_trailing_diagnostic_text():
     """A prose or JSON line with 'bearer <token>' must keep everything after
     the token (a URL, a comma, ...): only the token itself is sensitive."""

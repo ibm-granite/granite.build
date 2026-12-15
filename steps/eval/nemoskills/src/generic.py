@@ -570,11 +570,17 @@ class Nemoskills(NemoSkillsBenchmark):
         statuses = outcome.get("statuses") or {}
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total
-        outcome["incomplete"] = bool(outcome.get("incomplete")) or failed > 0
+        base_incomplete = bool(outcome.get("incomplete"))
+        outcome["incomplete"] = base_incomplete or failed > 0
         if failed > 0:
-            outcome["generations_failed_note"] = (
-                "ns scores failed generations as empty, wrong answers (left in the score)"
-            )
+            # cli.py prints this note instead of its generic "some items failed
+            # and were left out; rerun to retry them" INCOMPLETE message, so
+            # when the run was already incomplete for another reason (judged
+            # items left out, say), spell that out here rather than hide it.
+            note = "ns scores failed generations as empty, wrong answers (left in the score)"
+            if base_incomplete:
+                note += "; some other items failed and were left out; rerun to retry them"
+            outcome["generations_failed_note"] = note
         if failed and (not total or failed / total > self.max_failed_frac):
             raise SystemExit(
                 f"nemoskills: generations_failed {failed}/{total} is above the allowed fraction "
