@@ -126,6 +126,11 @@ def test_unknown_url_layout_is_rejected():
         LLMClient("https://llm.example.com", "k", ["m"], url_layout="azure")
 
 
+def test_invalid_header_name_is_rejected():
+    with pytest.raises(ValueError, match="api_key_header"):
+        LLMClient("https://llm.example.com", "k", ["m"], api_key_header="Bad Header:")
+
+
 def _config(**kwargs) -> config_module.Config:
     return config_module.Config(_env_file=None, **kwargs)
 

@@ -293,7 +293,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `_URL_LAYOUT` follow their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL`
   is unset, so a separate chat endpoint never receives the analysis key. **Breaking** for a
   deployment that relied on the hostname match (set both settings) or that gave chat its own
-  base URL but no key (set `GB_UI_CHAT_LLM_API_KEY`).
+  base URL but no key (set `GB_UI_CHAT_LLM_API_KEY`). Also **Breaking**, since the key is
+  optional: with `GB_UI_LLM_BASE_URL` set but no key, AI analysis now calls the endpoint
+  (clearing the key no longer disables it: unset the URL or set
+  `GB_UI_AI_ANALYSIS_ENABLED=false`), and with `GB_UI_CHAT_PROVIDER` unset, chat now picks
+  that endpoint over Anthropic (set `GB_UI_CHAT_PROVIDER=anthropic` to keep Claude).
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace

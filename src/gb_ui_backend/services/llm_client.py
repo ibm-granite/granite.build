@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any, AsyncIterator, Optional
 
 import httpx
@@ -30,6 +31,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_API_KEY_HEADER = "Authorization"
 URL_LAYOUTS = ("openai", "slug-prefixed")
 DEFAULT_URL_LAYOUT = "openai"
+
+# RFC 9110 field-name ("token") characters.
+_HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+def is_valid_header_name(name: str) -> bool:
+    return bool(_HTTP_TOKEN.fullmatch(name))
 
 
 def _parse_model_spec(spec: str) -> tuple[str, str]:
@@ -62,11 +70,16 @@ class LLMClient:
             raise ValueError(
                 f"url_layout must be one of {URL_LAYOUTS}, got {url_layout!r}"
             )
+        api_key_header = api_key_header.strip() or DEFAULT_API_KEY_HEADER
+        if not is_valid_header_name(api_key_header):
+            raise ValueError(
+                f"api_key_header is not a valid HTTP header name: {api_key_header!r}"
+            )
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.models = models
         self.timeout = timeout
-        self.api_key_header = api_key_header.strip() or DEFAULT_API_KEY_HEADER
+        self.api_key_header = api_key_header
         self.url_layout = url_layout
 
     def _headers(self) -> dict[str, str]:

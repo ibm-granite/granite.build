@@ -506,13 +506,13 @@ class AIDaemon:
         results = await asyncio.gather(
             *[
                 _analyze_build_async(
-                    bd,
-                    self.llm_base_url,
-                    self.llm_api_key,
-                    self.llm_models,
-                    self.llm_timeout,
-                    0.1,
-                    4096,
+                    build_data=bd,
+                    llm_base_url=self.llm_base_url,
+                    llm_api_key=self.llm_api_key,
+                    llm_models=self.llm_models,
+                    llm_timeout=self.llm_timeout,
+                    temperature=0.1,
+                    max_tokens=4096,
                     llm_api_key_header=self.llm_api_key_header,
                     llm_url_layout=self.llm_url_layout,
                 )
@@ -606,13 +606,13 @@ class AIDaemon:
         results = await asyncio.gather(
             *[
                 _analyze_build_async(
-                    bd,
-                    self.llm_base_url,
-                    self.llm_api_key,
-                    self.llm_models,
-                    self.llm_timeout,
-                    0.1,
-                    4096,
+                    build_data=bd,
+                    llm_base_url=self.llm_base_url,
+                    llm_api_key=self.llm_api_key,
+                    llm_models=self.llm_models,
+                    llm_timeout=self.llm_timeout,
+                    temperature=0.1,
+                    max_tokens=4096,
                     llm_api_key_header=self.llm_api_key_header,
                     llm_url_layout=self.llm_url_layout,
                 )

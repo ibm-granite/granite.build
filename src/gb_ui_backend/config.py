@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from functools import lru_cache
 
 from pydantic import Field, ValidationInfo, field_validator
@@ -16,11 +15,9 @@ from gb_ui_backend.services.llm_client import (
     DEFAULT_API_KEY_HEADER,
     DEFAULT_URL_LAYOUT,
     URL_LAYOUTS,
+    is_valid_header_name,
 )
 from gbcommon.utils.env import parse_boolean
-
-# RFC 9110 field-name ("token") characters.
-_HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 # Default SQLite filename for the analytics database.
 # Stored in ~/.granite.build/ alongside gbserver's llmb-server.db.
@@ -128,7 +125,7 @@ class Config(BaseSettings):
 
     # Chat assistant — a hand-rolled agentic tool-calling loop that calls
     # gbmcp's tools on the user's behalf, against either Claude directly or
-    # any OpenAI-compatible model API (Ollama, vLLM, a gateway, etc.).
+    # any OpenAI-compatible model API.
     chat_backend: str = Field(
         default="tool_loop",
         description="Which ChatAgentBackend implementation to use (see services/chat_agents/).",
@@ -181,7 +178,7 @@ class Config(BaseSettings):
                     if info.field_name == "llm_api_key_header"
                     else ""
                 )
-            if not _HTTP_TOKEN.fullmatch(v):
+            if not is_valid_header_name(v):
                 raise ValueError(
                     f"GB_UI_{str(info.field_name).upper()} is not a valid HTTP header name: {v!r}"
                 )
@@ -277,8 +274,8 @@ class Config(BaseSettings):
     @property
     def chat_enabled(self) -> bool:
         # If neither Anthropic credential is set, any configured
-        # OpenAI-compatible endpoint (Ollama, vLLM, ...) also enables chat —
-        # see tool_loop_backend.py's _build_provider() for the actual
+        # OpenAI-compatible endpoint also enables chat — see
+        # tool_loop_backend.py's _build_provider() for the actual
         # provider-selection precedence (GB_UI_CHAT_PROVIDER if set, else
         # OpenAI-compatible wins auto-detection, falling back to Anthropic).
         return has_anthropic_chat_config() or has_openai_compat_chat_config(self)
