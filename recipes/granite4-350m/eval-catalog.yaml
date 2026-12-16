@@ -44,8 +44,8 @@ evals:
     options: "task=cruxeval"
     todo: >-
       The recipe reads cruxeval-org/cruxeval offline at the pin the olmes bridge gained after
-      bbd8571f5: needs recipes/evals/olmes/cruxeval repinned to the rebuilt olmes
-      image and a LIMIT smoke there (the bbd8571f5 smoke read the Hub's head).
+      bbd8571f5, and recipes/evals/olmes/cruxeval is repinned to the 78ce2ea59 olmes image:
+      needs a LIMIT smoke there (the bbd8571f5 smoke read the Hub's head).
     notes: >-
       Upstream OLMES's cruxeval suite (cruxeval_input:pass@5 and
       cruxeval_output:pass@5). It executes the model's predicted
@@ -225,8 +225,8 @@ evals:
     options: "task=minerva_math::llama3.1"
     todo: >-
       The recipe reads EleutherAI/hendrycks_math offline at the pin the olmes bridge gained after
-      bbd8571f5: needs recipes/evals/olmes/minerva-math repinned to the rebuilt olmes
-      image and a LIMIT smoke there (the bbd8571f5 smoke read the Hub's head).
+      bbd8571f5, and recipes/evals/olmes/minerva-math is repinned to the 78ce2ea59 olmes image:
+      needs a LIMIT smoke there (the bbd8571f5 smoke read the Hub's head).
     notes: >-
       Upstream OLMES's minerva_math::llama3.1, the suite sage ran. OLMES
       rather than lm-eval: lm-eval's minerva_math needs antlr4 4.11, and the

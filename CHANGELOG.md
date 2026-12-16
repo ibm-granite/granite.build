@@ -287,7 +287,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in place of a built-in secret name. See
   [deployment.md](docs/configuration/deployment.md#images).
 
-- **The lmeval, olmes, judged and nemoskills images are rebuilt at `bbd8571f5` (#1010).** They
+- **The lmeval, olmes, judged and nemoskills images are rebuilt at `78ce2ea59` (#1010).** They
   are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
   and build tests are repinned to them. The other eval images stay at `e0f48662`.
 
