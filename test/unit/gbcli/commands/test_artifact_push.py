@@ -541,10 +541,33 @@ def test_retry_upload_failure_marks_failed_again(push_env, tmp_path):
 
 
 def test_uri_conflict_without_retry_hints_at_retry(push_env, tmp_path):
-    push_env.register_artifact.side_effect = ValueError(
+    from gbcli.services.service_artifact import ArtifactRegistrationConflict
+
+    push_env.register_artifact.side_effect = ArtifactRegistrationConflict(
         "409: There is already an artifact with the uri hf://... in space s!"
     )
     result = _invoke(tmp_path, _retry_args())
     assert result.exit_code == 1
     assert "--retry" in result.output
     push_env.push.assert_not_called()
+
+
+def test_other_error_mentioning_409_does_not_hint_at_retry(push_env, tmp_path):
+    push_env.register_artifact.side_effect = ValueError(
+        "gbserver returned error for url: https://gb.example/hf/model-409. 400: bad"
+    )
+    result = _invoke(tmp_path, _retry_args())
+    assert result.exit_code == 1
+    assert "--retry" not in result.output
+
+
+def test_refused_failed_update_warns_and_exits_1(push_env, tmp_path):
+    """A row already marked success refuses `failed`; the CLI reports it, no traceback."""
+    push_env.push.side_effect = RuntimeError("HF down")
+    push_env.update_artifact.side_effect = ValueError(
+        "Artifact status cannot change from success to failed"
+    )
+    result = _invoke(tmp_path, _retry_args())
+    assert result.exit_code == 1
+    assert "could not mark artifact uuid-1 failed" in result.output
+    assert "gb artifact describe uuid-1" in result.output

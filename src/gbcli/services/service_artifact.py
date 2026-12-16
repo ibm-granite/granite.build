@@ -20,6 +20,7 @@ from gbcli.utils.gbserver import (
     unarchive_artifact,
     update_artifact_gserver,
 )
+from gbcli.utils.gbserver_errors import GBServerHTTPError
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.hf_registry import HFRegistry
 from gbcli.utils.spaceutil import resolve_space, user_is_space_admin
@@ -45,8 +46,14 @@ class ArtifactRetryError(Exception):
     """A ``push --retry`` has no registration it may reuse."""
 
 
+class ArtifactRegistrationConflict(ValueError):
+    """gbserver refused a registration with 409 (e.g. its URI is already registered)."""
+
+
 # "pending" included: a push killed mid-upload never marks itself failed.
 RETRYABLE_PUSH_STATUSES = ("pending", "failed", "cancelled")
+
+RETRY_LOOKUP_TIMEOUT_S = 30
 
 
 def upload_to_hf(
@@ -280,8 +287,8 @@ def register_artifact_hf(
         )
     except Exception as e:
         error_detail = str(e)
-        if "409" in error_detail:
-            raise ValueError(f"{error_detail}")
+        if isinstance(e, GBServerHTTPError) and e.status_code == 409:
+            raise ArtifactRegistrationConflict(error_detail) from e
         else:
             if "UniqueViolation" in error_detail:
                 raise ValueError(
@@ -299,7 +306,15 @@ def register_artifact_hf(
 
 
 def _registration_space_name(github_token: str, space: Optional[str]) -> str:
-    """The space name an HF registration is stored under (default: ``public``)."""
+    """The space name an HF registration is stored under.
+
+    Args:
+        github_token: The caller's token.
+        space: The --space, if any; ``None`` means the default space.
+
+    Returns:
+        The resolved space name, else ``space`` as given, else ``public``.
+    """
 
     def _log_resolve(callback_event, callback_args):
         if callback_event == "error":
@@ -307,6 +322,100 @@ def _registration_space_name(github_token: str, space: Optional[str]) -> str:
 
     resolved = resolve_space(github_token, space, callback=_log_resolve)
     return (resolved or {}).get("name") or space or "public"
+
+
+def _retry_uri(
+    artifact_name: str,
+    type: str,
+    label: Optional[str],
+    hf_organization: Optional[str],
+) -> str:
+    """The hf:// URI a plain push registers, built as the /hf/{type} routes build it.
+
+    Args:
+        artifact_name: The --artifact-name; the repo when ``label`` is unset.
+        type: model, dataset or bucket.
+        label: The --label/--repo, if any.
+        hf_organization: The --hf-organization; defaults to the configured one.
+
+    Returns:
+        The URI string.
+
+    Raises:
+        ArtifactRetryError: No organization is configured, or the parts do not
+            form a valid URI.
+    """
+    from gbcommon.uri.hf import HfType, HfURI
+
+    org = hf_organization or cli_config().huggingface.organization or ""
+    if not org:
+        raise ArtifactRetryError(
+            "No HuggingFace organization configured. Use --hf-organization "
+            "(the server advertises none)."
+        )
+    try:
+        return HfURI.get_uristr(
+            HfURI.from_parts(
+                owner=org,
+                repo=label or artifact_name,
+                hf_type=HfType(type),
+                revision=HF_REVISION_DEFAULT,
+            )
+        )
+    except ValueError as e:
+        raise ArtifactRetryError(f"Cannot form the artifact URI: {e}") from e
+
+
+def _check_retryable(
+    github_token: str, artifact: dict, uri: str, space_name: str
+) -> None:
+    """Check that ``push --retry`` may reuse ``artifact``.
+
+    Args:
+        github_token: The caller's token.
+        artifact: The registration, as listed by gbserver.
+        uri: Its URI, for messages.
+        space_name: Its space.
+
+    Raises:
+        ArtifactRetryError: It already succeeded or has another non-retryable
+            status, a build created it, the caller is neither its owner nor an
+            admin of its space, or it is archived.
+    """
+    label = f"Artifact {artifact['uuid']} ({uri})"
+    status = artifact.get("status")
+    if status == "success":
+        raise ArtifactRetryError(
+            f"{label} was already pushed successfully; --retry does not overwrite it."
+        )
+    if status not in RETRYABLE_PUSH_STATUSES:
+        raise ArtifactRetryError(
+            f"{label} has status '{status}', which --retry cannot reuse "
+            f"(needs one of: {', '.join(RETRYABLE_PUSH_STATUSES)})."
+        )
+    # --retry is for the caller's own manual pushes; a build owns its outputs
+    # (and their lineage), so `gb build restart` re-pushes those.
+    build_id = artifact.get("created_by_build_id")
+    if build_id:
+        raise ArtifactRetryError(
+            f"{label} was created by build {build_id}; --retry only reuses "
+            "registrations from a manual push. Use `gb build restart` for a "
+            "build's outputs."
+        )
+    username = get_user(github_token).login
+    if artifact.get("username") != username and not user_is_space_admin(
+        github_token, space_name, callback=lambda *a, **k: None
+    ):
+        raise ArtifactRetryError(
+            f"{label} belongs to another user; only its owner or an admin of "
+            f"space {space_name} can retry it."
+        )
+    # A success would stay hidden from `artifact list`.
+    if artifact.get("is_archived"):
+        raise ArtifactRetryError(
+            f"{label} is archived; run `gb artifact unarchive {artifact['uuid']}` "
+            "before retrying."
+        )
 
 
 def find_retryable_hf_artifact(
@@ -319,8 +428,8 @@ def find_retryable_hf_artifact(
 ) -> dict:
     """The registration an ``artifact push --retry`` reuses.
 
-    Finds the row a plain push would register (same URI, built as the /hf/{type}
-    routes build it, in the same space) and checks it may be retried.
+    Finds the row a plain push would register (same URI, same space) and checks
+    it may be retried.
 
     Args:
         github_token: The caller's token.
@@ -334,40 +443,21 @@ def find_retryable_hf_artifact(
         The artifact registration (as listed by gbserver).
 
     Raises:
-        ArtifactRetryError: No organization, no registration for the URI, it
-            already succeeded or is otherwise not retryable, the caller is
-            neither its owner nor an admin of its space, or it is archived.
+        ArtifactRetryError: See ``_retry_uri`` and ``_check_retryable``, or no
+            registration exists for the URI.
     """
-    from gbcommon.uri.hf import HfType, HfURI
-
     if not github_token:
         raise Exception(USER_NOT_LOGGED_IN_ERROR_MESSAGE)
 
-    org = hf_organization or cli_config().huggingface.organization or ""
-    if not org:
-        raise ArtifactRetryError(
-            "No HuggingFace organization configured. Use --hf-organization "
-            "(the server advertises none)."
-        )
-    try:
-        uri = HfURI.get_uristr(
-            HfURI.from_parts(
-                owner=org,
-                repo=label or artifact_name,
-                hf_type=HfType(type),
-                revision=HF_REVISION_DEFAULT,
-            )
-        )
-    except ValueError as e:
-        raise ArtifactRetryError(f"Cannot form the artifact URI: {e}") from e
+    uri = _retry_uri(artifact_name, type, label, hf_organization)
     space_name = _registration_space_name(github_token, space)
-
     response = gb_server_request(
         user_token=github_token,
         url=server_api("artifacts"),
         http_method="get",
         body=None,
         params={"uri": uri, "space_name": space_name},
+        timeout=RETRY_LOOKUP_TIMEOUT_S,
     )
     # (uri, space_name) is unique, so at most one row matches.
     artifacts = response.get("artifacts") or []
@@ -376,38 +466,8 @@ def find_retryable_hf_artifact(
             f"No registration of {uri} in space {space_name} to retry; "
             "push without --retry."
         )
-    artifact = artifacts[0]
-
-    status = artifact.get("status")
-    if status == "success":
-        raise ArtifactRetryError(
-            f"Artifact {artifact['uuid']} ({uri}) was already pushed "
-            "successfully; --retry does not overwrite it."
-        )
-    if status not in RETRYABLE_PUSH_STATUSES:
-        raise ArtifactRetryError(
-            f"Artifact {artifact['uuid']} ({uri}) has status '{status}', "
-            f"which --retry cannot reuse (needs one of: "
-            f"{', '.join(RETRYABLE_PUSH_STATUSES)})."
-        )
-
-    username = get_user(github_token).login
-    if artifact.get("username") != username and not user_is_space_admin(
-        github_token, space_name, callback=lambda *a, **k: None
-    ):
-        raise ArtifactRetryError(
-            f"Artifact {artifact['uuid']} ({uri}) belongs to another user; "
-            f"only its owner or an admin of space {space_name} can retry it."
-        )
-
-    # A success would stay hidden from `artifact list`.
-    if artifact.get("is_archived"):
-        raise ArtifactRetryError(
-            f"Artifact {artifact['uuid']} ({uri}) is archived; run "
-            f"`gb artifact unarchive {artifact['uuid']}` before retrying."
-        )
-
-    return artifact
+    _check_retryable(github_token, artifacts[0], uri, space_name)
+    return artifacts[0]
 
 
 def register_artifact_gbserver_hf(

@@ -68,6 +68,18 @@ def test_looks_up_the_uri_a_push_registers(env, type, label, expected_uri):
         "uri": expected_uri,
         "space_name": "sp",
     }
+    assert request.call_args.kwargs["timeout"] == sa.RETRY_LOOKUP_TIMEOUT_S
+
+
+@pytest.mark.parametrize("status", ["pending", "failed"])
+def test_build_created_registration_fails(env, status):
+    """--retry is for manual pushes; a build's outputs belong to the build."""
+    request, _ = env
+    request.return_value = {
+        "artifacts": [_row(status=status, created_by_build_id="b1")]
+    }
+    with pytest.raises(sa.ArtifactRetryError, match="created by build b1"):
+        _find()
 
 
 def test_no_registration_fails(env):

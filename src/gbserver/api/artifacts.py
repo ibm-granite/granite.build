@@ -639,13 +639,31 @@ _STATUS_TRANSITIONS: dict[
 def _status_change_allowed(
     current: ArtifactRegistrationStatus, new: ArtifactRegistrationStatus
 ) -> bool:
-    """Whether the API may set ``new`` on an artifact at ``current`` (same is a no-op)."""
+    """Whether the API may change an artifact's status from ``current`` to ``new``.
+
+    Args:
+        current: The stored status.
+        new: The requested status.
+
+    Returns:
+        True for a transition in ``_STATUS_TRANSITIONS``, or when ``new`` equals
+        ``current`` (a no-op).
+    """
     return new == current or new in _STATUS_TRANSITIONS.get(current, set())
 
 
 def _raise_status_conflict(
     current: ArtifactRegistrationStatus, new: ArtifactRegistrationStatus
 ) -> NoReturn:
+    """Refuse a status change ``_status_change_allowed`` rejects.
+
+    Args:
+        current: The stored status.
+        new: The requested status.
+
+    Raises:
+        HTTPException: Always, with status 409.
+    """
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail=f"Artifact status cannot change from {current} to {new}",
