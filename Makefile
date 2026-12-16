@@ -542,18 +542,46 @@ build: $(VENVDIR) ## Build the Python distribution into dist/
 	${PYTHON} -m build
 
 ##@ Images, release and deployment
-# This publishes a bash image for use in build tests in CI/CD 
-publish-test-images-icr: ## Push bash:latest to ICR for the CI/CD build tests
-	$(DOCKER) pull bash:latest
-	$(MAKE) DOCKER_IMAGE_NAME=bash DOCKER_IMAGE_VERSION=latest publish-icr
+# publish-image / publish-sidecar-image push the local image built by `make image`
+# / `make sidecar-image` to $(REGISTRY), the registry + namespace you publish to
+# (e.g. quay.io/my-org), as in steps/common.mk. It has no default. Point the
+# server at the result with GBSERVER_IMAGE_REPOSITORY=$(REGISTRY)/gbserver; the
+# server finds the sidecar beside it, at $(REGISTRY)/gb-sidecar-monitoring.
+#
+# They assume you are logged in to the registry (`podman login`). For CI, export
+# REGISTRY_USER and REGISTRY_PASSWORD in the ENVIRONMENT (not as make variables)
+# and they log in first, the secret piped via --password-stdin.
+REGISTRY ?=
+# REGISTRY without a trailing slash, so quay.io/my-org/ works too.
+PUBLISH_REGISTRY = $(patsubst %/,%,$(strip $(REGISTRY)))
+# The first path segment is the registry host when it looks like one (a '.' or ':',
+# or localhost), as docker and podman read it; otherwise it is a Docker Hub namespace.
+REGISTRY_FIRST = $(firstword $(subst /, ,$(PUBLISH_REGISTRY)))
+REGISTRY_HAS_HOST = $(or $(findstring .,$(REGISTRY_FIRST)),$(findstring :,$(REGISTRY_FIRST)),$(filter localhost,$(REGISTRY_FIRST)))
+REGISTRY_HOST = $(if $(REGISTRY_HAS_HOST),$(REGISTRY_FIRST),docker.io)
+# podman can scope a login to the namespace; docker logs in per host only.
+REGISTRY_LOGIN = $(if $(filter podman,$(notdir $(DOCKER))),$(if $(REGISTRY_HAS_HOST),,docker.io/)$(PUBLISH_REGISTRY),$(REGISTRY_HOST))
 
-publish-icr: ## Tag and push DOCKER_IMAGE_NAME:DOCKER_IMAGE_VERSION to ICR
-	#ibmcloud login -q -u "$(IBM_CLOUD_USER)" -apikey "$(IBM_CLOUD_API_KEY)" 
-	$(MAKE) ibmcloud-cr-login
-	#ibmcloud cr login --client $(DOCKER) 
-	$(DOCKER) tag $(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION) us.icr.io/cil15-shared-registry/$(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION)
-	$(DOCKER) push us.icr.io/cil15-shared-registry/$(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION)
-	# ibmcloud cr image-list | grep $(DOCKER_IMAGE_NAME)
+# $(call push-image,<local name:tag>): tag it as $(REGISTRY)/<name:tag> and push.
+define push-image
+	@test -n "$(PUBLISH_REGISTRY)" || { echo "REGISTRY is not set: pass the registry + namespace to push to, e.g. make $@ REGISTRY=quay.io/my-org" >&2; exit 1; }
+	@test "$(words $(PUBLISH_REGISTRY))" -le 1 || { echo "REGISTRY '$(PUBLISH_REGISTRY)' has a space: pass one registry + namespace, e.g. REGISTRY=quay.io/my-org" >&2; exit 1; }
+	@case "$(PUBLISH_REGISTRY)" in *://*) echo "REGISTRY is a registry + namespace, not a URL: drop the scheme, e.g. REGISTRY=quay.io/my-org" >&2; exit 1 ;; esac
+	@if [ -n "$${REGISTRY_USER:-}" ] && [ -n "$${REGISTRY_PASSWORD:-}" ]; then \
+		echo "Logging in to $(REGISTRY_LOGIN) as $$REGISTRY_USER"; \
+		printf '%s' "$$REGISTRY_PASSWORD" | $(DOCKER) login "$(REGISTRY_LOGIN)" -u "$$REGISTRY_USER" --password-stdin; \
+	fi
+	$(DOCKER) tag $(1) $(PUBLISH_REGISTRY)/$(1)
+	$(DOCKER) push $(PUBLISH_REGISTRY)/$(1)
+endef
+
+.PHONY: publish-image
+publish-image: ## Push the gbserver image (make image) to $(REGISTRY), e.g. REGISTRY=quay.io/my-org
+	$(call push-image,$(IMAGE_NAME_AND_TAG))
+
+.PHONY: publish-sidecar-image
+publish-sidecar-image: ## Push the sidecar image (make sidecar-image) to $(REGISTRY)
+	$(call push-image,$(SIDECAR_IMAGE_NAME_AND_TAG))
 
 ##@ Setup
 # Stop any SkyPilot API server running from the venv we're about to rebuild.
@@ -626,13 +654,6 @@ sidecar-image: check-git-status-clean ## Build the sidecar monitoring image
 	--build-arg GBSERVER_IMAGE_TAG=${IMAGE_TAG} \
 	--platform linux/x86_64 \
 	--load
-
-# Deprecated
-.PHONY: ibmcloud-cr-login
-ibmcloud-cr-login:
-	ibmcloud login -q -u "${IBM_CLOUD_USER}" -apikey "${IBM_CLOUD_API_KEY}"
-	ibmcloud cr region-set us-south
-	ibmcloud cr login --client ${DOCKER}
 
 .PHONY: create-release-branch
 create-release-branch: ## Create a release branch to PR into main

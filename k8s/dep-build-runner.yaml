@@ -10,6 +10,7 @@
 # - build_runner_labels
 # - build_runner_annotations
 # - termination_grace_period_seconds
+# - image_pull_secrets (a list; may be empty)
 apiVersion: batch/v1
 kind: Job 
 metadata:
@@ -207,8 +208,12 @@ spec:
           name: secret-volume
           readOnly: true
           subPath: ibm-cloud-databases.cert
+      {%- if image_pull_secrets %}
       imagePullSecrets:
-      - name: all-icr-io-cil15-2
+      {%- for x in image_pull_secrets %}
+      - name: '{{ x }}'
+      {%- endfor %}
+      {%- endif %}
       restartPolicy: Never
       schedulerName: default-scheduler
       volumes:
