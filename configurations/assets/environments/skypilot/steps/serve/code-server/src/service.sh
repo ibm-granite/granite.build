@@ -77,10 +77,12 @@ py="${SERVICE_PYTHON:-python}"
 # line to the first marker it matches, so two markers must never share one.
 echo "GB_ARTIFACT_ID:cluster_name GB_ARTIFACT_STATE:${GB_SKYPILOT_CLUSTER_NAME:-unknown}"
 
-# 2. The address a consumer in ANOTHER allocation can reach.
+# 2. The address a consumer in ANOTHER allocation can reach. Loopback entries are
+# skipped: Debian and Ubuntu images often map the hostname to 127.0.1.1.
 host="$(hostname)"
-addr="$(grep -w "$host" /etc/hosts 2>/dev/null | awk '{print $1; exit}')"
-[ -n "$addr" ] || addr="$(getent ahostsv4 "$host" 2>/dev/null | awk '{print $1; exit}')"
+not_loopback='$1 !~ /^127\./ && $1 != "::1" {print $1; exit}'
+addr="$(grep -w "$host" "${SERVICE_HOSTS_FILE:-/etc/hosts}" 2>/dev/null | awk "$not_loopback")"
+[ -n "$addr" ] || addr="$(getent ahostsv4 "$host" 2>/dev/null | awk "$not_loopback")"
 [ -n "$addr" ] || addr="$host"
 
 cmd=()
@@ -93,22 +95,33 @@ done
 server_pid=""
 watchdog_pid=""
 stop_watch_pid=""
-reaped_flag="$(mktemp -u)"
-stopped_flag="$(mktemp -u)"
+# The watchdogs' flags live in a private directory (mktemp -d makes it 0700), so
+# nothing can be put at their paths first; it is removed on every exit.
+flag_dir="$(mktemp -d)" || fatal "cannot make a temporary directory"
+trap 'rm -rf "$flag_dir"' EXIT
+reaped_flag="${flag_dir}/reaped"
+stopped_flag="${flag_dir}/stopped"
+# stop_server: TERM, wait up to SERVICE_KILL_GRACE seconds (default 30; a server
+# cleans up on TERM), then KILL, so a server stuck loading its model never keeps
+# the GPU after this script returns. Both go to the server's process group (it is
+# started as its own job, below), so a wrapper's children (rm_server.sh's python,
+# uvicorn's workers) are never orphaned.
+kill_grace="${SERVICE_KILL_GRACE:-30}"
+case $kill_grace in ''|*[!0-9]*) fatal "SERVICE_KILL_GRACE must be a whole number of seconds, got '${kill_grace}'" ;; esac
+stop_server() {
+  [ -n "$server_pid" ] || return 0
+  kill -TERM -- "-${server_pid}" 2>/dev/null || true
+  local waited=0
+  while kill -0 -- "-${server_pid}" 2>/dev/null && [ "$waited" -lt "$kill_grace" ]; do
+    sleep 1; waited=$(( waited + 1 ))
+  done
+  kill -KILL -- "-${server_pid}" 2>/dev/null || true
+}
 on_signal() {
   echo "${name}: FATAL: received $1; stopping the server. Unless the teardown target sent it, this target fails." >&2
   [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2>/dev/null || true
   [ -z "$stop_watch_pid" ] || kill "$stop_watch_pid" 2>/dev/null || true
-  if [ -n "$server_pid" ]; then
-    # Wait for it (a server cleans up on TERM), then force it, so nothing it
-    # started outlives this script.
-    kill "$server_pid" 2>/dev/null || true
-    local waited=0
-    while kill -0 "$server_pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
-      sleep 1; waited=$(( waited + 1 ))
-    done
-    kill -9 "$server_pid" 2>/dev/null || true
-  fi
+  stop_server
   exit "$2"
 }
 trap 'on_signal SIGTERM 143' TERM
@@ -124,8 +137,13 @@ nap() {
 }
 
 echo "${name}: serving on ${addr}:${port}"
+# Job control on for this one start: the server gets its own process group, whose
+# id is its pid (the shell sets it before the exec), so stop_server can signal it
+# with everything it started.
+set -m
 "${cmd[@]}" &
 server_pid=$!
+set +m
 
 # 3. Readiness, with a death check: the server is a direct child, so kill -0 is
 # authoritative.
@@ -147,7 +165,7 @@ except Exception:
     break
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
-    kill "$server_pid" 2>/dev/null || true
+    stop_server
     fatal "the server did not answer ${health_path} within ${health_timeout}s"
   fi
   sleep "$health_poll" & wait $!  # wait, so a TERM is handled at once
@@ -169,7 +187,7 @@ if [ "$max_lifetime" -gt 0 ]; then
     nap "$max_lifetime"
     if kill -0 "$server_pid" 2>/dev/null; then
       : > "$reaped_flag"
-      kill "$server_pid" 2>/dev/null || true
+      stop_server
     fi
   ) &
   watchdog_pid=$!
@@ -180,7 +198,7 @@ if [ -n "$stop_file" ]; then
     while kill -0 "$server_pid" 2>/dev/null; do
       if [ -e "$stop_file" ]; then
         awk 'NF{printf "%s%s", s, $0; s="; "}' "$stop_file" > "$stopped_flag" 2>/dev/null || : > "$stopped_flag"
-        kill "$server_pid" 2>/dev/null || true
+        stop_server
         break
       fi
       nap "$stop_poll"

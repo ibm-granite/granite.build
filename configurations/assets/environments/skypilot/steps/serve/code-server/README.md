@@ -162,6 +162,7 @@ step refuses a GPU request: the server never uses one.
 
 ## Limits
 
-- SLURM only. The node's address is read from `/etc/hosts` (then `getent`), so the
-  consumer must be able to reach compute nodes on that address.
+- SLURM only. The node's address is read from `/etc/hosts` (then `getent`), skipping
+  loopback entries, so the consumer must be able to reach compute nodes on that
+  address.
 - Python programs only (upstream's API).

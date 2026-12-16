@@ -75,10 +75,11 @@ EXPECTED = {
     ),
     # Open-Instruct GRPO: new, so base_model is required outright; dataset is
     # optional (or openinstruct_rl_config.dataset_mixer_list), and the servers'
-    # rm_url / code_url / code_token_file bindings are optional mem:// values.
+    # rm_url / rm_token_file / code_url / code_token_file bindings are optional
+    # mem:// values.
     f"{_SKY}/train/openinstruct-rl": (
         {"base_model"},
-        {"dataset", "rm_url", "code_url", "code_token_file"},
+        {"dataset", "rm_url", "rm_token_file", "code_url", "code_token_file"},
     ),
     # The reward-model SERVICE step serves the bound model.
     f"{_SKY}/serve/rm-server": ({"model"}, set()),

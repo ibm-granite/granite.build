@@ -48,11 +48,12 @@ config:
     identity_keywords: []
     identity_keyword_bonus: 2.0
     # GPUs for the DeepSpeed learners and for the vLLM engines that generate the
-    # rollouts. 0 = automatic: half the node's GPUs learn (rounded down) and the
-    # rest generate; on one GPU both share it.
+    # rollouts. 0 = automatic: the GPUs the other side leaves; with both 0, half
+    # the node's GPUs learn (rounded down) and the rest generate. Each side needs
+    # at least one GPU; on one GPU both share it.
     learners: 0
     vllm_engines: 0
-    # A chat template file on the node (a Jinja file), passed as
+    # The absolute path of a chat template file on the node (a Jinja file), passed as
     # --chat_template_name: the template the prompts are formatted with and saved
     # with the model. Empty = the base model's own template.
     chat_template_path: ""
@@ -64,7 +65,7 @@ config:
     # The step's image, filled in by `make space` / `make publish-step`. Override it
     # with another image or, on SLURM, optionally a .sqsh path; `docker:` is added
     # when missing.
-    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-6"
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-7"
   compute_config:
     # Single node only: environment_configs.Skypilot.single_node makes gbserver
     # refuse any other num_nodes at step creation. GPUs are requested by the build
@@ -91,6 +92,12 @@ inputs:
     # The reward model's URL: bind an rm-server target's mem:// `rm_url` output.
     # Needed by rows scored with general_rm / general_identity_rm.
     rm_url:
+      type: fileset
+      accept: [binding]
+    # The reward model server's bearer-token file (a path on shared storage, never
+    # the token): bind the same rm-server target's mem:// `rm_token_file` output.
+    # Required with rm_url.
+    rm_token_file:
       type: fileset
       accept: [binding]
     # The code-execution server's URL: bind a code-server target's mem://
@@ -196,6 +203,8 @@ environment_configs:
             {%- if agr not in ["true", "false"] %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward must be true or false, got '" ~ c.add_general_reward ~ "'.") }}{% endif -%}
             {%- if not bound and (c.dataset_format != "native" or agr == "true" or c.identity_system_prompt) %}{{ raise_error("openinstruct-rl: dataset_format, add_general_reward and identity_system_prompt apply to the bound `dataset` input only; dataset_mixer_list rows go to grpo_fast unchanged.") }}{% endif -%}
             {%- if agr == "true" and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward is true but the `rm_url` input is not bound; bind it to an rm-server target's rm_url output.") }}{% endif -%}
+            {%- if ("rm_url" in b) and ("rm_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `rm_url` input is bound but `rm_token_file` is not; bind both to the same rm-server target's rm_url and rm_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
+            {%- if ("rm_token_file" in b) and ("rm_url" not in b) %}{{ raise_error("openinstruct-rl: the `rm_token_file` input is bound but `rm_url` is not; bind both to the same rm-server target's outputs.") }}{% endif -%}
             {%- if ("code_url" in b) and ("code_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `code_url` input is bound but `code_token_file` is not; bind both to the same code-server target's code_url and code_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
             {%- if ("code_token_file" in b) and ("code_url" not in b) %}{{ raise_error("openinstruct-rl: the `code_token_file` input is bound but `code_url` is not; bind both to the same code-server target's outputs.") }}{% endif -%}
             {%- if c.identity_system_prompt and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_system_prompt is set but the `rm_url` input is not bound; the identity reward is scored by the reward model.") }}{% endif -%}
@@ -228,6 +237,9 @@ environment_configs:
             {%- set wi = (60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) | string -%}
             {%- if not wi.isdigit() or (wi | int) <= 0 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.rung_watch_interval_seconds must be a positive whole number of seconds, got '" ~ c.rung_watch_interval_seconds ~ "'.") }}{% endif -%}
             {%- if c.chat_template_path and "chat_template_name" in a %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}
+            {#- finetune.py and grpo_fast.py run from the open-instruct checkout, so a relative
+                path would name a different file (or none, and the built-in default applies). -#}
+            {%- if c.chat_template_path and not (c.chat_template_path | string).startswith("/") %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path must be an absolute path on the node, got '" ~ c.chat_template_path ~ "'.") }}{% endif -%}
             {#- argparse expands a unique prefix (allow_abbrev), so a prefix of an owned flag
                 would override it. The image turns allow_abbrev off (patches/grpo_no_abbrev.py),
                 but image_id can name an older or custom image, and this fails before
@@ -235,7 +247,7 @@ environment_configs:
                 owned one (so no full_flags); test_grpo_flags_in_image.py re-checks that on a
                 pin bump. HfArgumentParser's --no_<f> is store_false and takes no
                 value, but args always renders one: refuse_no. -#}
-            {{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
+            {{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/rm_token_file/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
             {%- endmacro %}
             {%- set c = config.openinstruct_rl_config %}
             {%- set b = bindings if bindings is defined else {} %}
@@ -245,6 +257,7 @@ environment_configs:
               --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
               --chat-template '{{ q(c.chat_template_path) }}' \
               --rm-url '{{ q(b.rm_url.binding.state | string | trim if "rm_url" in b else "") }}' \
+              --rm-token-file '{{ q(b.rm_token_file.binding.state | string | trim if "rm_token_file" in b else "") }}' \
               --code-url '{{ q(b.code_url.binding.state | string | trim if "code_url" in b else "") }}' \
               --code-token-file '{{ q(b.code_token_file.binding.state | string | trim if "code_token_file" in b else "") }}'
             bash /opt/openinstruct-rl/openinstruct_rl_setup.sh
@@ -316,6 +329,8 @@ environment_configs:
             {%- if agr not in ["true", "false"] %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward must be true or false, got '" ~ c.add_general_reward ~ "'.") }}{% endif -%}
             {%- if not bound and (c.dataset_format != "native" or agr == "true" or c.identity_system_prompt) %}{{ raise_error("openinstruct-rl: dataset_format, add_general_reward and identity_system_prompt apply to the bound `dataset` input only; dataset_mixer_list rows go to grpo_fast unchanged.") }}{% endif -%}
             {%- if agr == "true" and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward is true but the `rm_url` input is not bound; bind it to an rm-server target's rm_url output.") }}{% endif -%}
+            {%- if ("rm_url" in b) and ("rm_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `rm_url` input is bound but `rm_token_file` is not; bind both to the same rm-server target's rm_url and rm_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
+            {%- if ("rm_token_file" in b) and ("rm_url" not in b) %}{{ raise_error("openinstruct-rl: the `rm_token_file` input is bound but `rm_url` is not; bind both to the same rm-server target's outputs.") }}{% endif -%}
             {%- if ("code_url" in b) and ("code_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `code_url` input is bound but `code_token_file` is not; bind both to the same code-server target's code_url and code_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
             {%- if ("code_token_file" in b) and ("code_url" not in b) %}{{ raise_error("openinstruct-rl: the `code_token_file` input is bound but `code_url` is not; bind both to the same code-server target's outputs.") }}{% endif -%}
             {%- if c.identity_system_prompt and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_system_prompt is set but the `rm_url` input is not bound; the identity reward is scored by the reward model.") }}{% endif -%}
@@ -348,6 +363,9 @@ environment_configs:
             {%- set wi = (60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) | string -%}
             {%- if not wi.isdigit() or (wi | int) <= 0 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.rung_watch_interval_seconds must be a positive whole number of seconds, got '" ~ c.rung_watch_interval_seconds ~ "'.") }}{% endif -%}
             {%- if c.chat_template_path and "chat_template_name" in a %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}
+            {#- finetune.py and grpo_fast.py run from the open-instruct checkout, so a relative
+                path would name a different file (or none, and the built-in default applies). -#}
+            {%- if c.chat_template_path and not (c.chat_template_path | string).startswith("/") %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path must be an absolute path on the node, got '" ~ c.chat_template_path ~ "'.") }}{% endif -%}
             {#- argparse expands a unique prefix (allow_abbrev), so a prefix of an owned flag
                 would override it. The image turns allow_abbrev off (patches/grpo_no_abbrev.py),
                 but image_id can name an older or custom image, and this fails before
@@ -355,12 +373,13 @@ environment_configs:
                 owned one (so no full_flags); test_grpo_flags_in_image.py re-checks that on a
                 pin bump. HfArgumentParser's --no_<f> is store_false and takes no
                 value, but args always renders one: refuse_no. -#}
-            {{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
+            {{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/rm_token_file/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
             {%- endmacro %}
             {%- set c = config.openinstruct_rl_config %}
             {%- set b = bindings if bindings is defined else {} %}
             {{- validate(c, b, config.get("launcher_config") or {}) }}
             {%- set rm = b.rm_url.binding.state | string | trim if "rm_url" in b else "" %}
+            {%- set rm_token = b.rm_token_file.binding.state | string | trim if "rm_token_file" in b else "" %}
             {%- set code = b.code_url.binding.state | string | trim if "code_url" in b else "" %}
             {%- set code_token = b.code_token_file.binding.state | string | trim if "code_token_file" in b else "" %}
             bash /opt/openinstruct-rl/openinstruct_rl_guard.sh \
@@ -368,6 +387,7 @@ environment_configs:
               --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
               --chat-template '{{ q(c.chat_template_path) }}' \
               --rm-url '{{ q(rm) }}' \
+              --rm-token-file '{{ q(rm_token) }}' \
               --code-url '{{ q(code) }}' \
               --code-token-file '{{ q(code_token) }}'
             bash /opt/openinstruct-rl/openinstruct_rl_run.sh \
@@ -386,6 +406,7 @@ environment_configs:
               --identity-keyword-bonus '{{ q(c.identity_keyword_bonus) }}' \
               {%- endif %}
               --rm-url '{{ q(rm) }}' \
+              --rm-token-file '{{ q(rm_token) }}' \
               --code-url '{{ q(code) }}' \
               --code-token-file '{{ q(code_token) }}' \
               --learners '{{ q(c.learners) }}' \

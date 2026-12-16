@@ -64,5 +64,10 @@ fi
 
 if [ -n "$chat_template" ]; then
   check_rendered chat_template_path "$chat_template"
+  # The trainer runs from the open-instruct checkout, not this directory.
+  case $chat_template in
+    /*) ;;
+    *) fail "chat_template_path '${chat_template}' is not an absolute path." ;;
+  esac
   [ -f "$chat_template" ] || fail "chat_template_path '${chat_template}' is not a file on this node."
 fi

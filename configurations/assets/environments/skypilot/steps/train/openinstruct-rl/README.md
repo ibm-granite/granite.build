@@ -40,6 +40,7 @@ steps:
 | `base_model` | input | **yes** | model | The policy to train: a Hugging Face model directory with a `config.json` and a chat template (the prompts are formatted with it, unless `chat_template_path` names another). An `hf://` URI or a prior-step model binding. |
 | `dataset` | input | no | dataset | Training data as a staged file or directory of `.jsonl`, `.json` or `.parquet` files (for example an `hf:///datasets/...` URI), in `dataset_format`. See [Data](#data). |
 | `rm_url` | input | no | fileset | The reward model's URL: bind an rm-server target's `rm_url` output (a `mem://` value). Needed by `general_rm` / `general_identity_rm` rows. |
+| `rm_token_file` | input | with `rm_url` | fileset | The reward model server's bearer-token file: bind the same rm-server target's `rm_token_file` output (the file's path on shared storage, never the token). The reward-model verifiers send the token with every request; the step refuses `rm_url` without it. |
 | `code_url` | input | no | fileset | The code server's URL: bind a code-server target's `code_url` output. Needed by `code` / `code_stdio` rows. |
 | `code_token_file` | input | with `code_url` | fileset | The code server's bearer-token file: bind the same code-server target's `code_token_file` output (the file's path on shared storage, never the token). The code verifier sends the token with every request; the step refuses `code_url` without it. |
 | `model` | output | no | model | The trained HF model, registered under `openinstruct_rl_config.output` (default `model`). |
@@ -70,9 +71,9 @@ that a bound `dataset` and a `chat_template_path` exist, that the bound URLs are
 | `identity_system_prompt` | string | `""` | For `fork` rows marked `general_identity`: the system prompt the reward model scores the reply under. The policy's own prompt is unchanged. Needs `rm_url`. |
 | `identity_keywords` | list | `[]` | Keywords a `general_identity` reply earns a bonus for (case-insensitive substrings). |
 | `identity_keyword_bonus` | number | `2.0` | The bonus for containing all `identity_keywords`, paid pro rata. |
-| `learners` | int | `0` | GPUs for DeepSpeed learners. `0`: half the node's GPUs, rounded down. |
+| `learners` | int | `0` | GPUs for DeepSpeed learners. `0`: the GPUs the engines leave, or half the node's GPUs (rounded down) when `vllm_engines` is `0` too. Each side needs at least one GPU (except on a one-GPU node), or the step fails before training. |
 | `vllm_engines` | int | `0` | GPUs for vLLM engines. `0`: the GPUs the learners leave. On a one-GPU node both share it. |
-| `chat_template_path` | string | `""` | A Jinja chat-template file on the node, passed as `--chat_template_name <path>`. Do not also set `args.chat_template_name`. |
+| `chat_template_path` | string | `""` | The absolute path of a Jinja chat-template file on the node, passed as `--chat_template_name <path>`. Do not also set `args.chat_template_name`. |
 | `args` | map | `{}` | Any other `grpo_fast.py` flag, rendered as `--<key> <value>`. See [Passing grpo_fast.py flags](#passing-grpo_fastpy-flags-args). |
 | `image_id` | string | the step's published image | The step's image. Override it with another image or, on SLURM, a `.sqsh` path. `docker:` is added when missing. |
 
@@ -198,8 +199,8 @@ targets:
 
 For reward-model and code rewards, `recipes/post-training/rl` in the granite.build
 repository runs the rm-server and code-server steps next to the trainer and binds
-their URLs (and the code server's token file).
+their URLs and token files.
 
-The code server refuses requests without its token. The trainer reads the token
-file at start-up, so a missing or empty file fails the run then, instead of every
-code row scoring 0.
+Both servers refuse requests without their tokens. The trainer reads the token
+files at start-up, so a missing or empty file fails the run then, instead of every
+code row scoring 0 or every reward-model request being refused.

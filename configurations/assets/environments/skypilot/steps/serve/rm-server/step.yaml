@@ -6,8 +6,10 @@ version: 1.0.0
 #
 # The server is the openinstruct-rl image's /opt/openinstruct-rl/rm_server.py (a
 # FastAPI app on transformers' AutoModelForSequenceClassification: POST
-# /get_scores, GET /health). This step ships only its lifecycle, src/service.sh:
-# start, wait for /health, publish rm_url, hold until the teardown target ends it.
+# /get_scores, GET /health). This step ships its lifecycle, src/service.sh (start,
+# wait for /health, publish rm_url, hold until the teardown target ends it), and
+# src/rm_server.sh, which puts the server behind a bearer token whose 0600 file the
+# step publishes as rm_token_file.
 type: SERVICE
 config:
   rm_server_config:
@@ -30,9 +32,14 @@ config:
     # and this target fails with the file's contents. Empty = off.
     stop_file: ""
     stop_poll_seconds: 30
-    # The openinstruct-rl image, which carries rm_server.py. Keep it at that step's
-    # IMAGE_VERSION (test/test_rm_server_template.py holds them equal).
-    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-1"
+    # Where the bearer-token file (rm-server.token, mode 0600) is written: an
+    # absolute directory on storage the trainer's node shares. Empty = this run's
+    # $GB_BUILD_WORKDIR, on the environment's shared workdir.
+    token_dir: ""
+    # The openinstruct-rl image, which carries rm_server.py: oi-v0.3.0-7 or later,
+    # whose rm_server.py takes --token-file. It need not follow the trainer's
+    # IMAGE_VERSION (test/test_skypilot_serve_rm_server_render.py checks the pin).
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-7"
 
 # I/O schema. allow_unknown stays true so a recipe can bind extra inputs purely to
 # order targets.
@@ -49,6 +56,10 @@ outputs:
     # The URL, as a mem:// value (env:// would normalise http://host:port into a
     # path). Bind it to openinstruct-rl's rm_url input.
     rm_url:
+      type: dataset
+    # The bearer-token FILE's path (mem://; the token itself is never printed).
+    # Bind it to openinstruct-rl's rm_token_file input, next to rm_url.
+    rm_token_file:
       type: dataset
     # The SkyPilot cluster, for the teardown target (space://steps/skypilot-teardown).
     cluster_name:
@@ -88,6 +99,8 @@ environment_configs:
             {%- if (c.port | int) > 65535 %}{{ raise_error("rm-server: rm_server_config.port must be 1-65535, got " ~ c.port ~ ".") }}{% endif -%}
             {%- if not (c.max_lifetime_seconds | string).isdigit() %}{{ raise_error("rm-server: rm_server_config.max_lifetime_seconds must be a whole number of seconds (0 = no cap), got '" ~ c.max_lifetime_seconds ~ "'.") }}{% endif -%}
             {%- if c.dtype not in ["bfloat16", "float16", "float32"] %}{{ raise_error("rm-server: rm_server_config.dtype must be bfloat16, float16 or float32, got '" ~ c.dtype ~ "'.") }}{% endif -%}
+            {%- set td = c.token_dir | default("", true) | string | trim -%}
+            {%- if td and not td.startswith("/") %}{{ raise_error("rm-server: rm_server_config.token_dir must be an absolute path on shared storage, got '" ~ td ~ "'.") }}{% endif -%}
             {%- set res = lc.get("resources") or {} -%}
             {%- if not (res.get("accelerators") or res.get("instance_type")) %}{{ raise_error("rm-server: no GPU request; set launcher_config.resources.accelerators to \"<type>:1\" (the reward model runs on one GPU).") }}{% endif -%}
             {%- endmacro %}
@@ -99,6 +112,7 @@ environment_configs:
             [ -f "$MODEL/config.json" ] || { echo "rm-server: FATAL: $MODEL has no config.json; it is not a Hugging Face model directory" >&2; exit 1; }
             APP=/opt/openinstruct-rl/rm_server.py
             [ -f "$APP" ] || { echo "rm-server: FATAL: $APP not found; image_id must be the openinstruct-rl image" >&2; exit 1; }
+            grep -q -- '"--token-file"' "$APP" || { echo "rm-server: FATAL: $APP takes no --token-file; image_id is an openinstruct-rl image older than oi-v0.3.0-7" >&2; exit 1; }
             exec bash ./src/service.sh \
               --name rm-server \
               --url-id rm_url \
@@ -109,7 +123,9 @@ environment_configs:
               --max-lifetime '{{ q(c.max_lifetime_seconds) }}' \
               --stop-file '{{ q(c.stop_file | default("", true) | string | trim) }}' \
               --stop-poll '{{ q(c.stop_poll_seconds) }}' \
-              -- python "$APP" --model "$MODEL" --host @ADDR@ --port @PORT@ \
+              -- bash ./src/rm_server.sh --app "$APP" \
+                --token-dir '{{ q(c.token_dir | default("", true) | string | trim) }}' \
+                -- --model "$MODEL" --host @ADDR@ --port @PORT@ \
                 --batch-size '{{ q(c.batch_size) }}' --max-length '{{ q(c.max_length) }}' --dtype '{{ q(c.dtype) }}'
     monitors:
       skypilot_monitor:

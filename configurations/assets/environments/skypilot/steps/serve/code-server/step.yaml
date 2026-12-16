@@ -35,10 +35,10 @@ config:
     # absolute directory on storage the trainer's node shares. Empty = this run's
     # $GB_BUILD_WORKDIR, on the environment's shared workdir.
     token_dir: ""
-    # The openinstruct-rl image, which carries upstream Open-Instruct. Keep it at
-    # that step's IMAGE_VERSION (test/test_skypilot_serve_code_server_render.py
-    # holds them equal).
-    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-1"
+    # The openinstruct-rl image, which carries upstream Open-Instruct. A pinned tag
+    # that need not follow the trainer's IMAGE_VERSION
+    # (test/test_skypilot_serve_code_server_render.py checks its form).
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-7"
 
 # No inputs: the server needs nothing staged. allow_unknown stays true so a recipe
 # can bind inputs purely to order targets.

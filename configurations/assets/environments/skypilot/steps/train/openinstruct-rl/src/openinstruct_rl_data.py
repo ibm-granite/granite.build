@@ -65,7 +65,10 @@ def input_files(path: pathlib.Path, split: str) -> list[pathlib.Path]:
     :param path: A data file, or a directory searched recursively (hidden entries
         such as ``.cache`` are skipped).
     :param split: Under a directory with files for several splits, keep the files
-        whose path names this split (``train`` keeps ``data/train-0.parquet``).
+        whose path names this split: a directory named it, or a file name whose
+        stem is it or starts or ends with it at a ``-``, ``_`` or ``.`` boundary
+        (``train`` keeps ``data/train-0.parquet``, ``train/x.jsonl`` and
+        ``gsm8k_train.jsonl``, not ``pretrain-0.jsonl`` or ``constrained/x.jsonl``).
     :returns: The files, sorted.
     :raises DataError: When there is no data file.
     """
@@ -84,8 +87,19 @@ def input_files(path: pathlib.Path, split: str) -> list[pathlib.Path]:
     )
     if not files:
         raise DataError(f"{path} holds no .jsonl, .json or .parquet file")
-    named = [p for p in files if split in p.relative_to(path).as_posix()]
+    named = [p for p in files if _names_split(p.relative_to(path), split)]
     return named or files
+
+
+def _names_split(rel: pathlib.Path, split: str) -> bool:
+    """Whether ``rel`` names ``split``, as a directory or in its file name."""
+    if split in rel.parts[:-1]:
+        return True
+    stem = rel.name.split(".", 1)[0]
+    return any(
+        stem == split or stem.startswith(split + sep) or stem.endswith(sep + split)
+        for sep in "-_"
+    )
 
 
 def read_rows(files: list[pathlib.Path]) -> Iterator[dict[str, Any]]:

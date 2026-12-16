@@ -263,9 +263,11 @@ fi
 # the watcher subshell's only shared state with this shell: the final sweep and the
 # guard below read them.
 rung_state="$(mktemp -d)"
+watch_stop=""
 sweep_rungs() {
   local name d
   for name in ${rung_names[@]+"${rung_names[@]}"}; do
+    [ -n "$watch_stop" ] && return 0
     d="${rungs_dir}/${name}"
     [ -e "${rung_state}/${name}" ] || [ -e "${rung_state}/${name}.failed" ] && continue
     [ -f "${d}/COMPLETED" ] || continue
@@ -279,13 +281,16 @@ sweep_rungs() {
     fi
   done
 }
-# The sleep runs in the background under a TERM trap, so stopping the watcher never
-# waits out a sleep; a sweep in progress finishes first (bash runs the trap after
-# the foreground command), so a rung is never left half-finalized.
+# The TERM trap only sets watch_stop (and kills a pending sleep, so stopping never
+# waits out the interval). A sweep checks the flag before each rung, so the rung in
+# progress is finalized, marked and registered as one unit, and the main shell's
+# final sweep picks up the rest: a TERM can never land between finalizing a rung
+# and printing its marker.
 watch_rungs() {
-  trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM
-  while true; do
+  trap 'watch_stop=1; kill $(jobs -p) 2>/dev/null || true' TERM
+  while [ -z "$watch_stop" ]; do
     sweep_rungs
+    [ -n "$watch_stop" ] && break
     sleep "$rung_watch_interval" </dev/null >/dev/null 2>&1 &
     wait $! || true
   done

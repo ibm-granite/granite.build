@@ -14,6 +14,7 @@
 # CONTRACT
 #   openinstruct_rl_guard.sh --base-model <path> [--dataset <path-or-empty>]
 #       [--chat-template <file-or-empty>] [--rm-url <url-or-empty>]
+#       [--rm-token-file <path-or-empty>]
 #       [--code-url <url-or-empty>] [--code-token-file <path-or-empty>]
 set -euo pipefail
 export LC_ALL=C
@@ -22,6 +23,7 @@ base_model=""
 dataset=""
 chat_template=""
 rm_url=""
+rm_token_file=""
 code_url=""
 code_token_file=""
 while [ "$#" -gt 0 ]; do
@@ -30,6 +32,7 @@ while [ "$#" -gt 0 ]; do
     --dataset)       dataset="$2";       shift 2 ;;
     --chat-template) chat_template="$2"; shift 2 ;;
     --rm-url)        rm_url="$2";        shift 2 ;;
+    --rm-token-file) rm_token_file="$2"; shift 2 ;;
     --code-url)      code_url="$2";      shift 2 ;;
     --code-token-file) code_token_file="$2"; shift 2 ;;
     *) echo "openinstruct-rl: ERROR openinstruct_rl_guard.sh: unknown option '$1'." >&2; exit 1 ;;
@@ -58,6 +61,11 @@ fi
 
 if [ -n "$chat_template" ]; then
   check_rendered chat_template_path "$chat_template"
+  # The trainer runs from the open-instruct checkout, not this directory.
+  case $chat_template in
+    /*) ;;
+    *) fail "chat_template_path '${chat_template}' is not an absolute path." ;;
+  esac
   [ -f "$chat_template" ] || fail "chat_template_path '${chat_template}' is not a file on this node."
 fi
 
@@ -71,18 +79,25 @@ for pair in "rm_url:$rm_url" "code_url:$code_url"; do
   esac
 done
 
-# The code server's token file: written 0600 by the code-server step on shared
-# storage, so it must be readable here (same user) and hold a token.
-if [ -n "$code_token_file" ]; then
-  check_rendered code_token_file "$code_token_file"
-  [ -n "$code_url" ] || fail "code_token_file is set but code_url is not; bind both to the same code-server target."
-  case $code_token_file in
-    /*) ;;
-    *) fail "code_token_file '${code_token_file}' is not an absolute path; bind it to the code-server step's code_token_file output (its .state)." ;;
-  esac
-  [ -f "$code_token_file" ] || fail "code_token_file '${code_token_file}' is not a file on this node (is the code server's workdir on storage this node shares?)."
-  [ -r "$code_token_file" ] || fail "code_token_file '${code_token_file}' is not readable by $(id -un)."
-  [ -s "$code_token_file" ] || fail "code_token_file '${code_token_file}' is empty."
-elif [ -n "$code_url" ]; then
-  fail "code_url is set but code_token_file is not; bind both to the same code-server target."
-fi
+# A service's token file: written 0600 by the rm-server or code-server step on
+# shared storage, so it must be readable here (same user) and hold a token. Each
+# server refuses requests without its token, so a URL needs its token file.
+# check_token <prefix: rm|code> <url> <token file> <step>
+check_token() {
+  local name="$1_token_file" url="$2" file="$3" step="$4"
+  if [ -n "$file" ]; then
+    check_rendered "$name" "$file"
+    [ -n "$url" ] || fail "${name} is set but $1_url is not; bind both to the same ${step} target."
+    case $file in
+      /*) ;;
+      *) fail "${name} '${file}' is not an absolute path; bind it to the ${step} step's ${name} output (its .state)." ;;
+    esac
+    [ -f "$file" ] || fail "${name} '${file}' is not a file on this node (is the ${step}'s workdir on storage this node shares?)."
+    [ -r "$file" ] || fail "${name} '${file}' is not readable by $(id -un)."
+    [ -s "$file" ] || fail "${name} '${file}' is empty."
+  elif [ -n "$url" ]; then
+    fail "$1_url is set but ${name} is not; bind both to the same ${step} target."
+  fi
+}
+check_token rm "$rm_url" "$rm_token_file" rm-server
+check_token code "$code_url" "$code_token_file" code-server
