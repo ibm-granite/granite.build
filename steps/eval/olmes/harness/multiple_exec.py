@@ -244,7 +244,11 @@ def code_eval_granite(
         # Every sample would fail; say so instead of reporting pass@1 = 0.
         raise RuntimeError(f"MultiPL-E executor: missing {', '.join(missing)}")
     # The CPUs this job may use (SLURM's cpuset), not the node's.
-    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    cpus = (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else os.cpu_count()
+    )
     workers = max(1, min(n_exe_workers or 1, cpus or 1))
     logger.info(
         "Running %d MultiPL-E programs (%s) with %d workers",
