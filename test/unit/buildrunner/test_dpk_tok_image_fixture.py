@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from integration.standalone.buildrunner.skypilot_slurm_templated import (
+from integration.buildrunner.skypilot_slurm_templated import (
     test_dpk_tok_image as dpk,
 )
 from libgbtest import fixture_render
@@ -16,7 +16,7 @@ from libgbtest.buildrunner.buildtest import BuildTestSpecification
 
 FIXTURE = (
     Path(__file__).resolve().parents[3]
-    / "test-data/integration/standalone/buildrunner/skypilot_slurm_templated/dpk-tok-image"
+    / "test-data/integration/buildrunner/skypilot_slurm_templated/dpk-tok-image"
 )
 IMAGE = "registry.example.com/team/dpk-tokenization:dpk-1.1.8"
 

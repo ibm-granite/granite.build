@@ -40,7 +40,7 @@ push it to a registry the cluster's nodes can pull from, and set
 
     docker build --platform linux/amd64 \\
         -t <registry>/<namespace>/dpk-tokenization:dpk-1.1.8 \\
-        test-data/integration/standalone/buildrunner/skypilot_slurm_templated/dpk-tok-image
+        test-data/integration/buildrunner/skypilot_slurm_templated/dpk-tok-image
     docker push <registry>/<namespace>/dpk-tokenization:dpk-1.1.8
     export GBTEST_DPK_TOKENIZATION_IMAGE=<registry>/<namespace>/dpk-tokenization:dpk-1.1.8
 

@@ -436,7 +436,7 @@ template.
 The SLURM-templated `dpk-tok-image` fixture names its container image with
 `__GBTEST_DPK_TOKENIZATION_IMAGE__`. Like the hf-push and S3 placeholders, and unlike
 `__GBTEST_REPO_ROOT__`, the harness doesn't fill it: its pytest class does
-(`test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`,
+(`test/integration/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`,
 from `GBTEST_DPK_TOKENIZATION_IMAGE`; its docstring has the build commands). granite.build
 publishes no image for it: build the `Dockerfile` beside the fixture for the nodes'
 architecture (`--platform linux/amd64` on Apple Silicon), push it to a registry the cluster
