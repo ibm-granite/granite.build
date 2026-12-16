@@ -28,6 +28,7 @@ from autotune.logging_setup import setup_logging
 from autotune.lsf import (
     RayUpTimeoutError,
     _rdma_env,
+    resolve_fleet,
     start_multinode_ray_cluster_blaunch,
     stop_multinode_ray_cluster,
 )
@@ -220,13 +221,13 @@ if __name__ == "__main__":
             "bv-h200",
         ],
         default="a100-1rail",
+        metavar="{a100-1rail,h100-8rail,h200-8rail}",
         help=(
             "Deployment fleet. Selects the GPU model and the per-fleet default "
             "for NCCL_IB_HCA. 'a100-1rail' (default): A100, single rail (mlx5_0). "
             "'h100-8rail': H100, 8 compute rails (mlx5_0..mlx5_7). "
             "'h200-8rail' (Slurm): H200, same 8 compute rails. "
-            "'a100', 'h100', 'ccc-a100', 'bv-h100' and 'bv-h200' are deprecated "
-            "names that map to these. "
+            "Earlier fleet names are still accepted with a deprecation warning. "
             "Override the rails with --ib_hca for ad-hoc benchmarking."
         ),
     )
@@ -427,6 +428,8 @@ if __name__ == "__main__":
     # Parse the CLI arguments
     args = parser.parse_args()
     assert args.run_name is not None
+    # Warn once on a deprecated fleet name, on every launch path, and pass the current name on.
+    args.fleet = resolve_fleet(args.fleet)
 
     # AutoTuneX bridge logging is OFF by default. It is enabled only when the
     # user passes --autotunex_server_url. Any bridge error degrades to a warning
