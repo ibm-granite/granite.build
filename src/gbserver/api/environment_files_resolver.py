@@ -17,7 +17,7 @@ the uniform 404.
 
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Dict, Optional, Type
+from typing import Dict, Optional, Set, Type
 
 from gbcommon.plugins import (
     GROUP_FILES_FOLDER_RESOLVERS,
@@ -25,6 +25,9 @@ from gbcommon.plugins import (
     keys_by_name,
     rebuild_registry,
 )
+from gbserver.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,8 @@ class FolderResolver:
 # Environment name -> resolver class, filled from the entry-point group.
 folder_resolver_types: Dict[str, Type[FolderResolver]] = {}
 _loaded = False
+# Environments already warned about having no resolver.
+_warned_unresolved: Set[str] = set()
 
 
 def load_folder_resolvers(force: bool = False) -> None:
@@ -81,8 +86,19 @@ def get_folder_resolver(environment: str) -> FolderResolver:
     """The resolver registered for ``environment``, else the base one."""
     load_folder_resolvers()
     cls = folder_resolver_types.get(environment) or folder_resolver_types.get(
-        environment.lower(), FolderResolver
+        environment.lower()
     )
+    if cls is None:
+        # Every request is the uniform 404, so tell the operator why, once.
+        if environment not in _warned_unresolved:
+            _warned_unresolved.add(environment)
+            logger.warning(
+                "no %s plugin is registered for /files environment %r; "
+                "no folder resolves",
+                GROUP_FILES_FOLDER_RESOLVERS,
+                environment,
+            )
+        cls = FolderResolver
     return cls()
 
 

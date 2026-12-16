@@ -68,8 +68,8 @@ logger = get_logger(__name__)
 
 
 # The resolver builds a path and a POSIX group from the folder name, and the
-# group goes into a ``getent group`` shell command. Restrict to a conservative token charset; anything else is rejected the same
-# indistinguishable way as "not a member" so a well-formed-but-forbidden probe
+# group goes into a ``getent group`` shell command. Restrict to a conservative
+# token charset; anything else is rejected the same indistinguishable way as "not a member" so a well-formed-but-forbidden probe
 # can't be told apart from a malformed one. We additionally reject the bare
 # ``.`` / ``..`` names (which pass the charset but are not real folders) below.
 _FOLDER_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -165,6 +165,7 @@ def resolve_folder(environment: str, folder: str) -> FolderLocation:
     if (
         not base.is_absolute()
         or not root.is_absolute()
+        or ".." in base.parts
         or ".." in root.parts
         or not root.is_relative_to(base)
         or not location.group

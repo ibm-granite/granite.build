@@ -364,6 +364,9 @@ class TestFolderResolution:
                 PurePosixPath("/shared"), PurePosixPath("/shared/../x"), "g"
             ),
             FolderLocation(PurePosixPath("/shared"), PurePosixPath("/shared/x"), ""),
+            FolderLocation(
+                PurePosixPath("/shared/.."), PurePosixPath("/shared/../x"), "g"
+            ),
         ],
     )
     def test_unusable_location_same_404(self, monkeypatch, location):
@@ -408,6 +411,13 @@ class TestFolderResolverDiscovery:
             resolver_mod.get_folder_resolver("my-cluster"), _TestFolderResolver
         )
         assert type(resolver_mod.get_folder_resolver("other")) is FolderResolver
+
+    def test_missing_resolver_warns_once(self, monkeypatch):
+        monkeypatch.setattr(resolver_mod, "_warned_unresolved", set())
+        with patch.object(resolver_mod.logger, "warning") as warning:
+            resolver_mod.get_folder_resolver("unregistered")
+            resolver_mod.get_folder_resolver("unregistered")
+        warning.assert_called_once()
 
     def test_base_resolver_resolves_nothing(self):
         assert FolderResolver().resolve(ENVIRONMENT, "demo") is None
