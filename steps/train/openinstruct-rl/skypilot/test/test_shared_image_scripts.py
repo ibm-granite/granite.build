@@ -60,6 +60,33 @@ class TestCompileOverrides:
             "six": "1.17.0",
         }
 
+    @pytest.mark.parametrize(
+        "marker,holds",
+        [
+            ("", True),
+            ("platform_machine == 'x86_64' and sys_platform == 'linux'", True),
+            ("python_version >= '3.12'", True),
+            ("sys_platform != 'win32'", True),
+            # A substring match takes these as linux x86_64; they are not.
+            ("platform_machine != 'x86_64'", False),
+            ("sys_platform == 'darwin' and python_version >= '3.12'", False),
+            ("python_version < '3.12'", False),
+            ("platform_machine == 'aarch64' or sys_platform == 'win32'", False),
+        ],
+    )
+    def test_x86_linux_evaluates_the_marker(self, marker, holds):
+        assert co.x86_linux(marker) is holds
+
+    def test_a_hashing_failure_names_a_local_version(self, monkeypatch, tmp_path):
+        class Failed:
+            returncode, stderr = 1, "no matching distribution"
+
+        monkeypatch.setattr(co, "uv", lambda *a, **k: Failed())
+        with pytest.raises(SystemExit) as e:
+            co.hash_delta(tmp_path, {"torch": "2.10.0+cu128", "six": "1.17.0"})
+        assert "torch==2.10.0+cu128" in str(e.value)
+        assert "PyPI" in str(e.value)
+
     def test_commit_must_be_a_full_sha(self, tmp_path, capsys):
         with pytest.raises(SystemExit):
             co.main(["--commit", "26de996", "--in", "a", "--out", "b"])

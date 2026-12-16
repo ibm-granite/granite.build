@@ -343,7 +343,7 @@ class TestInputs:
             for x in out.read_text().splitlines()
         ] == ["0"]
 
-    def test_dir_without_split_names_reads_all(self, tmp_path):
+    def test_dir_without_split_names_reads_all(self, tmp_path, capsys):
         d = tmp_path / "ds"
         d.mkdir()
         _jsonl(d / "a.jsonl", [self._row(0)])
@@ -351,6 +351,28 @@ class TestInputs:
         out = tmp_path / "out.jsonl"
         assert data.main(["--input", str(d), "--output", str(out)]) == 0
         assert len(out.read_text().splitlines()) == 2
+        # Said, with the files, so a test split read as train is visible.
+        err = capsys.readouterr().err
+        assert "WARNING no file under" in err and "names the split 'train'" in err
+        assert "a.jsonl, b.jsonl" in err
+
+    def test_the_fallback_list_is_capped(self, tmp_path, capsys):
+        d = tmp_path / "ds"
+        d.mkdir()
+        for i in range(12):
+            _jsonl(d / f"part{i:02d}.jsonl", [self._row(i)])
+        data.input_files(d, "train")
+        err = capsys.readouterr().err
+        assert "part07.jsonl" in err and "part08.jsonl" not in err
+        assert "and 4 more" in err
+
+    def test_a_split_match_says_nothing(self, tmp_path, capsys):
+        d = tmp_path / "ds"
+        d.mkdir()
+        _jsonl(d / "train.jsonl", [self._row(0)])
+        _jsonl(d / "test.jsonl", [self._row(1)])
+        data.input_files(d, "train")
+        assert capsys.readouterr().err == ""
 
     def test_json_list_file(self, tmp_path):
         src = tmp_path / "rows.json"

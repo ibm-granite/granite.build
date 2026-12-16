@@ -69,6 +69,8 @@ def input_files(path: pathlib.Path, split: str) -> list[pathlib.Path]:
         stem is it or starts or ends with it at a ``-``, ``_`` or ``.`` boundary
         (``train`` keeps ``data/train-0.parquet``, ``train/x.jsonl`` and
         ``gsm8k_train.jsonl``, not ``pretrain-0.jsonl`` or ``constrained/x.jsonl``).
+        When no file names it, every file is read, and a warning on stderr names
+        them (a test or validation file would otherwise be trained on unseen).
     :returns: The files, sorted.
     :raises DataError: When there is no data file.
     """
@@ -88,7 +90,20 @@ def input_files(path: pathlib.Path, split: str) -> list[pathlib.Path]:
     if not files:
         raise DataError(f"{path} holds no .jsonl, .json or .parquet file")
     named = [p for p in files if _names_split(p.relative_to(path), split)]
-    return named or files
+    if named:
+        return named
+    shown = [str(p.relative_to(path)) for p in files[:_SHOWN]]
+    more = f", and {len(files) - _SHOWN} more" if len(files) > _SHOWN else ""
+    print(
+        f"openinstruct-rl: WARNING no file under {path} names the split "
+        f"'{split}'; reading all {len(files)}: {', '.join(shown)}{more}",
+        file=sys.stderr,
+    )
+    return files
+
+
+# How many files the no-split warning names.
+_SHOWN = 8
 
 
 def _names_split(rel: pathlib.Path, split: str) -> bool:

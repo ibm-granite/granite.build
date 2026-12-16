@@ -59,7 +59,7 @@ clearml: `requirements-overrides.in`, compiled by `make overrides` into the hash
 bases and the Open-Instruct commit too. Bump both steps together.
 
 Ray's vendored `aiohttp` copy (the runtime-env agent's) is deleted, as in the SFT
-image. GRPO does start Ray, so the agent imports the venv's `aiohttp` 3.13.4. The
+image. GRPO does start Ray, so the agent imports the venv's `aiohttp` 3.14.4. The
 build test is what proves that works.
 
 ## Patches
@@ -125,8 +125,8 @@ advisory with a fix fails closed. It is fixed in 3.2.0, which carries another
 (GHSA-83vg-56qc-22m7); 3.2.1 has none. Nothing in the image requires GitPython (wandb
 0.31.2 dropped it; upstream's lock keeps it), so the bump changes no code path.
 
-**The HIGH gate** and **`litellm` 1.95.0** (both from `oi-v0.3.0-7`) are
-openinstruct-sft's; its README's Scanning section describes them. grpo_fast loads
+**The HIGH gate** and **`litellm` 1.100.4** (both from `oi-v0.3.0-7`), with
+`aiohttp` 3.14.4 and `cryptography` 50.0.0, are openinstruct-sft's; its README's Scanning section describes them. grpo_fast loads
 litellm at import (`ground_truth_utils` imports the rubric helpers, which call it), so `test_grpo_flags_in_image.py` must pass on the
 new image before it is published.
 
@@ -193,7 +193,8 @@ the accepted vllm advisory. The data files are not Python packages, so OSV's
 count is unchanged. `test_grpo_flags_in_image.py` passed in the image (14 tests,
 the new NLTK check included).
 
-Result for `oi-v0.3.0-7`: pending (hashed overrides, `litellm` 1.95.0 and the
+Result for `oi-v0.3.0-7`: pending (hashed overrides, `litellm` 1.100.4, `aiohttp`
+3.14.4, `cryptography` 50.0.0, the
 `opentelemetry` set wandb requires, the HIGH gate, the rm-server's bearer token,
 the GPU split check, the converter's split matching and the rung watcher's TERM
 fix).

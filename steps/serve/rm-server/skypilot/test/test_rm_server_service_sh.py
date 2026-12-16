@@ -187,6 +187,103 @@ class TestFailures:
         time.sleep(0.5)
         assert not pathlib.Path(f"/proc/{pid.read_text().strip()}").exists()
 
+    # The leader (a wrapper, like rm_server.sh) exits on TERM at once, so the main
+    # shell's wait returns while a watchdog is still in stop_server's grace loop;
+    # its child ignores TERM, so only the group KILL ends it.
+    @staticmethod
+    def _wrapper_with_a_stubborn_child(pid):
+        return [
+            "bash",
+            "-c",
+            f'(trap "" TERM; exec {sys.executable} -m http.server "$1" --bind "$2") & '
+            f"echo $! > {pid}; wait",
+            "x",
+            "@PORT@",
+            "@ADDR@",
+        ]
+
+    @staticmethod
+    def _gone(pid, within=5.0):
+        proc = pathlib.Path(f"/proc/{pid.read_text().strip()}")
+        deadline = time.monotonic() + within
+        while proc.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return not proc.exists()
+
+    def test_the_lifetime_cap_kills_a_child_that_ignores_term(self, tmp_path):
+        pid = tmp_path / "pid"
+        env = dict(_env(), SERVICE_KILL_GRACE="2")
+        p = subprocess.run(
+            _args(
+                _port(),
+                "--max-lifetime",
+                "2",
+                server=self._wrapper_with_a_stubborn_child(pid),
+            ),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert p.returncode != 0
+        assert "lifetime cap of 2s reached" in p.stderr
+        assert self._gone(pid, within=0.5)
+
+    def test_the_stop_file_kills_a_child_that_ignores_term(self, tmp_path):
+        pid, stop = tmp_path / "pid", tmp_path / "stop"
+        env = dict(_env(), SERVICE_KILL_GRACE="2")
+        proc = subprocess.Popen(
+            _args(
+                _port(),
+                "--stop-file",
+                str(stop),
+                "--stop-poll",
+                "1",
+                server=self._wrapper_with_a_stubborn_child(pid),
+            ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        try:
+            for line in proc.stdout:
+                if "holding the allocation" in line:
+                    break
+            stop.write_text("done\n")
+            _, err = proc.communicate(timeout=60)
+        finally:
+            proc.kill()
+        assert proc.returncode != 0
+        assert "the stop file appeared (done)" in err
+        assert self._gone(pid, within=0.5)
+
+    def test_a_leader_that_exits_while_held_takes_its_group(self, tmp_path):
+        pid = tmp_path / "pid"
+        server = [
+            "bash",
+            "-c",
+            f'{sys.executable} -m http.server "$1" --bind "$2" & '
+            f"echo $! > {pid}; sleep 3; exit 0",
+            "x",
+            "@PORT@",
+            "@ADDR@",
+        ]
+        p = _run(_port(), server=server)
+        assert p.returncode != 0
+        assert "the server exited (rc=0)" in p.stderr
+        assert "GB_ARTIFACT_STATE:http://" in p.stdout
+        assert self._gone(pid, within=0.5)
+
+    def test_a_leader_that_exits_before_health_takes_its_group(self, tmp_path):
+        pid = tmp_path / "pid"
+        server = ["bash", "-c", f"sleep 300 & echo $! > {pid}; exit 3"]
+        p = _run(_port(), server=server)
+        assert p.returncode != 0
+        assert "the server exited with 3 before answering" in p.stderr
+        assert self._gone(pid, within=0.5)
+
     def test_no_temporary_files_are_left(self, tmp_path):
         env = dict(_env(), TMPDIR=str(tmp_path))
         p = subprocess.run(

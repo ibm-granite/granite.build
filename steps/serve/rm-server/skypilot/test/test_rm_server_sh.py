@@ -25,6 +25,8 @@ if [ "${1:-}" = -c ]; then exec "@REALPY@" "$@"; fi
 case "@MODE@" in
   exit) exit @RC@ ;;
   hold) sleep 60 & s=$!; trap 'kill $s; echo TERM >> "@REC@"; exit 0' TERM; wait $s ;;
+  # Ignores the first TERM for a while, as a server finishing a request might.
+  slow) sleep 60 & s=$!; trap 'kill $s; echo TERM >> "@REC@"; sleep 3; exit 0' TERM; wait $s ;;
 esac
 """
 
@@ -32,7 +34,7 @@ esac
 def _make_fake(tmp_path, mode="exit", rc=0):
     rec = tmp_path / "rec.txt"
     py = tmp_path / "bin" / "python"
-    py.parent.mkdir(exist_ok=True)
+    py.parent.mkdir(parents=True, exist_ok=True)
     text = _FAKE.replace("@REC@", str(rec)).replace("@MODE@", mode)
     text = text.replace("@REALPY@", sys.executable).replace("@RC@", str(rc))
     py.write_text(text)
@@ -68,9 +70,13 @@ def _token_marker(stdout):
     return line.split("GB_ARTIFACT_STATE:", 1)[1]
 
 
-def _hold(app, tmp_path, *opts):
+def _token_files(d):
+    return sorted(d.glob("rm-server.*.token"))
+
+
+def _hold(app, tmp_path, *opts, mode="hold"):
     """Start the wrapper on a holding fake; return (proc, rec) once it serves."""
-    py, rec = _make_fake(tmp_path, mode="hold")
+    py, rec = _make_fake(tmp_path, mode=mode)
     proc = subprocess.Popen(
         _args(app, *opts),
         env=_env(py),
@@ -88,7 +94,7 @@ def _hold(app, tmp_path, *opts):
 def test_the_server_gets_the_token_file_then_its_args(app, tmp_path):
     proc, rec = _hold(app, tmp_path, "--", "--model", "/m", "--port", "8000")
     try:
-        token_file = tmp_path / "work" / "rm-server.token"
+        (token_file,) = _token_files(tmp_path / "work")
         assert token_file.stat().st_mode & 0o777 == 0o600
         token = token_file.read_text()
         assert token.endswith("\n") and len(token.strip()) >= 40
@@ -125,7 +131,7 @@ def test_a_signal_reaches_the_server_and_the_token_goes(app, tmp_path, sig, rc):
             proc.kill()
     assert proc.returncode == rc
     assert rec.read_text().splitlines()[-1] == "TERM"
-    assert not (tmp_path / "work" / "rm-server.token").exists()
+    assert not _token_files(tmp_path / "work")
 
 
 def test_the_server_exit_code_is_kept_and_the_token_goes(app, tmp_path):
@@ -134,8 +140,9 @@ def test_the_server_exit_code_is_kept_and_the_token_goes(app, tmp_path):
         _args(app), env=_env(py), capture_output=True, text=True, check=False
     )
     assert p.returncode == 3
-    assert _token_marker(p.stdout) == str(tmp_path / "work" / "rm-server.token")
-    assert not (tmp_path / "work" / "rm-server.token").exists()
+    path = pathlib.Path(_token_marker(p.stdout))
+    assert path.parent == tmp_path / "work"
+    assert not _token_files(tmp_path / "work")
 
 
 def test_a_given_token_dir(app, tmp_path):
@@ -149,8 +156,8 @@ def test_a_given_token_dir(app, tmp_path):
         check=False,
     )
     assert p.returncode == 0, p.stderr
-    assert _token_marker(p.stdout) == str(d / "rm-server.token")
-    assert d.is_dir() and not (d / "rm-server.token").exists()
+    assert pathlib.Path(_token_marker(p.stdout)).parent == d
+    assert d.is_dir() and not _token_files(d)
 
 
 def test_an_empty_token_dir_is_the_default(app, tmp_path):
@@ -163,7 +170,59 @@ def test_an_empty_token_dir_is_the_default(app, tmp_path):
         check=False,
     )
     assert p.returncode == 0, p.stderr
-    assert _token_marker(p.stdout) == str(tmp_path / "work" / "rm-server.token")
+    assert pathlib.Path(_token_marker(p.stdout)).parent == tmp_path / "work"
+
+
+def test_two_servers_in_one_token_dir_keep_their_own_tokens(app, tmp_path):
+    first, _ = _hold(app, tmp_path / "a")
+    second, _ = _hold(app, tmp_path / "b")
+    try:
+        work_a, work_b = tmp_path / "a" / "work", tmp_path / "b" / "work"
+        assert len(_token_files(work_a)) == 1
+        # Both in one directory, as two rm-server targets of one build are.
+        env = _env(_make_fake(tmp_path / "c", mode="hold")[0])
+        third = subprocess.Popen(
+            _args(app, "--token-dir", str(work_a)),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.time() + 10
+            while len(_token_files(work_a)) < 2 and time.time() < deadline:
+                time.sleep(0.1)
+            one, two = _token_files(work_a)
+            assert one.read_text() != two.read_text()
+        finally:
+            third.terminate()
+            third.communicate(timeout=15)
+        # The first server's token outlives the other's start and stop.
+        assert len(_token_files(work_a)) == 1
+        assert _token_files(work_b)
+    finally:
+        for proc in (first, second):
+            proc.terminate()
+            proc.communicate(timeout=15)
+
+
+def test_the_token_goes_at_term_not_after_the_server(app, tmp_path):
+    # service.sh KILLs the group if the server outlasts its grace, and a KILLed
+    # wrapper cannot clean up, so the token must go before the server ends.
+    proc, rec = _hold(app, tmp_path, mode="slow")
+    try:
+        assert _token_files(tmp_path / "work")
+        proc.terminate()
+        deadline = time.time() + 2
+        while _token_files(tmp_path / "work") and time.time() < deadline:
+            time.sleep(0.05)
+        assert not _token_files(tmp_path / "work")
+        assert proc.poll() is None  # the server is still finishing
+        proc.communicate(timeout=15)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
 
 
 @pytest.mark.parametrize(

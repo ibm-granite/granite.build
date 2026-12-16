@@ -232,11 +232,20 @@ new entry is a new finding. `scan-image` fails without the file, and osv-gate's
 findings are fixed. A new HIGH is fixed, or accepted in `scan-ignore` with a reason
 and an expiry; it is not added to the baseline to pass the gate.
 
-**`litellm` is 1.95.0** (from `oi-v0.3.0-15`). 1.84.0 carried GHSA-g5ff-637f-6q2m
-(HIGH, fixed in 1.95.0). 1.95.0 needs `openai>=2.20.0`, which the overrides add.
-`finetune.py` does not import litellm.
+**`litellm` is 1.100.4** (from `oi-v0.3.0-15`). 1.84.0 carried GHSA-g5ff-637f-6q2m
+(HIGH, fixed in 1.95.0), and 1.95.0 GHSA-7hp6-4w63-5g45 (HIGH, fixed in 1.100.4) and
+GHSA-3cv6-jpf6-8222 (moderate, fixed in 1.95.1). Both are in the litellm proxy, which
+the images never run; the pin keeps the gate free of them. 1.100.4 needs
+`openai>=2.20.0`, `boto3>=1.43.1` and `pydantic-settings>=2.14.1`, which the
+overrides add. `finetune.py` does not import litellm.
 
-Result for `oi-v0.3.0-15`: pending (hashed overrides, `litellm` 1.95.0, the
+**`aiohttp` is 3.14.4 and `cryptography` 50.0.0** (from `oi-v0.3.0-15`). 3.13.4
+carried twelve HIGH advisories, and 46.0.7 three, published after they were pinned;
+these are the first releases with all of them fixed. aiohttp 3.14.4 needs
+`yarl>=1.25.1`.
+
+Result for `oi-v0.3.0-15`: pending (hashed overrides, `litellm` 1.100.4, `aiohttp`
+3.14.4, `cryptography` 50.0.0, the
 `opentelemetry` set wandb requires, the hf_rungs whole-epoch check, the memory-mapped
 `--tokenized_data` load, and the rung watcher's TERM fix).
 

@@ -104,10 +104,10 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
 # wandb-core only from wandb.init/login in a tracking mode; grpo_fast calls them
 # only under --with_tracking, which the step sets false and refuses in args, and
 # the step exports WANDB_MODE=disabled, whose no-op run needs no binary. An
-# accidental start fails loudly (WandbCoreNotAvailableError). aiohttp 3.13.4 fixes
-# GHSA-63hf-3vf5-4wqf; ray's vendored aiohttp 3.13.2 (its runtime-env agent's) is
-# deleted, so the agent imports the venv's. No clearml (the openinstruct-sft image
-# installs it): this step runs without experiment tracking.
+# accidental start fails loudly (WandbCoreNotAvailableError). aiohttp 3.13.4 fixed
+# GHSA-63hf-3vf5-4wqf (the pin is 3.14.4 now); ray's vendored aiohttp 3.13.2 (its
+# runtime-env agent's) is deleted, so the agent imports the venv's. No clearml (the
+# openinstruct-sft image installs it): this step runs without experiment tracking.
 COPY requirements-overrides.txt /tmp/requirements-overrides.txt
 RUN uv sync --frozen \
  && uv pip install --python .venv/bin/python --no-deps --require-hashes \

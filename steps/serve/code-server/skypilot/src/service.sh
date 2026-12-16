@@ -153,6 +153,7 @@ deadline=$(( start + health_timeout ))
 while :; do
   if ! kill -0 "$server_pid" 2>/dev/null; then
     rc=0; wait "$server_pid" || rc=$?
+    stop_server  # the leader is gone; nothing it started outlives this script
     fatal "the server exited with ${rc} before answering ${health_path}"
   fi
   if "$py" -c "
@@ -209,6 +210,11 @@ fi
 rc=0; wait "$server_pid" || rc=$?
 [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2>/dev/null || true
 [ -z "$stop_watch_pid" ] || kill "$stop_watch_pid" 2>/dev/null || true
+# The leader is gone, but its group may not be: it exited on its own, or on a
+# watchdog's TERM, and killing that watchdog above can cut its stop_server short
+# before the KILL. stop_server again, from this shell (it returns at once when the
+# group is empty), so nothing the server started outlives this script.
+stop_server
 if [ -f "$stopped_flag" ]; then
   reason="$(cat "$stopped_flag")"
   rm -f "$stopped_flag" "$reaped_flag"

@@ -108,16 +108,16 @@ def test_scripts_land_where_step_yaml_calls_them():
 _PATCHED = {
     "pillow": "13.0.0",
     "nltk": "3.10.4",
-    "litellm": "1.95.0",
+    "litellm": "1.100.4",
     "pyjwt": "2.14.0",
     "authlib": "1.9.5",
     "fastmcp": "3.2.0",
     "anyio": "4.14.2",
     "gitpython": "3.2.1",
     "certifi": "2026.10.19",
-    "cryptography": "46.0.7",
+    "cryptography": "50.0.0",
     "wandb": "0.31.2",
-    "aiohttp": "3.13.4",
+    "aiohttp": "3.14.4",
 }
 
 

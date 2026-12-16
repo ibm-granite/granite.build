@@ -114,9 +114,10 @@ RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_i
 # maybe_use_ai2_wandb_entity, which --wandb_entity skips), and the step exports
 # WANDB_MODE=disabled, whose no-op run needs no binary. An accidental start fails
 # loudly (WandbCoreNotAvailableError).
-# aiohttp 3.13.4 fixes GHSA-63hf-3vf5-4wqf (CRITICAL in OSV, which quay uses for
-# Python). ray also vendors aiohttp 3.13.2 for its runtime-env agent, which SFT
-# never starts; that copy is deleted, so the agent would import the venv's.
+# aiohttp 3.13.4 fixed GHSA-63hf-3vf5-4wqf (CRITICAL in OSV, which quay uses for
+# Python); the pin is 3.14.4 now. ray also vendors aiohttp 3.13.2 for its
+# runtime-env agent, which SFT never starts; that copy is deleted, so the agent
+# would import the venv's.
 COPY requirements-overrides.txt /tmp/requirements-overrides.txt
 RUN uv sync --frozen \
  && uv pip uninstall --python .venv/bin/python vllm \
