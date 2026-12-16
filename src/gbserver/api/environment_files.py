@@ -30,6 +30,7 @@ this exact order and touches NO folder data before authorization:
 
   1. cheap pure validation (pattern/peek args)          — no I/O
   2. resolve_environment(environment)                    — AccessDenied on unsupported
+                                                           or no folder resolver
   3. validate_folder_name(folder)                        — AccessDenied on bad name
   4. open the service-identity tunnel (from env config)
   5. authorize_folder_access(...)                        — resolve folder, ONLY getent runs

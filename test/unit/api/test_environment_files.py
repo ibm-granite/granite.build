@@ -376,6 +376,61 @@ class TestFolderResolution:
         assert r.json()["detail"] == "not found"
         assert tunnel.commands == []
 
+    @pytest.mark.parametrize(
+        "url",
+        [_url("demo"), _url("demo", "files/search"), _url("demo", "file/download")],
+    )
+    @pytest.mark.parametrize(
+        "build",
+        [
+            # Not a FolderLocation, a non-path base, a non-str group.
+            lambda: "/shared/demo",
+            lambda: FolderLocation(1, "/shared/demo", "g"),
+            lambda: FolderLocation("/shared", "/shared/demo", None),
+        ],
+    )
+    def test_wrong_types_same_404_not_500(self, monkeypatch, url, build):
+        class _WrongTypes(FolderResolver):
+            def resolve(self, environment, folder):
+                return build()
+
+        _set_resolver(monkeypatch, _WrongTypes)
+        tunnel = _RecordingTunnel()
+        t, env = _patch_tunnel(tunnel)
+        with t, env:
+            r = _client().get(
+                url, params={"pattern": "x", "path": "notes.txt", "head": "1"}
+            )
+        assert r.status_code == 404
+        assert r.json()["detail"] == "not found"
+        assert tunnel.commands == []
+
+    def test_string_paths_are_converted(self, monkeypatch):
+        class _Strings(FolderResolver):
+            def resolve(self, environment, folder):
+                return FolderLocation("/shared", f"/shared/{folder}", f"grp_{folder}")
+
+        _set_resolver(monkeypatch, _Strings)
+        location = _Strings().resolve(ENVIRONMENT, "demo")
+        assert location.root == PurePosixPath("/shared/demo")
+        assert self._get()[0].status_code == 200
+
+    @pytest.mark.parametrize("cls", [None, _TestFolderResolver])
+    def test_no_resolver_skips_the_tunnel(self, monkeypatch, cls):
+        # With no resolver every folder is the 404, so the SSH login is skipped;
+        # with one, the tunnel opens (for mapped and unmapped folders alike).
+        _set_resolver(monkeypatch, cls)
+        opener = MagicMock(side_effect=_fake_tunnel_cm(_RecordingTunnel()))
+        with (
+            patch.object(environment_files_mod, "open_lsf_tunnel", opener),
+            patch.object(
+                epaths_mod, "get_supported_env_for_files_uri", return_value="env://x"
+            ),
+        ):
+            r = _client().get(_url("demo"))
+        assert r.status_code == (200 if cls else 404)
+        assert opener.called is bool(cls)
+
     def test_resolver_gets_environment_and_folder(self, monkeypatch):
         seen = []
 

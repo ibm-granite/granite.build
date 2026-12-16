@@ -37,11 +37,24 @@ class FolderLocation:
     * ``base`` — ``root`` must stay under it, also after symlinks resolve.
     * ``root`` — the folder; request paths are relative to it.
     * ``group`` — the POSIX group whose members may read it.
+
+    ``base`` and ``root`` take a ``str`` or ``PurePosixPath`` and are stored as
+    ``PurePosixPath``; other types raise ``TypeError``, as does a non-``str``
+    ``group``.
     """
 
     base: PurePosixPath
     root: PurePosixPath
     group: str
+
+    def __post_init__(self) -> None:
+        for name in ("base", "root"):
+            value = getattr(self, name)
+            if not isinstance(value, (str, PurePosixPath)):
+                raise TypeError(f"FolderLocation.{name} must be a str or PurePosixPath")
+            object.__setattr__(self, name, PurePosixPath(value))
+        if not isinstance(self.group, str):
+            raise TypeError("FolderLocation.group must be a str")
 
 
 class FolderResolver:
@@ -82,24 +95,31 @@ def load_folder_resolvers(force: bool = False) -> None:
     _loaded = True
 
 
-def get_folder_resolver(environment: str) -> FolderResolver:
-    """The resolver registered for ``environment``, else the base one."""
+def _resolver_type(environment: str) -> Optional[Type[FolderResolver]]:
     load_folder_resolvers()
     cls = folder_resolver_types.get(environment) or folder_resolver_types.get(
         environment.lower()
     )
-    if cls is None:
+    if cls is None and environment not in _warned_unresolved:
         # Every request is the uniform 404, so tell the operator why, once.
-        if environment not in _warned_unresolved:
-            _warned_unresolved.add(environment)
-            logger.warning(
-                "no %s plugin is registered for /files environment %r; "
-                "no folder resolves",
-                GROUP_ENVIRONMENT_FILES_RESOLVERS,
-                environment,
-            )
-        cls = FolderResolver
-    return cls()
+        _warned_unresolved.add(environment)
+        logger.warning(
+            "no %s plugin is registered for /files environment %r; "
+            "no folder resolves",
+            GROUP_ENVIRONMENT_FILES_RESOLVERS,
+            environment,
+        )
+    return cls
+
+
+def has_folder_resolver(environment: str) -> bool:
+    """Whether a plugin resolves folders for ``environment``; warns once if not."""
+    return _resolver_type(environment) is not None
+
+
+def get_folder_resolver(environment: str) -> FolderResolver:
+    """The resolver registered for ``environment``, else the base one."""
+    return (_resolver_type(environment) or FolderResolver)()
 
 
 __all__ = [
@@ -107,5 +127,6 @@ __all__ = [
     "FolderResolver",
     "folder_resolver_types",
     "get_folder_resolver",
+    "has_folder_resolver",
     "load_folder_resolvers",
 ]

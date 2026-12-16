@@ -33,7 +33,9 @@ SECURITY — this file is the access-control core of the environment-files API:
   folder name — raises the *same*
   ``AccessDenied`` (HTTP 404, identical body). A requester must not be able to
   tell "you lack access" from "no such folder/environment". Error surfaces never
-  echo the resolved path, group members, or the group name.
+  echo the resolved path, group members, or the group name. Timing is not
+  equalized: an unmapped folder skips the ``getent`` round trips a mapped one
+  makes, so mapped names can be told apart by latency.
 * **Service identity, not the requester.** The getent calls (and all later data
   reads) run over the shared service-identity tunnel — never the requester's
   own login. gbserver owns the group check; filesystem perms are a backstop.
@@ -54,6 +56,7 @@ from gbserver.api.build_files_paths import (  # noqa: F401
 from gbserver.api.environment_files_resolver import (
     FolderLocation,
     get_folder_resolver,
+    has_folder_resolver,
 )
 from gbserver.types.constants import (
     ENV_FILES_GETENT_BATCH_MAX,
@@ -69,9 +72,8 @@ logger = get_logger(__name__)
 
 # The resolver builds a path and a POSIX group from the folder name, and the
 # group goes into a ``getent group`` shell command. Restrict to a conservative
-# token charset; anything else is rejected the same indistinguishable way as "not a member" so a well-formed-but-forbidden probe
-# can't be told apart from a malformed one. We additionally reject the bare
-# ``.`` / ``..`` names (which pass the charset but are not real folders) below.
+# token charset; anything else gets the same 404 as a non-member. The bare
+# ``.`` / ``..`` names pass the charset but are rejected below.
 _FOLDER_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -110,12 +112,12 @@ def resolve_environment(environment: str) -> EnvironmentFilesConfig:
     """Map an ``{environment}`` path segment to its config, or deny.
 
     Raises ``AccessDenied`` (the uniform 404) for any unsupported environment —
-    identical to a missing folder, so the supported set can't be enumerated.
-    Raises ``EnvironmentNotConfigured`` (503) for a supported environment whose
-    environment URI can't be derived from the public space config repo on this
-    deployment. Otherwise returns the ``EnvironmentFilesConfig`` the handlers
-    thread into tunnel + path resolution, with ``environment_uri`` set to the
-    derived value.
+    identical to a missing folder, so the supported set can't be enumerated,
+    and for one with no ``FolderResolver``. Raises ``EnvironmentNotConfigured``
+    (503) for a supported environment whose environment URI can't be derived
+    from the public space config repo on this deployment. Otherwise returns the
+    ``EnvironmentFilesConfig`` the handlers thread into tunnel + path
+    resolution, with ``environment_uri`` set to the derived value.
     """
     config = ENVIRONMENT_FILES_REGISTRY.get(environment)
     if config is None:
@@ -130,6 +132,10 @@ def resolve_environment(environment: str) -> EnvironmentFilesConfig:
     )
     if not environment_uri:
         raise EnvironmentNotConfigured(environment)
+    # No resolver means no folder resolves: deny before the handler opens the
+    # tunnel. This is environment-wide, so it says nothing about a folder.
+    if not has_folder_resolver(environment):
+        raise AccessDenied()
     return replace(config, environment_uri=environment_uri)
 
 
@@ -160,6 +166,13 @@ def resolve_folder(environment: str, folder: str) -> FolderLocation:
         )
         raise AccessDenied() from None
     if location is None:
+        raise AccessDenied()
+    if not isinstance(location, FolderLocation):
+        logger.error(
+            "[env-files] %s returned a %s, not a FolderLocation",
+            type(resolver).__name__,
+            type(location).__name__,
+        )
         raise AccessDenied()
     base, root = location.base, location.root
     if (
