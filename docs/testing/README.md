@@ -444,7 +444,10 @@ expected step configs. Before a build is created, the harness refuses a `build.y
 or values still hold a `__GBTEST_<NAME>__` placeholder (`check_no_unfilled_placeholders` in
 `test/libgbtest/fixture_render.py`; comments aren't checked). So the `gbtest` CLI, which
 doesn't run the test classes, stops before launch on a fixture with a class-filled placeholder,
-rather than failing on the cluster.
+rather than failing on the cluster. Handing it a filled copy with `--build-yaml` gets past the
+check, but the expected configs in `buildtest.yaml` still hold the placeholder, so the run fails
+when they are compared. A test that calls `_run_build_test_build` directly skips this check, as
+it skips the `__GBTEST_REPO_ROOT__` rendering.
 
 ## Build-level tests: `gbtest`
 

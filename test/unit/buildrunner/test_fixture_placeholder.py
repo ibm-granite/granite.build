@@ -101,9 +101,48 @@ def test_override_is_removed_when_the_build_raises(tmp_path):
     """A failing build doesn't leave the override set for the next test."""
     test = _FakeTest(_write_fixture(tmp_path))
     with pytest.raises(RuntimeError, match="build failed"):
-        with fixture_placeholder.build_yaml_override(test, PLACEHOLDER, VALUE):
+        with fixture_placeholder.build_yaml_override(
+            test, PLACEHOLDER, VALUE
+        ) as rendered:
             raise RuntimeError("build failed")
     assert not hasattr(test, "_build_yaml_override")
+    assert not rendered.exists()
+
+
+def test_an_existing_override_is_rendered_from_and_restored(tmp_path):
+    """Stacked on another override (a mixin's, or the gbtest runner's --build-yaml),
+    it fills that file, keeps the other one's work, and puts it back afterwards."""
+    test = _FakeTest(_write_fixture(tmp_path))
+    outer = tmp_path / "outer" / "build.yaml"
+    outer.parent.mkdir()
+    outer.write_text(
+        BUILD_YAML.replace("name: example", "name: filled-by-outer"), encoding="utf-8"
+    )
+    test._build_yaml_override = str(outer)
+    with fixture_placeholder.build_yaml_override(test, PLACEHOLDER, VALUE) as rendered:
+        text = rendered.read_text(encoding="utf-8")
+        assert "name: filled-by-outer" in text
+        assert f"image: {VALUE}" in text
+        assert test._build_yaml_override == str(rendered)
+    assert test._build_yaml_override == str(outer)
+    assert PLACEHOLDER in outer.read_text(encoding="utf-8")
+
+
+def test_a_buildtest_yaml_naming_another_build_file_is_rendered_from_it(tmp_path):
+    """The source is the build_yaml buildtest.yaml names, not always build.yaml."""
+    fixture = _write_fixture(tmp_path)
+    (fixture / "other-build.yaml").write_text(
+        BUILD_YAML.replace("name: example", "name: other"), encoding="utf-8"
+    )
+    spec_path = fixture / "buildtest.yaml"
+    spec_path.write_text(
+        "build_yaml: other-build.yaml\n" + spec_path.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    test = _FakeTest(fixture)
+    with fixture_placeholder.build_yaml_override(test, PLACEHOLDER, VALUE) as rendered:
+        assert rendered.name == "other-build.yaml"
+        assert "name: other" in rendered.read_text(encoding="utf-8")
 
 
 def test_expected_configs_are_filled_in_a_copy(tmp_path):

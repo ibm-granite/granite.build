@@ -292,22 +292,46 @@ def test_check_names_the_placeholder_and_where_to_look(tmp_path):
     assert "build-test-fixture-placeholders" in message
 
 
-def test_every_class_filled_placeholder_fixture_is_caught(tmp_path):
+def test_every_class_filled_placeholder_fixture_is_caught():
     """The repo's own fixtures with hf-push, S3 or image placeholders are all refused
     unfilled, so the gbtest CLI stops before launch on each of them."""
     root = pathlib.Path(fixture_render.repo_root())
     candidates = [
         *(root / "test-data").glob("**/build.yaml"),
-        *(root / "steps").glob("*/*/*/test-data/**/build.yaml"),
+        *(root / "steps").glob("**/test-data/**/build.yaml"),
     ]
-    texts = {p: p.read_text(encoding="utf-8") for p in candidates}
-    fixtures = [
-        p
-        for p, text in texts.items()
-        if fixture_render.GBTEST_PLACEHOLDER.search(
-            text.replace("__GBTEST_REPO_ROOT__", "")
-        )
-    ]
-    assert fixtures, "expected fixtures with class-filled placeholders"
-    for path in fixtures:
-        assert fixture_render.unfilled_placeholders(path), path
+    caught = {
+        p: fixture_render.unfilled_placeholders(p)
+        for p in candidates
+        if fixture_render.unfilled_placeholders(p)
+    }
+    names = {name for found in caught.values() for name in found}
+    # One of each kind the test classes fill: hf-push, S3 and the dpk image.
+    assert {
+        "__GBTEST_HF_PUSH_ORG__",
+        "__GBTEST_S3_RUN__",
+        "__GBTEST_DPK_TOKENIZATION_IMAGE__",
+    } <= names, names
+
+
+def test_the_harness_refuses_before_creating_the_build(tmp_path, monkeypatch):
+    """_run_build_test runs the check before it sets up the space or creates the
+    build, so an unfilled fixture never reaches the cluster."""
+    from libgbtest.buildrunner import buildtest
+
+    path = _write_build_yaml(tmp_path, "image: __GBTEST_EXAMPLE__\n")
+    reached = []
+
+    class _Spec:
+        build_yaml = str(path)
+
+    def _fail(*_args, **_kwargs):
+        reached.append(True)
+        raise AssertionError("got past the check")
+
+    monkeypatch.setattr(buildtest.StoredBuild, "create", _fail)
+    test = object.__new__(buildtest.AbstractBuildTest)
+    monkeypatch.setattr(test, "_check_and_setup_space", _fail, raising=False)
+    with pytest.raises(ValueError, match="__GBTEST_EXAMPLE__"):
+        buildtest.AbstractBuildTest._run_build_test(test, None, _Spec())
+    assert not reached

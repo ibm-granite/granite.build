@@ -13,7 +13,10 @@ refused before launch by
 :func:`libgbtest.fixture_render.check_no_unfilled_placeholders`.
 
 The rendered ``build.yaml`` sits alone in its temporary directory, so a fixture
-filled this way can't use relative ``file://`` URIs.
+filled this way can't use relative ``file://`` URIs. The value is substituted into
+the YAML text as is, not quoted, so it should be a plain scalar (an image
+reference, a name); a value with `` #`` or a leading YAML indicator would parse
+differently.
 """
 
 import tempfile
@@ -52,9 +55,13 @@ def build_yaml_override(
 ) -> Iterator[Path]:
     """Run ``test``'s build from a copy of its build.yaml with ``placeholder`` filled.
 
-    For the duration of the block, ``test._build_yaml_override`` names the rendered
-    copy, which ``_get_test_specification`` passes to the spec loader. The override
-    and the copy are removed afterwards. Use it around ``super()._run_yaml_spec``::
+    The source is the build.yaml the test would otherwise run: an override already
+    set (for example by another mixin, or the gbtest runner's ``--build-yaml``), else
+    the ``build_yaml`` its buildtest.yaml names (``build.yaml`` beside it by
+    default). For the duration of the block, ``test._build_yaml_override`` names the
+    rendered copy, which ``_get_test_specification`` passes to the spec loader.
+    Afterwards the copy is removed and the previous override, if any, restored. Use
+    it around ``super()._run_yaml_spec``::
 
         with build_yaml_override(self, PLACEHOLDER, value):
             super()._run_yaml_spec(test_key, test_cancel)
@@ -65,15 +72,24 @@ def build_yaml_override(
     :returns: A context manager yielding the rendered build.yaml.
     """
     # pylint: disable=protected-access
+    unset = object()
+    previous = getattr(test, "_build_yaml_override", unset)
+    src = Path(
+        BuildTestSpecification.from_yaml(
+            test._get_yaml_spec_dir() / "buildtest.yaml",
+            build_yaml_override=None if previous is unset else previous,
+        ).build_yaml
+    )
     with tempfile.TemporaryDirectory(prefix="gbtest-placeholder-") as tmp:
-        rendered = render_placeholder_build_yaml(
-            test._get_yaml_spec_dir() / "build.yaml", Path(tmp), placeholder, value
-        )
+        rendered = render_placeholder_build_yaml(src, Path(tmp), placeholder, value)
         test._build_yaml_override = str(rendered)
         try:
             yield rendered
         finally:
-            del test._build_yaml_override
+            if previous is unset:
+                del test._build_yaml_override
+            else:
+                test._build_yaml_override = previous
 
 
 def _replace_in(value: Any, placeholder: str, replacement: str) -> Any:
