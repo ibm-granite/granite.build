@@ -4,7 +4,7 @@
 
 grpo_fast reads a local dataset only as a single ``.jsonl`` or ``.parquet`` file
 (``--dataset_mixer_list <file> <fraction>``), and every row as ``messages`` (the
-prompt; a trailing assistant message is dropped), ``ground_truth`` and ``dataset``
+prompt; see grpo_messages), ``ground_truth`` and ``dataset``
 (the verifier that scores the reply against that ground truth; both may be lists,
 one label per verifier, rewards summed). This script reads the step's ``dataset``
 input, a file or a directory of ``.jsonl`` / ``.json`` / ``.parquet`` files (an
@@ -125,6 +125,21 @@ def _maybe_json(value: Any) -> Any:
 
 def _label(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value)
+
+
+# The placeholder reply grpo_messages appends; its content is never read.
+PLACEHOLDER_REPLY = {"role": "assistant", "content": ""}
+
+
+def grpo_messages(prompt: list[dict[str, str]]) -> list[dict[str, str]]:
+    """``prompt`` as grpo_fast must read it back.
+
+    grpo_fast's rlvr_tokenize_v1 takes a row of one message as the prompt, and of
+    more than one as everything but the last message, whatever its role: it assumes
+    the last is the reply. A ``[system, user]`` prompt would lose its question. So a
+    prompt of two or more messages gets a placeholder reply for grpo_fast to cut.
+    """
+    return prompt if len(prompt) == 1 else [*prompt, dict(PLACEHOLDER_REPLY)]
 
 
 def prompt_messages(messages: Any, where: str) -> list[dict[str, str]]:
@@ -288,6 +303,7 @@ def _write(tmp: pathlib.Path, files, args, keywords, counts) -> None:
                     new["ground_truth"].append(
                         json.dumps({"messages": new["messages"]})
                     )
+            new["messages"] = grpo_messages(new["messages"])
             fh.write(json.dumps(new, ensure_ascii=False) + "\n")
             counts["rows"] += 1
             counts.update(new["dataset"])

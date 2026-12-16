@@ -170,6 +170,12 @@ osv-gate both. The OSV findings are `-3`'s, unchanged: 214 advisory groups
 (1 CRITICAL, 99 HIGH, 82 MEDIUM, 32 LOW), the one CRITICAL the accepted vllm
 advisory. The slurm-templated build test passed on this tag.
 
+Result for `oi-v0.3.0-5` (2026-12-16; `src/` only: the converter ends every prompt
+of two or more messages with an empty assistant reply, which grpo_fast drops, so
+a `[system, user]` prompt keeps its question): `make scan-image` passed. The OSV
+findings are `-4`'s, unchanged: 214 advisory groups (1 CRITICAL, 99 HIGH,
+82 MEDIUM, 32 LOW), the one CRITICAL the accepted vllm advisory.
+
 ## Bumping IMAGE_VERSION
 
 `IMAGE_VERSION` (`oi-v0.3.0-5`) is a stable version, as in openinstruct-sft. Bump the
