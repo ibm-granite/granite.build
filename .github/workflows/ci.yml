@@ -140,6 +140,8 @@ jobs:
           path: ~/.cache/ci-docker-images
           key: ${{ steps.docker-images-cache.outputs.cache-primary-key }}
 
+      # quick-tests skips coverage by default (it added ~40% to this step). The nightly
+      # extended-tests run (nightly-tests.yml) collects coverage and enforces the gate.
       - name: Run quick tests
         run: make quick-tests
 
