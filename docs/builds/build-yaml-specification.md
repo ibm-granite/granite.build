@@ -1239,7 +1239,7 @@ A build can override these SkyPilot launcher settings under the step's `config.l
   still win.
 - **`sbatch_options`** (SLURM only) passes `#SBATCH` directives such as `time`, `qos` and
   `account`. They are merged per key across environment, step and build. SkyPilot-managed keys
-  such as `gres` and `partition` are dropped.
+  such as `partition` and GPU entries of `gres` are dropped.
 - **Monitor and environment settings:**
   - `poll_interval_seconds` and `log_retrieval_mode` are set at the step's `config` level, not
     under `launcher_config`. The default poll interval is 300 seconds; lower it for quick steps.

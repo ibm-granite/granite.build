@@ -15,6 +15,9 @@ whether uploading a kubeconfig that includes an instance file is refused.
 ``paths`` (patched): per-request results for a zero-argument cache (the current
 context), a cache taking a context (its namespace), and that SkyPilot's
 per-request clearing empties the keyed caches.
+
+``sync`` (patched): a sync handler's refresh keeps a keyed client while its
+kubeconfig is unchanged (SkyPilot's ``keep_if``), and clears it once it changes.
 """
 
 import asyncio
@@ -81,7 +84,7 @@ if mode == "guard":
     )
     sys.exit(0)
 
-patched = mode in ("patched", "paths")
+patched = mode in ("patched", "paths", "sync")
 from sky.utils import annotations, context, context_utils
 
 context_utils.hijack_sys_attrs()  # as the server's uvicorn process does
@@ -158,6 +161,17 @@ async def main():
             kube_utils.get_kube_config_context_namespace.cache_info().currsize,
         ]
         return out
+    if mode == "sync":
+        refresh = lambda: annotations.clear_request_level_cache(sync_refresh=True)
+        size = lambda: k8s.core_api.__wrapped__.cache_info().currsize
+        await in_request(files["a"], refresh)  # records the kubeconfig's fingerprint
+        await in_request(files["a"], host)
+        await in_request(files["a"], refresh)
+        kept = size()
+        with open(files["a"], "a") as f:
+            f.write("# changed\n")
+        await in_request(files["a"], refresh)
+        return {"kept": kept, "after_change": size()}
     # Cold first: both requests race to build the client for context X.
     concurrent = await asyncio.gather(
         in_request(files["a"], host), in_request(files["b"], host)

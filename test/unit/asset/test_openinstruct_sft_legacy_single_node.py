@@ -8,7 +8,7 @@ It trains on one machine (``accelerate launch --num_machines 1``), but with
 the #609 bug that #625 fixed for the framework step. The copy declares
 ``environment_configs.Skypilot.single_node``, so gbserver refuses, at step creation,
 any build whose resolved ``num_nodes`` is not 1. The ``home/environments/skypilot-lsf``
-copy is unchanged: the pinned SkyPilot 0.14.2 has no LSF cloud, so it can't launch
+copy is unchanged: the pinned SkyPilot has no LSF cloud, so it can't launch
 (LSF is being retired, #631).
 """
 

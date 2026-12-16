@@ -24,7 +24,7 @@ These packages are installed with a bare pip install (no extras).
 | aiohttp          | 3.13.5       | Apache-2.0 AND MIT         | Yes         | NOTICE entries added for transitive deps |
 | click            | 8.1.8        | BSD-3-Clause (*)           | Yes         | pip show blank; classifiers confirm BSD |
 | dateparser       | 1.4.0        | BSD                        | Yes         |       |
-| fastapi          | 0.135.3      | MIT                        | Yes         |       |
+| fastapi          | 0.168.1      | MIT                        | Yes         |       |
 | filelock         | 3.25.2       | MIT                        | Yes         |       |
 | giturlparse      | 0.14.0       | Apache v2                  | Yes         |       |
 | huggingface_hub  | 1.10.1       | Apache-2.0                 | Yes         |       |
@@ -65,7 +65,7 @@ Classifier: License :: OSI Approved :: BSD License in dist-info metadata.
 | k8s          | kubernetes_asyncio  | latest    | Apache-2.0                  | Yes         | Via PyPI metadata |
 | ssh          | asyncssh            | 2.22.0    | EPL-2.0 OR GPL-2.0-or-later | Yes*        | EPL-2.0 is ASF Category B; users may elect EPL-2.0 over GPL |
 | docker       | docker              | >=7.0.0   | Apache-2.0                  | Yes         | Via PyPI metadata |
-| skypilot     | skypilot            | >=0.11.2  | Apache 2.0                  | Yes         |       |
+| skypilot     | skypilot            | 0.14.3    | Apache 2.0                  | Yes         |       |
 | standalone   | nats-py             | 2.14.0    | Apache-2.0                  | Yes         |       |
 
 ### Not Fully Audited (IBM-specific packages)

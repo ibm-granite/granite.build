@@ -6,7 +6,7 @@
 
 ## SkyPilot patches
 
-gbserver installs the PyPI SkyPilot release pinned in `pyproject.toml` (`skypilot==0.14.2`).
+gbserver installs the PyPI SkyPilot release pinned in `pyproject.toml` (`skypilot==0.14.3`).
 SLURM fixes we need that are not yet in that release live in
 [`src/gbserver/utils/sky_patches.py`](../../src/gbserver/utils/sky_patches.py) and are applied
 inside the SkyPilot API server, which is where provisioning runs:
@@ -24,12 +24,12 @@ inside the SkyPilot API server, which is where provisioning runs:
 **Moving off the SkyPilot fork.** An existing venv keeps a git-installed SkyPilot, because it
 reports the same version. Before starting gbserver:
 
-- `pip install --force-reinstall --no-deps skypilot==0.14.2`, then `sky api stop`. gbserver refuses
+- `pip install --force-reinstall --no-deps skypilot==<pin>`, then `sky api stop`. gbserver refuses
   a git-installed SkyPilot with this hint.
-- Remove any `lsf:` section, and `lsf` in `allowed_clouds`, from `~/.sky/config.yaml`. 0.14.2 has no
-  LSF cloud, so loading such a config fails with `Found unsupported field 'lsf'`.
-- `sky down` any SkyPilot-LSF clusters, or move `~/.sky/state.db` aside: 0.14.2 cannot read their
-  records.
+- Remove any `lsf:` section, and `lsf` in `allowed_clouds`, from `~/.sky/config.yaml`. The PyPI
+  release has no LSF cloud, so loading such a config fails with `Found unsupported field 'lsf'`.
+- `sky down` any SkyPilot-LSF clusters, or move `~/.sky/state.db` aside: the PyPI release cannot
+  read their records.
 
 Optional knobs the patches add: `SKYPILOT_API_SERVER_WORKER_MAX_TASKS` (requests per API-server
 worker before it is recycled; default 100, `0` disables), and a host rsync for container images
@@ -433,19 +433,21 @@ Values use SLURM's own formats — e.g. `time` accepts bare minutes (`240`),
 > `sbatch_options`.** SkyPilot generates a set of `#SBATCH` lines itself from the
 > provisioned resources and **removes** those keys from `sbatch_options` (logging
 > a warning only into the provisioning log, not the build output). Setting them
-> here is a no-op — a value like `gres: "gpu:2"` never reaches SLURM and the step
-> can land on a CPU-only allocation while the build still reports success. Use
-> the first-class field instead:
+> here is a no-op — `cpus-per-task: 16` never reaches SLURM while the build still
+> reports success. `gres` keeps only non-GPU entries (e.g. `"scratch:300G"`), so
+> `gres: "gpu:2"` can still land the step on a CPU-only allocation. Use the
+> first-class field instead:
 >
 > | Protected key (dropped) | Set this instead |
 > |---|---|
-> | `gres` | `launcher_config.resources.accelerators` — typed `"H100:2"` → `--gres=gpu:H100:2`, or untyped `":2"` → `--gres=gpu:2`. Always quote the value (a YAML int like `2` errors, and a bare `"2"` is read as *type* `2`, count 1 → `--gres=gpu:2:1`). |
+> | `gres` (GPU entries) | `launcher_config.resources.accelerators` — typed `"H100:2"` → `--gres=gpu:H100:2`, or untyped `":2"` → `--gres=gpu:2`. Always quote the value (a YAML int like `2` errors, and a bare `"2"` is read as *type* `2`, count 1 → `--gres=gpu:2:1`). |
 > | `cpus-per-task` | `compute_config.num_cpus_per_node`, or `resources.cpus` |
 > | `mem` | `compute_config.total_memory_per_node` on a cluster that tracks memory, or `resources.memory` (see [Step memory](#step-memory-total_memory_per_node)) |
 > | `partition` | the `infra` string / `zone` (`"slurm/<cluster>/<partition>"`) — see [`cluster` / `zone`](#cluster--zone) |
 > | `nodes` | `compute_config.num_nodes` — plumbed to `sky.Task.num_nodes`, from which the provisioner generates `--nodes` (see [Multi-node jobs and NCCL](#multi-node-jobs-and-nccl)) |
 >
-> `nodes`, `job-name`, `output`, and `error` are likewise SkyPilot-managed.
+> `nodes`, `job-name`, `output`, `error`, `requeue`, `no-requeue`, and
+> `wait-all-nodes` are likewise SkyPilot-managed.
 > Multi-node is driven by `compute_config.num_nodes` (or a step/build
 > `launcher_config.num_nodes`): the launcher resolves it to `sky.Task.num_nodes`
 > and the provisioner derives `--nodes` from it, so a `nodes` key inside

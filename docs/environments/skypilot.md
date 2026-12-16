@@ -288,8 +288,9 @@ environment_configs:
               - "--shm-size=8g"   # through per-step; other SkyPilot config belongs in env `cloud_config`.
           sbatch_options:         # Optional, SLURM-only. #SBATCH directives (no `--`), forwarded verbatim.
             time: "4:00:00"       # e.g. --time=4:00:00, --qos=high. No-op on aws/k8s (WARNING).
-            qos: high             # NOTE: SkyPilot-managed keys (gres, mem, cpus-per-task, partition,
-                                  # nodes, ...) are silently dropped — use resources.accelerators etc.
+            qos: high             # NOTE: SkyPilot-managed keys (GPU gres, mem, cpus-per-task,
+                                  # partition, nodes, ...) are silently dropped — use
+                                  # resources.accelerators etc. Non-GPU gres passes through.
                                   # See skypilot-slurm.md#sbatch_options--slurm-sbatch-directives.
 
           # ---- sky.Task ----
@@ -609,8 +610,8 @@ the build.yaml), e.g. `accelerators: "H100:8"`. A step that needs the count at r
 `SKYPILOT_NUM_GPUS_PER_NODE`, which SkyPilot exports from that request, so the count is stated once.
 If `num_gpus_per_node > 0` is set with neither `resources.accelerators` nor `resources.instance_type`,
 gbserver logs a warning (once per step, not on each retry): the step would run on a node with no GPU.
-On SLURM, `sbatch_options` cannot request GPUs either: SkyPilot drops `gres` there as a protected
-option. Accelerators are **per node**, so `accelerators: "H100:8"` with `num_nodes: 2` requests 16
+On SLURM, `sbatch_options` cannot request GPUs either: SkyPilot drops GPU entries of `gres` (it
+forwards non-GPU GRES such as `scratch:300G`). Accelerators are **per node**, so `accelerators: "H100:8"` with `num_nodes: 2` requests 16
 GPUs in total. `Skypilot_managed` uses the same helpers: it layers `resources` (including
 `cloud`, `infra`, `zone`, `instance_type` and `use_spot`) the same way and logs the same warning.
 
