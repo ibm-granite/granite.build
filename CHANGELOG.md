@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/post-training/` (part of #943)**: four model-agnostic SLURM recipes. `sft`
+  trains with `openinstruct-sft` and can evaluate step or epoch rungs while training
+  continues; `sft-eval` evaluates a Hub model, a model directory or an earlier run's rungs;
+  `rl` runs GRPO with `openinstruct-rl` against the `rm-server` and, for IFRL, the
+  `code-server` SERVICE steps, and tears both down; `rl-eval` evaluates RL checkpoints. A
+  build is the recipe's `parameters.yaml` plus `--param-file` layers (site, model, eval
+  catalog, task, smoke), each key in exactly one layer. `OUTPUT_ROOT` is required and new
+  per run. Each recipe ends in an `eval-results` target that fails unless every eval left a
+  result. The eval catalog moves here from `recipes/granite4-350m/eval-catalog.yaml`.
+- **`openinstruct-rl` step (#734)**, `space://steps/train/openinstruct-rl`: GRPO with upstream
+  Open-Instruct `grpo_fast` at a pinned commit, in a sibling image of `openinstruct-sft`
+  (`quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:<version>`). Build-time patches
+  add reward-model verifiers, a chat-template file, full flag names only, and the code
+  server's bearer token. The run script converts native or fork-format data, registers
+  HF-format rungs mid-run and finalizes the model. Build test on SLURM.
+- **`rm-server` and `code-server` steps**, `space://steps/serve/{rm-server,code-server}`: SLURM
+  SERVICE steps that publish their URL as a `mem://` value for consumers to bind, with a
+  `max_lifetime_seconds` backstop. The code server requires a bearer token, which it writes
+  to a file on shared storage. Build tests on SLURM.
+
 - **`olmes` eval family (#1010)**, `space://steps/eval/olmes`: a bridge to upstream OLMES at a
   pinned commit, in a hash-locked side venv and its own GPU image. It runs MultiPL-E (sh, cpp,
   java, js, rs), deepmind-math, gsm-symbolic, minerva-math and cruxeval. minerva-math runs here
@@ -1015,6 +1035,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads when `model` is not bound, so it stays as a real default with no warning.
 
 ### Removed
+
+- **The granite4-350m SkyPilot-LSF SFT and RL recipes (part of #943)**: `sft-10k-test`,
+  `sft-10k-eval-test`, `sft-eval-full-dataset`, `ifrl-smoke`, `ifrl-full`, `identityrl-smoke`,
+  `identityrl-full`, `rm-server-only` and `rl-checkpoint-eval` under `recipes/granite4-350m/lsf/`.
+  Use the `recipes/post-training/` recipes on SLURM.
 
 - **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
