@@ -97,17 +97,17 @@ collecting zero tests — the valid keys are tracked in
 
 ```shell
 # Run both the basic and cancellation tests for this fixture.
-gbtest test-data/integration/standalone/buildrunner/bash/1step/buildtest.yaml
+gbtest test-data/integration/buildrunner/bash/1step/buildtest.yaml
 
 # Pass extra pytest args after the YAML path — for example, pick a single method:
-gbtest test-data/integration/standalone/buildrunner/bash/1step/buildtest.yaml \
+gbtest test-data/integration/buildrunner/bash/1step/buildtest.yaml \
        -k test_runner_cancellation
 
 # Verbose output:
-gbtest test-data/integration/standalone/buildrunner/bash/1step/buildtest.yaml -vv
+gbtest test-data/integration/buildrunner/bash/1step/buildtest.yaml -vv
 
 # Collect only — see what would run without actually running it.
-gbtest test-data/integration/standalone/buildrunner/bash/1step/buildtest.yaml \
+gbtest test-data/integration/buildrunner/bash/1step/buildtest.yaml \
        --collect-only -q
 ```
 
@@ -196,7 +196,7 @@ test class (so it shows up in the IDE Test Explorer and runs as part of the
 normal pytest run), drop a small concrete subclass next to the existing tests:
 
 ```python
-# test/integration/standalone/buildrunner/bash/test_buildrunner_1step_local.py
+# test/integration/buildrunner/bash/test_buildrunner_1step_local.py
 from pathlib import Path
 
 import pytest
