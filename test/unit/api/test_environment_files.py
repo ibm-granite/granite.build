@@ -26,6 +26,7 @@ getent-parser and environment-resolution unit tests.
 """
 
 from contextlib import asynccontextmanager
+from pathlib import PurePosixPath
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -35,11 +36,13 @@ from fastapi.testclient import TestClient
 
 from gbserver.api import environment_files as environment_files_mod
 from gbserver.api import environment_files_paths as epaths_mod
+from gbserver.api import environment_files_resolver as resolver_mod
 from gbserver.api.environment_files import files_api
 from gbserver.api.environment_files_paths import (
     parse_gecos_email,
     parse_group_members,
 )
+from gbserver.api.environment_files_resolver import FolderLocation, FolderResolver
 from gbserver.api.login_tunnel import LsfTunnelConfig
 from gbserver.types import constants as constants_mod
 from gbserver.types.constants import EnvironmentFilesConfig
@@ -47,27 +50,41 @@ from gbserver.types.constants import EnvironmentFilesConfig
 # The supported environment (GBSERVER_FILES_ENVIRONMENT) and a configured
 # stand-in for it.
 ENVIRONMENT = "lsf-cluster"
-TEST_ENV_CONFIG = EnvironmentFilesConfig(
-    gpfs_base="/shared", space_name="public", environment_uri="env://x"
-)
+TEST_ENV_CONFIG = EnvironmentFilesConfig(space_name="public", environment_uri="env://x")
+
+
+class _TestFolderResolver(FolderResolver):
+    """``/shared/{folder}``, guarded by the group ``grp_{folder}``."""
+
+    def resolve(self, environment, folder):
+        base = PurePosixPath("/shared")
+        return FolderLocation(base=base, root=base / folder, group=f"grp_{folder}")
 
 
 @pytest.fixture(autouse=True)
 def _files_environment(monkeypatch):
-    """Configure ENVIRONMENT as the supported one (unset by default)."""
-    registry = {
-        ENVIRONMENT: EnvironmentFilesConfig(gpfs_base="/shared", space_name="public")
-    }
+    """Configure ENVIRONMENT as the supported one (unset by default), with
+    ``_TestFolderResolver`` as its resolver."""
+    registry = {ENVIRONMENT: EnvironmentFilesConfig(space_name="public")}
     for mod in (constants_mod, epaths_mod):
         monkeypatch.setattr(mod, "SUPPORTED_ENV_FOR_FILES", ENVIRONMENT)
         monkeypatch.setattr(mod, "ENVIRONMENT_FILES_REGISTRY", registry)
+    _set_resolver(monkeypatch, _TestFolderResolver)
+
+
+def _set_resolver(monkeypatch, cls):
+    """Register ``cls`` (or nothing, for None) as ENVIRONMENT's resolver."""
+    monkeypatch.setattr(resolver_mod, "_loaded", True)
+    monkeypatch.setattr(
+        resolver_mod, "folder_resolver_types", {ENVIRONMENT: cls} if cls else {}
+    )
 
 
 # getent-passwd shape from a login node (GECOS: email;serial;full name):
 #   alice:*:1001:2001:alice@example.com;NNNNNN;Alice Example:/u/alice:/bin/bash
 MEMBER_EMAIL = "alice@example.com"
 MEMBER_USER = "alice"
-GROUP_LINE = f"proj_demo:*:2001:{MEMBER_USER},otheruser\n"
+GROUP_LINE = f"grp_demo:*:2001:{MEMBER_USER},otheruser\n"
 PASSWD_LINES = (
     f"{MEMBER_USER}:*:1001:2001:{MEMBER_EMAIL};NNNNNN;Alice Example:"
     "/u/alice:/bin/bash\n"
@@ -139,7 +156,7 @@ class _RecordingTunnel:
     """A tunnel mock whose run_remote dispatches on the command string and
     records every command in call order.
 
-    Defaults model an authorized member of ``proj_demo`` with one file
+    Defaults model an authorized member of ``grp_demo`` with one file
     ``notes.txt`` under ``/shared/demo``.
     """
 
@@ -206,30 +223,30 @@ class _RecordingTunnel:
 
 class TestParseGroupMembers:
     def test_normal(self):
-        assert parse_group_members("proj_x:*:600:alice,bob,carol\n") == [
+        assert parse_group_members("grp_x:*:600:alice,bob,carol\n") == [
             "alice",
             "bob",
             "carol",
         ]
 
     def test_single_member(self):
-        assert parse_group_members("proj_x:*:600:alice\n") == ["alice"]
+        assert parse_group_members("grp_x:*:600:alice\n") == ["alice"]
 
     def test_empty_member_field(self):
-        assert parse_group_members("proj_x:*:600:\n") == []
+        assert parse_group_members("grp_x:*:600:\n") == []
 
     def test_empty_output(self):
         assert parse_group_members("") == []
         assert parse_group_members("\n\n") == []
 
     def test_malformed_too_few_fields(self):
-        assert parse_group_members("proj_x:*:600\n") == []
+        assert parse_group_members("grp_x:*:600\n") == []
 
     def test_drops_empty_members_between_commas(self):
-        assert parse_group_members("proj_x:*:600:alice,,bob,\n") == ["alice", "bob"]
+        assert parse_group_members("grp_x:*:600:alice,,bob,\n") == ["alice", "bob"]
 
     def test_takes_first_nonempty_line(self):
-        assert parse_group_members("\nproj_x:*:600:alice\nproj_y:*:601:bob\n") == [
+        assert parse_group_members("\ngrp_x:*:600:alice\ngrp_y:*:601:bob\n") == [
             "alice"
         ]
 
@@ -280,6 +297,122 @@ class TestEnvironmentResolution:
         assert tunnel.commands == []
 
 
+# ---------------------------------------------------------- folder resolution
+
+
+class _RaisingResolver(FolderResolver):
+    def resolve(self, environment, folder):
+        raise RuntimeError("boom")
+
+
+class _NoneResolver(FolderResolver):
+    def resolve(self, environment, folder):
+        return (
+            None
+            if folder == "hidden"
+            else _TestFolderResolver().resolve(environment, folder)
+        )
+
+
+def _bad_location_resolver(location):
+    class _Bad(FolderResolver):
+        def resolve(self, environment, folder):
+            return location
+
+    return _Bad
+
+
+class TestFolderResolution:
+    def _get(self, folder="demo"):
+        tunnel = _RecordingTunnel()
+        t, env = _patch_tunnel(tunnel)
+        with t, env:
+            r = _client().get(_url(folder))
+        return r, tunnel
+
+    def test_no_resolver_resolves_nothing(self, monkeypatch):
+        # The default: an environment with no plugin serves no folder, and no
+        # getent or data command runs.
+        _set_resolver(monkeypatch, None)
+        r, tunnel = self._get()
+        assert r.status_code == 404
+        assert r.json()["detail"] == "not found"
+        assert tunnel.commands == []
+
+    def test_unmapped_folder_same_404(self, monkeypatch):
+        _set_resolver(monkeypatch, _NoneResolver)
+        r, tunnel = self._get("hidden")
+        assert r.status_code == 404
+        assert r.json()["detail"] == "not found"
+        assert tunnel.commands == []
+        assert self._get("demo")[0].status_code == 200
+
+    def test_raising_resolver_same_404(self, monkeypatch):
+        _set_resolver(monkeypatch, _RaisingResolver)
+        r, tunnel = self._get()
+        assert r.status_code == 404
+        assert r.json()["detail"] == "not found"
+        assert tunnel.commands == []
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            FolderLocation(PurePosixPath("shared"), PurePosixPath("shared/x"), "g"),
+            FolderLocation(PurePosixPath("/shared"), PurePosixPath("x"), "g"),
+            FolderLocation(PurePosixPath("/shared"), PurePosixPath("/other/x"), "g"),
+            FolderLocation(
+                PurePosixPath("/shared"), PurePosixPath("/shared/../x"), "g"
+            ),
+            FolderLocation(PurePosixPath("/shared"), PurePosixPath("/shared/x"), ""),
+        ],
+    )
+    def test_unusable_location_same_404(self, monkeypatch, location):
+        _set_resolver(monkeypatch, _bad_location_resolver(location))
+        r, tunnel = self._get()
+        assert r.status_code == 404
+        assert r.json()["detail"] == "not found"
+        assert tunnel.commands == []
+
+    def test_resolver_gets_environment_and_folder(self, monkeypatch):
+        seen = []
+
+        class _Recording(_TestFolderResolver):
+            def resolve(self, environment, folder):
+                seen.append((environment, folder))
+                return super().resolve(environment, folder)
+
+        _set_resolver(monkeypatch, _Recording)
+        assert self._get()[0].status_code == 200
+        assert seen == [(ENVIRONMENT, "demo")]
+
+
+class TestFolderResolverDiscovery:
+    def test_plugin_registered_by_environment_name(self, monkeypatch):
+        from gbcommon import plugins
+
+        monkeypatch.setattr(resolver_mod, "folder_resolver_types", {})
+        monkeypatch.setattr(
+            plugins,
+            "iter_entry_point_classes",
+            lambda group, base: (
+                [("My-Cluster", _TestFolderResolver)]
+                if group == plugins.GROUP_FILES_FOLDER_RESOLVERS
+                else []
+            ),
+        )
+        resolver_mod.load_folder_resolvers(force=True)
+        assert isinstance(
+            resolver_mod.get_folder_resolver("My-Cluster"), _TestFolderResolver
+        )
+        assert isinstance(
+            resolver_mod.get_folder_resolver("my-cluster"), _TestFolderResolver
+        )
+        assert type(resolver_mod.get_folder_resolver("other")) is FolderResolver
+
+    def test_base_resolver_resolves_nothing(self):
+        assert FolderResolver().resolve(ENVIRONMENT, "demo") is None
+
+
 # ------------------------------------------------------------ authorization flow
 
 
@@ -313,7 +446,7 @@ class TestAuthorization:
         t, env = _patch_tunnel(tunnel)
         with t, env:
             _client().get(_url("demo"))
-        assert any("getent group" in c and "proj_demo" in c for c in tunnel.commands)
+        assert any("getent group" in c and "grp_demo" in c for c in tunnel.commands)
 
     def test_non_member_gets_404(self):
         # Requester email not present in the resolved passwd emails.
@@ -364,7 +497,7 @@ class TestAuthorization:
         assert not any(c.startswith("getent passwd") for c in tunnel.commands)
 
     def test_empty_group_same_404(self):
-        tunnel = _RecordingTunnel(group_stdout="proj_demo:*:600:\n")
+        tunnel = _RecordingTunnel(group_stdout="grp_demo:*:600:\n")
         t, env = _patch_tunnel(tunnel)
         with t, env:
             r = _client().get(_url("demo"))
@@ -405,7 +538,7 @@ class TestGetentBatching:
         # passwd lines, so authz only succeeds if every chunk is queried.
         target_email = "eve@example.com"
         members = ["u1", "u2", "u3", "u4", "eve"]
-        group_line = f"proj_demo:*:2001:{','.join(members)}\n"
+        group_line = f"grp_demo:*:2001:{','.join(members)}\n"
         passwd_by_user = {
             "u1": "u1:*:1:2001:u1@example.com;N;U1:/u/u1:/bin/bash",
             "u2": "u2:*:2:2001:u2@example.com;N;U2:/u/u2:/bin/bash",
@@ -458,12 +591,12 @@ class TestFolderNameValidation:
         assert tunnel.commands == []
 
     def test_valid_folder_with_allowed_charset(self):
-        tunnel = _RecordingTunnel(group_stdout="proj_demo.v2:*:600:alice\n")
+        tunnel = _RecordingTunnel(group_stdout="grp_demo.v2:*:600:alice\n")
         t, env = _patch_tunnel(tunnel)
         with t, env:
             r = _client().get(_url("demo.v2"))
         assert r.status_code == 200, r.text
-        assert any("proj_demo.v2" in c for c in tunnel.getent_calls())
+        assert any("grp_demo.v2" in c for c in tunnel.getent_calls())
 
 
 # --------------------------------------------------------- request/response port

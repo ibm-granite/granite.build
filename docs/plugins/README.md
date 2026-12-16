@@ -78,13 +78,15 @@ listed base class and provide the listed key.
 | `gbserver.auth_providers` | a `gbserver.api.auth_providers.AuthProvider` subclass | the **entry-point name** (the provider name; independent of the class's `provider_name`) |
 | `gbserver.resilience_strategies` | a `gbserver.resilience.retry_handler.RetryStrategy` subclass | the **entry-point name** (the strategy config `type`) |
 | `gbcli.plugins` | a `click.Command` / `click.Group` object | the **entry-point name** (the `gb` subcommand name) |
+| `gbserver.files_folder_resolvers` | a `gbserver.api.environment_files_resolver.FolderResolver` subclass | the **entry-point name** (the `/files` environment, `GBSERVER_FILES_ENVIRONMENT`) |
 
 There are exactly two key-derivation shapes, and every group uses one of them:
 
 - **Name-keyed** (`gbserver.environments`, `gbserver.secret_managers`, `gbserver.auth_providers`,
-  `gbserver.resilience_strategies`, `gbcli.plugins`): the entry-point *name* — which you own as the plugin
-  author — is the registration key, following the standard entry-point convention. Choose the name a user
-  will write in config (or type as a `gb` subcommand) to select your implementation.
+  `gbserver.resilience_strategies`, `gbcli.plugins`, `gbserver.files_folder_resolvers`): the
+  entry-point *name* — which you own as the plugin author — is the registration key, following the
+  standard entry-point convention. Choose the name a user will write in config (or type as a `gb`
+  subcommand) to select your implementation.
 - **Capability-keyed** (`gbserver.uri_handlers`, `gbserver.asset_stores`): the class advertises its key(s)
   by answering a method, because one class legitimately owns several keys (a URI handler serving both
   `git` and `git+ssh`) and the resolver dispatches by that capability rather than by a chosen name. Here
@@ -98,6 +100,33 @@ instance, not a class. Core-wins still applies — a plugin cannot shadow a buil
 > the entry-point name exactly as you declared it. Because the declared name is preserved verbatim, an
 > entry-point name with internal capitals (e.g. `AWSBatch`) is reachable both as `awsbatch` and as
 > `AWSBatch`, so a build referencing `type: AWSBatch` resolves as written.
+
+## `/files` folder resolvers
+
+The `/files/{environment}/{folder}` API names a folder; where it lives on the environment, and which
+POSIX group may read it, is the site's convention. A `FolderResolver` registered under the environment's
+name (`GBSERVER_FILES_ENVIRONMENT`) maps it. With no resolver registered, no folder resolves and every
+request is the API's uniform 404.
+
+```python
+from pathlib import PurePosixPath
+from gbserver.api.environment_files_resolver import FolderLocation, FolderResolver
+
+class MyClusterFolderResolver(FolderResolver):
+    def resolve(self, environment, folder):
+        base = PurePosixPath("/shared/projects")
+        return FolderLocation(base=base, root=base / folder, group=f"grp-{folder}")
+```
+
+```toml
+[project.entry-points."gbserver.files_folder_resolvers"]
+my-cluster = "my_package.files:MyClusterFolderResolver"
+```
+
+`resolve` runs on every request, before authorization, with a folder name of letters, digits, `.`, `_`
+and `-`; it must not touch the environment. Return `None` for a folder the environment doesn't serve.
+`root` must be absolute and under the absolute `base`. The API then checks, on the login node, that
+`root` still resolves under `base` and that the requester is in `group`, before reading anything.
 
 ## Reserved groups (wired in later releases)
 

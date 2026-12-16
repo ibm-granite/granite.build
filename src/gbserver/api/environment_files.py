@@ -6,9 +6,9 @@
 
 The feature is environment-specific file interaction, not a filesystem concept:
 the ``{environment}`` segment selects the supported environment (set by
-``GBSERVER_FILES_ENVIRONMENT``: an LSF environment whose login nodes mount the
-files base, ``/proj`` by default), and ``{folder}`` names a
-directory under that environment's fixed base. Three endpoints, mirroring the
+``GBSERVER_FILES_ENVIRONMENT``: an LSF environment), and ``{folder}`` names a
+directory on it, mapped to a path and a POSIX group by the environment's
+``FolderResolver`` plugin. Three endpoints, mirroring the
 build-files API but rooted at an environment folder instead of a build root and
 authorized by POSIX group membership:
   - GET /files/{environment}/{folder}/files          — directory listing
@@ -32,7 +32,7 @@ this exact order and touches NO folder data before authorization:
   2. resolve_environment(environment)                    — AccessDenied on unsupported
   3. validate_folder_name(folder)                        — AccessDenied on bad name
   4. open the service-identity tunnel (from env config)
-  5. authorize_folder_access(...)                        — ONLY getent runs
+  5. authorize_folder_access(...)                        — resolve folder, ONLY getent runs
   6. resolve the folder root (first data-touch, POST-auth)
   7. validate_subpath + resolve_and_check_real_path
   8. delegate to run_search / run_list / peek_file / stream
@@ -46,7 +46,6 @@ reveals nothing about the requested folder.
 """
 
 import asyncio
-from pathlib import PurePosixPath
 from typing import AsyncIterator, List, Optional, Union
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response, status
@@ -54,12 +53,12 @@ from fastapi.responses import StreamingResponse
 
 from gbserver.api.environment_files_paths import (
     authorize_folder_access,
-    folder_root,
     resolve_and_check_real_path,
     resolve_environment,
     validate_folder_name,
     validate_subpath,
 )
+from gbserver.api.environment_files_resolver import FolderLocation
 from gbserver.api.login_tunnel import open_lsf_tunnel
 from gbserver.api.utils import translate_remote_file_errors
 from gbserver.types.constants import (
@@ -99,27 +98,24 @@ async def _resolve_environment(environment: str) -> EnvironmentFilesConfig:
     return await asyncio.to_thread(resolve_environment, environment)
 
 
-async def _resolve_folder_paths(
-    tunnel, config: EnvironmentFilesConfig, folder: str, path: str
-):
+async def _resolve_folder_paths(tunnel, location: FolderLocation, path: str):
     """Post-auth path resolution shared by all three handlers.
 
-    Resolves the folder root under the environment's fixed base (containment-
-    checked), then the user ``path`` beneath it. MUST be called only after
+    Resolves the folder root under its base (containment-checked), then the
+    user ``path`` beneath it. MUST be called only after
     ``authorize_folder_access`` has returned — it issues the first
     data-touching commands (``readlink -f``) against the folder.
 
     Note the sandbox boundary is the *resolved* root: if the folder root is
     itself a symlink, the effective boundary becomes wherever it resolves to,
-    not the literal ``gpfs_base/{folder}``. This mirrors what build-files does
+    not the literal ``location.root``. This mirrors what build-files does
     and what ``open_lsf_tunnel`` does for the workspace.
 
     Returns ``(root, real)`` as ``PurePosixPath``.
     """
-    base = PurePosixPath(config.gpfs_base)
     # Canonicalize the folder root itself (mirrors open_lsf_tunnel's readlink -f
-    # of the workspace) and confirm it stays under the environment base.
-    root = await resolve_and_check_real_path(tunnel, base, folder_root(config, folder))
+    # of the workspace) and confirm it stays under the base.
+    root = await resolve_and_check_real_path(tunnel, location.base, location.root)
     candidate = validate_subpath(root, path)
     real = await resolve_and_check_real_path(tunnel, root, candidate)
     return root, real
@@ -149,7 +145,7 @@ async def search_environment_files(
     Same semantics as the build-files search endpoint (literal ``grep -F`` by
     default, ``regex=true`` for extended regex, ``before``/``after`` context,
     ``stat=true`` size/mtime annotation). Access requires membership in the
-    ``proj_{folder}`` POSIX group; non-members get an indistinguishable 404.
+    folder's POSIX group; non-members get an indistinguishable 404.
     """
     with translate_remote_file_errors():
         reject_pattern_control_chars(pattern)
@@ -161,9 +157,11 @@ async def search_environment_files(
             _cfg,
         ):
             # Authorization first — ONLY getent runs; no folder data touched yet.
-            await authorize_folder_access(request, tunnel, folder)
+            location = await authorize_folder_access(
+                request, tunnel, environment, folder
+            )
 
-            root, real = await _resolve_folder_paths(tunnel, config, folder, path)
+            root, real = await _resolve_folder_paths(tunnel, location, path)
 
             logger.info(
                 "[env-files] search environment=%s folder=%s ignore_case=%s regex=%s "
@@ -211,7 +209,7 @@ async def list_environment_files(
 
     Same semantics as the build-files listing endpoint (``recursive``,
     ``pattern`` filter, ``regex``, ``stat`` FileEntry objects). Access requires
-    membership in the ``proj_{folder}`` POSIX group; non-members get an
+    membership in the folder's POSIX group; non-members get an
     indistinguishable 404.
     """
     with translate_remote_file_errors():
@@ -225,9 +223,11 @@ async def list_environment_files(
             _cfg,
         ):
             # Authorization first — ONLY getent runs; no folder data touched yet.
-            await authorize_folder_access(request, tunnel, folder)
+            location = await authorize_folder_access(
+                request, tunnel, environment, folder
+            )
 
-            root, real = await _resolve_folder_paths(tunnel, config, folder, path)
+            root, real = await _resolve_folder_paths(tunnel, location, path)
 
             logger.info(
                 "[env-files] list environment=%s folder=%s recursive=%s filtered=%s "
@@ -270,7 +270,7 @@ async def download_environment_file(
     file as ``application/octet-stream`` (413 if it exceeds the configured
     cap); peek mode (exactly one of ``head``/``tail``/``range``) returns a
     bounded ``text/plain`` slice. Access requires membership in the
-    ``proj_{folder}`` POSIX group; non-members get an indistinguishable 404.
+    folder's POSIX group; non-members get an indistinguishable 404.
     """
     with translate_remote_file_errors():
         peek = validate_peek_args(head, tail, range_)
@@ -284,9 +284,11 @@ async def download_environment_file(
             _cfg,
         ):
             # Authorization first — ONLY getent runs; no folder data touched yet.
-            await authorize_folder_access(request, tunnel, folder)
+            location = await authorize_folder_access(
+                request, tunnel, environment, folder
+            )
 
-            _root, real = await _resolve_folder_paths(tunnel, config, folder, path)
+            _root, real = await _resolve_folder_paths(tunnel, location, path)
 
             logger.info(
                 "[env-files] peek environment=%s folder=%s mode=%s args=%s",
@@ -306,9 +308,9 @@ async def download_environment_file(
     tunnel, _cfg = await ctx.__aenter__()
     try:
         # Authorization first — ONLY getent runs; no folder data touched yet.
-        await authorize_folder_access(request, tunnel, folder)
+        location = await authorize_folder_access(request, tunnel, environment, folder)
 
-        _root, real = await _resolve_folder_paths(tunnel, config, folder, path)
+        _root, real = await _resolve_folder_paths(tunnel, location, path)
 
         with translate_remote_file_errors():
             size, is_dir = await remote_stat(tunnel, real)
