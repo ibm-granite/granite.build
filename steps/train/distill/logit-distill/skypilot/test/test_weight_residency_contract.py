@@ -115,8 +115,9 @@ def test_the_only_guard_on_the_invocation_is_the_config_switch(name):
 
 
 def test_distill_gold_checks_before_the_vllm_role_split():
-    """logit-distill's run block `exec`s into run_vllm_serve on the server nodes, so
-    anything spliced after that branch never runs there -- and a vLLM node loads the student
+    """logit-distill's run block never returns past the vLLM serving branch on the
+    server nodes (it holds the server until training ends, then exits), so anything
+    spliced after that branch never runs there -- and a vLLM node loads the student
     too. This assertion is the reason the invocation sits where it does."""
     text = _templates()[_REFERENCE].read_text()
     assert text.index(_MODULE) < text.index(
