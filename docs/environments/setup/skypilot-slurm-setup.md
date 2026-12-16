@@ -196,7 +196,7 @@ These tests are excluded from the default test run (`make py-test`) and CI test 
 
 ### s3:// tests
 
-`test/integration/standalone/buildrunner/skypilot_slurm/test_skypilot_s3.py` runs an
+`test/integration/buildrunner/skypilot_slurm/test_skypilot_s3.py` runs an
 `s3://` input through `s3pull`, a command step, and `s3push` to an `s3://` output. Both
 URIs go through the `s3-local` assetstore that the `slurm/local` environment lists. Its
 `s3://local/` URIs are an alias for the `gb-checkpoints` bucket.
@@ -223,7 +223,7 @@ store's `COS_*` secrets, so real cloud keys in the same space don't collide with
 ```bash
 make slurm-setup && make s3-setup
 GBTEST_MODE=live \
-  pytest -m extended test/integration/standalone/buildrunner/skypilot_slurm/test_skypilot_s3.py
+  pytest -m extended test/integration/buildrunner/skypilot_slurm/test_skypilot_s3.py
 ```
 
 To see or release the reader leases that `s3pull` keeps in the cluster's cache, run the lease

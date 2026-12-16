@@ -360,8 +360,8 @@ check_hf_token:
 .PHONY: py-test
 py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, default test/)
 	# - Default (all tests): make py-test
-	# - Specific test: make py-test ARGS=test/integration/standalone/api/test_artifacts.py
-	# - Multiple args: make py-test ARGS="test/integration/standalone/api -k test_artifact_get"
+	# - Specific test: make py-test ARGS=test/integration/api/test_artifacts.py
+	# - Multiple args: make py-test ARGS="test/integration/api -k test_artifact_get"
 	source $(VENVDIR)/bin/activate && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
