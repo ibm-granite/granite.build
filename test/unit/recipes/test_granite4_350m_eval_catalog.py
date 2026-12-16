@@ -12,7 +12,8 @@ Each entry is checked against the tree, statically (nothing imported or run):
   ``dataset=`` there is silently dropped. Step keys go in the entry's own
   fields (``dataset`` / ``dataset_revision``), which the step must accept;
 - a ``verify`` entry says what is unchecked (``todo``), a ``ready`` one has none;
-- the sets name catalogued evals, and ``full-eval`` names them all.
+- the sets name catalogued evals; an ``opt_in`` eval is only in ``opt-in-*``
+  sets, and ``full-eval`` names every other eval.
 """
 
 import re
@@ -117,7 +118,14 @@ def test_sets_name_catalogued_evals_and_full_eval_is_all_of_them():
         unknown = sorted(set(members) - set(EVALS))
         assert not unknown, f"set {set_name} names unknown evals {unknown}"
         assert len(members) == len(set(members)), f"set {set_name} repeats an eval"
-    assert sorted(sets["full-eval"]) == sorted(EVALS)
+    opt_in = {name for name, entry in EVALS.items() if entry.get("opt_in")}
+    for set_name, members in sets.items():
+        if not set_name.startswith("opt-in-"):
+            assert not opt_in & set(members), f"set {set_name} includes opt_in evals"
+    assert opt_in <= {
+        m for s, ms in sets.items() if s.startswith("opt-in-") for m in ms
+    }
+    assert sorted(sets["full-eval"]) == sorted(set(EVALS) - opt_in)
 
 
 def test_the_checks_catch_a_step_key_inside_options(monkeypatch):

@@ -2,7 +2,8 @@
 # steps/eval framework (issue #943).
 #
 # The same 27 evals as lsf/rl-checkpoint-eval/eval-catalog.yaml, with the same
-# names, categories and sets, but run by the framework steps under steps/eval/
+# names, categories and sets (but olmes-gsm-symbolic is opt-in, see sets:), run by
+# the framework steps under steps/eval/
 # instead of space://steps/sage-eval. No eval here needs the sage suite.
 #
 # The protocols are the framework's (lm-eval 0.4.13 task configs, NeMo-Skills'
@@ -27,6 +28,8 @@
 #                the entry needs one.
 #   unitxt_config -- the eval/unitxt step's config, in place of benchmark and
 #                options.
+#   opt_in    -- set when the eval stays out of the default sets (why, in
+#                words); it is selected by name or by an opt-in-* set.
 #   was       -- what the sage suite ran (its olmes task spec or script), for
 #                the record.
 #   notes     -- protocol differences worth knowing.
@@ -198,6 +201,11 @@ evals:
     step_uri: space://steps/eval/olmes
     benchmark: olmes
     options: "task=gsm_symbolic::olmo3"
+    opt_in: >-
+      apple/GSM-Symbolic is CC-BY-NC-ND-4.0: the non-commercial term limits the
+      use, not only redistribution. Out of math-eval and full-eval until the
+      dataset-licence policy owner has reviewed it; select it by name or with
+      opt-in-noncommercial.
     notes: >-
       Upstream OLMES's gsm_symbolic::olmo3 (8-shot, raw completions,
       temperature 0.2); sage ran ::tulu (chat), so not comparable. Data:
@@ -312,12 +320,13 @@ evals:
     notes: Already on the framework step (#735); bfcl-v4 is the newer protocol.
     was: space://steps/bfcl-eval
 
-# Named selections, unchanged from lsf/rl-checkpoint-eval. full-eval is all 27.
+# Named selections, as in lsf/rl-checkpoint-eval except that the opt_in evals
+# (olmes-gsm-symbolic) are only in the opt-in-* sets. full-eval is every other eval.
 sets:
   code-eval: [olmes-cruxeval, olmes-bigcodebench, evalplus-humaneval, evalplus-mbpp,
               multiple-sh, multiple-cpp, multiple-java, multiple-js, multiple-rs]
   general-eval: [olmes-agi-eval, olmes-bbh, olmes-mmlu-pro, olmes-ifeval, olmes-mmlu-mc]
-  math-eval: [olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-gsm-symbolic, olmes-minerva-math]
+  math-eval: [olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-minerva-math]
   safety-eval: [attaq, salad-bench]
   multilingual-eval: [global-mmlu, mgsm, include-ar-de-es-fr, include-hi-bn-ta-te,
                       include-it-ja-ko-nl-pt-zh]
@@ -325,6 +334,7 @@ sets:
   full-eval: [olmes-cruxeval, olmes-bigcodebench, evalplus-humaneval, evalplus-mbpp,
               multiple-sh, multiple-cpp, multiple-java, multiple-js, multiple-rs,
               olmes-agi-eval, olmes-bbh, olmes-mmlu-pro, olmes-ifeval, olmes-mmlu-mc,
-              olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-gsm-symbolic,
-              olmes-minerva-math, attaq, salad-bench, global-mmlu, mgsm,
+              olmes-deepmind-math, olmes-gpqa, olmes-gsm8k, olmes-minerva-math, attaq, salad-bench, global-mmlu, mgsm,
               include-ar-de-es-fr, include-hi-bn-ta-te, include-it-ja-ko-nl-pt-zh, bfcl]
+  # Opt-in only: evals whose data licence keeps them out of the default sets.
+  opt-in-noncommercial: [olmes-gsm-symbolic]

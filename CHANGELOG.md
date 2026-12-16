@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`recipes/granite4-350m/eval-catalog.yaml` (#1010, part of #943)**: the 27 evals the
   post-training recipes run, each with its family step, benchmark id, options and a
   `ready` / `verify` status, plus the named sets `code-eval`, `general-eval`, `math-eval`,
-  `safety-eval`, `multilingual-eval`, `bfcl` and `full-eval`.
+  `safety-eval`, `multilingual-eval`, `bfcl` and `full-eval`. `olmes-gsm-symbolic`
+  (CC-BY-NC-ND-4.0 data) is opt-in only, in `opt-in-noncommercial`, not in `math-eval` or
+  `full-eval`.
 - **Gated datasets and models in `steps/eval/README.md` (#1010)**: Hugging Face authorizes the
   account that owns `HF_TOKEN`, not the user the step runs as; fine-grained tokens need the
   gated-repositories read permission.
