@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   java, js, rs), deepmind-math, gsm-symbolic, minerva-math and cruxeval. minerva-math runs here
   because lm-eval's `minerva_math` needs antlr4 4.11 and the shared lock pins 4.9.3; cruxeval
   runs here because lm-eval gates its code execution as unsafe. Recipes
-  `recipes/evals/olmes/{multipl-e-*,deepmind-math,gsm-symbolic}`.
+  `recipes/evals/olmes/{multipl-e-*,deepmind-math,gsm-symbolic,minerva-math,cruxeval}`.
 - **BigCodeBench in the nemoskills images (#1010)**: `benchmark: bigcodebench` grades in the
   nemoskills images, so no separate BigCodeBench server or URL binding is needed. The dataset
   is pinned by the step's top-level `dataset` / `dataset_revision`.
@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `recipes/evals/judged/salad-bench`.
 - **ifeval in the lmeval image (#1010)**: `langdetect` and `immutabledict` are installed only in
   the lmeval image, from a hash-locked `lmeval/ifeval-requirements.txt` (`--no-deps`), so the
-  shared lock and the base images are unchanged. ifeval downloads nltk's `punkt_tab` at run
-  time, so the job needs network access.
+  shared lock and the base images are unchanged. The image bakes nltk's `punkt_tab`, so
+  ifeval runs offline.
 - **`recipes/granite4-350m/eval-catalog.yaml` (#1010, part of #943)**: the 27 evals the
   post-training recipes run, each with its family step, benchmark id, options and a
   `ready` / `verify` status, plus the named sets `code-eval`, `general-eval`, `math-eval`,
