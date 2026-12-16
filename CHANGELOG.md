@@ -282,6 +282,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/shared/gb/...` paths that exist on no cluster: override them for your site.
   `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
   set it to your site's build tree.
+- **UI backend LLM endpoint style is configured, not inferred from the hostname (#996)**:
+  `LLMClient` no longer switches its auth header and URL layout on a hostname match.
+  `GB_UI_LLM_API_KEY_HEADER` (default `Authorization`, sent as `Bearer <key>`; any other
+  name sends the bare key) and `GB_UI_LLM_URL_LAYOUT` (`openai`, the default, or
+  `slug-prefixed` for `<base_url>/<slug>/v1/chat/completions`) set them. The API key is now
+  optional: the base URL alone enables AI analysis and chat, and an empty key sends no auth
+  header. Under `openai` the model name is sent unchanged, so `name:tag` is no longer split
+  as `slug:name`. `GB_UI_CHAT_LLM_API_KEY` and the new `GB_UI_CHAT_LLM_API_KEY_HEADER` /
+  `_URL_LAYOUT` follow their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL`
+  is unset, so a separate chat endpoint never receives the analysis key. **Breaking** for a
+  deployment that relied on the hostname match (set both settings) or that gave chat its own
+  base URL but no key (set `GB_UI_CHAT_LLM_API_KEY`). Also **Breaking**, since the key is
+  optional: with `GB_UI_LLM_BASE_URL` set but no key, AI analysis now calls the endpoint
+  (clearing the key no longer disables it: unset the URL or set
+  `GB_UI_AI_ANALYSIS_ENABLED=false`), and with `GB_UI_CHAT_PROVIDER` unset, chat now picks
+  that endpoint over Anthropic (set `GB_UI_CHAT_PROVIDER=anthropic` to keep Claude).
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
