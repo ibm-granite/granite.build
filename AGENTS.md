@@ -214,7 +214,7 @@ A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rol
 ## Deployment
 
 - Container images built on UBI 10 minimal + Python 3.12
-- Three environments: dev, staging, prod — each with its own IBM Container Registry namespace (`us.icr.io/cil15-shared-registry/gb-{dev,staging,prod}`)
+- No published platform images: a deployment builds the gbserver and sidecar images and pushes them to its own registry (`make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>`), then sets `GBSERVER_IMAGE_REPOSITORY`; the sidecar image is `gb-sidecar-monitoring` beside it (see `docs/configuration/deployment.md#images`)
 - Kubernetes deployments managed via Helm charts in `k8s/chart/`
 - CI via GitHub Actions (`.github/workflows/`)
 - Image tags derived from git commit SHA (`commit-<hash>`)

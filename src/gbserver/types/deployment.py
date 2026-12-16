@@ -43,6 +43,10 @@ ServerMode = Literal["standalone", "shared"]
 
 # One path segment: it names environments/<name> in the public space config repo.
 _ENV_NAME = re.compile(r"[A-Za-z0-9._-]+")
+# A k8s Secret name (DNS-1123 subdomain); it is rendered into the runner job.
+_K8S_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?")
+# An image repository without tag or digest: [host[:port]/]path, no ':' after the host.
+_IMAGE_REPOSITORY = re.compile(r"[A-Za-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+|[a-z0-9._-]+")
 
 
 class GBServerDeploymentSettings(BaseModel):
@@ -94,7 +98,11 @@ class GBServerDeploymentSettings(BaseModel):
     """Appended to space resource-group names (``gbspace-<space>-<suffix>``)."""
 
     image_repository: str = ""
-    """The gbserver image without tag, for runner jobs and built-in steps."""
+    """The gbserver image without tag, for runner jobs and built-in steps. The
+    monitoring sidecar's image is its sibling: the same parent, ``gb-sidecar-monitoring``."""
+
+    image_pull_secrets: List[str] = []
+    """The k8s pull secrets for the gbserver image in build-runner jobs."""
 
     user_secret_group: str = ""
     """The secret-manager group holding per-user secrets (default from the name)."""
@@ -126,6 +134,30 @@ class GBServerDeploymentSettings(BaseModel):
             )
         return value
 
+    @field_validator("image_pull_secrets")
+    @classmethod
+    def _check_image_pull_secrets(cls, value: List[str]) -> List[str]:
+        bad = [x for x in value if not _K8S_NAME.fullmatch(x)]
+        if bad:
+            raise ValueError(
+                f"image_pull_secrets (GBSERVER_IMAGE_PULL_SECRETS) {bad!r}: each must be "
+                "a k8s Secret name "
+                "(lowercase letters, digits, '-' and '.')"
+            )
+        return value
+
+    @field_validator("image_repository")
+    @classmethod
+    def _check_image_repository(cls, value: str) -> str:
+        if value and not _IMAGE_REPOSITORY.fullmatch(value):
+            raise ValueError(
+                f"image_repository (GBSERVER_IMAGE_REPOSITORY) {value!r} must be an image "
+                "repository without "
+                "tag or digest, e.g. quay.io/my-org/gbserver (the tag is "
+                "GBSERVER_IMAGE_TAG)"
+            )
+        return value
+
 
 # Field -> env var. Existing variable names are kept where one already existed.
 ENV_VARS: Dict[str, str] = {
@@ -146,6 +178,7 @@ ENV_VARS: Dict[str, str] = {
     "hf_enterprise_organizations": "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS",
     "hf_resource_group_suffix": "GBSERVER_HF_RESOURCE_GROUP_SUFFIX",
     "image_repository": "GBSERVER_IMAGE_REPOSITORY",
+    "image_pull_secrets": "GBSERVER_IMAGE_PULL_SECRETS",
     "user_secret_group": "GBSERVER_USER_SECRET_GROUP",
     "require_prod_safe_artifacts": "GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS",
     "files_environment": "GBSERVER_FILES_ENVIRONMENT",
@@ -155,6 +188,9 @@ ENV_VARS: Dict[str, str] = {
     "build_events": "GBSERVER_BUILD_EVENTS",
 }
 YAML_ONLY_FIELDS: set = set()
+
+# Env value: a JSON list, or comma-separated names.
+_LIST_FIELDS = {"hf_enterprise_organizations", "image_pull_secrets"}
 
 _BOOL_FIELDS = {
     "require_prod_safe_artifacts",
@@ -289,7 +325,7 @@ def _env_values(environ) -> Dict[str, Any]:
             values[field] = _parse_mode(raw, name)
         elif field in _BOOL_FIELDS:
             values[field] = parse_boolean(raw)
-        elif field == "hf_enterprise_organizations":
+        elif field in _LIST_FIELDS:
             raw = raw.strip()
             # A JSON list, or comma-separated names.
             values[field] = (

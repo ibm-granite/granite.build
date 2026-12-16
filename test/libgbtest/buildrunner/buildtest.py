@@ -420,8 +420,9 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
                 logger.info("End cluster login. ")
             else:
                 self.was_logged_in = True  # Don't oc logout when done
-        # The gbserver/sidecar image-tag env vars (needed for K8s/BuildRunnerJob
-        # builds) are checked by the `requires_k8s_image_tags` skip
+        # The gbserver/sidecar image-tag env vars and the image repository
+        # (needed for K8s/BuildRunnerJob builds) are checked by the
+        # `requires_k8s_image_tags` skip
         # (libgbtest.constants) on each K8s build test class — they skip without
         # them; other build tests don't require them.
 

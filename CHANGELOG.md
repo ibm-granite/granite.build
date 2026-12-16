@@ -269,6 +269,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: no registry is built in for the platform images (#992).** granite.build
+  publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
+  `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
+  `publish-icr`, `publish-test-images-icr` and `ibmcloud-cr-login`). The gbstep sidecar image
+  is `gb-sidecar-monitoring` beside `GBSERVER_IMAGE_REPOSITORY` (`quay.io/my-org/gbserver` →
+  `quay.io/my-org/gb-sidecar-monitoring`), tagged `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG`, in
+  place of a built-in private-registry path: with `GBSERVER_IMAGE_REPOSITORY` unset, a k8s
+  step with a `sidecar_monitor` or `event_monitor` fails at render, and a custom chart that
+  reads `.Values.k8s.monitoring_sidecar_image` gets an empty image. A
+  `GBSERVER_IMAGE_REPOSITORY` with a tag or digest, or a pull-secret name that isn't a k8s
+  name, stops gbserver at startup.
+  Build-runner jobs from the bundled `k8s/dep-build-runner.yaml` list the new
+  `GBSERVER_IMAGE_PULL_SECRETS` (the Helm chart sets it from `deployments.imagePullSecrets`)
+  in place of a built-in secret name. See
+  [deployment.md](docs/configuration/deployment.md#images).
+
 - **The lmeval, olmes, judged and nemoskills images are rebuilt at `bbd8571f5` (#1010).** They
   are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
   and build tests are repinned to them. The other eval images stay at `e0f48662`.
