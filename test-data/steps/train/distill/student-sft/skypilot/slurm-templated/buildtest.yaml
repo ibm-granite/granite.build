@@ -26,7 +26,7 @@ target_expectations:
       - step_uri: space://steps/command
         config:
           command_config:
-            image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
+            image: quay.io/granitebuild/steps/train/distill/images/cpu:b5ff181f
   - target_name: corpus
     step_count: 1                # no hfpull: tokenizer and source_dataset are bindings — confirmed on a SLURM run (2026-12-14)
     input_artifact_count: 2

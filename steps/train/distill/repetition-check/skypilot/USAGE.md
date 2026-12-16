@@ -156,7 +156,7 @@ all of them.
 - The step runs with `HF_HUB_OFFLINE=1`. Each `<hf_model_dir>` must be a complete local
   export.
 - Needs one GPU, which the build supplies, and no trainer source. It runs in
-  `docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` (whose venv carries
+  `docker:quay.io/granitebuild/steps/train/distill/images/gpu:b5ff181f` (whose venv carries
   torch and transformers); the step declares SkyPilot's SLURM backend
   (`subtypes: [slurm]`). SLURM has not been exercised for this step and it has no SLURM
   build test.

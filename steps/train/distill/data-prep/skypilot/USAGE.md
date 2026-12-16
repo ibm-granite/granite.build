@@ -4,7 +4,7 @@ Turns a conversation dataset into the GOLD training corpus: filter by rendered l
 think-tag policy, enforce the completion boundary, split deterministically, and record what was
 done in a manifest the trainer checks. It is a `data_processing` step that declares SkyPilot's
 SLURM backend (`subtypes: [slurm]`) and runs on CPU, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` image; SLURM is the
+`docker:quay.io/granitebuild/steps/train/distill/images/cpu:b5ff181f` image; SLURM is the
 tested path. It builds no image.
 
 > **Developing or testing this step?** See `steps/train/distill/data-prep/skypilot/README.md` in the

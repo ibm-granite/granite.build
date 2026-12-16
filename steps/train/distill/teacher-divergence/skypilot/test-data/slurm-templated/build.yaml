@@ -76,7 +76,7 @@ granite.build:
                 zone: "{{ environment.variables.CPU_PARTITION }}"
                 memory: 32
             command_config:
-              image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
+              image: quay.io/granitebuild/steps/train/distill/images/cpu:b5ff181f
               command: |
                 set -e
                 pwd=$(pwd)
