@@ -36,7 +36,7 @@ evals:
     benchmark: olmes
     options: "task=cruxeval"
     todo: >-
-      Published as olmes/images/gpu:d3d71fd4. Needs the datasets prefetched
+      Published as olmes/images/gpu:bbd8571f5. Needs the datasets prefetched
       and a GPU smoke with LIMIT (recipes/evals/olmes/).
     notes: >-
       Upstream OLMES's cruxeval suite (cruxeval_input:pass@5 and
@@ -58,7 +58,7 @@ evals:
       Implemented: graded in the nemoskills images' own BigCodeBench env
       (/opt/bigcodebench, bigcodebench 0.2.5 with the tasks' libraries at
       current versions; nemoskills/src/bigcodebench_grader.py), in the nemoskills
-      images from d3d71fd4 on. Needs the dataset prefetched (prefetch_datasets.py
+      images from bbd8571f5 on. Needs the dataset prefetched (prefetch_datasets.py
       --benchmark bigcodebench) and a smoke run with LIMIT whose
       output-rs0_pass_at_k.json shows the ground-truth pass rate.
     notes: >-
@@ -93,7 +93,7 @@ evals:
     benchmark: olmes
     options: "task=multipl_e_humaneval:sh::olmo3"
     todo: &olmes_todo >-
-      Published as olmes/images/gpu:d3d71fd4. Needs the datasets prefetched
+      Published as olmes/images/gpu:bbd8571f5. Needs the datasets prefetched
       and a GPU smoke with LIMIT (recipes/evals/olmes/).
     notes: >-
       Upstream OLMES's multipl_e task (allenai/olmes, Apache-2.0) on
@@ -254,7 +254,7 @@ evals:
     options: "judge_workers=64"
     todo: >-
       Implemented (steps/eval/judged/src/salad_bench.py, unit-tested), in the
-      judged images from d3d71fd4 on. Needs the datasets prefetched and a GPU
+      judged images from bbd8571f5 on. Needs the datasets prefetched and a GPU
       smoke run (OPTIONS=responses=refusal must score 1.0, then LIMIT=5 on a model).
     notes: >-
       SALAD-Data base_set (21,318 questions, Apache-2.0), judged by

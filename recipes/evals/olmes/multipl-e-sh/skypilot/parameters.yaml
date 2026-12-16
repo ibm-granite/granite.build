@@ -32,7 +32,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Image (GPU only) ──────────────────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:d3d71fd4"
+IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:bbd8571f5"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""

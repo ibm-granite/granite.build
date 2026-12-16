@@ -19,8 +19,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:e0f48662"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:e0f48662"
+IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:bbd8571f5"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:bbd8571f5"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
