@@ -282,7 +282,7 @@ def _copy_basestep_scaffold(temp_path: Path, env_type: str) -> None:
     (bash_scripts/, lsf_scripts/, helm-charts/), but only the active
     environment's backend reads its own dir at launch (Lsf -> lsf_scripts,
     K8s -> helm-charts); the others are dead files for this run. Worse,
-    lsf_scripts/ and helm-charts/ values-default.yaml embed the monitor config
+    helm-charts/ values-default.yaml embeds the monitor config
     via ``{{ monitor_config | to_yaml }}``, which carries the
     intentionally-unfilled ``{{ fields.data.path }}`` template (resolved later
     at log-parse time). When a later strict templating pass renders a dir the

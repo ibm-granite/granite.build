@@ -1034,6 +1034,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The LSF job wrapper's helm values merge (#1031).** Every LSF step merged its values files
+  into `output-values.yaml`, which nothing read, in a conda env
+  (`LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`) that defaulted to a path on one cluster. The
+  merge, its script, the LSF copies of the values files, and `LLMB_LSF_HELM_MERGE_SCRIPT_PATH`
+  and `LLMB_LSF_ASSET_MERGED_VALUES_PATH` are gone, so LSF sites no longer need that env.
 - **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
   k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
   couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /
