@@ -344,6 +344,13 @@ def test_a_new_image_never_reuses_an_older_images_tasks(tmp_path, monkeypatch, h
     assert not done.exists()
 
 
+def test_a_new_side_venv_never_reuses_an_older_ones_tasks(tmp_path, monkeypatch, home):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    (home / "granite-freeze.txt").write_text("litellm==2\n")
+    make(tmp_path, monkeypatch, h, limit=2).run("http://node1:8000/v1", "p")
+    assert not done.exists()
+
+
 def test_a_retry_reruns_a_task_whose_predictions_were_torn(tmp_path, monkeypatch, home):
     h, done = _interrupted(tmp_path, monkeypatch, limit=2)
     out = done.parent

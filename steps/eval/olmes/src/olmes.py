@@ -46,8 +46,9 @@ the job, through the in-job executor patch 0003 installs).
 
 Reruns: OLMES reuses a ``task-<idx>-<name>-*`` file it finds in the output
 directory, keyed only by index and name. The bridge writes a fingerprint of
-what decides the scores (:data:`FINGERPRINT_FILE`: the harness commit and
-the patch/harness digests of ``.granite-commit``, the model path, the
+what decides the scores (:data:`FINGERPRINT_FILE`: the harness commit, the
+patch/harness digests of ``.granite-commit``, the side venv's freeze
+digest, the model path, the
 litellm model, model args but the server URL, task configs with their
 limit) next to them. Only a retry of an interrupted run (same fingerprint,
 no ``metrics-all.jsonl``) keeps the tasks it finished, minus any whose
@@ -447,6 +448,8 @@ def _fingerprint(request: dict[str, Any], model_path: str, marker: str) -> dict[
     body = {
         "harness": OLMES_COMMIT,
         "install_marker": marker.splitlines(),
+        # The side venv's locked packages score too (sympy, the metrics libraries).
+        "freeze_sha256": _sha256(OLMES_HOME / "granite-freeze.txt"),
         "model_path": str(model_path),
         "model": request["model"],
         "model_args": model_args,
