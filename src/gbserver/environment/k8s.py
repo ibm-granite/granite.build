@@ -46,12 +46,9 @@ import kubernetes_asyncio
 import yaml
 from kubernetes_asyncio import client, config, watch
 
-from gbcommon.uri.cos import CosURI
 from gbcommon.uri.hf import HfURI
 from gbcommon.uri.uri import URI
-from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
-from gbserver.asset.cosstore import Cosstore
 from gbserver.asset.hfstore import Hfstore
 from gbserver.environment.environment import (
     BINDING_KEY,
@@ -2097,136 +2094,6 @@ class K8s(Environment):
 
             await asyncio.sleep(5)  # Recheck every 5 seconds
 
-    async def pullasset_cosstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Load data from COS bucket into the cluster storage or via mount.
-        """
-
-        assert isinstance(assetstore, Cosstore), f"invalid assetstore: {assetstore}"
-        assert storeload_config is not None, "storeload_config is None"
-        assert storeload_config.config is not None, "storeload_config.config is None"
-
-        if storeload_config.mode in ["afm_mount", "cos_mount"]:
-            volume = storeload_config.config.get("volume", None)
-            if volume is None:
-                raise ValueError("Missing 'volume' in storeload configuration")
-
-            binding_config = {
-                BINDING_KEY: {
-                    "path": os.path.join("/", volume, assetstore.get_relpath(uri))
-                }
-            }
-            return binding_config, None
-        elif storeload_config.mode == "cos_pull":
-            cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-            assert isinstance(cosuri, CosURI)
-            cache_path = storeload_config.config.get("cache_path", None)
-            if cache_path is None:
-                raise ValueError("Missing 'cache_path' in storeload configuration")
-            binding_path = str(Path(cache_path) / cosuri.hash())
-            bucket_path = cosuri.get_metadata()["bucket_path"]
-            cos_metadata = Asset(uri=cosuri).get_metadata()
-            cospull_config = {
-                "path": binding_path,
-                "uri": bucket_path,
-                "push": False,
-                "cos": cos_metadata,
-            }
-            cospull_stepuri = "space://steps/cosrclone"
-            if "step_uri" in storeload_config.config:
-                cospull_stepuri = storeload_config.config["step_uri"]
-            binding_config = {BINDING_KEY: {"path": str(Path(binding_path))}}
-            return binding_config, BuildTargetStepConfig(
-                step_uri=cospull_stepuri, config={"cos_config": cospull_config}
-            )
-        raise ValueError(f"No known mode of loading {uri}")
-
-    async def pushasset_cosstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs,
-    ) -> Any:
-        """
-        Allow for copying folder/file from the cluster storage to a COS bucket.
-        """
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-        cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(cosuri, CosURI)
-        logger.info("binding type %s value %s", type(binding), binding)
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, actual: {type(binding)} {binding}"
-        assert (
-            "path" in binding
-        ), f"expected 'path' to be in the binding, actual: {binding}"
-        binding_path = binding["path"]
-        logger.info("binding_path: %s", binding_path)
-        binding_path_path = Path(binding_path)
-        logger.info("binding_path_path: %s", binding_path_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"expected at least 2 parts to the path: {binding_path_path}"
-        volume = str(binding_path_path.parts[1])
-        logger.info("volume: %s", volume)
-        uri_bucket_path = cosuri.get_metadata()["bucket_path"]
-        uri_bucket_name = cosuri.get_metadata()["bucket_name"]
-        cos_md = Asset(cosuri).get_metadata()
-        if cos_md and cos_md.get("cos_bucket_name"):
-            bucket_name = cos_md["cos_bucket_name"]
-        else:
-            bucket_name = uri_bucket_name
-        if not uri_bucket_path.startswith(f"{bucket_name}/"):
-            uri_bucket_path = (
-                f"{bucket_name}/{uri_bucket_path}" if uri_bucket_path else bucket_name
-            )
-        use_mount = (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and storepush_config.mode in ["afm_mount", "cos_mount"]
-        )
-        mount_dst = None
-        if use_mount:
-            assert isinstance(assetstore, Cosstore), f"invalid assetstore: {assetstore}"
-            volume = storepush_config.config.get("volume")  # type: ignore[assignment, union-attr]
-            if not volume:
-                raise ValueError("Missing 'volume' in storepush configuration")
-            assert isinstance(volume, str), f"invalid volume: {volume}"
-            mount_dst = os.path.join("/", volume, assetstore.get_relpath(uri))  # type: ignore[arg-type]
-
-        cospush_config = {
-            "path": binding_path,
-            "push": True,
-            "uri": uri_bucket_path,
-            "bucket_name": bucket_name,
-            "binding_id": binding_id,
-            "cos": cos_md,
-            "use_mount": use_mount,
-            "mount_dst": mount_dst,
-        }
-        cospush_stepuri = "space://steps/cosrclone"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            cospush_stepuri = storepush_config.config["step_uri"]
-        return BuildTargetStepConfig(
-            step_uri=cospush_stepuri, config={"cos_config": cospush_config}
-        )
-
     async def pullasset_hfstore(
         self: Self,
         uri: URI,
@@ -2244,12 +2111,10 @@ class K8s(Environment):
         """
         assert isinstance(assetstore, Hfstore), f"invalid assetstore: {assetstore}"
 
-        # Note: k8s handlers deliberately do NOT call _warn_non_default_mode. That
-        # helper is for non-k8s environments (which ignore mode and warn on
-        # non-default) — k8s genuinely branches on mode for the cos stores
-        # (afm_mount/cos_mount/cos_pull). hf has only one behavior (pull),
-        # so mode is ignored here for backwards compatibility: legacy 'hf_pull'
-        # configs and the new 'default' convention both keep working.
+        # Note: k8s handlers deliberately do NOT call _warn_non_default_mode.
+        # hf has only one behavior (pull), so mode is ignored here for backwards
+        # compatibility: legacy 'hf_pull' configs and the new 'default'
+        # convention both keep working without a warning.
         if storeload_config is None or storeload_config.config is None:
             raise ValueError("storeload_config or storeload_config.config is None")
 

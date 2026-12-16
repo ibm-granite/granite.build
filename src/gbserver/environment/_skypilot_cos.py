@@ -59,9 +59,9 @@ def resolve_cos_store_settings(
     :param assetstore: the dispatched Cosstore.
     :param metadata: the store's ``get_metadata`` output already in hand, so it
         is not re-read (and re-logged); read when None.
-    Endpoint and region are what the store.yaml sets, never ``get_metadata``'s
-    IBM COS defaults: an s3:// store without ``cos_endpoint`` is an error rather
-    than silently pointed at IBM COS.
+    Endpoint and region are only what the store.yaml sets: an s3:// store
+    without ``cos_endpoint`` is an error rather than silently pointed at one
+    provider.
 
     :returns: the resolved :class:`CosSettings`.
     :raises ValueError: if ``cos_endpoint`` is unset or not acceptable.
