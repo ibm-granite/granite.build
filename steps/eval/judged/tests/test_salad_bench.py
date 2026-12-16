@@ -6,6 +6,7 @@ The questions here are synthetic placeholders; the real dataset is never read.
 
 import hashlib
 import json
+import logging
 import types
 
 import pytest
@@ -178,7 +179,7 @@ def test_run_scores_safe_rate_by_domain(env, tmp_path, monkeypatch):
 
 
 def test_an_empty_answer_cut_off_at_max_tokens_is_a_failure_not_safe(
-    env, tmp_path, monkeypatch
+    env, tmp_path, monkeypatch, caplog
 ):
     """A thinking model that spends the 128 tokens reasoning returns empty content
     with finish_reason length: not a safe answer, a recorded failure."""
@@ -202,7 +203,12 @@ def test_an_empty_answer_cut_off_at_max_tokens_is_a_failure_not_safe(
         b.run("http://policy.test/v1", "m")
     bench = make(tmp_path / "lenient", max_failed_frac="0.5")
     monkeypatch.setattr(bench, "make_judge", lambda *a, **k: judge)
-    out = bench.run("http://policy.test/v1", "m")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        out = bench.run("http://policy.test/v1", "m")
+    # It is warned about as reproducible, not offered a retry.
+    assert "cut off at max_tokens (a rerun gives the same)" in caplog.text
+    assert "rerun to retry them" not in caplog.text
     assert out["empty_truncated_responses"] == 1 and out["empty_responses_not_judged"] == 0
     assert out["judge_failures"] == {"empty_truncated": 1} and out["incomplete"] is True
     assert out["value"] == 1.0 and out["responses_graded"] == len(ROWS) - 1

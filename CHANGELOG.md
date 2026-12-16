@@ -291,6 +291,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
+  `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
+  a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
+  `rl-checkpoint-eval`, to `generate_build.py`).
+- **Site-identifying values replaced with neutral ones (#1019)**: shared paths, project, group
+  and partition names, and the cluster user left in docs, test fixtures, recipes, the
+  `skypilot-lsf` template steps and the step READMEs after #956 are now placeholders (`/shared/...`,
+  `gpu`, `my-user`). The `granite4-350m/lsf` recipes' parameter paths are now neutral
+  `/shared/gb/...` paths that exist on no cluster: override them for your site.
+  `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
+  set it to your site's build tree.
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
@@ -307,7 +318,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in place of a built-in secret name. See
   [deployment.md](docs/configuration/deployment.md#images).
 
-- **The lmeval, olmes, judged and nemoskills images are rebuilt at `bbd8571f5` (#1010).** They
+- **The lmeval, olmes, judged and nemoskills images are rebuilt at `78ce2ea59` (#1010).** They
   are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
   and build tests are repinned to them. The other eval images stay at `e0f48662`.
 
@@ -1041,6 +1052,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `identityrl-full`, `rm-server-only` and `rl-checkpoint-eval` under `recipes/granite4-350m/lsf/`.
   Use the `recipes/post-training/` recipes on SLURM.
 
+- **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
+  k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
+  couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /
+  `pushasset_cosstore` on `K8s` (with its `afm_mount` / `cos_mount` / `cos_pull` modes) and
+  `Lsf`. A `cos://` or `s3://` input or output on a K8s or LSF environment now fails build
+  validation, before any target launches, with an error naming the environment and the store
+  types it supports. This holds for any store type an environment has no handler for. An
+  output whose URI has no literal scheme before its first template tag (e.g.
+  `{{ ROOT }}/x`) can't be checked then; it fails with the same error when its push runs. A
+  push to an unsupported store type used to fail with a bare `KeyError`. The native-LSF template
+  no longer declares `space://assetstores/s3/`, and its `S3_CACHE_PATH` parameter is gone.
+  `Cosstore.get_metadata` no longer fills in an IBM COS us-east `cos_endpoint` / `cos_region`
+  when unset; only the removed steps read those defaults. SkyPilot's `s3pull` / `s3push` are
+  unchanged.
+- **The SkyPilot PR workflow and its Makefile targets (#1019)**: `.github/workflows/skypilot-pr.yml`
+  (disabled, and it failed whenever it ran: its `pytest -m g4os` filter matched no test), the
+  `cicd-skypilot-pr` and `test-g4os` targets, the `G4OS_TEST_FILES` list, and the deprecated
+  `standalone-venv`, `demo-venv` and `g4os-skypilot-venv` aliases of `make venv`. The listed files
+  already run in `ci.yml`'s `make quick-tests`.
 - **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""fms-hf-tuning end to end on a SLURM site (gpu-mid, two H200s per target).
+"""fms-hf-tuning end to end on a SLURM site (GPU partition, two H200s per target).
 
 SUCCESS proves the SLURM path under fms-hf-tuning's FSDP1 defaults: LoRA on a
 bound dataset (a non-empty adapter: the step refuses a 0-tensor one, the
 huggingface/peft#3876 failure) and full fine-tuning from a data_config whose
 data_paths read a bound input, ClearML offline. hfpull steps stage the inputs
-onto shared /proj, the image runs under Pyxis from the shared .sqsh cache, and
+onto shared storage, the image runs under Pyxis from the shared .sqsh cache, and
 each `model` artifact plus the peft_method/fms_hf_tuning_version metadata are
 recorded.
 

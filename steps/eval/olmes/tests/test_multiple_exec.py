@@ -8,6 +8,7 @@ without them rather than score 0.
 """
 
 import importlib.util
+import sys
 import time
 from pathlib import Path
 
@@ -18,6 +19,9 @@ HARNESS = Path(__file__).resolve().parents[1] / "harness" / "multiple_exec.py"
 
 if not HARNESS.exists():
     pytest.skip("harness/ is not beside the tests", allow_module_level=True)
+if sys.platform != "linux":
+    # The executor runs in the Linux image: util-linux prlimit, sched_getaffinity.
+    pytest.skip("the MultiPL-E executor is Linux-only", allow_module_level=True)
 _spec = importlib.util.spec_from_file_location("multiple_exec", HARNESS)
 mx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mx)
@@ -135,23 +139,31 @@ def test_timeout_kills_the_process_group():
     assert time.monotonic() - t0 < 10
 
 
-def test_limits_are_set_on_the_child_without_preexec_fn(monkeypatch):
+def test_limits_hold_from_exec_without_preexec_fn(monkeypatch):
     _need("sh")
     real = mx.subprocess.Popen
     seen = []
 
     def popen(*args, **kwargs):
-        seen.append(kwargs)
+        seen.append({**kwargs, "argv": list(args[0])})
         return real(*args, **kwargs)
 
     monkeypatch.setattr(mx.subprocess, "Popen", popen)
-    # The limits land just after Popen; sleep first so the reads come after them.
+    # Read at once: prlimit sets them before the program's first instruction.
     r = mx.run_program(
-        "sh", 'sleep 0.5; echo "$(ulimit -t) $(ulimit -c) $(ulimit -v)"\n', timeout_s=3
+        "sh", 'echo "$(ulimit -t) $(ulimit -c) $(ulimit -v)"\n', timeout_s=3
     )
     assert r["status"] == "OK", r
     assert r["output"].split() == ["4", "0", str(mx.MAX_MEMORY_BYTES // 1024)]
     assert seen and all("preexec_fn" not in kw for kw in seen)
+    assert all(s["argv"][0] == mx.PRLIMIT and "--" in s["argv"] for s in seen)
+
+
+def test_a_missing_prlimit_refuses(monkeypatch):
+    real = mx.shutil.which
+    monkeypatch.setattr(mx.shutil, "which", lambda t: None if t == "prlimit" else real(t))
+    # The probes themselves run under prlimit, so it is reported, not raised.
+    assert mx.missing_toolchains(["sh", "java", "rs"]) == ["prlimit"]
 
 
 def test_a_timeout_does_not_wait_on_a_grandchild_outside_the_group(monkeypatch):
@@ -183,7 +195,8 @@ def test_workers_follow_the_cpus_the_job_may_use(monkeypatch):
 
 
 def test_missing_toolchain_refuses_instead_of_scoring_zero(monkeypatch):
-    monkeypatch.setattr(mx.shutil, "which", lambda _: None)
+    real = mx.shutil.which
+    monkeypatch.setattr(mx.shutil, "which", lambda t: real(t) if t == "prlimit" else None)
     with pytest.raises(RuntimeError, match="missing .*node"):
         mx.code_eval_granite([_item("js", STRLEN["js"][1])])
 

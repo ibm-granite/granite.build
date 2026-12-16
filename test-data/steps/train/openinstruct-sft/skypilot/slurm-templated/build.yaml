@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-slurm-templated-openinstruct-sft
   # Open-Instruct SFT on a SLURM site: the counterpart of aws, with
   # what differs called out. SUCCESS proves the SLURM path: separate hfpull steps
-  # stage the base model AND the dataset onto shared /proj, the image runs under
+  # stage the base model AND the dataset onto shared storage, the image runs under
   # Pyxis from the environment's shared .sqsh cache (slurm_image_cache: imported once
   # by a CPU job on a cold cache, reused afterwards), finetune.py trains with plain accelerate (no
   # DeepSpeed) on the BOUND dataset, ClearML tracks in offline mode, and the

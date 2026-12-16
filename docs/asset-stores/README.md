@@ -9,7 +9,7 @@ the data itself. Given an artifact **URI** (chosen by scheme — `hf://`, `cos:/
 maps it to a concrete location (`get_relpath`), classifies the artifact (model, dataset, …), and supplies
 the credentials to access it. The actual transfer — pulling inputs before a step runs and pushing outputs
 after — is performed by the **environment**'s `pullasset_*` / `pushasset_*` methods, which typically
-inject a built-in transfer step (`hfpull`, `cosrclone`) or mount a volume.
+inject a built-in transfer step (`hfpull`, `s3pull`) or mount a volume.
 
 Each environment declares the stores it can reach in its `environment.yaml` `assetstores` block, and
 builds refer to them via `space://assetstores/<name>` URIs resolved through the space's `base_uris`.
@@ -115,9 +115,7 @@ For a COS / S3 store:
   - **It is required** for SkyPilot `s3pull` / `s3push` and for the input existence check. They
     fail with a clear error when it's unset, rather than guess between AWS S3 and IBM COS. Use
     `s3.amazonaws.com` for AWS, or the regional IBM COS endpoint.
-  - **`cos_region` is likewise used only when set.** It isn't filled in for these.
-  - **The K8s / LSF `cosrclone` steps still default** to the IBM COS us-east endpoint and region
-    when these are unset.
+  - **`cos_region` is likewise used only when set.** There is no default endpoint or region.
 - **`cos_gbserver_endpoint` (optional) is the endpoint gbserver itself uses**, for example for
   the input existence check that build validation runs (`Cosstore.uri_exists`, reached through the
   target environment's `input_exists`). Set it when gbserver can't reach `cos_endpoint`.
@@ -164,24 +162,20 @@ space's `base_uris` (the same mechanism as steps and environments — see
 
 An `environment.yaml` `assetstores` entry maps a store URI to **load** (input) and **push** (output)
 behaviour. Dispatch to a `pullasset_*` / `pushasset_*` handler is by store **type** (derived from the
-URI scheme), not by `mode`. Outside k8s the `mode` field is therefore not meaningful, and the enforced
-invariant is that it must be **unset or `default`**.
+URI scheme), not by `mode`, so `mode` is not meaningful in any environment. Declare `mode: default`
+(or omit it). A non-`default` value (e.g. a legacy k8s `hf_pull`) is still accepted for backwards
+compatibility; outside k8s it logs a deprecation warning at pull/push time (via
+`Environment._warn_non_default_mode`).
 
-Only **k8s** genuinely branches on `mode` — it selects mounting vs. copying vs. queuing a step:
-
-| `mode` (k8s only) | Direction | Effect |
-|-------------------|-----------|--------|
-| `afm_mount` / `cos_mount` | load | Mount the asset into the pod instead of copying it. |
-| `hf_pull` | load | Download from a HuggingFace repo. |
-| `cos_pull` | load | Queue a COS transfer step. |
-
-For every **other** environment (skypilot, lsf, bash, docker, runpod, and the base mem/env handlers),
-`mode` is ignored (dispatch is by store *type*). Declare `mode: default` (or omit it); a non-`default`
-value is still accepted for backwards compatibility but logs a deprecation warning at pull/push time
-(via `Environment._warn_non_default_mode`).
+An input or output on a store type the environment class has no handler for fails build
+validation, before any target launches, with an unsupported-store error naming the environment
+and the supported types. An output URI is matched on its literal prefix before the first
+template tag; one with no literal scheme (e.g. `{{ ROOT }}/x`) gets the same error when its
+push runs instead. In particular, `cos://` / `s3://` stores are
+supported only on SkyPilot (`s3pull` / `s3push`), not on K8s or LSF.
 
 Each store type is implemented by a `pullasset_*` / `pushasset_*` method on the environment class — some
-pull/push inline, others inject a built-in step (e.g. `hfpull`, `cosrclone`, `s3pull` / `s3push`). Which methods an
+pull/push inline, others inject a built-in step (e.g. `hfpull`, `s3pull` / `s3push`). Which methods an
 environment provides, and whether they mount volumes or queue steps, is environment-specific: see
 [environments](../environments/README.md#asset-stores) for the `environment.yaml` config and
 [environment classes](../architecture/environment-classes.md) for the per-environment implementations.

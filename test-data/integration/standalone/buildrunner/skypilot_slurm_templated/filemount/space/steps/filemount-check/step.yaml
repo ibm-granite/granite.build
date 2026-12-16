@@ -26,7 +26,7 @@ environment_configs:
           # the cluster. The source is relative, so the Skypilot launcher resolves
           # it against the step.yaml's own directory (the per-run asset dir) — this
           # is the behavior under test. The DESTINATION is also relative, which
-          # gbserver remaps under the per-run build workdir (on the shared /proj FS
+          # gbserver remaps under the per-run build workdir (on the shared FS
           # that the Pyxis container bind-mounts via --container-mounts = home +
           # ccache + workdir). The run script's CWD is that same workdir, so the
           # payload is reachable at exactly ./payload inside the container — the

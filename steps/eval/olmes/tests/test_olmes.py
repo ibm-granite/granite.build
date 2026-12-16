@@ -106,9 +106,10 @@ def home(tmp_path, monkeypatch):
 
 def make(tmp_path, monkeypatch, harness, **kw):
     options = kw.pop("options", {"task": "a::x"})
+    model = kw.pop("model", "m")
     monkeypatch.setattr(mod.Olmes, "_call_driver", lambda self, *a: harness(self, *a))
     return registry.get("olmes")(
-        RunConfig(model="m", output_dir=tmp_path / "out", options=options, **kw)
+        RunConfig(model=model, output_dir=tmp_path / "out", options=options, **kw)
     )
 
 
@@ -300,7 +301,9 @@ def test_a_rerun_with_another_limit_clears_an_interrupted_runs_task_files(
 @pytest.mark.parametrize(
     "change",
     [
-        {"model": "other"},
+        {"served": "other"},
+        # Another checkpoint under the same served name (two .../hf_model exports).
+        {"model": "/ckpt/run-b/hf_model"},
         {"options": {"task": "a::x", "max_length": "4096"}},
     ],
 )
@@ -308,7 +311,7 @@ def test_a_rerun_with_another_model_or_args_starts_clean(
     tmp_path, monkeypatch, home, change
 ):
     h, done = _interrupted(tmp_path, monkeypatch, limit=2)
-    served = change.pop("model", "p")
+    served = change.pop("served", "p")
     make(tmp_path, monkeypatch, h, limit=2, **change).run("http://node1:8000/v1", served)
     assert not done.exists()
 
@@ -321,6 +324,42 @@ def test_a_retry_keeps_what_the_interrupted_run_finished(tmp_path, monkeypatch, 
     assert done.exists()
     fp = json.loads((b.config.output_dir / "olmes" / mod.FINGERPRINT_FILE).read_text())
     assert fp["task_configs"][0]["limit"] == 2 and "api_base_url" not in fp["model_args"]
+    assert fp["model_path"] == "m" and fp["install_marker"][0] == mod.OLMES_COMMIT
+
+
+def test_a_finished_run_is_never_reused(tmp_path, monkeypatch, home):
+    h = FakeHarness([CHAT_LEAF], [_row("a::x", 0.5, 4, 0)])
+    b = make(tmp_path, monkeypatch, h, limit=2)
+    b.run("u", "p")  # finished: metrics-all.jsonl written
+    done = b.config.output_dir / "olmes" / "task-000-a-metrics.json"
+    done.write_text("{}")
+    make(tmp_path, monkeypatch, h, limit=2).run("u", "p")
+    assert not done.exists()
+
+
+def test_a_new_image_never_reuses_an_older_images_tasks(tmp_path, monkeypatch, home):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    (home / ".granite-commit").write_text(mod.OLMES_COMMIT + "\ndef  patches/0004.patch\n")
+    make(tmp_path, monkeypatch, h, limit=2).run("http://node1:8000/v1", "p")
+    assert not done.exists()
+
+
+def test_a_new_side_venv_never_reuses_an_older_ones_tasks(tmp_path, monkeypatch, home):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    (home / "granite-freeze.txt").write_text("litellm==2\n")
+    make(tmp_path, monkeypatch, h, limit=2).run("http://node1:8000/v1", "p")
+    assert not done.exists()
+
+
+def test_a_retry_reruns_a_task_whose_predictions_were_torn(tmp_path, monkeypatch, home):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    out = done.parent
+    torn = out / "task-001-b-predictions.jsonl"
+    torn.write_text('{"model_output": [')
+    (out / "task-001-b-metrics.json").write_text("{}")
+    make(tmp_path, monkeypatch, h, limit=2).run("http://node2:8123/v1", "p")
+    assert done.exists() and not (out / "task-001-b-metrics.json").exists()
+    assert not torn.exists()
 
 
 def test_task_files_without_a_fingerprint_are_cleared(tmp_path, monkeypatch, home):

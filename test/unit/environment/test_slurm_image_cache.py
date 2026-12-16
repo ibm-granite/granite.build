@@ -31,7 +31,7 @@ from gbserver.environment._slurm_image_cache import (
 )
 
 REF = "registry.example.com/ns/gb-step-eval-judged:5a6fc8c"
-SHARE = "/proj/granite-build/g4os"
+SHARE = "/shared/gb"
 SQSH = f"{SHARE}/enroot/registry.example.com-ns-gb-step-eval-judged-5a6fc8c.sqsh"
 
 
@@ -268,9 +268,9 @@ class TestImportScript:
         assert "--mem" not in s
 
     def test_reserved_directives_cannot_be_overridden(self):
-        s = self._script(sbatch_options={"partition": "gpu-mid", "job-name": "x"})
+        s = self._script(sbatch_options={"partition": "gpu", "job-name": "x"})
         assert "#SBATCH --partition=cpu" in s
-        assert "--partition=gpu-mid" not in s
+        assert "--partition=gpu" not in s
         assert "--job-name=x\n" not in s
 
     def test_locks_the_lsf_lock_file_and_rechecks_under_it(self):
@@ -672,7 +672,7 @@ class TestHostKeys:
 _SLURM_ENV = {
     "default_cloud": "slurm",
     "cluster": "mycluster",
-    "zone": "gpu-mid",
+    "zone": "gpu",
     "slurm_image_cache": {"share_path": SHARE, "partition": "cpu"},
 }
 _LAUNCH = {"launcher_config": {"image_id": f"docker:{REF}"}, "config": {}}

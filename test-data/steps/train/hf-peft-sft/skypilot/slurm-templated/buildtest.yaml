@@ -37,6 +37,6 @@ space_uri: ../../../../../../configurations/spaces/local
 tests:
   - runner
 simulate_step_failure: false
-# A cold image cache adds a CPU import job first; then gpu-mid queueing for two
+# A cold image cache adds a CPU import job first; then GPU-partition queueing for two
 # 2-GPU jobs, hfpull jobs, and short runs.
 timeout_minutes: 300

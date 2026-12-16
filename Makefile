@@ -367,24 +367,6 @@ py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, defau
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
 		pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers $(or $(ARGS),test)
 
-# Add new g4os test files to this list
-G4OS_TEST_FILES = \
-	test/unit/api/test_auth.py \
-	test/unit/builtins/steps/test_s3pull.py \
-	test/unit/builtins/steps/test_s3push.py \
-	test/unit/commands/test_standalone_command.py \
-	test/unit/standalone/test_optional_imports.py \
-	test/unit/standalone/test_regression_smoke.py \
-	test/e2e/standalone/test_standalone_e2e.py \
-	test/e2e/standalone/test_standalone_rest_api_e2e.py
-
-.PHONY: test-g4os
-test-g4os: ## The g4os-marked tests in G4OS_TEST_FILES
-	pytest -m g4os $(G4OS_TEST_FILES)
-
-.PHONY: cicd-skypilot-pr
-cicd-skypilot-pr: test-g4os ## CI: the SkyPilot PR workflow's suite (test-g4os)
-
 # --- Local infrastructure (SLURM + Kubernetes + S3) ---
 
 ##@ Local test infrastructure
@@ -623,10 +605,6 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 .PHONY: venv
 venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B $(VENVDIR)
-
-# Deprecated aliases for `venv`; to be removed in a follow-up commit.
-.PHONY: standalone-venv demo-venv g4os-skypilot-venv
-standalone-venv demo-venv g4os-skypilot-venv: venv
 
 # Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras).
 # The install steps are chained with && so any failure fails the target (pip runs

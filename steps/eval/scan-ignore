@@ -362,3 +362,18 @@ PYSEC-2025-217 exp:2027-05-31 pkg:pypi/transformers@4.57.6
 CVE-2026-120506 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
 GHSA-x24x-6cph-g679 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
 PYSEC-2026-4406 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
+
+# ---- shadow-utils 1:4.13+dfsg1-1+deb12u2 (login, passwd): the Debian 12 base layer ------
+# Unscored (UNKNOWN), fixed in 1:4.13.1+dfsg1-0+deb12u1 (bookworm-security, DLA-4990-1,
+# published 2026-12-15). Every eval image carries it from the eval base images, published
+# 2026-12-10 from python:3.12-slim-bookworm; the base build's apt-get upgrade picks up the
+# fix, so rebuilding and republishing the bases removes it, with no Dockerfile change. Not
+# reachable: the flaw needs a privileged process to pass an attacker-controlled argument
+# to usermod (AccountsService, for one). No eval image runs AccountsService or usermod;
+# the only account tool an eval step runs is mcpmark's useradd, with fixed arguments.
+# trivy writes the epoch as a qualifier (epoch=1), so the scope carries the version
+# without it. Short on purpose. Issue: #1042 (rebuild the eval base images). Until
+# 2027-01-15.
+CVE-2026-150246 exp:2027-01-15 pkg:deb/debian/login@4.13+dfsg1-1+deb12u2 pkg:deb/debian/passwd@4.13+dfsg1-1+deb12u2
+DEBIAN-CVE-2026-150246 exp:2027-01-15 pkg:deb/debian/login@4.13+dfsg1-1+deb12u2 pkg:deb/debian/passwd@4.13+dfsg1-1+deb12u2
+DLA-4990-1 exp:2027-01-15 pkg:deb/debian/login@4.13+dfsg1-1+deb12u2 pkg:deb/debian/passwd@4.13+dfsg1-1+deb12u2

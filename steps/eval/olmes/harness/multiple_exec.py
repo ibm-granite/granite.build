@@ -21,11 +21,12 @@ group), a minimal environment, CPU-time/file-size/core rlimits and a memory
 cap (``RLIMIT_AS`` for the native and shell programs, the heap flags for the
 JVM and node, which reserve more address space than they use). That is the
 same trust level the other OLMES ``code_eval_local`` tasks (HumanEval,
-MBPP) already run at. The limits are set with ``prlimit`` on the started
-child, not in a ``preexec_fn``: the programs start from a thread pool, and
-Python documents ``preexec_fn`` as able to deadlock a child forked from a
-threaded parent. The child can run for the few microseconds between ``Popen``
-and ``prlimit`` unlimited. There is no process-count cap: ``RLIMIT_NPROC``
+MBPP) already run at. The limits are set by util-linux ``prlimit``, which
+wraps each argv (``prlimit --cpu=... -- <argv>``): it sets them and then
+execs the program, so they hold from its first instruction. Not a
+``preexec_fn``: the programs start from a thread pool, and Python documents
+``preexec_fn`` as able to deadlock a child forked from a threaded parent.
+There is no process-count cap: ``RLIMIT_NPROC``
 counts every process of the job user, vLLM's threads included, so any value
 that is safe for the job is no bound on a program.
 """
@@ -34,7 +35,6 @@ from __future__ import annotations
 
 import logging
 import os
-import resource
 import shutil
 import signal
 import subprocess
@@ -56,6 +56,8 @@ ADDRESS_SPACE_LIMITED = ("sh", "cpp", "rs")
 # How long to wait for the output after a timeout kill: a grandchild that left
 # the process group (setsid, a daemonizing child) can hold the pipe open.
 DRAIN_TIMEOUT_S = 5
+# util-linux prlimit, which applies the rlimits and execs the program.
+PRLIMIT = "prlimit"
 OUTPUT_TAIL = 2000
 TOOLCHAIN_ENV = ("JAVA_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN")
 
@@ -92,19 +94,16 @@ LANGUAGES: Dict[str, Tuple[str, Optional[List[str]], List[str]]] = {
 }
 
 
-def _limit(pid: int, cpu_s: int, memory_bytes: Optional[int]) -> None:
+def _limited(argv: Sequence[str], cpu_s: int, memory_bytes: Optional[int]) -> List[str]:
+    """argv run under its rlimits: util-linux prlimit sets them, then execs argv."""
     limits = [
-        (resource.RLIMIT_CPU, (cpu_s, cpu_s + 1)),
-        (resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES)),
-        (resource.RLIMIT_CORE, (0, 0)),
+        f"--cpu={cpu_s}:{cpu_s + 1}",
+        f"--fsize={MAX_FILE_BYTES}",
+        "--core=0",
     ]
     if memory_bytes is not None:
-        limits.append((resource.RLIMIT_AS, (memory_bytes, memory_bytes)))
-    try:
-        for which, value in limits:
-            resource.prlimit(pid, which, value)
-    except ProcessLookupError:
-        pass  # already exited (unreaped, so the pid is still this child's)
+        limits.append(f"--as={memory_bytes}")
+    return [PRLIMIT, *limits, "--", *argv]
 
 
 def _run(
@@ -126,7 +125,7 @@ def _run(
     # Toolchain locations only (a rustup shim needs RUSTUP_HOME once HOME moves).
     env.update({k: os.environ[k] for k in TOOLCHAIN_ENV if k in os.environ})
     proc = subprocess.Popen(
-        list(argv),
+        _limited(argv, int(timeout_s) + 1, memory_bytes),
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -134,7 +133,6 @@ def _run(
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
-    _limit(proc.pid, int(timeout_s) + 1, memory_bytes)
     try:
         out, _ = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -221,6 +219,9 @@ def _tool_works(tool: str) -> bool:
 
 def missing_toolchains(languages: Sequence[str]) -> List[str]:
     """Tools the given languages need that do not work here (or the jar)."""
+    if shutil.which(PRLIMIT) is None:
+        # Every probe below runs under prlimit, so none can answer without it.
+        return [PRLIMIT]
     missing = []
     for lang in languages:
         _, build, run = LANGUAGES[lang]
@@ -246,7 +247,12 @@ def code_eval_granite(
         # Every sample would fail; say so instead of reporting pass@1 = 0.
         raise RuntimeError(f"MultiPL-E executor: missing {', '.join(missing)}")
     # The CPUs this job may use (SLURM's cpuset), not the node's.
-    workers = max(1, min(n_exe_workers or 1, len(os.sched_getaffinity(0)) or 1))
+    cpus = (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else os.cpu_count()
+    )
+    workers = max(1, min(n_exe_workers or 1, cpus or 1))
     logger.info(
         "Running %d MultiPL-E programs (%s) with %d workers",
         len(batched_code_test),

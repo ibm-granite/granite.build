@@ -114,7 +114,7 @@ def _ray_init_with_timeout(address: str, timeout_s: float) -> bool:
 # Per-fleet default for ``NCCL_IB_HCA``. Resolved via ``_default_ib_hca(fleet)``
 # so callers can pick the right rail set without hardcoding hostnames.
 #
-# CCC: only ``mlx5_0`` is reliably Active across the fleet (``mlx5_1`` is
+# The A100 fleet: only ``mlx5_0`` is reliably Active across the fleet (``mlx5_1`` is
 # Down on several boxes we have evidence for).
 #
 # The bv-h100 fleet (H100): each node has 10 × 400 Gb/s NDR HCAs (per ``ibstat``); 8 are
@@ -164,7 +164,7 @@ def _default_ib_hca(fleet: str) -> str:
     """Return the per-fleet default for ``NCCL_IB_HCA``.
 
     Deprecated names resolve through :func:`resolve_fleet`. Unknown fleet names
-    fall back to ``DEFAULT_FLEET`` (CCC, single rail) and log a warning so the
+    fall back to ``DEFAULT_FLEET`` (the A100 fleet, single rail) and log a warning so the
     operator notices a typo before blaming NCCL.
     """
     fleet = resolve_fleet(fleet)
@@ -199,7 +199,7 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
     """Return the NCCL/RDMA env-var set required for inter-node GDR over IB.
 
     Notes:
-        * ``NCCL_IB_HCA`` is fleet-dependent. CCC = single rail (``mlx5_0``);
+        * ``NCCL_IB_HCA`` is fleet-dependent. A100 fleet = single rail (``mlx5_0``);
           bv-h100 = 8 compute rails (``mlx5_0..mlx5_7``); see
           ``_DEFAULT_IB_HCA_BY_FLEET``. Override per-call via the ``ib_hca``
           arg (``main.py`` exposes ``--ib_hca`` and ``--fleet``).

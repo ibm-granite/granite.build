@@ -46,10 +46,16 @@ the job, through the in-job executor patch 0003 installs).
 
 Reruns: OLMES reuses a ``task-<idx>-<name>-*`` file it finds in the output
 directory, keyed only by index and name. The bridge writes a fingerprint of
-what decides the scores (:data:`FINGERPRINT_FILE`: harness, model, model
-args but the server URL, task configs with their limit) next to them. A
-rerun with the same fingerprint (a retry) keeps what an interrupted run
-finished; any other rerun starts clean.
+what decides the scores (:data:`FINGERPRINT_FILE`: the harness commit, the
+patch/harness digests of ``.granite-commit``, the side venv's freeze
+digest, the model path, the
+litellm model, model args but the server URL, task configs with their
+limit) next to them. Only a retry of an interrupted run (same fingerprint,
+no ``metrics-all.jsonl``) keeps the tasks it finished, minus any whose
+predictions file does not parse (a kill mid-write); a finished run, or any
+other rerun, starts clean. The server's own settings (max_model_len,
+vllm_args, the reasoning parser) do not reach the bridge, so a retry is
+assumed to keep them, as gb's retries of one target do.
 """
 
 from __future__ import annotations
@@ -295,14 +301,21 @@ class Olmes(Benchmark):
         OLMES skips a task whose files exist whatever config wrote them, so a
         different limit, model or task set must not find them.
         """
-        fingerprint = _fingerprint(request)
+        fingerprint = _fingerprint(request, self.config.model, self.marker)
         fp_file = out / FINGERPRINT_FILE
         try:
             previous = json.loads(fp_file.read_text()).get("sha256")
         except (OSError, ValueError, AttributeError):
             previous = None
-        if previous == fingerprint["sha256"]:
-            log.info("olmes: same run fingerprint; OLMES reuses the finished tasks")
+        finished = (out / "metrics-all.jsonl").exists()
+        if previous == fingerprint["sha256"] and not finished:
+            torn = _unreadable_predictions(out)
+            for f in torn:
+                log.warning("olmes: %s does not parse (a kill mid-write); re-running its task", f.name)
+                prefix = f.name[: -len("predictions.jsonl")]
+                for g in out.glob(prefix + "*"):
+                    g.unlink()
+            log.info("olmes: retry of an interrupted run; OLMES reuses the finished tasks")
             return
         if out.is_dir():
             stale = [
@@ -312,8 +325,9 @@ class Olmes(Benchmark):
             ]
             if stale:
                 log.info(
-                    "olmes: %d file(s) from a run with another fingerprint; clearing them",
+                    "olmes: %d file(s) from a %s; clearing them",
                     len(stale),
+                    "finished run" if finished else "run with another fingerprint",
                 )
             for f in stale:
                 f.unlink()
@@ -425,18 +439,36 @@ class Olmes(Benchmark):
         }
 
 
-def _fingerprint(request: dict[str, Any]) -> dict[str, Any]:
+def _fingerprint(request: dict[str, Any], model_path: str, marker: str) -> dict[str, Any]:
     """What decides a run's scores, and its sha256. Not the server URL (a retry
-    gets a new port) nor batch_size (concurrency only)."""
+    gets a new port) nor batch_size (concurrency only). ``marker`` is the
+    install's .granite-commit (commit plus patch and harness sha256s), so an
+    image whose patches changed never reuses an older image's tasks."""
     model_args = {k: v for k, v in request["model_args"].items() if k != "api_base_url"}
     body = {
         "harness": OLMES_COMMIT,
+        "install_marker": marker.splitlines(),
+        # The side venv's locked packages score too (sympy, the metrics libraries).
+        "freeze_sha256": _sha256(OLMES_HOME / "granite-freeze.txt"),
+        "model_path": str(model_path),
         "model": request["model"],
         "model_args": model_args,
         "task_configs": request["task_configs"],
     }
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     return {"sha256": digest, **body}
+
+
+def _unreadable_predictions(out: Path) -> list[Path]:
+    bad = []
+    for f in sorted(out.glob("task-*-predictions.jsonl")):
+        try:
+            for line in f.read_text().splitlines():
+                if line.strip():
+                    json.loads(line)
+        except (OSError, ValueError):
+            bad.append(f)
+    return bad
 
 
 def _sha256(path: Path) -> str | None:

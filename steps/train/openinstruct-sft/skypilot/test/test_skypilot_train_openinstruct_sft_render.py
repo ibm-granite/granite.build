@@ -167,7 +167,7 @@ class TestImage:
         [
             ("docker:quay.io/x/img:t", "docker:quay.io/x/img:t"),
             ("quay.io/x/img:t", "docker:quay.io/x/img:t"),
-            ("/proj/images/oi.sqsh", "docker:/proj/images/oi.sqsh"),
+            ("/shared/images/oi.sqsh", "docker:/shared/images/oi.sqsh"),
         ],
     )
     def test_docker_prefix_added_once(self, given, expected):

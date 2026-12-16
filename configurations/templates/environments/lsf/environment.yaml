@@ -127,16 +127,6 @@ assetstores:
     push:
       - mode: default
         config: {}
-  # s3:// and cos:// URIs, pulled and pushed with the cosrclone step. Credentials are
-  # the store's own defaults (COS_ACCESS_KEY_ID / COS_SECRET_ACCESS_KEY, see
-  # configurations/assets/assetstores/s3/store.yaml), resolved from the space's
-  # secret manager.
-  - store_uri: space://assetstores/s3/
-    pull:
-      - mode: default
-        config:
-          cache_path: $${S3_CACHE_PATH | tojson}
-    push:
-      - mode: default
-        config: {}
+  # s3:// and cos:// stores are not supported on native LSF; a build that names
+  # one fails build validation with an unsupported-store error.
   # mem:// and env:// are registered for every environment by the base class.
