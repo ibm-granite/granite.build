@@ -1588,7 +1588,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version; `make overrides` regenerates it. `litellm` moves to 1.100.4 (GHSA-g5ff-637f-6q2m,
   GHSA-7hp6-4w63-5g45, GHSA-3cv6-jpf6-8222), with `openai`, `boto3` and `pydantic-settings`
   at the versions it needs; `aiohttp` to 3.14.4 and `cryptography` to 50.0.0 (twelve and
-  three HIGH advisories); and the `opentelemetry` packages to the versions wandb 0.31.2 needs.
+  three HIGH advisories); `PyJWT` to 2.15.0 (GHSA-x33g-cr3x-6449); and the `opentelemetry`
+  packages to the versions wandb 0.31.2 needs.
   `make scan-image` also fails on a fixable HIGH outside `scan-ignore` and a reviewed
   `scan-baseline` of the existing backlog (#567). New tags `oi-v0.3.0-15` (SFT) and
   `oi-v0.3.0-7` (RL). Step images record their source commit in the
