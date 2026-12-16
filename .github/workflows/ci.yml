@@ -104,6 +104,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+          # Cache pip's download cache (~/.cache/pip, which the venv's pip shares), so
+          # `make quick-tests-setup` reuses wheels instead of downloading them each run.
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install quick test dependencies
         run: |
