@@ -2,8 +2,8 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Which copy of the distill recipe's eval, export and teardown steps each
-SkyPilot environment resolves (#664).
+"""Which copy of the distill recipe's teardown step each SkyPilot environment
+resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
 lived only under the since-removed SkyPilot-LSF environment's ``steps/`` (plus AWS variants of the
@@ -30,18 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ASSETS = REPO_ROOT / "configurations/assets"
 SKY = ASSETS / "environments/skypilot"
 
-STEP_NAMES = (
-    "skypilot-teardown",
-    "sage-eval",
-    "bfcl-eval",
-    "sage-export",
-    "bfcl-export",
-    "combined-export",
-)
-EVALS = ("sage-eval", "bfcl-eval")
+STEP_NAMES = ("skypilot-teardown",)
 
 SHARED = "environments/skypilot/steps"
-AWS = "environments/skypilot/aws/steps"
 
 # Expected resolution, as a directory relative to configurations/assets, or None
 # for unresolvable.
@@ -51,17 +42,8 @@ EXPECTED = {
     # ancestor-walk from the env dir up to skypilot/steps/.
     "slurm": _SHARED_ALL,
     "local": _SHARED_ALL,
-    # Kubernetes: teardown and the exports are the same files as before #664, now
-    # at the shared location. The evals deliberately change: before, class-match
-    # gave kubernetes the AWS variants (infra: aws/us-east-2), which cannot run
-    # there; now it gets the shared copies.
     "kubernetes": _SHARED_ALL,
-    # AWS keeps its own evals (restricted to subtypes: [aws]); the other four
-    # resolve to the shared copies, the same files it resolved before.
-    "aws": {
-        name: (f"{AWS}/{name}" if name in EVALS else f"{SHARED}/{name}")
-        for name in STEP_NAMES
-    },
+    "aws": _SHARED_ALL,
 }
 
 _THREAD_LOCAL_ATTRS = (

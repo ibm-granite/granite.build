@@ -33,7 +33,6 @@ from .sage_eval_steps import one_script, shell_options
 REPO_ROOT = Path(__file__).resolve().parents[4]
 ENVIRONMENTS = REPO_ROOT / "configurations/assets/environments"
 STEPS = [
-    ENVIRONMENTS / "skypilot/steps/sage-eval/step.yaml",
     ENVIRONMENTS / "skypilot/aws/steps/sage-eval/step.yaml",
     ENVIRONMENTS / "skypilot/aws/steps/sage-eval-code-grouped/step.yaml",
 ]

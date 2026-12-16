@@ -184,10 +184,11 @@ still reports SUCCESS, and nothing downstream of it dispatches. Every rung must 
 least one eval, or the render fails. `distill-eval` retries up to `MAX_RETRIES=5` times,
 because evals run on the site's `EVAL_PARTITION`, which may preempt them.
 
-**The eval images are not publicly pullable.** The `sage-*` and `bfcl-*` eval steps run
-images published to IBM's internal registry, so outside IBM this part of the recipe needs
-your own copies of those images (build them from `steps/eval/` and override the steps'
-`image_id` in your site file).
+**The benchmark-eval and export targets need steps that are not in this repository.** The
+`eval-*-ckN`, `export-sage-ckN`, `export-bfcl-ckN` and `export-combined` targets use the
+`sage-eval`, `sage-export`, `bfcl-eval`, `bfcl-export` and `combined-export` steps. Run
+`distill` with benchmark evals off: leave `SCREEN_EVALS` and `FULL_EVAL_RUNGS` empty, as
+`parameters.yaml` and `smoke.yaml` do. `distill-eval` consists of these targets only.
 
 **Re-running failed evals.** [`rerun_command.py`](distill-eval/rerun_command.py) reads a
 finished `distill` or `distill-eval` build and prints the `distill-eval` command that

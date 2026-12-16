@@ -10,13 +10,13 @@ span from `offset_mapping` with a token-count fallback while the entropy copy ha
 fallback, so on a tokenizer without offsets the two disagreed about which tokens they were
 measuring. The reductions differ; nothing else does.
 
-WHAT THIS MEASURES THAT A BENCHMARK CANNOT. `steps/bfcl-eval` scores tool-calling accuracy
+WHAT THIS MEASURES THAT A BENCHMARK CANNOT. `steps/eval/bfcl` scores tool-calling accuracy
 against ground truth: it asks "is the student right?". It cannot ask "did the student move
 toward the TEACHER?", because that is not a property of one model's outputs -- it is a
 distance between two models' distributions on the same inputs. For a distillation recipe that
 distance is the direct read on whether distillation worked at all, and it is available with no
 labelled data. Hence this module rather than another benchmark. The plan document asked for
-the finding rather than a routing-around, and this is it: keep `bfcl-eval` for capability,
+the finding rather than a routing-around, and this is it: keep `eval/bfcl` for capability,
 add divergence for transfer.
 
 THE TOKENIZER IS NOT INCIDENTAL HERE. An earlier version loaded it with

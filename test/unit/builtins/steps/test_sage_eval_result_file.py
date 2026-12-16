@@ -30,7 +30,6 @@ ENVS = REPO_ROOT / "configurations/assets/environments/skypilot"
 # The steps under test, and the variable each roots its search at.
 STEPS = {
     "aws/steps/sage-eval": "OUTPUT_BASE_PATH",
-    "steps/sage-eval": "OUTPUT_BASE_PATH",
 }
 
 EXPERIMENT = "exp-ckpt_1000"
@@ -60,15 +59,12 @@ def _emitted(step: str, root: Path, tmp_path: Path) -> str | None:
     log = tmp_path / "sage-eval.log"
     log.write_text("")
     os.utime(log, (LOG_MTIME, LOG_MTIME))
-    # The fallback search compares against a file touched before the eval: the
-    # eval's log on LSF, a start marker on AWS. Point either at a private copy.
+    # The fallback search compares against a start marker touched before the eval.
+    # Point it at a private copy.
     block = _search_block(step)
     env = {**os.environ, STEPS[step]: str(root), "EXPERIMENT": EXPERIMENT}
-    if "/tmp/sage-eval.log" in block:
-        block = block.replace("/tmp/sage-eval.log", str(log))
-    else:
-        assert '-newer "$EVAL_START_MARKER"' in block
-        env["EVAL_START_MARKER"] = str(log)
+    assert '-newer "$EVAL_START_MARKER"' in block
+    env["EVAL_START_MARKER"] = str(log)
     # -e as in the step's run script. check=False: an empty tree is meant to exit 1;
     # the emitted line is what counts.
     out = subprocess.run(

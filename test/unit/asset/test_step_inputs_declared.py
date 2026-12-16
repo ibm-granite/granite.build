@@ -106,8 +106,6 @@ EXPECTED = {
     f"{_SKY}/eval/unitxt": ({"model"}, set()),
     # Shipped in v0.3.x: optional during the deprecation window, with the old config
     # key as a fallback.
-    f"{_SKY}/sage-eval": (set(), {"model"}),
-    f"{_SKY}/bfcl-eval": (set(), {"model"}),
     f"{_SKY}/data/dpk": (set(), {"docs"}),
     # data-designer: a seed dataset is optional (a sampler/LLM-only config needs none).
     f"{_SKY}/data/data-designer": (set(), {"seed"}),
@@ -127,9 +125,6 @@ EXPECTED = {
     f"{_SKY}/aux/byoc": (set(), set()),  # free-form command, any number of inputs
     f"{_SKY}/skypilot-teardown": (set(), set()),  # variable-length cluster list
     f"{_SKY}/serve/code-server": (set(), set()),  # the server needs nothing staged
-    f"{_SKY}/bfcl-export": (set(), set()),  # ordering-only gate inputs
-    f"{_SKY}/sage-export": (set(), set()),
-    f"{_SKY}/combined-export": (set(), set()),
     # AWS evals take the model as an S3 URI mounted by file_mounts.
     f"{_AWS}/sage-eval": (set(), set()),
     f"{_AWS}/sage-eval-bcb": (set(), set()),
