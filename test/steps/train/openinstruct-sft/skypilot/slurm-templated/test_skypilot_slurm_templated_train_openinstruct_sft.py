@@ -3,7 +3,7 @@
 """openinstruct-sft end to end on a SLURM site (GPU partition, one H200).
 
 SUCCESS proves the SLURM path: hfpull steps stage the base model and the bound
-dataset onto shared /proj, the image runs under Pyxis from the shared .sqsh
+dataset onto shared storage, the image runs under Pyxis from the shared .sqsh
 cache, finetune.py trains with ClearML on (offline mode) and plain accelerate,
 and the `model` artifact plus the open_instruct_commit metadata are recorded.
 

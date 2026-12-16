@@ -28,11 +28,12 @@ retired along with LSF support. Distillation now lives in
 and on-policy λ modes and a `smoke.yaml` layer, plus `distill-eval` for benchmarking
 existing exports.
 
-## Defaults are cluster-specific
+## Defaults are placeholders
 
 The `parameters.yaml` files in this directory carry default values for
-paths, queues, and resources that are specific to the original LSF cluster
-and its shared-filesystem layout — for example:
+paths, queues, and resources. The paths are neutral `/shared/gb/...`
+placeholders that exist on no real cluster, so override every path for
+your site. Their layout is relative to the cluster's shared filesystem, for example:
 
 ```yaml
 MODEL_PATH: "<shared-fs>/granite-4.0-350m-base/r251014a"
@@ -44,9 +45,8 @@ ACCELERATORS: "H100:1"
 `<shared-fs>` in these docs and comments stands for a directory on the
 cluster's shared filesystem; see [Placeholders](../../README.md#placeholders).
 
-These are placeholders for a working SkyPilot/LSF deployment. To run on a
-different LSF cluster, override every infrastructure-specific parameter
-on the command line:
+To run on your LSF cluster, override every infrastructure-specific
+parameter on the command line:
 
 ```shell
 gb build start -f recipes/granite4-350m/lsf/sft-10k-test/build.yaml \

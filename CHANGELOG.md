@@ -249,9 +249,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Site-identifying values replaced with neutral ones (#1019)**: shared paths, project, group
   and partition names, and the cluster user left in docs, test fixtures, recipes, the
   `skypilot-lsf` template steps and the step READMEs after #956 are now placeholders (`/shared/...`,
-  `<shared-fs>/...`, `gpu`, `my-user`). The `granite4-350m/lsf` recipes' parameter paths are now
-  `<shared-fs>/...` placeholders to fill in. `scripts/slurm/gbfind.sh` and `gbmeta.sh` default
-  `GB_BUILDS_ROOT` to `/shared/gb/builds`: set it to your site's build tree.
+  `gpu`, `my-user`). The `granite4-350m/lsf` recipes' parameter paths are now neutral
+  `/shared/gb/...` paths that exist on no cluster: override them for your site.
+  `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
+  set it to your site's build tree.
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
   They name the server the command used, and the context with how to view it (`gb config view
   <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other

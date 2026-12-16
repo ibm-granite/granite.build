@@ -701,12 +701,12 @@ config:
               mode: rw
 ```
 
-This example, from one GPFS site, mounts the whole `/shared` tree identity, so inputs and outputs
-staged anywhere under `/shared` are visible in-container regardless of which group tree holds them,
-and every node of a multi-node job sees an identical layout. It replaced that site's earlier,
-narrower single-project mount and matches the mount set the site's operators
-validated for multi-node NCCL training (`container_mounts=/shared:/shared` in their reference sbatch script). Nested overlap with
-`workdir` is fine: bind mounts of the same underlying filesystem coexist.
+This example mounts the site's whole shared-filesystem root (here `/shared`; use your site's
+root) identity, so inputs and outputs staged anywhere under it are visible in-container regardless
+of which group tree holds them, and every node of a multi-node job sees an identical layout. On the
+GPFS site this was developed on, mounting the whole root replaced a narrower single-project mount
+and matched the mount set the site's operators validated for multi-node NCCL training. Nested
+overlap with `workdir` is fine: bind mounts of the same underlying filesystem coexist.
 
 ### Multi-node jobs and NCCL
 
@@ -721,8 +721,8 @@ needed; `MASTER_ADDR`/`MASTER_PORT` come from the step's own launcher script.
 
 No device mounts were needed for NCCL on that site: enroot's own device hook carries `/dev` into
 the container (with `/dev/shm` explicitly mounted even under `ENROOT_RESTRICT_DEV`), and the site
-operators' multi-node all-reduce reference runs on exactly the `home + ccache + workdir + /shared` mount set
-this environment produces. If a future step needs an additional shared path, add it via
+operators' multi-node all-reduce reference runs on exactly the `home + ccache + workdir` mount set
+this environment produces, plus the shared-filesystem root. If a future step needs an additional shared path, add it via
 [`container_mounts`](#container_mounts-extra-container-bind-mounts), not device nodes.
 
 NCCL diagnostics and tuning (`NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS`, `NCCL_DEBUG_FILE`, ...) belong to

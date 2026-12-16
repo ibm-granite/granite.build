@@ -59,7 +59,7 @@ granite.build:
           # Terminal output — nothing downstream consumes it. env:// push is a
           # no-op that only REGISTERS this path (no transfer, no cross-node
           # read), so a node-local /tmp path is safe here. This is why it does
-          # not need to sit under the env's /proj shared_workdir the way
+          # not need to sit under the env's shared_workdir the way
           # 1step's hf-pushed output does.
           uri: "env:///tmp/dpk-pii-output"
           type: dataset

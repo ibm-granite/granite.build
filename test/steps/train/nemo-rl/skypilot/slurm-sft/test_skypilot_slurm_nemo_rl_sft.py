@@ -6,7 +6,7 @@ The SLURM counterpart of ``test/aws-sft``: the same short SFT run on a tiny base
 model, on the site's GPU partition via
 ``space://home/environments/skypilot-slurm``. Reaching SUCCESS proves the
 step's SLURM path: the base model is staged by a separate hfpull step onto the
-shared /proj filesystem, the NeMo-RL image runs as a Pyxis/enroot container from
+shared filesystem, the NeMo-RL image runs as a Pyxis/enroot container from
 the environment's shared ``.sqsh`` image cache (#560), ``examples/run_sft.py``
 trains, ``convert_dcp_to_hf.py`` produces a non-empty HF dir, and the ``model``
 artifact is registered from the step's marker.

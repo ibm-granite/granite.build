@@ -1,5 +1,5 @@
 # Params for the diagnostic single-target rm-server build.
-RM_SERVER_MODEL: "<shared-fs>/models/phi4-multilingual"
+RM_SERVER_MODEL: "/shared/gb/models/phi4-multilingual"
 RM_IDLE_TIMEOUT: ""
 RM_ACCELERATORS: "H100:1"
 RM_MEMORY: "128"

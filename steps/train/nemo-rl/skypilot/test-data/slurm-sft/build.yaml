@@ -4,7 +4,7 @@ granite.build:
   # same ONE target, the smallest shipped SFT config, a short run. What differs is
   # how the run reaches the node, called out below. Reaching SUCCESS proves the
   # step's SLURM path: a separate hfpull step stages the base model onto shared
-  # /proj, the NeMo-RL image runs as a Pyxis/enroot container from the
+  # storage, the NeMo-RL image runs as a Pyxis/enroot container from the
   # environment's shared .sqsh image cache (#560), run_sft.py trains, DCP->HF
   # conversion runs, and the `model` artifact is
   # registered from the step's marker. `dataset` is unbound, so sft.yaml's built-in

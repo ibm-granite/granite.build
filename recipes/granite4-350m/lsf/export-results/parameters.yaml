@@ -5,13 +5,13 @@
 EXPERIMENT: "eval-full"
 
 # Sage export
-SAGE_INPUT_DIR: "<shared-fs>/sage"
-SAGE_OUTPUT_CSV: "<shared-fs>/sage/results/sage-results.csv"
+SAGE_INPUT_DIR: "/shared/gb/sage"
+SAGE_OUTPUT_CSV: "/shared/gb/sage/results/sage-results.csv"
 EXPORT_STACK: "granite4-instruct"
 
 # BFCL export
-BFCL_INPUT_DIR: "<shared-fs>/bfcl"
-BFCL_OUTPUT_CSV: "<shared-fs>/sage/results/bfcl-results.csv"
+BFCL_INPUT_DIR: "/shared/gb/bfcl"
+BFCL_OUTPUT_CSV: "/shared/gb/sage/results/bfcl-results.csv"
 BFCL_EVAL_NAME: "bfclv3"
 BFCL_FILTER: ""
 

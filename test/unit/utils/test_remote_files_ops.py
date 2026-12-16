@@ -167,7 +167,10 @@ class TestRemoteStatBatch:
         out = asyncio.run(
             _remote_stat_batch(
                 _tunnel(run_remote),
-                [PurePosixPath("/shared/demo/a.txt"), PurePosixPath("/shared/demo/gone")],
+                [
+                    PurePosixPath("/shared/demo/a.txt"),
+                    PurePosixPath("/shared/demo/gone"),
+                ],
             )
         )
         assert out == {"/shared/demo/a.txt": (10, 1700000000)}
@@ -194,7 +197,9 @@ class TestRemoteStatBatch:
             )
 
         out = asyncio.run(
-            _remote_stat_batch(_tunnel(run_remote), [PurePosixPath("/shared/demo/a.txt")])
+            _remote_stat_batch(
+                _tunnel(run_remote), [PurePosixPath("/shared/demo/a.txt")]
+            )
         )
         assert out == {"/shared/demo/a.txt": (10, 1700000000)}
 

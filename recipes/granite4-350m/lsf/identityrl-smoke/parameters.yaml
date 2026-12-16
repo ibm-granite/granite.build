@@ -7,13 +7,13 @@ RUN_NAME: "granite4-350m-14-7180-identityrl-smoke"
 RL_NAME: "identity"
 
 # ─── Model + data ─────────────────────────────────────────────────────
-MODEL_PATH: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2/step_400"
-DATASET_MIXER: '{"<shared-fs>/RLHF/data/long_context/general_data/general_identity/train.jsonl":1.0}'
-DATASET_EVAL_MIXER: '{"<shared-fs>/RLHF/data/long_context/general_data/general_identity/validation.jsonl":1.0}'
+MODEL_PATH: "/shared/gb/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2/step_400"
+DATASET_MIXER: '{"/shared/gb/RLHF/data/long_context/general_data/general_identity/train.jsonl":1.0}'
+DATASET_EVAL_MIXER: '{"/shared/gb/RLHF/data/long_context/general_data/general_identity/validation.jsonl":1.0}'
 
 # ─── Output (namespaced under -smoke so it can't clobber the real run) ─
-OUTPUT_DIR: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl-smoke/"
-CHECKPOINT_STATE_DIR: "<shared-fs>/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl-smoke/_state"
+OUTPUT_DIR: "/shared/gb/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl-smoke/"
+CHECKPOINT_STATE_DIR: "/shared/gb/skypilot-test/RLHF/outputs/granite4-350m-openinstruct-epoch-hf-2-identityrl-smoke/_state"
 
 # ─── Smoke overrides (force every code path to fire fast) ─────────────
 # open-instruct floor-divides: num_training_steps =
@@ -37,7 +37,7 @@ TEMP_FINAL: "1.15"
 ADD_GENERAL_REWARD: "false"
 
 # ─── Servers (RM only — identity RL has no code server) ───────────────
-RM_SERVER_MODEL: "<shared-fs>/models/phi4-multilingual"
+RM_SERVER_MODEL: "/shared/gb/models/phi4-multilingual"
 RM_IDLE_TIMEOUT: ""
 RM_ACCELERATORS: "H100:1"
 RM_MEMORY: "128"
@@ -93,5 +93,5 @@ ITERATOR_TYPE: "random"
 LR_SCHEDULER_TYPE: "linear"
 LOSS_MODE: "vanilla"
 TEMP_SCHEDULE_TYPE: "constant"
-DATASET_LOCAL_CACHE_DIR: "<shared-fs>/data_downloads/"
+DATASET_LOCAL_CACHE_DIR: "/shared/gb/data_downloads/"
 TORCHDYNAMO_DISABLE: "false"

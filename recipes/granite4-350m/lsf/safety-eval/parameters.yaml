@@ -2,7 +2,7 @@
 # Override any of these with: gb build start --param KEY=VALUE
 
 # Model
-MODEL_PATH: "<shared-fs>/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
+MODEL_PATH: "/shared/gb/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
 EXPERIMENT: "eval-safety"
 
 # Evaluation settings
@@ -11,7 +11,7 @@ MAX_LENGTH: 4096
 NUM_GPUS: 1
 
 # Output
-OUTPUT_DIR: "<shared-fs>/sage"
+OUTPUT_DIR: "/shared/gb/sage"
 
 # Infrastructure
 ACCELERATORS: "H100:1"

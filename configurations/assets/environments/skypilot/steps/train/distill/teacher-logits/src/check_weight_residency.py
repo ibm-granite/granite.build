@@ -155,7 +155,7 @@ def weight_files(d: Path) -> list[Path]:
 
     rglob rather than glob because a sharded checkpoint is sometimes one level down. Dot
     directories are skipped, and `.git` is the case that matters rather than tidiness: the
-    granite checkpoints under /proj are git-lfs clones, so each carries a `.git` holding a
+    granite checkpoints on the shared filesystem are git-lfs clones, so each carries a `.git` holding a
     SECOND copy of every shard. Walking it would double every count and report residency
     for files no trainer will ever open.
     """
