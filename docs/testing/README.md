@@ -432,11 +432,19 @@ The SLURM-templated `dpk-tok-image` fixture names its container image with
 `__GBTEST_DPK_TOKENIZATION_IMAGE__`. Like the hf-push and S3 placeholders, and unlike
 `__GBTEST_REPO_ROOT__`, the harness doesn't fill it: its pytest class does
 (`test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`,
-from `GBTEST_DPK_TOKENIZATION_IMAGE`; see `test/libgbtest/dpk_image.py`), so the `gbtest`
-CLI runs that fixture with the literal placeholder. granite.build publishes no image for
-it: build the `Dockerfile` beside the fixture for the nodes' architecture (`--platform
-linux/amd64` on Apple Silicon), push it to a registry the cluster can pull from, and set the
-variable. The test skips when it is unset.
+from `GBTEST_DPK_TOKENIZATION_IMAGE`; its docstring has the build commands). granite.build
+publishes no image for it: build the `Dockerfile` beside the fixture for the nodes'
+architecture (`--platform linux/amd64` on Apple Silicon), push it to a registry the cluster
+can pull from, and set the variable. The test skips when it is unset.
+
+A test class can fill its own placeholder the same way with
+`test/libgbtest/buildrunner/fixture_placeholder.py`: `build_yaml_override` runs the build from
+a rendered copy of `build.yaml`, and `replace_placeholder_in_expected_configs` fills the
+expected step configs. Before a build is created, the harness refuses a `build.yaml` whose keys
+or values still hold a `__GBTEST_<NAME>__` placeholder (`check_no_unfilled_placeholders` in
+`test/libgbtest/fixture_render.py`; comments aren't checked). So the `gbtest` CLI, which
+doesn't run the test classes, stops before launch on a fixture with a class-filled placeholder,
+rather than failing on the cluster.
 
 ## Build-level tests: `gbtest`
 

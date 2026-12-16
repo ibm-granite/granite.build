@@ -58,7 +58,7 @@ granite.build:
               # builds the Dockerfile beside this build.yaml, pushes it to a registry
               # the cluster's nodes can pull from, and sets
               # GBTEST_DPK_TOKENIZATION_IMAGE. The test fills the placeholder below
-              # with it (libgbtest/dpk_image.py) and skips when it is unset. Give the
+              # with it (test_dpk_tok_image.py) and skips when it is unset. Give the
               # reference plain: the step prepends `docker:` and the SkyPilot SLURM
               # provisioner rewrites it to Pyxis' registry syntax
               # (sky/provision/slurm/instance.py), so nothing needs to spell a `#`.

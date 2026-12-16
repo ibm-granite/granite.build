@@ -657,6 +657,9 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
                 _src
             )
             build_yaml = str(_rendered)
+            # Fail before launch, not on the cluster, when a placeholder the test
+            # class fills (hf-push, S3, an image) was never filled in.
+            fixture_render.check_no_unfilled_placeholders(_rendered)
             space = self._check_and_setup_space(test_spec)
             logger.info(f"Creating the build")
             stored_build = StoredBuild.create(

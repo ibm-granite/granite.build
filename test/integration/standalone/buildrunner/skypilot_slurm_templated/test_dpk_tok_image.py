@@ -33,10 +33,21 @@ would not be used. ``file_mounts`` still happens (only the install is skipped), 
 is precisely why this fixture also exercises the containerized file_mounts path.
 
 **The image.** granite.build publishes none for this test. Build the Dockerfile
-beside this fixture's build.yaml, push it to a registry the cluster's nodes can pull
-from, and set ``GBTEST_DPK_TOKENIZATION_IMAGE`` to it; the test skips when it is
-unset (see ``libgbtest/dpk_image.py`` for the commands). The fixture names the image
-with a placeholder that the test fills in before the build runs.
+beside this fixture's build.yaml for the nodes' architecture (``linux/amd64`` for most
+clusters; without ``--platform``, Apple Silicon builds an arm64 image they can't run),
+push it to a registry the cluster's nodes can pull from, and set
+``GBTEST_DPK_TOKENIZATION_IMAGE`` to it. From the repository root::
+
+    docker build --platform linux/amd64 \\
+        -t <registry>/<namespace>/dpk-tokenization:dpk-1.1.8 \\
+        test-data/integration/standalone/buildrunner/skypilot_slurm_templated/dpk-tok-image
+    docker push <registry>/<namespace>/dpk-tokenization:dpk-1.1.8
+    export GBTEST_DPK_TOKENIZATION_IMAGE=<registry>/<namespace>/dpk-tokenization:dpk-1.1.8
+
+The test skips when the variable is unset. The fixture's build.yaml and
+buildtest.yaml name the image with :data:`IMAGE_PLACEHOLDER`, which this class fills
+in before the build runs (``libgbtest.buildrunner.fixture_placeholder``). The
+``gbtest`` CLI doesn't fill it, so the harness refuses that run before launch.
 
 **The image must provide PUBLIC DPK.** The step runs ``python -m
 dpk_<transform>.runtime``, public DPK's layout. The Dockerfile installs public
@@ -66,9 +77,8 @@ _get_yaml_spec_dir below.
 """
 
 import os
-import tempfile
 from pathlib import Path
-from typing import Self
+from typing import Mapping, Optional, Self
 
 import pytest
 from libgbtest.buildrunner.buildtest import (
@@ -76,17 +86,38 @@ from libgbtest.buildrunner.buildtest import (
     BuildTestSpecification,
     get_test_data_dir_for,
 )
-from libgbtest.constants import extended_testing_only
-from libgbtest.dpk_image import (
-    dpk_tokenization_image,
-    fill_expected_image,
-    render_image_build_yaml,
-    skip_reason,
+from libgbtest.buildrunner.fixture_placeholder import (
+    build_yaml_override,
+    replace_placeholder_in_expected_configs,
 )
+from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
 
 pytestmark = pytest.mark.templated_cluster
+
+ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE = "GBTEST_DPK_TOKENIZATION_IMAGE"
+
+IMAGE_PLACEHOLDER = "__GBTEST_DPK_TOKENIZATION_IMAGE__"
+
+
+def dpk_tokenization_image(environ: Mapping[str, str]) -> Optional[str]:
+    """The image named by ``GBTEST_DPK_TOKENIZATION_IMAGE``, or None when unset or blank.
+
+    :param environ: The environment to read, e.g. ``os.environ``.
+    """
+    return environ.get(ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE, "").strip() or None
+
+
+def skip_reason() -> str:
+    """Why the test skips without an image, and how to provide one."""
+    return (
+        f"{ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE} is not set: build the Dockerfile "
+        "beside the dpk-tok-image fixture, push it to a registry the cluster can "
+        f"pull from, and set {ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE} to it "
+        "(see this module's docstring)"
+    )
+
 
 # NOTE: to validate SSH auth against a freshly edited key/credential, set
 # GBTEST_SKY_SSH_RESET=true in gbserver's environment before running — SkyPilot
@@ -117,19 +148,14 @@ class TestDPKImageSlurmTemplated(AbstractYamlBuildRunnerTest):
 
     def _get_test_specification(self: Self) -> BuildTestSpecification:
         """The spec, with the image filled into its expected step config."""
-        return fill_expected_image(super()._get_test_specification(), self._image())
+        return replace_placeholder_in_expected_configs(
+            super()._get_test_specification(), IMAGE_PLACEHOLDER, self._image()
+        )
 
     def _run_yaml_spec(self: Self, test_key: str, test_cancel: bool) -> None:
         """Run the build from a copy of build.yaml with the image filled in."""
-        with tempfile.TemporaryDirectory(prefix="gbtest-dpk-image-") as tmp:
-            build_yaml = render_image_build_yaml(
-                self._get_yaml_spec_dir() / "build.yaml", Path(tmp), self._image()
-            )
-            self._build_yaml_override = str(build_yaml)
-            try:
-                super()._run_yaml_spec(test_key, test_cancel)
-            finally:
-                del self._build_yaml_override
+        with build_yaml_override(self, IMAGE_PLACEHOLDER, self._image()):
+            super()._run_yaml_spec(test_key, test_cancel)
 
     @pytest.mark.timeout(
         3000
