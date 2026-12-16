@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""recipes/granite4-350m/eval-catalog.yaml names only what the eval steps run.
+"""recipes/post-training/eval-catalog.yaml names only what the eval steps run.
 
 Each entry is checked against the tree, statically (nothing imported or run):
 
-- its ``step_uri`` is a framework eval step (``steps/eval/<family>/skypilot``);
+- its ``family`` is a framework eval step (``steps/eval/<family>/skypilot``);
 - its ``benchmark`` is registered where that family's image finds it (an
   ``id = "<benchmark>"`` in the shared core or the family's own sources);
 - its ``options`` are ``key=value`` words, none of them a step config key: an
@@ -12,8 +12,8 @@ Each entry is checked against the tree, statically (nothing imported or run):
   ``dataset=`` there is silently dropped. Step keys go in the entry's own
   fields (``dataset`` / ``dataset_revision``), which the step must accept;
 - a ``verify`` entry says what is unchecked (``todo``), a ``ready`` one has none;
-- the sets name catalogued evals; an ``opt_in`` eval is only in ``opt-in-*``
-  sets, and ``full-eval`` names every other eval.
+- the sets name catalogued evals, each once; an ``opt_in`` eval is only in
+  ``opt-in-*`` sets. test_post_training_recipes.py holds what each set holds.
 """
 
 import re
@@ -24,7 +24,7 @@ import pytest
 import yaml
 from libgbtest.site_template import REPO_ROOT
 
-CATALOG = REPO_ROOT / "recipes" / "granite4-350m" / "eval-catalog.yaml"
+CATALOG = REPO_ROOT / "recipes" / "post-training" / "eval-catalog.yaml"
 EVAL_STEPS = REPO_ROOT / "steps" / "eval"
 CORE_BENCHMARKS = EVAL_STEPS / "src" / "core" / "granite_evals" / "benchmarks"
 CATEGORIES = {"code", "general", "math", "safety", "multilingual", "bfcl"}
@@ -33,14 +33,13 @@ STEP_CONFIG_FIELDS = ("dataset", "dataset_revision")
 # A bridge option that shares its name with a step config key: the generic
 # nemoskills bridge's benchmark=<ns dataset> (the step's benchmark is the bridge).
 SHARED_OPTION_NAMES = {("nemoskills", "benchmark")}
-_STEP_URI = re.compile(r"^space://steps/eval/(?P<family>[a-z0-9_-]+)$")
 
 
 def _catalog() -> dict:
     return yaml.safe_load(CATALOG.read_text())
 
 
-EVALS = _catalog()["evals"]
+EVALS = _catalog()["EVAL_CATALOG"]
 
 
 @lru_cache(maxsize=None)
@@ -62,9 +61,7 @@ def _registered(family: str) -> frozenset:
 
 
 def _family(entry: dict) -> str:
-    match = _STEP_URI.match(entry["step_uri"])
-    assert match, f"{entry['step_uri']} is not a space://steps/eval/<family> step"
-    family = match["family"]
+    family = entry["family"]
     assert (EVAL_STEPS / family / "skypilot" / "step-template.yaml").is_file(), family
     return family
 
@@ -112,8 +109,8 @@ def test_status_and_todo_agree(name):
         assert "todo" not in entry, f"{name}: ready, but still has a todo"
 
 
-def test_sets_name_catalogued_evals_and_full_eval_is_all_of_them():
-    sets = _catalog()["sets"]
+def test_sets_name_catalogued_evals_and_opt_in_evals_only_opt_in_sets():
+    sets = _catalog()["EVAL_SETS"]
     for set_name, members in sets.items():
         unknown = sorted(set(members) - set(EVALS))
         assert not unknown, f"set {set_name} names unknown evals {unknown}"
@@ -125,16 +122,15 @@ def test_sets_name_catalogued_evals_and_full_eval_is_all_of_them():
     assert opt_in <= {
         m for s, ms in sets.items() if s.startswith("opt-in-") for m in ms
     }
-    assert sorted(sets["full-eval"]) == sorted(set(EVALS) - opt_in)
 
 
 def test_the_checks_catch_a_step_key_inside_options(monkeypatch):
     """The class of error this file exists for: the pin as an --option."""
-    bad = dict(EVALS["olmes-bigcodebench"])
+    bad = dict(EVALS["nemoskills-bigcodebench"])
     bad["options"] = bad["options"] + " dataset=bigcode/bigcodebench"
-    monkeypatch.setitem(EVALS, "olmes-bigcodebench", bad)
+    monkeypatch.setitem(EVALS, "nemoskills-bigcodebench", bad)
     with pytest.raises(AssertionError, match="dataset= is a step config key"):
-        test_options_carry_no_step_config_key("olmes-bigcodebench")
+        test_options_carry_no_step_config_key("nemoskills-bigcodebench")
 
 
 def test_the_registry_scan_sees_core_and_family_benchmarks():

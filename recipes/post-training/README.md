@@ -182,9 +182,10 @@ union runs, in catalog order. An unknown name fails the render. In `sft`, an emp
 
 | Set | Entries |
 |---|---|
-| `full-eval` | all 27 benchmarks |
+| `full-eval` | every benchmark but the opt-in ones (26) |
 | `code-eval`, `general-eval`, `math-eval`, `safety-eval`, `multilingual-eval`, `bfcl` | the catalog by category |
-| `smoke` | one cheap entry per family the smoke run must prove: `lmeval-gsm8k`, `olmes-gsm-symbolic`, `nemoskills-human-eval`, `bfcl-v3`, and `judged-salad-refusal` (the judge's self-check, which must score 1.0) |
+| `smoke` | one cheap entry per family the smoke run must prove: `lmeval-gsm8k`, `olmes-minerva-math`, `nemoskills-human-eval`, `bfcl-v3`, and `judged-salad-refusal` (the judge's self-check, which must score 1.0) |
+| `opt-in-noncommercial` | `olmes-gsm-symbolic`, whose data licence (CC-BY-NC-ND-4.0) keeps it out of every other set until it is reviewed; it can also be named |
 
 `LIMIT=N` scores only the first N examples of each task. An entry whose limit
 counts per subtask (`olmes-deepmind-math`, 56 subtasks) caps it with `limit_cap`.

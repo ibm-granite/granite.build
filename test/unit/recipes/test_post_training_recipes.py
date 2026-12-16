@@ -379,18 +379,27 @@ def test_the_smoke_layer_trains_briefly_and_scores_both_rungs():
 #   "smoke");
 # * unitxt writes under OUTPUT_ROOT rather than its run directory, which teardown
 #   removes;
-# * the lmeval image moved from the reference's f866aa72 to 1d61c2e3b, which
-#   installs ifeval's packages.
-_REFERENCE_LMEVAL = "quay.io/granitebuild/steps/eval/lmeval/images/gpu:f866aa72"
-_LMEVAL = "quay.io/granitebuild/steps/eval/lmeval/images/gpu:1d61c2e3b"
-_LMEVAL_TARGETS = [
-    name
+# * every family's image moved on from the reference's pin, to the one the
+#   eval recipes use (lmeval from f866aa72, which lacked ifeval's packages).
+_Q = "quay.io/granitebuild/steps/eval"
+_IMAGE_MOVES = {
+    f"{_Q}/lmeval/images/gpu:f866aa72": f"{_Q}/lmeval/images/gpu:bbd8571f5",
+    f"{_Q}/olmes/images/gpu:d3d71fd4": f"{_Q}/olmes/images/gpu:bbd8571f5",
+    f"{_Q}/nemoskills/images/gpu:d3d71fd4": f"{_Q}/nemoskills/images/gpu:bbd8571f5",
+    f"{_Q}/nemoskills/images/cpu:d3d71fd4": f"{_Q}/nemoskills/images/cpu:bbd8571f5",
+    f"{_Q}/judged/images/gpu:d3d71fd4": f"{_Q}/judged/images/gpu:bbd8571f5",
+    f"{_Q}/bfcl/images/gpu:947cebc2": f"{_Q}/bfcl/images/gpu:e0f48662",
+    f"{_Q}/bfcl/images/cpu:947cebc2": f"{_Q}/bfcl/images/cpu:e0f48662",
+}
+_MOVED_IMAGE_TARGETS = {
+    name: t["steps.config.image"]
     for name, t in json.loads(_FIXTURE.read_text(encoding="utf-8"))["targets"].items()
-    if t.get("steps.config.image") == _REFERENCE_LMEVAL
-]
+    if t.get("steps.config.image") in _IMAGE_MOVES
+}
 _DOCUMENTED_DIFFS = {
     **{
-        (t, "steps.config.image"): (_REFERENCE_LMEVAL, _LMEVAL) for t in _LMEVAL_TARGETS
+        (t, "steps.config.image"): (ref, _IMAGE_MOVES[ref])
+        for t, ref in _MOVED_IMAGE_TARGETS.items()
     },
     **{
         (t, "steps.config.limit"): ("5", "2")
@@ -426,7 +435,7 @@ def test_sft_eval_reproduces_the_reference_smoke():
     ref = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     build = _render(
         "sft-eval",
-        EVAL_SET="full-eval,judged-salad-refusal",
+        EVAL_SET="full-eval,judged-salad-refusal,opt-in-noncommercial",
         LIMIT="2",
         MODEL="ibm-granite/granite-4.0-h-350m",
         EVAL_PARTITION="",
@@ -442,7 +451,8 @@ def test_sft_eval_reproduces_the_reference_smoke():
             a, b = want.get(key), got.get(key)
             if str(a) != str(b):
                 diffs[(name, key)] = (a, b)
-    assert len(_LMEVAL_TARGETS) == 10
+    with_image = {n for n, t in ref["targets"].items() if t.get("steps.config.image")}
+    assert set(_MOVED_IMAGE_TARGETS) == with_image and len(with_image) == 35
     assert diffs == _DOCUMENTED_DIFFS
 
 
@@ -452,10 +462,23 @@ def test_sft_eval_reproduces_the_reference_smoke():
 def test_the_catalog_sets_partition_it_as_documented():
     cat = _yaml(_CATALOG)
     entries, sets = cat["EVAL_CATALOG"], cat["EVAL_SETS"]
-    assert len(sets["full-eval"]) == 27
-    assert set(entries) - set(sets["full-eval"]) == {"judged-salad-refusal"}
-    themed = [n for s, m in sets.items() if s not in ("full-eval", "smoke") for n in m]
+    opt_in = {n for n, e in entries.items() if e.get("opt_in")}
+    assert opt_in == {"olmes-gsm-symbolic"}
+    assert len(sets["full-eval"]) == 26
+    assert set(entries) - set(sets["full-eval"]) == {"judged-salad-refusal"} | opt_in
+    themed = [
+        n
+        for s, m in sets.items()
+        if s not in ("full-eval", "smoke") and not s.startswith("opt-in-")
+        for n in m
+    ]
     assert sorted(themed) == sorted(sets["full-eval"])
+    for s, m in sets.items():
+        if s.startswith("opt-in-"):
+            assert set(m) <= opt_in, s
+        else:
+            assert not opt_in & set(m), f"set {s} includes opt_in evals"
+    assert opt_in <= {n for s, m in sets.items() if s.startswith("opt-in-") for n in m}
     assert "unitxt-attaq" not in sets["smoke"]
     for name, e in entries.items():
         assert name.startswith(e["family"] + "-"), name

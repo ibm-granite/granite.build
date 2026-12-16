@@ -27,17 +27,17 @@
 # eval image is named; a family's pin changes here and nowhere else.
 EVAL_IMAGES:
   lmeval:
-    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:1d61c2e3b"
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:bbd8571f5"
   olmes:
-    gpu: "quay.io/granitebuild/steps/eval/olmes/images/gpu:d3d71fd4"
+    gpu: "quay.io/granitebuild/steps/eval/olmes/images/gpu:bbd8571f5"
   nemoskills:
-    gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:d3d71fd4"
-    cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:d3d71fd4"
+    gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:bbd8571f5"
+    cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:bbd8571f5"
   judged:
-    gpu: "quay.io/granitebuild/steps/eval/judged/images/gpu:d3d71fd4"
+    gpu: "quay.io/granitebuild/steps/eval/judged/images/gpu:bbd8571f5"
   bfcl:
-    gpu: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:947cebc2"
-    cpu: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:947cebc2"
+    gpu: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:e0f48662"
+    cpu: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:e0f48662"
 
 # The bare CPU container of the results target and the adopt targets: standard
 # library Python only. Pinned by digest; a site behind a mirror overrides it.
@@ -76,7 +76,8 @@ EVAL_WORKERS:
 #                 without its family prefix.
 #   unitxt_config -- the unitxt family only, in place of benchmark and options.
 # For people, and ignored by the build: category, status (ready, or verify with a
-# `todo`), notes and was (what the earlier suite ran).
+# `todo`), opt_in (why the entry stays out of the default sets), notes and was
+# (what the earlier suite ran).
 EVAL_CATALOG:
   # --- Code (9) ------------------------------------------------------------
   olmes-cruxeval:
@@ -261,6 +262,11 @@ EVAL_CATALOG:
     options: "task=gsm_symbolic::olmo3"
     category: math
     status: ready
+    opt_in: >-
+      apple/GSM-Symbolic is CC-BY-NC-ND-4.0: the non-commercial term limits the
+      use, not only redistribution. Out of math-eval, full-eval and smoke until
+      the dataset-licence policy owner has reviewed it; select it by name or
+      with opt-in-noncommercial.
     notes: >-
       Upstream OLMES's gsm_symbolic::olmo3 (8-shot, raw completions,
       temperature 0.2); the earlier suite ran ::tulu (chat), so not comparable.
@@ -400,15 +406,15 @@ EVAL_CATALOG:
 
 # ─── Sets ────────────────────────────────────────────────────────────
 # EVAL_SET is a comma list of these names and of entry names; the union runs, in
-# catalog order. full-eval is every benchmark (27); smoke is one cheap entry per
-# family the smoke run must prove, including the judge's self-check.
+# catalog order. full-eval is every benchmark (26) but the opt_in ones; smoke is one
+# cheap entry per family the smoke run must prove, including the judge's
+# self-check. An opt_in entry is only in the opt-in-* sets, or named.
 EVAL_SETS:
   code-eval: [olmes-cruxeval, nemoskills-bigcodebench, nemoskills-human-eval, nemoskills-mbpp,
               olmes-multiple-sh, olmes-multiple-cpp, olmes-multiple-java, olmes-multiple-js,
               olmes-multiple-rs]
   general-eval: [lmeval-agi-eval, lmeval-bbh, nemoskills-mmlu-pro, lmeval-ifeval, lmeval-mmlu]
-  math-eval: [olmes-deepmind-math, nemoskills-gpqa, lmeval-gsm8k, olmes-gsm-symbolic,
-              olmes-minerva-math]
+  math-eval: [olmes-deepmind-math, nemoskills-gpqa, lmeval-gsm8k, olmes-minerva-math]
   safety-eval: [unitxt-attaq, judged-salad]
   multilingual-eval: [lmeval-global-mmlu, lmeval-mgsm, lmeval-include-ar-de-es-fr,
                       lmeval-include-hi-bn-ta-te, lmeval-include-it-ja-ko-nl-pt-zh]
@@ -417,7 +423,9 @@ EVAL_SETS:
               olmes-multiple-sh, olmes-multiple-cpp, olmes-multiple-java, olmes-multiple-js,
               olmes-multiple-rs, lmeval-agi-eval, lmeval-bbh, nemoskills-mmlu-pro,
               lmeval-ifeval, lmeval-mmlu, olmes-deepmind-math, nemoskills-gpqa, lmeval-gsm8k,
-              olmes-gsm-symbolic, olmes-minerva-math, unitxt-attaq, judged-salad,
+              olmes-minerva-math, unitxt-attaq, judged-salad,
               lmeval-global-mmlu, lmeval-mgsm, lmeval-include-ar-de-es-fr,
               lmeval-include-hi-bn-ta-te, lmeval-include-it-ja-ko-nl-pt-zh, bfcl-v3]
-  smoke: [lmeval-gsm8k, olmes-gsm-symbolic, nemoskills-human-eval, judged-salad-refusal, bfcl-v3]
+  smoke: [lmeval-gsm8k, olmes-minerva-math, nemoskills-human-eval, judged-salad-refusal, bfcl-v3]
+  # Opt-in only: evals whose data licence keeps them out of every other set.
+  opt-in-noncommercial: [olmes-gsm-symbolic]
