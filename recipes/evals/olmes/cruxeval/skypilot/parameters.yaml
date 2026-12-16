@@ -1,0 +1,60 @@
+# cruxeval on SkyPilot/SLURM, olmes family image -- OLMES's own cruxeval suite
+# through the generic `olmes` bridge: CRUXEval input and output prediction
+# (cruxeval_input:pass@5, cruxeval_output:pass@5; 800 Python functions each), 2-shot,
+# raw completions, 20 samples per problem at temperature 0.8, scored pass@5 by
+# executing the predicted input/output against the function inside the eval job
+# (OLMES's code_eval_local); the headline is OLMES's macro mean over the two tasks.
+# Data: cruxeval-org/cruxeval (MIT) at the revision the module pins, read from the HF
+# cache. Warm the cache once, from a host with internet access that sees the
+# cluster's filesystem (public, no token):
+#   python steps/eval/scripts/prefetch_datasets.py --hf-home <OUTPUT_ROOT>/hf-cache --benchmark cruxeval
+#
+# LIMIT is empty: the full suite (1,600 problems). For a quick functional check, cap both
+# tasks at their first N problems:
+#   gb build start -f recipes/evals/olmes/cruxeval/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=2
+# Override any value with --param KEY=VALUE. More bridge options (api=, max_length=,
+# max_failed_frac=) in steps/eval/olmes/skypilot/USAGE.md.
+
+# ─── Model ────────────────────────────────────────────────────────────
+# https://huggingface.co/ibm-granite/granite-4.2-3b (a hub id resolves from HF_HOME:
+# warm it too, or point MODEL_PATH at a local checkpoint).
+MODEL_PATH: "ibm-granite/granite-4.2-3b"
+SERVED_MODEL_NAME: ""
+# Unique per run: re-running the same model with the same RUN_NAME re-resolves the same
+# artifact URIs, so a reused SUCCESS target's downstream never dispatches.
+# Empty derives it from MODEL_PATH's basename (the step's own defaulting).
+RUN_NAME: ""
+# Runs land in $OUTPUT_ROOT/$RUN_NAME/olmes@task-cruxeval. Required, no default: pass
+# --param OUTPUT_ROOT=<root>, somewhere the dispatching user can write.
+OUTPUT_ROOT: ""
+# The warm cache the jobs read (see above), writable by the jobs.
+# Empty = $OUTPUT_ROOT/hf-cache, beside the runs.
+HF_HOME: ""
+
+# ─── Image (GPU only) ──────────────────────────────────────────────────
+IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:bbd8571f5"
+
+# ─── Scale ────────────────────────────────────────────────────────────
+LIMIT: ""
+REPEATS: ""
+# Requests in flight (OLMES's litellm batch size).
+WORKERS: 64
+OPTIONS: ""
+TENSOR_PARALLEL_SIZE: 1
+
+# ─── Warm cache ────────────────────────────────────────────────────────
+# On: the jobs run offline against HF_HOME's cache (see above).
+HF_OFFLINE: "1"
+
+# ─── Cluster ──────────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# The target's partition (GPU_PARTITION) defaults to the environment's variable of the
+# same name, and the GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
+GPU_MEMORY: 256
+MAX_RETRIES: 2
+POLL_INTERVAL_SECONDS: 300
+LOG_RETRIEVAL_INTERVAL_SECONDS: 300
