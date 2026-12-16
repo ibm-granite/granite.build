@@ -34,6 +34,9 @@ class TestDefaultIbHca:
         assert "mlx5_8" not in rails
         assert "mlx5_9" not in rails
 
+    def test_h200_eight_compute_rails_in_order(self):
+        assert _default_ib_hca("h200-8rail").split(",") == [f"mlx5_{i}" for i in range(8)]
+
     def test_unknown_fleet_falls_back_to_default(self, caplog):
         result = _default_ib_hca("not-a-real-fleet")
         assert result == _DEFAULT_IB_HCA_BY_FLEET[DEFAULT_FLEET]
@@ -102,6 +105,9 @@ class TestGpuModelForFleet:
 
     def test_h100(self):
         assert _gpu_model_for_fleet("h100-8rail") == "NVIDIAH10080GBHBM3"
+
+    def test_h200(self):
+        assert _gpu_model_for_fleet("h200-8rail") == "NVIDIAH200"
 
     def test_unknown_fleet_falls_back_to_default(self):
         assert _gpu_model_for_fleet("not-a-real-fleet") == _GPU_MODEL_BY_FLEET[DEFAULT_FLEET]
