@@ -383,11 +383,11 @@ def test_the_smoke_layer_trains_briefly_and_scores_both_rungs():
 #   eval recipes use (lmeval from f866aa72, which lacked ifeval's packages).
 _Q = "quay.io/granitebuild/steps/eval"
 _IMAGE_MOVES = {
-    f"{_Q}/lmeval/images/gpu:f866aa72": f"{_Q}/lmeval/images/gpu:bbd8571f5",
-    f"{_Q}/olmes/images/gpu:d3d71fd4": f"{_Q}/olmes/images/gpu:bbd8571f5",
-    f"{_Q}/nemoskills/images/gpu:d3d71fd4": f"{_Q}/nemoskills/images/gpu:bbd8571f5",
-    f"{_Q}/nemoskills/images/cpu:d3d71fd4": f"{_Q}/nemoskills/images/cpu:bbd8571f5",
-    f"{_Q}/judged/images/gpu:d3d71fd4": f"{_Q}/judged/images/gpu:bbd8571f5",
+    f"{_Q}/lmeval/images/gpu:f866aa72": f"{_Q}/lmeval/images/gpu:78ce2ea59",
+    f"{_Q}/olmes/images/gpu:d3d71fd4": f"{_Q}/olmes/images/gpu:78ce2ea59",
+    f"{_Q}/nemoskills/images/gpu:d3d71fd4": f"{_Q}/nemoskills/images/gpu:78ce2ea59",
+    f"{_Q}/nemoskills/images/cpu:d3d71fd4": f"{_Q}/nemoskills/images/cpu:78ce2ea59",
+    f"{_Q}/judged/images/gpu:d3d71fd4": f"{_Q}/judged/images/gpu:78ce2ea59",
     f"{_Q}/bfcl/images/gpu:947cebc2": f"{_Q}/bfcl/images/gpu:e0f48662",
     f"{_Q}/bfcl/images/cpu:947cebc2": f"{_Q}/bfcl/images/cpu:e0f48662",
 }
