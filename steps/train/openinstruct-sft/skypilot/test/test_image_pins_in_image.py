@@ -4,10 +4,13 @@
 
 The post-`uv sync` installs (clearml and the security pins) are pinned on the
 command line, outside upstream's lock, so nothing else checks what they resolved
-to. They skip where the image's venv is absent (the repo venv). Run them in the
-image, with this step directory mounted, after a build:
+to. The Dockerfile also deletes wandb's wandb-core binary, and the tracking path
+the step runs must work without it. They skip where the image's venv is absent
+(the repo venv). Run them in the image, with this step directory mounted, after a
+build:
 
-    podman run --rm --platform linux/amd64 --entrypoint bash \\
+    podman run --rm --platform linux/amd64 --security-opt label=disable \\
+      --entrypoint bash \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
       -c 'python -m pytest -p no:cacheprovider /step/test/test_image_pins_in_image.py'
 
@@ -19,6 +22,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 import pytest
@@ -77,7 +81,10 @@ def test_pinned_version_installed(pkg):
 def test_ray_vendored_aiohttp_removed():
     import ray
 
-    agent = pathlib.Path(ray.__file__).parent / "_private/runtime_env/agent/thirdparty_files"
+    agent = (
+        pathlib.Path(ray.__file__).parent
+        / "_private/runtime_env/agent/thirdparty_files"
+    )
     assert agent.is_dir()
     assert not list(agent.glob("aiohttp*"))
 
@@ -85,3 +92,62 @@ def test_ray_vendored_aiohttp_removed():
 def test_vllm_removed():
     with pytest.raises(importlib.metadata.PackageNotFoundError):
         importlib.metadata.version("vllm")
+
+
+# finetune.py's tracker sequence with ClearML on (openinstruct_sft_run.sh passes
+# --with_tracking --report_to wandb clearml --wandb_entity none): accelerate's wandb
+# and clearml trackers, init_trackers with finetune.py's init_kwargs, the wandb run's
+# URL, a few logs, end_training. With ClearML off the step passes no tracking flags,
+# so no tracker starts.
+_TRACKING_RUN = """
+import pathlib, wandb
+from accelerate import Accelerator
+assert not (pathlib.Path(wandb.__file__).parent / "bin" / "wandb-core").exists()
+acc = Accelerator(log_with=["wandb", "clearml"])
+acc.init_trackers(
+    "open_instruct_internal",
+    {"learning_rate": 2e-5},
+    init_kwargs={"wandb": {"name": "exp", "entity": "none", "tags": ["exp"]}},
+)
+print("url", acc.get_tracker("wandb").run.url)
+for step in range(1, 4):
+    acc.log({"train/loss": 1.0 / step}, step=step)
+acc.end_training()
+"""
+
+
+def test_wandb_core_binary_deleted():
+    import wandb
+
+    assert not (pathlib.Path(wandb.__file__).parent / "bin" / "wandb-core").exists()
+
+
+def test_disabled_wandb_next_to_clearml_runs_without_wandb_core(tmp_path):
+    # The step always exports WANDB_MODE=disabled; ClearML runs offline here.
+    if pathlib.Path(sys.prefix).resolve() != _VENV.resolve():
+        pytest.skip(f"not the image's venv (sys.prefix {sys.prefix})")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path),
+        "WANDB_MODE": "disabled",
+        "CLEARML_OFFLINE_MODE": "1",
+        "CLEARML_PROJECT": "openinstruct-sft",
+        "CLEARML_TASK": "finetune",
+        "CUDA_VISIBLE_DEVICES": "",
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", _TRACKING_RUN],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "url None" in out.stdout.splitlines()
+    # ClearML's offline session recorded the loss.
+    sessions = list((tmp_path / ".clearml/cache/offline").glob("*.zip"))
+    assert len(sessions) == 1
+    import zipfile
+
+    with zipfile.ZipFile(sessions[0]) as z:
+        assert b"train/loss" in z.read("metrics.jsonl")

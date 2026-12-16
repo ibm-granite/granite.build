@@ -18,8 +18,9 @@ AWS and IBM BlueVela SLURM. The framework it follows is described in
 ```
 step-template.yaml          the step: config defaults, render-time validation, launcher blocks
 macros/validate.j2          the validate macro; setup: and run: both gb-include it
-Makefile                    STEP_NAME, REGISTRY, IMAGE_VERSION; includes steps/common.mk
+Makefile                    STEP_NAME, REGISTRY, IMAGE_VERSION, the scan-image gate; includes steps/common.mk
 Dockerfile                  the image: CUDA base, pinned Open-Instruct, clearml, src/
+scan-ignore                 advisories the scan-image gate accepts (none)
 .gbignore                   files gbserver ships without Jinja-rendering (docs, src/)
 src/                        baked into the image at /opt/openinstruct-sft/
   openinstruct_sft_guard.sh   on-node checks of the staged base_model/dataset paths
@@ -88,7 +89,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 
 ## Image
 
-`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-13`. It holds:
+`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-14`. It holds:
 
 | Part | Pin |
 |---|---|
@@ -97,7 +98,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 | Open-Instruct | allenai/open-instruct tag v0.3.0, commit `26de99604002d6a7b25a2c5f2ee880e388a21dca` (Apache-2.0), at `/opt/open-instruct`. The build fetches exactly that commit and fails if `HEAD` differs. |
 | Training stack | `uv sync --frozen` from Open-Instruct's own `uv.lock` into `/opt/open-instruct/.venv`. |
 | clearml | `clearml==2.1.12`, installed into the same venv. |
-| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it); `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` upgraded to their first fixed releases, except `Authlib`: 1.9.5, the newest when it was pinned (the first fixed one is 1.9.1). `wandb` is 0.31.2, whose bundled `wandb-core` binary has no trivy findings (0.31.0's carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786). `oi-v0.3.0-10` is the first tag with these pins (`oi-v0.3.0-9` had `wandb` 0.31.0 and `nltk` 3.10.3). Versions are pinned in the Dockerfile and `test/test_dockerfile.py`, and `test/test_image_pins_in_image.py` checks the built image's venv holds them. `litellm` and `wandb` leave upstream's pins: `litellm` for the first fixed release, `wandb` for its bundled `wandb-core` binary. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
+| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it); `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` upgraded to their first fixed releases, except `Authlib` (1.9.5, the newest when it was pinned; the first fixed one is 1.9.1) and `GitPython` (3.2.1: 3.2.0 fixes GHSA-gq48-pqfc-9p58 but carries GHSA-83vg-56qc-22m7; from `oi-v0.3.0-14`). `wandb` is 0.31.2 (0.31.0's `wandb-core` carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786), and from `oi-v0.3.0-14` its bundled `wandb-core` binary is deleted (see Scanning). `oi-v0.3.0-10` is the first tag with these pins (`oi-v0.3.0-9` had `wandb` 0.31.0 and `nltk` 3.10.3). Versions are pinned in the Dockerfile and `test/test_dockerfile.py`, and `test/test_image_pins_in_image.py` checks the built image's venv holds them. `litellm` and `wandb` leave upstream's pins: `litellm` for the first fixed release, `wandb` for its bundled `wandb-core` binary. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
 | Step scripts | `src/` at `/opt/openinstruct-sft/`. |
 
 Why `finetune.py`: it is deprecated upstream in favour of `olmo_core_finetune.py`,
@@ -183,8 +184,9 @@ provisioning. The mitigations:
 
 Scan every image before `make publish-image`:
 
-1. Run the team's container scanner on the built image.
-2. As a stop-gap, run `trivy image --severity CRITICAL,HIGH <ref>`.
+1. Run `make -C steps/train/openinstruct-sft/skypilot scan-image` on the built image
+   (below), and the team's container scanner where there is one.
+2. The gate prints trivy's HIGH and CRITICAL table, fixed and unfixed.
 3. Do not publish with a fixable CRITICAL in a package the Dockerfile controls (the
    apt layer, clearml, the security-patched venv packages listed under Image, the
    step scripts).
@@ -200,8 +202,63 @@ GHSA-8m4g-j4wp-wgcg, that trivy rates HIGH, fixed in `oi-v0.3.0-8`). When quay's
 scan of a tag fails on quay's side (status `failed`, no report), check the venv's
 Python packages against the OSV database, the source quay uses for Python.
 
+`make scan-image` is the openinstruct-rl step's gate, with this step's `scan-ignore`:
+
+- trivy 0.76.2 (pinned image) over the built image;
+- osv-scanner 2.7.1 (pinned image) over the venv's Python packages (`uv pip freeze`
+  out of the image), gated by `steps/train/distill/images/osv-gate.py`.
+
+Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
+on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. trivy runs
+first, so a trivy failure skips the OSV run. `scan-ignore` lists nothing. The saved
+image (about 24 GB) goes under `SCAN_TMPDIR`, `/var/tmp` by default, because `/tmp`
+is often a RAM-backed tmpfs too small for it.
+
+**`wandb-core` is deleted** (from `oi-v0.3.0-14`). wandb bundles a Go binary,
+`wandb/bin/wandb-core`. `make scan-image` on the published `oi-v0.3.0-13`
+(2026-12-15) failed trivy on eight fixable, unscored findings in it, against the Go
+stdlib 1.27.4 and `golang.org/x/net` v0.63.0 it links: CVE-2026-97044, -97047 (in
+both), -97048, -97049, -97050 and -97053 (stdlib only), fixed in Go 1.27.5 and x/net
+0.64.0. wandb 0.31.3, the newest release, links the same versions. Nothing in this
+image runs the binary. wandb starts it only from `wandb.init` or `wandb.login` in a
+tracking mode. `finetune.py` reaches those only under `--with_tracking`, through
+accelerate's wandb tracker and `maybe_use_ai2_wandb_entity()`'s `wandb.login()`
+(skipped by `--wandb_entity none`); the step sets `--with_tracking` only with ClearML
+on, and always exports `WANDB_MODE=disabled`, whose no-op run needs no binary (see
+[How ClearML is wired](#how-clearml-is-wired)). So the install layer deletes it,
+rather than listing eight advisories in `scan-ignore`, which quay cannot read. An
+accidental start would fail loudly (`WandbCoreNotAvailableError`) rather than track
+silently. Verified 2026-12-15 by a CPU spike with accelerate 1.12.0 (the lock's),
+wandb 0.31.2 and clearml 2.1.12, the binary deleted: finetune.py's tracker sequence
+with wandb and clearml trackers (ClearML offline) ran, `run.url` was `None` and the
+offline session recorded `train/loss`; with no trackers it ran; with
+`WANDB_MODE=offline` it failed with `WandbCoreNotAvailableError`. `test_dockerfile.py`
+checks the deletion; `test_image_pins_in_image.py` checks, in the image, that the
+binary is gone and that the same tracker sequence runs without it; and
+`test_finetune_flags_in_image.py` checks that every call in `finetune.py` that can
+start wandb sits under `with_tracking`, so a pin bump that changes this fails there.
+Restore the binary only with a wandb whose `wandb-core` scans clean.
+
+**GitPython is 3.2.1** (from `oi-v0.3.0-14`). The openinstruct-rl image, built with
+the same pins, failed osv-gate on GHSA-gq48-pqfc-9p58 (CVE-2026-110860) in
+GitPython 3.1.59, a `Submodule.move()` symlink traversal: GitHub rates it MODERATE,
+OSV has no score yet, and an unscored advisory with a fix fails closed. `-13` pins
+the same 3.1.59 (its gate stopped at trivy, before the OSV run). It is fixed in
+3.2.0, which carries another (GHSA-83vg-56qc-22m7); 3.2.1 has none. Nothing in the
+venv requires GitPython (wandb 0.31.2 dropped it, `clearml` does not list it, and
+`open_instruct` does not import it; upstream's lock keeps it), so the bump changes
+no code path.
+
+Result for `oi-v0.3.0-14` (2026-12-15, the `--no-cache` build): `make scan-image`
+passed, trivy and osv-gate both, with `scan-ignore` empty. OSV over the venv's Python
+packages: 156 advisory groups (76 HIGH, 50 MEDIUM, 30 LOW), none fixable at CRITICAL.
+The HIGH findings are not gated; the scan lists them (#567). `test_image_pins_in_image.py`
+and `test_finetune_flags_in_image.py` passed in the image (26 tests).
+Quay's own scan of the pushed tag: pending.
+
 Result for `oi-v0.3.0-13` (trivy 0.76.2 and osv-scanner 2.7.1, both run 2026-12-15 on
-the published tag). `-13` adds the `--hf_rungs` patch to `finetune.py` and the rung
+the published tag, by hand, before this step had a `scan-image` target; the gate's
+later run failed, see `wandb-core` above). `-13` adds the `--hf_rungs` patch to `finetune.py` and the rung
 watcher to `src/`. Its deb packages are `-12`'s, but three Python packages moved,
 because the build resolved them anew: `aiofile` 3.12.3 to 3.14.0 and `caio` 0.12.10 to
 1.0.0 (nothing in the venv requires `aiofile`), and `uncalled-for` 0.6.4 to 0.7.0 (a
@@ -259,7 +316,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
 
-The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-13`), not the
+The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-14`), not the
 per-commit git SHA. The image is large, and BlueVela caches a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 
@@ -282,8 +339,8 @@ Log in first (`podman login quay.io/granitebuild`, or `REGISTRY_USER` /
 credentials"), then:
 
 ```bash
-make -C steps/train/openinstruct-sft/skypilot image publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-13
+make -C steps/train/openinstruct-sft/skypilot image scan-image publish-image
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-14
 ```
 
 `publish-image` refuses a tag that already exists, so bump `IMAGE_VERSION` (see
@@ -342,9 +399,9 @@ The unit tests at `test/`'s root need no cluster or image. They stub `accelerate
 
 | Test | Pins |
 |---|---|
-| `test_dockerfile.py` | every `FROM` digest-pinned; Open-Instruct pinned to a full commit and checked after fetch; `uv sync --frozen` and an exact `clearml==` pin; no `USER` and no `useradd` (runs as root); `OPEN_INSTRUCT_COMMIT` set and no `GIT_COMMIT`; every script the template calls exists in `src/`; every file under `patches/` runs, before `uv sync` |
-| `test_finetune_flags_in_image.py` | run in the image (it skips without `/opt/open-instruct`; see its docstring for the `podman run` line): no `finetune.py` flag is a prefix of a step-owned one, every step-owned flag still exists, and the real `HfArgumentParser` built with the patched arguments refuses `--learning_rat` and parses `--learning_rate`. Run it after building the image and after any Open-Instruct pin bump |
-| `test_image_pins_in_image.py` | run in the image (it skips without `/opt/open-instruct/.venv`; see its docstring for the `podman run` line): every `name==version` the Dockerfile passes to `uv pip install` (clearml and the security pins, which upstream's lock does not cover) is the version installed in the venv, and `vllm` is absent. Run it after building the image |
+| `test_dockerfile.py` | every `FROM` digest-pinned; Open-Instruct pinned to a full commit and checked after fetch; `uv sync --frozen` and an exact `clearml==` pin; no `USER` and no `useradd` (runs as root); `OPEN_INSTRUCT_COMMIT` set and no `GIT_COMMIT`; every script the template calls exists in `src/`; every file under `patches/` runs, before `uv sync`; the security pins; `wandb-core` deleted in the install `RUN` |
+| `test_finetune_flags_in_image.py` | run in the image (it skips without `/opt/open-instruct`; see its docstring for the `podman run` line): no `finetune.py` flag is a prefix of a step-owned one, every step-owned flag still exists, and the real `HfArgumentParser` built with the patched arguments refuses `--learning_rat` and parses `--learning_rate`; every `finetune.py` call that can start wandb sits under `with_tracking`. Run it after building the image and after any Open-Instruct pin bump |
+| `test_image_pins_in_image.py` | run in the image (it skips without `/opt/open-instruct/.venv`; see its docstring for the `podman run` line): every `name==version` the Dockerfile passes to `uv pip install` (clearml and the security pins, which upstream's lock does not cover) is the version installed in the venv, `vllm` is absent, `wandb-core` is absent, and finetune.py's ClearML-on tracker sequence (disabled wandb next to offline ClearML) runs without it. Run it after building the image |
 | `test_finetune_local_model_patch.py` | the build-time pre-fetch patch applies once, refuses an upstream change, refuses a second apply |
 | `test_fork_parity_patches.py` | the `tokenized_data`, `reduce_loss` and chat-template-file patches, run on stand-ins of upstream's code: each applies, behaves (load and column selection, sum vs mean and the `sequence_parallel_size` and `use_liger_kernel` refusals, a file read as the template), refuses an upstream change and a second apply; the summed-loss value test needs torch and skips without it |
 | `test_finetune_hf_rungs_patch.py` | the `--hf_rungs` patch, run on a stand-in of upstream's training loop: no rungs saves only the final model; epoch rungs are 1-based and step rungs land on their optimizer step (the last step too, before the `max_train_steps` break); each is saved between barriers and then marked `COMPLETED`; an unreachable rung fails before training; malformed lists, a missing `hf_rungs_dir` and one overlapping `output_dir` are refused; it refuses an upstream change and a second apply |

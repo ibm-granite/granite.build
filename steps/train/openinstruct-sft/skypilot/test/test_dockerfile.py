@@ -65,7 +65,7 @@ _PATCHED = {
     "Authlib": "1.9.5",
     "fastmcp": "3.2.0",
     "anyio": "4.14.2",
-    "GitPython": "3.1.59",
+    "GitPython": "3.2.1",
     "certifi": "2026.10.19",
     "cryptography": "46.0.7",
     "wandb": "0.31.2",
@@ -76,6 +76,15 @@ _PATCHED = {
 def test_security_patches_pinned():
     for pkg, version in _PATCHED.items():
         assert f'"{pkg}=={version}"' in _DOCKERFILE, pkg
+
+
+def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
+    # In the same RUN as the install, so no layer of the image holds it (README.md,
+    # "Scanning").
+    install = next(
+        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
+    )
+    assert "rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core" in install
 
 
 def test_ray_vendored_aiohttp_removed():

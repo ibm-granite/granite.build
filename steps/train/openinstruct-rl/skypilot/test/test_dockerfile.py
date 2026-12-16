@@ -49,12 +49,7 @@ def test_security_pins_are_the_sft_images():
             "clearml==2.1.12"
         }
 
-    # Where this image is ahead of the SFT image's published pins, on purpose (see
-    # the Dockerfile): the SFT image takes them in its next tag.
-    ahead = {"GitPython==3.1.59": "GitPython==3.2.1"}
-    sft = pins(_SFT_DOCKERFILE)
-    assert set(ahead) <= sft, "the SFT image moved; drop the entry from `ahead`"
-    assert pins(_DOCKERFILE) == (sft - set(ahead)) | set(ahead.values())
+    assert pins(_DOCKERFILE) == pins(_SFT_DOCKERFILE)
 
 
 def test_the_wandb_core_binary_is_deleted_in_the_install_layer():

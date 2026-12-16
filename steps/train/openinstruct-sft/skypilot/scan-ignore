@@ -1,0 +1,12 @@
+# Vulnerabilities the openinstruct-sft image gate (`make scan-image`) accepts on purpose.
+# The format is steps/eval/scan-ignore's (read by steps/eval/scripts/trivy-ignore.py and
+# steps/train/distill/images/osv-gate.py): one advisory id per line,
+#
+#   <id> exp:<YYYY-MM-DD> pkg:<type>/<name>@<version> [pkg:... ...]
+#
+# with every alias listed (trivy reports by CVE, osv-scanner and quay by GHSA or PYSEC;
+# the aliases are from the advisory's record at osv.dev), an expiry after which the gate
+# fails again so the entry is re-reviewed, and the package URLs it is accepted in, and
+# nowhere else. Every entry says why it is accepted and what removes it.
+#
+# None yet: every fixable CRITICAL is fixed in the Dockerfile (README.md, "Scanning").
