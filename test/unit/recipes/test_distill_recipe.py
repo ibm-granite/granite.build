@@ -69,6 +69,15 @@ _STEP_SCHEMAS = {
     "space://steps/bfcl-export": _SKYPILOT_STEPS / "bfcl-export/step.yaml",
     "space://steps/combined-export": _SKYPILOT_STEPS / "combined-export/step.yaml",
 }
+# Steps the benchmark-eval and export targets call that are not in this repository.
+_MISSING_STEPS = {
+    "space://steps/sage-eval",
+    "space://steps/bfcl-eval",
+    "space://steps/sage-export",
+    "space://steps/bfcl-export",
+    "space://steps/combined-export",
+}
+_MISSING_REASON = "sage and bfcl steps are not in this repository; the recipe moves to steps/eval (#664)"
 
 # Top-level step config keys every SkyPilot step reads through the shared monitor or
 # the launcher, not through its own schema.
@@ -1063,9 +1072,22 @@ def test_every_step_uri_is_expected(tmp_path):
             assert _step(rendered, target)["step_uri"] in _STEP_SCHEMAS
 
 
-def test_every_expected_step_exists():
-    for uri, schema in _STEP_SCHEMAS.items():
-        assert schema.is_file(), uri
+@pytest.mark.parametrize(
+    "uri",
+    [
+        pytest.param(
+            uri,
+            marks=(
+                [pytest.mark.xfail(reason=_MISSING_REASON, strict=True)]
+                if uri in _MISSING_STEPS
+                else []
+            ),
+        )
+        for uri in _STEP_SCHEMAS
+    ],
+)
+def test_every_expected_step_exists(uri):
+    assert _STEP_SCHEMAS[uri].is_file(), uri
 
 
 # ─── The ladder ───────────────────────────────────────────────────────────────
@@ -1464,6 +1486,8 @@ def test_config_keys_exist_in_step_schemas(tmp_path):
     for rendered in _all_renders(tmp_path):
         for target in _targets(rendered):
             step = _step(rendered, target)
+            if step["step_uri"] in _MISSING_STEPS:
+                continue  # no schema in this repository to check against
             schema = _schema(step["step_uri"])
             for key, value in step["config"].items():
                 if key in _GENERIC_CONFIG:

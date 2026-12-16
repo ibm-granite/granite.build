@@ -94,8 +94,6 @@ EXPECTED = {
     f"{_SKY}/eval/unitxt": ({"model"}, set()),
     # Shipped in v0.3.x: optional during the deprecation window, with the old config
     # key as a fallback.
-    f"{_SKY}/sage-eval": (set(), {"model"}),
-    f"{_SKY}/bfcl-eval": (set(), {"model"}),
     f"{_LSF}/openinstruct-sft": (set(), {"model"}),
     f"{_LSF}/openinstruct-rl": (set(), {"rm_url", "code_url"}),
     f"{_SKY}/data/dpk": (set(), {"docs"}),
@@ -119,9 +117,6 @@ EXPECTED = {
     f"{_LSF}/rm-server": (set(), set()),
     f"{_LSF}/code-server": (set(), set()),
     f"{_LSF}/bcb-server": (set(), set()),
-    f"{_SKY}/bfcl-export": (set(), set()),  # ordering-only gate inputs
-    f"{_SKY}/sage-export": (set(), set()),
-    f"{_SKY}/combined-export": (set(), set()),
     # AWS evals take the model as an S3 URI mounted by file_mounts.
     f"{_AWS}/sage-eval": (set(), set()),
     f"{_AWS}/sage-eval-bcb": (set(), set()),

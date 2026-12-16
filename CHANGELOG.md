@@ -1079,6 +1079,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
   example `gbserver create-spaces --spaces-path` file.
+- **The `sage-eval`, `sage-export`, `bfcl-eval`, `bfcl-export` and `combined-export` steps
+  (#1020).** They ran images from a private registry. Removed:
+  `space://steps/{sage-eval,sage-export,bfcl-eval,bfcl-export,combined-export}` for the shared
+  SkyPilot environments, and the `RITS_API_KEY`, `RITS_SECRET_NAME` and `RITS_SECRET_KEY`
+  settings of the SkyPilot Kubernetes setup script. The AWS environment keeps its own
+  `sage-eval*` and `bfcl-eval` steps. The benchmark-eval and export targets of
+  `recipes/distill/distill` and `recipes/distill/distill-eval` use these steps and cannot run
+  until they move to the `steps/eval` family. Run `distill` with `SCREEN_EVALS` and
+  `FULL_EVAL_RUNGS` empty, the default, to leave those targets out. The `granite4-350m/lsf`
+  eval recipes, `rl-checkpoint-eval` and `export-results` reference these steps too, and resolve
+  only in a space that provides them.
 - **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
   a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
   `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and

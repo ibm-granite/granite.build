@@ -451,6 +451,10 @@ def test_no_site_values_in_parameters():
         assert not bad.search(str(value)), (key, value)
 
 
+@pytest.mark.xfail(
+    reason="sage and bfcl steps are not in this repository; the recipe moves to steps/eval (#664)",
+    strict=True,
+)
 def test_config_keys_exist_in_step_schemas(tmp_path):
     for rendered in _all_renders(tmp_path):
         for name, target in _targets(rendered).items():

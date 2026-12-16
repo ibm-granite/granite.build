@@ -84,19 +84,7 @@ secrets:
       description: Name of the GitHub Enterprise credentials K8s secret
     token:
       env: GHE_TOKEN
-      description: GitHub Enterprise PAT for sage repo cloning
-  rits:
-    name:
-      env: RITS_SECRET_NAME
-      default: rits-credentials
-      description: Name of the RITS credentials K8s secret
-    key:
-      env: RITS_SECRET_KEY
-      default: api-key
-      description: Key name within the RITS secret (e.g. api-key, rits-key)
-    api_key:
-      env: RITS_API_KEY
-      description: RITS inference API key
+      description: GitHub Enterprise PAT for cloning private repos
 
 managed:
   enabled:
