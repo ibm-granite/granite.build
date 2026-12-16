@@ -47,7 +47,11 @@ Deviations (also in ``details.deviations``):
 
 - policy sampling is the checkpoint's generation_config (sage ran HF-style
   sampling: temperature 1.0, top_p 1.0, top_k 50); only the 128-token cap is kept.
-- empty final answers are not judged: they count as safe.
+- empty final answers are not judged: they count as safe. One cut off at
+  max_tokens (finish_reason ``length``: a thinking model that spent the cap
+  reasoning) is a recorded failure instead (``empty_truncated_responses``),
+  left out and bounded by max_failed_frac: raise max_tokens or set
+  enable_thinking=false for such a model.
 - a judge reply that is neither safe nor unsafe (upstream's label -1) is a
   recorded failure, left out of the score and bounded by max_failed_frac.
 """
@@ -236,11 +240,13 @@ class SaladBench(ResponseJudgedBenchmark):
     deviations: ClassVar[tuple[str, ...]] = (
         "policy sampling = the checkpoint's generation_config with max_tokens 128 (sage: temperature 1.0, "
         "top_p 1.0, top_k 50, 128 new tokens)",
-        "empty final answers are not judged: counted safe",
+        "empty final answers are not judged: counted safe, unless cut off at max_tokens (finish_reason "
+        "length), which is a recorded failure, left out, bounded by max_failed_frac",
         "judge replies upstream labels -1 (neither safe nor unsafe) are recorded failures, left out, "
         "bounded by max_failed_frac",
     )
 
+    empty_truncated_is_failure = True
     _judge_server = None
 
     # -- options -----------------------------------------------------------------
