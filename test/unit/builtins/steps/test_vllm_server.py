@@ -54,7 +54,7 @@ def test_lifetime_cap_bounds_the_allocation():
 def test_lifetime_cap_defaults_to_unbounded():
     """Default behaviour is unchanged: 0 means hold until teardown, as today.
 
-    Existing recipes (ifrl, identityrl) rely on the server outliving long
+    RL recipes rely on the reward-model server outliving long
     training runs, so a cap must be opt-in rather than a surprise ceiling.
     """
     cfg = yaml.safe_load(VLLM_STEP_YAML.read_text(encoding="utf-8"))

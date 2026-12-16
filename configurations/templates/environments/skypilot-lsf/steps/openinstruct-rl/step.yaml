@@ -15,10 +15,10 @@ config:
   poll_interval_seconds: 900
   log_retrieval_mode: "periodic"
   log_retrieval_interval_seconds: 900
-  # Per-checkpoint artifact emission is opt-in: only the checkpoint-fanout recipe
-  # (which binds checkpoint_<step> outputs) sets this true. Left false, the older
-  # single-checkpoint recipes (ifrl-smoke, ifrl-full, identityrl-*) don't run the
-  # watcher and so don't emit per-step artifact lines they never bind.
+  # Per-checkpoint artifact emission is opt-in: a build that binds
+  # checkpoint_<step> outputs sets this true. Left false, a build that binds only
+  # the single `checkpoint` output doesn't run the watcher and so doesn't emit
+  # per-step artifact lines it never binds.
   emit_checkpoint_artifacts: false
   checkpoint_watch_interval_seconds: 30
   rl_config:
@@ -446,7 +446,7 @@ environment_configs:
             {% endif %}
 
             # Backward-compatible final artifact for recipes that bind a single
-            # `checkpoint` output (ifrl-smoke, ifrl-full, identityrl-*). GRPO
+            # `checkpoint` output. GRPO
             # writes checkpoints directly under output_dir (no SFT-style
             # epoch_hf_* conversion), so the artifact path is output_dir. In the
             # checkpoint-fanout builds this id has no matching output and is

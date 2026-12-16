@@ -15,7 +15,6 @@ model on an LSF cluster via the SkyPilot LSF backend.
 | `multilingual-eval` | Multilingual Sage eval suite (5 targets)                    |
 | `safety-eval`       | Safety Sage eval suite (2 targets)                          |
 | `full-eval`         | Combined 27-target suite (26 Sage + 1 BFCL)                 |
-| `ifrl-smoke`        | IFRL GRPO smoke test (rm-server + code-server + 2-update trainer) |
 | `export-results`    | Copy results from shared FS to the configured output store  |
 
 ## SFT
@@ -75,10 +74,9 @@ interprets as the LSF queue name (e.g. `normal`, `preemptable`).
 ## BigCodeBench server URL
 
 The `olmes-bigcodebench` eval sends its code to a BigCodeBench server. It runs in
-`code-eval` and `full-eval`, and in
-`rl-checkpoint-eval` when the chosen `EVAL_SETS` include it. `OE_EVAL_BCB_API_URL`
-has no usable default: its value in `parameters.yaml` is the placeholder
-`<bcb-server-url>`, and with it that eval cannot reach a server and fails.
+`code-eval` and `full-eval`. `OE_EVAL_BCB_API_URL` has no usable default: its
+value in `parameters.yaml` is the placeholder `<bcb-server-url>`, and with it
+that eval cannot reach a server and fails.
 
 1. Start the server with the `bcb-server` recipe. It runs on whichever compute node
    LSF assigns, so the URL changes with every run.
@@ -92,10 +90,6 @@ has no usable default: its value in `parameters.yaml` is the placeholder
      --space <your-space> \
      --param OE_EVAL_BCB_API_URL=http://<host>:7860/evaluate/
    ```
-
-   For `rl-checkpoint-eval`, pass the same `--param` to `generate_build.py`, which
-   writes it into `parameters-resolved.yaml` (see
-   [its README](rl-checkpoint-eval/README.md)).
 
 ## Standalone gbserver
 
