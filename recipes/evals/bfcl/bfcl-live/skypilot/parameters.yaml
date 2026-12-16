@@ -35,10 +35,6 @@ WORKERS: 8
 OPTIONS: ""
 TENSOR_PARALLEL_SIZE: 1
 
-# ─── Web search ───────────────────────────────────────────────────────
-# MCP search endpoint (Google PSE MCP server). No default; set it for your site.
-SEARCH_MCP_URL: ""
-
 # ─── Cluster ──────────────────────────────────────────────────────────
 # The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).

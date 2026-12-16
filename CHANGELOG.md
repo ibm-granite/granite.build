@@ -987,6 +987,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **`SEARCH_MCP_URL` in the `bfcl-live` and `bfcl-multiturn` recipes**: both recipes defined
+  the parameter (an empty MCP search endpoint to set for your site), but neither `build.yaml`
+  passed `search_mcp_url=` to the step, and their fixed categories (`categories=live`,
+  `categories=multi_turn`) use no web search. Only `bfcl-v4` and `bfcl-agentic` pass
+  `search_mcp_url=` to the step. The parameter is gone from both parameter files.
 - **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
