@@ -176,6 +176,14 @@ a `[system, user]` prompt keeps its question): `make scan-image` passed. The OSV
 findings are `-4`'s, unchanged: 214 advisory groups (1 CRITICAL, 99 HIGH,
 82 MEDIUM, 32 LOW), the one CRITICAL the accepted vllm advisory.
 
+Result for `oi-v0.3.0-6` (2026-12-16; adds NLTK's punkt, punkt_tab and words data,
+from a fixed nltk_data commit with each zip's sha256 checked, for the IFEval
+verifier): `make scan-image` passed. The OSV findings are `-5`'s, unchanged:
+214 advisory groups (1 CRITICAL, 99 HIGH, 82 MEDIUM, 32 LOW), the one CRITICAL
+the accepted vllm advisory. The data files are not Python packages, so OSV's
+count is unchanged. `test_grpo_flags_in_image.py` passed in the image (14 tests,
+the new NLTK check included).
+
 ## Bumping IMAGE_VERSION
 
 `IMAGE_VERSION` (`oi-v0.3.0-6`) is a stable version, as in openinstruct-sft. Bump the
