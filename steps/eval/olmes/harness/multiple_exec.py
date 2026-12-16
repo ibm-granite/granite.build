@@ -17,9 +17,17 @@ failed), ``Exception`` (non-zero exit), ``Timeout`` or ``ExecutorError``.
 
 The model's code runs as the job user, confined only by a throwaway
 working directory, a new session (so a timeout kills the whole process
-group), a minimal environment and CPU-time/file-size rlimits. That is the
+group), a minimal environment, CPU-time/file-size/core rlimits and a memory
+cap (``RLIMIT_AS`` for the native and shell programs, the heap flags for the
+JVM and node, which reserve more address space than they use). That is the
 same trust level the other OLMES ``code_eval_local`` tasks (HumanEval,
-MBPP) already run at.
+MBPP) already run at. The limits are set with ``prlimit`` on the started
+child, not in a ``preexec_fn``: the programs start from a thread pool, and
+Python documents ``preexec_fn`` as able to deadlock a child forked from a
+threaded parent. The child can run for the few microseconds between ``Popen``
+and ``prlimit`` unlimited. There is no process-count cap: ``RLIMIT_NPROC``
+counts every process of the job user, vLLM's threads included, so any value
+that is safe for the job is no bound on a program.
 """
 
 from __future__ import annotations
@@ -41,6 +49,13 @@ JAVATUPLES_JAR = os.environ.get(
 )
 BUILD_TIMEOUT_S = 60
 MAX_FILE_BYTES = 64 * 1024 * 1024
+# A run's memory: RLIMIT_AS for these languages' programs, heap flags below for
+# java and node (RLIMIT_AS would stop the JVM and V8 at start-up).
+MAX_MEMORY_BYTES = 2 * 1024 * 1024 * 1024
+ADDRESS_SPACE_LIMITED = ("sh", "cpp", "rs")
+# How long to wait for the output after a timeout kill: a grandchild that left
+# the process group (setsid, a daemonizing child) can hold the pipe open.
+DRAIN_TIMEOUT_S = 5
 OUTPUT_TAIL = 2000
 TOOLCHAIN_ENV = ("JAVA_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN")
 
@@ -48,7 +63,7 @@ TOOLCHAIN_ENV = ("JAVA_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN")
 # "{bin}" are substituted with paths inside the per-program directory.
 LANGUAGES: Dict[str, Tuple[str, Optional[List[str]], List[str]]] = {
     "sh": ("main.sh", None, ["bash", "{src}"]),
-    "js": ("main.js", None, ["node", "{src}"]),
+    "js": ("main.js", None, ["node", "--max-old-space-size=2048", "{src}"]),
     "cpp": (
         "main.cpp",
         ["g++", "-std=c++17", "-O0", "-o", "{bin}", "{src}"],
@@ -64,21 +79,40 @@ LANGUAGES: Dict[str, Tuple[str, Optional[List[str]], List[str]]] = {
     "java": (
         "Problem.java",
         ["javac", "-nowarn", "-cp", JAVATUPLES_JAR, "-d", "{dir}", "{src}"],
-        ["java", "-ea", "-Xss16m", "-cp", "{dir}:" + JAVATUPLES_JAR, "Problem"],
+        [
+            "java",
+            "-ea",
+            "-Xss16m",
+            "-Xmx2g",
+            "-cp",
+            "{dir}:" + JAVATUPLES_JAR,
+            "Problem",
+        ],
     ),
 }
 
 
-def _limits(cpu_s: int):
-    def apply():
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+def _limit(pid: int, cpu_s: int, memory_bytes: Optional[int]) -> None:
+    limits = [
+        (resource.RLIMIT_CPU, (cpu_s, cpu_s + 1)),
+        (resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES)),
+        (resource.RLIMIT_CORE, (0, 0)),
+    ]
+    if memory_bytes is not None:
+        limits.append((resource.RLIMIT_AS, (memory_bytes, memory_bytes)))
+    try:
+        for which, value in limits:
+            resource.prlimit(pid, which, value)
+    except ProcessLookupError:
+        pass  # already exited (unreaped, so the pid is still this child's)
 
-    return apply
 
-
-def _run(argv: Sequence[str], cwd: str, timeout_s: float) -> Tuple[str, int, str]:
+def _run(
+    argv: Sequence[str],
+    cwd: str,
+    timeout_s: float,
+    memory_bytes: Optional[int] = None,
+) -> Tuple[str, int, str]:
     """Run argv; return (outcome, exit code, output tail).
 
     outcome is "ok", "fail" or "timeout".
@@ -99,8 +133,8 @@ def _run(argv: Sequence[str], cwd: str, timeout_s: float) -> Tuple[str, int, str
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
-        preexec_fn=_limits(int(timeout_s) + 1),
     )
+    _limit(proc.pid, int(timeout_s) + 1, memory_bytes)
     try:
         out, _ = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -108,7 +142,13 @@ def _run(argv: Sequence[str], cwd: str, timeout_s: float) -> Tuple[str, int, str
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        out, _ = proc.communicate()
+        try:
+            out, _ = proc.communicate(timeout=DRAIN_TIMEOUT_S)
+        except subprocess.TimeoutExpired as e:
+            # Something outside the group still holds the pipe: give up on it.
+            out = e.output or b""
+            proc.stdout.close()
+            proc.wait()
         return "timeout", -9, out[-OUTPUT_TAIL:].decode("utf-8", "replace")
     tail = out[-OUTPUT_TAIL:].decode("utf-8", "replace")
     # A CPU-rlimit kill (SIGXCPU) is a timeout too.
@@ -147,7 +187,8 @@ def run_program(language: str, program: str, timeout_s: float = 10) -> Dict:
             outcome, code, tail = _run(fill(build), d, max(BUILD_TIMEOUT_S, timeout_s))
             if outcome != "ok":
                 return {"status": "SyntaxError", "exit_code": code, "output": tail}
-        outcome, code, tail = _run(fill(run), d, timeout_s)
+        memory = MAX_MEMORY_BYTES if language in ADDRESS_SPACE_LIMITED else None
+        outcome, code, tail = _run(fill(run), d, timeout_s, memory)
         status = {"ok": "OK", "fail": "Exception", "timeout": "Timeout"}[outcome]
         return {"status": status, "exit_code": code, "output": tail}
 
@@ -204,7 +245,8 @@ def code_eval_granite(
     if missing:
         # Every sample would fail; say so instead of reporting pass@1 = 0.
         raise RuntimeError(f"MultiPL-E executor: missing {', '.join(missing)}")
-    workers = max(1, min(n_exe_workers or 1, os.cpu_count() or 1))
+    # The CPUs this job may use (SLURM's cpuset), not the node's.
+    workers = max(1, min(n_exe_workers or 1, len(os.sched_getaffinity(0)) or 1))
     logger.info(
         "Running %d MultiPL-E programs (%s) with %d workers",
         len(batched_code_test),

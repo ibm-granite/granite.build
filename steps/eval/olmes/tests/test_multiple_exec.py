@@ -135,6 +135,53 @@ def test_timeout_kills_the_process_group():
     assert time.monotonic() - t0 < 10
 
 
+def test_limits_are_set_on_the_child_without_preexec_fn(monkeypatch):
+    _need("sh")
+    real = mx.subprocess.Popen
+    seen = []
+
+    def popen(*args, **kwargs):
+        seen.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mx.subprocess, "Popen", popen)
+    # The limits land just after Popen; sleep first so the reads come after them.
+    r = mx.run_program(
+        "sh", 'sleep 0.5; echo "$(ulimit -t) $(ulimit -c) $(ulimit -v)"\n', timeout_s=3
+    )
+    assert r["status"] == "OK", r
+    assert r["output"].split() == ["4", "0", str(mx.MAX_MEMORY_BYTES // 1024)]
+    assert seen and all("preexec_fn" not in kw for kw in seen)
+
+
+def test_a_timeout_does_not_wait_on_a_grandchild_outside_the_group(monkeypatch):
+    _need("sh")
+    if mx.shutil.which("setsid") is None:
+        pytest.skip("no setsid here")
+    monkeypatch.setattr(mx, "DRAIN_TIMEOUT_S", 1)
+    t0 = time.monotonic()
+    # The setsid'd sleep leaves the process group and keeps the stdout pipe.
+    r = mx.run_program("sh", "setsid sleep 30 &\nsleep 30\n", timeout_s=1)
+    assert r["status"] == "Timeout"
+    assert time.monotonic() - t0 < 10
+
+
+def test_workers_follow_the_cpus_the_job_may_use(monkeypatch):
+    _need("sh")
+    monkeypatch.setattr(mx.os, "sched_getaffinity", lambda _: {0, 1})
+    monkeypatch.setattr(mx.os, "cpu_count", lambda: 256)
+    seen = {}
+    real = mx.ThreadPoolExecutor
+
+    def pool(max_workers):
+        seen["workers"] = max_workers
+        return real(max_workers=max_workers)
+
+    monkeypatch.setattr(mx, "ThreadPoolExecutor", pool)
+    mx.code_eval_granite([_item("sh", STRLEN["sh"][1])], n_exe_workers=20)
+    assert seen["workers"] == 2
+
+
 def test_missing_toolchain_refuses_instead_of_scoring_zero(monkeypatch):
     monkeypatch.setattr(mx.shutil, "which", lambda _: None)
     with pytest.raises(RuntimeError, match="missing .*node"):
