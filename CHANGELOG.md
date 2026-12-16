@@ -246,6 +246,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: no registry is built in for the platform images (#992).** granite.build
+  publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
+  `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
+  `publish-icr`, `publish-test-images-icr` and `ibmcloud-cr-login`). The gbstep sidecar image
+  is `gb-sidecar-monitoring` beside `GBSERVER_IMAGE_REPOSITORY` (`quay.io/my-org/gbserver` →
+  `quay.io/my-org/gb-sidecar-monitoring`), tagged `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG`, in
+  place of a built-in private-registry path: with `GBSERVER_IMAGE_REPOSITORY` unset, a k8s
+  step with a `sidecar_monitor` or `event_monitor` fails at render, and a custom chart that
+  reads `.Values.k8s.monitoring_sidecar_image` gets an empty image. A
+  `GBSERVER_IMAGE_REPOSITORY` with a tag or digest, or a pull-secret name that isn't a k8s
+  name, stops gbserver at startup.
+  Build-runner jobs from the bundled `k8s/dep-build-runner.yaml` list the new
+  `GBSERVER_IMAGE_PULL_SECRETS` (the Helm chart sets it from `deployments.imagePullSecrets`)
+  in place of a built-in secret name. See
+  [deployment.md](docs/configuration/deployment.md#images).
+
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
   They name the server the command used, and the context with how to view it (`gb config view
   <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other

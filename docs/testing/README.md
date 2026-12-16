@@ -131,6 +131,7 @@ The run-relevant environment variables:
 | **Live clusters** | For `templated_cluster`-marked / live-cluster tests: |
 | `GBSERVER_IMAGE_TAG` | The gbserver build-runner image tag to run against. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | The monitoring sidecar image tag. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
+| `GBSERVER_IMAGE_REPOSITORY` | The registry path of the gbserver image you pushed, without tag (e.g. `quay.io/my-org/gbserver`); the sidecar is taken from `gb-sidecar-monitoring` beside it ([Images](../configuration/deployment.md#images)). No registry is built in, so the `make` test targets don't set it. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
 
 For these image tags, the Makefile prints ready-to-`source` lines (`export GBSERVER_IMAGE_TAG=…` /
 `export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=…`) derived from the current git commit — use those so tests
