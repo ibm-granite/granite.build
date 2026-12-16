@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-dpk-tokenize-image-test
-  # DPK tokenization on BlueVela SLURM (via Skypilot) in IMAGE MODE — the first
+  # DPK tokenization on the site's SLURM (via Skypilot) in IMAGE MODE — the first
   # fixture anywhere to run `dpk` with `dpk_config.dpk_image` set on a real cluster.
   # Modeled on steps/data/dpk/skypilot/test-data/slurm-tok/build.yaml (local Docker SLURM,
   # bare node); what changes here is the ENVIRONMENT and the IMAGE, not the transform.
@@ -22,13 +22,13 @@ granite.build:
   #     are deliberately omitted below; setting them here would be misleading.
   #   * file_mounts still happens — only the install is skipped — so `./src` is still
   #     staged and `bash ./src/dpk_run.sh` still drives the run.
-  #   * Requires the Pyxis SPANK plugin, which BlueVela provides (proven by the
+  #   * Requires the Pyxis SPANK plugin, which the site provides (proven by the
   #     sibling 1step/2target fixtures) and which the local Docker SLURM cluster does
   #     NOT, which is why image mode had no cluster coverage before this.
   targets:
 
     tokenize:
-      # The templated skypilot-slurm environment (BlueVela SLURM). The environment
+      # The templated skypilot-slurm environment (the site's SLURM). The environment
       # runs dpk, a CPU-only step, on its CPU_PARTITION (`config.steps.dpk`),
       # not its default GPU partition.
       environment_uri: space://home/environments/skypilot-slurm
@@ -65,8 +65,8 @@ granite.build:
               # the runpod/yotta/vast/docker-VM provisioners, not provision/slurm),
               # and the pull happens at provision time rather than inside the job, so
               # no job env var can authenticate it. This therefore relies on enroot on
-              # the BlueVela nodes already holding credentials for this namespace —
-              # plausible because existing LSF ibm-bluevela steps (sage-py311,
+              # the site's nodes already holding credentials for this namespace —
+              # plausible because existing LSF site steps (sage-py311,
               # bfcl-py311, code-server) pull from the same registry. If the pull
               # fails with an auth error, that assumption is wrong and the fix is
               # cluster-side, not here.
@@ -80,7 +80,7 @@ granite.build:
               # python:3.10-slim-bookworm + SkyPilot's in-container prerequisites
               # (so its apt bootstrap has nothing to fetch) + PUBLIC
               # data-prep-toolkit-transforms[tokenization2arrow]==1.1.8. It replaced
-              # `gb_v1`, which was built from IBM-internal DPK: that ships the
+              # `gb_v1`, which was built from a non-public DPK: that ships the
               # transform as `tokenization2arrow_transform_python`, not the public
               # `dpk_tokenization2arrow.runtime` this step derives, so the run died
               # with "No module named 'dpk_tokenization2arrow'" (build d8cd80c0,
@@ -125,7 +125,7 @@ granite.build:
               # keeps the pool from oversubscribing.
               num_cpus_per_node: 2
               num_gpus_per_node: 0
-              # Sent as --mem on BlueVela, which tracks memory (on a CR_Core/CR_CPU
+              # Sent as --mem on the site, which tracks memory (on a CR_Core/CR_CPU
               # cluster it would be skipped). See
               # docs/environments/skypilot-slurm.md#step-memory-total_memory_per_node.
               total_memory_per_node: 4Gi

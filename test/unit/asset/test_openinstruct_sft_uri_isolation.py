@@ -3,7 +3,7 @@
 """The legacy and new `openinstruct-sft` steps each resolve only where they belong.
 
 Two SFT steps share a leaf name: the hand-authored legacy assets at
-skypilot/{lsf/ibm-bluevela,aws}/steps/openinstruct-sft (fork-based, used by the
+skypilot/{lsf/<site>,aws}/steps/openinstruct-sft (fork-based, used by the
 granite4-350m recipes) and the framework step skypilot/steps/train/openinstruct-sft
 (#229). The new URI resolves to the new step on every SkyPilot environment. A
 legacy copy lives in one environment's own steps/ folder, so it serves only that

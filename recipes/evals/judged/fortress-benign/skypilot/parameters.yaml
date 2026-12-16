@@ -22,8 +22,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/judged/images/gpu:136b0f80"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/judged/images/cpu:136b0f80"
+IMAGE: "quay.io/granitebuild/steps/eval/judged/images/gpu:e0f48662"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/judged/images/cpu:e0f48662"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""

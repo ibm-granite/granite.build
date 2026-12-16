@@ -5,7 +5,7 @@
 """Unit tests for gbcli utils pure functions.
 
 Ported from gbcli-upstream test/unit_tests/utils/test_utils.py. Pure functions —
-no mocks and no IBM infrastructure required.
+no mocks and no external services required.
 """
 
 import unittest

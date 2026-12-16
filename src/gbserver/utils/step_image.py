@@ -5,11 +5,52 @@ import os
 import ssl
 import urllib.request
 
+from gbserver.types import constants
 from gbserver.types.constants import GBSERVER_BUILTIN_STEP_IMAGE
 from gbserver.types.deployment import is_standalone_server
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# The monitoring-sidecar image's repository name, beside gbserver's (Makefile
+# SIDECAR_IMAGE_NAME; `make publish-sidecar-image` pushes it there).
+SIDECAR_IMAGE_NAME = "gb-sidecar-monitoring"
+
+
+def image_without_tag(image: str) -> str:
+    """``image`` without its tag or digest; a registry port is kept.
+
+    ``localhost:5000/ns/gbserver:t1`` -> ``localhost:5000/ns/gbserver``.
+    """
+    name = image.split("@", 1)[0]
+    slash, colon = name.rfind("/"), name.rfind(":")
+    return name[:colon] if colon > slash else name
+
+
+def sibling_repository(repository: str, name: str) -> str:
+    """The repository ``name`` in the same parent as ``repository``.
+
+    ``quay.io/my-org/gbserver`` -> ``quay.io/my-org/<name>``; a bare ``gbserver``
+    gives a bare ``<name>``.
+    """
+    parent = repository.rpartition("/")[0]
+    return f"{parent}/{name}" if parent else name
+
+
+def get_sidecar_image() -> str:
+    """The monitoring-sidecar image of k8s steps.
+
+    It sits beside the gbserver image: GBSERVER_IMAGE_REPOSITORY's parent plus
+    ``gb-sidecar-monitoring``, tagged GBSERVER_SIDECAR_MONITORING_IMAGE_TAG. Empty
+    when GBSERVER_IMAGE_REPOSITORY is unset; the gbstep charts then refuse a step
+    that needs the sidecar. Read at call time, not import time.
+    """
+    repository = constants.DEPLOYMENT_SETTINGS.image_repository
+    if not repository:
+        return ""
+    sidecar = sibling_repository(repository, SIDECAR_IMAGE_NAME)
+    return f"{sidecar}:{constants.GBSERVER_SIDECAR_MONITORING_IMAGE_TAG}"
+
 
 _SA_TOKEN_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 _SA_NAMESPACE_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"

@@ -6,11 +6,11 @@ publish-step copies a step's per-cluster fixtures into test-data/steps/ and rewr
 each buildtest.yaml's ``space_uri`` to configurations/spaces/local, so a Mode-1 test
 that read the locally rendered ``../../space`` resolves the PUBLISHED step in Mode 2.
 
-A fixture whose ``space_uri`` is a remote git space (e.g. the IBM
-``git+ssh://github.ibm.com/...`` space, used by tests marked ``ibm``) already resolves
-the step from that remote space in both modes. Rewriting it would silently point an
-IBM-cluster test at the local space, whose environments lack the IBM secrets and
-cluster definitions, so those values must be copied through unchanged.
+A fixture whose ``space_uri`` is a remote git space (e.g. a private
+``git+ssh://`` space, used by tests marked ``templated_cluster``) already resolves
+the step from that remote space in both modes. Rewriting it would silently point the
+test at the local space, whose environments lack that space's secrets and cluster
+definitions, so those values must be copied through unchanged.
 
 "Local" follows libgbtest's ``_resolve_space_uri``: a bare path or a ``file://`` URI.
 Anything else is remote: any other ``<scheme>://`` URI, and the scp-like
@@ -44,19 +44,19 @@ LOCAL_URIS = {
     # The create-framework-step skill's fixture template writes exactly this line; the
     # remote URI in its comment must not make the local value look remote.
     "local-template-comment": (
-        "../../space         # IBM: "
-        "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config"
+        "../../space         # private space: "
+        "git+ssh://ghe.example.com/<org>/<space-repo>.git@<branch>"
     ),
 }
 REMOTE_URIS = {
-    "ibm-git-ssh": "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config",
-    "quoted-https": '"https://github.ibm.com/granite-dot-build/gb-test.git"',
-    "plain-git": "git://github.ibm.com/granite-dot-build/gb-test.git",
-    "scp-user": "alice@github.ibm.com:granite-dot-build/gb-test.git",
-    "scp-git": "git@github.ibm.com:granite-dot-build/gb-test.git",
-    "single-quoted-git": "'git://github.ibm.com/granite-dot-build/gb-test.git'",
-    "ssh": "ssh://git@github.ibm.com/granite-dot-build/gb-test.git",
-    "remote-with-comment": "git+ssh://github.ibm.com/o/r.git@b  # kept as written",
+    "ghe-git-ssh": "git+ssh://ghe.example.com/example-org/space-repo.git@space-config",
+    "quoted-https": '"https://ghe.example.com/example-org/space-repo.git"',
+    "plain-git": "git://ghe.example.com/example-org/space-repo.git",
+    "scp-user": "alice@ghe.example.com:example-org/space-repo.git",
+    "scp-git": "git@ghe.example.com:example-org/space-repo.git",
+    "single-quoted-git": "'git://ghe.example.com/example-org/space-repo.git'",
+    "ssh": "ssh://git@ghe.example.com/example-org/space-repo.git",
+    "remote-with-comment": "git+ssh://ghe.example.com/o/r.git@b  # kept as written",
 }
 
 
@@ -136,5 +136,5 @@ def test_local_space_uri_is_repointed_at_the_shared_space(published, cluster):
 
 @pytest.mark.parametrize("cluster", sorted(REMOTE_URIS))
 def test_remote_space_uri_is_copied_unchanged(published, cluster):
-    """A remote space_uri (e.g. github.ibm.com) survives publish-step verbatim."""
+    """A remote space_uri (e.g. a private git+ssh:// space) survives publish-step verbatim."""
     assert _published_space_uri(published, cluster) == REMOTE_URIS[cluster]

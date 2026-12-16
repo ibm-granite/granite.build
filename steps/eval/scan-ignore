@@ -346,3 +346,19 @@ GHSA-x9r9-c232-4q39 exp:2027-05-31 pkg:pypi/transformers@4.57.6
 PYSEC-2026-4174 exp:2027-05-31 pkg:pypi/transformers@4.57.6
 CVE-2025-14929 exp:2027-05-31 pkg:pypi/transformers@4.57.6
 PYSEC-2025-217 exp:2027-05-31 pkg:pypi/transformers@4.57.6
+# ---- orjson 3.12.0 (job venv), 3.13.0 (vLLM server venv) ----------------------------
+# PYSEC-2026-4406 / GHSA-x24x-6cph-g679 / CVE-2026-120506: heap buffer overflow in
+# orjson.dumps() when closing nested arrays, published 2026-12-08. No orjson
+# release fixes it: 3.13.0, the latest release on PyPI, is affected (OSV's ranges
+# run 3.8.4-3.8.9 and 3.10.6-3.13.0), and the fix exists only as an upstream
+# commit (506b3fa44aee9c6e2eb09255270a7d40a5fd5e45); osv-scanner counts the
+# commit as a fix, so the gate treats the advisory as fixable.
+# steps/eval/src/core/uv.lock resolves 3.12.0, the job venv in every eval image
+# that installs it; steps/eval/images/base/vllm/uv.lock resolves 3.13.0, the
+# vLLM server venv in the GPU base, so every GPU eval image. Accepted because
+# there is no fixed release to raise to, and the shorter expiry forces a
+# re-check once one ships. Issue: #770 (raise orjson to the first fixed release
+# in both locks). Until 2027-03-31.
+CVE-2026-120506 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
+GHSA-x24x-6cph-g679 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0
+PYSEC-2026-4406 exp:2027-03-31 pkg:pypi/orjson@3.12.0 pkg:pypi/orjson@3.13.0

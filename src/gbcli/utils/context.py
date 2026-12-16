@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
+from gbcli.utils.gbconstants import SERVER_CONNECTION_HINT
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbcommon.types.deploymentconfig import (
     DEPLOYMENT_CONFIG_PATH,
@@ -648,6 +649,25 @@ def server_url() -> str:
 def server_api(name: str) -> str:
     """``<server>/api/v1/<name>/``, e.g. ``server_api("builds")``."""
     return active_context_or_exit().api(name)
+
+
+def server_connection_hint() -> str:
+    """What to check when the active context's server can't be reached. Never exits.
+
+    Names the server (and, for a saved context, how to view it), since ``--context``,
+    ``GB_CONTEXT`` or ``GBSERVER_HOST`` can select a server other than the current
+    context's. Falls back to ``SERVER_CONNECTION_HINT`` when no context resolves.
+    """
+    try:
+        ctx = active_context()
+    except (ContextError, OSError, SystemExit):  # e.g. an unreadable ~/.gbcli/config
+        return SERVER_CONNECTION_HINT
+    if ctx.is_saved:
+        return (
+            f"Check that the server at {ctx.server} (context '{ctx.name}') is running "
+            f"and reachable; 'gb config view {ctx.name}' shows its settings."
+        )
+    return f"Check that the server at {ctx.server} is running and reachable."
 
 
 # --- managing contexts (used by services/service_context.py) --------------------

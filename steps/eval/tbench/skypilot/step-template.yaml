@@ -55,7 +55,10 @@ config:
   # on fixed host ports run one at a time regardless.
   workers: "8"
   # Dataset: empty = the upstream tasks and commit pinned in granite-evals
-  # (harborframework/terminal-bench-2.1). A hub id or local path overrides it.
+  # (harborframework/terminal-bench-2.1). A hub id or local path overrides it;
+  # on the terminal-bench bridge a hub id must carry dataset_revision (a 40-hex
+  # commit -- an unpinned dataset floats with the Hub and is refused), and a
+  # local path needs no pin.
   dataset: ""
   dataset_revision: ""
   # Space-separated key=value benchmark options passed as --option, e.g.

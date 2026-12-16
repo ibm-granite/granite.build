@@ -272,7 +272,7 @@ def cli(ctx):
 @click.option(
     "--origin",
     multiple=True,
-    help="""Origin is an optional, multiple options which can either take artifact uuid or artifact uri. This is for the new requirement to meet the obligations to track the usage of artifacts originated from a model with restricted use. You can also use keep the 'origin' file created from 'gb artifact download' command. See 'gb artifact download --help' for more details.""",
+    help="""A registered artifact this one was created from, as a UUID or URI. Repeat the option for several. Recorded as the artifact's lineage, so use of models with restricted use can be tracked. Push also looks for an origin file: 'artifact.origin' in a --from-local directory (written by 'gb artifact download'), or '<file>.origin' next to a single file. A file it finds is used unless --origin or --origin-list is given, and push asks before going on unless --yes is given.""",
 )
 @click.option(
     "--origin-list",
@@ -282,7 +282,7 @@ def cli(ctx):
     "--certify-no-restrictions",
     is_flag=True,
     default=False,
-    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model with restricted use. Your certification information is recorded",
+    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model with restricted use. Your certification information is recorded. If push finds an origin file, that origin is recorded too, and push says so.",
 )
 @click.option(
     "--yes",
@@ -440,6 +440,8 @@ def push(
             case "origin-file" | "remove-empty-values":
                 reason = callback_args.get("reason", "")
                 click.echo(f"\n{reason}")
+                if callback_args.get("warning"):
+                    click.echo(f"⚠️ Warning: {callback_args['warning']}", err=True)
                 if yes == False:
                     if (
                         click.confirm(
@@ -518,7 +520,7 @@ def push(
                 sys.exit(1)  # Exit with a non-zero status
 
         elif not certify_no_restrictions:
-            click.echo(ORIGIN_CERTIFY_MESSAGE)
+            click.echo(ORIGIN_CERTIFY_MESSAGE, err=True)
             sys.exit(1)  # Exit with a non-zero status
 
         # Initialize tokens
@@ -769,7 +771,7 @@ def push(
 @click.option(
     "--origin",
     multiple=True,
-    help="""Origin is an optional, multiple options which can either take artifact uuid or artifact uri. This is for the new requirement to meet the obligations to track the usage of artifacts originated from a model of a restricted license and restricted use. You can also use keep the 'origin' file generated from 'gb artifact download' command. See 'gb artifact download --help' for more details.""",
+    help="""A registered artifact this one was created from, as a UUID or URI. Repeat the option for several. Recorded as the artifact's lineage, so use of models with restricted use can be tracked.""",
 )
 @click.option(
     "--origin-list",
@@ -779,7 +781,7 @@ def push(
     "--certify-no-restrictions",
     is_flag=True,
     default=False,
-    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model of a restricted license and restricted use. The artifact isn't from a restricted origin.",
+    help="If --origin is not provided, use this option to certify that the artifact to be uploaded was not created using a model with restricted use. Your certification information is recorded.",
 )
 @click.option(
     "--tag",
@@ -972,7 +974,7 @@ def register(
                 sys.exit(1)  # Exit with a non-zero status
 
         elif not certify_no_restrictions:
-            click.echo(ORIGIN_CERTIFY_MESSAGE)
+            click.echo(ORIGIN_CERTIFY_MESSAGE, err=True)
             sys.exit(1)  # Exit with a non-zero status
 
         if not quiet:
@@ -1420,7 +1422,9 @@ def download(
     Access artifact download
 
     Provide artifact id as an argument as the UUID or URI.\n
-    The --artifact-id option is deprecated.
+    The --artifact-id option is deprecated.\n
+    A Hugging Face download also writes an 'artifact.origin' file into the
+    download directory; 'gb artifact push' uses it as the pushed artifact's origin.
     """
     enforce_version_check(ctx, skip_version_check)
 
