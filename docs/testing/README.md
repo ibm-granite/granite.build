@@ -25,11 +25,13 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 | `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
-Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n logical --dist=loadgroup`).
-On Python 3.12+ coverage is measured through `sys.monitoring` (`COVERAGE_CORE=sysmon`), which is much
-cheaper than the default tracer; set `COVERAGE_CORE` yourself to override.
+The `.test`-based suites (`quick-tests`, `extended-tests`, `test-pr`, `test-merge`) call `pytest` with
+coverage and `pytest-xdist` (`-n logical --dist=loadgroup`); `test-standalone` and `py-test` run plain
+`pytest -s`, with neither. In the `.test`-based suites, on Python 3.12+, coverage is measured through
+`sys.monitoring` (`COVERAGE_CORE=sysmon`), which is much cheaper than the default tracer; set
+`COVERAGE_CORE` yourself to override.
 
-`quick-tests` is the exception: it skips coverage (and the coverage gate) to stay fast, unless you pass
+`quick-tests` is the exception among them: it skips coverage (and the coverage gate) to stay fast, unless you pass
 `PYTEST_COV` yourself, e.g. `make quick-tests PYTEST_COV="--cov --cov-report=xml"`. The PR workflow
 (`ci.yml`) runs plain `make quick-tests`; coverage and the `--fail-under=$(MIN_COVERAGE)` gate are enforced
 by the nightly `make extended-tests` run (`nightly-tests.yml`), so a coverage drop shows up there rather
