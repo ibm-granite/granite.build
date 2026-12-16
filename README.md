@@ -320,7 +320,9 @@ Optional configuration (set as environment variables or in `.env`):
 | `GB_UI_DATABASE_URL` | Override the analytics DB — SQLite path or PostgreSQL URL |
 | `GB_UI_GBSERVER_DB_URL` | gbserver's own DB for richer build volume charts (auto-set when storage is SQLite) |
 | `GB_UI_LLM_BASE_URL` | OpenAI-compatible endpoint for AI failure analysis (feature disabled if unset) |
-| `GB_UI_LLM_API_KEY` | API key for the LLM endpoint |
+| `GB_UI_LLM_API_KEY` | Optional API key for the LLM endpoint (empty sends no auth header) |
+| `GB_UI_LLM_API_KEY_HEADER` | Header carrying the key: `Authorization` (default) sends `Bearer <key>`, any other name the bare key |
+| `GB_UI_LLM_URL_LAYOUT` | `openai` (default, `<base_url>/v1/chat/completions`) or `slug-prefixed` (`<base_url>/<slug>/v1/chat/completions`) |
 
 Copy `.env.example` to `.env` for a full annotated reference of all options:
 
@@ -336,9 +338,8 @@ An in-dashboard assistant (`src/gb_ui_backend/services/chat_agents/`) answers qu
 builds, spaces, and artifacts, and can propose navigating to a page or starting/stopping the
 backend. It's a hand-rolled tool-calling loop — not the Claude Agent SDK, and not a "Claude Code"
 integration — that runs against either **the Anthropic Messages API** or **any OpenAI-compatible
-chat-completions API** (RITS, Ollama, self-hosted vLLM, OpenAI itself); both are the same shape, a
-plain model API with function-calling, so nothing about the security story below is
-Anthropic-specific. Provider selection is explicit via `GB_UI_CHAT_PROVIDER`
+chat-completions API**; both are the same shape, a plain model API with function-calling, so
+nothing about the security story below is Anthropic-specific. Provider selection is explicit via `GB_UI_CHAT_PROVIDER`
 (`openai_compatible` | `anthropic`); left unset, it auto-detects, preferring the OpenAI-compatible
 config (the self-hosted-first default) and falling back to Anthropic only if that's all that's
 configured. See `.env.example`.

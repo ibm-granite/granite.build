@@ -3,6 +3,7 @@ the think-tag check, and end-to-end runs through ns's real generate / judge /
 evaluate / metrics against local fakes (gold server, judge, CritPt API, COMET)."""
 
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -526,7 +527,9 @@ def test_wmt_gold_bleu_end_to_end(ns, mecab, tmp_path, monkeypatch):
     run = tm.subprocess.run
 
     def no_pip(cmd, *a, **k):
-        assert "pip" not in " ".join(map(str, cmd)), cmd
+        # Whole argv elements: a substring check also matches a temp dir such as
+        # /tmp/.tmpipXYZ in the interpreter path.
+        assert not {"pip", "pip3"} & {os.path.basename(str(c)) for c in cmd}, cmd
         return run(cmd, *a, **k)
 
     monkeypatch.setattr(tm.subprocess, "run", no_pip)

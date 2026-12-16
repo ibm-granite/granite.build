@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`olmes` eval family (#1010)**, `space://steps/eval/olmes`: a bridge to upstream OLMES at a
+  pinned commit, in a hash-locked side venv and its own GPU image. It runs MultiPL-E (sh, cpp,
+  java, js, rs), deepmind-math, gsm-symbolic, minerva-math and cruxeval. minerva-math runs here
+  because lm-eval's `minerva_math` needs antlr4 4.11 and the shared lock pins 4.9.3; cruxeval
+  runs here because lm-eval gates its code execution as unsafe. Recipes
+  `recipes/evals/olmes/{multipl-e-*,deepmind-math,gsm-symbolic,minerva-math,cruxeval}`.
+- **BigCodeBench in the nemoskills images (#1010)**: `benchmark: bigcodebench` grades in the
+  nemoskills images, so no separate BigCodeBench server or URL binding is needed. The dataset
+  is pinned by the step's top-level `dataset` / `dataset_revision`.
+- **SALAD-Bench in the judged family (#1010)**: `salad` and `salad-refusal`, recipe
+  `recipes/evals/judged/salad-bench`.
+- **ifeval in the lmeval image (#1010)**: `langdetect` and `immutabledict` are installed only in
+  the lmeval image, from a hash-locked `lmeval/ifeval-requirements.txt` (`--no-deps`), so the
+  shared lock and the base images are unchanged. The image bakes nltk's `punkt_tab`, so
+  ifeval runs offline.
+- **`recipes/granite4-350m/eval-catalog.yaml` (#1010, part of #943)**: the 27 evals the
+  post-training recipes run, each with its family step, benchmark id, options and a
+  `ready` / `verify` status, plus the named sets `code-eval`, `general-eval`, `math-eval`,
+  `safety-eval`, `multilingual-eval`, `bfcl` and `full-eval`. `olmes-gsm-symbolic`
+  (CC-BY-NC-ND-4.0 data) is opt-in only, in `opt-in-noncommercial`, not in `math-eval` or
+  `full-eval`.
+- **Gated datasets and models in `steps/eval/README.md` (#1010)**: Hugging Face authorizes the
+  account that owns `HF_TOKEN`, not the user the step runs as; fine-grained tokens need the
+  gated-repositories read permission.
+
 - **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
   `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
   benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
@@ -246,6 +271,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
+  POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
+  `proj_<folder>`. A `FolderResolver` registered in the
+  `gbserver.environment_files_resolvers` entry-point group under the environment's name now
+  maps them (see [Plugins](docs/plugins/README.md#files-folder-resolvers)); with none, every
+  folder is the uniform 404. A server that sees no resolver for its files environment logs a
+  warning once. `files_base` (`GBSERVER_FILES_BASE`) is removed. **Upgrade:** a deployment
+  serving `/files` must install a resolver for its `GBSERVER_FILES_ENVIRONMENT`.
+- **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
+  `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
+  a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
+  `rl-checkpoint-eval`, to `generate_build.py`).
 - **The `dpk-tok-image` SLURM build test takes its image from `GBTEST_DPK_TOKENIZATION_IMAGE`
   (#986)**: it pulled a DPK tokenization image from a private registry, so it failed outside
   IBM. The fixture now names a placeholder that the test fills in, and the test skips when the
@@ -259,6 +296,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/shared/gb/...` paths that exist on no cluster: override them for your site.
   `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
   set it to your site's build tree.
+- **UI backend LLM endpoint style is configured, not inferred from the hostname (#996)**:
+  `LLMClient` no longer switches its auth header and URL layout on a hostname match.
+  `GB_UI_LLM_API_KEY_HEADER` (default `Authorization`, sent as `Bearer <key>`; any other
+  name sends the bare key) and `GB_UI_LLM_URL_LAYOUT` (`openai`, the default, or
+  `slug-prefixed` for `<base_url>/<slug>/v1/chat/completions`) set them. The API key is now
+  optional: the base URL alone enables AI analysis and chat, and an empty key sends no auth
+  header. Under `openai` the model name is sent unchanged, so `name:tag` is no longer split
+  as `slug:name`. `GB_UI_CHAT_LLM_API_KEY` and the new `GB_UI_CHAT_LLM_API_KEY_HEADER` /
+  `_URL_LAYOUT` follow their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL`
+  is unset, so a separate chat endpoint never receives the analysis key. **Breaking** for a
+  deployment that relied on the hostname match (set both settings) or that gave chat its own
+  base URL but no key (set `GB_UI_CHAT_LLM_API_KEY`). Also **Breaking**, since the key is
+  optional: with `GB_UI_LLM_BASE_URL` set but no key, AI analysis now calls the endpoint
+  (clearing the key no longer disables it: unset the URL or set
+  `GB_UI_AI_ANALYSIS_ENABLED=false`), and with `GB_UI_CHAT_PROVIDER` unset, chat now picks
+  that endpoint over Anthropic (set `GB_UI_CHAT_PROVIDER=anthropic` to keep Claude).
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
@@ -274,6 +327,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GBSERVER_IMAGE_PULL_SECRETS` (the Helm chart sets it from `deployments.imagePullSecrets`)
   in place of a built-in secret name. See
   [deployment.md](docs/configuration/deployment.md#images).
+
+- **The lmeval, olmes, judged and nemoskills images are rebuilt at `78ce2ea59` (#1010).** They
+  are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
+  and build tests are repinned to them. The other eval images stay at `e0f48662`.
 
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
   They name the server the command used, and the context with how to view it (`gb config view
@@ -1000,6 +1057,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The LSF job wrapper's helm values merge (#1031).** Every LSF step merged its values files
+  into `output-values.yaml`, which nothing read, in a conda env
+  (`LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`) that defaulted to a path on one cluster. The
+  merge, its script, the LSF copies of the values files, and `LLMB_LSF_HELM_MERGE_SCRIPT_PATH`
+  and `LLMB_LSF_ASSET_MERGED_VALUES_PATH` are gone, so LSF sites no longer need that env.
 - **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
   k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
   couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /
@@ -1023,6 +1085,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
   example `gbserver create-spaces --spaces-path` file.
+- **The `sage-eval`, `sage-export`, `bfcl-eval`, `bfcl-export` and `combined-export` steps
+  (#1020).** They ran images from a private registry. Removed:
+  `space://steps/{sage-eval,sage-export,bfcl-eval,bfcl-export,combined-export}` for the shared
+  SkyPilot environments, and the `RITS_API_KEY`, `RITS_SECRET_NAME` and `RITS_SECRET_KEY`
+  settings of the SkyPilot Kubernetes setup script. The AWS environment keeps its own
+  `sage-eval*` and `bfcl-eval` steps. The benchmark-eval and export targets of
+  `recipes/distill/distill` and `recipes/distill/distill-eval` use these steps and cannot run
+  until they move to the `steps/eval` family. Run `distill` with `SCREEN_EVALS` and
+  `FULL_EVAL_RUNGS` empty, the default, to leave those targets out. The `granite4-350m/lsf`
+  eval recipes, `rl-checkpoint-eval` and `export-results` reference these steps too, and resolve
+  only in a space that provides them.
 - **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
   a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
   `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and

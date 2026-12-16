@@ -48,7 +48,7 @@ CODE_CPUS: "8"
 CODE_MEMORY: "128"
 
 # ─── Infrastructure ───────────────────────────────────────────────────
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 RL_QUEUE: "normal"
 RL_ACCELERATORS: "H100:8"
 RL_MEMORY: "1580"

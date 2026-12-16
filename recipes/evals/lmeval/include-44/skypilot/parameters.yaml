@@ -19,7 +19,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU only) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5ebef4d7"
+IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:78ce2ea59"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""

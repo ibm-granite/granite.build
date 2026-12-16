@@ -292,7 +292,7 @@ targets:
         type: dataset
         uri: "env:///shared/gbserver/eval/gsm8k"
     steps:
-      - step_uri: space://steps/sage-eval
+      - step_uri: space://steps/sage-eval   # not in this repository: the space must provide it
         config:
           sage_eval_config:
             model_path: "{{ bindings.model_checkpoint.binding.path }}"

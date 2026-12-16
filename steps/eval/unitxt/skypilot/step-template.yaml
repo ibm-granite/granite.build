@@ -6,8 +6,7 @@ version: 1.0.0
 # packages its hf mode needs, passes the configured arguments through, and registers
 # what the CLI wrote.
 #
-# `custom` rather than EVAL: there is no EVAL member in StepType (see bfcl-eval's
-# step-template.yaml for the longer note).
+# `custom`: gbcommon's StepType has no EVAL member.
 type: custom
 config:
   unitxt_config:

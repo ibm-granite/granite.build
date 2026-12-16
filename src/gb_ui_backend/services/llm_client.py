@@ -3,16 +3,17 @@
 """
 OpenAI-compatible LLM client with model fallback chain.
 
-Works with any base_url:
-  - RITS-style endpoints (base_url containing "rits.fmaas"):
-      Auth:  RITS_API_KEY header
-      URL:   <base_url>/<model-slug>/v1/chat/completions
-      Model spec: "slug:full/model-name"  (e.g. "granite-4-h-small:ibm-granite/granite-4.0-h-small")
-  - Ollama: http://localhost:11434/v1
-  - OpenAI: https://api.openai.com/v1
-  - Any other OpenAI-compatible endpoint
-      Auth:  Authorization: Bearer <api_key>
-      URL:   <base_url>/v1/chat/completions
+api_key_header (default "Authorization"): the header carrying api_key.
+  "Authorization" sends "Bearer <key>"; any other name (e.g. Azure OpenAI's
+  "api-key", a gateway's "x-api-key") sends the bare key. An empty api_key
+  sends no auth header.
+
+url_layout (default "openai"):
+  "openai":        <base_url>/v1/chat/completions; the model spec is sent
+                   unchanged as "model" (a colon in it is part of the name).
+  "slug-prefixed": <base_url>/<slug>/v1/chat/completions, one route per
+                   model; the spec is "slug:full/model-name", or a plain name
+                   the slug is derived from.
 """
 
 from __future__ import annotations
@@ -20,18 +21,30 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any, AsyncIterator, Optional
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_API_KEY_HEADER = "Authorization"
+URL_LAYOUTS = ("openai", "slug-prefixed")
+DEFAULT_URL_LAYOUT = "openai"
+
+# RFC 9110 field-name ("token") characters.
+_HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+def is_valid_header_name(name: str) -> bool:
+    return bool(_HTTP_TOKEN.fullmatch(name))
+
 
 def _parse_model_spec(spec: str) -> tuple[str, str]:
     """Return (url_slug, model_name) from a model spec string.
 
-    RITS format:  "granite-4-h-small:ibm-granite/granite-4.0-h-small"
-    Plain format: "granite-3.3-8b-instruct"  -> slug derived automatically
+    Explicit slug: "granite-4-h-small:ibm-granite/granite-4.0-h-small"
+    Plain name:    "granite-3.3-8b-instruct"  -> slug derived automatically
     """
     if ":" in spec:
         slug, name = spec.split(":", 1)
@@ -50,27 +63,41 @@ class LLMClient:
         api_key: str,
         models: list[str],
         timeout: int = 60,
+        api_key_header: str = DEFAULT_API_KEY_HEADER,
+        url_layout: str = DEFAULT_URL_LAYOUT,
     ) -> None:
+        if url_layout not in URL_LAYOUTS:
+            raise ValueError(
+                f"url_layout must be one of {URL_LAYOUTS}, got {url_layout!r}"
+            )
+        api_key_header = api_key_header.strip() or DEFAULT_API_KEY_HEADER
+        if not is_valid_header_name(api_key_header):
+            raise ValueError(
+                f"api_key_header is not a valid HTTP header name: {api_key_header!r}"
+            )
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.models = models
         self.timeout = timeout
-        self._is_rits = "rits.fmaas" in self.base_url
+        self.api_key_header = api_key_header
+        self.url_layout = url_layout
 
     def _headers(self) -> dict[str, str]:
-        if self._is_rits:
-            return {"RITS_API_KEY": self.api_key, "Content-Type": "application/json"}
-        return {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Content-Type": "application/json"}
+        if not self.api_key:
+            return headers
+        if self.api_key_header.lower() == "authorization":
+            headers[self.api_key_header] = f"Bearer {self.api_key}"
+        else:
+            headers[self.api_key_header] = self.api_key
+        return headers
 
     def _url(self, model_spec: str) -> tuple[str, str]:
         """Return (endpoint_url, model_name) for the given model spec."""
-        slug, name = _parse_model_spec(model_spec)
-        if self._is_rits:
+        if self.url_layout == "slug-prefixed":
+            slug, name = _parse_model_spec(model_spec)
             return f"{self.base_url}/{slug}/v1/chat/completions", name
-        return f"{self.base_url}/v1/chat/completions", name
+        return f"{self.base_url}/v1/chat/completions", model_spec.strip()
 
     async def chat_completion(
         self,

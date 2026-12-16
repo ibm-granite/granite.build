@@ -16,6 +16,6 @@ BFCL_EVAL_NAME: "bfclv3"
 BFCL_FILTER: ""
 
 # Infrastructure (CPU-only, no GPU needed)
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 QUEUE: "preemptable"
 MEMORY: "64"

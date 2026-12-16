@@ -48,6 +48,8 @@ COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 # apply this project's [tool.uv] settings to any separate env they build.
 RUN --mount=type=bind,source=nemoskills/extras.sh,target=/tmp/extras/nemoskills.sh \
     --mount=type=bind,source=nemoskills/comet-requirements.txt,target=/tmp/extras/comet-requirements.txt \
+    --mount=type=bind,source=nemoskills/bigcodebench-requirements.txt,target=/tmp/extras/bigcodebench-requirements.txt \
+    --mount=type=bind,source=nemoskills/src/bigcodebench_runner.py,target=/tmp/extras/bigcodebench_runner.py \
     UV_NO_CONFIG=1 bash -euxo pipefail /tmp/extras/nemoskills.sh \
     && rm -rf /var/lib/apt/lists/*
 
@@ -69,7 +71,14 @@ COPY --chmod=755 src/core/granite_evals ./src/granite_evals
 COPY --chmod=755 nemoskills/src ./src/granite_evals/benchmarks
 COPY --chmod=755 src/core/tests ./tests
 COPY --chmod=755 nemoskills/tests ./tests
+# The job venv's stand-in `bigcodebench` package (nemoskills/harness: grades in
+# /opt/bigcodebench, see extras.sh), on the venv's path through a .pth; beside the
+# tests too (tests/test_bigcodebench_grader.py).
+COPY --chmod=755 nemoskills/harness /opt/bigcodebench/proxy
+COPY --chmod=755 nemoskills/harness ./harness
 RUN uv sync --locked --inexact --no-dev --extra nemoskills \
+    && echo /opt/bigcodebench/proxy > "$("${EVALS_HOME}/.venv/bin/python" -c \
+        'import sysconfig; print(sysconfig.get_path("purelib"))')/granite-bigcodebench.pth" \
     && ce_releases="$("/opt/granite-evals/.venv/bin/python" -c \
         'import importlib.util, pathlib; spec = importlib.util.find_spec("compute_eval"); print(pathlib.Path(spec.origin).parent / "releases" if spec else "")')" \
     && rm -rf "$ce_releases" \

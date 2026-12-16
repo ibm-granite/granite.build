@@ -5,7 +5,7 @@
 It sits beside the gbserver image: GBSERVER_IMAGE_REPOSITORY's parent plus
 `gb-sidecar-monitoring`, tagged GBSERVER_SIDECAR_MONITORING_IMAGE_TAG. targetstep
 passes it to the gbstep templates as `monitoring_sidecar_image`.
-Both values-default.yaml files render it as is; nothing about a registry is built in.
+The Helm chart's values-default.yaml renders it as is; nothing about a registry is built in.
 When it's unset, the Helm charts refuse to render a sidecar (`required`).
 """
 
@@ -40,11 +40,8 @@ _SIDECAR_TEMPLATES = [
 _IMAGE = "reg.example/ns/gb-sidecar-monitoring:t1"
 
 
-def test_both_backends_have_a_values_default():
-    assert {p.parents[1].name for p in _VALUES_DEFAULT} == {
-        "helm-charts",
-        "lsf_scripts",
-    }
+def test_only_the_helm_chart_has_a_values_default():
+    assert {p.parents[1].name for p in _VALUES_DEFAULT} == {"helm-charts"}
 
 
 @pytest.mark.parametrize("path", _VALUES_DEFAULT, ids=lambda p: p.parents[1].name)

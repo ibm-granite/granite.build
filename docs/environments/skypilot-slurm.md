@@ -325,7 +325,7 @@ targets:
         config:
           launcher_config:
             resources:
-              zone: gpu-high        # override the env's gpu partition
+              zone: <partition>     # override the env's partition
               accelerators: "H200:1"  # a GPU partition may need a GPU request (see below)
               # cluster: mycluster  # only if the environment doesn't already set one
 ```
@@ -348,7 +348,7 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
 
 ```yaml
         config:
-          zone: gpu-high            # override the partition
+          zone: <partition>         # override the partition
           launcher_config:
             resources:
               accelerators: "H200:1"  # still needed on such a GPU partition
