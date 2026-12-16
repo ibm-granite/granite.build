@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Runs the agentic tool-calling loop against any OpenAI-compatible chat
-completions endpoint — RITS, Ollama, OpenAI itself, or any self-hosted
-equivalent — via the existing LLMClient (services/llm_client.py), which
-already builds correct URLs/headers for each of those (RITS_API_KEY header +
-model-slug-in-path for RITS, Authorization: Bearer + plain /v1/chat/completions
-otherwise). What's added here is handling `tool_calls` in the response and
-looping — LLMClient.chat_completion() already threads a `tools` param into
-the request payload.
+completions endpoint via the existing LLMClient (services/llm_client.py),
+which builds the URL and auth header. What's added here is handling
+`tool_calls` in the response and looping — LLMClient.chat_completion()
+already threads a `tools` param into the request payload.
 
 Uses non-streaming chat_completion() once per loop round rather than
 extending chat_completion_stream() for real SSE token streaming — that would
@@ -56,9 +53,21 @@ class OpenAICompatProvider:
     PROVIDER_NAME = "openai_compatible"
 
     def __init__(
-        self, base_url: str, api_key: str, model: str, system_prompt: str
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        system_prompt: str,
+        api_key_header: str = "Authorization",
+        url_layout: str = "openai",
     ) -> None:
-        self._client = LLMClient(base_url=base_url, api_key=api_key, models=[model])
+        self._client = LLMClient(
+            base_url=base_url,
+            api_key=api_key,
+            models=[model],
+            api_key_header=api_key_header,
+            url_layout=url_layout,
+        )
         self.model = model
         self._system_prompt = system_prompt
 
@@ -117,7 +126,7 @@ class OpenAICompatProvider:
             for call in tool_calls:
                 # .get(), not [...] — some OpenAI-compatible endpoints
                 # (this provider's whole point is supporting less
-                # standardized ones — RITS, Ollama, self-hosted) can
+                # standardized ones — Ollama, self-hosted, gateways) can
                 # return a malformed tool_call; degrade to a clean tool
                 # error instead of an unhandled KeyError killing the turn.
                 call_id = call.get("id", "")

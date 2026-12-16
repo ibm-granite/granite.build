@@ -6,12 +6,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from gb_ui_backend.services.llm_client import URL_LAYOUTS
 from gbcommon.utils.env import parse_boolean
+
+# RFC 9110 field-name ("token") characters.
+_HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 # Default SQLite filename for the analytics database.
 # Stored in ~/.granite.build/ alongside gbserver's llmb-server.db.
@@ -33,7 +38,7 @@ def has_anthropic_chat_config() -> bool:
 
 
 def has_openai_compat_chat_config(config: "Config") -> bool:
-    return bool(config.resolved_chat_llm_base_url and config.resolved_chat_llm_api_key)
+    return bool(config.resolved_chat_llm_base_url)  # the key is optional
 
 
 class Config(BaseSettings):
@@ -78,7 +83,8 @@ class Config(BaseSettings):
         description="Streamable-HTTP MCP endpoint, e.g. http://localhost:3001/mcp",
     )
 
-    # LLM — any OpenAI-compatible endpoint. Empty = AI analysis disabled.
+    # LLM — any OpenAI-compatible endpoint. Empty URL = AI analysis disabled;
+    # empty key = no auth header.
     llm_base_url: str = Field(default="")
     llm_api_key: str = Field(default="")
     llm_models: str = Field(
@@ -86,6 +92,15 @@ class Config(BaseSettings):
         description="Comma-separated model IDs to try in order (first = preferred).",
     )
     llm_timeout: int = Field(default=60)
+    # See services/llm_client.py.
+    llm_api_key_header: str = Field(
+        default="Authorization",
+        description="Header carrying the key; 'Authorization' sends 'Bearer <key>', others the bare key.",
+    )
+    llm_url_layout: str = Field(
+        default="openai",
+        description="'openai' or 'slug-prefixed' (<base_url>/<slug>/v1/chat/completions).",
+    )
 
     # gbserver database (for AI data collector — optional)
     gbserver_db_url: str = Field(default="")
@@ -109,7 +124,7 @@ class Config(BaseSettings):
 
     # Chat assistant — a hand-rolled agentic tool-calling loop that calls
     # gbmcp's tools on the user's behalf, against either Claude directly or
-    # any OpenAI-compatible model API (RITS, Ollama, etc.).
+    # any OpenAI-compatible model API (Ollama, vLLM, a gateway, etc.).
     chat_backend: str = Field(
         default="tool_loop",
         description="Which ChatAgentBackend implementation to use (see services/chat_agents/).",
@@ -119,7 +134,7 @@ class Config(BaseSettings):
     # default, if unset) is entirely up to that backend/provider — for
     # tool_loop_backend.py's AnthropicProvider, it's an Anthropic model ID;
     # for its OpenAICompatProvider, it's an LLMClient-style model spec
-    # (plain Ollama tag, or RITS's "slug:full/name" form).
+    # (a plain model name, or the "slug:full/name" form).
     chat_model: str | None = Field(
         default=None,
         description="Model identifier passed to the active chat backend. Meaning is backend-specific.",
@@ -128,9 +143,42 @@ class Config(BaseSettings):
     # interactive agent may warrant a different/bigger model than the bulk
     # classification daemon), but falls back to them via the resolved_*
     # properties below so a single-model deployment doesn't need to
-    # configure the same RITS/Ollama endpoint twice.
+    # configure the same endpoint twice.
     chat_llm_base_url: str = Field(default="")
     chat_llm_api_key: str = Field(default="")
+    # Blank = inherit, but only along with the base URL: they describe the
+    # endpoint, so a separate chat endpoint gets the defaults.
+    chat_llm_api_key_header: str = Field(default="")
+    chat_llm_url_layout: str = Field(default="")
+
+    @field_validator("llm_url_layout", "chat_llm_url_layout", mode="before")
+    @classmethod
+    def _parse_url_layout(cls, v: object, info: ValidationInfo) -> object:
+        if isinstance(v, str):
+            v = v.strip()
+            if v == "":
+                # blank = unset: the default, or "inherit" for chat_
+                return "openai" if info.field_name == "llm_url_layout" else ""
+            if v not in URL_LAYOUTS:
+                raise ValueError(
+                    f"GB_UI_{str(info.field_name).upper()} must be one of {URL_LAYOUTS}, got {v!r}"
+                )
+        return v
+
+    @field_validator("llm_api_key_header", "chat_llm_api_key_header", mode="before")
+    @classmethod
+    def _parse_api_key_header(cls, v: object, info: ValidationInfo) -> object:
+        if isinstance(v, str):
+            v = v.strip()
+            if v == "":
+                return (
+                    "Authorization" if info.field_name == "llm_api_key_header" else ""
+                )
+            if not _HTTP_TOKEN.fullmatch(v):
+                raise ValueError(
+                    f"GB_UI_{str(info.field_name).upper()} is not a valid HTTP header name: {v!r}"
+                )
+        return v
 
     # Explicit provider selection — see tool_loop_backend.py's _build_provider().
     # None (unset/blank) auto-detects: the OpenAI-compatible endpoint wins if
@@ -186,7 +234,7 @@ class Config(BaseSettings):
 
     @property
     def ai_enabled(self) -> bool:
-        return self.ai_analysis_enabled and bool(self.llm_base_url and self.llm_api_key)
+        return self.ai_analysis_enabled and bool(self.llm_base_url)  # key optional
 
     @property
     def db_enabled(self) -> bool:
@@ -201,9 +249,21 @@ class Config(BaseSettings):
         return self.chat_llm_api_key or self.llm_api_key
 
     @property
+    def resolved_chat_llm_api_key_header(self) -> str:
+        if self.chat_llm_api_key_header:
+            return self.chat_llm_api_key_header
+        return "Authorization" if self.chat_llm_base_url else self.llm_api_key_header
+
+    @property
+    def resolved_chat_llm_url_layout(self) -> str:
+        if self.chat_llm_url_layout:
+            return self.chat_llm_url_layout
+        return "openai" if self.chat_llm_base_url else self.llm_url_layout
+
+    @property
     def chat_enabled(self) -> bool:
         # If neither Anthropic credential is set, any configured
-        # OpenAI-compatible endpoint (RITS, Ollama, ...) also enables chat —
+        # OpenAI-compatible endpoint (Ollama, vLLM, ...) also enables chat —
         # see tool_loop_backend.py's _build_provider() for the actual
         # provider-selection precedence (GB_UI_CHAT_PROVIDER if set, else
         # OpenAI-compatible wins auto-detection, falling back to Anthropic).
