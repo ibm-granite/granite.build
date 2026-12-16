@@ -107,7 +107,7 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
     """Return the NCCL/RDMA env-var set required for inter-node GDR over IB.
 
     Notes:
-        * ``NCCL_IB_HCA`` defaults to ``mlx5_0`` only. Some CCC nodes have
+        * ``NCCL_IB_HCA`` defaults to ``mlx5_0`` only. Some A100 nodes have
           ``mlx5_1`` Down — listing it forces NCCL to attempt the dark NIC.
           Pass a different value if both NICs are healthy on your fleet.
         * ``NCCL_SOCKET_IFNAME`` is **not** set by default. NCCL's bootstrap
@@ -435,7 +435,7 @@ def start_multinode_ray_cluster(
         user_group: LSF user group passed via ``-U`` (default ``infusion``).
         gpu_model: ``-gpu gmodel=...`` value (default A100 80GB).
         ib_hca: NCCL InfiniBand HCA list (``NCCL_IB_HCA``). Default is
-            ``mlx5_0`` because ``mlx5_1`` is Down on the CCC nodes we have
+            ``mlx5_0`` because ``mlx5_1`` is Down on the A100 nodes we have
             evidence for; widen to ``mlx5_0,mlx5_1`` if both are Active in
             your fleet (verify via ``ibstat`` in the worker pre-flight log).
         ib_ifname: Optional override for ``NCCL_SOCKET_IFNAME`` (the TCP
