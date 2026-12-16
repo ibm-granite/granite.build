@@ -10,7 +10,7 @@ site's SLURM login nodes over SSH and submits to its CPU partition: the step's
 default GPU partition. The command runs INSIDE a container image
 (`command_config.image` is set, so image_id resolves to docker:<image>), which on
 SLURM requires the Pyxis SPANK plugin on the site (unlike the bare-host local Docker
-fixture under test/integration/.../skypilot_slurm).
+fixture under test/integration/buildrunner/skypilot_slurm).
 
 The target declares real hf:// input and output alongside an env:// no-op pair, so
 buildrunner auto-queues an hfpull before and an hfpush after the command
