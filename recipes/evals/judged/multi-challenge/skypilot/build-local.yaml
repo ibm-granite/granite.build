@@ -40,7 +40,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
     multi-challenge-fetch:
       environment_uri: "space://environments/bash"

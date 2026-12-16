@@ -1,0 +1,175 @@
+granite.build:
+  name: distill-eval-smoke
+  # Smoke build for the teacher-divergence step on the SLURM cluster (SkyPilot / SLURM).
+  #
+  # SUCCESS proves the SLURM path: hfpull stages the teacher, student and dataset
+  # (HuggingFaceTB/everyday-conversations-llama3.1-2k, Apache-2.0), align builds
+  # the retagged tokenizer, a CPU-only Parquet-to-JSONL conversion turns the
+  # dataset's train_sft Parquet file into a .jsonl file, data-prep writes the
+  # eval split, and the eval step loads both models on a GPU and measures jsd,
+  # kld, rkld and entropy on the held-out corpus in one forward pass.
+  #
+  # Four targets because this step's inputs are both produced by the pipeline:
+  # the student must be a retagged model whose tokenizer agrees with the
+  # teacher's, and the corpus must be an eval split that data-prep writes. The
+  # dataset is converted first so data-prep receives the .jsonl file it
+  # requires.
+  targets:
+    align:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+        student:
+          uri: hf:///ibm-granite/granite-4.0-350m-base
+          type: model
+      outputs:
+        retagged_student:
+          uri: "env://{{ binding.path }}"
+          type: model
+        teacher_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+        student_overlay:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/distill/tokenizer-align
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                memory: 32
+            file_mounts:
+              gbtest/chat_template.jinja: __GBTEST_REPO_ROOT__/steps/train/distill/tokenizer-align/skypilot/test-data/granite_4_role_generation.jinja
+            align_config:
+              out_dir: align
+              chat_template: gbtest/chat_template.jinja
+              require_chatml: false
+
+    dataset-jsonl:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        hf_dataset:
+          uri: hf:///datasets/HuggingFaceTB/everyday-conversations-llama3.1-2k  # Apache-2.0, ungated
+          type: dataset
+      outputs:
+        dataset_jsonl:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                memory: 32
+            command_config:
+              image: quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a
+              command: |
+                set -e
+                pwd=$(pwd)
+                echo "dataset-jsonl on $(hostname)"
+                in_parquet="{{ bindings.hf_dataset.binding.path }}/data/train_sft-00000-of-00001.parquet"
+                out_jsonl="$pwd/dataset.jsonl"
+                echo "input parquet: $in_parquet"
+                test -f "$in_parquet" || { echo "ERROR: $in_parquet not found" >&2; exit 1; }
+                /stage/.venv/bin/python -I - "$in_parquet" "$out_jsonl" <<'PY'
+                import sys
+                import json
+                import pandas as pd
+                in_path = sys.argv[1]
+                out_path = sys.argv[2]
+                df = pd.read_parquet(in_path, engine="pyarrow")
+                if "messages" not in df.columns:
+                    print(f"ERROR: messages column missing, have {list(df.columns)}", file=sys.stderr)
+                    sys.exit(1)
+                n = 0
+                with open(out_path, "w") as out:
+                    for msgs in df["messages"]:
+                        if hasattr(msgs, "tolist"):
+                            msgs = msgs.tolist()
+                        obj = {"messages": msgs}
+                        json.dump(obj, out, ensure_ascii=False)
+                        out.write("\n")
+                        n += 1
+                if n == 0:
+                    print("ERROR: no rows written", file=sys.stderr)
+                    sys.exit(1)
+                print(f"wrote {n} rows to {out_path}")
+                PY
+                echo "GB_ARTIFACT_ID:dataset_jsonl GB_ARTIFACT_PATH:$out_jsonl"
+
+    corpus:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        tokenizer:
+          binding: align.retagged_student
+        source_dataset:
+          binding: dataset-jsonl.dataset_jsonl
+      outputs:
+        corpus:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/train/distill/data-prep
+          config:
+            poll_interval_seconds: 20
+            log_retrieval_interval_seconds: 20
+            compute_config:
+              num_nodes: 1
+              num_cpus_per_node: 1
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                memory: 32
+            corpus_config:
+              out_dir: corpus-smoke
+              max_length: 4096
+              max_examples: 64
+              eval_fraction: 0.25
+
+    eval-transfer-baseline:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        student:
+          binding: align.retagged_student
+        corpus:
+          binding: corpus.corpus
+        teacher:
+          uri: hf:///ibm-granite/granite-4.0-1b
+          type: model
+      outputs:
+        eval_metrics:
+          uri: "env://{{ binding.path }}"
+          type: fileset
+      steps:
+        - step_uri: space://steps/train/distill/teacher-divergence
+          config:
+            poll_interval_seconds: 30
+            log_retrieval_interval_seconds: 30
+            compute_config:
+              num_nodes: 1
+              num_gpus_per_node: 1
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                memory: 64
+            eval_config:
+              corpus: "{{ bindings.corpus.binding.path | replace('train.jsonl', 'eval.jsonl') }}"
+              output_dir: eval-baseline
+              metrics: "jsd,kld,rkld,entropy"
+              max_samples: 8
+              max_length: 4096
+              allow_tokenizer_mismatch: false

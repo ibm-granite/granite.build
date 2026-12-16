@@ -10,11 +10,9 @@ Tests are driven through the **Makefile** (which wraps `pytest`) and, for build-
 
 | Target | Use |
 |--------|-----|
-| `make venv` | Standalone venv (`[standalone,thirdparty,dev]`, no IBM Artifactory). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
+| `make venv` | Standalone venv (`[standalone,thirdparty,dev]`). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
 
-The IBM-only dependencies (`dmf-lib`, from IBM Artifactory) are installed by the internal add-on's
-own `make venv`, not by this repo. The old names
-(`standalone-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases of `make venv`.
+The old names (`standalone-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases of `make venv`.
 
 Then `source .venv/bin/activate`. Live tests take their secrets from the environment or a
 git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
@@ -23,9 +21,9 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 
 | Command | What it runs |
 |---------|--------------|
-| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not ibm and not extended"`, no infrastructure. |
-| `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not ibm"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
-| `make test-standalone` | Open-source CI suite — `test/unit`, no IBM infra. |
+| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure. |
+| `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not templated_cluster"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
+| `make test-standalone` | Open-source CI suite — `test/unit`, without the templated-cluster tests. |
 | `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
@@ -38,7 +36,7 @@ Pass any of these as `make VAR=value` to control a test run (they're `?=` defaul
 | Macro | Default | Effect |
 |-------|---------|--------|
 | `PYTEST_TEST_TARGETS` | `test` | The path(s) pytest runs (used by `.test`-based suites like `quick-tests`/`extended-tests`). |
-| `PYTEST_MARKERS` | per-suite | The `-m` marker expression (e.g. `"not ibm and not extended"`). |
+| `PYTEST_MARKERS` | per-suite | The `-m` marker expression (e.g. `"not templated_cluster and not extended"`). |
 | `GBTEST_MODE` | per-suite | `mock` or `live`. |
 | `PYTEST_NUM_TEST_PROC` | `auto` | xdist worker count (`-n`); use `0` or `1` to disable parallelism when debugging. |
 | `PYTEST_DIST_MODE` | `loadgroup` | xdist distribution (`--dist`). |
@@ -80,7 +78,7 @@ pytest -s test/unit/space
 # a single file, class, or method (fastest feedback)
 pytest -s test/unit/space/test_space_config.py::TestSpaceConfig::test_load
 # select by marker
-pytest -s -m "not ibm and not extended" test/unit
+pytest -s -m "not templated_cluster and not extended" test/unit
 ```
 
 `--dist=loadgroup` keeps tests tagged `@pytest.mark.xdist_group(name=…)` on the same worker (so a group
@@ -91,15 +89,15 @@ that shares state doesn't split across processes).
 Tests are tagged with markers (declared in `pyproject.toml`); suites select tests with `-m` expressions.
 The two you'll reach for most:
 
-- **`ibm`** — requires **IBM infrastructure**: IBM's network, clusters or accounts. Here that is
-  only the build tests that run on BlueVela: the integration tests under
-  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step tests.
-  Open-source and standalone runs exclude these with `-m "not ibm"`. Running them needs the
-  [IBM-infrastructure env vars](#test-modes-and-environment-variables) below.
-- **`ibm_extra(<module>, ...)`** — needs an optional package (e.g.
-  `kubernetes_asyncio`, from the `thirdparty` extra), not IBM infrastructure. Without the named module the test is
-  skipped with that reason, so a venv without it needs no `-m` filter; `-m "not ibm_extra"`
-  lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `ibm_extra("kubernetes_asyncio")`.
+- **`templated_cluster`**: runs on a cluster you configure with `make templated-envs`, which the
+  repo cannot start for you. These are the integration tests under
+  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
+  on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
+  needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
+- **`optional_module(<module>, ...)`** — needs an optional package (e.g.
+  `kubernetes_asyncio`, from the `thirdparty` extra). Without the named module the test is
+  skipped with that reason, so a venv without it needs no `-m` filter; `-m "not optional_module"`
+  lists what it can run. `requires_k8s` in `test/libgbtest/constants.py` is `optional_module("kubernetes_asyncio")`.
 - **`extended`** — slow / real-infrastructure tests (defined as `extended_testing_only = pytest.mark.extended`
   in [`test/libgbtest/constants.py`](../../test/libgbtest/constants.py)). The fast suites run `-m "not extended"`;
   `make extended-tests` (or `pytest -m extended`) includes them. There is **no enable-flag environment
@@ -130,11 +128,12 @@ The run-relevant environment variables:
 | `GBTEST_ENV_FILE` | The env file to load the live test secrets from, instead of `<repo>/.env.test` (see [Live test secrets](#live-test-secrets)). |
 | `GBTEST_STANDALONE_ENVIRONMENT` | On a standalone server, which environment's HF resource group pushes target. The **source** default is empty, i.e. the production `gbspace-public` a real standalone user must get; `test/conftest.py` defaults it to `STAGING` for any pytest run, so tests push to a group the CI token can write. Set it explicitly (including to empty) to override. |
 | `GBTEST_ENABLE_MANUAL_TESTS` | Set to `1` to run tests marked `@manual_testing_only` (from `libgbtest.constants`) — manual-only tests that depend on external, possibly-unpushed resources (private repos, unpushed assets steps, cluster SSH, real secrets). Skipped otherwise, including in CI. See the test's docstring for its specific prerequisites. |
-| **IBM infrastructure** | For `ibm`-marked / live-cluster tests: |
+| **Live clusters** | For `templated_cluster`-marked / live-cluster tests: |
 | `GBSERVER_IMAGE_TAG` | The gbserver build-runner image tag to run against. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | The monitoring sidecar image tag. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
+| `GBSERVER_IMAGE_REPOSITORY` | The registry path of the gbserver image you pushed, without tag (e.g. `quay.io/my-org/gbserver`); the sidecar is taken from `gb-sidecar-monitoring` beside it ([Images](../configuration/deployment.md#images)). No registry is built in, so the `make` test targets don't set it. K8s build tests (`@requires_k8s_image_tags`) are skipped unless it is set. |
 
-For the IBM-infra tags, the Makefile prints ready-to-`source` lines (`export GBSERVER_IMAGE_TAG=…` /
+For these image tags, the Makefile prints ready-to-`source` lines (`export GBSERVER_IMAGE_TAG=…` /
 `export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=…`) derived from the current git commit — use those so tests
 run against the image you built.
 
@@ -278,7 +277,7 @@ test/
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
 │   ├── messaging/         # NATS / RabbitMQ messaging
 │   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials;
-│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.ibm, templated envs)
+│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
 └── e2e/                   # end-to-end
 ```
 
@@ -373,7 +372,7 @@ make stop-rabbitmq
 Some build tests run on a real cluster through a **templated environment**: one each developer
 renders from their own parameter file, because the repo ships only its template (see
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
-are the BlueVela tests:
+are the real-cluster tests:
 
 - the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
 - the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
@@ -396,10 +395,10 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypil
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
-# its published copy, or an integration test, by path: no make test target selects `ibm`
+# its published copy, or an integration test, by path: no make test target selects `templated_cluster`
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/steps/aux/byoc/skypilot/slurm-templated/
-GBTEST_MODE=live .venv/bin/pytest -m ibm test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/steps/aux/byoc/skypilot/slurm-templated/
+GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
@@ -408,8 +407,28 @@ and the `make templated-envs` command (`requires_templated_env` in
 build will use, so a test that points `GB_HOME_DIR` elsewhere is checked against that home. They
 also skip on the CI/CD hosts (`RUNNING_IN_CICD=true`), which have no cluster credentials.
 
-Run BlueVela tests from one clone at a time: two runs at once share the per-user
+Run these tests from one clone at a time: two runs at once share the per-user
 `~/.sky/config.yaml` (ibm-granite/granite.build#878).
+
+## Build-test fixture placeholders
+
+Like the `__GBTEST_HF_PUSH_ORG__` / `__GBTEST_HF_PUSH_RUN__` placeholders in
+`test/libgbtest/hfpush.py` (replaced at run time with the push org and a per-run
+suffix) and `__GBTEST_S3_RUN__` in `test/libgbtest/s3.py`, a fixture may mount a
+local test-data file via SkyPilot `file_mounts` with
+`__GBTEST_REPO_ROOT__/path/to/file` (see `test/libgbtest/fixture_render.py` for
+`repo_root()` and `GBTEST_REPO_ROOT`). The harness renders the `build.yaml`
+automatically before the build runs — in
+`test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`), which every build
+test that goes through the harness's build-test runner passes — so fixtures do
+not need their own rendering and the same replacement covers pytest classes,
+published copies, step-local tests, and the `gbtest` CLI. A test that calls
+`_run_build_test_build` directly instead (for example
+`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
+keeps the literal placeholder. The only file currently mounted this way is the
+distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
+template.
 
 ## Build-level tests: `gbtest`
 

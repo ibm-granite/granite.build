@@ -37,7 +37,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
     hle-tools:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -74,6 +74,6 @@ granite.build:
                   - env_name: HF_TOKEN
             launcher_config:
               resources:
-                zone: "$${CPU_QUEUE}"
+                zone: "$${CPU_PARTITION}"
                 memory: $${SCORE_MEMORY}
                 cpus: "$${SCORE_CPUS}"

@@ -185,7 +185,7 @@ class TestSshMerge:
         dest = tmp_path / ".slurm" / "config"
         dest.parent.mkdir(parents=True)
         original = (
-            "Host bluevela\n"
+            "Host mycluster\n"
             "    HostName login3.example.com\n"
             "    User svc\n"
             "    IdentityFile ~/.ssh/k\n"
@@ -194,7 +194,7 @@ class TestSshMerge:
         dest.write_text(original, encoding="utf-8")
         # Same directives, different field order in the env — still equivalent.
         host = _host(
-            "bluevela",
+            "mycluster",
             IdentitiesOnly="yes",
             User="svc",
             HostName="login3.example.com",
@@ -391,13 +391,13 @@ class TestIdentityKey:
     _PEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END-----"
 
     def _materialize(self, tmp_path, secrets, **directives):
-        ssh = ClusterSshConfigs(slurm=[_host("bluevela", **directives)])
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", **directives)])
         sc.materialize("sky-slurm", ssh, None, None, secrets, home=tmp_path)
         return tmp_path / ".slurm" / "config"
 
     def test_writes_keyfile_and_rewrites_identityfile(self, tmp_path):
         dest = self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         text = _read(dest)
         assert "IdentityKey" not in text  # directive replaced
@@ -411,11 +411,11 @@ class TestIdentityKey:
 
     def test_idempotent_same_key(self, tmp_path):
         dest = self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         first = _read(dest)
         self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         assert _read(dest) == first  # stable content-addressed path, no churn
 
@@ -424,13 +424,13 @@ class TestIdentityKey:
         # instead of colliding. This is the stale-config bug fix — previously this
         # raised and required a manual file delete.
         self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         dest = self._materialize(
             tmp_path,
-            {"BV_KEY": "-----DIFFERENT KEY-----"},
+            {"SITE_KEY": "-----DIFFERENT KEY-----"},
             HostName="h",
-            IdentityKey="BV_KEY",
+            IdentityKey="SITE_KEY",
         )
         text = _read(dest)
         new_key = next(
@@ -444,14 +444,14 @@ class TestIdentityKey:
         with pytest.raises(ValueError):
             self._materialize(
                 tmp_path,
-                {"BV_KEY": self._PEM},
+                {"SITE_KEY": self._PEM},
                 IdentityFile="~/.ssh/k",
-                IdentityKey="BV_KEY",
+                IdentityKey="SITE_KEY",
             )
 
     def test_empty_resolved_key_raises(self, tmp_path):
         with pytest.raises(ValueError):
-            self._materialize(tmp_path, {"BV_KEY": ""}, IdentityKey="BV_KEY")
+            self._materialize(tmp_path, {"SITE_KEY": ""}, IdentityKey="SITE_KEY")
 
     def test_unresolved_secret_name_raises(self, tmp_path):
         # No matching secret: IdentityKey names a secret that is not defined
@@ -460,20 +460,20 @@ class TestIdentityKey:
         # failure much later (hidden behind max_retries).
         with pytest.raises(ValueError, match="not defined in this space") as exc:
             sc._materialize_identity_keys(
-                [_host("bluevela", IdentityKey="BV_SSH_PRIVATE_KEY")],
+                [_host("mycluster", IdentityKey="CLUSTER_SSH_PRIVATE_KEY")],
                 "slurm",
                 {},
                 tmp_path,
             )
         msg = str(exc.value)
-        assert "bluevela" in msg and "BV_SSH_PRIVATE_KEY" in msg
+        assert "mycluster" in msg and "CLUSTER_SSH_PRIVATE_KEY" in msg
 
     def test_key_contents_not_logged(self, tmp_path, caplog):
         import logging
 
         with caplog.at_level(logging.DEBUG):
             self._materialize(
-                tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+                tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
             )
         assert "abc123" not in caplog.text
 
@@ -504,7 +504,7 @@ def _cert_text(valid_to, principals):
 
 class TestStepCert:
     def _materialize(self, tmp_path, cert_descriptions, **directives):
-        ssh = ClusterSshConfigs(slurm=[_host("bluevela", **directives)])
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", **directives)])
         return self._materialize_multi(tmp_path, ssh, cert_descriptions)
 
     def _materialize_multi(self, tmp_path, ssh, cert_descriptions, monkeypatch=None):
@@ -532,7 +532,7 @@ class TestStepCert:
         text = _read(dest)
         assert "IdentityStepCert" not in text
         assert "IdentityFile" not in text
-        assert "Host bluevela" in text and "User granitebuild" in text
+        assert "Host mycluster" in text and "User granitebuild" in text
 
     def test_no_certs_loaded_raises(self, tmp_path):
         with pytest.raises(StepCertExpiredError):
@@ -562,7 +562,7 @@ class TestStepCert:
             IdentityStepCert=True,
         )
         text = _read(dest)
-        assert "Host bluevela" in text
+        assert "Host mycluster" in text
 
     def test_both_identitykey_and_stepcert_raises(self, tmp_path):
         with pytest.raises(ValueError):
@@ -570,7 +570,7 @@ class TestStepCert:
                 tmp_path,
                 [],
                 User="granitebuild",
-                IdentityKey="BV_KEY",
+                IdentityKey="SITE_KEY",
                 IdentityStepCert=True,
             )
 
@@ -600,7 +600,10 @@ class TestStepCert:
         ssh = ClusterSshConfigs(
             slurm=[
                 _host(
-                    "bluevela", HostName="h", User="granitebuild", IdentityStepCert=True
+                    "mycluster",
+                    HostName="h",
+                    User="granitebuild",
+                    IdentityStepCert=True,
                 )
             ]
         )
@@ -710,15 +713,15 @@ class TestStepCert:
         ssh = ClusterSshConfigs(
             slurm=[
                 _host(
-                    "bluevela",
+                    "mycluster",
                     HostName="h",
                     User="granitebuild",
-                    IdentityKey="BV_KEY",
+                    IdentityKey="SITE_KEY",
                     IdentityStepCert=False,
                 )
             ]
         )
-        sc.materialize("sky-slurm", ssh, None, None, {"BV_KEY": pem}, home=tmp_path)
+        sc.materialize("sky-slurm", ssh, None, None, {"SITE_KEY": pem}, home=tmp_path)
         text = _read(tmp_path / ".slurm" / "config")
         assert "IdentityStepCert" not in text
         assert "IdentityFile" in text
@@ -728,7 +731,7 @@ class TestStepLoadedCerts:
     """``_step_loaded_certs`` decodes the *agent* listing — which holds every
     identity, not only certificates. A plain key loaded alongside the cert must
     be skipped, not crash the launch (reproduces a real failure: an agent
-    holding ``hew@bluevela-personal`` plus a valid ECDSA cert made every
+    holding ``user@laptop-personal`` plus a valid ECDSA cert made every
     ``IdentityStepCert`` launch die with ``ssh-keygen -L`` exit 1)."""
 
     _PLAIN = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIplainkeynotacert hew@laptop"
@@ -850,7 +853,7 @@ class TestHostnameCandidates:
         # A list HostName is written to ~/.<cloud>/config as a single scalar.
         monkeypatch.setattr(sc.random, "shuffle", lambda seq: None)
         ssh = ClusterSshConfigs(
-            slurm=[_host("bluevela", HostName=list(self._NODES), User="gb")]
+            slurm=[_host("mycluster", HostName=list(self._NODES), User="gb")]
         )
         sc.materialize_ssh_for_cloud("sky-slurm", ssh, {}, "slurm", home=tmp_path)
         text = _read(tmp_path / ".slurm" / "config")
@@ -877,10 +880,10 @@ class TestHostnameCandidates:
 
     def test_read_managed_hostnames_round_trips(self, tmp_path):
         # The written HostName is read back per alias so a later launch can be sticky.
-        ssh = ClusterSshConfigs(slurm=[_host("bluevela", HostName="login2.ex.com")])
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", HostName="login2.ex.com")])
         sc.materialize_ssh_for_cloud("sky-slurm", ssh, {}, "slurm", home=tmp_path)
         assert sc._read_managed_hostnames("slurm", home=tmp_path) == {
-            "bluevela": "login2.ex.com"
+            "mycluster": "login2.ex.com"
         }
 
     def test_read_managed_hostnames_absent_file_is_empty(self, tmp_path):
@@ -895,16 +898,16 @@ class TestHostnameSecretResolution:
 
     def test_scalar_secret_expands_to_candidates(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName="BV_LOGIN_NODES", User="root")],
-            {"BV_LOGIN_NODES": "login1.ex.com,login2.ex.com"},
+            [_host(HostName="LOGIN_NODES", User="root")],
+            {"LOGIN_NODES": "login1.ex.com,login2.ex.com"},
         )
         assert hosts[0]["HostName"] == ["login1.ex.com", "login2.ex.com"]
         assert hosts[0]["User"] == "root"  # other directives untouched
 
     def test_secret_whitespace_separated(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName="BV_NODES")],
-            {"BV_NODES": "login1.ex.com login2.ex.com\nlogin3.ex.com"},
+            [_host(HostName="SITE_NODES")],
+            {"SITE_NODES": "login1.ex.com login2.ex.com\nlogin3.ex.com"},
         )
         assert hosts[0]["HostName"] == [
             "login1.ex.com",
@@ -914,8 +917,8 @@ class TestHostnameSecretResolution:
 
     def test_list_items_secret_or_literal(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName=["BV_LOGIN_A", "login2.ex.com"])],
-            {"BV_LOGIN_A": "login1.ex.com"},
+            [_host(HostName=["LOGIN_A", "login2.ex.com"])],
+            {"LOGIN_A": "login1.ex.com"},
         )
         assert hosts[0]["HostName"] == ["login1.ex.com", "login2.ex.com"]
 
@@ -933,14 +936,14 @@ class TestHostnameSecretResolution:
         import logging
 
         with caplog.at_level(logging.WARNING):
-            hosts = sc._resolve_hostname_secrets([_host(HostName="BV_LOGIN_NODES")], {})
+            hosts = sc._resolve_hostname_secrets([_host(HostName="LOGIN_NODES")], {})
         assert "looks like a secret name" in caplog.text
-        assert hosts[0]["HostName"] == ["BV_LOGIN_NODES"]  # literal fallback
+        assert hosts[0]["HostName"] == ["LOGIN_NODES"]  # literal fallback
 
     def test_empty_resolution_raises(self):
         with pytest.raises(ValueError):
             sc._resolve_hostname_secrets(
-                [_host(HostName="BV_EMPTY")], {"BV_EMPTY": "  ,  "}
+                [_host(HostName="SITE_EMPTY")], {"SITE_EMPTY": "  ,  "}
             )
 
     def test_materialize_resolves_hostname_and_user_secrets(
@@ -951,11 +954,11 @@ class TestHostnameSecretResolution:
         # User secret resolves at render time like any other directive.
         monkeypatch.setattr(sc.random, "shuffle", lambda seq: None)  # keep order
         ssh = ClusterSshConfigs(
-            slurm=[_host("bluevela", HostName="BV_LOGIN_NODES", User="BV_LOGIN_USER")]
+            slurm=[_host("mycluster", HostName="LOGIN_NODES", User="LOGIN_USER")]
         )
         secrets = {
-            "BV_LOGIN_NODES": "login1.ex.com,login2.ex.com",
-            "BV_LOGIN_USER": "granitebuild",
+            "LOGIN_NODES": "login1.ex.com,login2.ex.com",
+            "LOGIN_USER": "granitebuild",
         }
         sc.materialize_ssh_for_cloud("sky-slurm", ssh, secrets, "slurm", home=tmp_path)
         text = _read(tmp_path / ".slurm" / "config")

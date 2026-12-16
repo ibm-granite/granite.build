@@ -5,7 +5,7 @@
 """Unit tests for gbcli cleanup service.
 
 Ported from gbcli-upstream test/unit_tests/services/test_cleanup.py. Filesystem and
-GitHub collaborators are mocked — no IBM infrastructure required.
+GitHub collaborators are mocked — no external services required.
 
 The path-resolution helpers read ``GB_CONFIG`` live via ``get_local_gb_config()``.
 Outside CLI invocation ``configureGBWorkingEnv()`` never runs, so we point
@@ -76,7 +76,7 @@ class TestCleanup(unittest.TestCase):
     ):
         mock_get_user.return_value = MagicMock(login="login")
         mock_resolve_space.return_value = {
-            "git_repo_uri": "https://github.ibm.com/granite-dot-build/test-space"
+            "git_repo_uri": "https://ghe.example.com/example-org/test-space"
         }
         mock_get_forks.return_value = (
             [

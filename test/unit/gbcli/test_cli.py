@@ -5,7 +5,7 @@
 """Unit tests for the gbcli CLI entry point.
 
 Ported from gbcli-upstream test/unit_tests/test_cli.py. Fully mocked / in-process
-via Click's CliRunner — no IBM infrastructure required.
+via Click's CliRunner — no external services required.
 """
 
 import pytest

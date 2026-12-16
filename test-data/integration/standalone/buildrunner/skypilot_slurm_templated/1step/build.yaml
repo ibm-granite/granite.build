@@ -1,9 +1,9 @@
 granite.build:
   name: skypilot-slurm-templated-command
-  # Single command-step target on BlueVela SLURM (via Skypilot) that runs the
+  # Single command-step target on the site's SLURM (via Skypilot) that runs the
   # command INSIDE a container (command_config.image is set, so image_id resolves
   # to docker:<image>) — the SLURM containerized path, which needs the Pyxis SPANK
-  # plugin that BlueVela provides. The command is CPU-only, so the step sets
+  # plugin that the site provides. The command is CPU-only, so the step sets
   # its zone to the environment's CPU partition ({{ environment.variables.CPU_PARTITION }},
   # composed by gbserver into infra=slurm/<cluster>/<partition>), overriding the
   # environment's default GPU partition, which may reject GPU-less jobs.
@@ -71,7 +71,7 @@ granite.build:
               image: quay.io/itsme/debian:slim
               # Writes a REAL file so the hf push has something to upload (an
               # empty/missing source fails hfpush). The output goes into a
-              # RELATIVE `out/` dir: on bluevela the env's shared_workdir means
+              # RELATIVE `out/` dir: where set, the env's shared_workdir means
               # gbserver cd's every step into the same per-run $GB_BUILD_WORKDIR
               # on the shared FS, so a relative path written here is visible to
               # the separate hfpush job (a different SLURM node). An absolute
@@ -82,12 +82,12 @@ granite.build:
                 pwd=$(pwd);
                 test -e "{{ bindings.hf_input.binding.path }}";
                 mkdir -p out out2;
-                echo "slurm-run target on bluevela cpu partition";
+                echo "slurm-run target on the cpu partition";
                 echo "hf input path: {{ bindings.hf_input.binding.path }}";
                 echo "env fs input path: {{ bindings.env_input.binding.path }}";
                 echo '{"artifact": "hf_output", "produced_by": "slurm-run"}' > out/result.json;
                 echo '{"artifact": "env_output", "produced_by": "slurm-run"}' > out2/result.json;
                 echo "GB_ARTIFACT_ID:hf_output GB_ARTIFACT_PATH:$pwd/out";
                 echo "GB_ARTIFACT_ID:env_output GB_ARTIFACT_PATH:$pwd/out2"
-            # The environment's cluster (bluevela) resolves the infra; the
+            # The environment's cluster (its CLUSTER parameter) resolves the infra; the
             # CPU-partition `zone` above picks the partition.

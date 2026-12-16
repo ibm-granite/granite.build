@@ -36,7 +36,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
     flores200:
       environment_uri: "$${ENVIRONMENT_URI}"
@@ -72,5 +72,5 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}"
-                zone: "$${QUEUE}"
+                zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}

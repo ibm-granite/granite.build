@@ -191,15 +191,15 @@ backend is reachable:
 > build.yaml). Nothing exercises a two-target `env://` handoff end to end now; restore the
 > two-target form from git history if a handoff regression is ever suspected.
 
-> **Image mode is covered only on BlueVela**, not by `make test`: the local Docker SLURM
+> **Image mode is covered only on a real SLURM site with Pyxis** (the `slurm-templated` tests), not by `make test`: the local Docker SLURM
 > cluster has no Pyxis SPANK plugin and so cannot run container images at all, and the
 > current aws and kube fixtures are bare-node. Kube runs images natively, so a kube image
 > fixture is the natural local home for this coverage; it needs a public-DPK image built
 > for the kind node's architecture (arm64 on Apple Silicon) and Debian/Ubuntu-based or
 > carrying SkyPilot's bootstrap packages (see docs/environments/skypilot-kubernetes.md,
 > "Custom images"). An image for this step must
-> provide **public** DPK (`dpk_<transform>.runtime`), not IBM-internal DPK, whose module
-> names differ.
+> provide **public** DPK (`dpk_<transform>.runtime`); a DPK build with other module
+> names fails.
 
 > Container images require the Pyxis SPANK plugin on SLURM/LSF, which the local Docker
 > SLURM cluster does not have — so the slurm fixtures leave `dpk_image` empty and run on the

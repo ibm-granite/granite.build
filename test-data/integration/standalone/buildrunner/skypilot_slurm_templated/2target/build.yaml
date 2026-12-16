@@ -1,9 +1,9 @@
 granite.build:
   name: skypilot-slurm-templated-hf-2target-test
-  # Two targets on BlueVela SLURM (via Skypilot) running the generic `command`
+  # Two targets on the site's SLURM (via Skypilot) running the generic `command`
   # step: BOTH `first` and `second` run INSIDE a container image
   # (`command_config.image` set → image_id docker:<image>), the SLURM
-  # containerized path that needs the Pyxis SPANK plugin BlueVela provides.
+  # containerized path that needs the Pyxis SPANK plugin the site provides.
   # Both commands are CPU-only, so each step sets its zone to the environment's CPU
   # partition (overriding its default GPU partition, which may reject GPU-less jobs).
   # Unlike the env_local no-op tests, these targets use hf:// URIs for their
@@ -46,7 +46,7 @@ granite.build:
             command_config:
               image: quay.io/itsme/debian:slim
               # Runs INSIDE a container (image set → image_id docker:<image>), the
-              # SLURM containerized path that needs the Pyxis SPANK plugin BlueVela
+              # SLURM containerized path that needs the Pyxis SPANK plugin the site
               # provides. Verifies the hf-pulled `input_model` arrived on the node
               # (`set -e` + `test -e`, mirroring `second`) so a missing bound input
               # is a hard error rather than a silently-tolerated echo.
@@ -60,12 +60,12 @@ granite.build:
               command: >-
                 set -e;
                 pwd=$(pwd);
-                echo "first target on bluevela cpu partition";
+                echo "first target on the cpu partition";
                 echo "hf input path: {{ bindings.input_model.binding.path }}";
                 test -e "{{ bindings.input_model.binding.path }}";
                 file=out1.json; echo '{"artifact": "out1", "produced_by": "first"}' > $file;
                 echo "GB_ARTIFACT_ID:out1 GB_ARTIFACT_PATH:$pwd/$file"
-            # The environment's cluster (bluevela) resolves the infra; the
+            # The environment's cluster (its CLUSTER parameter) resolves the infra; the
             # CPU-partition `zone` above picks the partition.
     second:
       environment_uri: space://home/environments/skypilot-slurm

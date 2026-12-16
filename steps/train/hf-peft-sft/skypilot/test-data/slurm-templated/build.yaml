@@ -1,12 +1,12 @@
 granite.build:
   name: skypilot-slurm-templated-hf-peft-sft
-  # HF-PEFT SFT on IBM BlueVela over SLURM: the two SHARDED paths, each on two
+  # HF-PEFT SFT on a SLURM site: the two SHARDED paths, each on two
   # H200s. SUCCESS proves: hfpull steps stage inputs onto shared /proj, the image
   # runs under Pyxis from the shared .sqsh cache, LoRA trains under FSDP on a
   # BOUND dataset and QLoRA under DeepSpeed ZeRO-3 on HF-id data, ClearML tracks
   # in offline mode, and each `adapter` artifact is registered.
   #
-  # The base model is SmolLM2-135M, not -Instruct as on aws: BlueVela's hfpull runs
+  # The base model is SmolLM2-135M, not -Instruct as on aws: the site's hfpull runs
   # in a 1 GiB cpu-partition cgroup and pulls the whole repo, and the Instruct repo's
   # 1.7 GB of onnx exports get it OOM-killed. TRL clones the Instruct chat template.
   targets:

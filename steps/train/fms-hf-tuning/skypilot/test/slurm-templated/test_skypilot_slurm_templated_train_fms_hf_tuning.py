@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""fms-hf-tuning end to end on IBM BlueVela SLURM (gpu-mid, two H200s per target).
+"""fms-hf-tuning end to end on a SLURM site (gpu-mid, two H200s per target).
 
 SUCCESS proves the SLURM path under fms-hf-tuning's FSDP1 defaults: LoRA on a
 bound dataset (a non-empty adapter: the step refuses a 0-tensor one, the
@@ -10,13 +10,12 @@ onto shared /proj, the image runs under Pyxis from the shared .sqsh cache, and
 each `model` artifact plus the peft_method/fms_hf_tuning_version metadata are
 recorded.
 
-IBM infrastructure through the local space, so marked `ibm`. Skips unless
-``~/.ssh/ibm-bluevela.key`` exists on the host — the key the shared environment's
-``BV_SSH_PRIVATE_KEY`` space secret is created from
-(``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``);
-the environment resolves the secret, never an on-host path, so the space this
-test runs in must hold that secret. Also skips in CI/CD, which has no key on
-the host. The image comes from the environment's shared .sqsh cache
+A templated cluster reached through the local space, so marked `templated_cluster`. Skips until
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and
+in CI/CD. The environment authenticates with the space secret its parameter
+file's ``SSH_KEY_SECRET`` names (``CLUSTER_SSH_PRIVATE_KEY`` in the example
+parameters), so the space this test runs in must hold that secret.
+The image comes from the environment's shared .sqsh cache
 (slurm_image_cache): a cold cache imports it once in a CPU job before the
 GPU job starts.
 """
@@ -31,7 +30,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
@@ -39,7 +38,7 @@ pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
 @requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmTemplatedTrainFmsHfTuning(AbstractYamlBuildRunnerTest):
-    """fms-hf-tuning step: LoRA and full fine-tuning under FSDP end to end on BlueVela SLURM."""
+    """fms-hf-tuning step: LoRA and full fine-tuning under FSDP end to end on a SLURM site."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""

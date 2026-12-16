@@ -232,7 +232,7 @@ class TestBaseOrder:
 
     def test_sibling_env_copy_in_earlier_base_is_not_a_candidate(self, tmp_path):
         """A copy in another env's ``steps/`` dir doesn't serve the active env,
-        even from an earlier base: the BlueVela env gets its own copy, not the
+        even from an earlier base: the site env gets its own copy, not the
         aws env's copy from a base listed first."""
         space_root = tmp_path / "space"
         space_root.mkdir()
@@ -241,7 +241,7 @@ class TestBaseOrder:
         _write_step(aws / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _write_env(aws, "Skypilot", "aws")
         assets = tmp_path / "assets"
-        env_dir = assets / "environments" / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = assets / "environments" / "skypilot" / "lsf" / "mysite"
         own = _write_step(env_dir / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _set_bases(space_root, gbtest, assets)
 
@@ -430,7 +430,7 @@ class TestBaseOrder:
             ["Skypilot"],
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, repo)
 
@@ -450,7 +450,7 @@ class TestBaseOrder:
             shared / "environments" / "skypilot" / "steps" / "digit", ["Skypilot"]
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, shared)
 
@@ -712,7 +712,7 @@ class TestEnvFolderOwnership:
         base = tmp_path / "assets"
         _write_step(base / "skypilot" / "steps" / "x", ["Skypilot"])
         _write_step(base / "skypilot" / "lsf" / "steps" / "x", ["Skypilot"])
-        env_dir = base / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = base / "skypilot" / "lsf" / "mysite"
         env_dir.mkdir(parents=True)
         _set_bases(base)
 
@@ -2018,21 +2018,21 @@ class TestResolveBaseUris:
         assert out == "file:///abs/assets"
 
     def test_non_file_scheme_passes_through(self):
-        git_uri = "git://github.ibm.com/org/repo"
+        git_uri = "git://ghe.example.com/org/repo"
         assert _resolve_one_base_uri(git_uri, None, git_uri) == git_uri
 
     def test_space_dir_none_for_non_local_uri(self):
-        assert _space_dir_from_uri("git://github.ibm.com/org/repo") is None
+        assert _space_dir_from_uri("git://ghe.example.com/org/repo") is None
 
     def test_relative_base_with_nonlocal_space_raises(self):
         """The non-local ValueError path: a relative base_uri has no anchor
         when the space URI is not a local file:// URI."""
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError, match="Cannot resolve relative base_uri"):
             _resolve_base_uris(["../assets"], _space(space_uri))
 
     def test_relative_file_uri_with_nonlocal_space_raises(self):
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError) as exc:
             _resolve_one_base_uri("file://rel/path", None, space_uri)
         # Error names both the offending entry and the space URI.

@@ -1,3 +1,0 @@
-spaces:
-- name: "public"
-  git_repo_uri: "https://github.ibm.com/granite-dot-build/gbspace-public-dev"

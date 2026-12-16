@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """How precompute_logits loads the teacher: which device, which dtype, under transformers 5.16+.
 
-The teacher-logits build test on dev-676-5e931046 died in the lm_head probe with
+A teacher-logits build test died in the lm_head probe with
 "Expected all tensors to be on the same device, but got mat2 is on cpu": transformers 5.16+
 turns a bare tp_plan="auto" into DistributedConfig(tp_size=None), discards the caller's
 device_mesh, and at tp_size 1 places nothing, so the teacher stayed on the CPU. No test

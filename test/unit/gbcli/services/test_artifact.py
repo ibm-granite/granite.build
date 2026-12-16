@@ -5,7 +5,7 @@
 """Unit tests for gbcli artifact service status updates.
 
 Ported from gbcli-upstream test/unit_tests/services/test_artifact.py. All
-collaborators are mocked — no IBM infrastructure required.
+collaborators are mocked — no external services required.
 
 Adapted to the current API: ``update_artifact(github_token, artifact_id, ...)`` takes
 the user token as its first positional argument and authenticates via

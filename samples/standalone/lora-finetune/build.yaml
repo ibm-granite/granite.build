@@ -6,9 +6,8 @@ granite.build:
   #               and registers its `generation` output
   # A downstream target declares its dependency by binding one of its inputs to
   # an upstream target's output (`binding: <target>.<output>`). gbserver runs
-  # `finetune` first, then schedules `inference` once the adapter is available —
-  # the same pattern multi-target builds use on K8s (see the repo's digit/sage
-  # pipelines, e.g. samples/tests/digit-tuning-fmeval/build.yaml).
+  # `finetune` first, then schedules `inference` once the adapter is available.
+  # Multi-target builds use the same pattern on every environment.
   targets:
     # ── Target 1: train the LoRA adapter ───────────────────────────────
     finetune:
