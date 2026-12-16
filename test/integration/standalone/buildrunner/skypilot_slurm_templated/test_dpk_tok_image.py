@@ -5,7 +5,8 @@
 Runs the shared `dpk` step's ``tokenization2arrow`` transform against the site
 SLURM environment (space://home/environments/skypilot-slurm, cpu partition)
 with ``dpk_config.dpk_image`` set to a prebaked DPK image the tester provides
-(``GBTEST_DPK_TOKENIZATION_IMAGE``; see below). This is the real-cluster counterpart of the step's own local fixture at
+(``GBTEST_DPK_TOKENIZATION_IMAGE``; see below). This is the real-cluster
+counterpart of the step's own local fixture at
 ``steps/data/dpk/skypilot/test/slurm-tok`` — same transform, same args, same derivations;
 what differs is the environment and the image.
 

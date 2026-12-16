@@ -4,16 +4,21 @@
 
 granite.build publishes no image for this test. It is built from the ``Dockerfile``
 beside the fixture (public ``data-prep-toolkit-transforms[tokenization2arrow]`` on a
-Debian base) and pushed to a registry the cluster's nodes can pull from::
+Debian base) and pushed to a registry the cluster's nodes can pull from. From the
+repository root, building for the nodes' architecture (``linux/amd64`` for most
+clusters; without ``--platform``, Apple Silicon builds an arm64 image they can't run)::
 
-    docker build -t <registry>/<namespace>/dpk-tokenization:dpk-1.1.8 \\
+    docker build --platform linux/amd64 \\
+        -t <registry>/<namespace>/dpk-tokenization:dpk-1.1.8 \\
         test-data/integration/standalone/buildrunner/skypilot_slurm_templated/dpk-tok-image
     docker push <registry>/<namespace>/dpk-tokenization:dpk-1.1.8
     export GBTEST_DPK_TOKENIZATION_IMAGE=<registry>/<namespace>/dpk-tokenization:dpk-1.1.8
 
 The fixture's ``build.yaml`` and ``buildtest.yaml`` name the image with
 :data:`IMAGE_PLACEHOLDER`; the test fills it in before the build runs, and skips
-when :data:`ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE` is unset.
+when :data:`ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE` is unset. Only the pytest class
+fills it, as with the hf-push and S3 placeholders: the ``gbtest`` CLI runs the
+fixture with the literal placeholder, so use pytest for this fixture.
 
 granite.build supplies no registry credentials on the SkyPilot SLURM path (the pull
 happens at provision time), so a private registry works only if the nodes' enroot

@@ -16,7 +16,8 @@ target_expectations:
   # push step. Same shape as the bare slurm-tok fixture, and as the sibling
   # dpk-pii fixture.
   #
-  # Verified against green runs on 2026-09-28 (builds bf7d1a76, 39d28601).
+  # Verified against green runs on 2026-09-28 (builds bf7d1a76, 39d28601), with the
+  # image then pushed to the site's registry from the same Dockerfile.
   - target_name: tokenize
     step_count: 2              # hfpull(docs) + dpk
     input_artifact_count: 1    # docs
@@ -35,7 +36,8 @@ target_expectations:
           dpk_config:
             transform: tokenization2arrow
             validate: true
-            # Filled from GBTEST_DPK_TOKENIZATION_IMAGE, as in build.yaml.
+            # Filled from GBTEST_DPK_TOKENIZATION_IMAGE by the pytest class, as in
+            # build.yaml (the gbtest CLI doesn't fill it).
             dpk_image: __GBTEST_DPK_TOKENIZATION_IMAGE__
 # Same space as the sibling skypilot_slurm_templated fixtures: this repo's public space.
 #   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
