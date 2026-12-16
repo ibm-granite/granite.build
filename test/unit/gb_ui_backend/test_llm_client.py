@@ -120,13 +120,6 @@ class TestRequestShape:
         assert header.lower() not in req.headers
         assert "authorization" not in req.headers
 
-    async def test_hostname_no_longer_selects_the_style(self, captured):
-        await _call(LLMClient("https://rits.fmaas.example.com", "k", ["m"]))
-
-        (req,) = captured
-        assert str(req.url) == "https://rits.fmaas.example.com/v1/chat/completions"
-        assert req.headers["authorization"] == "Bearer k"
-
 
 def test_unknown_url_layout_is_rejected():
     with pytest.raises(ValueError, match="url_layout"):
@@ -160,7 +153,7 @@ class TestConfig:
 
     def test_invalid_layout_rejected(self):
         with pytest.raises(ValidationError, match="GB_UI_LLM_URL_LAYOUT"):
-            _config(llm_url_layout="rits")
+            _config(llm_url_layout="azure")
 
     def test_invalid_header_name_rejected(self):
         with pytest.raises(ValidationError, match="GB_UI_LLM_API_KEY_HEADER"):
@@ -169,24 +162,30 @@ class TestConfig:
     def test_chat_inherits_with_the_base_url(self):
         c = _config(
             llm_base_url="https://gw.example.com",
+            llm_api_key="analysis-key",
             llm_api_key_header="x-api-key",
             llm_url_layout="slug-prefixed",
+            chat_llm_api_key="",
             chat_llm_api_key_header="",
             chat_llm_url_layout="",
             chat_llm_base_url="",
         )
+        assert c.resolved_chat_llm_api_key == "analysis-key"
         assert c.resolved_chat_llm_api_key_header == "x-api-key"
         assert c.resolved_chat_llm_url_layout == "slug-prefixed"
 
     def test_chat_with_own_endpoint_does_not_inherit(self):
         c = _config(
             llm_base_url="https://gw.example.com",
+            llm_api_key="analysis-key",
             llm_api_key_header="x-api-key",
             llm_url_layout="slug-prefixed",
             chat_llm_base_url="http://localhost:11434",
+            chat_llm_api_key="",
             chat_llm_api_key_header="",
             chat_llm_url_layout="",
         )
+        assert c.resolved_chat_llm_api_key == ""  # not sent to another endpoint
         assert c.resolved_chat_llm_api_key_header == "Authorization"
         assert c.resolved_chat_llm_url_layout == "openai"
 

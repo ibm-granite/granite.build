@@ -28,7 +28,11 @@ from gb_ui_backend.services.chat_agents.tool_registry import (
     race_interrupt,
     run_tool_loop,
 )
-from gb_ui_backend.services.llm_client import LLMClient
+from gb_ui_backend.services.llm_client import (
+    DEFAULT_API_KEY_HEADER,
+    DEFAULT_URL_LAYOUT,
+    LLMClient,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +62,8 @@ class OpenAICompatProvider:
         api_key: str,
         model: str,
         system_prompt: str,
-        api_key_header: str = "Authorization",
-        url_layout: str = "openai",
+        api_key_header: str = DEFAULT_API_KEY_HEADER,
+        url_layout: str = DEFAULT_URL_LAYOUT,
     ) -> None:
         self._client = LLMClient(
             base_url=base_url,

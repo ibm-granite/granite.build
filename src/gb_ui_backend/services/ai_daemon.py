@@ -41,6 +41,10 @@ from gb_ui_backend.services.ai_prompts import (
     get_system_prompt,
 )
 from gb_ui_backend.services.db_schema import GbdBuild, GbdMeta
+from gb_ui_backend.services.llm_client import (
+    DEFAULT_API_KEY_HEADER,
+    DEFAULT_URL_LAYOUT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,8 +149,8 @@ async def _analyze_build_async(
     llm_timeout: int = 60,
     temperature: float = 0.1,
     max_tokens: int = 4096,
-    llm_api_key_header: str = "Authorization",
-    llm_url_layout: str = "openai",
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> AnalysisResult:
     """Async LLM analysis — runs directly in the event loop via asyncio.gather."""
     from gb_ui_backend.services.llm_client import LLMClient
@@ -310,8 +314,8 @@ class AIDaemon:
         llm_timeout: int = 60,
         poll_interval: int = 30,
         reanalyze_active_interval: int = 300,
-        llm_api_key_header: str = "Authorization",
-        llm_url_layout: str = "openai",
+        llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+        llm_url_layout: str = DEFAULT_URL_LAYOUT,
     ):
         self.session_factory = session_factory
         self.data_collector = data_collector
@@ -509,8 +513,8 @@ class AIDaemon:
                     self.llm_timeout,
                     0.1,
                     4096,
-                    self.llm_api_key_header,
-                    self.llm_url_layout,
+                    llm_api_key_header=self.llm_api_key_header,
+                    llm_url_layout=self.llm_url_layout,
                 )
                 for bd in build_data_list
             ],
@@ -609,8 +613,8 @@ class AIDaemon:
                     self.llm_timeout,
                     0.1,
                     4096,
-                    self.llm_api_key_header,
-                    self.llm_url_layout,
+                    llm_api_key_header=self.llm_api_key_header,
+                    llm_url_layout=self.llm_url_layout,
                 )
                 for bd in build_data_list
             ],
@@ -790,8 +794,8 @@ async def run_custom_categorization(
     categories: List[str],
     days_back: int = 90,
     llm_timeout: int = 60,
-    llm_api_key_header: str = "Authorization",
-    llm_url_layout: str = "openai",
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> int:
     """Classify failed builds into user-provided categories.
 
@@ -919,8 +923,8 @@ async def create_ai_daemon(  # noqa: PLR0913
     gbserver_db_url: str = "",
     gbserver_db_schema: str = "public",
     poll_interval: int = 30,
-    llm_api_key_header: str = "Authorization",
-    llm_url_layout: str = "openai",
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> AIDaemon:
     """Create and return a ready-to-run AIDaemon."""
     engine = create_async_engine(database_url, echo=False, pool_size=5, max_overflow=10)

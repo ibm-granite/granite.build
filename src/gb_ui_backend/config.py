@@ -12,7 +12,11 @@ from functools import lru_cache
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from gb_ui_backend.services.llm_client import URL_LAYOUTS
+from gb_ui_backend.services.llm_client import (
+    DEFAULT_API_KEY_HEADER,
+    DEFAULT_URL_LAYOUT,
+    URL_LAYOUTS,
+)
 from gbcommon.utils.env import parse_boolean
 
 # RFC 9110 field-name ("token") characters.
@@ -94,11 +98,11 @@ class Config(BaseSettings):
     llm_timeout: int = Field(default=60)
     # See services/llm_client.py.
     llm_api_key_header: str = Field(
-        default="Authorization",
+        default=DEFAULT_API_KEY_HEADER,
         description="Header carrying the key; 'Authorization' sends 'Bearer <key>', others the bare key.",
     )
     llm_url_layout: str = Field(
-        default="openai",
+        default=DEFAULT_URL_LAYOUT,
         description="'openai' or 'slug-prefixed' (<base_url>/<slug>/v1/chat/completions).",
     )
 
@@ -145,9 +149,10 @@ class Config(BaseSettings):
     # properties below so a single-model deployment doesn't need to
     # configure the same endpoint twice.
     chat_llm_base_url: str = Field(default="")
+    # Blank = inherit, but only while chat_llm_base_url is blank too: these
+    # belong to the endpoint, so a separate chat endpoint never gets the
+    # analysis endpoint's key, header or layout.
     chat_llm_api_key: str = Field(default="")
-    # Blank = inherit, but only along with the base URL: they describe the
-    # endpoint, so a separate chat endpoint gets the defaults.
     chat_llm_api_key_header: str = Field(default="")
     chat_llm_url_layout: str = Field(default="")
 
@@ -158,7 +163,7 @@ class Config(BaseSettings):
             v = v.strip()
             if v == "":
                 # blank = unset: the default, or "inherit" for chat_
-                return "openai" if info.field_name == "llm_url_layout" else ""
+                return DEFAULT_URL_LAYOUT if info.field_name == "llm_url_layout" else ""
             if v not in URL_LAYOUTS:
                 raise ValueError(
                     f"GB_UI_{str(info.field_name).upper()} must be one of {URL_LAYOUTS}, got {v!r}"
@@ -172,7 +177,9 @@ class Config(BaseSettings):
             v = v.strip()
             if v == "":
                 return (
-                    "Authorization" if info.field_name == "llm_api_key_header" else ""
+                    DEFAULT_API_KEY_HEADER
+                    if info.field_name == "llm_api_key_header"
+                    else ""
                 )
             if not _HTTP_TOKEN.fullmatch(v):
                 raise ValueError(
@@ -244,21 +251,28 @@ class Config(BaseSettings):
     def resolved_chat_llm_base_url(self) -> str:
         return self.chat_llm_base_url or self.llm_base_url
 
+    def _chat_endpoint_setting(self, chat_value: str, value: str, default: str) -> str:
+        if chat_value:
+            return chat_value
+        return default if self.chat_llm_base_url else value
+
     @property
     def resolved_chat_llm_api_key(self) -> str:
-        return self.chat_llm_api_key or self.llm_api_key
+        return self._chat_endpoint_setting(self.chat_llm_api_key, self.llm_api_key, "")
 
     @property
     def resolved_chat_llm_api_key_header(self) -> str:
-        if self.chat_llm_api_key_header:
-            return self.chat_llm_api_key_header
-        return "Authorization" if self.chat_llm_base_url else self.llm_api_key_header
+        return self._chat_endpoint_setting(
+            self.chat_llm_api_key_header,
+            self.llm_api_key_header,
+            DEFAULT_API_KEY_HEADER,
+        )
 
     @property
     def resolved_chat_llm_url_layout(self) -> str:
-        if self.chat_llm_url_layout:
-            return self.chat_llm_url_layout
-        return "openai" if self.chat_llm_base_url else self.llm_url_layout
+        return self._chat_endpoint_setting(
+            self.chat_llm_url_layout, self.llm_url_layout, DEFAULT_URL_LAYOUT
+        )
 
     @property
     def chat_enabled(self) -> bool:
