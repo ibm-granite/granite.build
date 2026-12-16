@@ -55,11 +55,10 @@ make templated-envs ENV_PARAMS_DIR=~/env-params
   repo.
 - **`make templated-envs`** runs from the repo root with the repo's venv (`make venv`),
   and renders every template it finds a parameter file for. It writes
-  `$GB_HOME/local-space/overlay/home/environments/skypilot-slurm/environment.yaml`, which
-  `configurations/spaces/local` resolves as `space://home/environments/skypilot-slurm`,
-  and a standalone space, `$GB_HOME/local-space/space.yaml`, that does too. Run it again
-  after editing the parameter file or pulling a template change: it overwrites the
-  rendered copy, so don't edit that.
+  `$GB_HOME/configurations/assets/home/environments/skypilot-slurm/environment.yaml`, which
+  `configurations/spaces/local` resolves as `space://home/environments/skypilot-slurm`.
+  Run it again after editing the parameter file or pulling a template change: it
+  overwrites the rendered copy, so don't edit that.
 
 One environment serves every recipe on the cluster. See
 [Environment templates](../../../../../configurations/templates/environments/README.md).
@@ -86,23 +85,15 @@ none of these, so a run without a site file fails to render instead of running
 somewhere else.
 
 **3. gbserver**, for the standalone case, on a local space that reaches the rendered
-environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`: the in-repo one, or the
-standalone space step 1 wrote (`--space-dir ~/.granite.build/local-space`).
+environment and defines `SKYPILOT_SLURM_ENVIRONMENT_URI`, such as the in-repo
+`configurations/spaces/local` (the default when you don't pass `--space-dir`).
 
 ```bash
-gbserver standalone --space-dir configurations/spaces/local
+gbserver standalone   # serves configurations/spaces/local
 ```
 
-`gbserver standalone` sets `GB_ENVIRONMENT=STANDALONE` for itself only. Export
-it in the shell you run `gb` from too (as in
-[Getting started](../../../../../docs/getting-started.md#submit-a-build)):
-
-```bash
-export GB_ENVIRONMENT=STANDALONE
-```
-
-Without it, `gb` does not talk to the server as a standalone client, and the
-server can reject the build with a 401 that suggests `gb auth login`.
+`gb` talks to this local server by default (its `local` context); see
+[Getting started](../../../../../docs/getting-started.md#submit-a-build).
 
 **4. Secrets**, with gbserver running. Both local spaces are named `public`, and
 keep their secrets under `$GB_HOME/space_secrets/public/`. The space needs the secret

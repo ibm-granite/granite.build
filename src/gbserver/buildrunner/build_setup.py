@@ -60,7 +60,7 @@ class BuildSetup:
     # Constructor parameters
     gh_token: str = GBSERVER_GITHUB_TOKEN
 
-    # Lakehouse storage
+    # Admin storage
     storage: SingletonAdminStorage
 
     # Event to stop all threads

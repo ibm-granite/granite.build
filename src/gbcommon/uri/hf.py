@@ -29,8 +29,9 @@ from huggingface_hub import (
 from gbcommon.types.testing import is_hf_mocked, standalone_rg_environment
 from gbcommon.uri.uri import URI
 from gbcommon.utils.fs_lock import SharedFileSystemLock
+from gbserver.types import constants as gbserver_constants
 from gbserver.types.artifact import ArtifactType
-from gbserver.types.constants import GB_ENVIRONMENT
+from gbserver.types.deployment import is_standalone_server
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -733,7 +734,7 @@ class HfURI(URI):
       hf:///mistralai/Mistral-7B-Instruct-v0.3          # implicit MODEL, default host
       hf:///models/mistralai/Mistral-7B-Instruct-v0.3   # explicit MODEL, default host
       hf://huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.3  # explicit host
-      hf://ibm.com/models/mistralai/Mistral-7B-Instruct-v0.3         # custom host
+      hf://hf.example.com/models/mistralai/Mistral-7B-Instruct-v0.3         # custom host
       hf:///ibm-granite/granite-3.0-8b-instruct/v1.0    # explicit revision
       hf:///ibm-granite/granite-3.0-8b-instruct/main/config.json     # path_in_repo
 
@@ -952,9 +953,9 @@ class HfURI(URI):
         By convention, GB space names are prefixed with ``_GB_RG_SPACE_NAME_PREFIX``
         to form the resource group name used in HuggingFace Enterprise.
 
-        For non-production environments (STAGING, DEV), a lowercase environment
-        suffix is appended to differentiate resource groups within the same HF
-        organization (e.g. ``gbspace-public-staging``).
+        A deployment's ``hf_resource_group_suffix`` setting is appended to keep
+        resource groups apart within one HF organization (e.g.
+        ``gbspace-public-staging``).
 
         Args:
             space_name: The GB space name to convert.
@@ -968,19 +969,16 @@ class HfURI(URI):
             space_name.strip().lower(), space_name
         )
         name = f"{_GB_RG_SPACE_NAME_PREFIX}{canonical}"
-        upper_env = GB_ENVIRONMENT.upper() if GB_ENVIRONMENT else ""
-        if upper_env in ("STAGING", "DEV"):
-            name = f"{name}-{GB_ENVIRONMENT.lower()}"
-        elif upper_env == "STANDALONE" and (rg_env := standalone_rg_environment()):
+        suffix = gbserver_constants.HF_RESOURCE_GROUP_SUFFIX
+        if not suffix and is_standalone_server():
             # A test run can redirect the standalone group to one it owns; a real
-            # standalone user gets the production group (see
+            # standalone user gets the unsuffixed group (see
             # GBTEST_STANDALONE_ENVIRONMENT).
-            name = f"{name}-{rg_env.lower()}"
+            suffix = standalone_rg_environment()
+        if suffix:
+            name = f"{name}-{suffix.lower()}"
         logger.debug(
-            "Resolved resource group name '%s' from space '%s' (env=%s)",
-            name,
-            space_name,
-            GB_ENVIRONMENT,
+            "Resolved resource group name '%s' from space '%s'", name, space_name
         )
         return name
 
@@ -1842,10 +1840,10 @@ class HfURI(URI):
         ``/gb-read-write/hfcache/ibm-granite/granite-4.1-3b/ec5a9d...``) instead
         of the ``owner/repo`` id and cannot link the base model.
 
-        This mirrors what the Lakehouse (lhpush) path already does: derive the
-        ``owner/repo`` id from the cache layout and write it back before the
-        upload. Only local absolute paths are rewritten; values that already
-        look like an HF repo id are left untouched.
+        Deriving the ``owner/repo`` id from the cache layout and writing it
+        back before the upload predates the HF push path. Only local absolute
+        paths are rewritten; values that already look like an HF repo id are
+        left untouched.
         """
         config_path = src / "adapter_config.json"
         if not config_path.is_file():

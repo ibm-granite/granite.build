@@ -1,4 +1,4 @@
-# officeqa-pro from a warm HF cache (no token in the job) -- BlueVela (SkyPilot / SLURM), officeqa family image.
+# officeqa-pro from a warm HF cache (no token in the job) -- SkyPilot/SLURM, officeqa family image.
 #
 # Data: huggingface.co/datasets/databricks/OfficeQA @ 763a8366abf2a3605c381d53586d844dc60fa756
 # — the 133 officeqa_pro.csv questions plus the parsed U.S. Treasury Bulletin corpus
@@ -53,8 +53,8 @@ HF_HOME: ""
 # (the tag defaults to the building checkout's git short SHA), then repoint here. The family image adds
 # only pandas and lxml (both BSD-3) on top of granite-evals, so any officeqa image
 # tag is license-clean to redistribute; the gated dataset is never baked in.
-IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:89bc7311"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:89bc7311"
+IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:e0f48662"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:e0f48662"
 
 # ─── Warm cache ────────────────────────────────────────────────────────
 # On: the job runs offline against HF_HOME's cache, no token, no Hub.
@@ -74,9 +74,13 @@ TENSOR_PARALLEL_SIZE: 1
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

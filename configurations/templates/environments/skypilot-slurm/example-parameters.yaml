@@ -6,7 +6,7 @@
 #
 #   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
 #
-# renders space://home/environments/skypilot-slurm into your home space. See
+# renders space://home/environments/skypilot-slurm into your GB home's assets. See
 # ../README.md.
 
 # ─── Identity and scheduler ──────────────────────────────────────────
@@ -18,18 +18,31 @@ CLUSTER: "example-cluster"
 GPU_PARTITION: "gpu"
 # The CPU-only partition: HF I/O steps, the image-cache import job and CPU-only targets.
 CPU_PARTITION: "cpu"
-# #SBATCH --constraint pinning jobs to one GPU node type; "" leaves the directive out.
+# #SBATCH --constraint pinning GPU_PARTITION's jobs (and EVAL_PARTITION's) to one GPU node
+# type; CPU_PARTITION's jobs don't get it. "" leaves the directive out.
 GPU_CONSTRAINT: "a100"
+# The GPU model GPU targets request (accelerators: "<GPU_TYPE>:<count>"): the one the GPU
+# partition schedules, so it matches GPU_CONSTRAINT. Build files read it as
+# {{ environment.variables.GPU_TYPE }}.
+GPU_TYPE: "A100"
 # SLURM account (association) the jobs are billed to.
 SLURM_ACCOUNT: "my-account"
 # Env-wide SLURM QOS, accepted on GPU_PARTITION.
 SLURM_QOS: "normal"
 # QOS for jobs on CPU_PARTITION.
 CPU_QOS: "cpu"
-# Optional: a partition that refuses SLURM_QOS (a preemptible one often admits only
-# its own) and the QOS to use there. "" for EVAL_QOS leaves it out.
-EVAL_PARTITION: "gpu-preemptible"
-EVAL_QOS: ""
+# Optional, and usually left out: a partition that refuses SLURM_QOS (a preemptible
+# one often admits only its own) and the QOS to use there. Uncomment both to add it;
+# EVAL_QOS unset or "" adds nothing, and EVAL_PARTITION is read only with an EVAL_QOS.
+# EVAL_PARTITION: "gpu-preemptible"
+# EVAL_QOS: "preemptible"
+
+# Optional: the SLURM time limit (#SBATCH --time, SLURM time format) for the
+# auto-queued hfpull/hfpush/s3pull/s3push jobs. Defaults to "00:45:00". Raise it
+# for very large model transfers, but keep it at or below the CPU partition's
+# MaxTime. A transfer that runs past it is killed and relaunched, up to the
+# environment's retry.max_retries times.
+# IO_TIME_LIMIT: "02:00:00"
 
 # ─── Filesystems ─────────────────────────────────────────────────────
 # Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
@@ -56,4 +69,4 @@ LOGIN_HOSTS:
 # The user the jobs are submitted as.
 SSH_USER: "my-user"
 # NAME of the space secret holding that user's SSH private key (not the key).
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_KEY_SECRET: "CLUSTER_SSH_PRIVATE_KEY"

@@ -19,13 +19,13 @@ on the target section of the build and looking this hash up in the gb_targets ta
 See [build-retry.md](build-retry.md) for details. 
 
 ## Step-Level Retries
-When a step, either internal (e.g., lhpull, lhpush) or external 
-(e.g, tuning, digit, etc), encounters an error, it can be retried through the RetryHandler and Environment implementations.  
+When a step, either internal (e.g., hfpull, hfpush) or external 
+(e.g. tuning), encounters an error, it can be retried through the RetryHandler and Environment implementations.  
 
 1. Step-level retries are performed within the framework of a single build execution.
 1. In general, but as defined by the environment implementation, a retried step is provided the same on-disk state as when the step failed. 
 This allows resumable steps, that can start from the point they left off (i.e. failed),
-to avoid unnecessary recomputations.  Steps such as `tuning` or `digit` allow this.
+to avoid unnecessary recomputations.  Steps such as `tuning` allow this.
 1. When retried, a step may be retried transparently or non-transparently.  
      * Tanparent retries result in the build target and step metadata 
      (gb_target/steps tables) being left as if the step had never been retried.  
@@ -34,4 +34,4 @@ to avoid unnecessary recomputations.  Steps such as `tuning` or `digit` allow th
 1. Step retry configuration is set the step definition (step.yaml) or the step section of the build (build.yaml). For more detail on step-level retry
 configuration, see [step-retry-configuration](step-retry-configuration.md).
 1. Currently only K8s (helm) and Lsf (bsub) environments support step-level retries.
-1. Currently only the built-in steps lhpull/push and s3pull/push steps are enabled for retry. NOTE: there is no way for the end user to disable retry for these steps.
+1. Currently only the built-in steps hfpull/push and s3pull/push steps are enabled for retry. NOTE: there is no way for the end user to disable retry for these steps.

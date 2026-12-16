@@ -6,17 +6,35 @@
 import os
 import traceback
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import click
 
 from gbserver.asset.assetstore import Assetstore
 from gbserver.buildwatcher.buildwatcher import BuildWatcher
+from gbserver.types import constants
 from gbserver.types.constants import ENV_VAR_DEFAULT_GITHUB_TOKEN, GBSERVER_GITHUB_TOKEN
 from gbserver.types.context import CliEnvironment, pass_environment
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def job_runner_problems() -> List[str]:
+    """What keeps job build runners from launching; checked before watching."""
+    problems = []
+    if not constants.BUILDRUNNERJOB_IMAGE_OVERRIDE:
+        problems.append(
+            "no build-runner image: set GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE "
+            "or GBSERVER_IMAGE_REPOSITORY"
+        )
+    template = Path(constants.DEPLOYMENT_SETTINGS.buildwatcher_deployment_yaml)
+    if not template.resolve().is_file():
+        problems.append(
+            f"no build-runner template at '{template.resolve()}' "
+            "(GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML)"
+        )
+    return problems
 
 
 @click.command()
@@ -66,9 +84,15 @@ def cli(
             watch_for_config_changes=watch,
             gh_token=gh_token,
         )
+        if build_watcher.config.buildrunner_type == "job":
+            problems = job_runner_problems()
+            if problems:
+                raise click.UsageError("; ".join(problems))
         # Lineage recording runs in its own `gbserver lineage-watch` process/pod
         # (single-writer), not here — see command_lineage_watch.py.
         build_watcher.start_and_wait()
+    except click.UsageError:
+        raise
     except Exception as e:
         logger.error(traceback.format_exc())
         logger.error(f"Build monitor exception from start_and_wait(): {e}")

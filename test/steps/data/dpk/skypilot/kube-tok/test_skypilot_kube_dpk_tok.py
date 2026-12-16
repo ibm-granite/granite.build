@@ -41,6 +41,7 @@ from libgbtest.kube import (
     kind_cluster_reachable,
     kind_skip_reason,
 )
+from libgbtest.live_env import requires_env
 
 pytestmark = pytest.mark.skypilot_integration
 
@@ -48,6 +49,7 @@ pytestmark = pytest.mark.skypilot_integration
 @KUBE_XDIST_GROUP
 @extended_testing_only
 @pytest.mark.skipif(not kind_cluster_reachable(), reason=kind_skip_reason())
+@requires_env("HF_TOKEN")
 class TestSkypilotKubeDpkTok(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """dpk step: tokenization with in-step validation, end to end in a kube pod."""
 

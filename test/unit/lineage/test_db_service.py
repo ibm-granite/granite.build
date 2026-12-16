@@ -25,9 +25,9 @@ from gbserver.storage.stored_lineage_row import TERMINAL, StoredLineageRow
 
 # Endpoints are normalized URIs: the node's identity and what a request names are
 # the same string, which is what turned root resolution into one indexed lookup.
-A = "lh://prod/ns/tables/a"
-B = "lh://prod/ns/tables/b"
-C = "lh://prod/ns/tables/c"
+A = "s3://ns/tables/a"
+B = "s3://prod/ns/tables/b"
+C = "s3://prod/ns/tables/c"
 
 
 def row(job_id: str, input: str, output: str, **kwargs) -> StoredLineageRow:

@@ -667,13 +667,13 @@ _ROOT = pathlib.Path(__file__).resolve().parents[3]  # repo root
 @pytest.mark.parametrize(
     "rel",
     [
-        "test-data/integration/ibm/buildrunner/skypilot/aws/ephemeral-efs/space/"
+        "test-data/integration/standalone/buildrunner/skypilot_aws/ephemeral-efs/space/"
         "environments/skypilot/aws-ephemeral/environment.yaml",
-        "test-data/integration/ibm/buildrunner/skypilot/aws/multi-efs/space/"
+        "test-data/integration/standalone/buildrunner/skypilot_aws/multi-efs/space/"
         "environments/skypilot/aws-multi/environment.yaml",
-        "test-data/integration/ibm/buildrunner/skypilot/aws/multi-ephemeral-efs/"
+        "test-data/integration/standalone/buildrunner/skypilot_aws/multi-ephemeral-efs/"
         "space/environments/skypilot/aws-multi-ephemeral/environment.yaml",
-        "test-data/integration/ibm/buildrunner/skypilot/aws/shared-fs-ap/space/"
+        "test-data/integration/standalone/buildrunner/skypilot_aws/shared-fs-ap/space/"
         "environments/skypilot/aws-shared-fs-ap/environment.yaml",
     ],
 )

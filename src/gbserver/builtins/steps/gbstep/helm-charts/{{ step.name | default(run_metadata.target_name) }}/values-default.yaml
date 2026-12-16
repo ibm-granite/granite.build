@@ -74,7 +74,10 @@ k8s:
   {%- if setup_config.space is defined and setup_config.space.secret is defined %}
   space_secret: {{ setup_config.space.secret }}
   {%- endif %}
-  monitoring_sidecar_image: us.icr.io/cil15-shared-registry/gb-{{ gb_environment.lower() }}/gb-sidecar-monitoring:{{ monitoring_image_tag | default('latest') }}
+  # gb-sidecar-monitoring beside GBSERVER_IMAGE_REPOSITORY, tagged
+  # GBSERVER_SIDECAR_MONITORING_IMAGE_TAG; empty when GBSERVER_IMAGE_REPOSITORY is unset
+  # (the chart then refuses a sidecar or event monitor).
+  monitoring_sidecar_image: "{{ monitoring_sidecar_image | default('') }}"
   messaging:
     {%- set env_config_messaging = environment_config.messaging if environment_config.messaging is defined else {} %}
     {{ env_config_messaging | to_yaml | indent(4) }}

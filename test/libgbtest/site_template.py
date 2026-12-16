@@ -4,11 +4,11 @@
 
 configurations/templates/environments/skypilot-slurm/environment.yaml is rendered from a private
 parameter file by make templated-envs (scripts/setup-templated-envs.sh, which runs
-scripts/setup-local-space.sh per template). example-parameters.yaml beside it has a
+scripts/render-env.sh per template). example-parameters.yaml beside it has a
 fake value for every key. Each recipe that runs on it ships a site.example.yaml
 holding only the recipe's own keys, and a test that renders the template from its
 example parameters and scans the recipe for site-specific tokens. These helpers are
-what those tests share: the paths, the renderer run as setup-local-space.sh runs
+what those tests share: the paths, the renderer run as render-env.sh runs
 it, the template's keys and the leak guard.
 """
 
@@ -42,19 +42,21 @@ EXAMPLE_PARAMETERS_FILE = "example-parameters.yaml"
 
 # Tokens that identify one site's infrastructure. Case-insensitive. The
 # project's public image org, quay.io/granitebuild, is not one: the step
-# images live there.
+# images live there. Site names are written with a bracket class (blue[v]ela,
+# b[v]_ssh) so the pattern matches them while `git grep` for the name does not.
 LEAK = re.compile(
-    r"bluevela|rmf\.ibm|ibm\.com|/proj/|us\.icr\.io|cil15|grp_granite"
+    r"blue[v]ela|rmf\.ibm|ibm\.com|/proj/|us\.icr\.io|cil15|grp_granite"
     r"|(?<!quay\.io/)granitebuild"
-    r"|mlx5_|login[0-9]+\.bluevela"
-    r"|data-eng|llmb-read-write|g4os|gpu-mid|bv_ssh|1password"
+    r"|mlx5_|login[0-9]+\.blue[v]ela"
+    r"|data-eng|llmb-read-write|g4os|gpu-mid|b[v]_ssh|1password"
     r"|\bp[0-9]+-r[0-9]+-n[0-9]+\b",
     re.IGNORECASE,
 )
 
 # Keys a parameter file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
 # is read only when EVAL_QOS is set. A recipe with no eval lane omits both.
-OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION"})
+# IO_TIME_LIMIT defaults to "00:45:00" (the I/O steps' SLURM time limit).
+OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION", "IO_TIME_LIMIT"})
 
 _VALUE = re.compile(r"\$\$\{\s*([A-Za-z_][A-Za-z0-9_]*)")
 _LOOP_VAR = re.compile(r"<%-?\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b")
@@ -73,7 +75,7 @@ def render(site_path, out_path, template=SLURM_TEMPLATE) -> subprocess.Completed
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "GB_ENVIRONMENT": "STANDALONE"},
+        env={**os.environ, "GBSERVER_MODE": "standalone"},
     )
 
 
@@ -83,7 +85,7 @@ def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
     Writes ``dest/environment.yaml`` from ``TEMPLATES_DIR/<name>/environment.yaml``
     and its ``example-parameters.yaml``, and copies the rest of the template's
     directory (e.g. its own ``steps/``) into ``dest``, as ``make templated-envs`` lays
-    it out in the home space.
+    it out in the GB home's assets.
 
     Args:
         name: The template's basename, e.g. ``"skypilot-lsf"``.
@@ -118,8 +120,8 @@ def render_templated_home(gb_home: pathlib.Path) -> pathlib.Path:
     """Render every templated environment into a GB home, as ``make templated-envs``.
 
     Each ``TEMPLATES_DIR/<name>/`` template is rendered with its example parameters into
-    ``gb_home/local-space/overlay/home/environments/<name>/``, where the public
-    space's ``file://$GB_HOME/local-space/overlay`` base finds it as
+    ``gb_home/configurations/assets/home/environments/<name>/``, where the public
+    space's ``file://$GB_HOME/configurations/assets`` base finds it as
     ``space://home/environments/<name>``. Point ``GB_HOME_DIR`` at ``gb_home``.
 
     Args:
@@ -128,7 +130,7 @@ def render_templated_home(gb_home: pathlib.Path) -> pathlib.Path:
     Returns:
         ``gb_home``.
     """
-    envs = gb_home / "local-space" / "overlay" / "home" / "environments"
+    envs = gb_home / "configurations" / "assets" / "home" / "environments"
     for template in sorted(TEMPLATES_DIR.glob(f"*/{TEMPLATE_FILE}")):
         name = template.parent.name
         render_templated_env(name, envs / name)

@@ -101,7 +101,7 @@ def build_from_build_run(build_run: BuildRun) -> Build:
 
 
 class BuildRunner(AbstractBuildRunner):
-    """Manager for monitoring Lakehouse and launching builds."""
+    """Manager for monitoring pending builds and launching them."""
 
     # Additional Constructor parameters
     space_uri: Optional[str]
@@ -223,7 +223,7 @@ class BuildRunner(AbstractBuildRunner):
         if item is None:
             logger.info("Storing unstored build: %s", build_id)
             self.storage.build_storage.add(self.stored_build)
-            # This read-back is a double-check since we have seen records disappear from LH.
+            # This read-back is a double-check against storage-level record loss.
             item = self.storage.build_storage.get_by_uuid(build_id)
             if item is None:
                 raise ValueError("Storage of build failed without error.")
@@ -802,7 +802,7 @@ class BuildRunner(AbstractBuildRunner):
 
     def __process_event(self: Self, event: Event) -> bool:
         """
-        Process the event, making GitHub and Lakehouse updates.
+        Process the event, making GitHub and registry updates.
         Returns True if the build finished running.
         """
         if self.stored_build.status.is_finished():
@@ -965,7 +965,7 @@ Build ID    : {build_id}
         logger.info("parsing the artifact uri: %s", payload.uri)
         # type = get_artifact_type(payload.uri)
         normalized_uri = BuildRunner._get_normalized_uri(payload.uri)
-        # Prefer the type implied by the URI scheme (e.g. hf/lh). When the scheme
+        # Prefer the type implied by the URI scheme (e.g. hf). When the scheme
         # implies nothing (e.g. env_local's env://), fall back to the type the
         # build.yaml output set on the event payload.
         artifact_type = get_artifact_type(normalized_uri)
@@ -1065,9 +1065,7 @@ Download : {download_msg}
 
     @staticmethod
     def _get_normalized_uri(uri_str: str) -> str:
-        """Let the URI normalize itself, as necessary.
-        For example, LH uris always make sure there is a model/fileset revision/version.
-        """
+        """Let the URI normalize itself, as necessary."""
         uri = URI.get_uri(uri_str)
         uri_str = uri.get_uristr(uri)
         return uri_str

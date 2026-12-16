@@ -20,7 +20,7 @@ from uuid import uuid4
 import requests
 import yaml
 
-from gbserver.types.constants import GB_ENVIRONMENT_CONFIG
+from gbserver.types import constants
 from gbserver.types.localsecretsconfig import SpacesConfig
 from gbserver.utils.logger import get_logger
 
@@ -142,7 +142,7 @@ def random_string(length: int = 8):
 
 def get_build_status_link(build_id: str) -> str:
     """Get the link to the build status/lineage given the build ID."""
-    web_ui_url = GB_ENVIRONMENT_CONFIG.web_ui_url
+    web_ui_url = constants.DEPLOYMENT_SETTINGS.web_ui_url
     if not web_ui_url:
         return "(lineage is not available in standalone mode)"
     return f"{web_ui_url}/builds/{build_id}"
@@ -150,7 +150,7 @@ def get_build_status_link(build_id: str) -> str:
 
 def get_dashboard_link(build_id: str) -> str:
     """Get the link to the dashboard given the build ID."""
-    dashboard_instance = GB_ENVIRONMENT_CONFIG.dashboard_instance
+    dashboard_instance = constants.DEPLOYMENT_SETTINGS.dashboard_instance
     if not dashboard_instance:
         return "(dashboard is not available in standalone mode)"
     return f"{dashboard_instance}/dashboard/build/{build_id}"

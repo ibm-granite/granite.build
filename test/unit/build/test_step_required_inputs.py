@@ -6,13 +6,16 @@
 
 This is the point of declaring inputs: the failure happens when the build is created,
 before anything is queued, instead of on the cluster after queue time, where an
-unresolved `{{ bindings.<name>... }}` used to arrive as literal text.
+unresolved ``{{ bindings.<name>... }}`` used to arrive as literal text.
 
-Each step with required inputs is resolved through the standalone `local` space, the
-same `space://steps/...` lookup a real build does, with nothing launched.
+Each step with required inputs is resolved through the standalone ``local`` space, the
+same ``space://steps/...`` lookup a real build does, with nothing launched. Each step's
+environment is derived from the subtypes its published step.yaml declares, so a step
+whose subtypes change still resolves wherever they admit, without editing this file.
 """
 
 import pathlib
+import sys
 
 import pytest
 import yaml
@@ -23,24 +26,48 @@ ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 
-_LSF_ENV = "space://home/environments/skypilot-lsf"
+_SKYPILOT_SLURM_ENV = "space://home/environments/skypilot-slurm"
 _BASH_ENV = "space://environments/bash"
 
-# step path (under space://steps/) -> the environment it is resolved in
-STEPS = {
-    "train/distill/tokenizer-align": _LSF_ENV,
-    "train/distill/data-prep": _LSF_ENV,
-    "train/distill/data-validate": _LSF_ENV,
-    "train/distill/student-sft": _LSF_ENV,
-    "train/distill/logit-distill": _LSF_ENV,
-    "train/distill/teacher-divergence": _LSF_ENV,
-    "aux/hf-export": _LSF_ENV,
-    "train/distill/teacher-logits": _LSF_ENV,
-    "train/distill/student-rollout-generator": _LSF_ENV,
-    "inference": _BASH_ENV,
-    "inference-lora": _BASH_ENV,
-    "lora-finetune": _BASH_ENV,
-}
+
+def _env_from_subtypes(step: str, subtypes: list[str]) -> str:
+    """Map a step's Skypilot subtypes to the environment it resolves in."""
+    if "slurm" in subtypes:
+        return _SKYPILOT_SLURM_ENV
+    raise ValueError(
+        f"step {step!r} declares Skypilot subtypes {subtypes!r}, "
+        "neither of which is 'slurm'"
+    )
+
+
+def _env_for(step: str) -> str:
+    """The environment a step resolves in, read from its published step.yaml."""
+    for candidate_env in (_SKYPILOT_SLURM_ENV,):
+        try:
+            candidate = _step_yaml(step, candidate_env)
+        except FileNotFoundError:
+            continue
+        entry = (candidate.get("environment_configs") or {}).get("Skypilot") or {}
+        subtypes = entry.get("subtypes") or []
+        if subtypes:
+            return _env_from_subtypes(step, subtypes)
+    return _BASH_ENV
+
+
+STEPS: list[str] = [
+    "train/distill/tokenizer-align",
+    "train/distill/data-prep",
+    "train/distill/data-validate",
+    "train/distill/student-sft",
+    "train/distill/logit-distill",
+    "train/distill/teacher-divergence",
+    "aux/hf-export",
+    "train/distill/teacher-logits",
+    "train/distill/student-rollout-generator",
+    "inference",
+    "inference-lora",
+    "lora-finetune",
+]
 
 
 def _step_yaml(step: str, env: str) -> dict:
@@ -58,8 +85,6 @@ def _build(tmp_path, monkeypatch, step: str, env: str, inputs: dict):
     from gbserver.build.build import Build
     from gbserver.build.space import Space
 
-    # The LSF steps run on space://home/environments/skypilot-lsf, which the local
-    # space finds through its file://$GB_HOME/local-space/overlay base.
     monkeypatch.setenv("GB_HOME_DIR", str(render_templated_home(tmp_path / "gb_home")))
     declared = _step_yaml(step, env)
     outputs = {
@@ -93,19 +118,47 @@ def _bound(step: str, env: str) -> dict:
     }
 
 
+def _resolve_env(step: str) -> str:
+    """Resolve the environment for a step, failing with the step named.
+
+    The step name is added to the error so a parametrized failure names which
+    step broke. ``add_note`` preserves the original exception type; the project
+    requires Python 3.11+, where ``BaseException.add_note`` always exists.
+    """
+    try:
+        return _env_for(step)
+    except Exception as exc:  # noqa: BLE001 - must name any failure
+        exc.add_note(f"step: {step}")
+        raise
+
+
+def test_an_error_from_env_for_keeps_its_type_and_names_the_step(monkeypatch):
+    """An error from `_env_for` keeps its type and gets a `step: <name>` note."""
+
+    def raising(step):
+        raise AttributeError("'str' object has no attribute 'get'")
+
+    monkeypatch.setattr(sys.modules[__name__], "_env_for", raising)
+    with pytest.raises(AttributeError, match="no attribute 'get'") as raised:
+        _resolve_env("train/distill/logit-distill")
+    assert "step: train/distill/logit-distill" in raised.value.__notes__
+
+
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_the_step_has_required_inputs(step):
-    assert _step_yaml(step, STEPS[step])["inputs"]["required"]
+    env = _resolve_env(step)
+    assert _step_yaml(step, env)["inputs"]["required"]
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_binding_every_required_input_validates(tmp_path, monkeypatch, step):
-    _build(tmp_path, monkeypatch, step, STEPS[step], _bound(step, STEPS[step]))
+    env = _resolve_env(step)
+    _build(tmp_path, monkeypatch, step, env, _bound(step, env))
 
 
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_a_missing_required_input_fails_validation(tmp_path, monkeypatch, step):
-    env = STEPS[step]
+    env = _resolve_env(step)
     bound = _bound(step, env)
     for missing in sorted(bound):
         inputs = {k: v for k, v in bound.items() if k != missing}
@@ -126,15 +179,18 @@ def _gold_beside(tmp_path, monkeypatch, gold_inputs: dict, producer: tuple):
     monkeypatch.setenv("GB_HOME_DIR", str(render_templated_home(tmp_path / "gb_home")))
     build_dir = tmp_path / "build"
     build_dir.mkdir()
+    gold_step = "train/distill/logit-distill"
+    gold_env = _resolve_env(gold_step)
     gold = {
-        "environment_uri": _LSF_ENV,
-        "inputs": {**_bound("train/distill/logit-distill", _LSF_ENV), **gold_inputs},
-        "steps": [{"step_uri": "space://steps/train/distill/logit-distill"}],
+        "environment_uri": gold_env,
+        "inputs": {**_bound(gold_step, gold_env), **gold_inputs},
+        "steps": [{"step_uri": f"space://steps/{gold_step}"}],
     }
     name, step, outputs = producer
+    producer_env = _resolve_env(step)
     produced = {
-        "environment_uri": _LSF_ENV,
-        "inputs": _bound(step, _LSF_ENV),
+        "environment_uri": producer_env,
+        "inputs": _bound(step, producer_env),
         "outputs": outputs,
         "steps": [{"step_uri": f"space://steps/{step}"}],
     }

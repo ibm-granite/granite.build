@@ -15,10 +15,11 @@ import os
 import pytest
 
 from gbserver.types.constants import (
+    DEPLOYMENT_SETTINGS,
     ENV_VAR_GBSERVER_IMAGE_TAG,
     ENV_VAR_SIDECAR_MONITORING_IMAGE_TAG,
-    GB_ENVIRONMENT_CONFIG,
 )
+from gbserver.types.deployment import ENV_VARS as DEPLOYMENT_ENV_VARS
 
 TEST_ENV_VAR_PREFIX = "GBTEST_"
 
@@ -52,12 +53,11 @@ ENV_VAR_GBTEST_ENABLE_MANUAL_TESTS = TEST_ENV_VAR_PREFIX + "ENABLE_MANUAL_TESTS"
 GBTEST_SPACE_NAME = "public"
 GBTEST_USER_NAME = "Granite-Dot-Build-Test"
 
-# GB cluster configuration and settings (e.g., RIS3) - where gb servers and buildrunnerjob pod are run
-GBTEST_GB_CLUSTER_SERVER_URI = os.getenv(
-    ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI,
-    "https://c111-e.us-east.containers.cloud.ibm.com:30767",
-)
-GBTEST_GB_CLUSTER_PROJECT = GB_ENVIRONMENT_CONFIG.default_pod_namespace
+# GB cluster configuration and settings - where gb servers and buildrunnerjob pod are run.
+# No default: the cluster is site-specific (set it in the environment, .env.test or a
+# pytest_gbtest_load_test_env plugin; see libgbtest.live_env).
+GBTEST_GB_CLUSTER_SERVER_URI = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_SERVER_URI)
+GBTEST_GB_CLUSTER_PROJECT = DEPLOYMENT_SETTINGS.default_pod_namespace
 GBTEST_GB_CLUSTER_API_KEY = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_API_KEY)
 GBTEST_GB_CLUSTER_TOKEN = os.getenv(ENV_VAR_GBTEST_GB_CLUSTER_TOKEN)
 
@@ -65,10 +65,9 @@ GBTEST_SKIP_BUILD_TEARDOWN = (
     os.getenv(ENV_VAR_GBTEST_SKIP_BUILD_TEARDOWN, "false").lower() == "true"
 )
 
-# Compute cluster configuration and settings (e.g., Openshift) - where build steps are run
-GBTEST_COMPUTE_CLUSTER_SERVER_URI = os.getenv(
-    ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI, "https://api.dmf.dipc.res.ibm.com:6443"
-)
+# Compute cluster configuration and settings (e.g., Openshift) - where build steps are run.
+# No default, like the GB cluster's.
+GBTEST_COMPUTE_CLUSTER_SERVER_URI = os.getenv(ENV_VAR_GBTEST_COMPUTE_CLUSTER_SERVER_URI)
 GBTEST_COMPUTE_CLUSTER_PROJECT = os.getenv(
     ENV_VAR_GBTEST_COMPUTE_CLUSTER_PROJECT, "granite-build"
 )
@@ -99,8 +98,8 @@ BUILD_ID_PATTERN = r"\[Build: ([^\]]+)\]"
 extended_testing_only = pytest.mark.extended
 
 
-# kubernetes_asyncio ships only in the optional ``ibm`` extra and is absent from
-# the lightweight quick-test venv. Probe it once here so any test that imports
+# kubernetes_asyncio ships in the optional ``thirdparty`` extra and is absent from
+# a ``standalone``-only venv. Probe it once here so any test that imports
 # the K8s environment (or the kubernetes_asyncio client directly) can be gated
 # to skip cleanly there instead of erroring at import.
 #
@@ -119,15 +118,14 @@ try:
 except ImportError:
     HAS_K8S = False
 
-requires_k8s = pytest.mark.skipif(
-    not HAS_K8S, reason="kubernetes_asyncio not installed (optional 'ibm' extra)"
-)
+# An ``optional_module`` mark: test/conftest.py skips the test when the module is missing.
+requires_k8s = pytest.mark.optional_module("kubernetes_asyncio")
 
 
 # Marker for manual-only tests that depend on external, possibly-unpushed
 # resources (private repos, unpushed assets steps, cluster SSH, real secrets)
-# and must never run in any automated suite. Like requires_k8s it is a skipif,
-# not a selection marker: it skips unless GBTEST_ENABLE_MANUAL_TESTS=1 is set
+# and must never run in any automated suite. It is a skipif, not a selection
+# marker: it skips unless GBTEST_ENABLE_MANUAL_TESTS=1 is set
 # explicitly by a human. Test-specific prerequisites go in the test's docstring.
 #
 # Usage:
@@ -145,7 +143,8 @@ manual_testing_only = pytest.mark.skipif(
 
 
 # Skip for K8s/BuildRunnerJob build tests, which launch the gbserver build-runner
-# image and the monitoring sidecar image and so need both image tags set. Like
+# image and the monitoring sidecar image and so need both image tags set, and
+# GBSERVER_IMAGE_REPOSITORY, which places both images (no registry is built in, #992). Like
 # manual_testing_only it reads the env at import time; a blank value counts as
 # unset (`make .test` may export the vars empty). Use `make info` in the dev or
 # main branch to get the tag values.
@@ -160,10 +159,14 @@ K8S_IMAGE_TAGS_MISSING = [
     for name in (ENV_VAR_GBSERVER_IMAGE_TAG, ENV_VAR_SIDECAR_MONITORING_IMAGE_TAG)
     if not os.getenv(name, "").strip()
 ]
+# The resolved setting, so a repository from GBSERVER_DEPLOYMENT_CONFIG counts too.
+if not DEPLOYMENT_SETTINGS.image_repository:
+    K8S_IMAGE_TAGS_MISSING.append(DEPLOYMENT_ENV_VARS["image_repository"])
 
 requires_k8s_image_tags = pytest.mark.skipif(
     bool(K8S_IMAGE_TAGS_MISSING),
-    reason=f"K8s build test needs the gbserver/sidecar image tags; "
+    reason=f"K8s build test needs the gbserver/sidecar image tags and the image "
+    f"repository; "
     f"{', '.join(K8S_IMAGE_TAGS_MISSING)} not set (use 'make info')",
 )
 

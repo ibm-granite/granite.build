@@ -9,6 +9,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
+  `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
+  benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
+  on the templated `skypilot-slurm` environment), the setup (render the environment,
+  start gbserver on a space defining `SKYPILOT_SLURM_ENVIRONMENT_URI`, add the space
+  secrets the recipes read, listed by name), where the site values come from (the
+  environment and its variables, with the `--param` overrides; no site file), the
+  per-run parameters every recipe needs (`OUTPUT_ROOT`; multi-challenge's
+  `SCORE_REMOTE_HOST` / `GENERATION_PATH` for its local-scoring builds), a running
+  example with `LIMIT` for a quick functional check, and the full recipe table by
+  family with each family's notes.
+
+- **Native-LSF environment template and `command` step (#915)**: a template for the native
+  `type: Lsf` environment, `configurations/templates/environments/lsf/`, joins the SkyPilot ones.
+  `make templated-envs ENV_PARAMS_DIR=<dir>` renders it from `<dir>/lsf.yaml` (start from its
+  `example-parameters.yaml`) into `space://home/environments/lsf`. It covers the workspace, SSH
+  login nodes (the key by space secret name), retry, the env-wide `config.lsf.bsub` defaults
+  (queue, jobs group, extra flags, functional ID, user mapping file),
+  `config.workload.python_env.env_dirs`, and hf and s3 pulls into shared-storage caches, and
+  renders `QUEUE` and `GPU_MODEL` as environment `variables:`. `Lsf` also gets the builtin
+  `command` step (`space://steps/command`, a bsub job that fails the step on any non-zero exit;
+  retry of transient LSF errors is on by default, and the job asks for 1 CPU), and
+  the native-LSF build test moved back from the internal repo as
+  `test/integration/standalone/buildrunner/lsf/test_1step.py` (moved there by #957), on that step
+  and the template. It skips until the environment is rendered. The step-URI resolution unit test
+  now also checks the templated-environment buildrunner integration fixtures. Work in progress: none of it has run on an LSF cluster yet
+  (#916).
+
+- **Environment variables (#905)**: an `environment.yaml` may define top-level `variables:`
+  (string values, like a space's), and a build's step `config` references them as
+  `{{ environment.variables.NAME }}`, for example
+  `zone: "{{ environment.variables.CPU_PARTITION }}"` or
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:2"`. That lets a build file name site
+  values without hard-coding them, so it runs on any environment that defines the same names.
+  They are rendered with the rest of the step config, not in URIs or the environment's own
+  `config:`. A reference to a name the environment doesn't define fails the target before launch,
+  naming the variable and the environment. References in `{{ … }}` and in `{% … %}` tags (such as
+  `{% if %}`) are checked; one guarded by a `| default(...)` fallback or an `is defined` test is
+  not. The values of the variables a target's steps reference, in build.yaml or step.yaml, are
+  part of its reuse hash, so changing one in the environment re-runs the target rather than
+  reusing an earlier result. See
+  [Environment variables](docs/environments/README.md#environment-variables).
+- **The undefined-space-variable check accepts guarded references (#905)**: it shares the
+  environment check's scanner, so a URI's `{{ space.variables.X | default('y') }}`, or a
+  reference tested with `is defined`, is no longer reported when the space lacks `X`: the render
+  uses the fallback. References in `{% … %}` tags are still reported, as before.
+- **The `skypilot-slurm` template renders `variables:` (#905)**: `GPU_PARTITION`,
+  `CPU_PARTITION` and `GPU_TYPE`, for build files to reference. `GPU_TYPE` is a new, required
+  parameter: the GPU model the GPU partition schedules (matching `GPU_CONSTRAINT`, e.g. `A100`).
+  **Upgrade:** add `GPU_TYPE` to your `skypilot-slurm.yaml` parameter file before re-running
+  `make templated-envs`, which otherwise fails naming it.
+- **SLURM build tests for the distill steps and hf-export (#945)**: in each of
+  `steps/train/distill/{data-prep,logit-distill,student-sft,teacher-divergence,
+  tokenizer-align}` and `steps/aux/hf-export`, a `skypilot/test/slurm-templated/`
+  build test (with `skypilot/test-data/slurm-templated/` fixtures, published under
+  `test/steps/` and `test-data/steps/`) is the tested path; the `lsf` subtype and
+  its LSF build test were removed (SkyPilot-LSF support was removed in #942). The
+  SkyPilot-LSF `sft-smoke` recipe (`recipes/granite4-350m/lsf/sft-smoke/`) was removed
+  with it; `recipes/distill/distill` is its SLURM counterpart, running the same
+  data-prep → tokenizer-align → student-sft chain. Marked `ibm` and extended-only; skips on CI and until the `skypilot-slurm`
+  templated environment is rendered with `make templated-envs`. The fixtures mount the granite-4.0
+  `granite_4_role_generation.jinja` template as a SkyPilot `file_mounts` source
+  and name it in `align_config.chat_template`, so the retagged student carries
+  a real `{% generation %}` template and `data-prep`'s corpus job can derive
+  assistant masks from it. The template is the single copy in
+  `steps/train/distill/tokenizer-align/skypilot/test-data/`, handed to the
+  launcher at run time via a `__GBTEST_REPO_ROOT__` placeholder resolved by
+  `test/libgbtest/buildrunner/buildtest.py` (`_run_build_test`) via
+  `test/libgbtest/fixture_render.py`; no image is involved. The five fixtures
+  that use a dataset (data-prep, teacher-divergence, student-sft, logit-distill
+  and hf-export) pull `HuggingFaceTB/everyday-conversations-llama3.1-2k` (#836):
+  its `messages` column is already in data-prep's format (string
+  `role`/`content`), it is small (2.2 MB of Parquet) and it is Apache-2.0. The
+  Hub dataset is a directory of Parquet files, but
+  `data-prep`'s `--dataset` only reads a `.jsonl` file, so each fixture has a
+  `dataset-jsonl` target that runs `space://steps/command` on the CPU partition
+  (using the data-prep CPU image
+  `quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` and
+  `/stage/.venv/bin/python` with pandas/pyarrow) to convert
+  `data/train_sft-00000-of-00001.parquet` into a `.jsonl` file of
+  `{"messages": [...]}`; the `corpus` target binds that file.
+- **The SLURM build tests run on any site's templated environment (#905, part of #876)**: the
+  SLURM step build tests, the `slurm_bluevela` integration fixtures and the autotunex smoke test
+  no longer name BlueVela's partitions or GPU. A CPU-only target sets
+  `zone: "{{ environment.variables.CPU_PARTITION }}"`, a GPU target sets no zone (the
+  environment's GPU partition applies) and requests
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. A unit test keeps literal
+  zones and accelerators out of them.
 - **gbcli** — CLI client added to the monorepo under `src/gbcli/`, with entry points `gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`
 - Standalone mode — all-in-one server with SQLite storage and thread-based execution
 - Docker environment — run build steps in containers with GPU support
@@ -19,7 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HuggingFace Hub integration — download models and datasets via `hf://` URIs
 - REST API — FastAPI-based build management at `/api/v1`
 - Pipeline orchestration — multi-step builds defined in `build.yaml`
-- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `lhpull`, `lhpush`, `cosrclone`
+- Built-in steps: `gbstep`, `hfpull`, `hfpush`, `cosrclone`
 - **`openinstruct-sft` step (#229)**, `space://steps/train/openinstruct-sft`: SFT with upstream
   Open-Instruct `finetune.py` (v0.3.0, accelerate + DeepSpeed) on any SkyPilot endpoint, single
   node, with ClearML tracking (`auto` when `CLEARML_API_*` creds are present). Custom image
@@ -97,6 +185,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Granite 4.0 prompt format; with `temperature=0.001` it reproduces the granite-4.0-micro
   and granite-4.0-h-small model cards' BFCL v3 numbers within 0.4 points). Recipe
   `recipes/evals/bfcl/bfcl-v3`; the SLURM build test covers both handlers.
+- **Shared base images for the eval families** — `steps/eval/images/base/{gpu,cpu}`
+  (`make -C steps/eval images-base REGISTRY=...`): what every family image installs
+  anyway, carried once so a family rebuild stops reinstalling it (~9 GB on GPU). Both
+  bases carry the core's dependencies in the harness venv. The GPU base also carries
+  vLLM 0.33.0 in a virtualenv of its own, `/opt/vllm/.venv`, resolved from
+  `images/base/vllm/{pyproject.toml,uv.lock}` at the distill GPU image's torch,
+  transformers and tokenizers versions: vLLM >= 0.32 cannot share an environment with
+  the harnesses (its `mcp` and `filelock` floors clash with nemo-skills' and
+  bfcl-eval's pins). Its binary is exposed as `GRANITE_EVALS_VLLM` rather than on
+  `PATH`. Both venvs are built in one `RUN` from one shared uv cache with
+  `UV_LINK_MODE=hardlink`, so a package both install is stored once. The bases are
+  gated like the family images (`scan-deps` covers both locks) and labelled with a
+  lock hash (`org.granitebuild.eval-lock-sha256`) and `org.granitebuild.vllm-version`;
+  a build with an empty lock hash is refused. `test/unit/asset/test_eval_base_shared_set.py`
+  compares each family's resolution with the base's for linux/amd64 and CPython 3.12,
+  and checks the vLLM lock against the version label and the distill stack; CI installs
+  a pinned uv to run it. The families build on the bases from the vLLM raise (#768)
+  onward. The bases are published with SBOMs like the family images
+  (`publish-image-base-gpu|cpu` / `sbom-image-base-gpu|cpu`, `publish-images-base`
+  with `fleet-push`), and the license audit in `docs/dependency-licenses.md` covers
+  them.
 
 - **`single_node` step flag (#651)** — `environment_configs.Skypilot.single_node: true` makes
   gbserver resolve `num_nodes` from every layer the launch reads (`compute_config`, the step's
@@ -126,7 +235,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The repo ships templates in `configurations/templates/environments/<name>/`
   (`skypilot-slurm`, `skypilot-lsf`), and each developer renders their own from parameter files
   they keep elsewhere, with `make templated-envs ENV_PARAMS_DIR=<dir>`. The result goes into
-  `$GB_HOME/local-space/overlay/home/environments/<name>/`, where builds use it as
+  `$GB_HOME/configurations/assets/home/environments/<name>/` (#886), where builds use it as
   `space://home/environments/<name>`. Build tests on a missing environment skip, saying how to
   render it. See `configurations/templates/environments/README.md`.
 - **`$GB_HOME` token in a space's `base_uris` (#879)**: a `file://` base may start with
@@ -137,6 +246,234 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: no registry is built in for the platform images (#992).** granite.build
+  publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
+  `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
+  `publish-icr`, `publish-test-images-icr` and `ibmcloud-cr-login`). The gbstep sidecar image
+  is `gb-sidecar-monitoring` beside `GBSERVER_IMAGE_REPOSITORY` (`quay.io/my-org/gbserver` →
+  `quay.io/my-org/gb-sidecar-monitoring`), tagged `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG`, in
+  place of a built-in private-registry path: with `GBSERVER_IMAGE_REPOSITORY` unset, a k8s
+  step with a `sidecar_monitor` or `event_monitor` fails at render, and a custom chart that
+  reads `.Values.k8s.monitoring_sidecar_image` gets an empty image. A
+  `GBSERVER_IMAGE_REPOSITORY` with a tag or digest, or a pull-secret name that isn't a k8s
+  name, stops gbserver at startup.
+  Build-runner jobs from the bundled `k8s/dep-build-runner.yaml` list the new
+  `GBSERVER_IMAGE_PULL_SECRETS` (the Helm chart sets it from `deployments.imagePullSecrets`)
+  in place of a built-in secret name. See
+  [deployment.md](docs/configuration/deployment.md#images).
+
+- **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
+  They name the server the command used, and the context with how to view it (`gb config view
+  <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other
+  than the current context's. A server that accepts the connection but doesn't answer in time
+  now gets the same hint in `gb version`, rather than the raw `Read timed out` error. A
+  structured error detail from the server, such as a 422's field errors, is shown as text
+  rather than a Python list. `gb version`:
+  - reports an error the server returned as that error, rather than as a connection failure;
+  - says to log in again when the server rejects the token. Its old check matched text the
+    server never sends, so an expired token showed the raw 401.
+- **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
+  the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
+  given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
+  pointer to a restricted-model list the docs don't have. It now starts with ❌ like the other
+  errors, lists the two options, names both commands' `--help`, and points questions to GitHub
+  Discussions. The notice shown when `push` finds an origin file drops the banner too. The
+  `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
+  `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
+  read one. `gb artifact download --help` now says Hugging Face downloads write that file.
+- **`gb artifact push` warns when `--certify-no-restrictions` meets an origin file; the origin
+  error goes to stderr (#1028)**: `--certify-no-restrictions` is rejected with `--origin`, but
+  push accepted it with an origin file found under `--from-local` without saying so, and recorded
+  both. Push still records both, but now warns on stderr, naming the file to remove to push with only
+  the certification. The "needs origin information" error from `push` and `register` now goes to
+  stderr, like the other errors.
+- **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
+  docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
+  `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
+  for the `env` secret manager) as the space secret holding the cluster login node's SSH key.
+  gbserver never hardcoded the name: it reads whatever the parameter file's `SSH_KEY_SECRET`
+  names. A parameter file that sets `SSH_KEY_SECRET` to an existing secret, under any name, keeps
+  working. Nothing needs renaming. The unitxt `slurm-templated` build test now takes the secret
+  name from the rendered environment's `IdentityKey` instead of hardcoding it. Docs, comments
+  and test fixtures no longer name one internal site. The step tests' and READMEs' skip notes now
+  describe the real gate (a rendered templated environment, not a key file on the host). The
+  `llmbuild/...-ssh` node-label key in `k8s/dep-build-runner.yaml` is unchanged, since the
+  sentinel that applies it lives outside this repo.
+
+- **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
+  family images, built from #995 (the compute-eval data removed from the bird, ifbench
+  and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406
+  accepted until 2027-03-31); 188 image references in recipes/evals and the eval steps'
+  build tests move to `e0f48662`, and no older eval image tag is left in the tree.
+  flores200's unused `IMAGE_CPU` key is removed (its build.yaml never referenced it).
+  lmeval: the thinking probe now checks the combined off-side switches and a tokenizer
+  load failure or vLLM `--chat-template` falls back to `enable_thinking` instead of aborting.
+  lmeval's GPU image is rebuilt with that fix at `5ebef4d7` and its five recipes and build test are repinned to it; the other 18 eval images stay at `e0f48662`.
+
+- **A split run whose score needs the served model is refused before the GPU generate
+  (#797)**: `judge_model=self` on τ³'s NL-assertion domains (`retail`,
+  `banking_knowledge`) grades them with the served model, and the score phase of a
+  split run serves nothing — such a run used to hold a GPU for the whole generate and
+  fail only at the CPU score, and each retry repeated it. `granite-evals run --phase
+  generate` is now refused the same way `--phase score` already was (naming `--phase
+  all`), in the CLI before vLLM starts, for every benchmark whose `score_needs_server()`
+  can be true (tau3, judged, mcpatlas, safety, nemoskills). A domain without NL
+  assertions (`airline`, `telecom`) still splits. The tau USAGE, README and step
+  template document the new shape.
+
+- **The eval bridges refuse an unpinned dataset (#818)**: the swebench and
+  terminal-bench bridges required `dataset=` but not `dataset_revision=`, where the
+  NeMo-Skills bridge refuses an unpinned dataset. The swebench and terminal-bench bridges
+  now apply the same rule NeMo-Skills does (`granite_evals.data.check_dataset_pin`): a
+  local path is its own pin, and a hub id
+  must carry `dataset_revision=<40-hex commit>` — an unpinned id, or a branch or tag,
+  floats with the Hub and is refused; a URL is refused outside the NeMo-Skills bridge
+  (the one that reads one, pinned by its sha256). The shipped recipes all pin, so only
+  a user's unpinned run changes behavior. Also from #818: a URL `dataset` no longer
+  spells its encoded URL into the run-dir name (`…@dataset-https+3A+2F+2Fgithub.com…`)
+  — it names 16 hex of the URL's sha256 (`@dataset-url-<hash>`) with the
+  `dataset_revision` (the sha256 pin) after it, so `recipes/evals/nemoskills/ns-math-500`'s
+  run dir is readable and stays under the 200-byte cut. An existing URL-dataset run
+  does not resume from or extend its earlier results after the rename — the run dir is
+  how a resume finds them, and the new name is a different directory, so such a run
+  starts from scratch. All eleven eval steps are
+  re-published with the updated run-dir block.
+
+- **Breaking: the `ibm_extra` pytest marker is now `optional_module` (#990).** It marks the
+  tests that need an optional package (e.g. `kubernetes_asyncio`), and `test/conftest.py` skips
+  them, naming the module, when it is missing. `requires_k8s` in `test/libgbtest/constants.py`
+  uses the new name. pytest accepts an unknown name in `-m` even with `--strict-markers`, so an
+  expression that still names `ibm_extra` fails silently: `-m "not ibm_extra"` selects everything,
+  including these tests, which then skip on the missing module. Change it to `optional_module`.
+- **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
+  that run on a cluster you configure with `make templated-envs`. The repository's suites, the
+  step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression
+  that still names `ibm` selects nothing with `-m ibm` and everything with `-m "not ibm"`,
+  including the cluster tests: change it to `templated_cluster`.
+- **The eval recipes' partition parameters are `GPU_PARTITION` and `CPU_PARTITION` (#966)**:
+  the SLURM eval recipes' `QUEUE` and `CPU_QUEUE` parameters — the GPU targets' zone and the
+  CPU-only score targets' — are renamed to `GPU_PARTITION` and `CPU_PARTITION`, after the
+  environment variables they default to. **Breaking:** `--param QUEUE=<partition>` and
+  `--param CPU_QUEUE=<partition>` no longer apply to the eval recipes; use
+  `--param GPU_PARTITION=<partition>` and `--param CPU_PARTITION=<partition>` instead.
+
+- **The eval recipes and build tests pin the `f866aa72` eval images (#881).** All 19
+  family images, rebuilt on the shared vLLM 0.33.0 base images from #877 (#768, #784);
+  189 image references in recipes/evals and the eval steps' build tests move to
+  `f866aa72`, and no older eval image tag is left in the tree.
+
+- **Templated-environment buildrunner tests move under `standalone/` (#957)**: the last
+  IBM-named test directory is gone. `test/integration/ibm/buildrunner/lsf/` is now
+  `test/integration/standalone/buildrunner/lsf/`, and
+  `.../ibm/buildrunner/skypilot/slurm_templated/` is
+  `.../standalone/buildrunner/skypilot_slurm_templated/`, with their fixtures moved the same way
+  under `test-data/integration/`. The tests keep their `ibm` marker, `extended_testing_only` and
+  `requires_templated_env` gating, so they still skip until a template is rendered. Select them
+  by the new paths. The `skypilot_slurm_templated/1step` fixture's `command` step now sets
+  `launcher_config.sbatch_options.time: "00:45:00"`, so SLURM's backfill scheduler can start it
+  early instead of queueing it behind higher-priority work for the partition's maximum time
+  limit. Its `timeout_minutes` rises from 30 to 45 (pytest timeout 3000s): the build is three
+  separate SLURM jobs, each of which queues and sets up its node. The SkyPilot-LSF
+  `skypilot/lsf_templated/` tests and fixtures are deleted rather than moved: SkyPilot-LSF
+  support was removed (#942), so they could no longer run (#741).
+
+- **The `skypilot-slurm` template's I/O steps get a SLURM time limit (`IO_TIME_LIMIT`, default
+  45 minutes) and the CPU partition (part of #961)**: `config.steps.hfpull` and `hfpush` now also
+  set `launcher_config.sbatch_options.time` from the new optional `IO_TIME_LIMIT` parameter
+  (default `"00:45:00"`), and new `s3pull` and `s3push` entries set the same limit and
+  `zone: $${CPU_PARTITION}`. Without a `time`, SkyPilot asks for the partition's `MaxTime` (days
+  on some sites), so these small jobs could not backfill and waited on `Priority` even with idle
+  nodes. The limit counts from when the job starts (container import, SkyPilot runtime setup,
+  then the transfer), not queue time. A build can't set these auto-queued steps' launcher config,
+  so a site that moves very large models sets `IO_TIME_LIMIT` in its parameter file. Keep it at
+  or below the CPU partition's `MaxTime`: SkyPilot does not clamp it, so a larger value leaves the
+  jobs pending or rejected. **Behavior change:** the S3 pull and push jobs now run on the CPU
+  partition instead of the environment's default GPU partition. A transfer that runs past the
+  limit is killed by SLURM and, since these steps always retry, relaunched up to the
+  environment's `retry.max_retries` times (20 in this template), so a limit that is too small
+  shows up as repeated relaunches rather than one clear failure. `dpk` gets no default, since a
+  data-processing job can legitimately run longer. **Upgrade:** re-run `make templated-envs`.
+  Existing parameter files keep rendering without `IO_TIME_LIMIT`.
+
+- **recipes/evals name no site**: the eval recipes' headers no longer name BlueVela, and
+  multi-challenge's build-local.yaml needs `--param SCORE_REMOTE_HOST=<cluster>` (it no longer
+  defaults to a site's host) and stops before scp when it is empty.
+
+- **The `skypilot-slurm` template's GPU constraint applies to the GPU partition only (part of
+  #876)**: `GPU_CONSTRAINT` moves from the env-wide `config.sbatch_options`, which gbserver
+  sends with every job, to `cloud_config.slurm...partition_configs.<GPU_PARTITION>` (and an eval
+  partition's entry, when there is one). A job on the CPU partition no longer gets it, so a
+  CPU-only target sets only `zone: "{{ environment.variables.CPU_PARTITION }}"`, with no
+  `sbatch_options.constraint: null`. The template's `hfpull`/`hfpush`/`dpk` defaults, the SLURM
+  step build tests, the `slurm_templated` fixtures and the granite-switch answerability-lora
+  recipe drop it, and a unit test keeps `constraint` out of the build tests. **Upgrade:** re-run
+  `make templated-envs` *before* running the updated build tests or recipes: on an environment
+  rendered earlier, their CPU steps still get the GPU constraint, which a site may reject on its
+  CPU partition. A build that still sets `constraint: null` keeps working: on the CPU partition it
+  clears nothing, and on a GPU partition it still removes that partition's constraint. **Behavior
+  change:** a GPU job on any other partition no longer gets the constraint either: one sent
+  elsewhere with `--param QUEUE=<partition>`, or an `EVAL_PARTITION` set without an `EVAL_QOS`
+  (whose entry, with its constraint, is rendered only with an `EVAL_QOS`). Such a partition may
+  have other GPUs; to pin it anyway, set `launcher_config.sbatch_options.constraint` in the build.
+- **The SLURM eval recipes take their GPU model and partitions from the environment (part of
+  #876)**: `accelerators` is `"{{ environment.variables.GPU_TYPE }}:<tensor-parallel size>"`,
+  and `QUEUE` and `CPU_QUEUE` default to the environment's `GPU_PARTITION` and `CPU_PARTITION`
+  (not BlueVela's `H200`, `gpu-mid` and `cpu`). `--param` still overrides them. On an environment
+  that doesn't define those variables, the target now fails before launch, naming the variable.
+  The `slurm_templated/filemount` fixture's `env://` output is a `/tmp` path, not a BlueVela GPFS
+  one.
+- **The GB home holds only assets, under `configurations/assets/` (#886)**: the rendered
+  environments move from `$GB_HOME/local-space/overlay/` to `$GB_HOME/configurations/assets/`,
+  and the setup scripts no longer write a space of their own. `configurations/spaces/local`,
+  the space `gbserver standalone` serves by default, already reaches the home's assets, so
+  start gbserver with plain `gbserver standalone`, not `--space-dir ~/.granite.build/local-space`.
+  The in-repo spaces, the `make space` render and the BlueVela fixture spaces read the new base,
+  `file://$GB_HOME/configurations/assets`. URIs don't change (`space://home/environments/<name>`,
+  `space://environments/skypilot-local/<name>`), so builds and parameter files need no edits.
+  `scripts/setup-local-space.sh` is renamed `scripts/render-env.sh`, since it no longer
+  sets up a space, and drops `--space-dir`: passing it fails, saying why.
+  An existing `$GB_HOME/local-space/` is no longer read, and there is no fallback. The setup
+  scripts (`make templated-envs`, the granite-switch AWS `setup-local-space.sh`, and
+  `scripts/render-env.sh` when it writes into the GB home, not with `--out`) move it before
+  they render, reporting each step. The files in its `overlay/` move to
+  `$GB_HOME/configurations/assets/`. Where a file is already there, an identical old copy is
+  removed and a differing one is kept beside it as `<path>.pre-886`. A symlinked `overlay/` is
+  moved as the link. A `space.yaml` that a setup script wrote is saved as
+  `$GB_HOME/local-space.space.yaml.pre-886`; one you wrote yourself is kept, with a warning if
+  it still lists the old overlay. The directory is removed once it's empty. Since the spaces
+  list the GB home's assets after the shipped ones, an environment rendered at a path the
+  checkout also ships is now shadowed by it, and `render-env.sh` and the migration warn when
+  that happens. Two cases need a hand edit: a space kept elsewhere that lists
+  `file://$GB_HOME/local-space/overlay` (change it to `file://$GB_HOME/configurations/assets`;
+  gbserver now logs a warning for that base), and a home written with `--space-dir X` (move
+  `X/overlay/*` into `$GB_HOME/configurations/assets/`). See
+  [Moving an existing home](configurations/templates/environments/README.md#moving-an-existing-home).
+- **Breaking: native-LSF jobs no longer default to an IBM jobs group (#915).** With no
+  `lsf.bsub.jobs_group` in the environment or the step, the LSF job-submit script passed
+  `-G grp_granite_dot_build`. It now passes no `-G`, so bsub charges the user's default group, and
+  the step log says so. An `Lsf` environment that relied on the old default keeps it with
+  `config.lsf.bsub.jobs_group: grp_granite_dot_build` in its `environment.yaml`.
+- **Defaults no longer name a specific deployment (#929)**: `GBSERVER_WANDB_BASE_URL` defaults
+  to `https://api.wandb.ai` (as `docs/builds/lineage.md` already documented), an unset
+  `GBSERVER_WANDB_ENTITY` uses the API key's default entity,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` defaults to
+  `granitebuild@users.noreply.github.com`, `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` defaults to
+  `gb-buildrunner-secret`, and the OpenLineage `producer` is always the public repo
+  (`GB_PUBLIC_REPO_ORG`/`GB_PUBLIC_REPO_NAME`). Build-runner pods now get the server's lineage
+  provider, W&B base URL and project instead of fixed values in `k8s/dep-build-runner.yaml`,
+  and the runner's `GBSERVER_WANDB_API_KEY`/`GBSERVER_WANDB_ENTITY` secret keys are optional.
+  **Upgrade:** a shared server that relied on the old defaults must set
+  `GBSERVER_WANDB_BASE_URL`, `GBSERVER_WANDB_ENTITY`,
+  `GBSERVER_DEFAULT_BUILDWATCHER_COMMITTER_EMAIL` and `GBSERVER_BUILDRUNNERJOB_SECRET_NAME`.
+- **The `/files` API's environment is a deployment setting (#929)**: `files_environment`,
+  `files_base` and `files_space_name` (`GBSERVER_FILES_ENVIRONMENT`, `GBSERVER_FILES_BASE`,
+  `GBSERVER_FILES_SPACE_NAME`; see
+  [Deployment settings](docs/configuration/deployment.md)). The API is off unless
+  `GBSERVER_FILES_ENVIRONMENT` is set; before, one environment name was built in.
+  `files_environment` must be one path segment (letters, digits, `.`, `_`, `-`).
+  **Upgrade:** to keep `/files` on, set `GBSERVER_FILES_ENVIRONMENT` to that environment's name.
+  `GBSERVER_FILES_SPACE_NAME` replaces `GBSERVER_BLUEVELA_FILES_SPACE_NAME`, which is no longer
+  read (no fallback), so rename it if you set it.
 - **SLURM build tests and eval recipes take their cluster from the environment (#876)**: the
   eval recipes on the templated `skypilot-slurm` environment no longer have a `CLUSTER`
   parameter (it defaulted to `bluevela`) or set `cluster:` in their builds, and the SLURM step
@@ -176,11 +513,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   space now use the local space.
 - **The eval recipes take their SLURM environment from the space (#879)**: their
   `ENVIRONMENT_URI` defaults to `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`, so each
-  space names its own. `configurations/spaces/local` (and the standalone space
-  `scripts/setup-local-space.sh` writes) set it to `space://home/environments/skypilot-slurm`;
-  a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
+  space names its own. `configurations/spaces/local` sets it to
+  `space://home/environments/skypilot-slurm`; a shared space sets its own environment. `--param ENVIRONMENT_URI=<uri>` still overrides it
   for one build. A space that uses an undefined space variable in a URI now fails with an
   error naming the variable, instead of a generic template error.
+- **The eval images serve with vLLM 0.33.0, from the shared base images (#768).** The
+  `serve` extra (vllm==0.27.1) leaves the shared eval lock: vLLM cannot share the
+  harness venv (its `mcp` and `filelock` floors clash with nemo-skills' and bfcl-eval's
+  pins), so it lives in the GPU base image's venv of its own and
+  `granite_evals/serving.py` starts it through `GRANITE_EVALS_VLLM`. The harness venv
+  instead carries a `torch-stack` extra pinned at the vLLM venv's versions: on every GPU
+  family, torch moves 2.13.0 → 2.14.0, transformers 5.17.0 → 5.20.2 and tokenizers
+  0.23.2 → 0.23.3 (triton and the CUDA wheels with them); the CPU images of bird, ifbench
+  and nemoskills move the same, and swebench's and tau's tokenizers only. The CUDA runtime
+  stays at 13.0 (cuda-toolkit 13.0.3.0, which torch 2.13.0 already depended on), so the
+  minimum NVIDIA driver the images need is unchanged. Every family Dockerfile now
+  builds `FROM` its shared base (named by digest in `images/base/digests.mk`) and may
+  only add to it: the syncs run `--inexact`, mcpmark flattens its own system layer so it
+  cannot carry an overlay whiteout, the image gate refuses an image with one, and a
+  family build refuses a base whose lock-hash label differs from its tree. vLLM 0.27.1's
+  accepted advisories leave `scan-ignore` (0.33.0 has none known), and `results.json`
+  still records vLLM's version, read from its venv without importing it.
+- **The eval bases were rebuilt from 1cb43cf5 and republished (#877, #949).** The GPU
+  and CPU base images picked up Debian security fixes (glibc and util-linux, and
+  on GPU the kernel headers) and the enroot `.deb` sha256 check, and were published on
+  2026-12-10; their SBOMs were attached later to the already-published digests,
+  without a rebuild or a new tag. `images/base/digests.mk` names the
+  rebuilt bases by digest; the family images build FROM them, and the license
+  audit covers the two bases.
+- **bfcl runs bfcl-eval in its own side venv; the `bfcl` extra leaves the shared eval
+  lock.** bfcl-eval 2026.3.23 pins filelock==3.20.0, networkx==3.3 and tree-sitter==0.21.3,
+  where the shared lock resolves 4.2.1, 3.7 and 0.26.0 (tbench's harbor needs
+  filelock>=3.29.4), so no one pin works for every family and the bfcl image would fork
+  the lock. `bfcl-v4` now runs the way `bfcl-v3` always has: the harness lives in a
+  hash-locked side venv, `/opt/bfcl-v4` (built by `bfcl/extras.sh` from
+  `bfcl/bfcl-v4-requirements.txt`, at the versions the job venv's bfcl fork resolved
+  before the move — no version changes), and `granite_evals.benchmarks.bfcl` runs it as
+  a child process (`python -I`) through `GRANITE_BFCL_V4_PYTHON`. The job venv carries
+  no bfcl-eval, and `results.json` records the harness versions from the side venv under
+  `details.harness_versions`. sentence-transformers and faiss-cpu — only the
+  `memory_vector` category's embedding backend, and with them torch, transformers and
+  the CUDA stack — are left out of the venv: naming `memory_vector` in
+  `--option categories=` is refused with the reason (collections keep excluding it, as
+  the reference run does). The lock lost the bfcl fork (30 packages) and its conflicts;
+  no other family's resolution changed on the images' CPython 3.12.
 
 - **granite-evals run dirs are named after every option that can change the results
   (#766).** With `output_dir` empty, a run used to write `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`
@@ -611,6 +987,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
+  `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
+  repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
+  example `gbserver create-spaces --spaces-path` file.
+- **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
+  a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
+  `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and
+  K8s environments, and the local space's `S3_DIGIT_INPUT_URI`, `S3_DIGIT_OUTPUT_URI` and
+  `S3_SAGE_OUTPUT_URI` variables. A build that uses them now fails to resolve the URI.
+- **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
+  one specific inference service only. Use any OpenAI-compatible client instead.
+- **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager
+  client they configured (never called), `GBCLI_REPO_URL`, `GBSERVER_FUNCTIONAL_IDS`, and an
+  unused log-ingestion handler.
+- **SkyPilot-LSF support in the SkyPilot environment (part of #741).** The pinned SkyPilot
+  (0.14.2) has no LSF cloud, so this code could not run. `slurm` is now the only SSH-reached
+  HPC cloud: `"lsf"` left `_SSH_HPC_CLOUDS` and `_CLOUDS_NEEDING_MANUAL_TEARDOWN`, and the
+  `bjobs` liveness probe and `bkill` at the poll-failure ceiling, the LSF job-name tracking
+  and the LSF multi-node executor check are gone. The `lsf` entries in the SkyPilot SSH config
+  helpers went with them. AWS, Kubernetes and SLURM behave as before; new unit tests pin it.
+  The native `type: Lsf` environment is unchanged. The last commit with the code is
+  `e260ca9c`; read it with `git show e260ca9c:src/gbserver/environment/skypilot.py`.
+
+- **`cluster_ssh_configs.lsf` in SkyPilot environments (part of #741).** Only SkyPilot-LSF read
+  it, to write `~/.lsf/config`. An environment that still has the section loads, and the section
+  is ignored. The native `type: Lsf` environment does not use it.
+
 - **The granite-switch LSF answerability-sr recipe (#725).** It shipped in v0.3.9 as
   `recipes/granite-switch/lsf/answerability-sr` and moved to
   `recipes/granite-switch/skypilot/lsf-bluevela/answerability-sr` in #639. It ran on SkyPilot
@@ -642,8 +1045,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repo: `slurm_bluevela/custom_code`, the native-LSF `lsf/1step/bluevela`, the k8s build tests,
   and the Vela `buildwatcher` and `buildrunnerjob` tests. The Bash-based
   `test/integration/standalone/buildwatcher/test_buildwatcher.py` stays.
+- **The `poll_failure_max_seconds` SkyPilot monitor setting (part of #741).** It was the ceiling
+  for the SkyPilot-LSF `bjobs` check and `bkill`, which are gone, so no cloud read it. A monitor
+  config that still sets it is not an error: the value is ignored.
 
 ### Fixed
+
+- **The bird, ifbench and nemoskills eval images no longer ship compute-eval's problem sets
+  (#947)**: nemo-skills depends on compute-eval, whose wheel force-includes its problem sets
+  (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars
+  distributing them — and no curated benchmark uses them. Each of the six family Dockerfiles
+  (`steps/eval/{bird,ifbench,nemoskills}/Dockerfile.{gpu,cpu}`) now deletes the directory from
+  the venv in every `RUN` that syncs the extras (a same-layer deletion, so the data never
+  lands in an image layer), and asserts after the install layer that it is absent, so a
+  nemo-skills bump cannot bring it back unnoticed; an offline unit test
+  (`test/unit/asset/test_eval_compute_eval_data.py`) checks all six Dockerfiles keep both.
+  The images are rebuilt and republished in this round; the already-published digests that
+  contain the data (the bird, ifbench and nemoskills GPU and CPU images at `f866aa72` and
+  earlier tags) will be removed from the registry once the recipes pinning the new
+  `e0f48662` images are on `main` (docs/dependency-licenses.md).
+- **A refused mini-swe-agent submission now warns, and a failing preamble probe no longer
+  escapes into the agent loop (#813)**: follow-up to #784's fix in the steps/eval core
+  (`SandboxEnvironment._check_finished`, `minisweagent_env.py`), which accepts the submit
+  marker only right after the measured startup output. A refusal left no trace — how the
+  original bug went unnoticed, a whole smoke run scoring 0.0 — and was still reachable
+  (startup output that differs between runs, `$$`/`$RANDOM`; a nested
+  `bash -c 'echo <marker>'` whose inner shell prints the startup output again). A successful
+  command whose output holds the marker but is declined now logs a warning with the start of
+  the output and of the measured preamble. The probe that measures the startup output could
+  raise an `OSError` from the container exec, and ignored its own timeout and return code;
+  since `_check_finished` raised nothing but `Submitted`, such an exception escaped into the
+  agent loop and could lose a good submission. The probe now returns an empty preamble on an
+  exception, a timeout or a nonzero return code. The swebench tests also pin the safety rule
+  the fix relied on — startup output of the same length but different text, blank lines
+  between the startup output and the marker, the marker inside a longer line, a probe that
+  times out — which a mutation run of #784's fix had left unchecked (the refusal warning and
+  the probe hardening change `steps/eval/src/core`, which every eval image copies, so all 19
+  eval images need a rebuild and repin with it).
+
+- **lm-eval bridge: the thinking probe and two late failures (#797, #818)**, all checked
+  before vLLM starts:
+  - `max_retries=`/`request_timeout=` were cast in `make_lm`, after the server was up, so a
+    malformed value (`max_retries=x`, `request_timeout=1.5`) raised a bare `ValueError`
+    traceback. Both are parsed at construction with the other option checks now (a whole
+    number of 0 or more; `request_timeout` at least 1 second), and the adapters get the
+    parsed values.
+  - A chat-mode task on a checkpoint whose chat template the probe cannot read is refused:
+    the chat endpoint renders every request with it, so there is nothing to render (it
+    used to warn and send `enable_thinking` anyway).
+  - A template whose default render already thinks, with no switch that turns it off, is
+    refused under `thinking=off` (default or given): the thought cannot be stopped, and
+    the text-stop guard that protects `thinking=on` would not run, so a stop like gsm8k's
+    `Question:` could cut the thought into an empty response. `thinking=on` runs such a
+    template, with its checks (budget, stop refusal pointing at `mode=base`).
+  - Requests set every switch the probe finds, not just the first: a template reading both
+    `enable_thinking` and `thinking` gets both. `reasoning_effort`-style switches (a level,
+    not a bool) are probed too, each side the level whose render does/does not open a
+    thought.
+  - The thinking status line is printed the way the CLI prints its `granite-evals:` lines,
+    always shown — it was logged at `INFO`, so a run logged at `WARNING` hid it.
+  - `gen_kwargs=` is refused when no task in the selection runs in chat mode (`mode=base`,
+    or an all-loglikelihood `mode=auto` selection): it applies to chat-mode generation
+    only, so it silently changed nothing but the run-dir name (#818).
+- **`make kube-setup` and `make kube-teardown` no longer leave a SkyPilot API server that
+  gbserver refuses (#937)**: their `sky local up`/`down` and `sky check` started the API server
+  when none was running, without gbserver's `sky_patches` plugin, so the next SkyPilot build on
+  any cloud failed with "The SkyPilot API server was started without gbserver's sky_patches
+  plugin". `scripts/kube/setup-kind.sh`, `scripts/kube/teardown-kind.sh` and
+  `scripts/demo-slurm.sh` now export `SKYPILOT_SERVER_PLUGINS_CONFIG` first, through the new
+  `scripts/sky-plugins.sh` library and `python -m gbserver.utils.sky_plugin_env`, which registers
+  the plugin with the same config gbserver uses and prints its path. When a server is already
+  running without the plugin, or can't be asked which plugins it loaded, setup and the demo stop
+  with the fix (`sky api stop`) and teardown warns; without a Python that can run gbserver, they
+  say to activate the venv.
+- **The native-LSF template test and docs named a removed retry strategy**: after #912 removed
+  `AsperaRetryStrategy`, `test/unit/environment/test_lsf_template.py` (#917) failed to import,
+  and `docs/environments/lsf.md` and the `lsf` template's comments still listed `AsperaFailure` as
+  a default. They now give `LsfTransientError` as `Lsf`'s only default.
+- **LSF `s3pull`/`s3push` steps could not run (#915)**: their `command.sh` scripts were not
+  executable, so the LSF job wrapper refused them. They now are, and a unit test checks every
+  builtin LSF step's script.
+- **`docs/environments/lsf.md` corrections (#915)**: it now documents the env-wide `lsf.bsub`
+  and `workload.python_env` keys, and corrects several statements:
+  - `ssh_host_key_verification` defaults to the `GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION` env
+    var, else false (the doc said true).
+  - The probe timeout key is `ssh_probe_timeout_s`, default 30 (the doc named `ssh_timeout`,
+    which nothing reads).
+  - `workload.python_env.env_dirs` are directories searched for a step's named venv or conda env,
+    not PYTHONPATH entries.
+  - The default retry strategies are `LsfTransientError` and `AsperaFailure`, and a
+    `strategies:` list replaces them.
 
 - **distill: an evaluation pass no longer leaks into the next training log line (#810).**
   `CustomGOLDTrainer.compute_loss` fed its train-only accumulators with no `model.training`
@@ -935,6 +1426,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSO login with several rest-server workers (#723).** Pending logins lived in one worker's
   memory, so the browser could show "Session not found or expired" or the CLI could poll
   `/status` without end. The new CLI uses the stateless `/oidc/*` endpoints instead.
+- **nemoskills: `fetch_pinned` retry and `incomplete` parity (#797 §§5–6).** The
+  `fetch_pinned` helper (`wget` shim and `urlopen` guard) retries transport errors
+  (`NetworkError`/`RemoteProtocolError`), timeouts and 5xx a few times with backoff,
+  keeps the sha256 check on the final body and never retries 4xx. The
+  `nemoskills` bridge's `run` now sets `incomplete: true` when any generation
+  failed (parity with `lm-eval`'s `incomplete`) and, in that case, adds a
+  `generations_failed_note` that ns, not the bridge, scores failed rows as
+  empty, wrong answers.
 
 ### Security
 
@@ -948,7 +1447,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `error_description` was put into the HTML unescaped; it is now escaped.
 - **Eval step images: security baseline and a publish gate (#764).** All 19 images
   under `quay.io/granitebuild/steps/eval/<family>/images/{gpu,cpu}` were rebuilt, and the
-  recipes now pin `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`). The images:
+  recipes pinned `136b0f80` (bird, ifbench and nemoskills: `a3e62a3b`); they now pin
+  `f866aa72` (#881). The images:
   - start from a base pinned by digest and take Debian security updates;
   - ship no compiler in the CPU images, and no pip or uv cache in any;
   - raise the shared lock's vulnerable packages to their fixes, and drop wandb, which
@@ -972,3 +1472,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SkyPilot still caps `click<8.2`, so wandb stays `--no-deps`; the build fails on a broken `import wandb, sky` or
   an unmet requirement other than its `click` floor and `cwevals`. The lineage service and
   indexer now pass `verify=False` to `wandb.login`, as older wandb did by default.
+- **The `space://steps/train/openinstruct-sft` Dockerfile moves wandb from 0.31.0 to 0.31.2,
+  and nltk from 3.10.3 to 3.10.4 (#786).** 0.31.0's bundled `wandb-core` binary carries
+  CVE-2026-78661 (`golang.org/x/net`) and CVE-2026-111943 (Go stdlib), both HIGH, and
+  GO-2026-5932; 0.31.2's has no trivy findings. nltk 3.10.4 fixes CVE-2026-128138 (CRITICAL).
+  The step pins the new image `oi-v0.3.0-10` (`sha256:b4e9b79e7a23ea7f0aac868258ab30627761eaeafb7053b84907d2cac86fef47`), built with `--no-cache`
+  from this Dockerfile.
+- **nemoskills: Authorization redaction (#797 §4).** The guards' `Authorization`
+  redaction matches the key `Authorization` case-insensitively, optionally quoted
+  (`"Authorization"`/`'Authorization'`), followed by optional whitespace, `:` or
+  `=`, optional whitespace and an optional opening quote, and redacts the whole
+  value, scheme included, to the matching closing quote on the same line — a
+  quote after `:`/`=` or directly before the key delimits it, backslash escapes
+  honoured (`\"`/`\'` never close) — or to the end of the line if there is no
+  such closing quote, as `<key part><redacted>`, preserving any trailing text
+  after the closing quote (e.g. `Authorization: <redacted>`,
+  `{"Authorization": "<redacted>", "x": 1}`); a bare `Authorization:` with no
+  value (whitespace only to the terminator) is left alone and does not redact
+  the next line, and the standalone `bearer <token>` rule is unchanged.
+- **The orjson advisory PYSEC-2026-4406 is accepted until 2027-03-31 because no release
+  fixes it (#770).** Heap buffer overflow in `orjson.dumps()` when closing nested arrays
+  (also GHSA-x24x-6cph-g679, CVE-2026-120506), published 2026-12-08. The latest orjson
+  release, 3.13.0, is affected; the fix exists only as an upstream commit, which
+  osv-scanner counts as a fix, so the gate fails without an entry. The job venv
+  (`steps/eval/src/core/uv.lock`) resolves 3.12.0 and the GPU base's vLLM server venv
+  (`steps/eval/images/base/vllm/uv.lock`) resolves 3.13.0.

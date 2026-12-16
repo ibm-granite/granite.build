@@ -165,7 +165,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Non-root runtime user. SkyPilot requires passwordless sudo for its in-container
-# setup (docs/environments/skypilot-lsf.md); that is the only privilege granted.
+# setup (docs/environments/skypilot-slurm.md); that is the only privilege granted.
 RUN useradd -m -u 1001 appuser \
  && echo 'appuser ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/appuser \
  && chmod 0440 /etc/sudoers.d/appuser
@@ -388,16 +388,16 @@ from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin    # only when the fixture has hf:// outputs
 # + the cluster's gate import from clusters.md
 
-pytestmark = pytest.mark.skypilot_integration      # IBM space/cluster: pytest.mark.ibm
+pytestmark = pytest.mark.skypilot_integration      # templated cluster: also pytest.mark.templated_cluster
 
 
 @extended_testing_only
 @pytest.mark.skipif(not <gate>(), reason="<infra> not reachable (run: make test-setup)")
 # kube instead: @KUBE_XDIST_GROUP above, and
 #   @pytest.mark.skipif(not kind_cluster_reachable(), reason=kind_skip_reason())
-# lsf-bluevela instead: @pytest.mark.xdist_group(name="buildtest_bv") + the RUNNING_IN_CICD skip
-# slurm-bluevela: the RUNNING_IN_CICD skip only. It keeps skypilot_integration, which
-#   forbids any other xdist_group (UsageError under --dist=loadgroup).
+# slurm-templated: @requires_templated_env("skypilot-slurm") only (it also skips in SPS
+#   CI). It keeps skypilot_integration, which forbids any other xdist_group
+#   (UsageError under --dist=loadgroup).
 # HfPushCleanupMixin first: it names each hf:// output per run, checks it landed on the
 # Hub, and deletes it afterwards. Drop it when the step has no outputs.
 class Test<Env><Cluster><Name>(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
@@ -451,7 +451,7 @@ target_expectations:
     output_artifact_count: 1   # number of outputs (hf://, pushed by the hfpush step)
     # Later: expected_steps[].config (keys the build.yaml set) and .metadata
     # (GB_STEP_METADATA values run.sh prints), once the step has them.
-space_uri: ../../space         # IBM: git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config
+space_uri: ../../space         # private space: git+ssh://ghe.example.com/<org>/<space-repo>.git@<branch>
 tests: [runner]                # add runner_cancellation only if the workload runs long enough
 simulate_step_failure: false
 timeout_minutes: 20

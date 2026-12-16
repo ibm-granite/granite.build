@@ -15,7 +15,7 @@ from gbserver.utils.launch import (
 )
 
 # The two dropped-connection stderr shapes seen from a failing scp over the
-# LSF login-node tunnel (real bluevela log11 lines).
+# LSF login-node tunnel (real site login-node lines).
 SCP_CONNECTION_CLOSED = "scp: Connection closed\n"
 REMOTE_CLOSED = "Connection to localhost closed by remote host.\n"
 

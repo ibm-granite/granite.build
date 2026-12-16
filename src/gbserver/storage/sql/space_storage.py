@@ -24,11 +24,6 @@ class SQLSpaceStorage(
         kwargs["unique_columns"] = {"name": None}
         super().__init__(**kwargs)
 
-    # def _get_column_values(self:Self, item: StoredSpace) -> dict:
-    #     fields_to_include = {"name", "git_repo_uri", "lakehouse_spacename" }
-    #     json = item.model_dump(include=fields_to_include)
-    #     return json
-
     # def get_by_name(self, name:str) -> Optional[StoredSpace]:
     #     """Look up the unique space by name.
 

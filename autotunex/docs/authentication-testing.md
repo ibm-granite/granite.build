@@ -88,8 +88,8 @@ specifically want that.
 
 ### The W3ID test issuer
 
-> **IBM-internal example only.** `idp.example.com` throughout this section is
-> a generic placeholder for IBM's internal W3ID test issuer host — it is not
+> **Example only.** `idp.example.com` throughout this section is
+> a generic placeholder for a W3ID test issuer host — it is not
 > a real, reachable IdP. The operational pattern (two OPs on one host, an
 > issuer that is not a prefix of its own endpoint paths) generalizes; the
 > specific hostname and paths below do not.

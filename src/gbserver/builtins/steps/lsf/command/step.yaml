@@ -1,0 +1,35 @@
+name: command
+version: 1.0.0
+type: exec
+# A general-purpose step that runs an arbitrary shell command, supplied by the
+# build.yaml under `config.command_config.command`, as an LSF job (bsub), matching
+# the bash, docker and skypilot `command` steps. The step succeeds when the command
+# exits 0 and fails otherwise (the LSF job wrapper turns any non-zero exit into a
+# failure; the exact code is not kept), so e.g. `command: "exit 1"` hard-FAILS the
+# target. It runs on the compute node LSF picks, with its working directory the
+# staged step scripts dir, <remote_dir>/.../lsf_scripts/command/ (the wrapper cd's
+# there): use absolute paths, or $LLMB_LSF_OUTPUT_DIR for outputs. It has no
+# container `image` option.
+config:
+  # Like the other builtin LSF steps, so the environment's `retry:` block (transient
+  # LSF errors) applies without the build setting `retry_enabled: true`.
+  retry_enabled_default: true
+  command_config:
+    command: ""    # shell command to execute on the compute node
+  compute_config:
+    # An explicit CPU count: without one the job-submit script derives
+    # num_gpus_per_node * 8, which is 0 for a CPU-only job (rusage cpu=0).
+    num_cpus_per_node: 1
+    num_gpus_per_node: 0
+    total_memory_per_node: 4Gi
+environment_configs:
+  Lsf:
+    launchers:
+      # The job script is lsf_scripts/<step name>/command.sh (the step is `command`).
+      command:
+        type: bsub
+        monitors:
+        - bsub_monitor
+    monitors:
+      bsub_monitor:
+        ref: space://monitors/lsf

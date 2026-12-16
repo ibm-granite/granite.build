@@ -37,8 +37,8 @@ HEAVY_PACKAGES = [
 
 # Optional dependencies that may be absent: an eager ``try: import`` of one is
 # silent when it's missing, so the probe records import *attempts* to catch it
-# either way. lakehouse (dmf-lib) alone costs over a second (pandas, numpy).
-OPTIONAL_PACKAGES = ["lakehouse"]
+# either way.
+OPTIONAL_PACKAGES = []
 
 COMMANDS_DIR = Path(__file__).parents[3] / "src" / "gbcli" / "commands"
 

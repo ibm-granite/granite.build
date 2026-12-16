@@ -330,7 +330,7 @@ assert 0 > 0
         assert unwrap_errors(e) == "operation timed out"
 
     def test_oserror_from_remote_server_has_no_path_to_report(self):
-        # Regression guard for the real bluevela/SLURM failure: SkyPilot's API
+        # Regression guard for the real SLURM-site failure: SkyPilot's API
         # server raises OSError(errno, strerror) with no filename, so
         # format_oserror has nothing beyond str(e) to add. The path must come
         # from the server-side traceback instead (see remote_stacktrace).

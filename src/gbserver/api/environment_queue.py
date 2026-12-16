@@ -25,7 +25,7 @@ directly.
 
 Each job's granite.build tag (``_skypilot_metadata``) is parsed into ``gb``. A job
 is shown in full only when its tag says it came from this deployment (``gb_env``
-is this server's ``GB_ENVIRONMENT``) and its space is one of the caller's (super
+is this server's deployment name) and its space is one of the caller's (super
 admins have every space). Space membership is per deployment, so another
 deployment's jobs on a shared service account stay hidden even under a space name
 the caller has here. Every other job, including one without a readable tag, keeps

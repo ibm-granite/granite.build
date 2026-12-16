@@ -55,7 +55,7 @@ USAGE.md             user docs; published as the released step's README.md
   `../skypilot/test/test_fm_tune_script_copies_match.py`. Run them by file:
 
   ```
-  GB_ENVIRONMENT=STANDALONE .venv/bin/python -m pytest steps/train/fm-tune/bash/test/test_fmtune_run_sh.py
+  .venv/bin/python -m pytest steps/train/fm-tune/bash/test/test_fmtune_run_sh.py
   ```
 
 - **Build test:** `test/bash/test_bash_bash_train_fm_tune.py`, a real 1-epoch LoRA run on a tiny

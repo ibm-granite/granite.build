@@ -146,8 +146,8 @@ class StoredBuild(BaseStoredItem, TaggedItem):
     def get_pr_info(self: Self) -> Tuple[str, str, str]:
         """
         Gathers PR info from source_uri
-        Example: https://github.ibm.com/granite-dot-build/gb-test/pull/11
-        will return ("granite-dot-build", "gb-test", "11")
+        Example: https://github.example.com/my-org/gb-test/pull/11
+        will return ("my-org", "gb-test", "11")
 
         Returns (owner, repo, pr_id)
         """

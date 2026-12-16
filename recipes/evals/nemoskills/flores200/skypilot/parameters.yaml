@@ -1,4 +1,4 @@
-# flores200 on BlueVela (SkyPilot / SLURM), nemoskills family image.
+# flores200 on SkyPilot/SLURM, nemoskills family image.
 # Data: https://huggingface.co/datasets/openlanguagedata/flores_plus @ 1147e2dc59f37fbb5c22fd8478770de02cd399f9
 # (pinned in the image's code; fetch it into the HF cache with `make -C steps/eval prefetch HF_HOME=<cache>`).
 #
@@ -18,9 +18,8 @@ OUTPUT_ROOT: ""
 # HF cache the container reads and writes (model + datasets). Empty = the image's /opt/hf-cache.
 HF_HOME: ""
 
-# ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
+# ─── Image (GPU, used for both generate and score) ────────────────────
+IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:e0f48662"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -34,9 +33,13 @@ TENSOR_PARALLEL_SIZE: 1
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

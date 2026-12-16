@@ -2,9 +2,9 @@
 
 """Integration tests for NATSMessaging with JetStream.
 
-Requires a running nats-server with JetStream enabled on localhost:4222. The
-``make ibm-extended-tests-setup`` target starts one in a container via
-``make start-nats``; to run these by hand instead:
+Requires a running nats-server with JetStream enabled on localhost:4222.
+``make start-nats`` starts one in a container (``make stop-nats`` removes it); to
+run these by hand instead:
     nats-server -js
 
 These are part of the extended suite (they need real infra). When no NATS

@@ -1,0 +1,21 @@
+targets: [merge]
+target_expectations:
+  - target_name: merge
+    step_count: 3              # 1 + one hfpull per hf:// input
+    input_artifact_count: 2    # model_1, base_model
+    output_artifact_count: 1   # model (env://, registered from the run.sh marker)
+    expected_steps:
+      - step_uri: space://steps/merge/mergekit
+        metadata:
+          merge_method: slerp
+          tensor_count: "272"
+        metadata_matches:
+          mergekit_version: '^\d+\.\d+\.\d+$'
+        config:
+          mergekit_config:
+            merge_config:
+              merge_method: slerp
+space_uri: ../../../../../../configurations/spaces/local
+tests: [runner]                # the merge takes seconds: no stable RUNNING window to cancel in
+simulate_step_failure: false
+timeout_minutes: 30            # shared partitions queue

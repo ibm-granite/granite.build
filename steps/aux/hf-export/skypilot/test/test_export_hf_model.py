@@ -2,8 +2,7 @@
 
 """Unit tests for the generic hf-export step.
 
-Ported from the distillation collection's suite (steps/distill-hf-export/test/ in the
-upstream gb-steps-collection-post-training step collection, commit 70c1550a), with these
+Ported from an earlier step collection's distillation suite, with these
 changes:
   - the `normalise_tokenizer_json` tests (and `_ckpt`'s `tokenizer_json` argument) cover
     a behaviour added here: clearing the trainer's live truncation state out of the
@@ -18,8 +17,8 @@ changes:
 
 These import only stdlib + the module under test: `verify()` defers its transformers
 import into the function body precisely so select/classify/normalise/export stay testable
-on a CPU box with nothing installed. The transformers-dependent path is covered by the
-real-checkpoint run recorded in README.md, not here.
+on a CPU box with nothing installed. The transformers-dependent path is covered by
+real-checkpoint runs, not here.
 """
 
 import json
@@ -198,7 +197,7 @@ def test_normalise_rewrites_a_transformers_5_only_tokenizer_class():
     transformers 4 raises `ValueError: Tokenizer class TokenizersBackend does not
     exist or is not currently imported` before reading a single token. The
     distillation steps run transformers 5.8.0, so EVERY model this step publishes
-    carries that pin — measured in build 30a99c4b, where bfcl-eval (a transformers
+    carries that pin — measured in a test run, where bfcl-eval (a transformers
     4 image) died at base_oss_handler.py:109 on the exported model.
 
     PreTrainedTokenizerFast exists in both generations and loads tokenizer.json
@@ -270,7 +269,7 @@ def test_normalise_adds_padding_side_when_absent():
 # A trained tokenizer.json carries `truncation` and `padding` as explicit nulls. The
 # trainer's in-process tokenizer had truncation switched on, and `save_pretrained`
 # serialises that RUNTIME state into the file, so the published model ships a budget
-# nobody asked for. Observed on build df8512e0: max_length 466 in the exported
+# nobody asked for. Observed on a test run: max_length 466 in the exported
 # tokenizer.json where align's was null.
 _TRAINER_TRUNCATION = {
     "direction": "Right",

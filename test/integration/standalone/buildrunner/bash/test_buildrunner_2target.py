@@ -9,7 +9,7 @@ equals `mem_output1_value` (exiting non-zero — failing the target and this tes
 if the value did not flow), then re-registers it as its own mem:// output
 `mem_output2`. This exercises cross-target output -> input binding over the mem://
 (in-memory) assetstore on the in-process Bash environment — the local_bash
-equivalent of the BlueVela command-2target test, but for mem:// instead of env://.
+equivalent of the site's command-2target test, but for mem:// instead of env://.
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
@@ -24,7 +24,7 @@ from libgbtest.buildrunner.buildtest import (
 )
 
 # These run the Bash environment in-process, which refuses to start outside
-# STANDALONE; the test suite runs as GB_ENVIRONMENT=DEV.
+# STANDALONE; the test suite may run as a shared server.
 pytestmark = [
     pytest.mark.standalone,
     pytest.mark.usefixtures("allow_bash_environment"),

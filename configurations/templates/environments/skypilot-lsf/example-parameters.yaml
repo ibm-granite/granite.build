@@ -7,7 +7,7 @@
 #   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
 #
 # renders space://home/environments/skypilot-lsf (with the environment's own steps/)
-# into your home space. See ../README.md.
+# into your GB home's assets. See ../README.md.
 
 # ─── Identity ────────────────────────────────────────────────────────
 # The rendered environment's `name`.
@@ -24,7 +24,7 @@ LOGIN_HOSTS:
 SSH_USER: "my-user"
 # The SSH identity, one of the two: NAME of the space secret holding the private key
 # (preferred), or "" and a key file on the gbserver host in SSH_IDENTITY_FILE.
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_KEY_SECRET: "CLUSTER_SSH_PRIVATE_KEY"
 SSH_IDENTITY_FILE: ""
 
 # ─── Filesystems ─────────────────────────────────────────────────────

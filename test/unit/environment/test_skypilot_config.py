@@ -36,9 +36,9 @@ def _read(path):
 # --------------------------------------------------------------------------- #
 class TestSecretResolution:
     def test_secret_name_resolves_literal_falls_back(self):
-        secrets = {"LSF_HOSTNAME": "login.example.com"}
+        secrets = {"SLURM_HOSTNAME": "login.example.com"}
         blocks = sc.render_ssh_hosts(
-            [_host(HostName="LSF_HOSTNAME", User="root", Port=2222)], secrets
+            [_host(HostName="SLURM_HOSTNAME", User="root", Port=2222)], secrets
         )
         block = blocks["clusterA"]
         assert "HostName login.example.com" in block  # resolved from secret
@@ -182,10 +182,10 @@ class TestSshMerge:
         # The common case: ~/.<cloud>/config already has a matching entry. An
         # identical foreign entry is NOT a conflict — it is left untouched and no
         # gbserver-managed block is added (content-aware, order-independent).
-        dest = tmp_path / ".lsf" / "config"
+        dest = tmp_path / ".slurm" / "config"
         dest.parent.mkdir(parents=True)
         original = (
-            "Host bluevela\n"
+            "Host mycluster\n"
             "    HostName login3.example.com\n"
             "    User svc\n"
             "    IdentityFile ~/.ssh/k\n"
@@ -194,14 +194,14 @@ class TestSshMerge:
         dest.write_text(original, encoding="utf-8")
         # Same directives, different field order in the env — still equivalent.
         host = _host(
-            "bluevela",
+            "mycluster",
             IdentitiesOnly="yes",
             User="svc",
             HostName="login3.example.com",
             IdentityFile="~/.ssh/k",
         )
         sc.merge_ssh_blocks(
-            "lsf", sc.render_ssh_hosts([host], {}), "sky-lsf", home=tmp_path
+            "slurm", sc.render_ssh_hosts([host], {}), "sky-slurm", home=tmp_path
         )
         text = _read(dest)
         assert sc.MANAGED_BEGIN not in text  # no managed block added
@@ -216,29 +216,29 @@ class TestCloudConfig:
         return yaml.safe_load((tmp_path / ".sky" / "config.yaml").read_text())
 
     def test_writes_into_sky_config(self, tmp_path):
-        sc.merge_cloud_config({"lsf": {"a": 1}}, "envA", home=tmp_path)
-        assert self._sky_config(tmp_path) == {"lsf": {"a": 1}}
+        sc.merge_cloud_config({"slurm": {"a": 1}}, "envA", home=tmp_path)
+        assert self._sky_config(tmp_path) == {"slurm": {"a": 1}}
 
     def test_deep_merge_preserves_unrelated_keys(self, tmp_path):
         dest = tmp_path / ".sky" / "config.yaml"
         dest.parent.mkdir(parents=True)
-        dest.write_text("kubernetes:\n  remote_identity: sa\nlsf:\n  x: 1\n")
-        sc.merge_cloud_config({"lsf": {"y": 2}}, "envA", home=tmp_path)
+        dest.write_text("kubernetes:\n  remote_identity: sa\nslurm:\n  x: 1\n")
+        sc.merge_cloud_config({"slurm": {"y": 2}}, "envA", home=tmp_path)
         cfg = self._sky_config(tmp_path)
         assert cfg["kubernetes"] == {"remote_identity": "sa"}  # untouched
-        assert cfg["lsf"] == {"x": 1, "y": 2}  # merged
+        assert cfg["slurm"] == {"x": 1, "y": 2}  # merged
 
     def test_env_value_wins_on_conflict(self, tmp_path):
         dest = tmp_path / ".sky" / "config.yaml"
         dest.parent.mkdir(parents=True)
-        dest.write_text("lsf:\n  cluster_configs:\n    bv:\n      queue: g\n")
+        dest.write_text("slurm:\n  cluster_configs:\n    bv:\n      queue: g\n")
         sc.merge_cloud_config(
-            {"lsf": {"cluster_configs": {"bv": {"queue": "grp_preemptable"}}}},
+            {"slurm": {"cluster_configs": {"bv": {"queue": "grp_preemptable"}}}},
             "envA",
             home=tmp_path,
         )
         cfg = self._sky_config(tmp_path)
-        assert cfg["lsf"]["cluster_configs"]["bv"]["queue"] == "grp_preemptable"
+        assert cfg["slurm"]["cluster_configs"]["bv"]["queue"] == "grp_preemptable"
 
 
 class TestCloudConfigLastWriterWins:
@@ -266,15 +266,18 @@ class TestCloudConfigLastWriterWins:
     def test_next_env_replaces_previous_envs_keys(self, tmp_path):
         self._user_file(tmp_path, "kubernetes:\n  remote_identity: sa\n")
         assert sc.merge_cloud_config(self.PIN, "kube-local", home=tmp_path)
-        assert sc.merge_cloud_config({"lsf": {"q": 1}}, "lsf-env", home=tmp_path)
+        assert sc.merge_cloud_config({"slurm": {"q": 1}}, "slurm-env", home=tmp_path)
         # The pin and its context entry are gone; the user's key and the new
         # env's block remain.
         assert self._sky_config(tmp_path) == {
             "kubernetes": {"remote_identity": "sa"},
-            "lsf": {"q": 1},
+            "slurm": {"q": 1},
         }
         record = yaml.safe_load(self._record(tmp_path).read_text())
-        assert record == {"environment": "lsf-env", "cloud_config": {"lsf": {"q": 1}}}
+        assert record == {
+            "environment": "slurm-env",
+            "cloud_config": {"slurm": {"q": 1}},
+        }
 
     def test_env_without_cloud_config_removes_previous_and_record(self, tmp_path):
         sc.merge_cloud_config(self.PIN, "kube-local", home=tmp_path)
@@ -388,13 +391,13 @@ class TestIdentityKey:
     _PEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END-----"
 
     def _materialize(self, tmp_path, secrets, **directives):
-        ssh = ClusterSshConfigs(lsf=[_host("bluevela", **directives)])
-        sc.materialize("sky-lsf", ssh, None, None, secrets, home=tmp_path)
-        return tmp_path / ".lsf" / "config"
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", **directives)])
+        sc.materialize("sky-slurm", ssh, None, None, secrets, home=tmp_path)
+        return tmp_path / ".slurm" / "config"
 
     def test_writes_keyfile_and_rewrites_identityfile(self, tmp_path):
         dest = self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         text = _read(dest)
         assert "IdentityKey" not in text  # directive replaced
@@ -408,11 +411,11 @@ class TestIdentityKey:
 
     def test_idempotent_same_key(self, tmp_path):
         dest = self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         first = _read(dest)
         self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         assert _read(dest) == first  # stable content-addressed path, no churn
 
@@ -421,13 +424,13 @@ class TestIdentityKey:
         # instead of colliding. This is the stale-config bug fix — previously this
         # raised and required a manual file delete.
         self._materialize(
-            tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+            tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
         )
         dest = self._materialize(
             tmp_path,
-            {"BV_KEY": "-----DIFFERENT KEY-----"},
+            {"SITE_KEY": "-----DIFFERENT KEY-----"},
             HostName="h",
-            IdentityKey="BV_KEY",
+            IdentityKey="SITE_KEY",
         )
         text = _read(dest)
         new_key = next(
@@ -441,14 +444,14 @@ class TestIdentityKey:
         with pytest.raises(ValueError):
             self._materialize(
                 tmp_path,
-                {"BV_KEY": self._PEM},
+                {"SITE_KEY": self._PEM},
                 IdentityFile="~/.ssh/k",
-                IdentityKey="BV_KEY",
+                IdentityKey="SITE_KEY",
             )
 
     def test_empty_resolved_key_raises(self, tmp_path):
         with pytest.raises(ValueError):
-            self._materialize(tmp_path, {"BV_KEY": ""}, IdentityKey="BV_KEY")
+            self._materialize(tmp_path, {"SITE_KEY": ""}, IdentityKey="SITE_KEY")
 
     def test_unresolved_secret_name_raises(self, tmp_path):
         # No matching secret: IdentityKey names a secret that is not defined
@@ -457,20 +460,20 @@ class TestIdentityKey:
         # failure much later (hidden behind max_retries).
         with pytest.raises(ValueError, match="not defined in this space") as exc:
             sc._materialize_identity_keys(
-                [_host("bluevela", IdentityKey="BV_SSH_PRIVATE_KEY")],
-                "lsf",
+                [_host("mycluster", IdentityKey="CLUSTER_SSH_PRIVATE_KEY")],
+                "slurm",
                 {},
                 tmp_path,
             )
         msg = str(exc.value)
-        assert "bluevela" in msg and "BV_SSH_PRIVATE_KEY" in msg
+        assert "mycluster" in msg and "CLUSTER_SSH_PRIVATE_KEY" in msg
 
     def test_key_contents_not_logged(self, tmp_path, caplog):
         import logging
 
         with caplog.at_level(logging.DEBUG):
             self._materialize(
-                tmp_path, {"BV_KEY": self._PEM}, HostName="h", IdentityKey="BV_KEY"
+                tmp_path, {"SITE_KEY": self._PEM}, HostName="h", IdentityKey="SITE_KEY"
             )
         assert "abc123" not in caplog.text
 
@@ -501,7 +504,7 @@ def _cert_text(valid_to, principals):
 
 class TestStepCert:
     def _materialize(self, tmp_path, cert_descriptions, **directives):
-        ssh = ClusterSshConfigs(lsf=[_host("bluevela", **directives)])
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", **directives)])
         return self._materialize_multi(tmp_path, ssh, cert_descriptions)
 
     def _materialize_multi(self, tmp_path, ssh, cert_descriptions, monkeypatch=None):
@@ -512,10 +515,10 @@ class TestStepCert:
         orig = sc_mod._step_loaded_certs
         sc_mod._step_loaded_certs = lambda: cert_descriptions
         try:
-            sc.materialize("sky-lsf", ssh, None, None, {}, home=tmp_path)
+            sc.materialize("sky-slurm", ssh, None, None, {}, home=tmp_path)
         finally:
             sc_mod._step_loaded_certs = orig
-        return tmp_path / ".lsf" / "config"
+        return tmp_path / ".slurm" / "config"
 
     def test_valid_cert_passes_and_drops_directive(self, tmp_path):
         future = "2099-01-01T00:00:00"
@@ -529,7 +532,7 @@ class TestStepCert:
         text = _read(dest)
         assert "IdentityStepCert" not in text
         assert "IdentityFile" not in text
-        assert "Host bluevela" in text and "User granitebuild" in text
+        assert "Host mycluster" in text and "User granitebuild" in text
 
     def test_no_certs_loaded_raises(self, tmp_path):
         with pytest.raises(StepCertExpiredError):
@@ -559,7 +562,7 @@ class TestStepCert:
             IdentityStepCert=True,
         )
         text = _read(dest)
-        assert "Host bluevela" in text
+        assert "Host mycluster" in text
 
     def test_both_identitykey_and_stepcert_raises(self, tmp_path):
         with pytest.raises(ValueError):
@@ -567,7 +570,7 @@ class TestStepCert:
                 tmp_path,
                 [],
                 User="granitebuild",
-                IdentityKey="BV_KEY",
+                IdentityKey="SITE_KEY",
                 IdentityStepCert=True,
             )
 
@@ -595,9 +598,12 @@ class TestStepCert:
     def test_idempotent_rerender(self, tmp_path):
         future = "2099-01-01T00:00:00"
         ssh = ClusterSshConfigs(
-            lsf=[
+            slurm=[
                 _host(
-                    "bluevela", HostName="h", User="granitebuild", IdentityStepCert=True
+                    "mycluster",
+                    HostName="h",
+                    User="granitebuild",
+                    IdentityStepCert=True,
                 )
             ]
         )
@@ -705,18 +711,18 @@ class TestStepCert:
         # managed IdentityFile instead of raising the only-one-of-them error.
         pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END-----"
         ssh = ClusterSshConfigs(
-            lsf=[
+            slurm=[
                 _host(
-                    "bluevela",
+                    "mycluster",
                     HostName="h",
                     User="granitebuild",
-                    IdentityKey="BV_KEY",
+                    IdentityKey="SITE_KEY",
                     IdentityStepCert=False,
                 )
             ]
         )
-        sc.materialize("sky-lsf", ssh, None, None, {"BV_KEY": pem}, home=tmp_path)
-        text = _read(tmp_path / ".lsf" / "config")
+        sc.materialize("sky-slurm", ssh, None, None, {"SITE_KEY": pem}, home=tmp_path)
+        text = _read(tmp_path / ".slurm" / "config")
         assert "IdentityStepCert" not in text
         assert "IdentityFile" in text
 
@@ -725,7 +731,7 @@ class TestStepLoadedCerts:
     """``_step_loaded_certs`` decodes the *agent* listing — which holds every
     identity, not only certificates. A plain key loaded alongside the cert must
     be skipped, not crash the launch (reproduces a real failure: an agent
-    holding ``hew@bluevela-personal`` plus a valid ECDSA cert made every
+    holding ``user@laptop-personal`` plus a valid ECDSA cert made every
     ``IdentityStepCert`` launch die with ``ssh-keygen -L`` exit 1)."""
 
     _PLAIN = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIplainkeynotacert hew@laptop"
@@ -780,7 +786,7 @@ class TestNoTeardownAndConcurrency:
     def test_materialize_all_sections(self, tmp_path):
         ssh = ClusterSshConfigs(slurm=[_host(HostName="h")])
         aws = [AwsCredentialProfile(profile="default", aws_access_key_id="K")]
-        sc.materialize("envA", ssh, {"lsf": {"q": 1}}, aws, {}, home=tmp_path)
+        sc.materialize("envA", ssh, {"slurm": {"q": 1}}, aws, {}, home=tmp_path)
         assert (tmp_path / ".slurm" / "config").exists()
         assert (tmp_path / ".aws" / "credentials").exists()
         assert (tmp_path / ".sky" / "config.yaml").exists()
@@ -847,10 +853,10 @@ class TestHostnameCandidates:
         # A list HostName is written to ~/.<cloud>/config as a single scalar.
         monkeypatch.setattr(sc.random, "shuffle", lambda seq: None)
         ssh = ClusterSshConfigs(
-            lsf=[_host("bluevela", HostName=list(self._NODES), User="gb")]
+            slurm=[_host("mycluster", HostName=list(self._NODES), User="gb")]
         )
-        sc.materialize_ssh_for_cloud("sky-lsf", ssh, {}, "lsf", home=tmp_path)
-        text = _read(tmp_path / ".lsf" / "config")
+        sc.materialize_ssh_for_cloud("sky-slurm", ssh, {}, "slurm", home=tmp_path)
+        text = _read(tmp_path / ".slurm" / "config")
         assert "HostName login1.ex.com" in text  # the (pinned) random pick
         assert "login2.ex.com" not in text and "login3.ex.com" not in text
 
@@ -874,10 +880,10 @@ class TestHostnameCandidates:
 
     def test_read_managed_hostnames_round_trips(self, tmp_path):
         # The written HostName is read back per alias so a later launch can be sticky.
-        ssh = ClusterSshConfigs(lsf=[_host("bluevela", HostName="login2.ex.com")])
-        sc.materialize_ssh_for_cloud("sky-lsf", ssh, {}, "lsf", home=tmp_path)
-        assert sc._read_managed_hostnames("lsf", home=tmp_path) == {
-            "bluevela": "login2.ex.com"
+        ssh = ClusterSshConfigs(slurm=[_host("mycluster", HostName="login2.ex.com")])
+        sc.materialize_ssh_for_cloud("sky-slurm", ssh, {}, "slurm", home=tmp_path)
+        assert sc._read_managed_hostnames("slurm", home=tmp_path) == {
+            "mycluster": "login2.ex.com"
         }
 
     def test_read_managed_hostnames_absent_file_is_empty(self, tmp_path):
@@ -892,16 +898,16 @@ class TestHostnameSecretResolution:
 
     def test_scalar_secret_expands_to_candidates(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName="BV_LOGIN_NODES", User="root")],
-            {"BV_LOGIN_NODES": "login1.ex.com,login2.ex.com"},
+            [_host(HostName="LOGIN_NODES", User="root")],
+            {"LOGIN_NODES": "login1.ex.com,login2.ex.com"},
         )
         assert hosts[0]["HostName"] == ["login1.ex.com", "login2.ex.com"]
         assert hosts[0]["User"] == "root"  # other directives untouched
 
     def test_secret_whitespace_separated(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName="BV_NODES")],
-            {"BV_NODES": "login1.ex.com login2.ex.com\nlogin3.ex.com"},
+            [_host(HostName="SITE_NODES")],
+            {"SITE_NODES": "login1.ex.com login2.ex.com\nlogin3.ex.com"},
         )
         assert hosts[0]["HostName"] == [
             "login1.ex.com",
@@ -911,8 +917,8 @@ class TestHostnameSecretResolution:
 
     def test_list_items_secret_or_literal(self):
         hosts = sc._resolve_hostname_secrets(
-            [_host(HostName=["BV_LOGIN_A", "login2.ex.com"])],
-            {"BV_LOGIN_A": "login1.ex.com"},
+            [_host(HostName=["LOGIN_A", "login2.ex.com"])],
+            {"LOGIN_A": "login1.ex.com"},
         )
         assert hosts[0]["HostName"] == ["login1.ex.com", "login2.ex.com"]
 
@@ -930,14 +936,14 @@ class TestHostnameSecretResolution:
         import logging
 
         with caplog.at_level(logging.WARNING):
-            hosts = sc._resolve_hostname_secrets([_host(HostName="BV_LOGIN_NODES")], {})
+            hosts = sc._resolve_hostname_secrets([_host(HostName="LOGIN_NODES")], {})
         assert "looks like a secret name" in caplog.text
-        assert hosts[0]["HostName"] == ["BV_LOGIN_NODES"]  # literal fallback
+        assert hosts[0]["HostName"] == ["LOGIN_NODES"]  # literal fallback
 
     def test_empty_resolution_raises(self):
         with pytest.raises(ValueError):
             sc._resolve_hostname_secrets(
-                [_host(HostName="BV_EMPTY")], {"BV_EMPTY": "  ,  "}
+                [_host(HostName="SITE_EMPTY")], {"SITE_EMPTY": "  ,  "}
             )
 
     def test_materialize_resolves_hostname_and_user_secrets(
@@ -948,11 +954,11 @@ class TestHostnameSecretResolution:
         # User secret resolves at render time like any other directive.
         monkeypatch.setattr(sc.random, "shuffle", lambda seq: None)  # keep order
         ssh = ClusterSshConfigs(
-            slurm=[_host("bluevela", HostName="BV_LOGIN_NODES", User="BV_LOGIN_USER")]
+            slurm=[_host("mycluster", HostName="LOGIN_NODES", User="LOGIN_USER")]
         )
         secrets = {
-            "BV_LOGIN_NODES": "login1.ex.com,login2.ex.com",
-            "BV_LOGIN_USER": "granitebuild",
+            "LOGIN_NODES": "login1.ex.com,login2.ex.com",
+            "LOGIN_USER": "granitebuild",
         }
         sc.materialize_ssh_for_cloud("sky-slurm", ssh, secrets, "slurm", home=tmp_path)
         text = _read(tmp_path / ".slurm" / "config")

@@ -58,33 +58,6 @@ CONVERGING_GROUPS = [
         id="hf-path-in-repo",
     ),
     pytest.param(
-        [
-            # LhURI injects this default when a model URI omits its revision, so
-            # one artifact has two spellings depending on whether it was built
-            # through that class.
-            "lh://prod/ns/models/tbl/mylabel",
-            "lh://prod/ns/models/tbl/mylabel/granite-dot-build",
-            "lh://PROD/ns/models/tbl/mylabel",
-            "lh://prod/ns/models/tbl/mylabel/",
-            "lh://prod/ns//models/tbl/mylabel",
-        ],
-        id="lh-model-default-revision",
-    ),
-    pytest.param(
-        [
-            "lh://prod/ns/filesets/tbl/lbl",
-            "lh://prod/ns/filesets/tbl/lbl/granite-dot-build",
-        ],
-        id="lh-fileset-default-version",
-    ),
-    pytest.param(
-        [
-            "lh://staging/ns/tables/mytable",
-            "lh://STAGING/ns/tables/mytable",
-        ],
-        id="lh-staging-host",
-    ),
-    pytest.param(
         # One class advertises both schemes and treats them as interchangeable,
         # but nothing rewrote one to the other before this.
         ["s3://bucket/some/key", "cos://bucket/some/key", "s3://BUCKET/some/key"],
@@ -187,26 +160,6 @@ def test_normalized_form_is_itself_a_member(spellings):
             "S3 object keys are case-sensitive",
         ),
         (
-            "lh://prod/ns/models/tbl/lbl",
-            "lh://staging/ns/models/tbl/lbl",
-            "prod and staging are different lakehouses",
-        ),
-        (
-            "lh://prod/ns/models/tbl/lbl",
-            "lh://prod/other/models/tbl/lbl",
-            "the namespace distinguishes artifacts",
-        ),
-        (
-            "lh://prod/ns/tables/mytable",
-            "lh://prod/ns/datasets/mytable",
-            "type is part of the lh path, so a table is not a dataset",
-        ),
-        (
-            "lh://prod/ns/models/tbl/lbl/v2",
-            "lh://prod/ns/models/tbl/lbl",
-            "a real revision must not be stripped like the injected default",
-        ),
-        (
             "file:///tmp/out/model/",
             "file:///tmp/out/model",
             "a trailing slash means the directory's contents, not the directory",
@@ -231,41 +184,12 @@ def test_normalized_form_is_itself_a_member(spellings):
             "hf:///buckets/org/b/x",
             "a bucket has no revision, so tree is a real path segment",
         ),
-        (
-            "lh://prod/ns/models/tbl",
-            "lh://prod/ns/models/tbl/granite-dot-build",
-            "a label named like the default revision is not the revision",
-        ),
-        (
-            "lh://some-lakehouse.ibm.com/ns/models/tbl/lbl",
-            "lh://prod/ns/models/tbl/lbl",
-            "an unknown lakehouse host is not assumed to be prod",
-        ),
     ],
 )
 def test_distinct_artifacts_do_not_converge(left, right, why):
     """Two different artifacts keep two identities."""
     assert normalize_uri(left) != normalize_uri(right), why
     assert normalize_uri(left) and normalize_uri(right), "both must be identifiable"
-
-
-def test_lh_namespace_containing_the_default_revision_is_preserved():
-    """Only a *trailing* injected default is stripped.
-
-    ``LhURI``'s injection guard is ``if not revision in uristr`` -- a substring
-    test over the whole URI -- so a URI whose namespace merely contains
-    ``granite-dot-build`` never receives the append and must not be mistaken for
-    one that did. Stripping by substring instead of by trailing segment would
-    corrupt this URI's namespace.
-    """
-    raw = "lh://prod/granite-dot-build.public/models/tbl/lbl"
-    assert normalize_uri(raw) == raw
-
-
-def test_lh_label_named_like_the_default_keeps_its_real_revision():
-    """A label legitimately named ``granite-dot-build`` is not the injected one."""
-    raw = "lh://prod/ns/models/tbl/granite-dot-build/v2"
-    assert normalize_uri(raw) == raw
 
 
 def test_mem_uri_has_no_identity():
@@ -290,6 +214,7 @@ def test_relative_file_uri_is_not_resolved():
         "/plain/absolute/path",
         "relative/path",
         "bogus-scheme://host/path",
+        "lh://prod/ns/tables/t",  # Lakehouse storage was removed; no identity rule
         "https://example.com/some/model",  # not huggingface.co
         "hf://huggingface.co/models/onlyowner",  # too few segments
         "https://huggingface.co/org/repo/discussions/3",  # a page, not an artifact
@@ -421,9 +346,7 @@ _ALL_SPELLINGS = sorted(
     {raw for group in CONVERGING_GROUPS for raw in group.values[0]}  # type: ignore[union-attr]
     | {
         "hf:///buckets/org/b/tree/x",
-        "lh://prod/ns/models/tbl/granite-dot-build",
         "hf://huggingface.co/models/org/repo//x",
-        "lh://some-lakehouse.ibm.com/ns/models/tbl/lbl",
         "git+https://host.com/org/mono@main#subdirectory=a/b",
         "file:///tmp/out/model/",
         "s3://bucket/a/",
@@ -456,12 +379,9 @@ def test_hf_owner_reserved_by_the_web_spelling_is_refused(raw):
     assert normalize_uri(raw) == ""
 
 
-def test_unknown_lh_host_is_kept_lowercased():
-    """An unknown lakehouse host stays as written (lowercased), never prod."""
-    assert (
-        normalize_uri("lh://Some-Lakehouse.ibm.com/ns/tables/t")
-        == "lh://some-lakehouse.ibm.com/ns/tables/t"
-    )
+def test_lh_uri_has_no_identity():
+    """``lh://`` storage was removed; its URIs are dropped like any unknown scheme."""
+    assert normalize_uri("lh://Some-Lakehouse.ibm.com/ns/tables/t") == ""
 
 
 @pytest.mark.parametrize(

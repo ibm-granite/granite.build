@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from gbcommon.types.deploymentconfig import DEPLOYMENT_CONFIG_PATH
 from gbserver.api import (  # noqa: F401  registers routes on builds_api
     build_files as _build_files,
 )
@@ -20,6 +21,7 @@ from gbserver.api.auth_routes import auth_api
 from gbserver.api.autotunex_proxy import AUTOTUNEX_URL
 from gbserver.api.autotunex_proxy import router as autotunex_router
 from gbserver.api.builds import builds_api
+from gbserver.api.deployment_config import current_deployment_config
 from gbserver.api.environment_files import files_api
 from gbserver.api.environment_queue import queue_api
 from gbserver.api.lineage import lineage_api
@@ -63,6 +65,12 @@ def read_root():
         "message": "Welcome to the REST API!",
         "git_commit": GBSERVER_GIT_COMMIT,
     }
+
+
+@root_api.get(f"{API_BASE_PATH}/{DEPLOYMENT_CONFIG_PATH}")
+def read_deployment_config() -> dict:
+    """This deployment's public configuration (unauthenticated)."""
+    return current_deployment_config().model_dump(exclude_none=True)
 
 
 # Mount each sub-app and advertise the Bearer-token scheme on it, so its /docs

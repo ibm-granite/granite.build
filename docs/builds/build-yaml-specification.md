@@ -811,7 +811,7 @@ four places below.
 | `environment_uri`, `step_uri` | when the URI is resolved | `space.*` | error |
 | input `uri` | when the input is resolved | `space.*` | error |
 | output `uri` | when the output is pushed | `space.*`, `run_metadata.*`, `unique_hash`, `target_hash`, `binding.*` | error |
-| step `config` values | when the step is prepared, before it launches | `space.*`, `run_metadata.*`, `bindings.*`, `step.name` | left as written |
+| step `config` values | when the step is prepared, before it launches | `space.*`, `environment.variables.*`, `run_metadata.*`, `bindings.*`, `step.name` | left as written (an undefined `environment.variables` name is an error) |
 
 In step `config`, every string value is rendered, however deeply it is nested in maps or lists.
 Keys are not rendered, and a value that isn't a string, such as a number, is left as it is.
@@ -827,6 +827,7 @@ substitutes parameters everywhere in the file before gbserver reads it.
 |----------|---------|
 | `space.variables.<key>` | A value from the space's `space.yaml` `variables`. |
 | `space.name` | The name of the space the build runs in. |
+| `environment.variables.<key>` | In step `config` only: a value from the target's environment's `environment.yaml` `variables` (see [Environment variables](../environments/README.md#environment-variables)). Use it for site values such as a partition or a GPU type, so the build runs on any environment that defines them. |
 | `run_metadata.<field>` | Identifiers of the current run: `build_id`, `build_config_name`, `username`, `target_name`, `targetrun_id`, `targetsteprun_id`, `target_hash`. `run_metadata.target_hash` is the target's 64-character definition hash, which decides reuse (see [II.7](#ii7-retries)); it is not the same value as `{{ target_hash }}` below. |
 | `bindings.<input>.binding.path` | The local path of the target's input named `<input>`. |
 | `bindings.<input>.binding.state` | The value of a `mem://` input named `<input>`. |
@@ -837,7 +838,9 @@ substitutes parameters everywhere in the file before gbserver reads it.
 
 **Unknown variables:** URIs are rendered strictly, so a misspelled or unavailable variable fails
 the build with a template error. Step `config` values are rendered leniently: an unknown name is
-left in the value as the literal text `{{ name }}`, and the step receives that text. Check a
+left in the value as the literal text `{{ name }}`, and the step receives that text. The
+exception is `environment.variables`: a name the target's environment doesn't define fails the
+target before it launches, with an error naming the variable and the environment. Check a
 `config` value that uses `bindings` against the target's input names, because a misspelled
 input name is not reported.
 
@@ -866,6 +869,10 @@ targets:
     steps:
       - step_uri: space://steps/command
         config:
+          # environment.variables: the site's CPU partition, from the environment
+          launcher_config:
+            resources:
+              zone: "{{ environment.variables.CPU_PARTITION }}"
           command_config:
             # bindings and run_metadata: wire an input and the run ID into the command
             command: >-
@@ -993,12 +1000,12 @@ standard assets, each backend is a separate environment with a matching `subtype
 ### III.1 `environment.yaml` configuration
 
 ```yaml
-name: bluevela
+name: my-slurm
 type: Skypilot
 subtype: slurm
 config:
   default_cloud: slurm                 # slurm | kubernetes (k8s, the default) | aws | lsf | …
-  cluster: bluevela                    # SLURM: composes infra=slurm/<cluster>[/<zone>]
+  cluster: example-cluster             # SLURM: composes infra=slurm/<cluster>[/<zone>]
   zone: normal                         # partition (SLURM) / queue (LSF) / zone (cloud)
   shared_workdir: /proj/team/builds/   # shared FS on every worker; per-run workdirs and caches live here
   idle_minutes_to_autostop: 10         # safety-net autostop; autodown on k8s; ignored on slurm/lsf
@@ -1086,7 +1093,7 @@ config:
       disk_size: 200
       # instance_type: p5.48xlarge   # AWS
       # use_spot: true               # cloud-dependent
-      # infra: slurm/bluevela/gpu    # explicit infra string
+      # infra: slurm/example-cluster/gpu  # explicit infra string
 ```
 
 GPUs are requested **only** through `accelerators` or `instance_type`, not `num_gpus_per_node`;
@@ -1327,13 +1334,11 @@ This section runs a minimal build with the `gb` CLI in the **`public`** space on
 environment. Bash runs each step as a local process on the gbserver host, so it needs no cluster,
 container runtime or cloud account.
 
-### `GB_ENVIRONMENT`
+### Standalone server and CLI context
 
-`GB_ENVIRONMENT` selects the deployment profile that both the CLI and gbserver use. It is one of
-`PROD` (the default), `STAGING`, `DEV` or `STANDALONE`. The profile sets the defaults for the
-server's namespace, its SQL schema, and the branch from which space configuration is read. Set it
-to **`STANDALONE`** for local work. `gbserver standalone` sets it for the server and applies these
-defaults:
+The `gb` CLI talks to the gbserver its current **context** names. With no configuration that is a
+local standalone server on `127.0.0.1:8080` (see [contexts](../cli/gb-cli-reference.md#contexts)).
+`gbserver standalone` runs such a server and applies these defaults:
 
 - SQLite metadata storage instead of PostgreSQL;
 - in-process (thread) build runners;
@@ -1346,11 +1351,8 @@ defaults:
 - space configuration read from `main`;
 - registration of the server's `--space-dir` as the `public` space.
 
-STANDALONE also changes what a build may contain. `file:` URIs and the `Bash` environment are
-accepted only on a standalone server, because both refer to the server's own machine. Whenever
-`GB_ENVIRONMENT` is set to anything other than `PROD`, the CLI prints a warning such as
-`Warning: GB_ENVIRONMENT is set to STANDALONE`. It is a reminder of which deployment you are
-talking to.
+Standalone mode also changes what a build may contain. `file:` URIs and the `Bash` environment are
+accepted only on a standalone server, because both refer to the server's own machine.
 
 ### `hello-world.yaml` and `parameters.yaml`
 
@@ -1393,7 +1395,6 @@ Start a standalone server (it registers the in-repo `configurations/spaces/local
 
 ```shell
 gbserver standalone &                      # default --space-dir configurations/spaces/local
-export GB_ENVIRONMENT=STANDALONE
 
 gb build describe -f hello-world.yaml --raw --param-file parameters.yaml   # preview rendering
 gb build validate -f hello-world.yaml --param-file parameters.yaml --space public
@@ -1409,7 +1410,6 @@ still in place. A single value can be overridden on the command line with `--par
 The rendered build, as printed by `describe --raw` (actual output):
 
 ```text
-Warning: GB_ENVIRONMENT is set to STANDALONE
 📋 LLM.build build describe
 granite.build:
   name: hello-world
@@ -1427,7 +1427,6 @@ what the CLI prints, with its progress messages left out; the build ID will diff
 
 ```text
 $ gb build start -f hello-world.yaml --param-file parameters.yaml --space public
-Warning: GB_ENVIRONMENT is set to STANDALONE
 🏁 LLM.build build start
 ✅ Requested build: http://localhost:8080/dashboard/builds/3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90
 
@@ -1454,7 +1453,6 @@ progress messages (`📝 (1/3) Status obtained…`) left out; the IDs and times 
 
 ```text
 $ gb build status 3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90
-Warning: GB_ENVIRONMENT is set to STANDALONE
 📋 LLM.build build status
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃                            Build 3f9c2a7e-5b1d-4c8e-9a40-1d2e6b7f8c90                            ┃
@@ -1545,4 +1543,4 @@ A downstream target could now bind to `hello.greeting` and read
 - SkyPilot: [overview](../environments/skypilot.md), [SLURM](../environments/skypilot-slurm.md),
   [Kubernetes](../environments/skypilot-kubernetes.md), [AWS](../environments/skypilot-aws.md)
 - [Steps](../steps/README.md), [`gb` CLI](../cli/gb-cli-reference.md),
-  [`GB_ENVIRONMENT`](../configuration/gb-environment.md), [Getting started](../getting-started.md)
+  [Deployment settings](../configuration/deployment.md), [Getting started](../getting-started.md)

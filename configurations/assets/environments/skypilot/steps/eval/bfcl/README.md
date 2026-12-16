@@ -5,11 +5,16 @@ v3**: one step, one image pair, and `benchmark` picks the version. Either way th
 Granite metric is overall_accuracy, BFCL's own "Overall Acc" for that version. The job
 serves the model with vLLM, runs the pinned `bfcl-eval` release against it, lets
 bfcl-eval's checkers score the answers and takes the value in `results.json` from its
-leaderboard formula. No paid APIs are called.
+leaderboard formula. No paid APIs are called. Both releases run from their own venvs
+in the image (`/opt/bfcl-v4`, `/opt/bfcl-v3`), beside the job venv, as child
+processes: their pins clash with the shared dependency lock's, so the job venv
+carries neither harness.
 
 **`bfcl-v4`** is the current leaderboard: `bfcl-eval` 2026.3.23, 22 scoring categories
 (non-live and live AST, irrelevance, multi-turn, memory and web search; `memory_vector`
-is left out by default), Overall weighted 10/10/10/30/40 over non-live, live,
+is left out by default, and refused when named explicitly in `categories=`: its
+embedding backend is not in the v4 side venv, and the reference run excludes it
+anyway), Overall weighted 10/10/10/30/40 over non-live, live,
 irrelevance, multi-turn and agentic. Web search goes to IBM's Google search MCP server
 (`google_pse_search`) instead of BFCL's SerpAPI/DuckDuckGo backend; `results.json`
 records the backend under `web_search_backend`, and scores in the web-search categories
@@ -21,7 +26,7 @@ non-live and live AST, relevance and irrelevance, multi-turn) and its Overall, t
 mean of the live, non-live and multi-turn scores. It needs no web search. The v3
 categories inside the v4 release are not a substitute: V4 rewrote most of the
 multi-turn data and changed the formula. v3 runs from its own venv in the image
-(`/opt/bfcl-v3`), because the two releases cannot share one.
+(`/opt/bfcl-v3`), because the two releases cannot share one, or the job venv.
 
 Both send requests in function-calling mode by default: BFCL's
 `OpenAICompletionsHandler`, with the checkpoint's own chat template and vLLM's tool
@@ -121,11 +126,11 @@ steps:
 | `options` | `""` | Space-separated `key=value` options: `categories` (comma-separated BFCL categories or groups of that version; default `all_scoring` for v4, `all` for v3), `temperature`, `top_p`, `max_tokens` (default: 16,384 or the context left after the prompt, whichever is smaller, as the served vLLM's default, unless the checkpoint's generation_config sets an output limit or `base_url` is set; with `handler=legacy-granite`, min(4096, context length − prompt tokens − 2); an explicit value is sent with every request and wins), `max_failed_frac` (default `0.05`: infrastructure-failed entries above this fraction, overall or in any one category (each may lose one entry), fail the run; below it they are left out of the score and the run is marked incomplete), `include_input_log` (`true` adds the prompt to the result logs, BFCL's own flag; logging only, it changes no score and does not name the dir); v4 only: `search_mcp_url`; v3 only: `handler` (`fc`, the default, or `legacy-granite`; the run dir names it either way, `…/bfcl-v3@handler-fc`). |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | `1` / `0.9` / `""` | vLLM. |
 | `tool_call_parser` / `reasoning_parser` | `auto` / `auto` | vLLM parsers; `auto` detects them from the checkpoint, `""` disables one. |
-| `vllm_args` | `""` | Extra `vllm serve` arguments, each passed as `--vllm-arg`. The run script reads them as shell words (word splitting, quote removal, brace and `$` expansion): a quoted value arrives as one word, spaces included, so `--override-generation-config '{"temperature": 0.5}'` works; unquoted JSON is split on spaces and brace-expanded (`{"a":1,"b":2}` becomes two arguments). vLLM's dotted form (`--override-generation-config.temperature=0.5`) needs no quotes. When they set the generation config (`--override-generation-config`, dotted or not, `--generation-config`, or a `--config` file), the step serves no FC budget (it does not read what they set, and vLLM 0.27.1 keeps the last JSON override; dotted keys merge only with each other), and `results.json` records the cap as unknown: add `max_new_tokens` to your own override to keep one. |
+| `vllm_args` | `""` | Extra `vllm serve` arguments, each passed as `--vllm-arg`. The run script reads them as shell words (word splitting, quote removal, brace and `$` expansion): a quoted value arrives as one word, spaces included, so `--override-generation-config '{"temperature": 0.5}'` works; unquoted JSON is split on spaces and brace-expanded (`{"a":1,"b":2}` becomes two arguments). vLLM's dotted form (`--override-generation-config.temperature=0.5`) needs no quotes. When they set the generation config (`--override-generation-config`, dotted or not, `--generation-config`, or a `--config` file), the step serves no FC budget (it does not read what they set, and vLLM 0.33.0 keeps the last JSON override; dotted keys merge only with each other), and `results.json` records the cap as unknown: add `max_new_tokens` to your own override to keep one. |
 | `base_url` | `""` | An existing OpenAI-compatible endpoint; skips starting vLLM (`served_model_name` must name the model there). |
 | `seed` | `0` | Seed for the benchmark's own sampling. |
 | `sandbox_cache` | `""` | Unused: this benchmark runs no sandbox. |
-| `hf_home` | `""` | Overrides `HF_HOME`. v4's memory_vector category downloads `all-MiniLM-L6-v2` into it. |
+| `hf_home` | `""` | Overrides `HF_HOME` (the model's weights, when `model_path` is a hub id; no benchmark data is fetched from the hub). |
 | `hf_offline` | `""` | `1`/`true`/`yes`/`on` (empty/`0`/`false`/`no`/`off`: off; anything else fails the run). Warm-cache mode: `HF_HUB_OFFLINE=1` and `HF_DATASETS_OFFLINE=1` — every hub read (datasets; the model if it is a hub id) resolves from `hf_home`'s cache, never the hub. Warm it first (`HF_TOKEN=... make -C steps/eval prefetch HF_HOME=<same cache>`, which also prepares the `datasets.load_dataset` configs the benchmarks request; gated datasets need a token with access) and share it across runs; data the cache lacks fails fast. What runs offline (not terminal-bench; lm-eval bridge tasks only once prepared): steps/eval/README.md, "The warm HF cache". |
 
 GPUs, queue and memory come from the target's `launcher_config.resources`. The step
@@ -156,5 +161,5 @@ output, so it runs after it:
 
 BFCL's own result and score files are kept next to it under `output/bfcl/`, with
 per-category accuracy in `results.json` under `per_category` and the group scores
-under `groups`. `bfcl-v3` also records the request format under `handler` and the side
-venv's package versions under `harness_versions`.
+under `groups`. Both versions record the side venv's package versions under
+`harness_versions`; `bfcl-v3` also records the request format under `handler`.

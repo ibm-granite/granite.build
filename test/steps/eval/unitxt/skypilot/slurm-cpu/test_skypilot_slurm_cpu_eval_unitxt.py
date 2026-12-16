@@ -18,7 +18,7 @@ on a real cluster:
   it landed on the Hub, and deletes it afterwards.
 
 GPU evaluation is not covered here: the local cluster has no GPUs. The GPU test
-is the step's own ``test/slurm-bluevela`` build test.
+is the step's own ``test/slurm-templated`` build test.
 
 The model and the dataset are public, so pulling them needs no token, but the
 results push needs an HF_TOKEN that can write ``GBTEST_HF_PUSH_ORG`` (default
@@ -43,6 +43,7 @@ from libgbtest.buildrunner.buildtest import (
 )
 from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin
+from libgbtest.live_env import requires_env
 
 pytestmark = pytest.mark.skypilot_integration
 
@@ -52,6 +53,7 @@ pytestmark = pytest.mark.skypilot_integration
     not _slurm_cluster_reachable(),
     reason="Docker SLURM cluster not reachable (run: make slurm-setup)",
 )
+@requires_env("HF_TOKEN")
 class TestSkypilotSlurmUnitxtCpu(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """eval/unitxt step: hf mode on CPU against a bound hf:// model input."""
 

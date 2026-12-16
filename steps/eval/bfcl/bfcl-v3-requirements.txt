@@ -1,12 +1,14 @@
 # bfcl-v3: the side venv /opt/bfcl-v3 that BFCL v3 runs in (bfcl/extras.sh).
-# bfcl-eval 2025.8.6.2 is the last v3 release; it cannot share the job venv with
-# v4's bfcl-eval (same import name, conflicting pins). soundfile: imported by
-# bfcl_eval (through qwen-agent), undeclared, as for the bfcl extra.
+# bfcl-eval 2025.8.6.2 is the last v3 release; it cannot share an environment with
+# v4's bfcl-eval (same import name, conflicting pins), and neither can share the job
+# venv (the bfcl extra is gone from ../src/core/pyproject.toml: the pins clash with
+# the other families'). soundfile: imported by bfcl_eval (through qwen-agent),
+# undeclared, as for the bfcl extra while it existed.
 # Compiled from (bfcl-v3.in): bfcl-eval==2025.8.6.2 soundfile==0.13.1
 #   with (bfcl-v3-overrides.txt): datamodel-code-generator==0.84.0, over bfcl-eval's ==0.25.7
 #   (the fix for its HIGH advisories; only the MiniCPM handler, which the step never selects,
-#   calls it; the job venv's override in ../src/core/pyproject.toml says more). So the file
-#   installs with --no-deps (extras.sh): bfcl-eval still declares ==0.25.7.
+#   calls it; the override the shared lock carried while the bfcl extra existed said more). So
+#   the file installs with --no-deps (extras.sh): bfcl-eval still declares ==0.25.7.
 #   UV_NO_CONFIG=1 uv pip compile bfcl-v3.in --overrides bfcl-v3-overrides.txt --python-version 3.12 \
 #     --python-platform x86_64-manylinux_2_28 --generate-hashes --no-header -o bfcl-v3-requirements.txt
 #   -o seeds the compile with this file's pins (its body without these header lines): rerun so,
