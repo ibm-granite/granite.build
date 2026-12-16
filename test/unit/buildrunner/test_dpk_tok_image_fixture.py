@@ -7,9 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from integration.buildrunner.skypilot_slurm_templated import (
-    test_dpk_tok_image as dpk,
-)
+from integration.buildrunner.skypilot_slurm_templated import test_dpk_tok_image as dpk
 from libgbtest import fixture_render
 from libgbtest.buildrunner import fixture_placeholder
 from libgbtest.buildrunner.buildtest import BuildTestSpecification
