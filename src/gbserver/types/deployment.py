@@ -106,8 +106,9 @@ class GBServerDeploymentSettings(BaseModel):
     """The LSF environment the ``/files`` API serves (``environments/<name>`` in
     the public space config repo); unset disables the API."""
 
-    files_base: str = "/proj"
-    """The base directory holding ``/files`` folders on that environment."""
+    files_base: str = ""
+    """The base directory holding ``/files`` folders on that environment; unset
+    disables the API."""
 
     files_space_name: str = "public"
     """The space whose secrets hold the SSH key the ``/files`` API logs in with."""

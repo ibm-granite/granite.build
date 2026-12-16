@@ -7,8 +7,9 @@
 The feature is environment-specific file interaction, not a filesystem concept:
 the ``{environment}`` segment selects the supported environment (set by
 ``GBSERVER_FILES_ENVIRONMENT``: an LSF environment whose login nodes mount the
-files base, ``/proj`` by default), and ``{folder}`` names a
-directory under that environment's fixed base. Three endpoints, mirroring the
+files base, ``GBSERVER_FILES_BASE``), and ``{folder}`` names a
+directory under that environment's fixed base. The routes are mounted only when
+both settings are set (``FILES_API_ENABLED``; see ``root_api``). Three endpoints, mirroring the
 build-files API but rooted at an environment folder instead of a build root and
 authorized by POSIX group membership:
   - GET /files/{environment}/{folder}/files          — directory listing

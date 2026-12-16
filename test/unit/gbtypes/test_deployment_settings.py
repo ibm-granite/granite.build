@@ -33,6 +33,11 @@ def test_defaults_are_standalone():
     assert missing_shared_settings(s) == []
 
 
+def test_files_api_settings_default_unset():
+    s = load_deployment_settings(environ={})
+    assert (s.files_environment, s.files_base) == ("", "")
+
+
 @pytest.mark.parametrize("name", ["", "lsf-cluster", "site_1.gpu"])
 def test_files_environment_accepts_one_segment(name):
     s = load_deployment_settings(environ={"GBSERVER_FILES_ENVIRONMENT": name})

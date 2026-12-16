@@ -472,6 +472,11 @@ DEPLOYMENT_SETTINGS = load_deployment_settings()
 # get_supported_env_for_files_uri below).
 SUPPORTED_ENV_FOR_FILES = DEPLOYMENT_SETTINGS.files_environment
 
+# The /files API is on only when both its environment and its base directory
+# (GBSERVER_FILES_BASE) are set. Off, root_api does not mount its routes and the
+# registry is empty.
+FILES_API_ENABLED = bool(SUPPORTED_ENV_FOR_FILES and DEPLOYMENT_SETTINGS.files_base)
+
 ENVIRONMENT_FILES_REGISTRY: Dict[str, EnvironmentFilesConfig] = (
     {
         SUPPORTED_ENV_FOR_FILES: EnvironmentFilesConfig(
@@ -481,7 +486,7 @@ ENVIRONMENT_FILES_REGISTRY: Dict[str, EnvironmentFilesConfig] = (
             # get_supported_env_for_files_uri().
         ),
     }
-    if SUPPORTED_ENV_FOR_FILES
+    if FILES_API_ENABLED
     else {}
 )
 

@@ -32,6 +32,7 @@ from gbserver.api.secrets import secrets_api
 from gbserver.api.spaces import spaces_api
 from gbserver.types.constants import (
     API_BASE_PATH,
+    FILES_API_ENABLED,
     GBSERVER_ENABLE_AUTOTUNEX,
     GBSERVER_EVENT_PUBLISHING_ENABLED,
     GBSERVER_GIT_COMMIT,
@@ -84,7 +85,15 @@ enable_api(root_api, f"{API_BASE_PATH}/auth", auth_api, advertise_auth=False)
 enable_api(root_api, f"{API_BASE_PATH}/artifacts", artifacts_api)
 enable_api(root_api, f"{API_BASE_PATH}/builds", builds_api)
 enable_api(root_api, f"{API_BASE_PATH}/environments", queue_api)
-enable_api(root_api, f"{API_BASE_PATH}/files", files_api)
+# The /files API is mounted only when GBSERVER_FILES_ENVIRONMENT and
+# GBSERVER_FILES_BASE are both set (FILES_API_ENABLED).
+if FILES_API_ENABLED:
+    enable_api(root_api, f"{API_BASE_PATH}/files", files_api)
+else:
+    logger.info(
+        "/files API not enabled — set GBSERVER_FILES_ENVIRONMENT and "
+        "GBSERVER_FILES_BASE to mount it"
+    )
 enable_api(root_api, f"{API_BASE_PATH}/lineage", lineage_api)
 enable_api(root_api, f"{API_BASE_PATH}/logs", logs_api)
 enable_api(root_api, f"{API_BASE_PATH}/node-health", node_health_api)
