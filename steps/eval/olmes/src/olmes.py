@@ -43,6 +43,13 @@ Headline: the suite's aggregate ``primary_score`` when ``task`` is a suite
 task's ``primary_score``, else the mean of the leaves' (recorded as such).
 Not splittable: OLMES grades inside the run (MultiPL-E's programs run in
 the job, through the in-job executor patch 0003 installs).
+
+Reruns: OLMES reuses a ``task-<idx>-<name>-*`` file it finds in the output
+directory, keyed only by index and name. The bridge writes a fingerprint of
+what decides the scores (:data:`FINGERPRINT_FILE`: harness, model, model
+args but the server URL, task configs with their limit) next to them. A
+rerun with the same fingerprint (a retry) keeps what an interrupted run
+finished; any other rerun starts clean.
 """
 
 from __future__ import annotations
@@ -71,10 +78,18 @@ GSM_SYMBOLIC_REPO = "apple/GSM-Symbolic"
 GSM_SYMBOLIC_REVISION = "93b5b3758d9d9841ffe81d6cd2ae2b030685b078"
 MULTIPL_E_REPO = "nuprl/MultiPL-E"
 MULTIPL_E_REVISION = "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2"
+CRUXEVAL_REPO = "cruxeval-org/cruxeval"
+CRUXEVAL_REVISION = "b96af0450242eb4da433032b90998f25588a5d0f"
+HENDRYCKS_MATH_REPO = "EleutherAI/hendrycks_math"  # minerva_math
+HENDRYCKS_MATH_REVISION = "21a5633873b6a120296cce3e2df9d5550074f4a3"
 DATASET_PINS = {
     GSM_SYMBOLIC_REPO: GSM_SYMBOLIC_REVISION,
     MULTIPL_E_REPO: MULTIPL_E_REVISION,
+    CRUXEVAL_REPO: CRUXEVAL_REVISION,
+    HENDRYCKS_MATH_REPO: HENDRYCKS_MATH_REVISION,
 }
+
+FINGERPRINT_FILE = "granite-run-fingerprint.json"
 
 APIS = ("auto", "chat", "completions")
 LITELLM_PREFIX = {"chat": "openai/", "completions": "text-completion-openai/"}
@@ -259,11 +274,6 @@ class Olmes(Benchmark):
             self.route,
             model,
         )
-        # A rerun starts clean: OLMES would mix old task files into this run's metrics.
-        if (out / "metrics-all.jsonl").exists():
-            for f in out.iterdir():
-                if f.is_file() and f.name.startswith(("task-", "metrics")):
-                    f.unlink()
         request = {
             "model": model,
             "model_args": {"api_base_url": base_url, "max_length": self.max_length},
@@ -271,12 +281,44 @@ class Olmes(Benchmark):
             "output_dir": str(out),
             "task_configs": configs,
         }
+        self._reuse_or_clear(out, request)
         proc = self._call_driver("run", request, out)
         if proc.returncode != 0:
             raise SystemExit(
                 f"olmes: run_eval failed (exit {proc.returncode}; see the log above)"
             )
         return self._aggregate(out, unpinned)
+
+    def _reuse_or_clear(self, out: Path, request: dict[str, Any]) -> None:
+        """Keep the task files a run with this fingerprint left, else clear them.
+
+        OLMES skips a task whose files exist whatever config wrote them, so a
+        different limit, model or task set must not find them.
+        """
+        fingerprint = _fingerprint(request)
+        fp_file = out / FINGERPRINT_FILE
+        try:
+            previous = json.loads(fp_file.read_text()).get("sha256")
+        except (OSError, ValueError, AttributeError):
+            previous = None
+        if previous == fingerprint["sha256"]:
+            log.info("olmes: same run fingerprint; OLMES reuses the finished tasks")
+            return
+        if out.is_dir():
+            stale = [
+                f
+                for f in out.iterdir()
+                if f.is_file() and f.name.startswith(("task-", "metrics"))
+            ]
+            if stale:
+                log.info(
+                    "olmes: %d file(s) from a run with another fingerprint; clearing them",
+                    len(stale),
+                )
+            for f in stale:
+                f.unlink()
+        out.mkdir(parents=True, exist_ok=True)
+        fp_file.write_text(json.dumps(fingerprint, indent=1, sort_keys=True))
 
     def _aggregate(self, out: Path, unpinned: list[str]) -> dict[str, Any]:
         metrics_file = out / "metrics-all.jsonl"
@@ -328,6 +370,13 @@ class Olmes(Benchmark):
             self.id, "responses", failed, total, self.max_failed_frac
         )
 
+        unscored = sorted(
+            name for name, row in tasks.items() if row["metrics"].get("primary_score") is None
+        )
+        if unscored:
+            raise SystemExit(
+                f"olmes: no primary_score for {len(unscored)} task(s): {', '.join(unscored[:5])}"
+            )
         per_task = {
             name: {
                 "primary_metric": row["task_config"].get("primary_metric"),
@@ -374,6 +423,20 @@ class Olmes(Benchmark):
             },
             **policy,
         }
+
+
+def _fingerprint(request: dict[str, Any]) -> dict[str, Any]:
+    """What decides a run's scores, and its sha256. Not the server URL (a retry
+    gets a new port) nor batch_size (concurrency only)."""
+    model_args = {k: v for k, v in request["model_args"].items() if k != "api_base_url"}
+    body = {
+        "harness": OLMES_COMMIT,
+        "model": request["model"],
+        "model_args": model_args,
+        "task_configs": request["task_configs"],
+    }
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    return {"sha256": digest, **body}
 
 
 def _sha256(path: Path) -> str | None:
