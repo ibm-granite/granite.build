@@ -108,11 +108,17 @@ class TestContract:
         assert (_STEP_DIR / "src" / "service.sh").is_file()
 
     def test_the_image_is_the_openinstruct_rl_image(self):
+        """A pinned openinstruct-rl tag, not necessarily the trainer's current one.
+
+        The server code in the image hasn't changed since the tag pinned here, so
+        the trainer's image bumps don't move this step.
+        """
         mk = (_REPO / "steps/train/openinstruct-rl/skypilot/Makefile").read_text()
         registry = re.search(r"^REGISTRY \?= (\S+)$", mk, re.M)[1]
-        version = re.search(r"^IMAGE_VERSION \?= (\S+)$", mk, re.M)[1]
-        assert _DEFAULTS["image_id"] == (
-            f"docker:{registry}/steps/train/openinstruct-rl/skypilot:{version}"
+        assert re.fullmatch(
+            rf"docker:{re.escape(registry)}/steps/train/openinstruct-rl/skypilot"
+            r":oi-v\d+\.\d+\.\d+-\d+",
+            _DEFAULTS["image_id"],
         )
 
     def test_the_app_is_baked_into_that_image(self):
