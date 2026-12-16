@@ -1,5 +1,5 @@
 # A space intended for use only when GB_ENVIRONMENT=STANDALONE.
-# Build tests under test/integration/standalone/buildrunner/ point their
+# Build tests under test/integration/buildrunner/ point their
 # space_uri at this space; the base_uris chain resolves space:// URIs into
 # the shared assets directory.
 name: public

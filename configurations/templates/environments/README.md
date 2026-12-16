@@ -121,8 +121,8 @@ run `make templated-envs` (`requires_templated_env` in `test/libgbtest/templated
 check runs at test setup, against the `GB_HOME_DIR` the build will use. They also skip on the
 CI/CD hosts, which have no cluster credentials. Today these are the real-cluster tests: the
 `skypilot_slurm_templated/` integration tests under
-`test/integration/standalone/buildrunner/`, the native-LSF test
-`test/integration/standalone/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
+`test/integration/buildrunner/`, the native-LSF test
+`test/integration/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
 the step tests under
 `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).

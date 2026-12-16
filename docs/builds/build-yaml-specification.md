@@ -1529,7 +1529,7 @@ A downstream target could now bind to `hello.greeting` and read
 
 - [`samples/standalone/standalone-quickstart`](../../samples/standalone/standalone-quickstart):
   a single target with several environment options and a basic `compute_config`.
-- [`test-data/integration/standalone/buildrunner/bash/retry`](../../test-data/integration/standalone/buildrunner/bash/retry):
+- [`test-data/integration/buildrunner/bash/retry`](../../test-data/integration/buildrunner/bash/retry):
   a top-level `retries` block with `max_retries`.
 
 **Reference documentation**

@@ -365,7 +365,7 @@ def get_test_data_root() -> Path:
     ``.parent.parent`` levels — those break the moment a test file moves up or
     down a directory.  Top-down reads like::
 
-        get_test_data_root() / "standalone" / "buildrunner" / "bash"
+        get_test_data_root() / "buildrunner" / "bash"
 
     are stable against test-tree reorganization.
 

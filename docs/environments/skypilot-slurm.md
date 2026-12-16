@@ -287,7 +287,7 @@ falling back to the environment's own `config.cluster` / `config.zone`, this env
 types listed under `config.steps` (`hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` in the
 `skypilot-slurm` template)
 take their per-type partition. For a real-cluster example, the SLURM integration fixtures
-under `test-data/integration/standalone/buildrunner/skypilot_slurm_templated/` run on a SLURM site
+under `test-data/integration/buildrunner/skypilot_slurm_templated/` run on a SLURM site
 (reached through its login nodes) via the templated `skypilot-slurm` environment, whose default
 partition is the parameter file's `GPU_PARTITION`.
 
@@ -737,7 +737,7 @@ step, via `sbatch_options.exclusive: true`.
 ## Example `environment.yaml` (bare-host SLURM)
 
 This is the pattern used by the
-[`skypilot_slurm` integration test](../../test/integration/standalone/buildrunner/skypilot_slurm/)
+[`skypilot_slurm` integration test](../../test/integration/buildrunner/skypilot_slurm/)
 against the local Docker SLURM cluster from [skypilot-slurm-setup.md](setup/skypilot-slurm-setup.md). No
 `image_id` is set because the local cluster has no Pyxis plugin.
 

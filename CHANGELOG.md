@@ -271,6 +271,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`test/integration/standalone/` is flattened into `test/integration/` (#975).** With the `ibm/`
+  tree gone (#962), the `standalone/` level no longer separated anything, so `api/`,
+  `buildrunner/`, `buildwatcher/`, `lineage/`, `node_health/` and `utils/` now sit directly under
+  `test/integration/`, and their fixtures moved from `test-data/integration/standalone/` to
+  `test-data/integration/`. Update any local test paths, e.g.
+  `make py-test ARGS=test/integration/buildrunner/bash`. `test/unit/standalone/` and
+  `test/e2e/standalone/` are unchanged.
 - **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
   POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
   `proj_<folder>`. A `FolderResolver` registered in the

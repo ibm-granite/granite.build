@@ -54,16 +54,16 @@ through the extended suite (live mode):
 make extended-tests-setup
 
 # then run just those tests (repeat as needed; the setup is reused)
-make extended-tests PYTEST_TEST_TARGETS=test/integration/standalone/buildrunner/skypilot_slurm
+make extended-tests PYTEST_TEST_TARGETS=test/integration/buildrunner/skypilot_slurm
 ```
 
 For a quick **single file or test**, `make py-test` with `ARGS` (passed straight to `pytest`) is simplest:
 
 ```bash
 # a whole standalone build-integration file
-make py-test ARGS="test/integration/standalone/buildrunner/bash/test_buildrunner_1step_local.py"
+make py-test ARGS="test/integration/buildrunner/bash/test_buildrunner_1step_local.py"
 # narrow to one test with -k
-make py-test ARGS="test/integration/standalone/buildrunner/bash -k retry"
+make py-test ARGS="test/integration/buildrunner/bash -k retry"
 ```
 
 `py-test` uses the default markers and `GBTEST_MODE=live`; add `GBTEST_MODE=mock` for mocked services.
@@ -89,7 +89,7 @@ The two you'll reach for most:
 
 - **`templated_cluster`**: runs on a cluster you configure with `make templated-envs`, which the
   repo cannot start for you. These are the integration tests under
-  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
+  `test/integration/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
   on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
   needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
 - **`optional_module(<module>, ...)`** — needs an optional package (e.g.
@@ -136,7 +136,7 @@ For these image tags, the Makefile prints ready-to-`source` lines (`export GBSER
 run against the image you built.
 
 > **`hf://` push tests need a write token.** Tests that push an `hf://` output (e.g. the gated
-> `test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py`) use the `HF_TOKEN` of the
+> `test/integration/buildrunner/skypilot_aws/test_shared_fs.py`) use the `HF_TOKEN` of the
 > [live test secrets](#live-test-secrets), which must then be **write**-capable. Note that an ambient
 > `HF_TOKEN` env var also takes precedence over the token from `hf auth login`, so a read-only `HF_TOKEN`
 > in your shell will shadow a write token you logged in with.
@@ -272,10 +272,15 @@ test/
 ├── libgbtest/             # shared harness (incl. buildrunner/{buildtest,gbtest,gbtest_runner}.py)
 ├── unit/                  # unit tests
 ├── integration/
+│   ├── api/               # REST API tests (mixins; see below)
+│   ├── buildrunner/       # build tests per environment (incl. skypilot_aws: AWS, gated on credentials;
+│   │                      #   {lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   ├── buildwatcher/      # build watcher
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
+│   ├── lineage/           # lineage
 │   ├── messaging/         # NATS / RabbitMQ messaging
-│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials;
-│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   ├── node_health/       # node-health / node-failure handling
+│   └── utils/             # integration-level utility tests
 └── e2e/                   # end-to-end
 ```
 
@@ -283,7 +288,7 @@ test/
 
 The API tests (artifacts, builds, lineage, spaces) are written once, as mixins:
 
-- **`test/integration/standalone/api/`** holds the bodies, as mixin classes (`ArtifactAPITests`,
+- **`test/integration/api/`** holds the bodies, as mixin classes (`ArtifactAPITests`,
   `BuildAPITests`, …), and runs them on **apikey auth** through `AbstractStandaloneAPITest`
   (`libgbtest/api/utils.py`). They need no GitHub, IBM, or WandB access, in mock or live mode:
   storage is SQLite, the `public` space is `configurations/spaces/local`, and tests needing two users
@@ -372,14 +377,14 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the real-cluster tests:
 
-- the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
-- the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
+- the integration tests under `test/integration/buildrunner/skypilot_slurm_templated/`
+- the native-LSF integration test `test/integration/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
 
 `skypilot_slurm/` and `skypilot_slurm_templated/` sit side by side under
-`test/integration/standalone/buildrunner/` but target different clusters: `skypilot_slurm/` runs
+`test/integration/buildrunner/` but target different clusters: `skypilot_slurm/` runs
 against the local slurm-docker cluster (`make integration-test`, no site credentials), while
 `skypilot_slurm_templated/` runs against a real site through the rendered `skypilot-slurm`
 template and skips until that template is rendered.
@@ -396,7 +401,7 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 # its published copy, or an integration test, by path: no make test target selects `templated_cluster`
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/steps/aux/byoc/skypilot/slurm-templated/
-GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/buildrunner/skypilot_slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
@@ -422,7 +427,7 @@ test that goes through the harness's build-test runner passes — so fixtures do
 not need their own rendering and the same replacement covers pytest classes,
 published copies, step-local tests, and the `gbtest` CLI. A test that calls
 `_run_build_test_build` directly instead (for example
-`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+`test/integration/buildrunner/bash/test_buildrunner_restart.py`)
 bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
 keeps the literal placeholder. The only file currently mounted this way is the
 distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
