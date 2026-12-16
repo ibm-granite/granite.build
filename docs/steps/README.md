@@ -38,8 +38,8 @@ direct reference from a `build.yaml` have a focused reference page (linked below
 | `gbstep` | Base step runner. Default when `step_uri` is omitted. Supports `setup_command`, `start_command`, and `cleanup_command`. | All (Bash, Docker, K8s, LSF, RunPod, Skypilot, Skypilot-managed) | — |
 | `command` | Run a shell command; its exit status is the step's status. Docker/Skypilot can run it inside a container image via `command_config.image` (BYOI); Bash always runs on the bare node. | Bash, Docker, Skypilot | [`command`](command.md) |
 
-> The data-staging utility steps `hfpull`/`hfpush` (HuggingFace), `s3pull`/`s3push`
-> (S3-compatible stores), and `cosrclone` (rclone-based transfers) are wired in
+> The data-staging utility steps `hfpull`/`hfpush` (HuggingFace) and `s3pull`/`s3push`
+> (S3-compatible stores) are wired in
 > automatically to move a target's declared inputs/outputs and are **not** intended
 > to be referenced directly from a `build.yaml`, so they are not documented here.
 

@@ -37,8 +37,6 @@ SSH_HOST_KEY_VERIFICATION: true
 REMOTE_DIR: "/shared/gb/builds/"
 # Hugging Face cache for hf:// pulls, on shared storage.
 HF_CACHE_PATH: "/shared/gb/hfcache/"
-# Download directory for s3:// and cos:// pulls, on shared storage.
-S3_CACHE_PATH: "/shared/gb/s3cache/"
 # Base directories searched for the venv or conda env a step names
 # (config.workload.python_env.venv / .conda). Not added to PYTHONPATH. [] for none.
 PYTHON_ENV_DIRS:

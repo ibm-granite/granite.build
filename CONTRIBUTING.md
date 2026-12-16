@@ -129,10 +129,10 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
 
 ## Pull Request Process
 
-1. Create a feature branch from `dev`:
+1. Create a feature branch from `main`:
 
    ```bash
-   git checkout -b my-feature dev
+   git checkout -b my-feature main
    ```
 
 2. Make your changes. Write tests for new functionality.
@@ -156,7 +156,7 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
    git commit -m "feat: add support for new environment backend"
    ```
 
-6. Push to your fork and open a pull request against `dev`.
+6. Push to your fork and open a pull request against `main`.
 
 ## Commit Messages
 

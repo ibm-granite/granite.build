@@ -172,7 +172,7 @@ def _resolve(*extras):
 
 def _family_extra(family):
     """The extra a family image syncs into the harness venv, or None when it
-    has none (bfcl: only what the base carries)."""
+    has none (bfcl, olmes: only what the base carries)."""
     return family if family in _family_extras() else None
 
 
@@ -236,11 +236,13 @@ def test_the_base_sets_are_parsed():
 def test_every_family_has_an_extra_or_is_known_side_venv():
     # A family whose name stops matching an extra by typo would silently
     # compare the base's own set, so the two known shapes are pinned: bfcl
-    # has no extra (its harnesses live in side venvs), every other family
-    # has exactly the extra named after it.
-    assert _family_extra("bfcl") is None
+    # and olmes have no extra (their harnesses live in side venvs), every
+    # other family has exactly the extra named after it.
+    side_venv = ("bfcl", "olmes")
+    for family in side_venv:
+        assert _family_extra(family) is None, family
     for family in [*GPU_FAMILIES, *CPU_FAMILIES]:
-        if family == "bfcl":
+        if family in side_venv:
             continue
         assert _family_extra(family) == family, family
 

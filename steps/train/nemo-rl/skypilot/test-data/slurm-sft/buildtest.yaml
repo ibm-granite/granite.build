@@ -19,7 +19,7 @@ space_uri: ../../space
 tests:
   - runner
 simulate_step_failure: false
-# Two SLURM queue waits (cpu-partition hfpull, then a gpu-mid GPU job), an enroot
+# Two SLURM queue waits (cpu-partition hfpull, then a GPU-partition job), an enroot
 # container start from the cached 20 GB .sqsh, a short SFT run and DCP->HF
 # conversion. Queueing is the dominant unknown; retune after a few green runs.
 #

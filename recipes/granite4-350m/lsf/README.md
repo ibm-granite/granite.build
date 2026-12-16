@@ -28,11 +28,13 @@ retired along with LSF support. Distillation now lives in
 and on-policy λ modes and a `smoke.yaml` layer, plus `distill-eval` for benchmarking
 existing exports.
 
-## Defaults are cluster-specific
+## Defaults are placeholders
 
 The `parameters.yaml` files in this directory carry default values for
-paths, queues, and resources that are specific to the original LSF cluster
-and the granite-build project layout — for example:
+the cluster, paths, queues, and resources. `CLUSTER` defaults to
+`mycluster` and the paths are neutral `/shared/gb/...` placeholders; none
+of them exist on a real cluster, so set `CLUSTER` to your cluster's name
+and override every path for your site. Their layout is relative to the cluster's shared filesystem, for example:
 
 ```yaml
 MODEL_PATH: "<shared-fs>/granite-4.0-350m-base/r251014a"
@@ -44,14 +46,14 @@ ACCELERATORS: "H100:1"
 `<shared-fs>` in these docs and comments stands for a directory on the
 cluster's shared filesystem; see [Placeholders](../../README.md#placeholders).
 
-These are placeholders for a working SkyPilot/LSF deployment. To run on a
-different LSF cluster, override every infrastructure-specific parameter
-on the command line:
+To run on your LSF cluster, override every infrastructure-specific
+parameter on the command line:
 
 ```shell
 gb build start -f recipes/granite4-350m/lsf/sft-10k-test/build.yaml \
   --parameters-path recipes/granite4-350m/lsf/sft-10k-test/parameters.yaml \
   --space <your-space> \
+  --param CLUSTER=your-cluster \
   --param MODEL_PATH=/your/cluster/path/to/model \
   --param TOKENIZED_DATA_PATH=/your/cluster/path/to/data \
   --param OUTPUT_DIR=/your/cluster/path/to/output \

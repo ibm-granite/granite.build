@@ -245,6 +245,8 @@ def _build_openai_compat_provider(config: Config, system_prompt: str) -> ModelPr
     return OpenAICompatProvider(
         base_url=config.resolved_chat_llm_base_url,
         api_key=config.resolved_chat_llm_api_key,
+        api_key_header=config.resolved_chat_llm_api_key_header,
+        url_layout=config.resolved_chat_llm_url_layout,
         model=model,
         system_prompt=system_prompt,
     )
@@ -271,8 +273,8 @@ def _build_provider(config: Config, system_prompt: str) -> ModelProvider:
     if config.chat_provider == "openai_compatible":
         if not _has_openai_compat_config(config):
             raise RuntimeError(
-                "GB_UI_CHAT_PROVIDER=openai_compatible but GB_UI_CHAT_LLM_BASE_URL+"
-                "GB_UI_CHAT_LLM_API_KEY (or the GB_UI_LLM_* fallback) is not set."
+                "GB_UI_CHAT_PROVIDER=openai_compatible but GB_UI_CHAT_LLM_BASE_URL "
+                "(or the GB_UI_LLM_BASE_URL fallback) is not set."
             )
         return _build_openai_compat_provider(config, system_prompt)
 
@@ -283,7 +285,7 @@ def _build_provider(config: Config, system_prompt: str) -> ModelProvider:
         return _build_anthropic_provider(config, system_prompt)
 
     raise RuntimeError(
-        "Chat assistant is not configured — set GB_UI_CHAT_LLM_BASE_URL+GB_UI_CHAT_LLM_API_KEY "
+        "Chat assistant is not configured — set GB_UI_CHAT_LLM_BASE_URL (or GB_UI_LLM_BASE_URL) "
         "(or ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN). Set GB_UI_CHAT_PROVIDER to pick explicitly "
         "when both are configured."
     )

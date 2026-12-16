@@ -101,7 +101,7 @@ GB_ARTIFACT_ID:hf_model GB_ARTIFACT_PATH:<absolute dest>
 Declare `hf_model` on the target (typically `uri: "env://{{ binding.path }}"`,
 `type: model`). Any step that loads an HF model directory can consume it; in this repo
 those include the `space://steps/train/distill/teacher-divergence` step (`student`), the
-`space://steps/train/distill/repetition-check` step (one rung per export) and `space://steps/bfcl-eval`
+`space://steps/train/distill/repetition-check` step (one rung per export) and `space://steps/eval/bfcl`
 (`model_path`).
 
 ## Working directory and paths
@@ -248,7 +248,7 @@ name are unchanged.
 
 ### Why the export comes before eval
 
-An evaluator such as `bfcl-eval` needs an **HF-native model directory** loadable by vLLM, not a raw `checkpoint-N`
+An evaluator such as `eval/bfcl` needs an **HF-native model directory** loadable by vLLM, not a raw `checkpoint-N`
 carrying DeepSpeed state. So `export` is not optional decoration between training and
 capability evaluation — it is what makes the checkpoint loadable by anything but the trainer.
 

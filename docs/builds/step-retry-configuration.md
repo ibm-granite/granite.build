@@ -46,7 +46,6 @@ Built-in step defaults:
 | `s3push` | `true` | `true` |
 | `s3pull` | `true` | `true` |
 | `hfpull` | `true` | `true` |
-| `cosrclone` | `true` | `true` |
 
 If `retry_enabled_default` is not set in the step.yaml, retry defaults to `false` when
 `GBSERVER_ENABLE_STEP_RETRY=true`.

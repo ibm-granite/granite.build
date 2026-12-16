@@ -417,7 +417,7 @@ ENV_FILES_PEEK_MAX_LINES = BUILD_FILES_PEEK_MAX_LINES
 
 # Max group members resolved per `getent passwd` round-trip when authorizing an
 # environment-files request. Members are looked up in chunks of this size so a
-# large proj_{folder} group can't build a command line that trips ARG_MAX / the
+# large folder group can't build a command line that trips ARG_MAX / the
 # shell's arg limit on the login node (which would fail authz for a legitimate
 # member, surfacing as an undiagnosable uniform 404). 256 keeps each command
 # comfortably short while still batching the common case into one call.
@@ -438,14 +438,14 @@ class EnvironmentFilesConfig:
     unsupported and the API denies it with the same uniform 404 as a missing
     folder (no leak of which environments exist).
 
+    Folder locations come from the environment's ``FolderResolver`` plugin
+    (``environment_files_resolver``).
+
     Fields:
-      * ``gpfs_base`` — fixed base under which folders live on this
-        environment's login nodes; folder root = ``gpfs_base/{folder}``. Not
-        caller-supplied.
       * ``space_name`` — space whose secrets hold the service SSH key used to
         open the tunnel (server-resolved, never the requester).
       * ``environment_uri`` — the asset URI pointing at the LSF
-        ``environment.yaml`` whose login nodes mount ``gpfs_base``. Registry
+        ``environment.yaml`` whose login nodes mount the folders. Registry
         entries leave this empty: it is filled per request by
         ``resolve_environment``, which derives it from the public space's config
         repo (see ``get_supported_env_for_files_uri``), yielding a
@@ -456,7 +456,6 @@ class EnvironmentFilesConfig:
         return 503 when the URI can't be derived (rather than guess).
     """
 
-    gpfs_base: str
     space_name: str
     environment_uri: str = ""
 
@@ -475,7 +474,6 @@ SUPPORTED_ENV_FOR_FILES = DEPLOYMENT_SETTINGS.files_environment
 ENVIRONMENT_FILES_REGISTRY: Dict[str, EnvironmentFilesConfig] = (
     {
         SUPPORTED_ENV_FOR_FILES: EnvironmentFilesConfig(
-            gpfs_base=DEPLOYMENT_SETTINGS.files_base,
             space_name=DEPLOYMENT_SETTINGS.files_space_name,
             # environment_uri is filled per request by resolve_environment via
             # get_supported_env_for_files_uri().

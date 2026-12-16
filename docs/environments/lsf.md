@@ -45,13 +45,10 @@ The LSF job scripts assume these on the cluster. The template can't set them:
 - **conda on the compute nodes.** When `conda` isn't on PATH, the job wrapper
   (`llmb_lsf_wrapper.sh`) sources `/opt/share/miniconda/etc/profile.d/conda.sh`, and the job
   exits if conda still isn't available.
-- **The helm-merge conda env**, for a step that ships `values.yaml` files: the wrapper activates
-  `LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`, whose default is a path on the cluster it was
-  written for. Set it on another site.
 - **A shared filesystem** for `remote_dir` and the asset caches, seen by the login and compute
   nodes.
 
-Making the first two configurable is part of verifying the template on a cluster
+Making the conda location configurable is part of verifying the template on a cluster
 (ibm-granite/granite.build#916).
 
 
@@ -124,19 +121,15 @@ assetstores:
       - mode: default
         config:
           step_uri: space://steps/hfpush
-  - store_uri: cos://my-bucket
-    pull:
-      - mode: default              # Dispatch is by store type (cos) — injects the cosrclone step.
-        config:
-          cache_path: /gpfs/cache/cos   # Required. Cluster path where COS data is downloaded.
-    push:
-      - mode: default
 ```
+
+`s3://` and `cos://` assetstores are not supported on `Lsf`: a build that reads or writes one
+fails build validation with an unsupported-store error. Use a SkyPilot environment (its `s3pull`/`s3push`
+steps) for S3-compatible object storage.
 
 ## Built-in steps
 
-Besides the auto-queued asset steps (`hfpull`/`hfpush`, `lhpull`/`lhpush`, and `cosrclone` for
-s3:// and cos://), `Lsf` has the [`command`](../steps/command.md) step (`space://steps/command`):
+Besides the auto-queued asset steps (`hfpull`/`hfpush`), `Lsf` has the [`command`](../steps/command.md) step (`space://steps/command`):
 it runs `config.command_config.command` as a bsub job. The step succeeds when the command exits
 0 and fails otherwise; the exact code isn't kept. It starts in the staged step scripts
 directory under `remote_dir`, so use absolute paths. The job wrapper registers each

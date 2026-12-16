@@ -194,10 +194,10 @@ environment_configs:
                 Jinja call block ({% call granite_output_dir(config) %}...{% endcall %}):
                 the block runs after OPT_WORDS is read and before OUTPUT_DIR is composed,
                 so it can refuse a bad option value with no dir left behind, or add a word
-                the name needs (bfcl's v3 handler does both); the other ten call the macro
-                plain and render byte-identically. After an edit, re-run make publish-step
-                in all eleven (CI's test_published_steps_match_their_templates.py fails
-                until then). Tested through every family by
+                the name needs (bfcl's v3 handler does both); the other families call the
+                macro plain and render byte-identically. After an edit, re-run make
+                publish-step in every family that includes it (CI's
+                test_published_steps_match_their_templates.py fails until then). Tested through every family by
                 test/unit/asset/test_eval_output_dir_block.py. -#}
             {%- macro granite_output_dir(config) -%}
             {#- hf_offline is a word, not a Jinja truth value ("0" and "false" are

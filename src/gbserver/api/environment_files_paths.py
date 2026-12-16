@@ -5,9 +5,9 @@
 """Environment + authorization + path helpers for the environment-files REST API.
 
 The ``/files/{environment}/{folder}`` API browses a named folder on the login
-nodes of a *supported environment*. An "environment folder" is the directory
-``config.gpfs_base/{folder}`` (e.g. ``/proj/demo``) guarded by
-the POSIX group ``proj_{folder}``. Access is governed entirely by that group
+nodes of a *supported environment*. The environment's ``FolderResolver``
+plugin (``environment_files_resolver``) maps a folder to its path and POSIX
+group; with none, no folder resolves. Access is governed entirely by that group
 membership — NOT by build ownership or space membership — so this module
 replaces ``authorize_build_access`` with a ``getent``-based check.
 
@@ -23,16 +23,19 @@ SECURITY — this file is the access-control core of the environment-files API:
   missing folder — a caller cannot enumerate which environments exist. (A
   *known* environment that is merely unconfigured on this deployment is a 503,
   not a probe, so it is surfaced distinctly.)
-* **Authorize before you read.** ``authorize_folder_access`` runs ONLY
-  ``getent`` (the authorization lookup itself). Callers MUST await it and let it
-  return before issuing any data-touching command (``readlink``/``ls``/``find``/
-  ``grep``/``stat``/SFTP) against the folder.
+* **Authorize before you read.** ``authorize_folder_access`` resolves the
+  folder (no I/O) and runs ONLY ``getent`` (the authorization lookup itself).
+  It returns the ``FolderLocation``, so callers can't issue a data-touching
+  command (``readlink``/``ls``/``find``/``grep``/``stat``/SFTP) before it.
 * **No existence leak.** Every authorization failure — unsupported environment,
-  non-member, missing ``proj_{folder}`` group, empty/malformed requester email,
-  unparseable getent output, or a malformed folder name — raises the *same*
+  a folder the resolver doesn't map, non-member, missing group,
+  empty/malformed requester email, unparseable getent output, or a malformed
+  folder name — raises the *same*
   ``AccessDenied`` (HTTP 404, identical body). A requester must not be able to
   tell "you lack access" from "no such folder/environment". Error surfaces never
-  echo the resolved path, group members, or the group name.
+  echo the resolved path, group members, or the group name. Timing is not
+  equalized: an unmapped folder skips the ``getent`` round trips a mapped one
+  makes, so mapped names can be told apart by latency.
 * **Service identity, not the requester.** The getent calls (and all later data
   reads) run over the shared service-identity tunnel — never the requester's
   own login. gbserver owns the group check; filesystem perms are a backstop.
@@ -41,7 +44,6 @@ SECURITY — this file is the access-control core of the environment-files API:
 import re
 import shlex
 from dataclasses import replace
-from pathlib import PurePosixPath
 from typing import List, Optional, Set
 
 from fastapi import HTTPException, Request, status
@@ -50,6 +52,11 @@ from fastapi import HTTPException, Request, status
 from gbserver.api.build_files_paths import (  # noqa: F401
     resolve_and_check_real_path,
     validate_subpath,
+)
+from gbserver.api.environment_files_resolver import (
+    FolderLocation,
+    get_folder_resolver,
+    has_folder_resolver,
 )
 from gbserver.types.constants import (
     ENV_FILES_GETENT_BATCH_MAX,
@@ -63,12 +70,10 @@ from gbserver.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-# A folder name maps directly into a POSIX group name (``proj_{folder}``) that
-# is interpolated into a ``getent group`` shell command. Restrict to a
-# conservative token charset; anything else is rejected the same
-# indistinguishable way as "not a member" so a well-formed-but-forbidden probe
-# can't be told apart from a malformed one. We additionally reject the bare
-# ``.`` / ``..`` names (which pass the charset but are not real folders) below.
+# The resolver builds a path and a POSIX group from the folder name, and the
+# group goes into a ``getent group`` shell command. Restrict to a conservative
+# token charset; anything else gets the same 404 as a non-member. The bare
+# ``.`` / ``..`` names pass the charset but are rejected below.
 _FOLDER_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -107,12 +112,12 @@ def resolve_environment(environment: str) -> EnvironmentFilesConfig:
     """Map an ``{environment}`` path segment to its config, or deny.
 
     Raises ``AccessDenied`` (the uniform 404) for any unsupported environment —
-    identical to a missing folder, so the supported set can't be enumerated.
-    Raises ``EnvironmentNotConfigured`` (503) for a supported environment whose
-    environment URI can't be derived from the public space config repo on this
-    deployment. Otherwise returns the ``EnvironmentFilesConfig`` the handlers
-    thread into tunnel + path resolution, with ``environment_uri`` set to the
-    derived value.
+    identical to a missing folder, so the supported set can't be enumerated,
+    and for one with no ``FolderResolver``. Raises ``EnvironmentNotConfigured``
+    (503) for a supported environment whose environment URI can't be derived
+    from the public space config repo on this deployment. Otherwise returns the
+    ``EnvironmentFilesConfig`` the handlers thread into tunnel + path
+    resolution, with ``environment_uri`` set to the derived value.
     """
     config = ENVIRONMENT_FILES_REGISTRY.get(environment)
     if config is None:
@@ -127,6 +132,10 @@ def resolve_environment(environment: str) -> EnvironmentFilesConfig:
     )
     if not environment_uri:
         raise EnvironmentNotConfigured(environment)
+    # No resolver means no folder resolves: deny before the handler opens the
+    # tunnel. This is environment-wide, so it says nothing about a folder.
+    if not has_folder_resolver(environment):
+        raise AccessDenied()
     return replace(config, environment_uri=environment_uri)
 
 
@@ -142,29 +151,52 @@ def validate_folder_name(folder: str) -> str:
     return folder
 
 
-def folder_root(config: EnvironmentFilesConfig, folder: str) -> PurePosixPath:
-    """Absolute root for a folder on an environment: ``gpfs_base/{folder}``.
+def resolve_folder(environment: str, folder: str) -> FolderLocation:
+    """``folder``'s location on ``environment``, else ``AccessDenied``.
 
-    ``folder`` must already have passed ``validate_folder_name``.
+    ``folder`` must have passed ``validate_folder_name``. A resolver that raises
+    or returns an unusable location is a plugin bug, so it is also logged.
     """
-    return PurePosixPath(config.gpfs_base) / folder
-
-
-def _group_name(folder: str) -> str:
-    """POSIX group guarding a folder: ``proj_{folder}``.
-
-    The ``proj_`` prefix is the real on-disk group-naming convention on the
-    login nodes (independent of the ``{environment}`` URL segment), so it stays
-    fixed even though the API noun no longer says "project".
-    """
-    return f"proj_{folder}"
+    resolver = get_folder_resolver(environment)
+    try:
+        location = resolver.resolve(environment, folder)
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.exception(
+            "[env-files] %s failed to resolve a folder", type(resolver).__name__
+        )
+        raise AccessDenied() from None
+    if location is None:
+        raise AccessDenied()
+    if not isinstance(location, FolderLocation):
+        logger.error(
+            "[env-files] %s returned a %s, not a FolderLocation",
+            type(resolver).__name__,
+            type(location).__name__,
+        )
+        raise AccessDenied()
+    base, root = location.base, location.root
+    if (
+        not base.is_absolute()
+        or not root.is_absolute()
+        or ".." in base.parts
+        or ".." in root.parts
+        or not root.is_relative_to(base)
+        or not location.group
+    ):
+        logger.error(
+            "[env-files] %s returned an unusable location: need an absolute "
+            "root under an absolute base, and a group",
+            type(resolver).__name__,
+        )
+        raise AccessDenied()
+    return location
 
 
 # --------------------------------------------------------------- getent parsers
 
 
 def parse_group_members(getent_group_stdout: str) -> List[str]:
-    """Parse ``getent group proj_{folder}`` output into a list of usernames.
+    """Parse ``getent group <group>`` output into a list of usernames.
 
     Format: ``name:passwd:gid:member1,member2,...``. We take the first
     non-empty line, split into at most 4 fields on ``:``, and split the
@@ -207,8 +239,8 @@ def parse_gecos_email(getent_passwd_line: str) -> Optional[str]:
     return email
 
 
-async def _authorized_emails_for_group(tunnel, folder: str) -> Set[str]:
-    """Return the lowercased set of emails authorized for ``proj_{folder}``.
+async def _authorized_emails_for_group(tunnel, group: str) -> Set[str]:
+    """Return the lowercased set of emails of the POSIX ``group``'s members.
 
     Runs one ``getent group`` round-trip over the service-identity tunnel to
     enumerate members, then resolves their emails with ``getent passwd`` in
@@ -217,13 +249,12 @@ async def _authorized_emails_for_group(tunnel, folder: str) -> Set[str]:
     turns that into ``AccessDenied``.
 
     Chunking bounds each ``getent passwd`` command line so a large
-    ``proj_{folder}`` group can't overflow ARG_MAX / the login shell's arg
+    group can't overflow ARG_MAX / the login shell's arg
     limit and fail authz for a legitimate member.
 
     Kept as one internal function so a future TTL cache, cron-refreshed map,
     or mapping-file fallback is a local change behind a stable signature.
     """
-    group = _group_name(folder)
     rc, stdout, _stderr = await tunnel.run_remote(
         f"getent group {shlex.quote(group)}", raise_on_error=False
     )
@@ -250,14 +281,16 @@ async def _authorized_emails_for_group(tunnel, folder: str) -> Set[str]:
     return emails
 
 
-async def authorize_folder_access(request: Request, tunnel, folder: str) -> None:
-    """Confirm the requester may access ``proj_{folder}``; else deny uniformly.
+async def authorize_folder_access(
+    request: Request, tunnel, environment: str, folder: str
+) -> FolderLocation:
+    """Resolve ``folder`` and confirm the requester is in its group; else deny.
 
-    Runs ONLY ``getent`` (via ``_authorized_emails_for_group``) — no data-read
-    against the folder. Raises ``AccessDenied`` on EVERY failure branch (empty
-    requester email, missing/empty group, no resolvable emails, or requester not
-    among them) so failures are indistinguishable. Callers MUST await this and
-    let it return before any folder data command.
+    Resolution does no I/O, and authorization runs ONLY ``getent`` (via
+    ``_authorized_emails_for_group``) — no data-read against the folder. Raises
+    ``AccessDenied`` on EVERY failure branch (empty requester email, unmapped
+    folder, missing/empty group, no resolvable emails, or requester not among
+    them) so failures are indistinguishable. Returns the folder's location.
     """
     requester = (request.state.data["user"].email or "").strip().lower()
     if not requester:
@@ -265,20 +298,22 @@ async def authorize_folder_access(request: Request, tunnel, folder: str) -> None
         # and short-circuit before issuing even the getent lookups.
         raise AccessDenied()
 
-    emails = await _authorized_emails_for_group(tunnel, folder)
+    location = resolve_folder(environment, folder)
+    emails = await _authorized_emails_for_group(tunnel, location.group)
     if requester not in emails:
         raise AccessDenied()
+    return location
 
 
 __all__ = [
     "AccessDenied",
     "EnvironmentNotConfigured",
     "authorize_folder_access",
-    "folder_root",
     "parse_gecos_email",
     "parse_group_members",
     "resolve_and_check_real_path",
     "resolve_environment",
+    "resolve_folder",
     "validate_folder_name",
     "validate_subpath",
 ]

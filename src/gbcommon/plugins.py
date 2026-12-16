@@ -47,11 +47,13 @@ logger = get_logger(__name__)
 # empty discovery pass. Keep in sync with docs/plugins/README.md.
 # ---------------------------------------------------------------------------
 
-# Groups wired to a discovery pass today (see the four registry loaders).
+# Groups wired to a discovery pass today.
 GROUP_ENVIRONMENTS = "gbserver.environments"
 GROUP_SECRET_MANAGERS = "gbserver.secret_managers"
 GROUP_ASSET_STORES = "gbserver.asset_stores"
 GROUP_URI_HANDLERS = "gbserver.uri_handlers"
+# /files folder resolvers, keyed by the environment they serve.
+GROUP_ENVIRONMENT_FILES_RESOLVERS = "gbserver.environment_files_resolvers"
 
 # Groups reserved for subsystems that will adopt this same mechanism in
 # follow-up PRs. Declared now so the plugin package and its docs can be written

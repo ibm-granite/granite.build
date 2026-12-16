@@ -7,13 +7,13 @@ RUN_NAME: "granite4-350m-14-7180-ifrl-smoke"
 RL_NAME: "if"
 
 # ─── Model + data ─────────────────────────────────────────────────────
-MODEL_PATH: "/proj/granite-build/g4os/sft/granite4-350m-14/v0-20260518-140726/checkpoint-7180"
-DATASET_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/rlnothink_300m/mix16_if/train.jsonl":1.0}'
-DATASET_EVAL_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/rlnothink_300m/mix16_if/validation.jsonl":1.0}'
+MODEL_PATH: "/shared/gb/sft/granite4-350m-14/v0-20260518-140726/checkpoint-7180"
+DATASET_MIXER: '{"/shared/gb/RLHF/data/long_context/rlnothink_300m/mix16_if/train.jsonl":1.0}'
+DATASET_EVAL_MIXER: '{"/shared/gb/RLHF/data/long_context/rlnothink_300m/mix16_if/validation.jsonl":1.0}'
 
 # ─── Output (namespaced under -smoke so it can't clobber the real run) ─
-OUTPUT_DIR: "/proj/granite-build/g4os/RLHF/outputs/granite4-350m-14-7180-ifrl-smoke/exp_32/iter1/rlvr/"
-CHECKPOINT_STATE_DIR: "/proj/granite-build/g4os/RLHF/outputs/granite4-350m-14-7180-ifrl-smoke/exp_32/iter1/rlvr/_state"
+OUTPUT_DIR: "/shared/gb/RLHF/outputs/granite4-350m-14-7180-ifrl-smoke/exp_32/iter1/rlvr/"
+CHECKPOINT_STATE_DIR: "/shared/gb/RLHF/outputs/granite4-350m-14-7180-ifrl-smoke/exp_32/iter1/rlvr/_state"
 
 # ─── Smoke overrides (force every code path to fire fast) ─────────────
 # open-instruct floor-divides: num_training_steps =
@@ -36,7 +36,7 @@ TEMP_FINAL: "1.0"
 ADD_GENERAL_REWARD: "true"
 
 # ─── Servers ──────────────────────────────────────────────────────────
-RM_SERVER_MODEL: "/proj/checkpoints/ashishagr/model_downloads/phi4-multilingual"
+RM_SERVER_MODEL: "/shared/gb/models/phi4-multilingual"
 RM_IDLE_TIMEOUT: ""
 RM_ACCELERATORS: "H100:1"
 RM_MEMORY: "128"
@@ -49,7 +49,7 @@ CODE_CPUS: "8"
 CODE_MEMORY: "128"
 
 # ─── Infrastructure ───────────────────────────────────────────────────
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 RL_QUEUE: "normal"
 RL_ACCELERATORS: "H100:8"
 RL_MEMORY: "1580"
@@ -99,5 +99,5 @@ ITERATOR_TYPE: "random"
 LR_SCHEDULER_TYPE: "linear"
 LOSS_MODE: "vanilla"
 TEMP_SCHEDULE_TYPE: "constant"
-DATASET_LOCAL_CACHE_DIR: "/proj/granite-build/g4os/data_downloads/"
+DATASET_LOCAL_CACHE_DIR: "/shared/gb/data_downloads/"
 TORCHDYNAMO_DISABLE: "false"
