@@ -59,12 +59,12 @@ class TestRmServerStep:
     def test_env_exports_when_set(self):
         run = _render_run(
             {
-                "model_path": "/proj/models/phi4",
+                "model_path": "/shared/models/phi4",
                 "idle_timeout": "3600",
                 "hf_token": "hf_x",
             }
         )
-        assert 'export RM_SERVER_MODEL="/proj/models/phi4"' in run
+        assert 'export RM_SERVER_MODEL="/shared/models/phi4"' in run
         assert 'export IDLE_TIMEOUT="3600"' in run
         assert 'export HF_TOKEN="hf_x"' in run
 

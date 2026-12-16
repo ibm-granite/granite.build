@@ -325,7 +325,7 @@ targets:
         config:
           launcher_config:
             resources:
-              zone: gpu-high        # override the env's gpu-mid partition
+              zone: gpu-high        # override the env's gpu partition
               accelerators: "H200:1"  # a GPU partition may need a GPU request (see below)
               # cluster: mycluster  # only if the environment doesn't already set one
 ```
@@ -356,7 +356,7 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
 
 > **CPU-only steps belong on the CPU partition.** A site may reject a job that requests no GPUs
 > on its GPU partition (for example: `sbatch: error: This job requests no GPUs, so it cannot
-> run in gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this
+> run in gpu`). For step types that never need a GPU, the `skypilot-slurm` template does this
 > itself: its `config.steps` sends `hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` to
 > `CPU_PARTITION`, and gives the four I/O steps an `sbatch_options.time` (`IO_TIME_LIMIT`,
 > default 45 minutes; see the time limit note under
@@ -571,10 +571,10 @@ that file:
 ```yaml
 config:
   slurm_image_cache:
-    share_path: /proj/granite-build/g4os   # files live in <share_path>/enroot/
+    share_path: /shared/gb                 # files live in <share_path>/enroot/
     partition: cpu                         # where the import job runs
     sbatch_options:                        # extra #SBATCH directives for the import job
-      account: grp_granite_dot_build
+      account: my-account
       qos: cpu
     # Optional:
     # timeout_seconds: 18000               # give up waiting (queueing included) and fall back
@@ -640,7 +640,7 @@ filesystem is **not** the compute node's. The SkyPilot SLURM backend bind-mounts
 paths into that container: the account home, the ccache dir, and the SkyPilot **`workdir`**
 (SkyPilot's `sky/provision/slurm/instance.py` builds `--container-mounts` as `home:home`,
 `ccache:ccache`, and `workdir:workdir`, the last only when `workdir` is set and differs from home).
-It does **not** identity-mount `/proj`. So unless `shared_workdir` falls under a mounted path, the
+It does **not** identity-mount `/shared`. So unless `shared_workdir` falls under a mounted path, the
 per-run `$GB_BUILD_WORKDIR` does not exist inside the container: the launcher's `cd
 "$GB_BUILD_WORKDIR"` `mkdir`s it in the container's ephemeral writable overlay, the step writes its
 output there, the overlay is discarded at teardown, and the separate bare `hfpush` step then fails
@@ -652,15 +652,15 @@ path is `slurm.cluster_configs.<cluster>.workdir` (`<cluster>` is the `cluster:`
 
 ```yaml
 config:
-  shared_workdir: /proj/data-eng/llmb-read-write/builds/
+  shared_workdir: /shared/gb/builds/
   cloud_config:
     slurm:
       cluster_configs:
         mycluster:                                   # must match config.cluster
-          workdir: /proj/data-eng/llmb-read-write/builds   # ancestor of shared_workdir
+          workdir: /shared/gb/builds                 # ancestor of shared_workdir
 ```
 
-With this, the enroot container mounts `/proj/data-eng/llmb-read-write/builds` identity, the container's
+With this, the enroot container mounts `/shared/gb/builds` identity, the container's
 `cd "$GB_BUILD_WORKDIR"` lands on the real shared filesystem, and a relative output path (e.g. `out/`)
 is visible to the downstream `hfpush`. No `build.yaml` change is needed.
 
@@ -696,17 +696,17 @@ config:
       cluster_configs:
         mycluster:                             # must match config.cluster
           container_mounts:
-            /proj:
-              host_path: /proj
+            /shared:
+              host_path: /shared
               mode: rw
 ```
 
-This example, from one GPFS site, mounts the whole `/proj` tree identity, so inputs and outputs
-staged anywhere under `/proj` are visible in-container regardless of which group tree holds them,
-and every node of a multi-node job sees an identical layout. It replaced that site's earlier,
-narrower `/proj/granite-build`-only mount and matches the mount set the site's operators
-validated for multi-node NCCL training (`container_mounts=/proj:/proj` in their reference sbatch script). Nested overlap with
-`workdir` is fine: bind mounts of the same underlying filesystem coexist.
+This example mounts the site's whole shared-filesystem root (here `/shared`; use your site's
+root) identity, so inputs and outputs staged anywhere under it are visible in-container regardless
+of which group tree holds them, and every node of a multi-node job sees an identical layout. On the
+GPFS site this was developed on, mounting the whole root replaced a narrower single-project mount
+and matched the mount set the site's operators validated for multi-node NCCL training. Nested
+overlap with `workdir` is fine: bind mounts of the same underlying filesystem coexist.
 
 ### Multi-node jobs and NCCL
 
@@ -721,8 +721,8 @@ needed; `MASTER_ADDR`/`MASTER_PORT` come from the step's own launcher script.
 
 No device mounts were needed for NCCL on that site: enroot's own device hook carries `/dev` into
 the container (with `/dev/shm` explicitly mounted even under `ENROOT_RESTRICT_DEV`), and the site
-operators' multi-node all-reduce reference runs on exactly the `home + ccache + workdir + /proj` mount set
-this environment produces. If a future step needs an additional shared path, add it via
+operators' multi-node all-reduce reference runs on exactly the `home + ccache + workdir` mount set
+this environment produces, plus the shared-filesystem root. If a future step needs an additional shared path, add it via
 [`container_mounts`](#container_mounts-extra-container-bind-mounts), not device nodes.
 
 NCCL diagnostics and tuning (`NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS`, `NCCL_DEBUG_FILE`, ...) belong to

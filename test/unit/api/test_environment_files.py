@@ -48,7 +48,7 @@ from gbserver.types.constants import EnvironmentFilesConfig
 # stand-in for it.
 ENVIRONMENT = "lsf-cluster"
 TEST_ENV_CONFIG = EnvironmentFilesConfig(
-    gpfs_base="/proj", space_name="public", environment_uri="env://x"
+    gpfs_base="/shared", space_name="public", environment_uri="env://x"
 )
 
 
@@ -56,7 +56,7 @@ TEST_ENV_CONFIG = EnvironmentFilesConfig(
 def _files_environment(monkeypatch):
     """Configure ENVIRONMENT as the supported one (unset by default)."""
     registry = {
-        ENVIRONMENT: EnvironmentFilesConfig(gpfs_base="/proj", space_name="public")
+        ENVIRONMENT: EnvironmentFilesConfig(gpfs_base="/shared", space_name="public")
     }
     for mod in (constants_mod, epaths_mod):
         monkeypatch.setattr(mod, "SUPPORTED_ENV_FOR_FILES", ENVIRONMENT)
@@ -140,7 +140,7 @@ class _RecordingTunnel:
     records every command in call order.
 
     Defaults model an authorized member of ``proj_demo`` with one file
-    ``notes.txt`` under ``/proj/demo``.
+    ``notes.txt`` under ``/shared/demo``.
     """
 
     def __init__(
@@ -326,7 +326,7 @@ class TestAuthorization:
 
     def test_non_member_no_data_read(self):
         # THE security invariant: a non-member triggers ONLY getent, never a
-        # data-touching command against /proj.
+        # data-touching command against /shared.
         tunnel = _RecordingTunnel()
         t, env = _patch_tunnel(tunnel)
         with t, env:
@@ -335,7 +335,7 @@ class TestAuthorization:
         assert tunnel.data_calls() == []
         for c in tunnel.commands:
             assert c.startswith("getent")
-            assert "/proj" not in c
+            assert "/shared" not in c
 
     def test_non_member_no_data_read_all_endpoints(self):
         for url in (
@@ -472,7 +472,7 @@ class TestFolderNameValidation:
 class TestListing:
     def test_recursive_listing(self):
         tunnel = _RecordingTunnel(
-            find_stdout="/proj/demo/a.txt\n/proj/demo/sub/b.txt\n"
+            find_stdout="/shared/demo/a.txt\n/shared/demo/sub/b.txt\n"
         )
         t, env = _patch_tunnel(tunnel)
         with t, env:
@@ -504,32 +504,32 @@ class TestListing:
     def test_symlinked_root_rebases_containment(self):
         # If the folder root is itself a symlink, the effective sandbox boundary
         # becomes wherever `readlink -f` resolves it to — NOT the literal
-        # /proj/demo. The resolved root must still be under the env base (/proj);
-        # here /proj/demo -> /proj/real/demo, and a user path under it is
+        # /shared/demo. The resolved root must still be under the env base (/shared);
+        # here /shared/demo -> /shared/real/demo, and a user path under it is
         # containment-checked against the RESOLVED root.
         tunnel = _RecordingTunnel(
-            find_stdout="/proj/real/demo/a.txt\n",
-            readlink_map={"/proj/demo": "/proj/real/demo"},
+            find_stdout="/shared/real/demo/a.txt\n",
+            readlink_map={"/shared/demo": "/shared/real/demo"},
         )
         t, env = _patch_tunnel(tunnel)
         with t, env:
             r = _client().get(_url("demo"), params={"recursive": "true"})
         assert r.status_code == 200, r.text
-        # The listing re-anchors against the resolved root, not /proj/demo.
+        # The listing re-anchors against the resolved root, not /shared/demo.
         assert r.json() == ["a.txt"]
-        # The first readlink -f targets the literal /proj/demo root, proving the
+        # The first readlink -f targets the literal /shared/demo root, proving the
         # root itself was canonicalized before use as the containment base.
         readlinks = [c for c in tunnel.commands if c.startswith("readlink -f")]
-        assert any("/proj/demo" in c for c in readlinks)
+        assert any("/shared/demo" in c for c in readlinks)
 
     def test_symlinked_root_escaping_base_is_rejected(self):
         # A folder root symlink that resolves OUTSIDE the environment base
-        # (/proj) is rejected with the uniform 404: the resolved root must still
+        # (/shared) is rejected with the uniform 404: the resolved root must still
         # be contained by the base. This is the guard the re-basing test relies
         # on — resolution can move the boundary, but never out of the base.
         tunnel = _RecordingTunnel(
             find_stdout="",
-            readlink_map={"/proj/demo": "/etc"},
+            readlink_map={"/shared/demo": "/etc"},
         )
         t, env = _patch_tunnel(tunnel)
         with t, env:
@@ -540,7 +540,7 @@ class TestListing:
 class TestSearch:
     def test_search_returns_hits(self):
         tunnel = _RecordingTunnel(
-            grep_stdout="/proj/demo/notes.txt\x0012:hello world\n"
+            grep_stdout="/shared/demo/notes.txt\x0012:hello world\n"
         )
         t, env = _patch_tunnel(tunnel)
         with t, env:

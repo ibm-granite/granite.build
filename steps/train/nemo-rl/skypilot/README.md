@@ -108,7 +108,7 @@ the space the test runs in must hold it
 runs against `space://home/environments/skypilot-slurm` and needs:
 
 - The step's image in the site's shared image cache
-  (`/proj/granite-build/g4os/enroot/`, see "SLURM launches from a cached image"
+  (`<share_path>/enroot/`, see "SLURM launches from a cached image"
   below). A cold cache adds a ~72 min import that the 90-minute timeout does not
   cover; warm it with one longer run.
 - A standalone server, for the same lineage reason as aws-sft.
@@ -163,7 +163,7 @@ change that undoes one fails fast instead of on a GPU node.
   repeated where it could drift. `nemo_rl_config.gpus_per_node` overrides it, and a
   count that is not a whole number is logged rather than dropped silently.
 - **SLURM launches from a cached image.** Importing the NGC image inside a SLURM
-  GPU job took 73 minutes, longer than a gpu-mid job's 2-hour preemption protection
+  GPU job took 73 minutes, longer than a GPU-partition job's 2-hour preemption protection
   can safely absorb on top of training. `slurm-sft` therefore sets no `image_id`:
   The site's `slurm_image_cache` (#560) imports the step's pinned registry image
   once into a shared `.sqsh`, in a CPU job before the GPU job is submitted, and

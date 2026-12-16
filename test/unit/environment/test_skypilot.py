@@ -165,9 +165,9 @@ class TestBuildSkypilotMounts:
 
         with patch("gbserver.environment.skypilot.sky", MagicMock()):
             file_mounts, _ = _build_skypilot_mounts(
-                {"payload": "payload"}, "/work/run1", "/proj/gbtest/builds/b1"
+                {"payload": "payload"}, "/work/run1", "/shared/gbtest/builds/b1"
             )
-        assert file_mounts == {"/proj/gbtest/builds/b1/payload": "/work/run1/payload"}
+        assert file_mounts == {"/shared/gbtest/builds/b1/payload": "/work/run1/payload"}
 
 
 class TestHostedMountSources:
@@ -3012,12 +3012,12 @@ class TestInlineConfigMaterialization:
             mp.delenv("IS_SKYPILOT_SERVER", raising=False)
             mp.chdir(tmp_path)  # no stray project-level .sky.yaml
             try:
-                write("gpu-mid")
+                write("gpu")
                 _reload_skypilot_client_config()
-                assert sent() == "gpu-mid"
+                assert sent() == "gpu"
 
                 write("gpu-long")
-                assert sent() == "gpu-mid", "the stale copy"
+                assert sent() == "gpu", "the stale copy"
 
                 _reload_skypilot_client_config()
                 assert sent() == "gpu-long"
@@ -3057,12 +3057,12 @@ class TestInlineConfigMaterialization:
             mp.delenv("IS_SKYPILOT_SERVER", raising=False)
             mp.chdir(tmp_path)
             try:
-                write("gpu-mid")
+                write("gpu")
                 _reload_skypilot_client_config()
                 write("gpu-long")
                 mp.setattr(skypilot_config, "_get_config_from_path", spying_get)
                 _reload_skypilot_client_config()
-                assert seen_mid_reload and set(seen_mid_reload) == {"gpu-mid"}
+                assert seen_mid_reload and set(seen_mid_reload) == {"gpu"}
                 assert skypilot_config.to_dict().get_nested(key, None) == "gpu-long"
             finally:
                 mp.undo()

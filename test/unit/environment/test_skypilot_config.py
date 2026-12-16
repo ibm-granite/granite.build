@@ -231,14 +231,14 @@ class TestCloudConfig:
     def test_env_value_wins_on_conflict(self, tmp_path):
         dest = tmp_path / ".sky" / "config.yaml"
         dest.parent.mkdir(parents=True)
-        dest.write_text("slurm:\n  cluster_configs:\n    bv:\n      queue: g\n")
+        dest.write_text("slurm:\n  cluster_configs:\n    mycluster:\n      queue: g\n")
         sc.merge_cloud_config(
-            {"slurm": {"cluster_configs": {"bv": {"queue": "grp_preemptable"}}}},
+            {"slurm": {"cluster_configs": {"mycluster": {"queue": "preemptable"}}}},
             "envA",
             home=tmp_path,
         )
         cfg = self._sky_config(tmp_path)
-        assert cfg["slurm"]["cluster_configs"]["bv"]["queue"] == "grp_preemptable"
+        assert cfg["slurm"]["cluster_configs"]["mycluster"]["queue"] == "preemptable"
 
 
 class TestCloudConfigLastWriterWins:
@@ -524,20 +524,20 @@ class TestStepCert:
         future = "2099-01-01T00:00:00"
         dest = self._materialize(
             tmp_path,
-            [_cert_text(future, ["granitebuild"])],
+            [_cert_text(future, ["my-user"])],
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=True,
         )
         text = _read(dest)
         assert "IdentityStepCert" not in text
         assert "IdentityFile" not in text
-        assert "Host mycluster" in text and "User granitebuild" in text
+        assert "Host mycluster" in text and "User my-user" in text
 
     def test_no_certs_loaded_raises(self, tmp_path):
         with pytest.raises(StepCertExpiredError):
             self._materialize(
-                tmp_path, [], HostName="h", User="granitebuild", IdentityStepCert=True
+                tmp_path, [], HostName="h", User="my-user", IdentityStepCert=True
             )
 
     def test_expired_cert_raises(self, tmp_path):
@@ -545,9 +545,9 @@ class TestStepCert:
         with pytest.raises(StepCertExpiredError):
             self._materialize(
                 tmp_path,
-                [_cert_text(past, ["granitebuild"])],
+                [_cert_text(past, ["my-user"])],
                 HostName="h",
-                User="granitebuild",
+                User="my-user",
                 IdentityStepCert=True,
             )
 
@@ -558,7 +558,7 @@ class TestStepCert:
             tmp_path,
             [_cert_text(past, ["x"]), _cert_text(future, ["y"])],
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=True,
         )
         text = _read(dest)
@@ -569,7 +569,7 @@ class TestStepCert:
             self._materialize(
                 tmp_path,
                 [],
-                User="granitebuild",
+                User="my-user",
                 IdentityKey="SITE_KEY",
                 IdentityStepCert=True,
             )
@@ -579,7 +579,7 @@ class TestStepCert:
             self._materialize(
                 tmp_path,
                 [],
-                User="granitebuild",
+                User="my-user",
                 IdentityFile="~/.ssh/k",
                 IdentityStepCert=True,
             )
@@ -590,7 +590,7 @@ class TestStepCert:
                 tmp_path,
                 [],
                 HostName="h",
-                User="granitebuild",
+                User="my-user",
                 IdentityStepCert=True,
                 IdentitiesOnly="yes",
             )
@@ -602,12 +602,12 @@ class TestStepCert:
                 _host(
                     "mycluster",
                     HostName="h",
-                    User="granitebuild",
+                    User="my-user",
                     IdentityStepCert=True,
                 )
             ]
         )
-        certs = [_cert_text(future, ["granitebuild"])]
+        certs = [_cert_text(future, ["my-user"])]
         dest = self._materialize_multi(tmp_path, ssh, certs)
         first = _read(dest)
         # Re-materializing (as a different env) with the same valid cert must not
@@ -618,7 +618,7 @@ class TestStepCert:
     def test_error_message_names_remediation(self, tmp_path):
         with pytest.raises(StepCertExpiredError) as exc:
             self._materialize(
-                tmp_path, [], HostName="h", User="granitebuild", IdentityStepCert=True
+                tmp_path, [], HostName="h", User="my-user", IdentityStepCert=True
             )
         assert "step ssh login" in str(exc.value)
 
@@ -627,9 +627,9 @@ class TestStepCert:
         # not as a missing validity window that gets skipped.
         dest = self._materialize(
             tmp_path,
-            [_cert_text("forever", ["granitebuild"])],
+            [_cert_text("forever", ["my-user"])],
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=True,
         )
         assert "IdentityStepCert" not in _read(dest)
@@ -640,7 +640,7 @@ class TestStepCert:
             tmp_path,
             [_cert_text(past, ["x"]), _cert_text("forever", ["y"])],
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=True,
         )
         assert "IdentityStepCert" not in _read(dest)
@@ -652,9 +652,9 @@ class TestStepCert:
         with pytest.raises(StepCertExpiredError, match="step ssh login"):
             self._materialize(
                 tmp_path,
-                [_cert_text("2026/08/24 09:41:46", ["granitebuild"])],
+                [_cert_text("2026/08/24 09:41:46", ["my-user"])],
                 HostName="h",
-                User="granitebuild",
+                User="my-user",
                 IdentityStepCert=True,
             )
 
@@ -664,7 +664,7 @@ class TestStepCert:
             tmp_path,
             [_cert_text("not-a-timestamp", ["x"]), _cert_text(future, ["y"])],
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=True,
         )
         assert "IdentityStepCert" not in _read(dest)
@@ -700,7 +700,7 @@ class TestStepCert:
             tmp_path,
             [],  # no loaded certs at all — must not matter when disabled
             HostName="h",
-            User="granitebuild",
+            User="my-user",
             IdentityStepCert=False,
         )
         assert "IdentityStepCert" not in _read(dest)
@@ -715,7 +715,7 @@ class TestStepCert:
                 _host(
                     "mycluster",
                     HostName="h",
-                    User="granitebuild",
+                    User="my-user",
                     IdentityKey="SITE_KEY",
                     IdentityStepCert=False,
                 )
@@ -958,12 +958,12 @@ class TestHostnameSecretResolution:
         )
         secrets = {
             "LOGIN_NODES": "login1.ex.com,login2.ex.com",
-            "LOGIN_USER": "granitebuild",
+            "LOGIN_USER": "my-user",
         }
         sc.materialize_ssh_for_cloud("sky-slurm", ssh, secrets, "slurm", home=tmp_path)
         text = _read(tmp_path / ".slurm" / "config")
         assert "HostName login1.ex.com" in text  # the (pinned) first candidate
-        assert "User granitebuild" in text  # resolved from secret
+        assert "User my-user" in text  # resolved from secret
         assert "login2.ex.com" not in text  # only the selected candidate is written
 
 

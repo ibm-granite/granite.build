@@ -25,12 +25,12 @@ EVAL_SETS:
 # IFRL: the SFT checkpoint. IdentityRL: a prior RL checkpoint (e.g. IFRL's
 # output). This is a static path; chain stages by pointing it at the previous
 # run's final checkpoint.
-MODEL_PATH: "/proj/granite-build/g4os/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
+MODEL_PATH: "/shared/gb/skypilot-test/sft/checkpoints/v0-20260529-20260529_212150-hf/epoch_hf_2"
 
 # Output directory the trainer writes checkpoints to  [--output-dir]
 # The in-run watcher scans this for step_<N> checkpoint dirs. Namespaced under
 # -ckpt-eval so it can't clobber other runs.
-OUTPUT_DIR: "/proj/granite-build/g4os/RLHF/outputs/granite4-350m-14-7180-ifrl-ckpt-eval/exp_32/iter1/rlvr/"
+OUTPUT_DIR: "/shared/gb/RLHF/outputs/granite4-350m-14-7180-ifrl-ckpt-eval/exp_32/iter1/rlvr/"
 
 # Training length + checkpoint schedule  [--total-episodes] [--save-freq] [--eval-freq]
 # The generator computes the number of optimizer updates as
@@ -68,8 +68,8 @@ RUN_NAME: "granite4-350m-14-7180-ifrl-ckpt-eval"
 RL_NAME: "if"
 
 # ─── Training data + checkpoint-state dir ─────────────────────────────────────
-DATASET_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/rlnothink_300m/mix16_if/train.jsonl":1.0}'
-DATASET_EVAL_MIXER: '{"/proj/granite-build/g4os/RLHF/data/long_context/rlnothink_300m/mix16_if/validation.jsonl":1.0}'
+DATASET_MIXER: '{"/shared/gb/RLHF/data/long_context/rlnothink_300m/mix16_if/train.jsonl":1.0}'
+DATASET_EVAL_MIXER: '{"/shared/gb/RLHF/data/long_context/rlnothink_300m/mix16_if/validation.jsonl":1.0}'
 # Derived from OUTPUT_DIR at generation time (see generate_build.py).
 # Override explicitly only if state lives elsewhere.
 CHECKPOINT_STATE_DIR: ""
@@ -97,7 +97,7 @@ TEMP_FINAL: "1.0"
 ADD_GENERAL_REWARD: "true"
 
 # ─── Servers (IFRL only uses code-server; IdentityRL omits it) ────────────────
-RM_SERVER_MODEL: "/proj/checkpoints/ashishagr/model_downloads/phi4-multilingual"
+RM_SERVER_MODEL: "/shared/gb/models/phi4-multilingual"
 RM_IDLE_TIMEOUT: ""
 RM_ACCELERATORS: "H100:1"
 RM_MEMORY: "128"
@@ -124,8 +124,8 @@ EVAL_MEMORY: "256"
 BATCH_SIZE: 10
 MAX_LENGTH: 4096
 NUM_GPUS: 1
-SAGE_OUTPUT_DIR: "/proj/granite-build/g4os/sage"
-BFCL_OUTPUT_DIR: "/proj/granite-build/g4os/bfcl"
+SAGE_OUTPUT_DIR: "/shared/gb/sage"
+BFCL_OUTPUT_DIR: "/shared/gb/bfcl"
 # BigCodeBench API server (external service). Required: launch
 # recipes/granite4-350m/lsf/bcb-server/ and pass the URL from its build status
 # artifacts, e.g. --param OE_EVAL_BCB_API_URL=http://<host>:7860/evaluate/
@@ -145,8 +145,8 @@ EXPORT_MEMORY: "64"
 # Roots for the emitted CSVs. Per-checkpoint CSVs land under
 # <SAGE_RESULTS_DIR>/<EXPERIMENT>/ckpt_<step>.csv; the combined roll-up at
 # <SAGE_RESULTS_DIR>/<EXPERIMENT>/combined.csv (see generate_build.py).
-SAGE_RESULTS_DIR: "/proj/granite-build/g4os/sage/results"
-BFCL_RESULTS_DIR: "/proj/granite-build/g4os/bfcl/results"
+SAGE_RESULTS_DIR: "/shared/gb/sage/results"
+BFCL_RESULTS_DIR: "/shared/gb/bfcl/results"
 BFCL_FILTER: ""
 
 # ─── GRPO defaults (step single-node defaults; override as needed) ────────────
@@ -194,5 +194,5 @@ ITERATOR_TYPE: "random"
 LR_SCHEDULER_TYPE: "linear"
 LOSS_MODE: "vanilla"
 TEMP_SCHEDULE_TYPE: "constant"
-DATASET_LOCAL_CACHE_DIR: "/proj/granite-build/g4os/data_downloads/"
+DATASET_LOCAL_CACHE_DIR: "/shared/gb/data_downloads/"
 TORCHDYNAMO_DISABLE: "false"

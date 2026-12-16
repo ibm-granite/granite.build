@@ -323,16 +323,17 @@ targets:
 With an image, the step's `run` executes inside an enroot container on the compute node, which has its
 own HOME (`HOME=/`) and `/tmp` — neither shared with the login node where `file_mounts` are rsynced.
 The only paths visible to **both** the login node and the containerized job are the shared network
-filesystem roots (e.g. `/proj`), which are bind-mounted **identity** into the container. gbserver
+filesystem roots (the site's shared-FS root, e.g. `/shared`), which the site's SkyPilot LSF
+configuration bind-mounts **identity** into the container. gbserver
 therefore delivers container-bound mounts by writing them straight to the shared filesystem, routing by
 destination shape:
 
 - **relative** destinations are remapped to `<workdir>/<dst>` — an absolute path under the
-  per-target-run workdir on `/proj`. The payload is rsynced there directly on the (sudo-less) login node
-  and, because `/proj` is identity-mounted, the job (whose CWD is that workdir) reads it at exactly
+  per-target-run workdir on `/shared`. The payload is rsynced there directly on the (sudo-less) login node
+  and, because `/shared` is identity-mounted, the job (whose CWD is that workdir) reads it at exactly
   `./<dst>`. No container staging or copy-back is involved. Persistent and per-target-run on the shared
   workdir; requires `shared_workdir` on the environment.
-- **absolute** destinations under a shared, identity-mounted root (e.g. `/proj/…`) are likewise written
+- **absolute** destinations under a shared, identity-mounted root (e.g. `/shared/…`) are likewise written
   directly — the author's explicit shared-FS location, reachable at the same path in the container.
 - **`~/…`** destinations are **rejected** by the launcher (`~` is not expanded). They would land under
   the login-node cluster home and be **invisible inside the container**, so `file_mounts` forbids them —
@@ -341,8 +342,8 @@ destination shape:
 Prefer a **relative** destination (see [file_mounts](skypilot.md#file_mounts)) — it is the simplest and
 gives per-target isolation, with the payload written onto the shared workdir for the job to read.
 
-> **Contrast with SLURM.** Because the LSF backend identity-mounts the shared-FS roots (`/proj`,
-> `/opt/share`) into every container, a `shared_workdir` under one of them is automatically visible to
+> **Contrast with SLURM.** Because the LSF backend identity-mounts the site's shared-FS roots (e.g.
+> `/shared`, `/opt/share`) into every container, a `shared_workdir` under one of them is automatically visible to
 > containerized steps — no extra configuration. The SkyPilot **SLURM** backend does *not* do this; there
 > a containerized step needs the SkyPilot `workdir` set to an ancestor of `shared_workdir` to get the
 > per-run workdir mounted into the container (see

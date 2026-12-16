@@ -95,7 +95,7 @@ config:
     lr_scheduler_type: "linear"
     loss_mode: "vanilla"
     temp_schedule_type: "constant"
-    dataset_local_cache_dir: "/proj/granite-build/g4os/data_downloads/"
+    dataset_local_cache_dir: "/shared/gb/data_downloads/"
     torchdynamo_disable: false
 
 # I/O schema, validated against the build.yaml target at build time. Inputs are

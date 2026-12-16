@@ -32,8 +32,8 @@ Usage:
   DAYS  minimum age in days (an integer, at least 1)
   DIR   the directory to clean (required): <shared_workdir> for the job
         logs, or <shared_workdir>/builds for the per-run workdirs. On
-        one site, for example, <shared_workdir> is
-        /proj/data-eng/llmb-read-write/builds.
+        a site, for example, <shared_workdir> might be
+        /shared/gb/builds.
 
 Run it on a login node as the account that ran the builds (the build
 service account).

@@ -434,7 +434,7 @@ its shape:
 | Destination | Lands at | Scope / lifetime |
 |-------------|----------|------------------|
 | **relative** (`payload`, `./payload`, `sub/payload`) | `<per-run-workdir>/<dst>` — the run script's CWD | per-target-run, persistent, shared across the target's steps |
-| **absolute** (`/proj/…`, `/tmp/…`) | that literal path (author's responsibility) | as-is |
+| **absolute** (`/shared/…`, `/tmp/…`) | that literal path (author's responsibility) | as-is |
 
 A **`~`/`~/…` destination is rejected** (like a `~` source): `~` is not expanded by the launcher, so
 `file_mounts` has a single destination model — relative, or absolute for a fixed location.
