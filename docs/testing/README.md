@@ -428,6 +428,13 @@ keeps the literal placeholder. The only file currently mounted this way is the
 distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
 template.
 
+One fixture names a container image this way: the SLURM-templated `dpk-tok-image` fixture
+(`test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`)
+runs `__GBTEST_DPK_TOKENIZATION_IMAGE__`, which its test fills from
+`GBTEST_DPK_TOKENIZATION_IMAGE` (`test/libgbtest/dpk_image.py`). granite.build publishes no
+image for it: build the `Dockerfile` beside the fixture, push it to a registry the cluster
+can pull from, and set the variable. The test skips when it is unset.
+
 ## Build-level tests: `gbtest`
 
 For asserting on a *build* (expected status, per-target step/artifact counts, cancellation behaviour),

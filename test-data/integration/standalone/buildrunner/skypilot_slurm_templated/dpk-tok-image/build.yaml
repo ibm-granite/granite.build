@@ -54,38 +54,37 @@ granite.build:
             poll_interval_seconds: 5
             dpk_config:
               transform: tokenization2arrow
-              # IMAGE MODE. Private IBM Container Registry reference, given plain —
-              # the step prepends `docker:` and the SkyPilot SLURM provisioner
-              # rewrites it to Pyxis' registry syntax (`us.icr.io#cil15-.../...`,
-              # see sky/provision/slurm/instance.py and the Pyxis registry-syntax
-              # wiki), so nothing needs to spell the `#` here.
+              # IMAGE MODE. granite.build publishes no image for this test: the tester
+              # builds the Dockerfile beside this build.yaml, pushes it to a registry
+              # the cluster's nodes can pull from, and sets
+              # GBTEST_DPK_TOKENIZATION_IMAGE. The test fills the placeholder below
+              # with it (libgbtest/dpk_image.py) and skips when it is unset. Give the
+              # reference plain: the step prepends `docker:` and the SkyPilot SLURM
+              # provisioner rewrites it to Pyxis' registry syntax
+              # (sky/provision/slurm/instance.py), so nothing needs to spell a `#`.
               #
               # AUTH IS NOT SUPPLIED BY GRANITE.BUILD. The SkyPilot SLURM path has no
               # registry-credential surface (`_docker_login_config` is wired only into
               # the runpod/yotta/vast/docker-VM provisioners, not provision/slurm),
               # and the pull happens at provision time rather than inside the job, so
-              # no job env var can authenticate it. This therefore relies on enroot on
-              # the site's nodes already holding credentials for this namespace —
-              # plausible because existing LSF site steps (sage-py311,
-              # bfcl-py311, code-server) pull from the same registry. If the pull
-              # fails with an auth error, that assumption is wrong and the fix is
+              # no job env var can authenticate it. A public registry needs nothing;
+              # a private one works only if enroot on the nodes already holds
+              # credentials for it. If the pull fails with an auth error, the fix is
               # cluster-side, not here.
               #
-              # PINNED TAG, not `:latest`. This matters more than usual here: image
-              # mode ignores `dpk_version`, so the image tag is the ONLY thing
-              # pinning the DPK version this test asserts against — a floating
-              # `:latest` would let a republish silently change what the test covers.
+              # PIN THE TAG, not `:latest`. Image mode ignores `dpk_version`, so the
+              # image tag is the ONLY thing pinning the DPK version this test asserts
+              # against: a floating tag would let a republish silently change what the
+              # test covers.
               #
-              # `dpk-1.1.8` is built from the Dockerfile beside this build.yaml:
-              # python:3.10-slim-bookworm + SkyPilot's in-container prerequisites
-              # (so its apt bootstrap has nothing to fetch) + PUBLIC
-              # data-prep-toolkit-transforms[tokenization2arrow]==1.1.8. It replaced
-              # `gb_v1`, which was built from a non-public DPK: that ships the
-              # transform as `tokenization2arrow_transform_python`, not the public
-              # `dpk_tokenization2arrow.runtime` this step derives, so the run died
-              # with "No module named 'dpk_tokenization2arrow'" (build d8cd80c0,
-              # 2026-09-28). An image for this step must provide PUBLIC DPK.
-              dpk_image: us.icr.io/cil15-shared-registry/preprocessing-pipelines/tokenization-python:dpk-1.1.8
+              # The Dockerfile builds python:3.10-slim-bookworm + SkyPilot's
+              # in-container prerequisites (so its apt bootstrap has nothing to fetch)
+              # + PUBLIC data-prep-toolkit-transforms[tokenization2arrow]==1.1.8. An
+              # image for this step must provide PUBLIC DPK: a non-public build ships
+              # the transform as `tokenization2arrow_transform_python`, not the public
+              # `dpk_tokenization2arrow.runtime` this step derives, and the run dies
+              # with "No module named 'dpk_tokenization2arrow'".
+              dpk_image: __GBTEST_DPK_TOKENIZATION_IMAGE__
               # The directory the transform reads: this target's `docs` input. The
               # assets repo's dpk step (steps/skypilot/dpk) requires input_path and
               # has no `docs` input of its own, so it is set here from the binding
