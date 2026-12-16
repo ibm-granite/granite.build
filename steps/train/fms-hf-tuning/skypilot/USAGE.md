@@ -244,7 +244,7 @@ Verified combinations (`peft_method` × `distributed`):
 | lora | render-tested | e2e (SLURM) |
 | alora | e2e (aws) | render-tested |
 
-`e2e` means a real build on that cluster trained and registered the model or an
+`e2e` means a real build on that endpoint trained and registered the model or an
 adapter with weights. `render-tested` means covered by render and unit tests only.
 
 The SLURM `lora` + `fsdp` adapter also carries `lm_head.weight` and

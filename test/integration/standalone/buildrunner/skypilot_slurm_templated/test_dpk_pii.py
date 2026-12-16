@@ -45,7 +45,7 @@ REQUIRES the Slurm file-mount wrap-exemption fix in ``gbserver/utils/sky_patches
 file-mount stage, before the transform runs::
 
     sudo: a password is required
-    srun: error: p1-r08-n1: task 0: Exited with exit code 1
+    srun: error: node001: task 0: Exited with exit code 1
     Failed to create symlinks. The target destination may already exist.
 
 Why, because it applies to any bare-host step that ships files, not just dpk:

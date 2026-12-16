@@ -246,6 +246,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
+  `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
+  a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
+  `rl-checkpoint-eval`, to `generate_build.py`).
 - **Site-identifying values replaced with neutral ones (#1019)**: shared paths, project, group
   and partition names, and the cluster user left in docs, test fixtures, recipes, the
   `skypilot-lsf` template steps and the step READMEs after #956 are now placeholders (`/shared/...`,

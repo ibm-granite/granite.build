@@ -31,9 +31,10 @@ existing exports.
 ## Defaults are placeholders
 
 The `parameters.yaml` files in this directory carry default values for
-paths, queues, and resources. The paths are neutral `/shared/gb/...`
-placeholders that exist on no real cluster, so override every path for
-your site. Their layout is relative to the cluster's shared filesystem, for example:
+the cluster, paths, queues, and resources. `CLUSTER` defaults to
+`mycluster` and the paths are neutral `/shared/gb/...` placeholders; none
+of them exist on a real cluster, so set `CLUSTER` to your cluster's name
+and override every path for your site. Their layout is relative to the cluster's shared filesystem, for example:
 
 ```yaml
 MODEL_PATH: "<shared-fs>/granite-4.0-350m-base/r251014a"
@@ -52,6 +53,7 @@ parameter on the command line:
 gb build start -f recipes/granite4-350m/lsf/sft-10k-test/build.yaml \
   --parameters-path recipes/granite4-350m/lsf/sft-10k-test/parameters.yaml \
   --space <your-space> \
+  --param CLUSTER=your-cluster \
   --param MODEL_PATH=/your/cluster/path/to/model \
   --param TOKENIZED_DATA_PATH=/your/cluster/path/to/data \
   --param OUTPUT_DIR=/your/cluster/path/to/output \

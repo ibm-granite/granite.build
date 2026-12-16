@@ -110,7 +110,7 @@ CODE_CPUS: "8"
 CODE_MEMORY: "128"
 
 # ─── Infrastructure ───────────────────────────────────────────────────────────
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 # RL training runs on `normal` so it isn't preempted mid-run; evals are short
 # and idempotent, so they ride the cheaper preemptable queue.
 RL_QUEUE: "normal"

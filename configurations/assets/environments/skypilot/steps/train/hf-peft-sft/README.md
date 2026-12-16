@@ -269,8 +269,8 @@ Verified combinations (method × `distributed`):
 | qlora | e2e (aws) | probe-tested (SLURM) | e2e (SLURM) |
 | alora | e2e (aws) | render-tested | render-tested |
 
-`e2e` means a real build on that cluster trained and registered an adapter with
-weights; `probe-tested` means a 2-step run on that cluster's GPUs with the step's
+`e2e` means a real build on that endpoint trained and registered an adapter with
+weights; `probe-tested` means a 2-step run on that endpoint's GPUs with the step's
 scripts saved an adapter with weights, outside a build test; `render-tested` means
 covered by render and unit tests only.
 

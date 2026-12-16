@@ -51,7 +51,7 @@ BFCL_NUM_GPUS_EVALUATE: 1
 BFCL_GPU_MEMORY_UTILIZATION: "0.5"
 
 # ─── Infrastructure ────────────────────────────────────────────────────────
-CLUSTER: "bluevela"
+CLUSTER: "mycluster"
 # SFT runs on `normal` so a 2-epoch training job isn't preempted mid-run;
 # evals are short and idempotent, so they ride the cheaper preemptable queue.
 SFT_QUEUE: "normal"
