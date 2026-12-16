@@ -107,8 +107,8 @@ class GBServerDeploymentSettings(BaseModel):
     the public space config repo); unset disables the API."""
 
     files_base: str = ""
-    """The base directory holding ``/files`` folders on that environment; unset
-    disables the API."""
+    """The absolute base directory holding ``/files`` folders on that
+    environment; unset disables the API."""
 
     files_space_name: str = "public"
     """The space whose secrets hold the SSH key the ``/files`` API logs in with."""
@@ -125,6 +125,13 @@ class GBServerDeploymentSettings(BaseModel):
                 f"files_environment {value!r} must be one path segment of "
                 "letters, digits, '.', '_' or '-'"
             )
+        return value
+
+    @field_validator("files_base")
+    @classmethod
+    def _check_files_base(cls, value: str) -> str:
+        if value and not value.startswith("/"):
+            raise ValueError(f"files_base {value!r} must be an absolute path")
         return value
 
 

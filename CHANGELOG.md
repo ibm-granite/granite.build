@@ -249,7 +249,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`GBSERVER_FILES_BASE` has no default (#1031)**: `files_base` used to default to
   `/proj`. Now the `/files` API is on only when both `GBSERVER_FILES_ENVIRONMENT` and
   `GBSERVER_FILES_BASE` are set; otherwise gbserver does not mount its routes, so its
-  requests get a 404. **Upgrade:** a deployment serving `/files` that relied on the
+  requests get a 404, and setting only one of them logs a warning. `GBSERVER_FILES_BASE`
+  must be an absolute path. **Upgrade:** a deployment serving `/files` that relied on the
   default must set `GBSERVER_FILES_BASE=/proj` (or its own base directory).
 
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
