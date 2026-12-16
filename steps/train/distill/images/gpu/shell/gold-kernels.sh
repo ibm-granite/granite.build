@@ -200,17 +200,11 @@ FATAL: required hub kernels are not in this account's HF cache:
   proving. kernels-community/flash-attn2, when listed, is transformers' FA2 fallback for
   an environment with no flash_attn package, and sft.py aborts every rank without it.
 
-  Fix once, out of band (idempotent, and the cache is shared across all future runs):
-
-    <submit one GPU job through your scheduler> \
-         -J prefetch-kernels -o data/logs/prefetch-kernels.%J.out \\
-         -e data/logs/prefetch-kernels.%J.err \\
-         bash prefetch-kernels.sh
-
-  A companion prefetch script (not included in this repo) fetches the same list this check
-  requires, including any extra repos passed via KERNEL_REPOS -- for the FA2 fallback:
-
-    KERNEL_REPOS=kernels-community/flash-attn2 bash prefetch-kernels.sh
+  Fix once, out of band (idempotent, and the cache is shared across all future runs): on
+  any host with egress that shares this account's HF cache, run this function once with
+  GOLD_PREFETCH_KERNELS=1 and the same repo list -- including any extra repos the
+  entrypoint passes, such as kernels-community/flash-attn2 for the FA2 fallback -- so the
+  download branch fills the cache and later runs find it warm.
 
   You see this FATAL because GOLD_PREFETCH_KERNELS=0 enforces a pre-warmed cache.
   Unset it (the default is 1) to download in-job instead: that costs ~2 seconds

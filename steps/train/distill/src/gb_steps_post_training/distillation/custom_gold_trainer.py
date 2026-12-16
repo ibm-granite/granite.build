@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# PORTED, not authored here: imported from
-# github.com/laminair/gb-steps-distillation at commit
-# a5d59bc45524a8d75706e20d44ae1a254f273f23 (2026-10-21), path
+# PORTED, not authored here: ported from an earlier step collection (2026-10-21), path
 # gb_steps_post_training/distillation/custom_gold_trainer.py, which carries the HuggingFace
 # notice above. Local patches are listed in steps/train/distill/src/VENDORED.md.
 
@@ -534,8 +532,8 @@ def _turn_boundary(full: str, prefix: str, through: str, j: int) -> tuple[int, b
 
     Normally `len(prefix)`: the generation-prompt render is a prefix of the full render, so
     the two agree on where the turn starts. Against granite's template that is false on 36% of
-    real corpus rows, and the disagreement is always one shape -- 1068 of 1081 refusals, job
-    1669148: the generation prompt speculatively opens `<think>\\n` while a turn carrying no
+    real corpus rows, and the disagreement is always one shape -- 1068 of 1081 refusals,
+    measured on a cluster run: the generation prompt speculatively opens `<think>\\n` while a turn carrying no
     reasoning renders `<think></think>`, so the prefix ends in ONE newline the full render does
     not have.
 
@@ -1727,8 +1725,8 @@ class CustomULDLoss(ULDLoss):
 
     # --- Chunked region loss: same number, bounded memory ------------------------------------
     #
-    # WHY IT EXISTS. Measured on this round's corpus by analysis/uld-align-closure.py (job
-    # 1705751): student vocab 100,352, teacher vocab 248,077, so ONE supervised position costs
+    # WHY IT EXISTS. Measured on this round's corpus by an analysis script run on a
+    # cluster: student vocab 100,352, teacher vocab 248,077, so ONE supervised position costs
     # (100,352 + 248,077) x 4 B x 2 (the raw softmax and its group-merged copy) = 2.66 MiB of
     # float32 probability tensors, plus ~1.5 MiB more in the matched block. Region sizes on this
     # corpus are p50 185 tokens but p90 13,486 and max 18,867, and EVERY region of a row is held
@@ -3830,19 +3828,20 @@ class CustomGOLDTrainer(GOLDTrainer):
 
                         # `tools` REACHES THIS LINE IN THREE SHAPES, and the original assumed one.
                         #
-                        #   JSON STRING  -- upstream en_sft_4.1 stores it as the string "[]".
+                        #   JSON STRING  -- the source dataset stores it as the string "[]".
                         #   LIST         -- our own data-prep parsed it in order to
                         #                   render and then emitted the parsed list
                         #                   (prep_corpus.py:423), so `json.loads(a list)` raised
                         #                     TypeError: the JSON object must be str, bytes or
                         #                     bytearray, not list
                         #                   on the deliverable corpus. 17.3% (138,395 rows) of
-                        #                   en-sft-4.1-0.2-16K carries tools and NOT ONE of those
-                        #                   rows is inside the 2,000-row probe head that every run
-                        #                   so far has used, so every run was green and the full
-                        #                   epoch would have died in preprocessing. Found by
-                        #                   a companion check, confirmed directly, at sampled
-                        #                   row 668,300 of 802,027.
+                        #                   the deliverable corpus carries tools and NOT ONE of
+                        #                   those rows is inside the 2,000-row probe head that
+                        #                   every run so far has used, so every run was green
+                        #                   and the full epoch would have died in
+                        #                   preprocessing. Found by a companion check,
+                        #                   confirmed directly, at sampled row 668,300 of
+                        #                   802,027.
                         #   NaN / None   -- the LOADER's doing, not the corpus's: gold.py:521 reads
                         #                   a .jsonl with `pd.read_json`, and pandas fills a column
                         #                   absent from a row with NaN, a float. `NaN or "[]"` does
@@ -3887,12 +3886,12 @@ class CustomGOLDTrainer(GOLDTrainer):
                         # A single hardcoded False was correct only for a homogeneous non-thinking
                         # corpus. The agentic mixture is bimodal (graphsyn/tau/when2call/hermes carry
                         # inline reasoning, toucan/anchor/apigen do not), and under one global flag
-                        # 59.2% of it raises below at line 1881 -- 117,030 of 197,795 rows, job
-                        # 1473449. Selecting per row is provably optimal there: its residual equals
+                        # 59.2% of it raises below at line 1881 -- 117,030 of 197,795 rows,
+                        # measured on a cluster run. Selecting per row is provably optimal there: its residual equals
                         # the set that fails under EVERY flag, exactly.
                         #
                         # The flag travels with the row because prep is where it can be VERIFIED:
-                        # mixture-render-fix.py re-renders each row under its own flag and writes
+                        # a render-fix pass re-renders each row under its own flag and writes
                         # only the ones whose startswith guard holds. Defaulting to False keeps every
                         # corpus that predates the field rendering byte-identically.
                         row_thinking = bool(example.get("render_thinking", False))

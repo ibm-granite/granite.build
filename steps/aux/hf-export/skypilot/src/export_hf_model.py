@@ -2,8 +2,8 @@
 
 #
 # Generic step: packages one checkpoint-N of ANY HF Trainer / accelerate run. It was
-# ported from the distillation collection (steps/distill-hf-export/src/export_hf_model.py
-# in github.com/laminair/gb-steps-distillation), which is why the examples below name
+# ported from an earlier step collection (upstream path
+# steps/distill-hf-export/src/export_hf_model.py), which is why the examples below name
 # GOLD runs, but nothing here depends on how the checkpoint was trained.
 #
 # Two behaviours were added on top of that port:
@@ -11,7 +11,7 @@
 # `normalise_tokenizer_json` + its wiring in `export`, which clear the trainer's live
 # truncation/padding state out of the published `tokenizer.json`. Copied verbatim, every
 # published model would carry the trainer's last truncation budget (`max_length: 466` on
-# build df8512e0's stage-1 export). See STRIP_TOKENIZER_JSON_RUNTIME_KEYS for why that is
+# one stage-1 export). See STRIP_TOKENIZER_JSON_RUNTIME_KEYS for why that is
 # not cosmetic.
 #
 # `tokenizer_pin_problems` + its call in `verify`, which assert that the published
@@ -27,7 +27,7 @@
 This step is a SELECTOR/PRUNER, not a format converter. That is a verified property, not
 an assumption: the DeepSpeed config used by `distill-gold-train` sets
 `zero3_save_16bit_model: true`, so `Trainer.save_model` already writes HF-native
-`model.safetensors` at the checkpoint root. Confirmed directly on job 1136274's
+`model.safetensors` at the checkpoint root. Confirmed directly on one training run's
 checkpoint-25 -- a 704786224-byte `model.safetensors` (350M params x 2 bytes) sitting
 beside the DeepSpeed `global_step25/` shard tree.
 
@@ -116,9 +116,10 @@ PRUNE_KNOWN = (
 PRUNE_DIR_PREFIXES = ("global_step",)
 
 # Load-time kwargs that transformers persists into tokenizer_config.json. Neither is
-# tokenizer configuration; both were observed in job 1136274's checkpoint-25
-# (`local_files_only` and `is_local`), and `is_local` was already present in the student
-# source. Publishing a model whose tokenizer config pins local_files_only=true is wrong.
+# tokenizer configuration; both were observed in a training checkpoint's tokenizer
+# config (`local_files_only` and `is_local`), and `is_local` was already present in the
+# student source. Publishing a model whose tokenizer config pins local_files_only=true is
+# wrong.
 STRIP_TOKENIZER_KEYS = ("local_files_only", "is_local")
 
 # A transformers-5-only `tokenizer_class`, and the portable spelling of the same
@@ -131,7 +132,7 @@ STRIP_TOKENIZER_KEYS = ("local_files_only", "is_local")
 #   imported
 # before reading a single token. The distillation steps run transformers 5.8.0, so
 # every model this step publishes carries the pin: bfcl-eval, which ships a
-# transformers 4 image, died on it at base_oss_handler.py:109 in build 30a99c4b.
+# transformers 4 image, died on it at base_oss_handler.py:109 in a test run.
 #
 # PreTrainedTokenizerFast exists in BOTH generations and loads `tokenizer.json`
 # directly, so this rewrite changes the spelling and not the tokenizer. Only this one
@@ -145,7 +146,7 @@ TOKENIZER_CLASS_REWRITES = {"TokenizersBackend": "PreTrainedTokenizerFast"}
 # A trained tokenizer.json carries `truncation` and `padding` as explicit nulls. But the
 # trainer's in-process tokenizer had truncation switched on for its own batching, and
 # saving the tokenizer writes that live state into the file -- so the published model
-# arrives with a budget nobody asked for. Observed on build df8512e0's stage-1 export:
+# arrives with a budget nobody asked for. Observed on one stage-1 export:
 #   "truncation": {"direction": "Right", "max_length": 466, ...}
 # where the aligned student's was null. 466 is one training batch's longest sequence; it
 # describes the trainer's last call, not the model.
@@ -251,7 +252,7 @@ PADDING_SIDES = ("right", "left", "keep")
 # For a student distilled on a corpus with no think traces those are not equivalent, and the
 # DEFAULT is the wrong one. Every labelled assistant span in that corpus begins with the
 # literal `<think></think>` -- template line 90 prepends it to any assistant turn carrying no
-# think markers, which job 1141677 measured as 120/120 spans. So the model was trained to emit
+# think markers, which a cluster run measured as 120/120 spans. So the model was trained to emit
 # `</think>` immediately after `<think>`, and was never once conditioned on `<think>\n`: the
 # newline between the two markers does not occur anywhere in its training data. `default-off`
 # flips line 13 so the published default is the shape the weights actually saw.
@@ -308,8 +309,8 @@ _EMPTY_THINK = "<think></think>"
 # produces against the ids tokenizer.json produces with no transformers in the path. Code,
 # runs of whitespace, role markers and non-Latin text are where the two segmentations part.
 #
-# This is the check that used to be scripts/check_tokenizer_pin.py, a hand-run diagnostic.
-# It runs on every export with --verify, which every granite4-350m recipe that exports sets.
+# This check used to be a hand-run diagnostic script. It runs on every export with
+# --verify, which every granite4-350m recipe that exports sets.
 TOKENIZER_PIN_PROBES = (
     "def fibonacci(n: int) -> int:\n    return n if n < 2 else fibonacci(n-1)+fibonacci(n-2)",
     "The quick brown fox jumps over 42 lazy dogs.",
