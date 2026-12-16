@@ -18,6 +18,7 @@ import importlib.metadata
 import os
 import pathlib
 import re
+import tomllib
 
 import pytest
 
@@ -297,9 +298,53 @@ def test_every_override_is_installed():
     assert not wrong
 
 
+_CHECK_LINE = re.compile(r"The package `([^`]+)` requires `([A-Za-z0-9_.-]+)")
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _unexplained(check_output: str, missing_ok: frozenset = frozenset()) -> list[str]:
+    """The `uv pip check` reports no deliberate choice explains.
+
+    Explained: open-instruct requiring a package requirements-overrides.in pins (the
+    image moves past upstream's own pin on purpose: litellm, wandb); a package in
+    upstream's ``override-dependencies`` (its lock already goes past the bound, as
+    transformers does vLLM's); and a ``missing_ok`` package that is not installed.
+    Any other report is a gap in the compiled overrides.
+    """
+    pins = (_STEP_DIR / "requirements-overrides.in").read_text()
+    pinned = {_canonical(n) for n in re.findall(r"^([A-Za-z0-9_.-]+)==", pins, re.M)}
+    project = tomllib.loads((_OI_HOME / "pyproject.toml").read_text())
+    overridden = {
+        _canonical(re.split(r"[<>=!~;\s\[]", spec, maxsplit=1)[0])
+        for spec in project.get("tool", {})
+        .get("uv", {})
+        .get("override-dependencies", [])
+    }
+    bad = []
+    for line in check_output.splitlines():
+        if "requires" not in line:
+            continue
+        m = _CHECK_LINE.search(line)
+        if not m:
+            bad.append(line.strip())
+            continue
+        by, dep = _canonical(m[1]), _canonical(m[2])
+        if by == "open-instruct" and dep in pinned:
+            continue
+        if dep in overridden:
+            continue
+        if dep in missing_ok and "not installed" in line:
+            continue
+        bad.append(line.strip())
+    return bad
+
+
 def test_the_venv_is_consistent():
     # The overrides go in with --no-deps, so nothing else checks that what they
-    # need is there; `uv pip check` does.
+    # need is there; `uv pip check` does, less the reports _unexplained explains.
     import subprocess
     import sys
 
@@ -316,4 +361,25 @@ def test_the_venv_is_consistent():
         text=True,
         check=False,
     )
-    assert p.returncode == 0, p.stdout + p.stderr
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 or not _unexplained(out), out
+
+
+def test_ground_truth_utils_imports():
+    # grpo_fast imports it, and it imports litellm, which open-instruct pins
+    # below 1.75.2 and the image moves past (README.md, "Scanning").
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    p = subprocess.run(
+        [sys.executable, "-c", "import open_instruct.ground_truth_utils"],
+        cwd=_OI_HOME,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stderr[-2000:]

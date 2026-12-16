@@ -236,7 +236,7 @@ until the tag exists on the registry.
 | `test_openinstruct_rl_finalize.py` | The finalize is openinstruct-sft's, renamed. |
 | `test_dockerfile.py` | Digest pins, the shared pin and security pins, every patch applied, the scan-ignore scope. |
 | `test_exemplar_build.py` | Every build.yaml this step ships renders through the template's validation. |
-| `test_grpo_flags_in_image.py` | In the image only (skips elsewhere): the step-owned flags against grpo_fast's dataclasses, the patches, the vLLM version. |
+| `test_grpo_flags_in_image.py` | In the image only (skips elsewhere): the step-owned flags against grpo_fast's dataclasses, the patches, the vLLM version, every override installed, `ground_truth_utils` (and so litellm) importing, and `uv pip check` reporting nothing but the deliberate departures (open-instruct's own pins the `.in` moves past, upstream's `override-dependencies`). |
 | `slurm-templated/` | The build test: 2 GPUs, granite-4.0-1b on `allenai/RLVR-GSM`, 4 steps, rungs at 2 and 4. |
 
 The build test is `extended`: run it with `make test TESTS=test/slurm-templated`.

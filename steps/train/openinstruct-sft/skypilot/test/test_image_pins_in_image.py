@@ -26,6 +26,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -71,6 +72,50 @@ def test_pins_parsed_from_the_overrides():
         assert _PINS[pkg] == version, pkg
 
 
+_CHECK_LINE = re.compile(r"The package `([^`]+)` requires `([A-Za-z0-9_.-]+)")
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _unexplained(check_output: str, missing_ok: frozenset = frozenset()) -> list[str]:
+    """The `uv pip check` reports no deliberate choice explains.
+
+    Explained: open-instruct requiring a package requirements-overrides.in pins (the
+    image moves past upstream's own pin on purpose: litellm, wandb); a package in
+    upstream's ``override-dependencies`` (its lock already goes past the bound, as
+    transformers does vLLM's); and a ``missing_ok`` package that is not installed.
+    Any other report is a gap in the compiled overrides.
+    """
+    pins = (_STEP_DIR / "requirements-overrides.in").read_text()
+    pinned = {_canonical(n) for n in re.findall(r"^([A-Za-z0-9_.-]+)==", pins, re.M)}
+    project = tomllib.loads((_OI_HOME / "pyproject.toml").read_text())
+    overridden = {
+        _canonical(re.split(r"[<>=!~;\s\[]", spec, maxsplit=1)[0])
+        for spec in project.get("tool", {})
+        .get("uv", {})
+        .get("override-dependencies", [])
+    }
+    bad = []
+    for line in check_output.splitlines():
+        if "requires" not in line:
+            continue
+        m = _CHECK_LINE.search(line)
+        if not m:
+            bad.append(line.strip())
+            continue
+        by, dep = _canonical(m[1]), _canonical(m[2])
+        if by == "open-instruct" and dep in pinned:
+            continue
+        if dep in overridden:
+            continue
+        if dep in missing_ok and "not installed" in line:
+            continue
+        bad.append(line.strip())
+    return bad
+
+
 def test_the_venv_is_consistent():
     uv = pathlib.Path("/usr/local/bin/uv")
     if not uv.is_file():
@@ -84,11 +129,9 @@ def test_the_venv_is_consistent():
     if p.returncode == 0:
         return
     # vllm is uninstalled on purpose (test_vllm_removed), so a package requiring it
-    # is reported; any other line is a gap in the compiled overrides.
+    # is reported too.
     out = p.stdout + p.stderr
-    reports = [ln.strip() for ln in out.splitlines() if "requires" in ln]
-    assert reports, out
-    assert all("`vllm" in ln for ln in reports), out
+    assert not _unexplained(out, missing_ok=frozenset({"vllm"})), out
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))
