@@ -294,31 +294,6 @@ create_s3_secret() {
     record_create "secret/${name} (s3-credentials)"
 }
 
-create_rits_secret() {
-    local ns="${SKYPILOT_NAMESPACE}"
-    local name="${RITS_SECRET_NAME}"
-    local key="${RITS_SECRET_KEY}"
-    local api_key="${RITS_API_KEY:-}"
-
-    if kubectl get secret "${name}" -n "${ns}" &>/dev/null; then
-        log_skip "RITS secret '${name}' already exists in namespace '${ns}'"
-        record_skip "secret/${name}"
-        return
-    fi
-
-    if [[ -z "${api_key}" ]]; then
-        log_info "RITS_API_KEY not set — skipping RITS secret creation"
-        record_skip "secret/${name} (api key not set)"
-        return
-    fi
-
-    kubectl create secret generic "${name}" \
-        --namespace="${ns}" \
-        --from-literal="${key}=${api_key}"
-    log_create "RITS secret '${name}' in namespace '${ns}' (key: ${key})"
-    record_create "secret/${name} (rits-credentials)"
-}
-
 create_hf_secret() {
     local ns="${SKYPILOT_NAMESPACE}"
     local name="${HF_SECRET_NAME:-hf-credentials}"
@@ -457,8 +432,6 @@ ns = os.environ["SKYPILOT_NAMESPACE"]
 sa_name = os.environ["SKYPILOT_SERVICE_ACCOUNT"]
 ips_name = os.environ["IMAGE_PULL_SECRET_NAME"]
 s3_secret = os.environ["S3_SECRET_NAME"]
-rits_secret = os.environ["RITS_SECRET_NAME"]
-rits_key = os.environ.get("RITS_SECRET_KEY", "api-key")
 hf_secret = os.environ.get("HF_SECRET_NAME", "hf-credentials")
 ghe_secret = os.environ.get("GHE_SECRET_NAME", "ghe-credentials")
 pvc_enabled = os.environ.get("PVC_ENABLED", "false").lower() == "true"
@@ -479,10 +452,6 @@ env_list = [
     {
         "name": "S3_ENDPOINT_URL",
         "valueFrom": {"secretKeyRef": {"name": s3_secret, "key": "endpoint-url", "optional": True}},
-    },
-    {
-        "name": "RITS_API_KEY",
-        "valueFrom": {"secretKeyRef": {"name": rits_secret, "key": rits_key, "optional": True}},
     },
     {
         "name": "HF_TOKEN",
@@ -585,8 +554,6 @@ ns = os.environ["SKYPILOT_NAMESPACE"]
 sa_name = os.environ["SKYPILOT_SERVICE_ACCOUNT"]
 ips_name = os.environ["IMAGE_PULL_SECRET_NAME"]
 s3_secret = os.environ["S3_SECRET_NAME"]
-rits_secret = os.environ["RITS_SECRET_NAME"]
-rits_key = os.environ.get("RITS_SECRET_KEY", "api-key")
 hf_secret = os.environ.get("HF_SECRET_NAME", "hf-credentials")
 ghe_secret = os.environ.get("GHE_SECRET_NAME", "ghe-credentials")
 pvc_enabled = os.environ.get("PVC_ENABLED", "false").lower() == "true"
@@ -598,7 +565,6 @@ env_list = [
     {"name": "S3_ACCESS_KEY_ID", "valueFrom": {"secretKeyRef": {"name": s3_secret, "key": "access-key-id", "optional": True}}},
     {"name": "S3_SECRET_ACCESS_KEY", "valueFrom": {"secretKeyRef": {"name": s3_secret, "key": "secret-access-key", "optional": True}}},
     {"name": "S3_ENDPOINT_URL", "valueFrom": {"secretKeyRef": {"name": s3_secret, "key": "endpoint-url", "optional": True}}},
-    {"name": "RITS_API_KEY", "valueFrom": {"secretKeyRef": {"name": rits_secret, "key": rits_key, "optional": True}}},
     {"name": "HF_TOKEN", "valueFrom": {"secretKeyRef": {"name": hf_secret, "key": "token", "optional": True}}},
     {"name": "GHE_TOKEN", "valueFrom": {"secretKeyRef": {"name": ghe_secret, "key": "token", "optional": True}}},
 ]
@@ -785,13 +751,10 @@ main() {
     # 6. Create S3 secret
     create_s3_secret
 
-    # 7. Create RITS secret
-    create_rits_secret
-
-    # 7b. Create HuggingFace secret
+    # 7. Create HuggingFace secret
     create_hf_secret
 
-    # 7c. Create GitHub Enterprise secret
+    # 7b. Create GitHub Enterprise secret
     create_ghe_secret
 
     # 8. Create PVC if enabled

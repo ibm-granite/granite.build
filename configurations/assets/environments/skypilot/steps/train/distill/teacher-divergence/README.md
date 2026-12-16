@@ -200,16 +200,16 @@ concurrently with training.
 
 ## Notes and limitations
 
-### What this measures, and why bfcl-eval cannot
+### What this measures, and why a benchmark cannot
 
-`bfcl-eval` scores tool-calling against ground truth: *is the student right?* It structurally
+`eval/bfcl` scores tool-calling against ground truth: *is the student right?* It structurally
 cannot answer *did the student move toward the teacher?*, because that is a **distance between
 two models' distributions on the same inputs**, not a property of one model's outputs.
 
-A recipe wires **both** — `bfcl-eval` for capability, this for transfer. They are not
-substitutes in either direction. A recipe also wires `space://steps/bfcl-eval` **directly**
-rather than having this step wrap it: a wrapper would add a config surface that has to track
-bfcl-eval's own, and would hide its artifacts behind a second declaration.
+A recipe wires **both**: `eval/bfcl` for capability, this for transfer. They are not
+substitutes in either direction. A recipe also wires `space://steps/eval/bfcl` **directly**:
+a wrapper would add a config surface that has to track eval/bfcl's own, and would hide its
+artifacts behind a second declaration.
 
 | Metric | Reads as |
 |---|---|
