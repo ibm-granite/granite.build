@@ -81,6 +81,7 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 |----------|---------|---------|
 | `GBSERVER_IMAGE_TAG` | `latest` | Build-runner image tag. |
 | `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG` | `latest` | Monitoring-sidecar image tag. |
+| `GBSERVER_IMAGE_PULL_SECRETS` | — | Pull secrets for build-runner jobs ([deployment setting](deployment.md#deployment-settings)). |
 | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | per-environment | Namespace for build-runner jobs. |
 | `GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE` | (gbserver image) | Override the runner image. |
 | `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | `gb-buildrunner-secret` | Pull/service-account secret. |

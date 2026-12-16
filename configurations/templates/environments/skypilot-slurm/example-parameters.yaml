@@ -37,6 +37,13 @@ CPU_QOS: "cpu"
 # EVAL_PARTITION: "gpu-preemptible"
 # EVAL_QOS: "preemptible"
 
+# Optional: the SLURM time limit (#SBATCH --time, SLURM time format) for the
+# auto-queued hfpull/hfpush/s3pull/s3push jobs. Defaults to "00:45:00". Raise it
+# for very large model transfers, but keep it at or below the CPU partition's
+# MaxTime. A transfer that runs past it is killed and relaunched, up to the
+# environment's retry.max_retries times.
+# IO_TIME_LIMIT: "02:00:00"
+
 # ─── Filesystems ─────────────────────────────────────────────────────
 # Shared root of the per-run build workdirs (GB_BUILD_WORKDIR hangs off it).
 SHARED_WORKDIR: "/shared/gb/builds/"
@@ -62,4 +69,4 @@ LOGIN_HOSTS:
 # The user the jobs are submitted as.
 SSH_USER: "my-user"
 # NAME of the space secret holding that user's SSH private key (not the key).
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_KEY_SECRET: "CLUSTER_SSH_PRIVATE_KEY"

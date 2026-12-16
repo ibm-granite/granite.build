@@ -7,10 +7,12 @@
 SkyPilot's Slurm setup appends ``sky-key.pub`` to the cluster's
 ``authorized_keys`` unless already listed. Build-runner pods start with an
 empty ``~/.sky``, so each build would add a new key; reusing the login key
-(already listed) avoids that. Active only when ``GBSERVER_SKYPILOT_REUSE_LOGIN_KEY``
-is true (build runners), so standalone setups keep SkyPilot's own key.
+(already listed) avoids that. On by default, standalone included, so no setup
+adds its own key; ``GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false`` opts out.
 """
 
+import base64
+import hashlib
 import os
 from pathlib import Path
 from typing import Optional, Tuple
@@ -19,6 +21,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from filelock import FileLock
 
+from gbcommon.utils.env import getenv_boolean
 from gbserver.utils.logger import get_logger
 from gbserver.utils.ssh_keys import write_private_key_file
 
@@ -66,6 +69,16 @@ def _public_key_line(private_key: str) -> Optional[str]:
     return None
 
 
+def _fingerprint(public_key: Optional[str]) -> str:
+    """``ssh-keygen -l`` style SHA256 fingerprint of a ``.pub`` line."""
+    try:
+        blob = base64.b64decode((public_key or "").split()[1], validate=True)
+    except (IndexError, ValueError):
+        return "unreadable"
+    digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+    return f"SHA256:{digest}"
+
+
 def _read_login_key(identity_file: str) -> Optional[Tuple[str, str]]:
     """Return ``(private, public)`` for the login key, or None if unusable."""
     src = Path(os.path.expanduser(identity_file))
@@ -97,8 +110,7 @@ def install_sky_key(identity_file: Optional[str], home: Optional[Path] = None) -
     :param home: Home dir override (tests).
     :returns: True if ``sky-key`` now holds the login key.
     """
-    enabled = os.environ.get(REUSE_LOGIN_KEY_ENV_VAR, "").lower() == "true"
-    if not enabled or not identity_file:
+    if not getenv_boolean(REUSE_LOGIN_KEY_ENV_VAR, True) or not identity_file:
         return False
     try:
         return _install_sky_key(
@@ -117,10 +129,12 @@ def _install_sky_key(identity_file: str, home: Path) -> bool:
     login_key = _read_login_key(identity_file)
     if login_key is None:
         return False
-    return _write_sky_key(_sky_key_dir(home), *login_key)
+    return _write_sky_key(_sky_key_dir(home), *login_key, source=identity_file)
 
 
-def _write_sky_key(key_dir: Path, private_key: str, public_key: str) -> bool:
+def _write_sky_key(
+    key_dir: Path, private_key: str, public_key: str, source: str
+) -> bool:
     """Write the pair unless a ``sky-key`` exists; True if it holds ``public_key``."""
     key_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     private_path = key_dir / "sky-key"
@@ -133,10 +147,20 @@ def _write_sky_key(key_dir: Path, private_key: str, public_key: str) -> bool:
             except OSError:
                 current = None
             if current != public_key:
-                logger.info(
-                    "SkyPilot sky-key in %s is a different key; keeping it, so "
-                    "this launch may add it to the cluster's authorized_keys.",
+                # Kept, not replaced: live clusters may still use it.
+                logger.warning(
+                    "SkyPilot sky-key %s (%s) is not the login key %s (%s); "
+                    "keeping it, so this launch adds it to the cluster's "
+                    "authorized_keys unless already listed. To switch, move %s "
+                    "aside while no SkyPilot clusters are up (see "
+                    "docs/environments/skypilot-slurm.md), or set %s=false to "
+                    "keep SkyPilot's own key without this warning.",
+                    private_path,
+                    _fingerprint(current),
+                    source,
+                    _fingerprint(public_key),
                     key_dir,
+                    REUSE_LOGIN_KEY_ENV_VAR,
                 )
             return current == public_key
         # .pub first: SkyPilot takes an existing private key as the pair.

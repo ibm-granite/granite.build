@@ -25,7 +25,7 @@
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
 
 # CUDA 13.2, matching torch 2.15.0's bundled runtime (DeepSpeed JIT uses this
-# nvcc). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (BlueVela) drivers.
+# nvcc). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (SLURM site) drivers.
 FROM nvcr.io/nvidia/cuda:13.2.1-devel-ubuntu24.04@sha256:44a9504c6dfb50b1241464241b02a93871928f373de6f5a644cf5fe9f080aa63
 
 ARG DEBIAN_FRONTEND=noninteractive

@@ -19,7 +19,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU only) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:136b0f80"
+IMAGE: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5ebef4d7"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -33,12 +33,13 @@ TENSOR_PARALLEL_SIZE: 1
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-# The GPU targets' partition (QUEUE) and the CPU-only score targets' (CPU_QUEUE) default
-# to the environment's GPU_PARTITION and CPU_PARTITION, and the GPU model to its GPU_TYPE
-# (docs/environments/README.md#environment-variables). Override with --param QUEUE=<partition>.
-QUEUE: "{{ environment.variables.GPU_PARTITION }}"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "{{ environment.variables.CPU_PARTITION }}"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

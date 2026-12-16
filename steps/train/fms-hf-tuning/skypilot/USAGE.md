@@ -228,26 +228,26 @@ A multi-GPU launch picks a free rendezvous port.
 
 **FSDP and adapters.** peft 0.21 saves an empty LoRA adapter under FSDP1
 (huggingface/peft#3876). This image has peft 0.19.1, which is not affected: a LoRA run
-under this step's FSDP1 config on BlueVela saved an adapter with 422 tensors (420 LoRA
+under this step's FSDP1 config on the site saved an adapter with 422 tensors (420 LoRA
 tensors plus the resized embeddings, below). The step refuses to register an adapter
 with 0 tensors anyway, so a regression would show as a failed build, never as an
 empty artifact. The count is recorded as the `tensor_count` metadata.
 
 The step fails before training when the container can access fewer GPUs than were
-allocated (on BlueVela SLURM this is ibm-granite/granite.build#604; rerun).
+allocated (on the site's SLURM this is ibm-granite/granite.build#604; rerun).
 
 Verified combinations (`peft_method` × `distributed`):
 
 | | ddp | fsdp |
 |---|---|---|
-| none (full fine-tune) | e2e (aws) | e2e (BlueVela) |
-| lora | render-tested | e2e (BlueVela) |
+| none (full fine-tune) | e2e (aws) | e2e (SLURM) |
+| lora | render-tested | e2e (SLURM) |
 | alora | e2e (aws) | render-tested |
 
 `e2e` means a real build on that cluster trained and registered the model or an
 adapter with weights. `render-tested` means covered by render and unit tests only.
 
-The BlueVela `lora` + `fsdp` adapter also carries `lm_head.weight` and
+The SLURM `lora` + `fsdp` adapter also carries `lm_head.weight` and
 `embed_tokens.weight`. fms-hf-tuning saves the resized embeddings with the adapter when
 it adds special tokens (`added_tokens_info.json` in the output), so the file is larger
 than the LoRA weights alone.
@@ -341,7 +341,7 @@ The same step runs on a SkyPilot SLURM endpoint (for example
 `space://home/environments/skypilot-slurm`):
 
 - **The image is cached automatically.** Environments with a `slurm_image_cache`
-  (`bluevela` has one) import the registry image once into a shared `.sqsh`; the
+  (the `skypilot-slurm` template has one) import the registry image once into a shared `.sqsh`; the
   first run on a cold cache imports it in a CPU job first.
 - **Request memory.** On SLURM, gbserver sends `compute_config` memory only on
   clusters that track memory, and SkyPilot's default without it is 1 GB per CPU
@@ -351,16 +351,23 @@ The same step runs on a SkyPilot SLURM endpoint (for example
   ```yaml
   launcher_config:
     resources:
-      accelerators: "H200:2"
+      accelerators: "{{ environment.variables.GPU_TYPE }}:2"
       memory: "128"
   ```
 
-- **Match the partition's GPU type** (`bluevela` pins `h200`).
+- **Match the partition's GPU type.** `accelerators` becomes a typed GRES request
+  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that the
+  partition's GPU constraint allows.
+  Environments created from the `skypilot-slurm` template define `GPU_TYPE`, the
+  GPU model that the environment's GPU partition and its constraint schedule jobs
+  on, so request `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`.
+  In an environment that does not define `GPU_TYPE`, use the partition's GPU type
+  literally (for example `H200:<count>`).
 - **Inputs are staged by their own steps**: one hfpull job per `hf://` input.
   hfpull downloads the whole repo with parallel workers, large extra files (for
   example SmolLM2-135M-Instruct's onnx exports) included
-  (ibm-granite/granite.build#597). On a cluster that tracks memory, such as
-  `bluevela`, it gets the 10 GiB its step declares.
+  (ibm-granite/granite.build#597). On a cluster that tracks memory, it gets
+  the 10 GiB its step declares.
 
 ## Example build.yaml
 

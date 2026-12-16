@@ -67,8 +67,7 @@ COPY src/gb_steps_post_training ${DISTILL_HOME}/src/gb_steps_post_training
 ENV PYTHONPATH=${DISTILL_HOME}/src
 
 # Let uv own the venv's location/activation -- same convention as the GPU
-# image: /stage/.venv, the path the CPU steps' templates set as VIRTUAL_ENV
-# (and that the opaque kd-sandbox-distill image these images replace used).
+# image: /stage/.venv, the path the CPU steps' templates set as VIRTUAL_ENV.
 COPY images/cpu/pyproject.toml images/cpu/uv.lock /opt/distill-cpu-src/
 WORKDIR /opt/distill-cpu-src
 ENV UV_PROJECT_ENVIRONMENT=/stage/.venv

@@ -23,6 +23,15 @@ from gbcommon.types.deploymentconfig import DeploymentConfig
 # These tests exercise a @reject_standalone command; patch is_standalone -> False.
 
 
+def _runner_with_stderr():
+    """A CliRunner whose result keeps stderr separate (click < 8.2 needs
+    mix_stderr=False; 8.2 removed it and always separates)."""
+    try:
+        return CliRunner(mix_stderr=False)
+    except TypeError:
+        return CliRunner()
+
+
 @pytest.fixture
 def push_env():
     """Patch out infra collaborators and yield the mocked Artifact client.
@@ -265,6 +274,128 @@ def test_missing_type_without_uri_errors(push_env, tmp_path):
     assert result.exit_code != 0
     assert "Artifact type or artifact uri is required" in result.output
     push_env.push.assert_not_called()
+
+
+# --- origin requirement ------------------------------------------------------------
+
+
+def test_no_origin_and_no_certify_prints_origin_message(push_env, tmp_path):
+    """Neither --origin/--origin-list nor --certify-no-restrictions (and no origin
+    file) → the origin message, exit 1, nothing pushed."""
+    from_local = tmp_path / "artifact"
+    from_local.mkdir()
+    result = _runner_with_stderr().invoke(
+        cli,
+        [
+            "push",
+            "--from-local",
+            str(from_local),
+            "-t",
+            "model",
+            "--artifact-name",
+            "x",
+        ],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 1, result.output
+    # An error, so it goes to stderr like the other ❌ messages (#1028).
+    assert "--certify-no-restrictions" in result.stderr
+    assert "--origin or --origin-list" in result.stderr
+    assert "https://github.com/ibm-granite/granite.build/discussions" in result.stderr
+    assert "An artifact needs origin information" not in result.stdout
+    push_env.push.assert_not_called()
+
+
+def test_origin_message_has_no_internal_references():
+    """The message is shown to every user, so it must not point at internal channels
+    or at a model list the docs don't have (#1024)."""
+    from gbcli.utils.gbconstants import ORIGIN_CERTIFY_MESSAGE
+
+    text = ORIGIN_CERTIFY_MESSAGE.lower()
+    for stale in ("#llm-dot-build-users", "new requirement", "list of both"):
+        assert stale not in text
+    # It's shared by push and register, so it names both.
+    assert "gb artifact push --help" in ORIGIN_CERTIFY_MESSAGE
+    assert "gb artifact register --help" in ORIGIN_CERTIFY_MESSAGE
+
+
+# The help-text tests below cover both push and register (the options are shared);
+# register's own origin-message test is in test_artifact_register.py.
+
+
+def _option_help(command, name):
+    """An option's raw help string, unaffected by Click's line wrapping."""
+    return {p.name: p.help for p in cli.commands[command].params}[name]
+
+
+@pytest.mark.parametrize("command", ["push", "register"])
+@pytest.mark.parametrize("option", ["origin", "certify_no_restrictions"])
+def test_origin_help_has_no_stale_wording(command, option):
+    """`--origin`/`--certify-no-restrictions` help drops the "new requirement" and
+    "restricted license" wording and the "use keep" typo (#1024)."""
+    text = _option_help(command, option)
+    for stale in ("new requirement", "use keep", "restricted license"):
+        assert stale not in text.lower()
+
+
+def test_origin_help_matches_across_commands():
+    """push and register describe the options the same way; only push (which reads
+    --from-local) describes the origin file."""
+    # push's adds a sentence about the origin file, which only push reads.
+    assert _option_help("push", "certify_no_restrictions").startswith(
+        _option_help("register", "certify_no_restrictions")
+    )
+    push_origin = _option_help("push", "origin")
+    register_origin = _option_help("register", "origin")
+    assert "origin file" in _option_help("push", "certify_no_restrictions")
+    assert "origin file" not in _option_help("register", "certify_no_restrictions")
+    assert push_origin.startswith(register_origin)
+    assert "artifact.origin" in push_origin
+    assert "origin file" not in register_origin
+
+
+def _origin_file_callback_args(certify_no_restrictions):
+    """The callback args validate_origins passes when push finds an origin file."""
+    from gbcli.services import service_artifact
+
+    uri = "hf://huggingface.co/models/org/base"
+    events = []
+    with patch.object(
+        service_artifact,
+        "artifact_list",
+        return_value=[{"uuid": "uuid-base", "uri": uri}],
+    ):
+        result = service_artifact.validate_origins(
+            github_token="tok",
+            artifact_name="x",
+            local_origins=[{"artifact_id": "uuid-base", "artifact_uri": uri}],
+            origin=(),
+            origin_list=None,
+            certify_no_restrictions=certify_no_restrictions,
+            callback=lambda **kw: events.append(kw),
+        )
+    # The origin file is used either way.
+    assert result == [uri]
+    (event,) = [e for e in events if e["callback_event"] == "origin-file"]
+    return event["callback_args"]
+
+
+def test_origin_file_notice_has_no_banner():
+    """The notice shown when push finds an origin file drops the "New Requirement"
+    banner and still names the artifact it will use (#1024)."""
+    args = _origin_file_callback_args(certify_no_restrictions=False)
+    assert "new requirement" not in args["reason"].lower()
+    assert "uuid-base" in args["reason"]
+    assert "warning" not in args
+
+
+def test_origin_file_with_certify_warns():
+    """--certify-no-restrictions with an origin file isn't rejected (unlike with
+    --origin), so the notice says both are recorded (#1028)."""
+    args = _origin_file_callback_args(certify_no_restrictions=True)
+    assert "uuid-base" in args["reason"]
+    assert "--certify-no-restrictions was also given" in args["warning"]
+    assert "artifact.origin" in args["warning"]
 
 
 # --- deprecated flags --------------------------------------------------------------

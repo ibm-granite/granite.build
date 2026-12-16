@@ -117,10 +117,10 @@ def _ray_init_with_timeout(address: str, timeout_s: float) -> bool:
 # CCC: only ``mlx5_0`` is reliably Active across the fleet (``mlx5_1`` is
 # Down on several boxes we have evidence for).
 #
-# BlueVela H100: each node has 10 × 400 Gb/s NDR HCAs (per ``ibstat``); 8 are
+# The bv-h100 fleet (H100): each node has 10 × 400 Gb/s NDR HCAs (per ``ibstat``); 8 are
 # the per-GPU compute rails (one HCA per GPU on the same PCIe complex), and
-# ``mlx5_8``/``mlx5_9`` are storage/management. BlueVela H200 (the Slurm
-# partitions) uses the same 8-rails-per-node layout. Listing all 8 compute rails
+# ``mlx5_8``/``mlx5_9`` are storage/management. The bv-h200 fleet (H200, the
+# Slurm partitions) uses the same 8-rails-per-node layout. Listing all 8 compute rails
 # lets NCCL spread an all-reduce / all-gather across them — single-rail use
 # leaves ~7× of the inter-node bandwidth on the floor for collectives big
 # enough to be link-bound.
@@ -200,7 +200,7 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
 
     Notes:
         * ``NCCL_IB_HCA`` is fleet-dependent. CCC = single rail (``mlx5_0``);
-          BlueVela H100 = 8 compute rails (``mlx5_0..mlx5_7``); see
+          bv-h100 = 8 compute rails (``mlx5_0..mlx5_7``); see
           ``_DEFAULT_IB_HCA_BY_FLEET``. Override per-call via the ``ib_hca``
           arg (``main.py`` exposes ``--ib_hca`` and ``--fleet``).
         * ``NCCL_SOCKET_IFNAME`` is **not** set by default. NCCL's bootstrap
@@ -216,7 +216,7 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
           ``NCCL_IB_SPLIT_DATA_ON_QPS=1``, ``NCCL_BUFFSIZE=8388608``,
           ``NCCL_MIN_NCHANNELS=4``) were specifically chosen to be safe on
           single-rail and beneficial once multi-rail RDMA is in use, so they
-          are correct for both CCC and BlueVela without modification.
+          are correct for both the ccc and bv fleets without modification.
     """
     env = {
         "NCCL_NET_GDR_LEVEL": "PXB",

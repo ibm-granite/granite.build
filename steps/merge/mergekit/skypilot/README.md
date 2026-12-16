@@ -157,7 +157,7 @@ output must also have a `config.json` and more than 0 tensors.
 | `test/slurm/`, `test-data/slurm/` | Build test on the local Docker SLURM cluster (`make test-setup`) |
 | `test/kube/`, `test-data/kube/` | Build test on the local kind cluster (`make test-setup-kube`) |
 | `test/slurm-retry/`, `test-data/slurm-retry/` | An in-place build retry on local SLURM: a step after the merge fails once, and the retried merge reuses its output |
-| `test/slurm-templated/`, `test-data/slurm-templated/` | Build test on your SLURM cluster, through the templated `skypilot-slurm` environment (`make templated-envs`); marked `ibm` |
+| `test/slurm-templated/`, `test-data/slurm-templated/` | Build test on your SLURM cluster, through the templated `skypilot-slurm` environment (`make templated-envs`); marked `templated_cluster` |
 
 ## Running
 
@@ -199,5 +199,5 @@ docker exec skypilot-control-plane rm -rf /var/local/gb-shared/mergekit-test    
 ```
 
 **Not covered by a build test yet:** GPU merges (`--cuda`), `mk_image`, `hf://` outputs,
-aws and BlueVela, LoRA merges (`<model>+<lora>`), and `modules` recipes. A LoRA merge has a
+aws and SLURM, LoRA merges (`<model>+<lora>`), and `modules` recipes. A LoRA merge has a
 real-MergeKit test in `make test-mergekit`; `modules` has unit tests only.

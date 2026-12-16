@@ -10,7 +10,7 @@ GRPO, PPO, RM), selected by `nemo_rl_config.algorithm` + `config_name`. It runs
 inside the public NGC `nemo-rl` release image, so it has no `Dockerfile`. It is
 referenced as `space://steps/train/nemo-rl` (the URI follows the nested
 `steps/train/nemo-rl` authoring path) and is tested end to end on two clusters, AWS
-and IBM BlueVela SLURM. The framework it follows is described in
+and SLURM. The framework it follows is described in
 [steps/README.md](../../../README.md).
 
 ## Layout
@@ -25,7 +25,7 @@ src/                 shipped with the step (file_mounts), run on the node
   clearml_launch.py  run the driver in-process under ClearML Task.init()
 test/                unit tests at the root; one dir per cluster e2e test
   aws-sft/           SFT on a real EC2 GPU instance
-  slurm-sft/         SFT on a real BlueVela SLURM GPU node
+  slurm-sft/         SFT on a real SLURM GPU node
 test-data/           build.yaml exemplar + one fixture dir per cluster test
 USAGE.md             user docs; published as the released step's README.md
 ```
@@ -78,7 +78,7 @@ only entrypoint into the image) so they can pin the exact argv the step emits:
 
 The **cluster tests** are marked `extended` and skip unless their backend is
 available. `make test` and a plain `pytest test/` do **not** deselect `extended`, so
-with AWS credentials (or the BlueVela key) present they provision real resources.
+with AWS credentials (or a rendered `skypilot-slurm` environment) present they provision real resources.
 To run only the unit tests, use `pytest test/ -m "not extended"`.
 
 ### aws-sft (real EC2)
@@ -98,13 +98,16 @@ can succeed (see the last bullet). To run it:
   access itself (no network at collection time), so a read-only token still fails
   at the push.
 
-### slurm-sft (real BlueVela SLURM)
+### slurm-sft (real SLURM)
 
-Marked `ibm`. Skips unless the BlueVela key for the shared `granitebuild` functional
-ID is at `~/.ssh/ibm-bluevela.key` (mode 600, no passphrase), and skips on CI. It
+Marked `templated_cluster`. Skips until `make templated-envs` has rendered the
+`skypilot-slurm` environment, and in CI. The environment authenticates with the
+space secret its parameter file's `SSH_KEY_SECRET` names (`IdentityKey`, #519), so
+the space the test runs in must hold it
+(`gb secret create <SSH_KEY_SECRET> --from-file ~/.ssh/<cluster>.key`). It
 runs against `space://home/environments/skypilot-slurm` and needs:
 
-- The step's image in bluevela's shared image cache
+- The step's image in the site's shared image cache
   (`/proj/granite-build/g4os/enroot/`, see "SLURM launches from a cached image"
   below). A cold cache adds a ~72 min import that the 90-minute timeout does not
   cover; warm it with one longer run.
@@ -159,10 +162,10 @@ change that undoes one fails fast instead of on a GPU node.
   sets from the GPUs it allocated (including an `instance_type`'s), so the count is not
   repeated where it could drift. `nemo_rl_config.gpus_per_node` overrides it, and a
   count that is not a whole number is logged rather than dropped silently.
-- **SLURM launches from a cached image.** Importing the NGC image inside a BlueVela
+- **SLURM launches from a cached image.** Importing the NGC image inside a SLURM
   GPU job took 73 minutes, longer than a gpu-mid job's 2-hour preemption protection
   can safely absorb on top of training. `slurm-sft` therefore sets no `image_id`:
-  bluevela's `slurm_image_cache` (#560) imports the step's pinned registry image
+  The site's `slurm_image_cache` (#560) imports the step's pinned registry image
   once into a shared `.sqsh`, in a CPU job before the GPU job is submitted, and
   later launches start from that file. `test_exemplar_build.py` checks the fixture
   keeps it that way. An `image_id` that is already a `.sqsh` path still works and is
@@ -179,6 +182,6 @@ where the cluster forces it:
 |---|---|---|
 | environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
 | image | NGC registry ref (pulled at launch) | same ref, launched from the environment's shared `.sqsh` cache |
-| GPU | `A10G:1` | `H200:1` (the environment pins `h200`) |
+| GPU | `A10G:1` | `{{ environment.variables.GPU_TYPE }}:1` (the environment's GPU model) |
 | `step_count` | 1 (aws stages `hf://` inline) | 2 (separate hfpull step) |
 | Hub push | yes (`hf_output_repo`) | no |

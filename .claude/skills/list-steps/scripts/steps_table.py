@@ -331,7 +331,7 @@ def config_step_location(step_dir):
         step_dir: Directory holding the step.yaml.
 
     Returns:
-        (step path, environment label), e.g. ('bfcl-eval', 'skypilot - lsf (ibm-bluevela)').
+        (step path, environment label), e.g. ('bfcl-eval', 'skypilot - lsf (<site>)').
     """
     if step_dir.startswith(CONFIG_STEPS_ROOT):
         env_class, _, step_path = step_dir[len(CONFIG_STEPS_ROOT) :].partition("/")

@@ -1,10 +1,12 @@
-# data-mixture (SkyPilot / LSF or SLURM)
+# data-mixture (SkyPilot; SLURM declared but not yet exercised)
 
 Combines several raw SFT splits into one `train.jsonl` that corpus prep can read. The
 `space://steps/train/distill/data-prep` step takes a single file, reads the `messages` key,
 and stops after its first N kept rows, so this step renames `conversations` to
 `messages`, samples each split in proportion to its size, and shuffles the result. It is
-CPU-only, uses only the Python standard library, and needs no trainer source.
+CPU-only, uses only the Python standard library, and needs no trainer source. It has no
+SLURM build test and no cluster run is recorded yet; its unit tests
+(`test/test_build_sources.py`, and `test/test_step_template.py`) cover it.
 
 > **Developing or testing this step?** See `steps/train/distill/data-mixture/skypilot/README.md`
 > in the granite.build repository for how the step is generated, tested, and published.
@@ -92,7 +94,7 @@ granite.build:
   name: data-mixture-example
   targets:
     sources:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         corpus_source:
           uri: "env://{{ binding.path }}"
@@ -102,14 +104,14 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 4}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 64}
+              resources: {memory: 64}
             sources_config:
               sources: [/data/general.jsonl, /data/tools.jsonl, /data/rag.jsonl]
               target_rows: 100000
               shuffle_seed: 42
-              output_dir: /proj/run/sources
+              output_dir: <shared-fs>/run/sources
     prep:
-      environment_uri: space://home/environments/skypilot-lsf
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         source_dataset: {binding: sources.corpus_source}
       steps:
@@ -182,7 +184,7 @@ behind it, are documented in `src/build_sources.py`.
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/cpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/cpu/Dockerfile`) or set `securityContext.runAsUser` in the

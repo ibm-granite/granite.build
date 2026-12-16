@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Unit tests for gbcli buildutil.get_yaml_patches_in_steps. Pure function with
-get_yaml_diff mocked -- no IBM infrastructure required.
+get_yaml_diff mocked -- no external services required.
 """
 
 import unittest

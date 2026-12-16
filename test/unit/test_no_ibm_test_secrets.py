@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The test harness carries no IBM-specific secret loading or hosts (issue #891).
+"""The test harness carries no site-specific secret loading or hosts (issue #891).
 
 The live tests take their secrets from the environment, ``.env.test`` or a
-``pytest_gbtest_load_test_env`` plugin (``libgbtest.live_env``). A site's own secret store,
-such as IBM's, is wired in by its plugin, outside this repo.
+``pytest_gbtest_load_test_env`` plugin (``libgbtest.live_env``). A site's own secret store
+is wired in by its plugin, outside this repo.
 """
 
 import shutil

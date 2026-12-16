@@ -85,15 +85,71 @@ def _fake_harness_load(monkeypatch):
 
 GRANITE_PROBE = {
     "switch": "enable_thinking",
-    "switches": {"enable_thinking": {"default": "on"}},
+    "switches": {"enable_thinking": {"default": "on", "on": True, "off": False}},
     "think_tokens": [],
+    "always_thinks": False,
     "error": None,
+    "load_error": None,
 }
 NO_SWITCH_PROBE = {
     "switch": None,
     "switches": {},
+    "always_thinks": False,
     "think_tokens": ["<think>"],
     "error": None,
+    "load_error": None,
+}
+ALWAYS_THINKS_PROBE = {
+    "switch": None,
+    "switches": {},
+    "think_tokens": list(generic.THINK_TOKENS),
+    "always_thinks": True,
+    "error": None,
+    "load_error": None,
+}
+LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "high", "on": "high", "off": "none"}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+    "load_error": None,
+}
+# a level switch with no level on one side: its levels render differently,
+# but none of them opens (NO_ON) or closes (NO_OFF) a thought on that side
+NO_ON_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "none", "on": None, "off": "none"}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+    "load_error": None,
+}
+NO_OFF_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "neither", "on": "high", "off": None}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+    "load_error": None,
+}
+# a level switch no level of which opens a thought: the kwarg changes the
+# render, but the sides cannot be classified, so neither is ever set
+UNCLASSIFIABLE_LEVEL_PROBE = {
+    "switch": "reasoning_effort",
+    "switches": {
+        "reasoning_effort": {"default": "neither", "on": None, "off": None}
+    },
+    "think_tokens": [],
+    "always_thinks": False,
+    "error": None,
+    "load_error": None,
 }
 
 
@@ -220,12 +276,39 @@ def test_gen_kwargs_cannot_replace_payload_fields(key):
         ({"max_failed_frac": "lots"}, r"max_failed_frac must be a number in \[0, 1\]"),
         ({"max_failed_frac": "1.5"}, r"max_failed_frac must be in \[0, 1\]"),
         ({"max_failed_frac": "-0.1"}, r"max_failed_frac must be in \[0, 1\]"),
+        ({"max_retries": "x"}, "max_retries must be a whole number"),
+        ({"max_retries": "-1"}, "max_retries must be 0 or more"),
+        ({"request_timeout": "1.5"}, "request_timeout must be a whole number"),
+        ({"request_timeout": "0"}, "request_timeout must be more than 0"),
     ],
 )
 def test_bad_numbers_are_refused_at_startup(tmp_path, monkeypatch, options, match):
     monkeypatch.setattr(generic, "task_index", lambda: ["hellaswag"])
     with pytest.raises(SystemExit, match=match):
         generic.LMEval(_config(tmp_path, tasks="hellaswag", **options))
+
+
+def test_adapter_options_are_parsed_at_startup(tmp_path, monkeypatch):
+    """max_retries/request_timeout used to be cast in make_lm, after vLLM was
+    up, with a bare ValueError (#797): parsed with the other option checks
+    now, and the adapters get the parsed values."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    bench = generic.LMEval(_config(tmp_path, tasks="gsm8k"))
+    assert bench.max_retries == 5 and bench.request_timeout == 3600  # the defaults
+    bench = generic.LMEval(
+        _config(tmp_path, tasks="gsm8k", max_retries="2", request_timeout="60")
+    )
+    assert bench.max_retries == 2 and bench.request_timeout == 60
+    seen = []
+
+    class FakeLM:
+        def __init__(self, **kwargs):
+            seen.append(kwargs)
+
+    monkeypatch.setattr(chat_if, "_chat_lm_class", lambda: FakeLM)
+    bench.make_lm("chat", "http://s/v1", "m", 1)
+    assert seen[0]["max_retries"] == 2 and seen[0]["timeout"] == 60
 
 
 @pytest.mark.parametrize(("value", "frac"), [(None, 0.05), ("0", 0.0), ("1", 1.0), ("0.2", 0.2)])
@@ -441,18 +524,23 @@ def test_init_rejects_dataset(tmp_path, monkeypatch):
 
 def test_init_parses_options(tmp_path, monkeypatch):
     monkeypatch.setattr(generic, "task_index", lambda: ["hellaswag", "gsm8k"])
+    # gsm8k generates, so the selection has a chat task and gen_kwargs applies
+    monkeypatch.setattr(
+        generic,
+        "load_tasks",
+        lambda names: ({"hellaswag": _task(name="hellaswag"), "gsm8k": _gsm8k()}, {}),
+    )
     bench = generic.LMEval(
         _config(
             tmp_path,
             tasks="hellaswag,gsm8k",
-            mode="base",
             num_fewshot="5",
             gen_kwargs="temperature=0.6",
             metric="acc_norm",
         )
     )
     assert bench.task_list == ["hellaswag", "gsm8k"]
-    assert bench.mode == "base"
+    assert bench.mode == "auto"
     assert bench.num_fewshot == 5
     assert bench.gen_kwargs == {"temperature": 0.6}
     assert bench.metric_override == "acc_norm"
@@ -642,24 +730,38 @@ def test_thinking_is_off_by_default(tmp_path, monkeypatch):
         (
             {
                 "switch": "thinking",
-                "switches": {"thinking": {"default": "off"}},
+                "switches": {"thinking": {"default": "off", "on": True, "off": False}},
                 "think_tokens": [],
+                "always_thinks": False,
                 "error": None,
             },
             "on",
             {"thinking": True},
         ),
-        (NO_SWITCH_PROBE, "off", {}),
+        # a template that reads both switches sets both, not just the first
         (
-            {"switch": None, "switches": {}, "think_tokens": [], "error": "OSError: x"},
-            "off",
-            {"enable_thinking": False},
-        ),
-        (
-            {"switch": None, "switches": {}, "think_tokens": [], "error": "OSError: x"},
+            {
+                "switch": "enable_thinking",
+                "switches": {
+                    "enable_thinking": {"default": "on", "on": True, "off": False},
+                    "thinking": {"default": "off", "on": True, "off": False},
+                },
+                "think_tokens": [],
+                "always_thinks": False,
+                "error": None,
+            },
             "on",
-            {"enable_thinking": True},
+            {"enable_thinking": True, "thinking": True},
         ),
+        # a level switch: the level the probe classified on that side
+        (LEVEL_PROBE, "off", {"reasoning_effort": "none"}),
+        (LEVEL_PROBE, "on", {"reasoning_effort": "high"}),
+        # an unclassifiable level switch: neither side is set, so the
+        # template's default render stands
+        (UNCLASSIFIABLE_LEVEL_PROBE, "off", {}),
+        (NO_SWITCH_PROBE, "off", {}),
+        # always thinks: nothing to set, thinking=on just runs with its checks
+        (ALWAYS_THINKS_PROBE, "on", {}),
     ],
 )
 def test_requests_set_the_detected_switch(
@@ -673,6 +775,70 @@ def test_requests_set_the_detected_switch(
     assert bench.chat_gen_kwargs() == (
         {"chat_template_kwargs": kwargs} if kwargs else None
     )
+
+
+def test_an_unreadable_chat_template_is_refused_at_startup(tmp_path, monkeypatch):
+    """A chat-mode task renders every request through the checkpoint's chat
+    template: one the probe cannot read has nothing to render, so the run is
+    refused before the server starts (#797) -- it used to warn and send
+    enable_thinking anyway."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    monkeypatch.setattr(
+        generic,
+        "chat_template_thinking",
+        lambda model: {
+            "switch": None,
+            "switches": {},
+            "think_tokens": [],
+            "always_thinks": False,
+            "error": "OSError: not a model dir",
+        },
+    )
+    for thinking in ("off", "on"):
+        with pytest.raises(SystemExit, match="could not be read.*chat endpoint"):
+            generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking=thinking))
+
+
+def test_an_always_thinking_template_is_refused_under_thinking_off(
+    tmp_path, monkeypatch
+):
+    """The default render opens a thought and no switch closes it: thinking=off
+    (the default or given) cannot stop it, and the text-stop guard would not
+    run, so the run is refused and told to pass thinking=on (#797)."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(ALWAYS_THINKS_PROBE)
+    )
+    with pytest.raises(SystemExit, match="always thinks.*thinking=off cannot stop it"):
+        generic.LMEval(_config(tmp_path, tasks="gsm8k"))  # the default
+    with pytest.raises(SystemExit, match="Pass thinking=on"):
+        generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="off"))
+
+
+def test_an_always_thinking_template_runs_with_thinking_on_checks(
+    tmp_path, monkeypatch, capsys
+):
+    """thinking=on on an always-thinking template: no kwarg to set, but the
+    on checks apply -- the budget is given, a task that stops on text is
+    refused pointing at mode=base (thinking=off cannot stop the thought)."""
+    bare = _task("generate_until", "exact_match", name="bare", filters=["strict-match"])
+    stopped = _gsm8k(generation_kwargs=dict(GSM8K_UNTIL))
+    objects = {"bare": bare, "gsm8k": stopped}
+    monkeypatch.setattr(generic, "task_index", lambda: list(objects))
+    monkeypatch.setattr(
+        generic, "load_tasks", lambda names: ({n: objects[n] for n in names}, {})
+    )
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(ALWAYS_THINKS_PROBE)
+    )
+    bench = generic.LMEval(_config(tmp_path, tasks="bare", thinking="on"))
+    assert bench.thinking_kwargs() == {}  # nothing to set
+    assert bench.budget_candidates() == ["bare"]  # the on checks apply
+    assert "always thinks" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="always thinks, so use mode=base"):
+        generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="on"))
 
 
 @pytest.mark.parametrize(
@@ -698,28 +864,39 @@ def test_requests_set_the_detected_switch(
         (
             GRANITE_PROBE,
             {"thinking": "on"},
-            "thinking=on; requests set chat_template_kwargs.enable_thinking=true",
+            "thinking=on; requests set every switch that turns thinking on "
+            "(enable_thinking) in chat_template_kwargs",
         ),
         (
-            {
-                "switch": None,
-                "switches": {},
-                "think_tokens": [],
-                "error": "OSError: no such dir",
-            },
+            ALWAYS_THINKS_PROBE,
+            {"thinking": "on"},
+            "thinking=on; this checkpoint's chat template always thinks, so the "
+            "thinking=on checks apply",
+        ),
+        (
+            NO_OFF_LEVEL_PROBE,
             {},
-            "thinking=off (default); could not read this checkpoint's chat template "
-            "(OSError: no such dir)",
+            "thinking=off (default); this checkpoint's chat template has a thinking "
+            "switch (reasoning_effort), but no level of it turns thinking off -- its "
+            "default render does not think, so no kwarg is set",
+        ),
+        # a level switch with no on level: thinking=on would be refused, so
+        # the off line must not tell the user to pass it
+        (
+            NO_ON_LEVEL_PROBE,
+            {},
+            "thinking=off (default); requests set every switch that turns thinking "
+            "off (reasoning_effort) in chat_template_kwargs",
         ),
     ],
 )
-def test_the_startup_status_line(tmp_path, monkeypatch, caplog, probe, options, line):
+def test_the_startup_status_line(tmp_path, monkeypatch, capsys, probe, options, line):
     monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
     monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
     monkeypatch.setattr(generic, "chat_template_thinking", lambda model: dict(probe))
-    with caplog.at_level("INFO", logger=generic.log.name):
-        bench = generic.LMEval(_config(tmp_path, tasks="gsm8k", **options))
-    assert line in caplog.text
+    bench = generic.LMEval(_config(tmp_path, tasks="gsm8k", **options))
+    # printed, not logged: a run logged at WARNING still shows it (#797)
+    assert line in capsys.readouterr().out
     assert bench.thinking_switch == probe
 
 
@@ -747,10 +924,38 @@ def test_thinking_on_without_a_switch_is_refused_at_startup(tmp_path, monkeypatc
         generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="on"))
 
 
+def test_thinking_on_without_a_level_to_turn_on_is_refused_at_startup(
+    tmp_path, monkeypatch
+):
+    """A level switch with no thinking level ("on": None) still counts as a
+    switch: thinking=on must be refused (there is no kwarg to set, but the
+    budget and the thinking=on checks would apply) instead of accepted with a
+    status line that says the requests set it."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(NO_ON_LEVEL_PROBE)
+    )
+    with pytest.raises(SystemExit, match="has a level that turns thinking on.*nothing to turn on"):
+        generic.LMEval(_config(tmp_path, tasks="gsm8k", thinking="on"))
+    # the same switch under thinking=off is fine: the off level is set
+    monkeypatch.setattr(
+        generic, "chat_template_thinking", lambda model: dict(NO_ON_LEVEL_PROBE)
+    )
+    bench = generic.LMEval(_config(tmp_path, tasks="gsm8k"))
+    assert bench.thinking_kwargs() == {"reasoning_effort": "none"}
+
+
 class _FakeTokenizer:
     """A chat template as transformers renders it: Granite 4.x-style (an
     enable_thinking switch, on by default), Granite 3.x-style (thinking,
-    off by default), or none."""
+    off by default), a reasoning_effort level switch (medium and high open a
+    thought, the default level is high), one that rejects a level it does
+    not know (level_raise) or the speculative kwarg outright (level_unknown,
+    bool_unknown), a harmony-style one (the level changes the render but no
+    level writes the think token), a template that always opens one
+    (no switch at all), a Qwen3-style one (thinking off prefills a closed
+    empty thought instead of dropping it), or none."""
 
     def __init__(self, style):
         self.style = style
@@ -765,6 +970,43 @@ class _FakeTokenizer:
             text += "<think>"
         if self.style == "granite3" and kw.get("thinking", False):
             text = "<|system|>think first" + text
+        if self.style == "closed":
+            # thinking off prefills a closed empty thought (Qwen3's
+            # enable_thinking=False): only a still-open thought counts
+            text += (
+                generic.THINK_START
+                if kw.get("enable_thinking", True)
+                else generic.THINK_START + "\n\n" + generic.THINK_TOKENS[1] + "\n\n"
+            )
+        if self.style == "level" and kw.get("reasoning_effort", "high") in (
+            "medium",
+            "high",
+        ):
+            text += generic.THINK_TOKENS[0]
+        if self.style == "level_raise" and kw.get("reasoning_effort") == "none":
+            # the template rejects a level it does not know (jinja's
+            # raise_exception): only that render fails
+            raise ValueError("unknown reasoning_effort none")
+        if self.style == "level_raise" and kw.get("reasoning_effort", "high") in (
+            "medium",
+            "high",
+        ):
+            text += generic.THINK_TOKENS[0]
+        if self.style == "level_unknown" and "reasoning_effort" in kw:
+            # the template rejects the speculative kwarg outright
+            raise ValueError("unknown reasoning_effort")
+        if self.style == "bool_unknown" and (
+            "enable_thinking" in kw or "thinking" in kw
+        ):
+            # the template rejects the speculative bool kwarg outright (the
+            # default render works): the kwarg is dropped, not the probe
+            raise ValueError("unknown thinking switch")
+        if self.style == "harmony" and "reasoning_effort" in kw:
+            # a Reasoning: <level> system prompt: the level changes the
+            # render, but no level writes the think token
+            text += f"Reasoning: {kw['reasoning_effort']}"
+        if self.style == "always":
+            text += generic.THINK_TOKENS[0]
         return text
 
     def get_vocab(self):
@@ -777,16 +1019,48 @@ class _FakeTokenizer:
         (
             "granite4",
             "enable_thinking",
-            {"enable_thinking": {"default": "on"}},
+            {"enable_thinking": {"default": "on", "on": True, "off": False}},
             ["<think>", "</think>"],
         ),
         (
             "granite3",
             "thinking",
-            {"thinking": {"default": "off"}},
+            {"thinking": {"default": "off", "on": True, "off": False}},
             ["<think>", "</think>"],
         ),
         ("tokens-only", None, {}, ["<think>", "</think>"]),
+        # thinking off prefills a closed empty thought: the switch still
+        # turns thinking off (it used to be misread as always thinking)
+        (
+            "closed",
+            "enable_thinking",
+            {"enable_thinking": {"default": "on", "on": True, "off": False}},
+            list(generic.THINK_TOKENS),
+        ),
+        # a level the template rejects drops that level, not the probe: the
+        # sides are classified over the levels that do render
+        (
+            "level_raise",
+            "reasoning_effort",
+            {"reasoning_effort": {"default": "medium", "on": "high", "off": "low"}},
+            list(generic.THINK_TOKENS),
+        ),
+        # a template that rejects the speculative kwarg outright has no
+        # switch, and no error
+        ("level_unknown", None, {}, list(generic.THINK_TOKENS)),
+        # a template that rejects the bool kwargs outright (its default
+        # render works) has no switch either, and no error: the kwarg is
+        # dropped, not the run
+        ("bool_unknown", None, {}, list(generic.THINK_TOKENS)),
+        # a Reasoning:-style template: no level writes the think token, so
+        # the sides cannot be classified and neither is set -- the first
+        # quiet level must not be forced as the off side
+        (
+            "harmony",
+            "reasoning_effort",
+            {"reasoning_effort": {"default": "neither", "on": None, "off": None}},
+            list(generic.THINK_TOKENS),
+        ),
         ("plain", None, {}, []),
     ],
 )
@@ -813,8 +1087,45 @@ def test_chat_template_thinking_renders_the_template(
         "switch": switch,
         "switches": switches,
         "think_tokens": tokens,
+        "always_thinks": False,
         "error": None,
+        "load_error": None,
     }
+
+
+def test_chat_template_thinking_probes_levels_and_always(monkeypatch):
+    """A reasoning_effort-style switch (a level, not a bool) is probed at
+    each level, its sides classified by the think token in the render; a
+    template that always opens a thought, with no switch, reports that
+    (#797)."""
+    import sys
+    from types import ModuleType
+
+    def fake_transformers(style):
+        fake = ModuleType("transformers")
+
+        class AutoTokenizer:
+            @staticmethod
+            def from_pretrained(model, trust_remote_code):
+                return _FakeTokenizer(style)
+
+        fake.AutoTokenizer = AutoTokenizer
+        return fake
+
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers("level"))
+    probe = REAL_PROBE("x")
+    assert probe["switch"] == "reasoning_effort"
+    # medium and high render the same (both open a thought): the default is
+    # recorded as the first level that renders like the no-kwarg default
+    assert probe["switches"] == {
+        "reasoning_effort": {"default": "medium", "on": "high", "off": "none"}
+    }
+    assert probe["always_thinks"] is False
+
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers("always"))
+    probe = REAL_PROBE("x")
+    assert probe["switches"] == {}
+    assert probe["always_thinks"] is True
 
 
 def test_chat_template_thinking_never_raises(monkeypatch):
@@ -831,7 +1142,8 @@ def test_chat_template_thinking_never_raises(monkeypatch):
     fake.AutoTokenizer = AutoTokenizer
     monkeypatch.setitem(sys.modules, "transformers", fake)
     probe = REAL_PROBE("x")
-    assert probe["switch"] is None and probe["error"] == "OSError: not a model dir"
+    assert probe["switch"] is None and probe["load_error"] == "OSError: not a model dir"
+    assert probe["error"] is None
 
 
 def _mixed_run(tmp_path, monkeypatch, tasks, samples=None, repeats=None, **options):
@@ -899,6 +1211,28 @@ def test_gen_kwargs_never_reach_base_mode(tmp_path, monkeypatch):
         "temperature": 0.6,
         "chat_template_kwargs": {"enable_thinking": False},
     }
+
+
+def test_gen_kwargs_with_no_chat_task_is_refused_at_startup(tmp_path, monkeypatch):
+    """gen_kwargs applies to chat-mode generation only (#818): where no task
+    runs in chat mode it would change nothing but the run-dir name, so it is
+    refused at startup, naming why -- mode=base, or an all-loglikelihood
+    mode=auto selection."""
+    monkeypatch.setattr(generic, "task_index", lambda: ["hellaswag"])
+    for mode in ("base", "auto"):
+        with pytest.raises(SystemExit, match="gen_kwargs applies to chat-mode"):
+            generic.LMEval(
+                _config(
+                    tmp_path, tasks="hellaswag", mode=mode, gen_kwargs="temperature=0.6"
+                )
+            )
+    # a selection with a chat task applies it, in both modes that have one
+    monkeypatch.setattr(generic, "task_index", lambda: ["gsm8k"])
+    monkeypatch.setattr(generic, "load_tasks", lambda names: ({"gsm8k": _gsm8k()}, {}))
+    generic.LMEval(_config(tmp_path, tasks="gsm8k", gen_kwargs="temperature=0.6"))
+    generic.LMEval(
+        _config(tmp_path, tasks="gsm8k", mode="chat", gen_kwargs="temperature=0.6")
+    )
 
 
 def test_thinking_on_gives_the_budget(tmp_path, monkeypatch):

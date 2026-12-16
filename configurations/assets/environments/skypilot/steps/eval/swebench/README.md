@@ -23,7 +23,7 @@ steps:
 | `swebench-verified` | 500 instances (`SWE-bench/SWE-bench_Verified`, pinned) | mini-swe-agent against the upstream task, graded with the `swebench` harness |
 | `swebench-pro` | 642 tasks, V2 public set | follows Scale's V2 locked protocol ([SWE-bench_Pro-os](https://github.com/scaleapi/SWE-bench_Pro-os) v2.0.0): mini-swe-agent with the protocol's tool-calling config works each task's `instruction.md` |
 | `swebench-multilingual` | 300 instances, 9 languages (C/C++, Go, Java, JavaScript/TypeScript, PHP, Ruby, Rust) | same pipeline as `swebench-verified`, mini-swe-agent's `swebench.yaml` config |
-  | `swebench` | pass@1 resolve rate | The generic bridge: `dataset=` (required) runs any swebench-format set that carries each instance's image, eval_script and log_parser; `instances=` subsets. |
+  | `swebench` | pass@1 resolve rate | The generic bridge: `dataset=` (required, pinned: a local path, or a hub id with `dataset_revision` a 40-hex commit -- an unpinned set floats with the Hub and is refused) runs any swebench-format set that carries each instance's image, eval_script and log_parser; `instances=` subsets. |
 
 See `granite-evals list` for the current, authoritative set and sizes.
 
@@ -41,7 +41,7 @@ See `granite-evals list` for the current, authoritative set and sizes.
 | `limit` | **Smoke knob:** score only the first N instances by `instance_id`. Empty = the full set. |
 | `repeats` | Independent agent runs per instance (avg-of-k). Empty = benchmark default (1). |
 | `workers` | Concurrent instances (agent sandboxes + requests to vLLM). Recipes set `8` for every benchmark in this family. |
-| `dataset` / `dataset_revision` | Override the dataset pinned in granite-evals for the selected benchmark. |
+| `dataset` / `dataset_revision` | Override the dataset pinned in granite-evals for the selected benchmark. On the bridge id a hub id must carry `dataset_revision` (a 40-hex commit); a local path needs no pin. |
 | `options` | Space-separated `key=value` benchmark options: `step_limit`, `temperature`, `top_p`, `max_tokens`, `eval_timeout`, `instances` (regex), `patch=gold`. |
 | `phase` | `all` generates and scores in one job. `generate` serves the model and writes `generation.json` (`granite_generation`); `score` grades that output dir without a GPU (same `output_dir`, `limit`, `repeats`) and writes `results.json`. |
 | `tensor_parallel_size` / `gpu_memory_utilization` / `max_model_len` | vLLM. |

@@ -36,6 +36,7 @@ from gbcli.utils.context import (
     cli_config,
     github_domain,
     server_api,
+    server_connection_hint,
 )
 from gbcli.utils.gbconstants import (
     BUILD_FILENAME,
@@ -50,7 +51,6 @@ from gbcli.utils.gbconstants import (
     SPACE_REPO_BUILD_FOLDER,
     TEMPLATES_REPO_FOLDER,
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
-    VPN_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbcredentials import GBCredentials
 from gbcli.utils.gbserver import (
@@ -67,7 +67,7 @@ from gbcli.utils.gbserver import (
     update_build_gserver,
     validate_build,
 )
-from gbcli.utils.gbserver_errors import GBServerHTTPError
+from gbcli.utils.gbserver_errors import GBServerHTTPError, format_detail
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.gh_clone import (  # get_prs,
     clone_github_repo,
@@ -1824,7 +1824,7 @@ def build_monitor(
                     callback(
                         callback_event="error",
                         callback_args={
-                            "reason": f"Logs server connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+                            "reason": f"Logs server connection error. {server_connection_hint()}"
                         },
                     )
                 else:
@@ -2809,7 +2809,7 @@ def validate_helper(
                 callback(
                     callback_event="error",
                     callback_args={
-                        "reason": f"gbserver returned '{e.status_code} {e.detail}'."
+                        "reason": f"gbserver returned '{e.status_code} {format_detail(e.detail)}'."
                     },
                 )
         return None
@@ -2818,7 +2818,7 @@ def validate_helper(
             callback(
                 callback_event="error",
                 callback_args={
-                    "reason": f"gbserver connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+                    "reason": f"gbserver connection error. {server_connection_hint()}"
                 },
             )
         return None

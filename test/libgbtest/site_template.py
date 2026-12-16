@@ -42,19 +42,21 @@ EXAMPLE_PARAMETERS_FILE = "example-parameters.yaml"
 
 # Tokens that identify one site's infrastructure. Case-insensitive. The
 # project's public image org, quay.io/granitebuild, is not one: the step
-# images live there.
+# images live there. Site names are written with a bracket class (blue[v]ela,
+# b[v]_ssh) so the pattern matches them while `git grep` for the name does not.
 LEAK = re.compile(
-    r"bluevela|rmf\.ibm|ibm\.com|/proj/|us\.icr\.io|cil15|grp_granite"
+    r"blue[v]ela|rmf\.ibm|ibm\.com|/proj/|us\.icr\.io|cil15|grp_granite"
     r"|(?<!quay\.io/)granitebuild"
-    r"|mlx5_|login[0-9]+\.bluevela"
-    r"|data-eng|llmb-read-write|g4os|gpu-mid|bv_ssh|1password"
+    r"|mlx5_|login[0-9]+\.blue[v]ela"
+    r"|data-eng|llmb-read-write|g4os|gpu-mid|b[v]_ssh|1password"
     r"|\bp[0-9]+-r[0-9]+-n[0-9]+\b",
     re.IGNORECASE,
 )
 
 # Keys a parameter file may leave out: EVAL_QOS defaults to "", and EVAL_PARTITION
 # is read only when EVAL_QOS is set. A recipe with no eval lane omits both.
-OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION"})
+# IO_TIME_LIMIT defaults to "00:45:00" (the I/O steps' SLURM time limit).
+OPTIONAL_KEYS = frozenset({"EVAL_QOS", "EVAL_PARTITION", "IO_TIME_LIMIT"})
 
 _VALUE = re.compile(r"\$\$\{\s*([A-Za-z_][A-Za-z0-9_]*)")
 _LOOP_VAR = re.compile(r"<%-?\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b")

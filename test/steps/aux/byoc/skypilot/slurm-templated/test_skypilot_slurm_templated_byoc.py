@@ -2,7 +2,7 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Integration test: the byoc step runs end to end on BlueVela SLURM (Skypilot).
+"""Integration test: the byoc step runs end to end on a SLURM site (Skypilot).
 
 Runs on the templated ``space://home/environments/skypilot-slurm``, rendered by
 ``make templated-envs``. The step comes from the Space ``make space`` renders
@@ -19,12 +19,12 @@ Run it with::
 
     make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 
-**Real cluster.** Extended-suite only, marked ``ibm``. Skipped until
+**Real cluster.** Extended-suite only, marked ``templated_cluster``. Skipped until
 ``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and in
 CI (``requires_templated_env``). The environment names its SSH key as a space
-secret (its parameter file's ``SSH_KEY_SECRET``; ``BV_SSH_PRIVATE_KEY`` for
-BlueVela, created with
-``gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/ibm-bluevela.key``), so the
+secret (its parameter file's ``SSH_KEY_SECRET``; ``CLUSTER_SSH_PRIVATE_KEY`` in
+the example parameters, created with
+``gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``), so the
 space this test runs in must hold that secret.
 """
 
@@ -38,7 +38,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
@@ -46,7 +46,7 @@ pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
 @requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmTemplatedByoc(AbstractYamlBuildRunnerTest):
-    """byoc clones a public repo and runs a command end to end on BlueVela SLURM."""
+    """byoc clones a public repo and runs a command end to end on a SLURM site."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding build.yaml and buildtest.yaml."""

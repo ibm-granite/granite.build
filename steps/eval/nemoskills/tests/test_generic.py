@@ -116,6 +116,321 @@ def test_the_generation_failure_threshold(tmp_path, monkeypatch, statuses, optio
     assert outcome["generations_total"] == sum(statuses.values())
 
 
+def test_incomplete_is_true_without_generation_errors(tmp_path, monkeypatch):
+    """A judged run can be incomplete (judge_invalid > 0) even with no
+    generation errors: the bridge must not hide the judge warning."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 10}, "incomplete": True},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["incomplete"] is True
+
+
+def test_incomplete_is_true_when_any_generation_failed(tmp_path, monkeypatch):
+    """Generation errors alone mark the run incomplete (lm-eval parity)."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["incomplete"] is True
+
+
+def test_generations_failed_note_only_when_failed(tmp_path, monkeypatch):
+    """generations_failed_note is only set when some generations failed; without
+    failures the result has no note (the note explains that failed rows are left
+    in the score)."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 10}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed"] == 0
+    assert "generations_failed_note" not in outcome
+    assert outcome["incomplete"] is False
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed"] == 5
+    assert outcome["generations_failed_note"] == "ns scores failed generations as empty, wrong answers (left in the score)"
+    assert outcome["incomplete"] is True
+
+
+def test_generations_failed_note_keeps_other_incomplete_cause(tmp_path, monkeypatch):
+    """cli.py prints generations_failed_note instead of its generic INCOMPLETE
+    message, so when the run is incomplete for another reason as well (judged
+    items left out, say) the note must say so too, not hide it behind the
+    generation-failure sentence."""
+    monkeypatch.setattr(
+        NemoSkillsBenchmark, "run",
+        lambda self, b, s: {"value": 0.5, "statuses": {"stop": 95, "error": 5}, "incomplete": True},
+    )
+    outcome = _bench(tmp_path).run("http://s/v1", "m")
+    assert outcome["generations_failed_note"] == (
+        "ns scores failed generations as empty, wrong answers (left in the score)"
+        "; some other items failed and were left out; rerun to retry them"
+    )
+    assert outcome["incomplete"] is True
+
+
+def test_bearer_redaction_preserves_trailing_diagnostic_text():
+    """A prose or JSON line with 'bearer <token>' must keep everything after
+    the token (a URL, a comma, ...): only the token itself is sensitive."""
+    redact = generic.guard["redact"]
+    line = '401: invalid bearer tok123 for https://h.example/x'
+    assert redact(line) == '401: invalid bearer <redacted> for https://h.example/x'
+    jline = '{"auth": "Bearer abc", "url": "https://h.example/x"}'
+    assert redact(jline) == '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'
+
+
+def test_authorization_redaction():
+    """Authorization header redaction: the whole value is redacted, scheme
+    included, to the matching closing quote if an opening quote was present
+    or to the end of the line otherwise; a bare header with no value is left
+    alone."""
+    redact = generic.guard["redact"]
+    assert redact('Authorization: Digest username="u", nonce="abc", response="def"') == 'Authorization: <redacted>'
+    assert redact("Authorization:\nnext line") == "Authorization:\nnext line"
+    assert redact("Authorization:   \nnext line") == "Authorization:   \nnext line"
+    assert redact('Authorization: ""\nnext line') == 'Authorization: ""\nnext line'
+    assert redact('{"Authorization": "Bearer tok123", "url": "https://h.example/x"}') == '{"Authorization": "<redacted>", "url": "https://h.example/x"}'
+    assert redact("{'Authorization': 'Bearer tok123', 'x': 1}") == "{'Authorization': '<redacted>', 'x': 1}"
+    assert redact('Authorization: Bearer abc, next') == 'Authorization: <redacted>'
+    assert redact("Authorization: Bearer abc] next") == "Authorization: <redacted>"
+    assert redact("Authorization: Bearer a Authorization: SeCrEt \nnext") == "Authorization: <redacted>\nnext"
+
+
+def test_authorization_multi_token_schemes_redacted_to_end_of_line():
+    redact = generic.guard["redact"]
+    aws = ('Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, '
+           'SignedHeaders=host, Signature=deadbeefcafe')
+    assert redact(aws) == 'Authorization: <redacted>'
+    assert redact('Authorization: Negotiate YIIabcDEF==') == 'Authorization: <redacted>'
+    assert redact('{"Authorization": "Negotiate abc def", "url": "https://h.example/x"}') == '{"Authorization": "<redacted>", "url": "https://h.example/x"}'
+    assert redact("Authorization:   \nnext line") == "Authorization:   \nnext line"
+
+
+@pytest.mark.parametrize(
+    ("inp", "expected"),
+    [
+        ("Authorization: Bearer abc123", "Authorization: <redacted>"),
+        ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "Authorization: <redacted>"),
+        ("Authorization: Token tok123", "Authorization: <redacted>"),
+        ("Authorization: Bearer abc, next", "Authorization: <redacted>"),
+        ("Authorization: Bearer abc] next", "Authorization: <redacted>"),
+        ("authorization: tok123456", "authorization: <redacted>"),
+        ("Authorization: tok123456 trailing", "Authorization: <redacted>"),
+        ("Authorization: hf_abc123 trailing", "Authorization: <redacted>"),
+        ("Authorization: sk-abc123 retrying", "Authorization: <redacted>"),
+        ("Authorization: tok123, next", "Authorization: <redacted>"),
+        ('{"Authorization": "Bearer abc", "url": "https://h.example/x"}', '{"Authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ("{'Authorization': 'Bearer abc', 'next': 1}", "{'Authorization': '<redacted>', 'next': 1}"),
+        ('{"authorization": "tok123456", "url": "https://h.example/x"}', '{"authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ('{"Authorization": "ApiKey s3cr3t", "x": 1}', '{"Authorization": "<redacted>", "x": 1}'),
+        ("{'Authorization': 'Signature xyz', 'x': 1}", "{'Authorization': '<redacted>', 'x': 1}"),
+        ('Authorization: Digest username="u", nonce="abc", response="def"', 'Authorization: <redacted>'),
+        ("Authorization: Negotiate YIIabcDEF==", "Authorization: <redacted>"),
+        ("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261215/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=deadbeefcafe", "Authorization: <redacted>"),
+        ('{"Authorization": "Negotiate abc def", "url": "https://h.example/x"}', '{"Authorization": "<redacted>", "url": "https://h.example/x"}'),
+        ("Authorization: ApiKey s3cr3t", "Authorization: <redacted>"),
+        ("Authorization: Signature keyId=a,signature=b", "Authorization: <redacted>"),
+        ("Authorization: MAC x y", "Authorization: <redacted>"),
+        ("Authorization: PrivateToken xyz", "Authorization: <redacted>"),
+        ("Authorization: sk-ABC123 sent", "Authorization: <redacted>"),
+        ("Authorization: ghp_AbC123xyz (from env)", "Authorization: <redacted>"),
+        ("Authorization: abc12345 \nnext", "Authorization: <redacted>\nnext"),
+        ("Authorization: abc12345 ", "Authorization: <redacted>"),
+        ('{"Authorization": "ApiKey xyz"}', '{"Authorization": "<redacted>"}'),
+        ("{'Authorization': 'Signature xyz'}", "{'Authorization': '<redacted>'}"),
+        ('Authorization: "Bearer abc" trailing', 'Authorization: "<redacted>" trailing'),
+        ("Authorization=Bearer abc", "Authorization=<redacted>"),
+        ("Authorization : Bearer abc", "Authorization : <redacted>"),
+        ("Authorization: apikey abc", "Authorization: <redacted>"),
+        ("authorization: bearer abc", "authorization: <redacted>"),
+        ("Authorization:\nnext line", "Authorization:\nnext line"),
+        ("Authorization:   \nnext line", "Authorization:   \nnext line"),
+        ('Authorization: ""\nnext line', 'Authorization: ""\nnext line'),
+        ('{"Authorization": ""}', '{"Authorization": ""}'),
+        ("401: invalid bearer tok123 for https://h.example/x", "401: invalid bearer <redacted> for https://h.example/x"),
+        ('{"auth": "Bearer abc", "url": "https://h.example/x"}', '{"auth": "Bearer <redacted>", "url": "https://h.example/x"}'),
+        ("Authorization: Bearer a Authorization: SeCrEt \nnext", "Authorization: <redacted>\nnext"),
+        # escaped quotes inside a quoted value must not terminate it
+        ('{"Authorization": "Digest username=\\"u\\", response=\\"abc\\"", "x": 1}', '{"Authorization": "<redacted>", "x": 1}'),
+        ("{'Authorization': 'Digest username=\\'u\\', response=\\'abc\\'', 'x': 1}", "{'Authorization': '<redacted>', 'x': 1}"),
+        # value ending in an escaped backslash: \\" closes the value
+        ('Authorization: "ab\\\\"', 'Authorization: "<redacted>"'),
+    ],
+)
+def test_redact_authorization_contract(inp, expected):
+    """Contract: the whole Authorization value is redacted, scheme included,
+    to the matching closing quote if an opening quote was present or to the
+    end of the line otherwise; a bare Authorization: with no value is left
+    alone; standalone Bearer is unchanged. Covers any scheme, JSON and
+    Python-repr quoted forms, =, and : with optional whitespace."""
+    redact = generic.guard["redact"]
+    assert redact(inp) == expected
+
+
+def test_fetch_pinned_retries_on_transient(monkeypatch, tmp_path):
+    """fetch_pinned retries on 5xx and transport errors, not on 4xx, and
+    raises GuardError after retries are exhausted. Monkeypatches httpx.get
+    and time.sleep."""
+    import httpx
+
+    url = "https://example.org/file.jsonl"
+    body = b"hello"
+    sha = hashlib.sha256(body).hexdigest()
+    monkeypatch.setenv("GRANITE_NS_PINNED_URLS", json.dumps({url: [url, sha]}))
+    monkeypatch.setenv("GRANITE_NS_READS", str(tmp_path / "reads.jsonl"))
+
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+
+    # 5xx retries then succeeds
+    calls: list[int] = []
+
+    def fake_500_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            return types.SimpleNamespace(status_code=500, content=b"")
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_500_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 3
+    assert sleeps == [1, 2]
+    sleeps.clear()
+
+    # 4xx does not retry
+    calls.clear()
+
+    def fake_404(*args, **kwargs):
+        calls.append(1)
+        return types.SimpleNamespace(status_code=404, content=b"")
+
+    monkeypatch.setattr("httpx.get", fake_404)
+    with pytest.raises(generic.guard["GuardError"], match="HTTP 404"):
+        generic.guard["fetch_pinned"](url)
+    assert len(calls) == 1
+    assert sleeps == []
+
+    # ConnectError retries then succeeds
+    calls.clear()
+
+    def fake_connect_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) <= 2:
+            raise httpx.ConnectError("connect failed", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_connect_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 3
+    assert sleeps == [1, 2]
+    sleeps.clear()
+
+    # Timeout retries then succeeds
+    calls.clear()
+
+    def fake_timeout_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.TimeoutException("timeout", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_timeout_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    assert sleeps == [1]
+    sleeps.clear()
+
+    # ReadError (mid-download drop) retries — this is the transport-error gap
+    calls.clear()
+
+    def fake_read_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadError("read failed", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_read_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    assert sleeps == [1]
+    sleeps.clear()
+
+    # RemoteProtocolError retries
+    calls.clear()
+
+    def fake_remote_then_ok(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("remote protocol", request=None)
+        return types.SimpleNamespace(status_code=200, content=body)
+
+    monkeypatch.setattr("httpx.get", fake_remote_then_ok)
+    assert generic.guard["fetch_pinned"](url) == body
+    assert len(calls) == 2
+    assert sleeps == [1]
+    sleeps.clear()
+
+
+def test_fetch_pinned_exhausts_retries(monkeypatch, tmp_path):
+    """After 4 attempts, fetch_pinned raises GuardError with the HTTP status
+    or exception type, never leaking the raw exception."""
+    import httpx
+
+    url = "https://example.org/file.jsonl"
+    sha = hashlib.sha256(b"ok").hexdigest()
+    monkeypatch.setenv("GRANITE_NS_PINNED_URLS", json.dumps({url: [url, sha]}))
+    monkeypatch.setenv("GRANITE_NS_READS", str(tmp_path / "reads.jsonl"))
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+
+    calls: list[int] = []
+
+    def always_500(*a, **k):
+        calls.append(1)
+        return types.SimpleNamespace(status_code=500, content=b"")
+
+    monkeypatch.setattr("httpx.get", always_500)
+    with pytest.raises(generic.guard["GuardError"], match="HTTP 500"):
+        generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
+    sleeps.clear()
+    calls.clear()
+
+    def always_connect(*a, **k):
+        calls.append(1)
+        raise httpx.ConnectError("fail", request=None)
+
+    monkeypatch.setattr("httpx.get", always_connect)
+    with pytest.raises(generic.guard["GuardError"], match="ConnectError"):
+        generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
+    sleeps.clear()
+    calls.clear()
+
+    def always_read(*a, **k):
+        calls.append(1)
+        raise httpx.ReadError("fail", request=None)
+
+    monkeypatch.setattr("httpx.get", always_read)
+    with pytest.raises(generic.guard["GuardError"], match="ReadError"):
+        generic.guard["fetch_pinned"](url)
+    assert len(calls) == 4
+    assert sleeps == [1, 2, 4]
+
+    # guarded_urlopen converts GuardError to SystemExit with granite: prefix
+    with pytest.raises(SystemExit, match="granite:"):
+        generic.guard["guarded_urlopen"](url)
+
+
 @pytest.mark.parametrize(("value", "match"), [("lots", "a number in"), ("1.5", r"in \[0, 1\]"), ("-1", r"in \[0, 1\]")])
 def test_a_bad_max_failed_frac_is_refused_at_startup(tmp_path, value, match):
     with pytest.raises(SystemExit, match=match):
@@ -438,10 +753,11 @@ def test_redact(monkeypatch):
     redact = generic.guard["redact"]
     monkeypatch.setenv("SOME_API_KEY", "k-0123456789")
     text = "['wget', '--header', 'Authorization: Bearer abc.def', 'x'] k-0123456789 token=bearer zzz"
-    assert redact(text) == (
-        "['wget', '--header', 'Authorization: Bearer <redacted>', 'x'] <redacted> "
-        "token=bearer <redacted>"
-    )
+    assert redact(text) == "['wget', '--header', 'Authorization: <redacted>', 'x'] <redacted> token=bearer <redacted>"
+    # quoted Authorization with closing quote preserves trailing text
+    assert redact('{"Authorization": "Bearer abc", "x": 1} k-0123456789') == '{"Authorization": "<redacted>", "x": 1} <redacted>'
+    # closing quote missing -> value runs to end of line
+    assert redact("-H 'Authorization: Bearer abc.def") == "-H 'Authorization: <redacted>"
 
 
 def test_wget_shim_forwards_headers(tmp_path, monkeypatch, served):
@@ -649,9 +965,7 @@ def test_registry():
 
 def test_redact_authorization_without_bearer(monkeypatch):
     redact = generic.guard["redact"]
-    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == (
-        "-H 'Authorization: Basic <redacted>'"
-    )
+    assert redact("-H 'Authorization: Basic dXNlcjpwYXNzd29yZA=='") == "-H 'Authorization: <redacted>'"
     assert redact("authorization: tok123456") == "authorization: <redacted>"
 
 
@@ -664,18 +978,15 @@ def test_an_empty_or_short_secret_redacts_nothing(monkeypatch, value):
     assert redact("prepare.py failed: exit 1") == "prepare.py failed: exit 1"
 
 
-def test_an_empty_token_header_leaves_the_message_alone(monkeypatch):
-    # mmau-pro's argv with HF_TOKEN=: the header has no value, so nothing is
-    # redacted -- not the scheme word, not the next line's first word.
+def test_empty_bearer_token_is_redacted_without_eating_next_line(monkeypatch):
     redact = generic.guard["redact"]
     monkeypatch.setenv("HF_TOKEN", "")
-    text = "Authorization: Bearer \nresult 42 written\n"
-    assert redact(text) == text
-    assert redact("['-H', 'Authorization: Bearer ', 'https://x']") == (
-        "['-H', 'Authorization: Bearer ', 'https://x']"
-    )
-    # a real value on the header line is still redacted, the next line kept
-    assert redact("Authorization: Bearer abc123\nnext") == "Authorization: Bearer <redacted>\nnext"
+    assert redact("Authorization: Bearer \nresult 42 written\n") == "Authorization: <redacted>\nresult 42 written\n"
+    assert redact("['-H', 'Authorization: Bearer ', 'https://x']") == "['-H', 'Authorization: <redacted>', 'https://x']"
+    assert redact("Authorization:\nresult 42 written\n") == "Authorization:\nresult 42 written\n"
+    assert redact("Authorization:   \nresult 42 written\n") == "Authorization:   \nresult 42 written\n"
+    assert redact('Authorization: ""\nresult 42 written\n') == 'Authorization: ""\nresult 42 written\n'
+    assert redact("Authorization: abc123\nnext") == "Authorization: <redacted>\nnext"
 
 
 def test_redact_urls():

@@ -32,8 +32,8 @@ once it is valid, so a killed import never leaves a truncated ``.sqsh`` at the
 final name. That also keeps the result correct if ``flock`` were not honoured
 across nodes: two racing imports both rename a complete file.
 
-The file naming matches the LSF driver (``us.icr.io/a/b:tag`` ->
-``us.icr.io-a-b-tag.sqsh``), so images either backend imported are reused by
+The file naming matches the LSF driver (``registry.example.com/a/b:tag`` ->
+``registry.example.com-a-b-tag.sqsh``), so images either backend imported are reused by
 the other.
 """
 
