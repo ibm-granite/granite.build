@@ -52,7 +52,7 @@ def test_ns_benchmark_and_metric_option(tmp_path):
 
 def test_dataset_is_required(tmp_path):
     """No unpinned mode: without dataset= the bridge refuses to start."""
-    with pytest.raises(SystemExit, match="dataset= is required"):
+    with pytest.raises(SystemExit, match="a dataset is required.*not --option words"):
         generic.Nemoskills(_config(tmp_path, benchmark="math-500"))
 
 
@@ -114,6 +114,26 @@ def test_the_generation_failure_threshold(tmp_path, monkeypatch, statuses, optio
     outcome = bench.run("http://s/v1", "m")
     assert outcome["generations_failed"] == statuses.get("error", 0)
     assert outcome["generations_total"] == sum(statuses.values())
+
+
+def test_bigcodebench_records_the_ground_truth_pass(tmp_path, monkeypatch):
+    """The env lifts BigCodeBench's library pins: results.json carries how many
+    reference solutions still pass, and which do not."""
+    monkeypatch.setattr(NemoSkillsBenchmark, "run", lambda self, b, s: {"value": 0.25, "statuses": {"stop": 4}})
+    bench = _bench(tmp_path, benchmark="bigcodebench", split="full")
+    gen = bench.config.output_dir / "generation"
+    gen.mkdir(parents=True)
+    (gen / "output-rs0_pass_at_k.json").write_text(
+        json.dumps({"pass@1": 0.25, "gt_pass_rate": 0.5, "failed_tasks": ["BigCodeBench/9", "BigCodeBench/1"]})
+    )
+    gt = bench.run("http://s/v1", "m")["bigcodebench_ground_truth"]
+    assert gt["gt_pass_rate"] == 0.5 and gt["failed_tasks"] == ["BigCodeBench/1", "BigCodeBench/9"]
+    (gen / "output-rs0_pass_at_k.json").unlink()
+    assert bench.run("http://s/v1", "m")["bigcodebench_ground_truth"]["gt_pass_rate"] is None
+    # Other ns benchmarks, and the generate phase (no value), record none.
+    assert "bigcodebench_ground_truth" not in _bench(tmp_path / "o", benchmark="math-500").run("u", "m")
+    monkeypatch.setattr(NemoSkillsBenchmark, "run", lambda self, b, s: {"statuses": {"stop": 4}})
+    assert "bigcodebench_ground_truth" not in bench.run("http://s/v1", "m")
 
 
 def test_incomplete_is_true_without_generation_errors(tmp_path, monkeypatch):

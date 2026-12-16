@@ -8,6 +8,10 @@
 # (its own pins are Python 3.8-era and have no Python 3.12 wheels; scores drift,
 # accepted). Dropped: python-Levenshtein-wheels (Levenshtein is listed), the
 # duplicate Requests/xlrd/statsmodels lines.
+# setuptools: the build backend for the sdist-only tempdir, wget, wikipedia and
+# wordninja. extras.sh installs it from this lock first and builds them with
+# --no-build-isolation, so no unhashed backend is fetched.
+setuptools
 httpx
 termcolor
 tqdm
