@@ -16,7 +16,7 @@ REGISTRY ?= quay.io/granitebuild
 # the openinstruct-sft Makefile gives (a large image, cached per tag on BlueVela).
 # Bump the suffix when the Dockerfile, patches/ or src/ changes; the prefix with the
 # Open-Instruct pin.
-IMAGE_VERSION ?= oi-v0.3.0-1
+IMAGE_VERSION ?= oi-v0.3.0-4
 
 include ../../../common.mk
 

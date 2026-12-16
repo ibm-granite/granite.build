@@ -36,10 +36,13 @@ ARG OPEN_INSTRUCT_COMMIT=26de99604002d6a7b25a2c5f2ee880e388a21dca
 
 ARG DEBIAN_FRONTEND=noninteractive
 # The Nsight Compute profiler (from the CUDA devel base) is not used at runtime and
-# bundles a Go binary with CRITICAL CVEs, so it is purged.
+# bundles a Go binary with CRITICAL CVEs, so it is purged. libxcb1: vLLM imports cv2,
+# and opencv-python-headless 4.13.0.90 links libxcb.so.1 (the one library its wheel
+# does not bundle). A failed cv2 import also leaves site-packages/cv2 on sys.path,
+# where its typing package shadows the stdlib's in vLLM's spawned engine process.
 RUN apt-get update \
  && apt-get upgrade -y \
- && apt-get install -y --no-install-recommends git ca-certificates curl sudo \
+ && apt-get install -y --no-install-recommends git ca-certificates curl sudo libxcb1 \
  && apt-get purge -y cuda-nsight-compute-12-8 nsight-compute-2025.1.1 \
  && rm -rf /var/lib/apt/lists/*
 

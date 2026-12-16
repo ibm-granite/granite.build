@@ -149,9 +149,30 @@ Anthropic-compatible router of the API server nothing here starts. `starlette`
 0.50.0's PYSEC-2026-161 (GHSA-86qp-5c8j-p5mr, MODERATE) affects checks on
 `request.url.path`; the code-server's token check reads the raw `scope["path"]`.
 
+Result for `oi-v0.3.0-2` (2026-12-15; `src/` only: the run script passes the
+converted dataset's directory, not the file): `make scan-image` passed, trivy and
+osv-gate both. OSV over the venv's 316 packages: 214 advisory groups (1 CRITICAL,
+99 HIGH, 82 MEDIUM, 32 LOW), none fixable at CRITICAL outside scan-ignore; the one
+CRITICAL is the accepted vllm advisory. `test_grpo_flags_in_image.py` passed in the
+image (12 tests).
+
+Result for `oi-v0.3.0-3` (2026-12-15; adds the `libxcb1` system package, which
+opencv-python-headless needs when vLLM imports cv2): `make scan-image` passed,
+trivy and osv-gate both. The OSV findings are `-2`'s, unchanged: 214 advisory
+groups (1 CRITICAL, 99 HIGH, 82 MEDIUM, 32 LOW), the one CRITICAL the accepted vllm
+advisory. `test_grpo_flags_in_image.py` passed in the image (13 tests, the new cv2
+check included).
+
+Result for `oi-v0.3.0-4` (2026-12-16; `src/` only: the run script sets upstream's
+vLLM and Ray environment for grpo_fast, and refuses a base model whose pad token
+grpo_fast would place outside the embeddings): `make scan-image` passed, trivy and
+osv-gate both. The OSV findings are `-3`'s, unchanged: 214 advisory groups
+(1 CRITICAL, 99 HIGH, 82 MEDIUM, 32 LOW), the one CRITICAL the accepted vllm
+advisory. The slurm-templated build test passed on this tag.
+
 ## Bumping IMAGE_VERSION
 
-`IMAGE_VERSION` (`oi-v0.3.0-1`) is a stable version, as in openinstruct-sft. Bump the
+`IMAGE_VERSION` (`oi-v0.3.0-4`) is a stable version, as in openinstruct-sft. Bump the
 suffix when the Dockerfile, `patches/` or `src/` changes, and the prefix with the
 Open-Instruct pin. After a bump: build, scan, publish the image, then
 `make publish-step`.
@@ -161,7 +182,7 @@ Open-Instruct pin. After a bump: build, scan, publish the image, then
 ```bash
 make -C steps/train/openinstruct-rl/skypilot image scan-image
 make -C steps/train/openinstruct-rl/skypilot publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-1
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-4
 make -C steps/train/openinstruct-rl/skypilot publish-step check-published
 ```
 
@@ -187,7 +208,7 @@ until the tag exists on the registry.
 | `test_dockerfile.py` | Digest pins, the shared pin and security pins, every patch applied, the scan-ignore scope. |
 | `test_exemplar_build.py` | Every build.yaml this step ships renders through the template's validation. |
 | `test_grpo_flags_in_image.py` | In the image only (skips elsewhere): the step-owned flags against grpo_fast's dataclasses, the patches, the vLLM version. |
-| `slurm-templated/` | The build test: 2 GPUs, SmolLM2-135M-Instruct on `allenai/RLVR-GSM`, 4 steps, rungs at 2 and 4. |
+| `slurm-templated/` | The build test: 2 GPUs, granite-4.0-1b on `allenai/RLVR-GSM`, 4 steps, rungs at 2 and 4. |
 
 The build test is `extended`: run it with `make test TESTS=test/slurm-templated`.
 Never run this directory without `-m "not extended"` by hand.

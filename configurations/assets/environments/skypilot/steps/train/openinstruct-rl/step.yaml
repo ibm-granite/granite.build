@@ -64,7 +64,7 @@ config:
     # The step's image, filled in by `make space` / `make publish-step`. Override it
     # with another image or, on SLURM, optionally a .sqsh path; `docker:` is added
     # when missing.
-    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-1"
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-4"
   compute_config:
     # Single node only: environment_configs.Skypilot.single_node makes gbserver
     # refuse any other num_nodes at step creation. GPUs are requested by the build

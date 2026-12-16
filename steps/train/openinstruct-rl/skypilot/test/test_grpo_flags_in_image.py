@@ -155,6 +155,65 @@ def test_wandb_runs_disabled_without_its_core_binary(tmp_path):
     assert out.stdout.strip() == "None"
 
 
+def test_both_dataset_readers_take_the_run_scripts_data_dir(tmp_path):
+    # The run script passes --dataset_mixer_list <stage>/data, the directory that
+    # holds the converted train.jsonl. grpo_fast reads the entry twice: its tool
+    # discovery (datasets.load_dataset(<entry>), which refuses a file path) and
+    # the training loader's DatasetConfig. Both must accept the directory.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "train.jsonl").write_text(
+        '{"messages": [{"role": "user", "content": "q"}], "tools": ["python"]}\n'
+    )
+    code = (
+        "import sys\n"
+        "from open_instruct.dataset_transformation import DatasetConfig\n"
+        "from open_instruct.grpo_fast import _discover_tools_from_datasets\n"
+        "d = sys.argv[1]\n"
+        "c = DatasetConfig(dataset_name=d, dataset_split='train', dataset_revision='main')\n"
+        "print(len(c.dataset), sorted(_discover_tools_from_datasets([d, '1.0'], ['train'])))\n"
+    )
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
+    out = subprocess.run(
+        [sys.executable, "-c", code, str(data)],
+        env=env,
+        cwd=_OI_HOME,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.strip().splitlines()[-1] == "1 ['python']"
+
+
+def test_cv2_imports_and_leaves_sys_path_alone():
+    # vLLM imports cv2 while its engine starts. opencv-python-headless links
+    # libxcb.so.1 (the Dockerfile installs libxcb1); without it the import fails
+    # and leaves site-packages/cv2 on sys.path, where cv2/typing shadows the stdlib
+    # typing in vLLM's spawned engine process.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    code = (
+        "import sys, cv2\n"
+        "assert not any(p.rstrip('/').endswith('/cv2') for p in sys.path), sys.path\n"
+        "import typing; print(typing.__file__)\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert "/cv2/" not in out.stdout
+
+
 def test_grpo_fast_calls_wandb_only_under_with_tracking():
     # What makes deleting wandb-core safe: an upstream bump that starts wandb
     # outside `if args.with_tracking` fails here first.

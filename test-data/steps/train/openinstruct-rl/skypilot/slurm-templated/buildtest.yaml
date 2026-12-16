@@ -4,7 +4,7 @@ targets:
 target_expectations:
   - target_name: train
     # skypilot/slurm runs each hf:// pull as its own hfpull step (no inline pull).
-    step_count: 3               # hfpull(base_model) + hfpull(dataset) + step  # CALIBRATE against the first green run
+    step_count: 3               # hfpull(base_model) + hfpull(dataset) + step
     input_artifact_count: 2     # base_model, dataset
     output_artifact_count: 3    # model, model_step_2, model_step_4 (env://, from the step's markers)
     expected_steps:

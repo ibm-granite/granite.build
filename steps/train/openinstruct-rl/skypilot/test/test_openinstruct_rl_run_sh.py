@@ -26,6 +26,7 @@ _SCRIPT = _SRC / "openinstruct_rl_run.sh"
 _PYTHON = """#!/usr/bin/env bash
 case "$1" in
   *openinstruct_rl_data.py) exec python3 "$@" ;;
+  *openinstruct_rl_model_check.py) [ -z "$FAKE_MODEL_CHECK_FAIL" ] || { echo "model check: bad pad" >&2; exit 1; }; exit 0 ;;
 esac
 python3 - "$@" <<'PY'
 import json, os, sys, time
@@ -40,7 +41,7 @@ if argv[0].endswith("openinstruct_rl_finalize.py"):
     sys.exit(0)
 assert argv[0] == "open_instruct/grpo_fast.py", argv
 args = argv[1:]
-env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "CODE_API_URL", "CODE_API_TOKEN_FILE")}
+env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "CODE_API_URL", "CODE_API_TOKEN_FILE", "VLLM_ALLOW_INSECURE_SERIALIZATION", "VLLM_DISABLE_COMPILE_CACHE", "RAY_CGRAPH_get_timeout")}
 with open(os.environ["GRPO_LOG"], "w") as f:
     json.dump({"argv": args, "cwd": os.getcwd(), "env": env,
                "ray_tmp_exists": os.path.isdir(env["RAY_TMPDIR"] or "/nonexistent")}, f)
@@ -149,6 +150,10 @@ class TestLaunch:
         # The build's args come last, so the step's flags are set before them.
         assert a[-2:] == ["--total_episodes", "64"]
         assert log["env"]["WANDB_MODE"] == "disabled"
+        # Upstream launcher defaults (mason.py); vLLM needs the first one.
+        assert log["env"]["VLLM_ALLOW_INSECURE_SERIALIZATION"] == "1"
+        assert log["env"]["VLLM_DISABLE_COMPILE_CACHE"] == "1"
+        assert log["env"]["RAY_CGRAPH_get_timeout"] == "300"
         # Ray starts its own instance in a short fresh dir, removed at exit.
         assert log["env"]["RAY_ADDRESS"] is None
         assert log["env"]["RAY_TMPDIR"].startswith("/tmp/ray-")
@@ -238,6 +243,14 @@ class TestLaunch:
         assert proc.returncode == 1 and "could not be finalized" in proc.stderr
         assert not _markers(proc.stdout)
 
+    def test_unsuitable_base_model_refused_before_training(self, node):
+        proc, log = _run(node, env={"FAKE_MODEL_CHECK_FAIL": "1"})
+        assert proc.returncode == 1 and log is None
+        assert (
+            "bad pad" in proc.stderr and "cannot be trained by grpo_fast" in proc.stderr
+        )
+        assert not _markers(proc.stdout)
+
     def test_output_overlapping_the_base_model_refused(self, node):
         proc, log = _run(node, output_path=str(node[4]))
         assert proc.returncode == 1 and log is None
@@ -283,8 +296,8 @@ class TestData:
         assert proc.returncode == 0, proc.stderr
         a = log["argv"]
         i = a.index("--dataset_mixer_list")
-        data_file = a[i + 1]
-        assert data_file == f"{work}/model_output.partial/train.jsonl"
+        # A directory, not the file: grpo_fast's tool discovery refuses a file path.
+        assert a[i + 1] == f"{work}/model_output.partial/data"
         assert a[i + 2] == "2"
         assert _flag(a, "--dataset_mixer_list_splits") == "train"
         assert "openinstruct-rl: dataset: 3 rows (gsm8k 3)" in proc.stdout
@@ -300,7 +313,7 @@ class TestData:
             env={"FAKE_FAIL": "1"},
         )
         data_file = pathlib.Path(
-            log["argv"][log["argv"].index("--dataset_mixer_list") + 1]
+            log["argv"][log["argv"].index("--dataset_mixer_list") + 1], "train.jsonl"
         )
         row = json.loads(data_file.read_text().splitlines()[0])
         assert row["dataset"] == ["gsm8k", "general_rm"]

@@ -14,7 +14,7 @@ granite.build:
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
-          uri: hf:///HuggingFaceTB/SmolLM2-135M-Instruct
+          uri: hf:///ibm-granite/granite-4.0-1b
         dataset:
           uri: hf:///datasets/allenai/RLVR-GSM
       outputs:
@@ -46,9 +46,11 @@ granite.build:
                 total_episodes: 64
                 num_unique_prompts_rollout: 4
                 num_samples_per_prompt_rollout: 4
-                max_prompt_token_length: 256
+                # RLVR-GSM's prompts carry 8 worked examples: 737-888 tokens with
+                # granite-4.0-1b's chat template. grpo_fast drops every longer prompt.
+                max_prompt_token_length: 1024
                 response_length: 128
-                pack_length: 512
+                pack_length: 1280
                 async_steps: 1
                 vllm_enforce_eager: true
                 vllm_gpu_memory_utilization: 0.5

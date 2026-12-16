@@ -22,8 +22,8 @@
 #                  the step's working dir. Replaced on a re-run, so it must be
 #                  absent, empty, or a previous model (config.json at its root).
 #   --dataset      the staged dataset input: converted by openinstruct_rl_data.py
-#                  (--dataset-format) into one JSONL file next to the output and
-#                  passed as --dataset_mixer_list <file> <--dataset-samples>. Without
+#                  (--dataset-format) into <stage>/data/train.jsonl, and passed as
+#                  --dataset_mixer_list <stage>/data <--dataset-samples>. Without
 #                  it, the grpo_fast args carry --dataset_mixer_list themselves.
 #   --rm-url       the rm-server step's URL, exported as RM_API_URL for the
 #                  general_rm / general_identity_rm verifiers.
@@ -186,6 +186,11 @@ fi
 if [ -d "$out_dir" ] && [ -n "$(ls -A "$out_dir")" ] && [ ! -f "$out_dir/config.json" ]; then
   fail "output path ${out_dir} is non-empty and not a previous model (no config.json); point output_path at a new or empty directory."
 fi
+# grpo_fast adds a <pad> token when the tokenizer has none (or pads with EOS) and never
+# resizes the embeddings; a model with no spare row then dies in its first forward with
+# a CUDA index assert. Refuse it here, with the reason.
+python "${script_dir}/openinstruct_rl_model_check.py" --base-model "$base_model" \
+  || fail "the base model ${base_model} cannot be trained by grpo_fast; see the error above."
 rm -rf "$stage"
 mkdir -p "$stage"
 
@@ -219,14 +224,20 @@ fi
 # --- data ----------------------------------------------------------------------------
 data=()
 if [ -n "$dataset" ]; then
-  data_file="${stage}/train.jsonl"
+  # grpo_fast reads each --dataset_mixer_list entry twice: its tool discovery calls
+  # datasets.load_dataset(<entry>), which refuses a path to a single file, and the
+  # training loader reads a local directory the same way. So the converted file
+  # gets a directory of its own (the register step below skips it: no config.json),
+  # and the directory is what is passed.
+  data_dir="${stage}/data"
+  data_file="${data_dir}/train.jsonl"
   conv=(--input "$dataset" --output "$data_file" --format "$dataset_format"
         --identity-system-prompt "$identity_system_prompt"
         --identity-keywords "$identity_keywords"
         --identity-keyword-bonus "$identity_keyword_bonus")
   [ "$add_general_reward" = 0 ] || conv+=(--add-general-reward)
   python "${script_dir}/openinstruct_rl_data.py" "${conv[@]}" || fail "the dataset '${dataset}' could not be converted; see the error above."
-  data=(--dataset_mixer_list "$data_file" "$dataset_samples" --dataset_mixer_list_splits train)
+  data=(--dataset_mixer_list "$data_dir" "$dataset_samples" --dataset_mixer_list_splits train)
 fi
 
 # --- services --------------------------------------------------------------------------
@@ -255,6 +266,14 @@ unset RAY_ADDRESS
 ray_tmp="$(mktemp -d /tmp/ray-XXXXXX)"
 export RAY_TMPDIR="$ray_tmp"
 export WANDB_MODE=disabled
+# Upstream's launcher (mason.py, DEFAULT_ENV_VARS) sets these for every grpo_fast job.
+# vLLM's engine core sends weight-sync results that carry a torch.dtype back over its
+# msgpack channel, which refuses one unless pickle fallback is allowed; that channel
+# is local to the job (the engine's own sockets, not a network listener). A value
+# already in the environment wins.
+export VLLM_ALLOW_INSECURE_SERIALIZATION="${VLLM_ALLOW_INSECURE_SERIALIZATION:-1}"
+export VLLM_DISABLE_COMPILE_CACHE="${VLLM_DISABLE_COMPILE_CACHE:-1}"
+export RAY_CGRAPH_get_timeout="${RAY_CGRAPH_get_timeout:-300}"
 
 # --- rung watcher ----------------------------------------------------------------------
 rung_state="$(mktemp -d)"
