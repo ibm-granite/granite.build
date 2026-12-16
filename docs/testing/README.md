@@ -25,7 +25,7 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 | `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
-Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n auto --dist=loadgroup`).
+Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n logical --dist=loadgroup`).
 On Python 3.12+ coverage is measured through `sys.monitoring` (`COVERAGE_CORE=sysmon`), which is much
 cheaper than the default tracer; set `COVERAGE_CORE` yourself to override.
 
@@ -44,7 +44,7 @@ Pass any of these as `make VAR=value` to control a test run (they're `?=` defaul
 | `PYTEST_TEST_TARGETS` | `test` | The path(s) pytest runs (used by `.test`-based suites like `quick-tests`/`extended-tests`). |
 | `PYTEST_MARKERS` | per-suite | The `-m` marker expression (e.g. `"not templated_cluster and not extended"`). |
 | `GBTEST_MODE` | per-suite | `mock` or `live`. |
-| `PYTEST_NUM_TEST_PROC` | `auto` | xdist worker count (`-n`); use `0` or `1` to disable parallelism when debugging. |
+| `PYTEST_NUM_TEST_PROC` | `logical` | xdist worker count (`-n`): one worker per vCPU (`auto` counts physical cores only); use `0` or `1` to disable parallelism when debugging. |
 | `PYTEST_DIST_MODE` | `loadgroup` | xdist distribution (`--dist`). |
 | `PYTEST_COV` | `--cov --cov-report=xml` (`quick-tests`: empty) | Coverage flags; override empty (`PYTEST_COV=`) to skip coverage and the coverage gate, or set it to turn coverage on for `quick-tests`. |
 | `PYTEST_CAPTURE` | `-s` | Output capture; override empty (`PYTEST_CAPTURE=`) to let pytest capture. |

@@ -30,7 +30,10 @@ SIDECAR_IMAGE_TAG ?= $(if $(GBSERVER_SIDECAR_MONITORING_IMAGE_TAG),$(GBSERVER_SI
 SIDECAR_IMAGE_NAME_AND_TAG = ${SIDECAR_IMAGE_NAME}:${SIDECAR_IMAGE_TAG}
 
 EXTRA_BUILD_PARAM ?=
-PYTEST_NUM_TEST_PROC ?= auto
+# xdist worker count. `logical` is one worker per vCPU; xdist's `auto` counts physical
+# cores (via psutil), which starts only 2 workers on GitHub's 4-vCPU (2 cores x 2 threads)
+# ubuntu-latest runner. On machines without SMT (e.g. Apple silicon) the two are equal.
+PYTEST_NUM_TEST_PROC ?= logical
 #PYTEST_DIST_MODE ?= worksteal 	# 26 min, but faile test_build_watcher_c/gpu
 PYTEST_DIST_MODE ?= loadgroup
 # Coverage args for the .test target. Override empty (e.g. `make extended-tests PYTEST_COV=`)
