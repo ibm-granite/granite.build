@@ -21,8 +21,8 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 |---------|--------------|
 | `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure. |
 | `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not templated_cluster"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
-| `make test-standalone` | Open-source CI suite — `test/unit`, without the templated-cluster tests. |
-| `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
+| `make test-standalone` | Open-source CI suite — `test/unit` and `test/recipes`, without the templated-cluster tests. |
+| `make test-pr` / `make test-merge` | Live suites over `test/unit`, `test/recipes` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
 Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n auto --dist=loadgroup`).

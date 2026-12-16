@@ -294,7 +294,7 @@ extended-tests: check-image-tag-not-dirty ## Full suite in live mode without the
 		.test
 
 .PHONY: test-pr
-test-pr: check-image-tag-not-dirty ## The PR CI selection (unit, e2e; not extended), live
+test-pr: check-image-tag-not-dirty ## The PR CI selection (unit, recipes, e2e; not extended), live
 	# NOTE: #92 switched this target to GBTEST_MODE=mock, then it went back to live
 	# because the IBM tests it also ran needed an admin GitHub token and the
 	# IBM-backed secret manager. Those tests are gone from this repo; moving test-pr
@@ -302,14 +302,14 @@ test-pr: check-image-tag-not-dirty ## The PR CI selection (unit, e2e; not extend
 	# quick-tests runs it on every PR (GitHub Actions).
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(PR_PYTEST_MARKERS)" 		\
-		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
+		PYTEST_TEST_TARGETS="test/unit test/recipes test/e2e"	\
 		.test
 
 .PHONY: test-merge
 test-merge: check-image-tag-not-dirty ## The merge CI selection: test-pr plus the extended tests
 	$(MAKE) GBTEST_MODE=live				\
 		PYTEST_MARKERS="$(MERGE_PYTEST_MARKERS)" 	\
-		PYTEST_TEST_TARGETS="test/unit test/e2e"	\
+		PYTEST_TEST_TARGETS="test/unit test/recipes test/e2e"	\
 		.test
 
 # HF_TOKEN is required for STANDALONE live runs. In mock mode HF is mocked by
@@ -463,9 +463,9 @@ test-mock: ## All non-extended tests in mock mode
 		GBTEST_MODE=mock pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
 .PHONY: test-live
-test-live: ## test/unit in live mode, not extended
+test-live: ## test/unit and test/recipes in live mode, not extended
 	source $(VENVDIR)/bin/activate && \
-		GBTEST_MODE=live pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test/unit
+		GBTEST_MODE=live pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test/unit test/recipes
 
 .PHONY: test-live-storage
 test-live-storage: ## All non-extended tests in mock mode with live storage
@@ -475,8 +475,8 @@ test-live-storage: ## All non-extended tests in mock mode with live storage
 # --- Open-source CI targets (no credentials required) ---
 
 .PHONY: test-standalone
-test-standalone: ## Open-source CI: test/unit without a configured cluster, NATS or Docker
-	source $(VENVDIR)/bin/activate && pytest -s -m "$(STANDALONE_PYTEST_MARKERS)" --strict-markers test/unit
+test-standalone: ## Open-source CI: test/unit and test/recipes without a configured cluster, NATS or Docker
+	source $(VENVDIR)/bin/activate && pytest -s -m "$(STANDALONE_PYTEST_MARKERS)" --strict-markers test/unit test/recipes
 
 .PHONY: test-docker
 test-docker: ## The docker_required tests, not extended

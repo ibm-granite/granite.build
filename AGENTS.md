@@ -25,7 +25,7 @@ source .venv/bin/activate
 ### Running Tests
 `pytest -s test` runs the suite (live tests take their secrets from the environment or a git-ignored `.env.test`, and skip the ones that need a secret that isn't set; see `docs/testing/README.md#live-test-secrets`); narrow with the usual `test/dir`, `file.py`, or `file.py::Class::method` args. `make help` (or plain `make`) lists every target with a one-line description. The non-obvious ones:
 ```shell
-make test-pr          # live PR selection: test/unit and test/e2e, not extended (coverage + parallel)
+make test-pr          # live PR selection: test/unit, test/recipes and test/e2e, not extended (coverage + parallel)
 make test-merge       # test-pr plus the `extended` tests
 # `-setup` targets provision the venv and infra first:
 make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not templated_cluster and not extended"
