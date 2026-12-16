@@ -8,8 +8,8 @@ A reusable GRPO step: upstream Open-Instruct `grpo_fast.py` (v0.3.0), single nod
 DeepSpeed learners and vLLM engines on the same node. It is a custom-image step,
 the sibling of [openinstruct-sft](../../openinstruct-sft/skypilot/README.md): the same
 Open-Instruct pin, bases and security pins, except that this image keeps vLLM. It is
-referenced as `space://steps/train/openinstruct-rl`. Its build test runs on IBM
-BlueVela SLURM. The rm-server and code-server steps (`steps/serve/`) run from this
+referenced as `space://steps/train/openinstruct-rl`. Its build test runs on a
+SLURM site. The rm-server and code-server steps (`steps/serve/`) run from this
 image too. The framework it follows is described in
 [steps/README.md](../../../README.md).
 

@@ -9,7 +9,7 @@ User documentation is [USAGE.md](USAGE.md), published as the step's README.md.
 | `step-template.yaml` | The SERVICE step: config, I/O, the launcher's `run`, the monitor. |
 | `macros/validate.j2` | Render-time config checks (`raise_error`), pulled in by `gb-include`. |
 | `src/service.sh` | The SERVICE lifecycle: start, health gate, publish the URL, hold. Shipped with `file_mounts: {src: src}`. |
-| `test/` | Render, lifecycle and fixture tests; the BlueVela build test. |
+| `test/` | Render, lifecycle and fixture tests; the SLURM build test. |
 | `test-data/slurm-templated/` | The build test's fixture: serve, consume, tear down. |
 
 ## No image of its own
@@ -52,7 +52,7 @@ Why it is shaped the way it is:
 | `test_skypilot_serve_rm_server_render.py` | Contract (SERVICE, I/O, image = the openinstruct-rl tag), the run block's argv to `service.sh`, the run-time guards, the validation refusals. |
 | `test_rm_server_service_sh.py` | `service.sh` against a real `http.server`: markers and their order, death before health, health timeout, death while held, lifetime cap, stop file (and a stale one), TERM/INT before and after health, argument refusals. |
 | `test_rm_server_fixture.py` | The cluster fixture renders through validation, wires serve -> probe -> teardown, and its probe works against a stand-in RM. |
-| `slurm-templated/test_skypilot_slurm_templated_serve_rm_server.py` | The build test (`extended`, `ibm`): `make test TESTS=test/slurm-templated`. |
+| `slurm-templated/test_skypilot_slurm_templated_serve_rm_server.py` | The build test (`extended`, `templated_cluster`): `make test TESTS=test/slurm-templated`. |
 
 Run the fast ones with:
 

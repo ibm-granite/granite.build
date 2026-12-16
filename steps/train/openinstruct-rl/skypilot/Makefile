@@ -13,7 +13,7 @@ STEP_NAME := openinstruct-rl
 REGISTRY ?= quay.io/granitebuild
 
 # The image tag. A stable version instead of the per-commit git SHA, for the reasons
-# the openinstruct-sft Makefile gives (a large image, cached per tag on BlueVela).
+# the openinstruct-sft Makefile gives (a large image, cached per tag by the site's image cache).
 # Bump the suffix when the Dockerfile, patches/ or src/ changes; the prefix with the
 # Open-Instruct pin.
 IMAGE_VERSION ?= oi-v0.3.0-6

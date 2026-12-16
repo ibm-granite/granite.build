@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-openinstruct-rl
-  # GRPO on IBM BlueVela over SLURM. SUCCESS proves the SLURM path: separate hfpull
+  # GRPO on a SLURM site. SUCCESS proves the SLURM path: separate hfpull
   # steps stage the base model AND the dataset onto shared storage, the image runs
   # under Pyxis from the environment's shared .sqsh cache, the step converts the
   # bound dataset (upstream's native format: allenai/RLVR-GSM, scored by the gsm8k

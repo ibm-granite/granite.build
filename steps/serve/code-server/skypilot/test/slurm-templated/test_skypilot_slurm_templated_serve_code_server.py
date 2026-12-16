@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""code-server end to end on IBM BlueVela SLURM: serve, consume, tear down.
+"""code-server end to end on a SLURM site: serve, consume, tear down.
 
 SUCCESS proves the SERVICE lifecycle: Open-Instruct's code-execution API runs
 from the openinstruct-rl image on a CPU node, the code_url binding is published
@@ -10,9 +10,13 @@ passing, failing and stdio programs through the server (and checks the job's
 environment does not reach them), and the teardown target downs the server's
 cluster.
 
-IBM infrastructure through the local space, so marked `ibm`. Skips without the
-BlueVela granitebuild SSH key, and in CI/CD. Needs the openinstruct-rl image
-published at the tag in step-template.yaml's image_id.
+**Real cluster.** Extended-suite only, marked ``templated_cluster``, and skipped until
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and
+in CI. The environment authenticates with the space secret its parameter
+file's ``SSH_KEY_SECRET`` names, so the space this test runs in must hold that
+secret.
+Needs the openinstruct-rl image published at the tag in step-template.yaml's
+image_id.
 """
 
 from pathlib import Path
@@ -25,7 +29,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only

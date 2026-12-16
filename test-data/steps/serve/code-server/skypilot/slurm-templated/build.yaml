@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-code-server
-  # The code-server SERVICE on IBM BlueVela over SLURM, with a consumer and a
+  # The code-server SERVICE on a SLURM site, with a consumer and a
   # teardown. SUCCESS proves the whole lifecycle: Open-Instruct's code-execution API
   # runs from the openinstruct-rl image on a CPU node under Pyxis, the step publishes
   # code_url (mem://) only after /health answers, together with code_token_file, the

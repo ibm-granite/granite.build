@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-rm-server
-  # The rm-server SERVICE on IBM BlueVela over SLURM, with a consumer and a teardown.
+  # The rm-server SERVICE on a SLURM site, with a consumer and a teardown.
   # SUCCESS proves the whole lifecycle: an hfpull stages the reward model, the
   # openinstruct-rl image runs rm_server.py on one GPU under Pyxis, the step publishes
   # rm_url (mem://) only after /health answers, a CPU consumer in ANOTHER allocation
