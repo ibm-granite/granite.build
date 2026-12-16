@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import json
 import logging
 import os
@@ -13,9 +14,22 @@ from gbcli.utils.gbconstants import BUILD_PARAMETERS_APPLIED_FILE
 logger = logging.getLogger(__name__)
 
 
-def apply_parameters(contents, params, params_from_file, build_folder_path):
-    """Replace parameters given in the format etc. 'name=xyz, name0.name1=abc, name1.name3=def'"""
-    template = Template(
+@functools.lru_cache(maxsize=16)
+def _build_template(contents: str) -> Template:
+    """Compile a build file's text as a parameter template, cached on the text.
+
+    Compiling a large build.yaml costs far more than rendering it, and the same text
+    is often rendered many times with different parameters (a test grid, or a CLI
+    session rendering one recipe repeatedly). A compiled Template holds no render
+    state, so one instance can be rendered any number of times.
+
+    :param contents: the build file's text, with ``$${...}`` variables and
+        ``<% ... %>`` blocks.
+    :returns: the compiled template, rendering undefined names as errors.
+    :raises jinja2.exceptions.TemplateSyntaxError: when ``contents`` is not a valid
+        template (not cached, so a fixed file compiles again).
+    """
+    return Template(
         contents,
         undefined=StrictUndefined,
         variable_start_string="$${",
@@ -23,6 +37,26 @@ def apply_parameters(contents, params, params_from_file, build_folder_path):
         block_start_string="<%",
         block_end_string="%>",
     )
+
+
+def apply_parameters(contents, params, params_from_file, build_folder_path):
+    """Render a build file's text with its parameters.
+
+    The parameters are ``params_from_file`` with each ``params`` entry
+    (``name=xyz``, ``name0.name1=abc``, ...) applied over it; when there are any,
+    they are also written to ``BUILD_PARAMETERS_APPLIED_FILE`` in
+    ``build_folder_path``. The compiled template is cached on ``contents``
+    (``_build_template``), so rendering the same text again only re-renders it.
+
+    :param contents: the build file's text.
+    :param params: ``key=value`` overrides; a dotted key sets a nested value.
+    :param params_from_file: the parameters read from the parameter files (updated
+        in place by ``params``).
+    :param build_folder_path: directory to write the applied parameters to.
+    :returns: the rendered text.
+    :raises jinja2.exceptions.UndefinedError: when the text uses an undefined name.
+    """
+    template = _build_template(contents)
     params_dict = parse_params(params, params_from_file)
     try:
         params_replacement = template.render(params_dict)

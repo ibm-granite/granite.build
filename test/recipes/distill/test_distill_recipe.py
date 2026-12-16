@@ -14,6 +14,8 @@ and the steps' schemas.
 """
 
 import ast
+import copy
+import functools
 import pathlib
 import re
 import sys
@@ -97,17 +99,41 @@ _BENCHMARK = re.compile(r"^(eval-.+-ck\d+|export-(sage|bfcl)-ck\d+|export-combin
 # ─── Rendering ────────────────────────────────────────────────────────────────
 
 
+# libyaml's loader when PyYAML has it: the grid parses a rendered build per case.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+@functools.cache
+def _layered_cached(layers):
+    """load_layered_params for ``layers``, read once per run.
+
+    The layers are committed recipe files, unchanged during a run, and parsing them
+    is a large part of each render; use ``_layered``, which copies the result.
+
+    :param layers: tuple of parameter-file paths, in layering order.
+    :returns: the merged parameters.
+    """
+    from gbcli.services.service_build import load_layered_params
+
+    return load_layered_params(str(_BUILD), [str(l) for l in layers])
+
+
 def _layered(*layers):
     """Merge parameter files in order, later layers replacing a key whole.
 
     The same loader `gb build start` uses (load_layered_params, from the
     layered --param-file work, ibm-granite/granite.build#663), so the tests
     exercise the recipe exactly as the CLI layers it; --param overrides are
-    applied after this by apply_parameters.
+    applied after this by apply_parameters. Returns a fresh copy of a cached
+    load (``_layered_cached``): apply_parameters updates the dict it is given.
     """
-    from gbcli.services.service_build import load_layered_params
+    return copy.deepcopy(_layered_cached(layers))
 
-    return load_layered_params(str(_BUILD), [str(l) for l in layers])
+
+@functools.cache
+def _build_text():
+    """The recipe's build.yaml text, read once per run."""
+    return _BUILD.read_text(encoding="utf-8")
 
 
 def _render_text(tmp_path, *layers, **params):
@@ -116,13 +142,12 @@ def _render_text(tmp_path, *layers, **params):
     by the recipe (the mem:// URIs collide without it), so a test that does not
     care gets a default; the refusal itself is tested separately."""
     params.setdefault("RUN_NAME", "test-run")
-    contents = _BUILD.read_text(encoding="utf-8")
     cli = [f"{k}={v}" for k, v in params.items()]
-    return apply_parameters(contents, cli, _layered(_SITE, *layers), str(tmp_path))
+    return apply_parameters(_build_text(), cli, _layered(_SITE, *layers), str(tmp_path))
 
 
 def _render(tmp_path, *layers, **params):
-    return yaml.safe_load(_render_text(tmp_path, *layers, **params))
+    return yaml.load(_render_text(tmp_path, *layers, **params), Loader=_YAML_LOADER)
 
 
 def _targets(rendered):
@@ -891,6 +916,22 @@ def test_every_renderer_arm_has_a_config_the_recipe_accepts(tmp_path, arm):
     pytest.fail(f"the recipe refuses LOSS_ARM={arm} in every grid config")
 
 
+@functools.cache
+def _logit_distill_step():
+    """The logit-distill step template's config defaults and its compiled gold
+    launcher ``run`` template, parsed and compiled once per run.
+
+    The caller must copy the config before changing it; the Template holds no
+    render state, so it can be shared.
+
+    :returns: (the template's ``config`` dict, the launcher's ``run`` Template).
+    """
+    template = _STEP_SCHEMAS["space://steps/train/distill/logit-distill"]
+    step = yaml.load(template.read_text(encoding="utf-8"), Loader=_YAML_LOADER)
+    launcher = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"]
+    return step["config"], jinja2.Template(launcher["run"])
+
+
 def _logit_distill_renders(tmp_path, rendered):
     """Run the logit-distill step's render_gold_config.py exactly as its run script
     calls it for this recipe's train target, and return the gold config it writes.
@@ -908,11 +949,10 @@ def _logit_distill_renders(tmp_path, rendered):
     from gbserver.utils.filesystem import merge_dicts
 
     template = _STEP_SCHEMAS["space://steps/train/distill/logit-distill"]
-    step = yaml.safe_load(template.read_text(encoding="utf-8"))
-    config = merge_dicts(step["config"], _config(rendered, "train"))
+    step_config, run_template = _logit_distill_step()
+    config = merge_dicts(copy.deepcopy(step_config), _config(rendered, "train"))
     config["gold_config"]["verify_trainer_accepts_keys"] = False
     config["gold_config"]["check_corpus_tokenizer"] = False
-    launcher = step["environment_configs"]["Skypilot"]["launchers"]["gold"]["config"]
     bindings = {
         "student": {"binding": {"path": "/models/student"}},
         "teacher": {"binding": {"path": "/models/teacher"}},
@@ -920,7 +960,7 @@ def _logit_distill_renders(tmp_path, rendered):
     }
     if config["gold_config"].get("vllm_num_servers", 0):
         bindings["vllm"] = {"binding": {"state": "http://rollout:8000"}}
-    script = jinja2.Template(launcher["run"]).render(config=config, bindings=bindings)
+    script = run_template.render(config=config, bindings=bindings)
     start = script.index(
         '"$PYBIN" "$DISTILL_HOME/steps/logit-distill/render_gold_config.py"'
     )
