@@ -19,13 +19,23 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 
 | Command | What it runs |
 |---------|--------------|
-| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure. |
+| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure, no coverage unless `PYTEST_COV` is given. |
 | `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not templated_cluster"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
 | `make test-standalone` | Open-source CI suite — `test/unit`, without the templated-cluster tests. |
 | `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
-Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n auto --dist=loadgroup`).
+The `.test`-based suites (`quick-tests`, `extended-tests`, `test-pr`, `test-merge`) call `pytest` with
+coverage and `pytest-xdist` (`-n logical --dist=loadgroup`); `test-standalone` and `py-test` run plain
+`pytest -s`, with neither. In the `.test`-based suites, on Python 3.12+, coverage is measured through
+`sys.monitoring` (`COVERAGE_CORE=sysmon`), which is much cheaper than the default tracer; set
+`COVERAGE_CORE` yourself to override.
+
+`quick-tests` is the exception among them: it skips coverage (and the coverage gate) to stay fast, unless you pass
+`PYTEST_COV` yourself, e.g. `make quick-tests PYTEST_COV="--cov --cov-report=xml"`. The PR workflow
+(`ci.yml`) runs plain `make quick-tests`; coverage and the `--fail-under=$(MIN_COVERAGE)` gate are enforced
+by the nightly `make extended-tests` run (`nightly-tests.yml`), so a coverage drop shows up there rather
+than on the PR.
 
 ### Overriding test macros
 
@@ -36,9 +46,9 @@ Pass any of these as `make VAR=value` to control a test run (they're `?=` defaul
 | `PYTEST_TEST_TARGETS` | `test` | The path(s) pytest runs (used by `.test`-based suites like `quick-tests`/`extended-tests`). |
 | `PYTEST_MARKERS` | per-suite | The `-m` marker expression (e.g. `"not templated_cluster and not extended"`). |
 | `GBTEST_MODE` | per-suite | `mock` or `live`. |
-| `PYTEST_NUM_TEST_PROC` | `auto` | xdist worker count (`-n`); use `0` or `1` to disable parallelism when debugging. |
+| `PYTEST_NUM_TEST_PROC` | `logical` | xdist worker count (`-n`): one worker per vCPU (`auto` counts physical cores only); use `0` or `1` to disable parallelism when debugging. |
 | `PYTEST_DIST_MODE` | `loadgroup` | xdist distribution (`--dist`). |
-| `PYTEST_COV` | `--cov --cov-report=xml` | Coverage flags; override empty (`PYTEST_COV=`) to skip coverage. |
+| `PYTEST_COV` | `--cov --cov-report=xml` (`quick-tests`: empty) | Coverage flags; override empty (`PYTEST_COV=`) to skip coverage and the coverage gate, or set it to turn coverage on for `quick-tests`. |
 | `PYTEST_CAPTURE` | `-s` | Output capture; override empty (`PYTEST_CAPTURE=`) to let pytest capture. |
 | `ARGS` | `test` | For `make py-test` only — passed straight to `pytest` (paths, `-k`, etc.). |
 

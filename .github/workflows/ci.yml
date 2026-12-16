@@ -104,6 +104,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+          # Cache pip's download cache (~/.cache/pip, which the venv's pip shares), so
+          # `make quick-tests-setup` reuses wheels instead of downloading them each run.
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install quick test dependencies
         run: |
@@ -140,6 +144,8 @@ jobs:
           path: ~/.cache/ci-docker-images
           key: ${{ steps.docker-images-cache.outputs.cache-primary-key }}
 
+      # quick-tests skips coverage by default (it added ~40% to this step). The nightly
+      # extended-tests run (nightly-tests.yml) collects coverage and enforces the gate.
       - name: Run quick tests
         run: make quick-tests
 
