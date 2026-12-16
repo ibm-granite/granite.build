@@ -54,7 +54,11 @@ def apply_parameters(contents, params, params_from_file, build_folder_path):
         in place by ``params``).
     :param build_folder_path: directory to write the applied parameters to.
     :returns: the rendered text.
+    :raises jinja2.exceptions.TemplateSyntaxError: when the text is not a valid
+        template.
     :raises jinja2.exceptions.UndefinedError: when the text uses an undefined name.
+    :raises Exception: when a ``params`` entry is not ``key=value``, or a dotted key
+        runs through a value that is not a mapping.
     """
     template = _build_template(contents)
     params_dict = parse_params(params, params_from_file)

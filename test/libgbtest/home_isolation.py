@@ -155,6 +155,11 @@ def _isolate_gbcli_contexts(request, monkeypatch, tmp_path_factory):
     if request.node.get_closest_marker("live_deployment_config") is None:
 
         def unavailable(server):
+            """Stand in for fetch_deployment_config: no server is reachable.
+
+            :param server: the server URL the context would fetch from.
+            :raises context.ContextError: always.
+            """
             raise context.ContextError(
                 f"(isolated tests) no deployment config: {server}"
             )

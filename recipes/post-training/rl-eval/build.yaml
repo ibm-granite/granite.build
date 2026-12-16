@@ -24,7 +24,7 @@
 #      (CPU)             (GPU, or GPU then CPU)   (CPU)
 #
 # THE CATALOG AND EVAL BLOCKS ARE THE SFT RECIPE'S OWN TEXT, copied between their
-# markers; test/unit/recipes/test_post_training_eval_block.py holds the copies
+# markers; test/recipes/post-training/test_post_training_eval_block.py holds the copies
 # byte-identical. The adopt target is sft-eval's.
 #
 # Two templating layers meet in this file: the CLI resolves the dollar-dollar-brace

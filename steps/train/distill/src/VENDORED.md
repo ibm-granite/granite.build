@@ -301,7 +301,7 @@ check-config --form trainer|step`, default `trainer`):
   renderer's refusal: `" uld"`, `"Uld"` and `"ULD"` included. It is not normalised (the
   distill recipe trims and lowercases `LOSS_ARM`, but a step block goes to the renderer as
   it is). The list is a table in masking.py (`_STEP_LOSS_ARMS`), kept equal to `LOSS_ARMS`
-  by a test that CI runs (`test/unit/recipes/test_distill_recipe.py`). An arm the renderer
+  by a test that CI runs (`test/recipes/distill/test_distill_recipe.py`). An arm the renderer
   refuses outright (`adaptive_kld`; its `REJECTED_LOSS_ARMS`, kept equal by the same test)
   is reported with the reason the renderer states, not as one more unknown value.
 - A step block's `vllm_num_servers` is read as the template renders it, unquoted, and as

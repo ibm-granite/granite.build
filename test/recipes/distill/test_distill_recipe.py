@@ -132,7 +132,10 @@ def _layered(*layers):
 
 @functools.cache
 def _build_text():
-    """The recipe's build.yaml text, read once per run."""
+    """The recipe's build.yaml text, read once per run.
+
+    :returns: the text of recipes/distill/distill/build.yaml.
+    """
     return _BUILD.read_text(encoding="utf-8")
 
 
@@ -713,7 +716,7 @@ def test_every_config_the_recipe_accepts_the_step_renderer_accepts(tmp_path, par
 def test_check_configs_step_arms_are_the_renderers():
     """masking.py check-config's list of a step block's arms (#795) is the step
     renderer's LOSS_ARMS, plus "". Here as well as in the step's own suite, because CI
-    runs test/unit and not the steps' suites. masking imports without trl."""
+    runs test/recipes and not the steps' suites. masking imports without trl."""
     sys.path.insert(0, str(_STEPS / "train/distill/src"))
     from gb_steps_post_training.distillation import masking
 
@@ -723,7 +726,7 @@ def test_check_configs_step_arms_are_the_renderers():
 def test_check_configs_rejected_arms_are_the_renderers():
     """masking.py check-config's table of arms the renderer refuses outright, with the
     reasons it reports for them (#795), is the step renderer's REJECTED_LOSS_ARMS. Here
-    as well as in the step's own suite, because CI runs test/unit and not the steps'
+    as well as in the step's own suite, because CI runs test/recipes and not the steps'
     suites. masking imports without trl."""
     sys.path.insert(0, str(_STEPS / "train/distill/src"))
     from gb_steps_post_training.distillation import masking
@@ -1103,7 +1106,7 @@ def _all_renders(tmp_path):
 
 
 def test_every_step_uri_is_expected(tmp_path):
-    raw = _BUILD.read_text(encoding="utf-8")
+    raw = _build_text()
     uris = set(re.findall(r"step_uri:\s*\"?([^\s\"]+)", raw))
     assert uris == set(_STEP_SCHEMAS)
     assert not any(u.startswith("space://steps/distill/") for u in uris)
@@ -1304,7 +1307,7 @@ def test_a_single_file_dataset_is_used_as_is(tmp_path):
     # alone would keep the empty string.
     site["RUN_NAME"] = site.get("RUN_NAME") or "test-run"
     site["DATASET_SPLITS"] = []
-    contents = _BUILD.read_text(encoding="utf-8")
+    contents = _build_text()
     targets = _targets(
         yaml.safe_load(apply_parameters(contents, [], site, str(tmp_path)))
     )
@@ -1479,7 +1482,7 @@ def _cli_env():
 
 
 def test_every_value_is_defined():
-    source = _BUILD.read_text(encoding="utf-8")
+    source = _build_text()
     undeclared = meta.find_undeclared_variables(_cli_env().parse(source))
     # The deliberate render failures: an undefined name that says what is wrong.
     undeclared = {v for v in undeclared if "_must_" not in v and "_needs_" not in v}
@@ -1488,7 +1491,7 @@ def test_every_value_is_defined():
 
 
 def test_every_parameter_is_read():
-    source = _BUILD.read_text(encoding="utf-8")
+    source = _build_text()
     undeclared = meta.find_undeclared_variables(_cli_env().parse(source))
     for layer in (_PARAMS, _SMOKE):
         unread = set(_yaml(layer)) - undeclared
