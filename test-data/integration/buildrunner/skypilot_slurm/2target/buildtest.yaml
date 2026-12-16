@@ -1,5 +1,5 @@
 # YAML-driven spec for
-# test/integration/buildrunner/skypilot_slurm/test_skypilot_slurm_mem_2target.py.
+# test/integration/buildrunner/skypilot_slurm/test_skypilot_slurm_2target.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
 # Two bash-step targets on the SkyPilot SLURM environment. `second` binds

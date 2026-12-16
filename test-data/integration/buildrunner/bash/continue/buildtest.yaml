@@ -1,5 +1,5 @@
 # Fixture for the build-continuation-with-target-reuse test
-# (test/integration/buildrunner/bash/test_buildrunner_continue.py).
+# (test/integration/buildrunner/bash/test_buildrunner_restart.py).
 #
 # build_yaml defaults to ./build.yaml (sibling) when omitted.  The build's single
 # target succeeds, so Phase 1 ends SUCCESS; the test then marks it FAILED and

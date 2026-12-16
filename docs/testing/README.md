@@ -277,10 +277,10 @@ test/
 │   │                      #   {lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
 │   ├── buildwatcher/      # build watcher
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
-│   ├── lineage/           # lineage
+│   ├── lineage/           # OpenLineage service
 │   ├── messaging/         # NATS / RabbitMQ messaging
 │   ├── node_health/       # node-health / node-failure handling
-│   └── utils/             # integration-level utility tests
+│   └── utils/             # user-spaces listing (gbserver.spaces)
 └── e2e/                   # end-to-end
 ```
 
