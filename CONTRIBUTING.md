@@ -176,21 +176,35 @@ Every commit must be signed off under the [Developer Certificate of Origin](http
 Signed-off-by: Your Name <you@example.com>
 ```
 
-The DCO check runs on every pull request. It fails if a commit has no trailer, or if the trailer's name and email don't match the commit's author. To add missing trailers:
+The DCO check runs on every pull request. It fails if a commit has no trailer, or if the trailer's name and email don't match the commit's author.
+
+The fixes below rewrite your branch's commits, so they rebase onto this repository's `main`: that range is exactly your pull request's commits, however many there are and even if you merged `main` into your branch. Your fork's `main` may be behind, so add this repository as a remote once:
 
 ```bash
-git commit --amend -s --no-edit      # the last commit
-git rebase --signoff HEAD~3          # the last 3 commits; use your pull request's commit count
+git remote add upstream https://github.com/ibm-granite/granite.build.git
+```
+
+To add missing trailers:
+
+```bash
+git commit --amend -s --no-edit      # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase --signoff upstream/main
 git push --force-with-lease
 ```
 
 If the author doesn't match, set `user.name` and `user.email` to the identity you sign off with, then rewrite the author too:
 
 ```bash
-git commit --amend --no-edit --reset-author -s                              # the last commit
-git rebase HEAD~3 --exec 'git commit --amend --no-edit --reset-author -s'   # the last 3 commits
+git commit --amend --no-edit --reset-author -s   # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase upstream/main --exec 'git commit --amend --no-edit --reset-author -s'
 git push --force-with-lease
 ```
+
+Rebasing also moves your branch onto the latest `main`, so resolve any conflicts it stops on (`git rebase --continue`).
 
 ## Reporting Issues
 
