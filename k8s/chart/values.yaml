@@ -34,7 +34,6 @@ deploymentSettings:
   GBSERVER_HF_RESOURCE_GROUP_SUFFIX: ""
   GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS: ""
   GBSERVER_FILES_ENVIRONMENT: ""           # LSF environment the /files API serves; unset disables it
-  GBSERVER_FILES_BASE: ""                  # default /proj
   GBSERVER_FILES_SPACE_NAME: ""            # default public
   GB_GH_DOMAIN: ""                         # GitHub host of the space repos (default github.com)
   # Lineage (W&B): the provider defaults to wandb on a shared server.

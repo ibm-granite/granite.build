@@ -169,7 +169,7 @@ cd frontend && yarn dev       # proxies /api/* to gbserver at :8080 (no CORS)
 
 ### Agent Chat
 
-A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rolled agentic tool-calling loop that calls gbmcp's tools on the user's behalf, against either Claude directly or any OpenAI-compatible model API (RITS, Ollama, etc.).
+A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rolled agentic tool-calling loop that calls gbmcp's tools on the user's behalf, against either Claude directly or any OpenAI-compatible model API.
 
 - **Backend**: `src/gb_ui_backend/api/chat.py` (`/api/analytics/chat/{status,stream,stop,confirm}`) + `src/gb_ui_backend/services/chat_agents/` — `tool_loop_backend.py` (the loop itself), `providers/{anthropic_provider,openai_compat_provider}.py`, `dashboard_tools.py`, `gbmcp_policy.py`, `tool_registry.py`, `ui_actions.py`.
 - **Frontend**: `frontend/packages/ui-core/components/ChatWidget.tsx` + `.module.scss`, `frontend/packages/ui-core/api/chat.ts`, `frontend/packages/ui-core/lib/sse.ts` (SSE stream parsing for `chat.ts`'s streaming responses).
@@ -205,8 +205,10 @@ A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rol
 | `GB_UI_DATABASE_CONNECT_ARGS` | gbserver env (internal) | JSON `create_async_engine()` connect args, set by gbserver when the SQL store needs TLS (carries the cert path — `ssl.SSLContext` isn't JSON-serializable). Not hand-set. |
 | `GB_UI_GBSERVER_DB_URL` | gbserver env | gbserver's own DB for richer analytics. Auto-set to gbserver's SQLite file when unset and storage is sqlite. |
 | `GB_UI_GBSERVER_URL` | analytics env | gbserver URL for the dev-mode startup banner (default: `http://localhost:8080`) |
-| `GB_UI_LLM_BASE_URL` / `GB_UI_LLM_API_KEY` | analytics env | OpenAI-compatible endpoint + key for AI analysis |
-| `GB_UI_CHAT_LLM_BASE_URL` / `GB_UI_CHAT_LLM_API_KEY` | analytics env | Agent Chat's OpenAI-compatible endpoint + key. Falls back to `GB_UI_LLM_BASE_URL`/`GB_UI_LLM_API_KEY` if unset |
+| `GB_UI_LLM_BASE_URL` / `GB_UI_LLM_API_KEY` | analytics env | OpenAI-compatible endpoint for AI analysis (disabled if the URL is unset) + optional key (empty sends no auth header) |
+| `GB_UI_LLM_API_KEY_HEADER` | analytics env | Header carrying the key (default `Authorization`, sent as `Bearer <key>`; any other name sends the bare key) |
+| `GB_UI_LLM_URL_LAYOUT` | analytics env | `openai` (default, `<base_url>/v1/chat/completions`) or `slug-prefixed` (`<base_url>/<slug>/v1/chat/completions`) |
+| `GB_UI_CHAT_LLM_BASE_URL` / `GB_UI_CHAT_LLM_API_KEY` / `GB_UI_CHAT_LLM_API_KEY_HEADER` / `GB_UI_CHAT_LLM_URL_LAYOUT` | analytics env | Agent Chat's own OpenAI-compatible endpoint. Unset, the base URL falls back to `GB_UI_LLM_BASE_URL`; the key, header and layout fall back to their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL` is unset too, else take the defaults (no key) |
 | `GB_UI_CHAT_PROVIDER` | analytics env | `openai_compatible` or `anthropic` — overrides Agent Chat's provider auto-detection |
 | `GB_UI_CHAT_MODEL` | analytics env | Model identifier passed to Agent Chat's active provider (meaning is provider-specific) |
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | analytics env | Enables Agent Chat's Anthropic provider — standard Anthropic SDK vars, deliberately not `GB_UI_`-prefixed |

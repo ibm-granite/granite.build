@@ -291,6 +291,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
+  POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
+  `proj_<folder>`. A `FolderResolver` registered in the
+  `gbserver.environment_files_resolvers` entry-point group under the environment's name now
+  maps them (see [Plugins](docs/plugins/README.md#files-folder-resolvers)); with none, every
+  folder is the uniform 404. A server that sees no resolver for its files environment logs a
+  warning once. `files_base` (`GBSERVER_FILES_BASE`) is removed. **Upgrade:** a deployment
+  serving `/files` must install a resolver for its `GBSERVER_FILES_ENVIRONMENT`.
 - **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
   `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
   a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
@@ -302,6 +310,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/shared/gb/...` paths that exist on no cluster: override them for your site.
   `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
   set it to your site's build tree.
+- **UI backend LLM endpoint style is configured, not inferred from the hostname (#996)**:
+  `LLMClient` no longer switches its auth header and URL layout on a hostname match.
+  `GB_UI_LLM_API_KEY_HEADER` (default `Authorization`, sent as `Bearer <key>`; any other
+  name sends the bare key) and `GB_UI_LLM_URL_LAYOUT` (`openai`, the default, or
+  `slug-prefixed` for `<base_url>/<slug>/v1/chat/completions`) set them. The API key is now
+  optional: the base URL alone enables AI analysis and chat, and an empty key sends no auth
+  header. Under `openai` the model name is sent unchanged, so `name:tag` is no longer split
+  as `slug:name`. `GB_UI_CHAT_LLM_API_KEY` and the new `GB_UI_CHAT_LLM_API_KEY_HEADER` /
+  `_URL_LAYOUT` follow their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL`
+  is unset, so a separate chat endpoint never receives the analysis key. **Breaking** for a
+  deployment that relied on the hostname match (set both settings) or that gave chat its own
+  base URL but no key (set `GB_UI_CHAT_LLM_API_KEY`). Also **Breaking**, since the key is
+  optional: with `GB_UI_LLM_BASE_URL` set but no key, AI analysis now calls the endpoint
+  (clearing the key no longer disables it: unset the URL or set
+  `GB_UI_AI_ANALYSIS_ENABLED=false`), and with `GB_UI_CHAT_PROVIDER` unset, chat now picks
+  that endpoint over Anthropic (set `GB_UI_CHAT_PROVIDER=anthropic` to keep Claude).
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
@@ -1054,6 +1078,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `recipes/post-training/` recipes on SLURM. The native `Lsf` environment template and its
   `command` step stay.
 
+- **The LSF job wrapper's helm values merge (#1031).** Every LSF step merged its values files
+  into `output-values.yaml`, which nothing read, in a conda env
+  (`LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`) that defaulted to a path on one cluster. The
+  merge, its script, the LSF copies of the values files, and `LLMB_LSF_HELM_MERGE_SCRIPT_PATH`
+  and `LLMB_LSF_ASSET_MERGED_VALUES_PATH` are gone, so LSF sites no longer need that env.
 - **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
   k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
   couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /
