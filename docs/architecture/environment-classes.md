@@ -43,7 +43,9 @@ Methods are discovered by prefix using `get_fns_with_prefix()`. The suffixes (e.
 > prefer `"default"` (or unset). A non-`default` value is accepted for backwards
 > compatibility; outside k8s it logs a deprecation warning at pull/push time (via
 > `Environment._warn_non_default_mode`). A store type with no `pullasset_*` /
-> `pushasset_*` method on the class fails at dispatch with an unsupported-store error.
+> `pushasset_*` method on the class fails with an unsupported-store error: at build validation
+> (`Build.validate` → `Environment.unsupported_store_error`), and again at dispatch
+> (`Environment._asset_handler`) for an output whose templated URI couldn't be routed then.
 
 #### Lifecycle Ordering
 

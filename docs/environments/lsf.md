@@ -127,7 +127,7 @@ assetstores:
 ```
 
 `s3://` and `cos://` assetstores are not supported on `Lsf`: a build that reads or writes one
-fails with an unsupported-store error. Use a SkyPilot environment (its `s3pull`/`s3push`
+fails build validation with an unsupported-store error. Use a SkyPilot environment (its `s3pull`/`s3push`
 steps) for S3-compatible object storage.
 
 ## Built-in steps

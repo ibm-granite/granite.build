@@ -1555,6 +1555,38 @@ class Environment(ABC):
         """
         return asset_uri_exists(self.supported_assetstores, uri)
 
+    def unsupported_store_error(self: Self, uri: URI, direction: str) -> Optional[str]:
+        """Say why this environment can't pull/push ``uri``, if its store has no handler.
+
+        Lets build validation reject an unsupported store (e.g. ``cos://`` on
+        K8s/LSF) when the build is submitted, rather than when the target starts
+        (pull) or after its workload finishes (push). Resolves the store as
+        dispatch does (:meth:`_get_storeconfig`) and reuses the dispatch error
+        (:meth:`_asset_handler`), so the two can't drift apart.
+
+        :param uri: the input or output URI.
+        :param direction: ``"pull"`` (an input) or ``"push"`` (an output).
+        :returns: the unsupported-store message, or None when the store has a
+            handler or no declared store matches ``uri`` (left to dispatch).
+        :raises ValueError: if ``direction`` is neither ``"pull"`` nor ``"push"``.
+        """
+        handlers = {"pull": self.pullasset_types, "push": self.pushasset_types}
+        if direction not in handlers:
+            raise ValueError(f"direction must be 'pull' or 'push', not {direction!r}")
+        assetstore, _ = self._get_storeconfig(uri)
+        if assetstore is None:
+            return None
+        try:
+            Environment._asset_handler(
+                handlers[direction],
+                assetstore.type.lower(),
+                direction,
+                type(self).__name__,
+            )
+        except ValueError as e:
+            return str(e)
+        return None
+
     @classmethod
     def load_declared_assetstores(
         cls: Type[Self], environment_uri: str, context: Optional[str] = None

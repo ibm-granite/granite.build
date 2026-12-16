@@ -167,8 +167,11 @@ URI scheme), not by `mode`, so `mode` is not meaningful in any environment. Decl
 compatibility; outside k8s it logs a deprecation warning at pull/push time (via
 `Environment._warn_non_default_mode`).
 
-A store type the environment class has no handler for fails at dispatch with an unsupported-store
-error naming the environment and the supported types. In particular, `cos://` / `s3://` stores are
+An input or output on a store type the environment class has no handler for fails build
+validation, before any target launches, with an unsupported-store error naming the environment
+and the supported types. An output URI is matched on its literal prefix before the first
+template tag; one with no literal scheme (e.g. `{{ ROOT }}/x`) gets the same error when its
+push runs instead. In particular, `cos://` / `s3://` stores are
 supported only on SkyPilot (`s3pull` / `s3push`), not on K8s or LSF.
 
 Each store type is implemented by a `pullasset_*` / `pushasset_*` method on the environment class — some

@@ -128,5 +128,5 @@ assetstores:
       - mode: default
         config: {}
   # s3:// and cos:// stores are not supported on native LSF; a build that names
-  # one fails at dispatch with an unsupported-store error.
+  # one fails build validation with an unsupported-store error.
   # mem:// and env:// are registered for every environment by the base class.

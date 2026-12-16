@@ -59,7 +59,7 @@ assetstores:
 ```
 
 `s3://` and `cos://` assetstores are not supported on `K8s`: a build that reads or writes one
-fails with an unsupported-store error.
+fails build validation with an unsupported-store error.
 
 ### Retry strategies
 
