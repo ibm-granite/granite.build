@@ -32,7 +32,12 @@ _ENV = StepEnvironmentTypeConfig.model_validate(
 _MIX = {"allenai/RLVR-GSM": 64}
 _BASE = {"base_model": {"binding": {"path": "/staged/base it's"}}}
 _DATA = {"dataset": {"binding": {"path": "/staged/ds"}}}
-_RM = {"rm_url": {"binding": {"state": "http://10.0.0.5:8000\n"}}}
+_RM = {
+    "rm_url": {"binding": {"state": "http://10.0.0.5:8000\n"}},
+    "rm_token_file": {
+        "binding": {"state": "/shared/gb/builds/b/runs/r/rm-server.token\n"}
+    },
+}
 _CODE = {
     "code_url": {"binding": {"state": "http://10.0.0.6:1234"}},
     "code_token_file": {
@@ -119,10 +124,16 @@ class TestContract:
     def test_io_schema(self):
         assert set(_TEMPLATE["inputs"]["required"]) == {"base_model"}
         opt = _TEMPLATE["inputs"]["optional"]
-        assert set(opt) == {"dataset", "rm_url", "code_url", "code_token_file"}
+        assert set(opt) == {
+            "dataset",
+            "rm_url",
+            "rm_token_file",
+            "code_url",
+            "code_token_file",
+        }
         # URLs and the token-file path are mem:// values bound from a SERVICE
         # step, never staged paths.
-        for name in ("rm_url", "code_url", "code_token_file"):
+        for name in ("rm_url", "rm_token_file", "code_url", "code_token_file"):
             assert opt[name]["accept"] == ["binding"]
         assert _TEMPLATE["outputs"]["optional"]["model"]["type"] == "model"
 
@@ -209,6 +220,16 @@ class TestValidation:
         assert "the `rm_url` input is not bound" in _render_error(
             block, _bound(add_general_reward=True)
         )
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_rm_url_needs_the_token_file(self, block):
+        url = {"rm_url": _RM["rm_url"]}
+        assert "`rm_token_file` is not" in _render_error(block, _bound(url))
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_the_rm_token_file_needs_rm_url(self, block):
+        tok = {"rm_token_file": _RM["rm_token_file"]}
+        assert "but `rm_url` is not" in _render_error(block, _bound(tok))
 
     @pytest.mark.parametrize("block", ["setup", "run"])
     def test_code_url_needs_the_token_file(self, block):
@@ -310,6 +331,12 @@ class TestValidation:
             "run", _ctx(args={"exp_name": "--output_dir=/evil"})
         )
 
+    def test_relative_chat_template_refused(self):
+        # grpo_fast.py runs from the open-instruct checkout, not the step's dir.
+        assert "must be an absolute path" in _render_error(
+            "run", _ctx(chat_template_path="templates/t.jinja")
+        )
+
     def test_chat_template_twice(self):
         assert "use one" in _render_error(
             "run", _ctx(chat_template_path="/t.jinja", args={"chat_template_name": "x"})
@@ -388,6 +415,8 @@ class TestArgv:
             "",
             "--rm-url",
             "http://10.0.0.5:8000",
+            "--rm-token-file",
+            "/shared/gb/builds/b/runs/r/rm-server.token",
             "--code-url",
             "http://10.0.0.6:1234",
             "--code-token-file",
@@ -401,6 +430,7 @@ class TestArgv:
         assert _opt(head, "--output-path") == "./model_output"
         assert _opt(head, "--rm-url") == "" and _opt(head, "--code-url") == ""
         assert _opt(head, "--code-token-file") == ""
+        assert _opt(head, "--rm-token-file") == ""
         assert _opt(head, "--learners") == "0" and _opt(head, "--engines") == "0"
         assert _tail(argv) == [
             "--dataset_mixer_list",
@@ -436,6 +466,10 @@ class TestArgv:
         assert json.loads(_opt(head, "--identity-keywords")) == ["x", "y z"]
         assert _opt(head, "--identity-keyword-bonus") == "2"
         assert _opt(head, "--rm-url") == "http://10.0.0.5:8000"
+        assert (
+            _opt(head, "--rm-token-file")
+            == "/shared/gb/builds/b/runs/r/rm-server.token"
+        )
         assert _opt(head, "--code-url") == "http://10.0.0.6:1234"
         assert (
             _opt(head, "--code-token-file")

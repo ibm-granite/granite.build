@@ -71,6 +71,10 @@ if os.environ.get("FAKE_FINALIZE_FAIL"):
 bad = os.environ.get("FAKE_FINALIZE_FAIL_RUNG")
 if bad and d.endswith("/" + bad):
     sys.exit(1)
+# FAKE_FINALIZE_SLEEP: a slow rung finalize, so training can end mid-finalize.
+if ".rungs/" in d:
+    import time
+    time.sleep(float(os.environ.get("FAKE_FINALIZE_SLEEP", "0")))
 open(os.path.join(d, "finalized"), "w").write("")
 PY
 """
@@ -485,6 +489,32 @@ class TestRungs:
         out = proc.stdout.splitlines()
         marker = next(i for i, ln in enumerate(out) if "model_step_2" in ln)
         assert marker < out.index("FAKE_TRAIN_END")
+
+    def test_training_ending_mid_finalize_still_registers_the_rung(self, node):
+        # The watcher is stopped while it finalizes step_2: it finishes that rung
+        # (finalize, mark, marker) before it exits, and the rung is finalized and
+        # registered exactly once.
+        rungs = node[3] / "model_output.rungs"
+        proc, _ = _run(
+            node,
+            env={
+                "FAKE_RUNGS": "step_2",
+                "FAKE_RUN_SECONDS": "2",
+                "FAKE_FINALIZE_SLEEP": "3",
+            },
+            hf_rungs="step:2",
+            rung_watch_interval="1",
+        )
+        assert proc.returncode == 0, proc.stderr
+        out = proc.stdout.splitlines()
+        assert out.index("FAKE_TRAIN_END") < out.index(
+            "openinstruct-sft: rung step_2 finalized"
+        ), "the TERM landed mid-finalize"
+        assert self._rungs(proc) == [
+            f"GB_ARTIFACT_ID:model_step_2 GB_ARTIFACT_PATH:{rungs}/step_2"
+        ]
+        done = (node[0] / "finalize.json.all").read_text().split()
+        assert done.count(f"{rungs}/step_2") == 1
 
     def test_output_id_prefixes_the_rung_ids(self, node):
         proc, _ = _run(

@@ -43,13 +43,59 @@ def test_locked_install_keeps_vllm():
     assert "uninstall" not in _DOCKERFILE
 
 
-def test_security_pins_are_the_sft_images():
-    def pins(text):
-        return set(re.findall(r'"([A-Za-z0-9_.-]+==[^"]+)"', text)) - {
-            "clearml==2.1.12"
-        }
+def _pins(text):
+    """name==version pins of a requirements file, PEP 503 names."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"^([A-Za-z0-9_.-]+)==(\S+)", line.split("#", 1)[0].strip())
+        if m:
+            out[re.sub(r"[-_.]+", "-", m[1]).lower()] = m[2]
+    return out
 
-    assert pins(_DOCKERFILE) == pins(_SFT_DOCKERFILE)
+
+_OVERRIDES_IN = (_STEP_DIR / "requirements-overrides.in").read_text()
+_OVERRIDES_TXT = (_STEP_DIR / "requirements-overrides.txt").read_text()
+_SFT_DIR = _STEP_DIR.parent.parent / "openinstruct-sft" / "skypilot"
+
+
+def test_security_pins_are_the_sft_images():
+    sft = _pins((_SFT_DIR / "requirements-overrides.in").read_text())
+    sft.pop("clearml")
+    assert _pins(_OVERRIDES_IN) == sft
+
+
+def test_the_overrides_are_installed_hashed_without_a_resolver():
+    install = next(
+        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
+    )
+    assert (
+        "uv pip install --python .venv/bin/python --no-deps --require-hashes \\\n"
+        "      -r /tmp/requirements-overrides.txt" in install
+    )
+    assert "COPY requirements-overrides.txt /tmp/requirements-overrides.txt" in (
+        _DOCKERFILE
+    )
+    assert install.count("uv pip install") == 1
+    assert not re.search(r'"[A-Za-z0-9_.-]+==', _DOCKERFILE)
+
+
+def test_the_compiled_overrides_hold_every_pin_hashed():
+    compiled = _pins(_OVERRIDES_TXT)
+    for name, version in _pins(_OVERRIDES_IN).items():
+        assert compiled.get(name) == version, name
+    entries = re.findall(
+        r"^\S+==\S+ \\\n((?:    --hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)",
+        _OVERRIDES_TXT,
+        re.M,
+    )
+    assert len(entries) == len(compiled)
+
+
+def test_the_compiled_overrides_are_for_the_pinned_commit():
+    pin = re.search(r"^ARG OPEN_INSTRUCT_COMMIT=([0-9a-f]{40})$", _DOCKERFILE, re.M)
+    assert f"# open-instruct {pin[1]}," in _OVERRIDES_TXT
+    # vllm stays: the lock's, not uninstalled.
+    assert "# Without:" not in _OVERRIDES_TXT
 
 
 def test_the_wandb_core_binary_is_deleted_in_the_install_layer():

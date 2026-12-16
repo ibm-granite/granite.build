@@ -21,13 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`openinstruct-rl` step (#734)**, `space://steps/train/openinstruct-rl`: GRPO with upstream
   Open-Instruct `grpo_fast` at a pinned commit, in a sibling image of `openinstruct-sft`
   (`quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:<version>`). Build-time patches
-  add reward-model verifiers, a chat-template file, full flag names only, and the code
-  server's bearer token. The run script converts native or fork-format data, registers
+  add reward-model verifiers, a chat-template file, full flag names only, and both
+  servers' bearer tokens. The run script converts native or fork-format data, registers
   HF-format rungs mid-run and finalizes the model. Build test on SLURM.
 - **`rm-server` and `code-server` steps**, `space://steps/serve/{rm-server,code-server}`: SLURM
   SERVICE steps that publish their URL as a `mem://` value for consumers to bind, with a
-  `max_lifetime_seconds` backstop. The code server requires a bearer token, which it writes
-  to a file on shared storage. Build tests on SLURM.
+  `max_lifetime_seconds` backstop. Both servers require a bearer token, which each writes to
+  a 0600 file on shared storage and publishes as an output for the trainer to bind. On a
+  timeout or a signal the server's process group gets TERM, then KILL after
+  `SERVICE_KILL_GRACE` seconds. Build tests on SLURM.
 
 - **`olmes` eval family (#1010)**, `space://steps/eval/olmes`: a bridge to upstream OLMES at a
   pinned commit, in a hash-locked side venv and its own GPU image. It runs MultiPL-E (sh, cpp,
@@ -1562,6 +1564,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty, wrong answers.
 
 ### Security
+
+- **openinstruct-sft and openinstruct-rl images: hashed overrides and a HIGH gate (part of
+  #943).** The security pins on top of upstream's lock are installed from a compiled,
+  hash-checked `requirements-overrides.txt` (`--no-deps --require-hashes`) instead of by
+  version; `make overrides` regenerates it. `litellm` moves to 1.95.0 (GHSA-g5ff-637f-6q2m),
+  with `openai` 2.20.0, and the `opentelemetry` packages to the versions wandb 0.31.2 needs.
+  `make scan-image` also fails on a fixable HIGH outside `scan-ignore` and a reviewed
+  `scan-baseline` of the existing backlog (#567). New tags `oi-v0.3.0-15` (SFT) and
+  `oi-v0.3.0-7` (RL). Step images record their source commit in the
+  `org.opencontainers.image.revision` label.
 
 - **datamodel-code-generator 0.25.7 → 0.84.0 in both bfcl venvs (#237).** bfcl-eval pins 0.25.7,
   under 8 fixable HIGH advisories (fixed by 0.81.0); the job venv overrides it

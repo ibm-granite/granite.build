@@ -21,9 +21,13 @@ cleanup (``keep_last_n_checkpoints``, ``clean_checkpoints_at_end``) only touches
 ``output_dir``. ``hf_rungs_dir`` must be outside ``output_dir``, so that cleanup
 can never delete a rung.
 
-A rung the run cannot reach (an epoch above ``num_train_epochs``, a step above
-``max_train_steps``) is refused before the first training step, not discovered
-when the rung is never written.
+A rung the run cannot reach (a step above ``max_train_steps``, or an epoch past
+the run's last WHOLE epoch) is refused before the first training step, not
+discovered when the rung is never written. Upstream rounds ``num_train_epochs`` up
+when ``--max_train_steps`` ends the run mid-epoch, and its epoch loop still ends
+that partial epoch normally, so counting by ``num_train_epochs`` would save the
+partial last epoch as if it were whole; whole epochs are ``max_train_steps //
+num_update_steps_per_epoch``.
 
 Exits non-zero if a target is not found exactly once, so an upstream change fails
 the image build instead of silently shipping an unpatched trainer.
@@ -94,12 +98,19 @@ SETUP_NEW = """        checkpointing_steps = int(checkpointing_steps)
     # granite.build patch: --hf_rungs. The run's length is final here, so a rung
     # it never reaches fails now rather than leaving its consumers waiting.
     hf_rung_unit, hf_rung_set = args.hf_rung_unit, set(args.hf_rung_list)
-    hf_rung_limit = args.num_train_epochs if hf_rung_unit == "epoch" else args.max_train_steps
+    # An epoch rung needs the epoch WHOLE: a --max_train_steps that ends the run
+    # mid-epoch leaves num_train_epochs rounded up, so it counts whole epochs only.
+    if hf_rung_unit == "epoch":
+        hf_rung_limit = args.max_train_steps // num_update_steps_per_epoch
+        hf_rung_what = f"{hf_rung_limit} whole epochs"
+    else:
+        hf_rung_limit = args.max_train_steps
+        hf_rung_what = f"{hf_rung_limit} steps"
     hf_rung_unreachable = sorted(n for n in hf_rung_set if n > hf_rung_limit)
     if hf_rung_unreachable:
         raise ValueError(
             f"hf_rungs {hf_rung_unit} {hf_rung_unreachable} lie past the end of the run "
-            f"({hf_rung_limit} {hf_rung_unit}s)."
+            f"({hf_rung_what})."
         )
 
     def save_hf_rung(name):
@@ -153,6 +164,12 @@ def patch(path: pathlib.Path) -> None:
     text = path.read_text()
     if "granite.build patch: --hf_rungs" in text:
         sys.exit(f"openinstruct-sft: hf_rungs patch is already applied to {path}.")
+    # SETUP_NEW reads num_update_steps_per_epoch, which upstream sets before it.
+    if "    num_update_steps_per_epoch = " not in text.split(SETUP_OLD)[0]:
+        sys.exit(
+            "openinstruct-sft: hf_rungs patch needs num_update_steps_per_epoch set "
+            f"before the checkpointing_steps parse in {path}."
+        )
     for old, new in PAIRS:
         if text.count(old) != 1:
             sys.exit(

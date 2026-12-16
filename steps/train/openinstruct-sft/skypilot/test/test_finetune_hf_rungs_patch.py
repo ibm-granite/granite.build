@@ -54,6 +54,7 @@ class FlatArguments:
 
 
 def main(args, accelerator, model, tokenizer, tc, logger, save_with_accelerate, steps_per_epoch):
+    num_update_steps_per_epoch = steps_per_epoch
     checkpointing_steps = args.checkpointing_steps
     if checkpointing_steps is not None and str(checkpointing_steps).lower() != "epoch":
 """
@@ -175,7 +176,12 @@ def test_completed_is_written_after_every_rank_saved(tmp_path):
 @pytest.mark.parametrize(
     "spec, epochs, steps, match",
     [
-        ("epoch:3", 2, 3, r"epoch \[3\] lie past the end of the run \(2 epochs\)"),
+        (
+            "epoch:3",
+            2,
+            3,
+            r"epoch \[3\] lie past the end of the run \(2 whole epochs\)",
+        ),
         ("step:7", 2, 3, r"step \[7\] lie past the end of the run \(6 steps\)"),
     ],
 )
@@ -260,4 +266,40 @@ def test_patch_is_not_applied_twice(tmp_path):
     f.write_text(_UPSTREAM)
     _MOD.patch(f)
     with pytest.raises(SystemExit):
+        _MOD.patch(f)
+
+
+def test_an_epoch_cut_short_by_max_train_steps_is_unreachable(tmp_path):
+    # Upstream rounds num_train_epochs up (5 steps / 3 per epoch = 2), but the
+    # second epoch stops after 2 of its 3 steps: epoch:2 would not be whole.
+    with pytest.raises(ValueError, match=r"epoch \[2\] lie past .*\(1 whole epochs\)"):
+        _train(
+            tmp_path,
+            epochs=2,
+            steps_per_epoch=3,
+            max_train_steps=5,
+            hf_rungs="epoch:1,2",
+            hf_rungs_dir=str(tmp_path / "r"),
+        )
+
+
+def test_whole_epochs_under_max_train_steps_are_saved(tmp_path):
+    rungs = tmp_path / "r"
+    saved, _ = _train(
+        tmp_path,
+        epochs=2,
+        steps_per_epoch=3,
+        max_train_steps=5,
+        hf_rungs="epoch:1",
+        hf_rungs_dir=str(rungs),
+    )
+    assert saved[0] == str(rungs / "epoch_1")
+
+
+def test_patch_needs_the_steps_per_epoch_before_the_setup(tmp_path):
+    f = tmp_path / "finetune.py"
+    f.write_text(
+        _UPSTREAM.replace("    num_update_steps_per_epoch = steps_per_epoch\n", "")
+    )
+    with pytest.raises(SystemExit, match="needs num_update_steps_per_epoch"):
         _MOD.patch(f)

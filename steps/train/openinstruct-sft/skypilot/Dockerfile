@@ -95,16 +95,16 @@ RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_i
  && uv run --no-project --python 3.12 python /tmp/finetune_hf_rungs.py open_instruct/finetune.py \
  && rm /tmp/finetune_local_model.py /tmp/finetune_no_abbrev.py /tmp/finetune_tokenized_data.py /tmp/finetune_reduce_loss.py /tmp/chat_template_file.py /tmp/finetune_hf_rungs.py
 
-# Security patches on top of the frozen lock (CRITICAL with a fix, from trivy or
-# quay's scanner; see README.md "Scanning"). vllm is REMOVED, not upgraded: the fixed vllm needs
-# torch 2.11, which would replace the locked torch 2.10 + flash-attn training
-# stack, and nothing finetune.py imports needs vllm (it serves RL/generation).
-# The rest are upgraded to the first fixed release, except Authlib (1.9.5, the
-# newest when it was pinned; the first fixed one is 1.9.1) and GitPython: 3.2.1,
-# as 3.1.59 carries GHSA-gq48-pqfc-9p58 (unscored, fixed in 3.2.0) and 3.2.0
-# carries GHSA-83vg-56qc-22m7. Nothing requires GitPython any more (wandb 0.31.2
-# dropped it, clearml never did); the lock keeps it. litellm leaves upstream's
-# <1.75.2 pin; finetune.py imports it only through optional helpers.
+# Packages on top of the frozen lock: clearml and the security fixes, listed with
+# their reasons in requirements-overrides.in and installed from
+# requirements-overrides.txt, which `make overrides` compiles from it: every
+# package that then differs from the lock (the pins and what they need), each
+# pinned and hashed. So the install is --require-hashes, and --no-deps: no
+# resolver runs here, and nothing outside the lock goes in unhashed. vllm is
+# REMOVED, not upgraded: the fixed vllm needs torch 2.11, which would replace the
+# locked torch 2.10 + flash-attn training stack, and nothing finetune.py imports
+# needs vllm (it serves RL/generation). litellm leaves upstream's <1.75.2 pin;
+# finetune.py imports it only through optional helpers.
 # wandb is upgraded past upstream's ==0.23.1 pin for its bundled wandb-core Go
 # binary, and that binary is then deleted: every wandb release up to 0.31.3 links
 # a Go stdlib and golang.org/x/net with fixable advisories (CVE-2026-97044 and
@@ -117,14 +117,12 @@ RUN uv run --no-project --python 3.12 python /tmp/finetune_local_model.py open_i
 # aiohttp 3.13.4 fixes GHSA-63hf-3vf5-4wqf (CRITICAL in OSV, which quay uses for
 # Python). ray also vendors aiohttp 3.13.2 for its runtime-env agent, which SFT
 # never starts; that copy is deleted, so the agent would import the venv's.
+COPY requirements-overrides.txt /tmp/requirements-overrides.txt
 RUN uv sync --frozen \
- && uv pip install --python .venv/bin/python "clearml==2.1.12" \
  && uv pip uninstall --python .venv/bin/python vllm \
- && uv pip install --python .venv/bin/python \
-      "pillow==13.0.0" "nltk==3.10.4" "litellm==1.84.0" "PyJWT==2.14.0" \
-      "Authlib==1.9.5" "fastmcp==3.2.0" "anyio==4.14.2" "GitPython==3.2.1" \
-      "certifi==2026.10.19" "cryptography==46.0.7" "wandb==0.31.2" \
-      "aiohttp==3.13.4" \
+ && uv pip install --python .venv/bin/python --no-deps --require-hashes \
+      -r /tmp/requirements-overrides.txt \
+ && rm /tmp/requirements-overrides.txt \
  && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
       .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
  && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \

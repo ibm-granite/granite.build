@@ -26,6 +26,9 @@
 {%- set a = c.args or {} -%}
 {%- if (a.get("reduce_loss") | string | lower) == "sum" and (a.get("use_liger_kernel") | string | lower) in ["true", "1"] %}{{ raise_error("openinstruct-sft: args.reduce_loss sum and args.use_liger_kernel true are both set; liger's fused cross-entropy returns the mean loss and no logits, so use one.") }}{% endif -%}
 {%- if c.chat_template_path and "chat_template_name" in (c.args or {}) %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}
+{#- finetune.py and grpo_fast.py run from the open-instruct checkout, so a relative
+    path would name a different file (or none, and the built-in default applies). -#}
+{%- if c.chat_template_path and not (c.chat_template_path | string).startswith("/") %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.chat_template_path must be an absolute path on the node, got '" ~ c.chat_template_path ~ "'.") }}{% endif -%}
 {%- if (c.clearml_enabled | string | lower) not in ["auto", "true", "false", "on", "off", "1", "0"] %}{{ raise_error("openinstruct-sft: openinstruct_sft_config.clearml_enabled must be auto, true or false, got '" ~ c.clearml_enabled ~ "'.") }}{% endif -%}
 {#- argparse expands a unique prefix (allow_abbrev), so a prefix of an owned
     flag would override it. The image turns allow_abbrev off, but image_id

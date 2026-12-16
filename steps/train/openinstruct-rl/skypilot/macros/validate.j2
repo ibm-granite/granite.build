@@ -11,6 +11,8 @@
 {%- if agr not in ["true", "false"] %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward must be true or false, got '" ~ c.add_general_reward ~ "'.") }}{% endif -%}
 {%- if not bound and (c.dataset_format != "native" or agr == "true" or c.identity_system_prompt) %}{{ raise_error("openinstruct-rl: dataset_format, add_general_reward and identity_system_prompt apply to the bound `dataset` input only; dataset_mixer_list rows go to grpo_fast unchanged.") }}{% endif -%}
 {%- if agr == "true" and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward is true but the `rm_url` input is not bound; bind it to an rm-server target's rm_url output.") }}{% endif -%}
+{%- if ("rm_url" in b) and ("rm_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `rm_url` input is bound but `rm_token_file` is not; bind both to the same rm-server target's rm_url and rm_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
+{%- if ("rm_token_file" in b) and ("rm_url" not in b) %}{{ raise_error("openinstruct-rl: the `rm_token_file` input is bound but `rm_url` is not; bind both to the same rm-server target's outputs.") }}{% endif -%}
 {%- if ("code_url" in b) and ("code_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `code_url` input is bound but `code_token_file` is not; bind both to the same code-server target's code_url and code_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
 {%- if ("code_token_file" in b) and ("code_url" not in b) %}{{ raise_error("openinstruct-rl: the `code_token_file` input is bound but `code_url` is not; bind both to the same code-server target's outputs.") }}{% endif -%}
 {%- if c.identity_system_prompt and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_system_prompt is set but the `rm_url` input is not bound; the identity reward is scored by the reward model.") }}{% endif -%}
@@ -43,6 +45,9 @@
 {%- set wi = (60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) | string -%}
 {%- if not wi.isdigit() or (wi | int) <= 0 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.rung_watch_interval_seconds must be a positive whole number of seconds, got '" ~ c.rung_watch_interval_seconds ~ "'.") }}{% endif -%}
 {%- if c.chat_template_path and "chat_template_name" in a %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}
+{#- finetune.py and grpo_fast.py run from the open-instruct checkout, so a relative
+    path would name a different file (or none, and the built-in default applies). -#}
+{%- if c.chat_template_path and not (c.chat_template_path | string).startswith("/") %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path must be an absolute path on the node, got '" ~ c.chat_template_path ~ "'.") }}{% endif -%}
 {#- argparse expands a unique prefix (allow_abbrev), so a prefix of an owned flag
     would override it. The image turns allow_abbrev off (patches/grpo_no_abbrev.py),
     but image_id can name an older or custom image, and this fails before
@@ -50,5 +55,5 @@
     owned one (so no full_flags); test_grpo_flags_in_image.py re-checks that on a
     pin bump. HfArgumentParser's --no_<f> is store_false and takes no
     value, but args always renders one: refuse_no. -#}
-{{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
+{{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/rm_token_file/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
 {%- endmacro %}

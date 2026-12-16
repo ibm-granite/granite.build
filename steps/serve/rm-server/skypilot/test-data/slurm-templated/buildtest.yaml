@@ -8,10 +8,10 @@ target_expectations:
     # skypilot/slurm runs the hf:// pull as its own hfpull step.
     step_count: 2               # hfpull(model) + step
     input_artifact_count: 1     # model
-    output_artifact_count: 2    # rm_url, cluster_name (mem://, from the step's markers)
+    output_artifact_count: 3    # rm_url, rm_token_file, cluster_name (mem://, from the step's markers)
   - target_name: probe
     step_count: 1
-    input_artifact_count: 1     # rm
+    input_artifact_count: 2     # rm, rm_token_file
     output_artifact_count: 1    # scores
   - target_name: teardown
     step_count: 1

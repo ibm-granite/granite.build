@@ -140,6 +140,87 @@ class TestFailures:
         assert "did not answer / within 2s" in p.stderr
         assert len(_markers(p.stdout)) == 1
 
+    def test_health_timeout_kills_a_server_that_ignores_term(self, tmp_path):
+        # A model load stuck in native code ignores TERM; the GPU must still be freed.
+        pid = tmp_path / "pid"
+        server = [
+            "bash",
+            "-c",
+            f'trap "" TERM; echo $$ > {pid}; while :; do sleep 1; done',
+        ]
+        env = dict(_env(), SERVICE_KILL_GRACE="1")
+        p = subprocess.run(
+            _args(_port(), "--health-timeout", "2", server=server),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert p.returncode == 1
+        assert "did not answer / within 2s" in p.stderr
+        time.sleep(0.5)
+        assert not pathlib.Path(f"/proc/{pid.read_text().strip()}").exists()
+
+    def test_the_lifetime_cap_kills_a_server_that_ignores_term(self, tmp_path):
+        pid = tmp_path / "pid"
+        server = [
+            "bash",
+            "-c",
+            f'echo $$ > {pid}; trap "" TERM; '
+            f'{sys.executable} -m http.server "$1" --bind "$2" & wait',
+            "x",
+            "@PORT@",
+            "@ADDR@",
+        ]
+        env = dict(_env(), SERVICE_KILL_GRACE="1")
+        p = subprocess.run(
+            _args(_port(), "--max-lifetime", "2", server=server),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert p.returncode != 0
+        assert "lifetime cap of 2s reached" in p.stderr
+        time.sleep(0.5)
+        assert not pathlib.Path(f"/proc/{pid.read_text().strip()}").exists()
+
+    def test_no_temporary_files_are_left(self, tmp_path):
+        env = dict(_env(), TMPDIR=str(tmp_path))
+        p = subprocess.run(
+            _args(_port(), "--max-lifetime", "1"),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert "lifetime cap of 1s reached" in p.stderr
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        "hosts, want",
+        [
+            ("127.0.1.1 {h}\n10.1.2.3 {h}.cluster {h}\n", "10.1.2.3"),
+            ("::1 {h}\n10.9.9.9 {h}\n", "10.9.9.9"),
+        ],
+    )
+    def test_a_loopback_hosts_entry_is_skipped(self, tmp_path, hosts, want):
+        f = tmp_path / "hosts"
+        f.write_text(hosts.format(h=socket.gethostname()))
+        env = dict(_env(), SERVICE_HOSTS_FILE=str(f))
+        p = subprocess.run(
+            _args(_port(), "--health-timeout", "1", server=["sleep", "30"]),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        assert f"svc: serving on {want}:" in p.stdout
+
     def test_a_server_that_dies_while_held_fails(self):
         # Answers health once (http.server), then the wrapper kills it.
         port = _port()

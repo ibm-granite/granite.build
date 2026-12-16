@@ -49,7 +49,9 @@ LOAD_OLD = """        train_dataset = get_cached_dataset_tulu(
 """
 LOAD_NEW = """        if args.tokenized_data is not None:
             # granite.build patch: a pre-tokenized dataset replaces the mixer.
-            train_dataset = datasets.load_from_disk(args.tokenized_data, keep_in_memory=True)
+            # Memory-mapped (the default), so the ranks on a node share the Arrow
+            # files through the page cache instead of each holding a copy.
+            train_dataset = datasets.load_from_disk(args.tokenized_data)
             if isinstance(train_dataset, datasets.DatasetDict):
                 if "train" not in train_dataset:
                     raise ValueError(

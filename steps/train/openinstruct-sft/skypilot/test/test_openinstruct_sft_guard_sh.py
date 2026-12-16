@@ -152,3 +152,25 @@ def test_chat_template_missing_refused(tmp_path):
     proc = _run(str(_model(tmp_path)), "", "--chat-template", str(tmp_path / "t.jinja"))
     assert proc.returncode == 1
     assert "chat_template_path" in proc.stderr
+
+
+def test_chat_template_relative_refused(tmp_path):
+    # finetune.py runs from the open-instruct checkout, so a relative path is refused
+    # even when it names a file from here.
+    (tmp_path / "t.jinja").write_text("{{ messages }}")
+    proc = subprocess.run(
+        [
+            "bash",
+            str(_SCRIPT),
+            "--base-model",
+            str(_model(tmp_path)),
+            "--chat-template",
+            "t.jinja",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "is not an absolute path" in proc.stderr

@@ -141,3 +141,34 @@ def test_a_short_manifest_line_is_refused(tmp_path):
     manifest.write_text("a b c\n")
     with pytest.raises(SystemExit, match="expected 7 fields"):
         results.main(["results.py", str(manifest), str(tmp_path / "out")])
+
+
+def test_a_symlink_under_expected_pointing_elsewhere_is_refused(tmp_path):
+    # Another eval's file, linked in under this eval's dir.
+    other = _result(tmp_path, "lmeval/other/x")
+    link = tmp_path / "lmeval" / "gsm8k" / "results.json"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(other)
+    rc, rows, _ = _run(tmp_path, [_line(tmp_path, link)])
+    assert rc == 1 and "not under" in rows[0]["status"]
+
+
+def test_the_metric_column_takes_the_first_non_empty_metric(tmp_path):
+    lines = []
+    for rung in ("step_2", "step_4"):
+        lines.append(
+            [
+                f"lmeval-gsm8k-{rung.replace('_', '')}",
+                "lmeval-gsm8k",
+                "lmeval",
+                "lm-eval",
+                rung,
+                tmp_path / rung / "lmeval" / "gsm8k",
+                tmp_path / rung / "lmeval" / "gsm8k" / "x" / "results.json",
+            ]
+        )
+    # step_2's results.json is missing; step_4's names the metric.
+    _result(tmp_path, "step_4/lmeval/gsm8k/x")
+    rc, _, md = _run(tmp_path, lines)
+    assert rc == 1
+    assert "| lmeval-gsm8k | acc | FAILED | 0.5000 (n=2) |" in md

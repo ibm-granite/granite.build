@@ -24,7 +24,10 @@ their weight, so the reward model's score enters the reward unscaled, as it did 
 the fork. A reward model that cannot be reached, or answers with anything but one
 finite score, is retried and then RAISES: a silent 0 would train on a wrong
 reward. Environment: ``RM_API_URL`` (required when a row uses these verifiers),
-``RM_API_TIMEOUT`` seconds per request (default 120), ``RM_API_RETRIES`` (default 5).
+``RM_API_TOKEN_FILE`` (the rm-server step's 0600 token file; its token is sent as
+``Authorization: Bearer <token>``), ``RM_API_TIMEOUT`` seconds per request
+(default 120), ``RM_API_RETRIES`` (default 5). The token file is read when the
+verifiers are built, so an unreadable or empty one fails the trainer at start-up.
 
 ``build_all_verifiers`` registers every direct ``VerifierFunction`` subclass, so
 the classes only need to be defined before it. Exits non-zero if the anchor is not
@@ -67,6 +70,26 @@ def _rm_session() -> requests.Session:
         return _RM_SESSION
 
 
+def _rm_auth_headers() -> dict[str, str]:
+    """The rm-server's bearer-token header, from the file RM_API_TOKEN_FILE names.
+
+    No header when the variable is unset or empty.
+
+    :raises RuntimeError: If the file cannot be read or holds no token.
+    """
+    path = os.environ.get("RM_API_TOKEN_FILE", "")
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = f.read().strip()
+    except OSError as e:
+        raise RuntimeError(f"openinstruct-rl: cannot read the reward model's token file {path}: {e}") from e
+    if not token:
+        raise RuntimeError(f"openinstruct-rl: the reward model's token file {path} is empty")
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _rm_label(label: Any) -> dict:
     """The label as a dict: a JSON object, or a one-item list holding one."""
     value = label
@@ -81,7 +104,7 @@ def _rm_label(label: Any) -> dict:
     return value
 
 
-def rm_score(messages: list, reply: str) -> float:
+def rm_score(messages: list, reply: str, headers: dict[str, str] | None = None) -> float:
     """Score ``messages`` + the reply with the reward model at $RM_API_URL."""
     url = os.environ.get("RM_API_URL", "").strip().rstrip("/")
     if not url:
@@ -92,7 +115,7 @@ def rm_score(messages: list, reply: str) -> float:
     last_error: Exception | None = None
     for attempt in range(retries):
         try:
-            response = _rm_session().post(url + "/get_scores", json={"chats": [chat]}, timeout=timeout)
+            response = _rm_session().post(url + "/get_scores", json={"chats": [chat]}, headers=headers or {}, timeout=timeout)
             response.raise_for_status()
             scores = response.json()["scores"]
             if not isinstance(scores, list) or len(scores) != 1:
@@ -120,6 +143,7 @@ class GeneralRMVerifier(VerifierFunction):
 
     def __init__(self, verifier_config: VerifierConfig | None = None) -> None:
         super().__init__("general_rm", weight=_rm_weight(verifier_config), verifier_config=verifier_config)
+        self._auth_headers = _rm_auth_headers()
 
     @classmethod
     def get_config_class(cls) -> type:
@@ -133,7 +157,7 @@ class GeneralRMVerifier(VerifierFunction):
         query: str | None = None,
         rollout_state: dict | None = None,
     ) -> VerificationResult:
-        return VerificationResult(score=rm_score(_rm_label(label)["messages"], prediction))
+        return VerificationResult(score=rm_score(_rm_label(label)["messages"], prediction, self._auth_headers))
 
 
 class GeneralIdentityRMVerifier(VerifierFunction):
@@ -141,6 +165,7 @@ class GeneralIdentityRMVerifier(VerifierFunction):
 
     def __init__(self, verifier_config: VerifierConfig | None = None) -> None:
         super().__init__("general_identity_rm", weight=_rm_weight(verifier_config), verifier_config=verifier_config)
+        self._auth_headers = _rm_auth_headers()
 
     @classmethod
     def get_config_class(cls) -> type:
@@ -155,7 +180,7 @@ class GeneralIdentityRMVerifier(VerifierFunction):
         rollout_state: dict | None = None,
     ) -> VerificationResult:
         spec = _rm_label(label)
-        score = rm_score(spec["messages"], prediction)
+        score = rm_score(spec["messages"], prediction, self._auth_headers)
         keywords = [str(k).lower() for k in spec.get("keywords") or []]
         if keywords:
             text = prediction.lower()

@@ -19,6 +19,8 @@ image too. The framework it follows is described in
 Makefile              STEP_NAME, REGISTRY, IMAGE_VERSION; common.mk; scan-image
 Dockerfile            the image (see Image)
 scan-ignore           advisories the scan gate accepts, scoped and dated
+scan-baseline         the HIGH backlog the HIGH gate accepts (make scan-baseline)
+requirements-overrides.{in,txt}  the security pins, and their hashed compiled form
 patches/              build-time edits to upstream files (see Patches)
 src/
   openinstruct_rl_setup.sh     setup: the image is the one the step expects
@@ -49,9 +51,12 @@ reasons openinstruct-sft's README gives ("Why the shell lives in src/").
 2. **No clearml.** The step runs grpo_fast without experiment tracking.
 3. **Its own patches** (below), and `src/` copied to `/opt/openinstruct-rl/`.
 
-The security pins on top of `uv sync --frozen` are openinstruct-sft's;
-`test/test_dockerfile.py` holds the two lists equal, and the bases and the
-Open-Instruct commit too. Bump both steps together.
+The security pins on top of `uv sync --frozen` are openinstruct-sft's, without
+clearml: `requirements-overrides.in`, compiled by `make overrides` into the hashed
+`requirements-overrides.txt` and installed with `--no-deps --require-hashes` (from
+`oi-v0.3.0-7`; openinstruct-sft's README, Image, says how the file is compiled).
+`test/test_dockerfile.py` holds the two `.in` files equal (but for clearml), and the
+bases and the Open-Instruct commit too. Bump both steps together.
 
 Ray's vendored `aiohttp` copy (the runtime-env agent's) is deleted, as in the SFT
 image. GRPO does start Ray, so the agent imports the venv's `aiohttp` 3.13.4. The
@@ -65,7 +70,7 @@ build if its anchor is not found exactly once.
 | Patch | File | What |
 |---|---|---|
 | `grpo_no_abbrev.py` | `grpo_fast.py` | Builds the parser with `allow_abbrev=False`, so `args: {learning_rat: ...}` fails instead of setting `learning_rate`. |
-| `rm_reward.py` | `ground_truth_utils.py` | Adds the `general_rm` and `general_identity_rm` verifiers (USAGE.md, "Reward-model rewards"). `build_all_verifiers` registers every direct `VerifierFunction` subclass, so the classes only need to be defined before it. |
+| `rm_reward.py` | `ground_truth_utils.py` | Adds the `general_rm` and `general_identity_rm` verifiers (USAGE.md, "Reward-model rewards"). `build_all_verifiers` registers every direct `VerifierFunction` subclass, so the classes only need to be defined before it. They send `Authorization: Bearer <token>`, read in `__init__` from the file `RM_API_TOKEN_FILE` names (set by the run script from the `rm_token_file` input), so a bad file fails the run at start-up. |
 | `chat_template_file.py` | `dataset_transformation.py` | openinstruct-sft's patch, byte for byte: `--chat_template_name` may name a template file. |
 | `code_auth.py` | `ground_truth_utils.py` | `CodeVerifier` sends `Authorization: Bearer <token>`, read from the file `CODE_API_TOKEN_FILE` names (set by the run script from the `code_token_file` input). The file is read in `__init__`, so a bad one fails the run at start-up; upstream would score every refused request 0 with a warning. Applied after `rm_reward.py`. |
 
@@ -113,13 +118,17 @@ disabled run works without it, and that every `wandb.init`/`wandb.login` call in
 grpo_fast.py sits under `with_tracking`, so a pin bump that changes this fails there.
 Restore the binary only with a wandb whose `wandb-core` scans clean.
 
-**GitPython is 3.2.1**, ahead of the openinstruct-sft image's 3.1.59. The second
+**GitPython is 3.2.1** (openinstruct-sft has it from `oi-v0.3.0-14`). The second
 scan (2026-12-15) passed trivy and failed osv-gate on GHSA-gq48-pqfc-9p58
 (CVE-2026-110860): GitHub rates it MODERATE, OSV has no score yet, and an unscored
 advisory with a fix fails closed. It is fixed in 3.2.0, which carries another
 (GHSA-83vg-56qc-22m7); 3.2.1 has none. Nothing in the image requires GitPython (wandb
 0.31.2 dropped it; upstream's lock keeps it), so the bump changes no code path.
-`test_dockerfile.py` lists it as the one pin ahead of the SFT image's.
+
+**The HIGH gate** and **`litellm` 1.95.0** (both from `oi-v0.3.0-7`) are
+openinstruct-sft's; its README's Scanning section describes them. grpo_fast loads
+litellm at import (`ground_truth_utils` imports the rubric helpers, which call it), so `test_grpo_flags_in_image.py` must pass on the
+new image before it is published.
 
 `scan-ignore` holds one advisory, under all three of its ids (trivy reports
 the CVE; osv and quay report the GHSA or the PYSEC id):
@@ -184,9 +193,14 @@ the accepted vllm advisory. The data files are not Python packages, so OSV's
 count is unchanged. `test_grpo_flags_in_image.py` passed in the image (14 tests,
 the new NLTK check included).
 
+Result for `oi-v0.3.0-7`: pending (hashed overrides, `litellm` 1.95.0 and the
+`opentelemetry` set wandb requires, the HIGH gate, the rm-server's bearer token,
+the GPU split check, the converter's split matching and the rung watcher's TERM
+fix).
+
 ## Bumping IMAGE_VERSION
 
-`IMAGE_VERSION` (`oi-v0.3.0-6`) is a stable version, as in openinstruct-sft. Bump the
+`IMAGE_VERSION` (`oi-v0.3.0-7`) is a stable version, as in openinstruct-sft. Bump the
 suffix when the Dockerfile, `patches/` or `src/` changes, and the prefix with the
 Open-Instruct pin. After a bump: build, scan, publish the image, then
 `make publish-step`.
@@ -196,7 +210,7 @@ Open-Instruct pin. After a bump: build, scan, publish the image, then
 ```bash
 make -C steps/train/openinstruct-rl/skypilot image scan-image
 make -C steps/train/openinstruct-rl/skypilot publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-6
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-7
 make -C steps/train/openinstruct-rl/skypilot publish-step check-published
 ```
 
@@ -216,7 +230,7 @@ until the tag exists on the registry.
 | `test_openinstruct_rl_data.py` | The converter, native and fork rows. |
 | `test_openinstruct_rl_guard_sh.py` | The guard's refusals. |
 | `test_grpo_patches.py` | Each patch, applied to an upstream stand-in and run. The RM verifiers run against a local HTTP server. |
-| `test_rm_server.py` | The rm-server app with a fake scorer. |
+| `test_rm_server.py` | The rm-server app with a fake scorer, and its bearer-token check. |
 | `test_code_auth_patch.py` | `code_auth.py` on a stand-in CodeVerifier: the token is sent, a wrong or missing one is refused by a local server, a bad token file fails at construction, and each anchor's loss fails the build. |
 | `test_openinstruct_rl_finalize.py` | The finalize is openinstruct-sft's, renamed. |
 | `test_dockerfile.py` | Digest pins, the shared pin and security pins, every patch applied, the scan-ignore scope. |

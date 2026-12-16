@@ -70,6 +70,9 @@ def test_the_server_declares_the_step_outputs():
 
 def test_the_wiring():
     assert _TARGETS["probe"]["inputs"]["rm"] == {"binding": "rm-server.rm_url"}
+    assert _TARGETS["probe"]["inputs"]["rm_token_file"] == {
+        "binding": "rm-server.rm_token_file"
+    }
     td = _TARGETS["teardown"]
     assert td["inputs"]["scores"] == {"binding": "probe.scores"}
     assert td["inputs"]["rm_cluster"] == {"binding": "rm-server.cluster_name"}
@@ -89,7 +92,11 @@ def _probe_program() -> str:
 
 @pytest.fixture
 def stub_rm():
-    """A stand-in reward model: scores a reply of '4' above anything else."""
+    """A stand-in reward model: scores a reply of '4' above anything else.
+
+    Like the real one, it refuses /get_scores without the token (``srv.token``);
+    ``srv.open`` turns that off, to check the probe notices.
+    """
     seen = []
 
     class H(BaseHTTPRequestHandler):
@@ -109,6 +116,14 @@ def stub_rm():
 
         def do_POST(self):
             chats = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if (
+                not self.server.open
+                and self.headers.get("Authorization") != f"Bearer {self.server.token}"
+            ):
+                self.send_response(401)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             seen.append(chats)
             self._send(
                 {
@@ -125,15 +140,23 @@ def stub_rm():
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     srv.good, srv.bad = 2.5, -1.0
+    srv.token, srv.open = "s3cret", False
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield srv, f"http://127.0.0.1:{srv.server_address[1]}", seen
     srv.shutdown()
 
 
-def _probe(url, out):
+@pytest.fixture
+def token_file(tmp_path):
+    t = tmp_path / "rm-server.token"
+    t.write_text("s3cret\n")
+    return t
+
+
+def _probe(url, out, token_file):
     return subprocess.run(
-        [sys.executable, "-c", _probe_program(), url, str(out)],
+        [sys.executable, "-c", _probe_program(), url, str(out), str(token_file)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -141,19 +164,28 @@ def _probe(url, out):
     )
 
 
-def test_the_probe_scores_through_the_url(stub_rm, tmp_path):
+def test_the_probe_scores_through_the_url(stub_rm, tmp_path, token_file):
     srv, url, seen = stub_rm
-    p = _probe(url, tmp_path / "s.json")
+    p = _probe(url, tmp_path / "s.json", token_file)
     assert p.returncode == 0, p.stderr
+    assert "refused without the token" in p.stdout
     assert json.loads((tmp_path / "s.json").read_text()) == {"scores": [2.5, -1.0]}
-    (body,) = seen
+    (body,) = seen  # the refused request is not scored
     assert [c[-1]["role"] for c in body["chats"]] == ["assistant", "assistant"]
 
 
-def test_the_probe_fails_when_the_rm_ranks_wrong(stub_rm, tmp_path):
+def test_the_probe_fails_when_the_server_is_open(stub_rm, tmp_path, token_file):
+    srv, url, _ = stub_rm
+    srv.open = True
+    p = _probe(url, tmp_path / "s.json", token_file)
+    assert p.returncode != 0
+    assert "a request without the token was served" in p.stderr
+
+
+def test_the_probe_fails_when_the_rm_ranks_wrong(stub_rm, tmp_path, token_file):
     srv, url, _ = stub_rm
     srv.good, srv.bad = -1.0, 2.5
-    p = _probe(url, tmp_path / "s.json")
+    p = _probe(url, tmp_path / "s.json", token_file)
     assert p.returncode != 0
     assert "ranked 2+2=5 over 2+2=4" in p.stderr
     assert not (tmp_path / "s.json").exists()

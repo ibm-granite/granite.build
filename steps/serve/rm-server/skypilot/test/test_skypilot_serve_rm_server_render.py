@@ -38,7 +38,7 @@ def model(tmp_path):
 @pytest.fixture
 def app(tmp_path):
     a = tmp_path / "rm_server.py"
-    a.write_text("")
+    a.write_text('p.add_argument("--token-file", required=True)\n')
     return a
 
 
@@ -100,26 +100,29 @@ class TestContract:
         # mem:// values: env:// would normalise http://host:port into a path.
         assert {k: v["type"] for k, v in out.items()} == {
             "rm_url": "dataset",
+            "rm_token_file": "dataset",
             "cluster_name": "dataset",
         }
 
     def test_scripts_ship_with_the_step(self):
         assert _LAUNCHER["file_mounts"] == {"src": "src"}
         assert (_STEP_DIR / "src" / "service.sh").is_file()
+        assert (_STEP_DIR / "src" / "rm_server.sh").is_file()
 
     def test_the_image_is_the_openinstruct_rl_image(self):
         """A pinned openinstruct-rl tag, not necessarily the trainer's current one.
 
-        The server code in the image hasn't changed since the tag pinned here, so
-        the trainer's image bumps don't move this step.
+        The trainer's image bumps don't move this step, but the tag must carry an
+        rm_server.py that takes --token-file (oi-v0.3.0-7 on).
         """
         mk = (_REPO / "steps/train/openinstruct-rl/skypilot/Makefile").read_text()
         registry = re.search(r"^REGISTRY \?= (\S+)$", mk, re.M)[1]
-        assert re.fullmatch(
+        m = re.fullmatch(
             rf"docker:{re.escape(registry)}/steps/train/openinstruct-rl/skypilot"
-            r":oi-v\d+\.\d+\.\d+-\d+",
+            r":oi-v0\.3\.0-(\d+)",
             _DEFAULTS["image_id"],
         )
+        assert m and int(m[1]) >= 7, _DEFAULTS["image_id"]
 
     def test_the_app_is_baked_into_that_image(self):
         df = (_REPO / "steps/train/openinstruct-rl/skypilot/Dockerfile").read_text()
@@ -160,7 +163,9 @@ class TestRun:
         assert _opt(argv, "--max-lifetime") == "0"
         assert _opt(argv, "--stop-file") == ""
         server = argv[argv.index("--") + 1 :]
-        assert server[:2] == ["python", str(app)]
+        assert server[:4] == ["bash", "./src/rm_server.sh", "--app", str(app)]
+        assert _opt(argv, "--token-dir", after=True) == ""
+        assert server[server.index("--") + 1 :][:2] == ["--model", str(model)]
         assert _opt(argv, "--model", after=True) == str(model)
         assert _opt(argv, "--host", after=True) == "@ADDR@"
         assert _opt(argv, "--port", after=True) == "@PORT@"
@@ -178,9 +183,11 @@ class TestRun:
                 dtype="float16",
                 max_lifetime_seconds=86400,
                 stop_file="/shared/run 1/stop",
+                token_dir="/shared/run 1/tok",
             ),
             app,
         )
+        assert _opt(argv, "--token-dir", after=True) == "/shared/run 1/tok"
         assert _opt(argv, "--port") == "9001"
         assert _opt(argv, "--max-lifetime") == "86400"
         assert _opt(argv, "--stop-file") == "/shared/run 1/stop"
@@ -202,6 +209,13 @@ class TestRun:
         assert p.returncode == 1
         assert "image_id must be the openinstruct-rl image" in p.stderr
 
+    def test_an_image_without_token_auth(self, model, tmp_path):
+        old = tmp_path / "rm_server.py"
+        old.write_text('p.add_argument("--model", required=True)\n')
+        p = _exec(_ctx(model), old)
+        assert p.returncode == 1
+        assert "takes no --token-file" in p.stderr
+
 
 class TestValidation:
     @pytest.mark.parametrize(
@@ -214,6 +228,7 @@ class TestValidation:
             ({"health_poll_seconds": 0}, "health_poll_seconds must be a positive"),
             ({"max_lifetime_seconds": "1h"}, "max_lifetime_seconds must be a whole"),
             ({"dtype": "fp8"}, "dtype must be bfloat16, float16 or float32"),
+            ({"token_dir": "rel/dir"}, "token_dir must be an absolute path"),
         ],
     )
     def test_refused(self, model, over, message):

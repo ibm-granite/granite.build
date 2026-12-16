@@ -36,7 +36,55 @@ def test_open_instruct_pinned_to_a_full_commit():
 
 def test_locked_install():
     assert "uv sync --frozen" in _DOCKERFILE
-    assert re.search(r"clearml==\d+\.\d+\.\d+", _DOCKERFILE)
+
+
+_OVERRIDES_IN = (_STEP_DIR / "requirements-overrides.in").read_text()
+_OVERRIDES_TXT = (_STEP_DIR / "requirements-overrides.txt").read_text()
+
+
+def _pins(text):
+    """name==version pins of a requirements file, PEP 503 names."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"^([A-Za-z0-9_.-]+)==(\S+)", line.split("#", 1)[0].strip())
+        if m:
+            out[re.sub(r"[-_.]+", "-", m[1]).lower()] = m[2]
+    return out
+
+
+def test_the_overrides_are_installed_hashed_without_a_resolver():
+    install = next(
+        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
+    )
+    assert (
+        "uv pip install --python .venv/bin/python --no-deps --require-hashes \\\n"
+        "      -r /tmp/requirements-overrides.txt" in install
+    )
+    assert "COPY requirements-overrides.txt /tmp/requirements-overrides.txt" in (
+        _DOCKERFILE
+    )
+    # Nothing else is installed by name, unhashed.
+    assert install.count("uv pip install") == 1
+    assert not re.search(r'"[A-Za-z0-9_.-]+==', _DOCKERFILE)
+
+
+def test_the_compiled_overrides_hold_every_pin_hashed():
+    compiled = _pins(_OVERRIDES_TXT)
+    for name, version in _pins(_OVERRIDES_IN).items():
+        assert compiled.get(name) == version, name
+    entries = re.findall(
+        r"^\S+==\S+ \\\n((?:    --hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)",
+        _OVERRIDES_TXT,
+        re.M,
+    )
+    assert len(entries) == len(compiled)
+
+
+def test_the_compiled_overrides_are_for_the_pinned_commit():
+    pin = re.search(r"^ARG OPEN_INSTRUCT_COMMIT=([0-9a-f]{40})$", _DOCKERFILE, re.M)
+    assert f"# open-instruct {pin[1]}," in _OVERRIDES_TXT
+    assert "# Without: vllm" in _OVERRIDES_TXT
+    assert "clearml" in _pins(_OVERRIDES_IN)
 
 
 def test_runs_as_root_for_skypilot():
@@ -60,12 +108,12 @@ def test_scripts_land_where_step_yaml_calls_them():
 _PATCHED = {
     "pillow": "13.0.0",
     "nltk": "3.10.4",
-    "litellm": "1.84.0",
-    "PyJWT": "2.14.0",
-    "Authlib": "1.9.5",
+    "litellm": "1.95.0",
+    "pyjwt": "2.14.0",
+    "authlib": "1.9.5",
     "fastmcp": "3.2.0",
     "anyio": "4.14.2",
-    "GitPython": "3.2.1",
+    "gitpython": "3.2.1",
     "certifi": "2026.10.19",
     "cryptography": "46.0.7",
     "wandb": "0.31.2",
@@ -74,8 +122,9 @@ _PATCHED = {
 
 
 def test_security_patches_pinned():
+    pins = _pins(_OVERRIDES_IN)
     for pkg, version in _PATCHED.items():
-        assert f'"{pkg}=={version}"' in _DOCKERFILE, pkg
+        assert pins.get(pkg) == version, pkg
 
 
 def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
@@ -108,8 +157,8 @@ def test_vllm_removed_not_upgraded():
 
 def test_patches_run_after_the_frozen_sync():
     sync = _DOCKERFILE.index("uv sync --frozen")
-    assert sync < _DOCKERFILE.index("uv pip uninstall --python .venv/bin/python vllm")
-    assert sync < _DOCKERFILE.index('"pillow==13.0.0"')
+    uninstall = _DOCKERFILE.index("uv pip uninstall --python .venv/bin/python vllm")
+    assert sync < uninstall < _DOCKERFILE.index("-r /tmp/requirements-overrides.txt")
 
 
 # Each patch and the upstream file it edits.

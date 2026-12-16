@@ -37,11 +37,14 @@ if argv[0].endswith("openinstruct_rl_finalize.py"):
         f.write(d + "\\n")
     if os.environ.get("FAKE_FINALIZE_FAIL"):
         sys.exit(1)
+    # FAKE_FINALIZE_SLEEP: a slow rung finalize, so training can end mid-finalize.
+    if ".rungs/" in d:
+        time.sleep(float(os.environ.get("FAKE_FINALIZE_SLEEP", "0")))
     open(os.path.join(d, "finalized"), "w").write("")
     sys.exit(0)
 assert argv[0] == "open_instruct/grpo_fast.py", argv
 args = argv[1:]
-env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "CODE_API_URL", "CODE_API_TOKEN_FILE", "VLLM_ALLOW_INSECURE_SERIALIZATION", "VLLM_DISABLE_COMPILE_CACHE", "RAY_CGRAPH_get_timeout")}
+env = {k: os.environ.get(k) for k in ("RAY_TMPDIR", "RAY_ADDRESS", "WANDB_MODE", "RM_API_URL", "RM_API_TOKEN_FILE", "CODE_API_URL", "CODE_API_TOKEN_FILE", "VLLM_ALLOW_INSECURE_SERIALIZATION", "VLLM_DISABLE_COMPILE_CACHE", "RAY_CGRAPH_get_timeout")}
 with open(os.environ["GRPO_LOG"], "w") as f:
     json.dump({"argv": args, "cwd": os.getcwd(), "env": env,
                "ray_tmp_exists": os.path.isdir(env["RAY_TMPDIR"] or "/nonexistent")}, f)
@@ -177,6 +180,7 @@ class TestLaunch:
             (3, {}, "1", "2"),
             (8, {"learners": "6", "engines": "2"}, "6", "2"),
             (8, {"learners": "2"}, "2", "6"),
+            (8, {"engines": "2"}, "6", "2"),
         ],
     )
     def test_gpu_split(self, node, gpus, opts, learners, engines):
@@ -203,6 +207,20 @@ class TestLaunch:
         assert proc.returncode == 1 and log is None
         assert "need more than the 2 GPUs" in proc.stderr
 
+    @pytest.mark.parametrize(
+        "opts, got",
+        [
+            ({"learners": "2"}, "got 2 and 0"),
+            ({"learners": "3"}, "got 3 and -1"),
+            ({"engines": "2"}, "got 0 and 2"),
+        ],
+    )
+    def test_a_side_left_without_a_gpu(self, node, opts, got):
+        proc, log = _run(node, **opts)
+        assert proc.returncode == 1 and log is None
+        assert "each need at least one of the 2 GPUs" in proc.stderr
+        assert got in proc.stderr
+
     def test_no_gpus(self, node):
         _exe(node[1] / "nvidia-smi", "true\n")
         proc, log = _run(node)
@@ -212,11 +230,13 @@ class TestLaunch:
         proc, log = _run(
             node,
             rm_url="http://10.0.0.5:8000/",
+            rm_token_file="/shared/run/rm-server.token",
             code_url="http://10.0.0.6:1234",
             code_token_file="/shared/run/code-server.token",
         )
         assert proc.returncode == 0, proc.stderr
         assert log["env"]["RM_API_URL"] == "http://10.0.0.5:8000"
+        assert log["env"]["RM_API_TOKEN_FILE"] == "/shared/run/rm-server.token"
         assert log["env"]["CODE_API_URL"] == "http://10.0.0.6:1234"
         assert log["env"]["CODE_API_TOKEN_FILE"] == "/shared/run/code-server.token"
         assert (
@@ -226,6 +246,7 @@ class TestLaunch:
     def test_no_services(self, node):
         proc, log = _run(node)
         assert log["env"]["RM_API_URL"] is None
+        assert log["env"]["RM_API_TOKEN_FILE"] is None
         assert "--code_api_url" not in log["argv"]
 
     def test_training_failure(self, node):
@@ -363,6 +384,32 @@ class TestRungs:
         assert _markers(proc.stdout)[-1].startswith(
             "GB_ARTIFACT_ID:model GB_ARTIFACT_PATH:"
         )
+
+    def test_training_ending_mid_finalize_still_registers_the_rung(self, node):
+        # The watcher is stopped while it finalizes step_2, after moving the
+        # checkpoint out of grpo_fast's tree: it finishes that rung (finalize, mark,
+        # marker) before it exits, or the final sweep would find nothing to move.
+        tmp, _, _, work, _ = node
+        rungs = work / "model_output.rungs"
+        proc, _ = _run(
+            node,
+            hf_rungs="step:2",
+            rung_watch_interval="1",
+            env={
+                "FAKE_RUNGS": "2",
+                "FAKE_RUN_SECONDS": "2",
+                "FAKE_FINALIZE_SLEEP": "3",
+            },
+        )
+        assert proc.returncode == 0, proc.stderr
+        lines = proc.stdout.splitlines()
+        assert lines.index("FAKE_TRAIN_END") < lines.index(
+            "openinstruct-rl: rung step_2 finalized"
+        ), "the TERM landed mid-finalize"
+        marker = f"GB_ARTIFACT_ID:model_step_2 GB_ARTIFACT_PATH:{rungs}/step_2"
+        assert lines.count(marker) == 1
+        done = (tmp / "fin.log").read_text().split()
+        assert done.count(f"{rungs}/step_2") == 1
 
     def test_rung_never_written_fails(self, node):
         proc, _ = _run(node, hf_rungs="step:4", env={"FAKE_RUNGS": "2"})

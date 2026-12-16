@@ -390,6 +390,8 @@ $${ model_input("model", SOURCES.rm) }
       outputs:
         rm_url:
           uri: "mem://rm-url$${SLUG}"
+        rm_token_file:
+          uri: "mem://rm-token-file$${SLUG}"
         cluster_name:
           uri: "mem://rm-cluster$${SLUG}"
       steps:
@@ -447,6 +449,8 @@ $${ model_input("base_model", SOURCES.start) }
           type: dataset
         rm_url:
           binding: rm-server.rm_url
+        rm_token_file:
+          binding: rm-server.rm_token_file
 <%- if CODE %>
         code_url:
           binding: code-server.code_url
@@ -829,9 +833,12 @@ $${ eval_gpu(EVAL_MEMORY) }
 
 
                 def _under(path, root):
-                    """PATH is ROOT itself (a unitxt output dir) or lies below it."""
-                    path = os.path.normpath(path)
-                    root = os.path.normpath(root)
+                    """PATH is ROOT itself (a unitxt output dir) or lies below it.
+
+                    Both sides are resolved, so a registered symlink under ROOT that points
+                    elsewhere is not under it."""
+                    path = os.path.realpath(path)
+                    root = os.path.realpath(root)
                     return path == root or path.startswith(root + os.sep)
 
 
@@ -952,7 +959,9 @@ $${ eval_gpu(EVAL_MEMORY) }
                     cells = {(row["eval"], row["model"]): row for row in rows}
                     metric = {}
                     for row in rows:
-                        metric.setdefault(row["eval"], row["metric"])
+                        # The first non-empty one: a row whose results.json was unreadable has none.
+                        if row["metric"] and not metric.get(row["eval"]):
+                            metric[row["eval"]] = row["metric"]
                     lines = ["# Eval results", ""]
                     lines.append(
                         f"{len(rows) - len(failed)} of {len(rows)} evals passed the results check."

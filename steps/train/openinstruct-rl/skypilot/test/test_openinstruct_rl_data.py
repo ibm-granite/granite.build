@@ -315,6 +315,34 @@ class TestInputs:
             for x in out.read_text().splitlines()
         ] == ["0", "1"]
 
+    @pytest.mark.parametrize(
+        "rel, kept",
+        [
+            ("data/train-0.parquet", True),
+            ("train/x.jsonl", True),
+            ("train.jsonl", True),
+            ("gsm8k_train.jsonl", True),
+            ("gsm8k-train.jsonl", True),
+            ("pretrain-0.jsonl", False),
+            ("constrained/x.jsonl", False),
+            ("trainer.jsonl", False),
+        ],
+    )
+    def test_split_matches_a_component_or_stem(self, rel, kept):
+        assert data._names_split(pathlib.Path(rel), "train") is kept
+
+    def test_substring_named_files_are_not_the_split(self, tmp_path):
+        d = tmp_path / "ds"
+        d.mkdir()
+        _jsonl(d / "train.jsonl", [self._row(0)])
+        _jsonl(d / "pretrain.jsonl", [self._row(7)])
+        out = tmp_path / "out.jsonl"
+        assert data.main(["--input", str(d), "--output", str(out)]) == 0
+        assert [
+            json.loads(x)["messages"][0]["content"]
+            for x in out.read_text().splitlines()
+        ] == ["0"]
+
     def test_dir_without_split_names_reads_all(self, tmp_path):
         d = tmp_path / "ds"
         d.mkdir()

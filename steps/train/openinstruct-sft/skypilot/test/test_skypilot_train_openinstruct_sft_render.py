@@ -588,6 +588,11 @@ class TestChatTemplatePath:
         argv = _argv("run", _ctx(), "openinstruct_sft_run.sh")
         assert "--chat_template_name" not in _tail(argv)
 
+    def test_relative_chat_template_refused(self):
+        # finetune.py runs from the open-instruct checkout, not the step's dir.
+        msg = _render_error("run", _ctx(chat_template_path="templates/t.jinja"))
+        assert "must be an absolute path" in msg
+
     def test_with_args_chat_template_name_refused(self):
         msg = _render_error(
             "run",

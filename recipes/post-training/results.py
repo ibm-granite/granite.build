@@ -51,9 +51,12 @@ FIELDS = [
 
 
 def _under(path, root):
-    """PATH is ROOT itself (a unitxt output dir) or lies below it."""
-    path = os.path.normpath(path)
-    root = os.path.normpath(root)
+    """PATH is ROOT itself (a unitxt output dir) or lies below it.
+
+    Both sides are resolved, so a registered symlink under ROOT that points
+    elsewhere is not under it."""
+    path = os.path.realpath(path)
+    root = os.path.realpath(root)
     return path == root or path.startswith(root + os.sep)
 
 
@@ -174,7 +177,9 @@ def write_md(rows, failed, path):
     cells = {(row["eval"], row["model"]): row for row in rows}
     metric = {}
     for row in rows:
-        metric.setdefault(row["eval"], row["metric"])
+        # The first non-empty one: a row whose results.json was unreadable has none.
+        if row["metric"] and not metric.get(row["eval"]):
+            metric[row["eval"]] = row["metric"]
     lines = ["# Eval results", ""]
     lines.append(
         f"{len(rows) - len(failed)} of {len(rows)} evals passed the results check."

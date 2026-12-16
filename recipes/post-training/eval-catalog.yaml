@@ -205,7 +205,7 @@ EVAL_CATALOG:
     category: general
     status: verify
     todo: >-
-      The 1d61c2e3b lmeval image installs ifeval's packages (langdetect,
+      The 78ce2ea59 lmeval image installs ifeval's packages (langdetect,
       immutabledict) and bakes nltk's punkt_tab; needs a smoke run with LIMIT
       that writes results.json.
     was: "olmes ifeval::tulu (batch_size 30)"

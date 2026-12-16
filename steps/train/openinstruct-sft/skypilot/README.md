@@ -21,6 +21,9 @@ macros/validate.j2          the validate macro; setup: and run: both gb-include 
 Makefile                    STEP_NAME, REGISTRY, IMAGE_VERSION, the scan-image gate; includes steps/common.mk
 Dockerfile                  the image: CUDA base, pinned Open-Instruct, clearml, src/
 scan-ignore                 advisories the scan-image gate accepts (none)
+scan-baseline               the HIGH backlog the HIGH gate accepts (make scan-baseline writes it)
+requirements-overrides.in   the security pins on top of upstream's lock
+requirements-overrides.txt  their hashed, compiled form (make overrides writes it)
 .gbignore                   files gbserver ships without Jinja-rendering (docs, src/)
 src/                        baked into the image at /opt/openinstruct-sft/
   openinstruct_sft_guard.sh   on-node checks of the staged base_model/dataset paths
@@ -89,7 +92,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 
 ## Image
 
-`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-14`. It holds:
+`quay.io/granitebuild/steps/train/openinstruct-sft/skypilot:oi-v0.3.0-15`. It holds:
 
 | Part | Pin |
 |---|---|
@@ -98,7 +101,7 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 | Open-Instruct | allenai/open-instruct tag v0.3.0, commit `26de99604002d6a7b25a2c5f2ee880e388a21dca` (Apache-2.0), at `/opt/open-instruct`. The build fetches exactly that commit and fails if `HEAD` differs. |
 | Training stack | `uv sync --frozen` from Open-Instruct's own `uv.lock` into `/opt/open-instruct/.venv`. |
 | clearml | `clearml==2.1.12`, installed into the same venv. |
-| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it); `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` upgraded to their first fixed releases, except `Authlib` (1.9.5, the newest when it was pinned; the first fixed one is 1.9.1) and `GitPython` (3.2.1: 3.2.0 fixes GHSA-gq48-pqfc-9p58 but carries GHSA-83vg-56qc-22m7; from `oi-v0.3.0-14`). `wandb` is 0.31.2 (0.31.0's `wandb-core` carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786), and from `oi-v0.3.0-14` its bundled `wandb-core` binary is deleted (see Scanning). `oi-v0.3.0-10` is the first tag with these pins (`oi-v0.3.0-9` had `wandb` 0.31.0 and `nltk` 3.10.3). Versions are pinned in the Dockerfile and `test/test_dockerfile.py`, and `test/test_image_pins_in_image.py` checks the built image's venv holds them. `litellm` and `wandb` leave upstream's pins: `litellm` for the first fixed release, `wandb` for its bundled `wandb-core` binary. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
+| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it), then `requirements-overrides.txt` installed with `uv pip install --no-deps --require-hashes` (from `oi-v0.3.0-15`; earlier tags installed the pins by version only, outside any hash check). `requirements-overrides.in` lists the pins: `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` and `wandb` at fixed releases, plus `clearml`; `make overrides` (`steps/train/shared/compile_overrides.py`) resolves them against upstream's lock (its `override-dependencies` applied at the locked versions) and writes every package whose version then differs from the lock, each with its hashes, so the venv stays consistent under `--no-deps`. The `.txt` header lists each change. From `oi-v0.3.0-15`: `litellm` 1.95.0 (1.84.0 carried GHSA-g5ff-637f-6q2m, HIGH), which needs `openai` 2.20.0; and the nine `opentelemetry` packages at 1.43.0 / 0.64b0, the versions `wandb` 0.31.2 requires (`-14` shipped a mismatched set). `Authlib` is 1.9.5 (the newest when it was pinned; the first fixed one is 1.9.1) and `GitPython` 3.2.1 (3.2.0 fixes GHSA-gq48-pqfc-9p58 but carries GHSA-83vg-56qc-22m7; from `oi-v0.3.0-14`). `wandb` is 0.31.2 (0.31.0's `wandb-core` carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786), and from `oi-v0.3.0-14` its bundled `wandb-core` binary is deleted (see Scanning). `test/test_dockerfile.py` checks the `.in` and that the `.txt` is its compiled, hashed form; `test/test_image_pins_in_image.py` checks the built image's venv holds every `.txt` version and that `uv pip check` passes. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
 | Step scripts | `src/` at `/opt/openinstruct-sft/`. |
 
 Why `finetune.py`: it is deprecated upstream in favour of `olmo_core_finetune.py`,
@@ -139,7 +142,8 @@ Choices in the Dockerfile that look odd, and why:
   - `finetune_tokenized_data.py`: adds `--tokenized_data <dir>`, which loads a
     `datasets.save_to_disk` dir (a `Dataset`, or a `DatasetDict`'s `train` split)
     with `load_from_disk` in place of tokenizing `dataset_mixer_list`, and keeps only
-    the columns training reads (missing ones fail). The step passes it for a bound
+    the columns training reads (missing ones fail). The load is memory-mapped, so the
+    ranks on a node share the Arrow files through the page cache. The step passes it for a bound
     `tokenized_dataset` input, so it is step-owned.
   - `finetune_reduce_loss.py`: adds `--reduce_loss mean|sum`. `mean` (the default)
     keeps upstream's `outputs.loss`; `sum` computes the shifted cross-entropy summed
@@ -154,8 +158,10 @@ Choices in the Dockerfile that look odd, and why:
   - `finetune_hf_rungs.py`: adds `--hf_rungs epoch:<N>,...|step:<N>,...` and
     `--hf_rungs_dir`. At each rung every rank runs upstream's `save_with_accelerate`
     into `<hf_rungs_dir>/epoch_<N>` (1-based) or `step_<N>`, between barriers, and
-    rank 0 then writes `COMPLETED`. A rung past `num_train_epochs` or
-    `max_train_steps` fails before the first step; a `hf_rungs_dir` overlapping
+    rank 0 then writes `COMPLETED`. A step rung past `max_train_steps`, or an epoch
+    rung past the last whole epoch, fails before the first step (when
+    `--max_train_steps` ends the run mid-epoch, upstream rounds `num_train_epochs`
+    up, so whole epochs are `max_train_steps // num_update_steps_per_epoch`); a `hf_rungs_dir` overlapping
     `output_dir` is refused, so upstream's checkpoint cleanup cannot remove a rung.
     The run script's watcher finalizes and registers each rung (USAGE.md, "Rungs").
 
@@ -213,6 +219,26 @@ on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. triv
 first, so a trivy failure skips the OSV run. `scan-ignore` lists nothing. The saved
 image (about 24 GB) goes under `SCAN_TMPDIR`, `/var/tmp` by default, because `/tmp`
 is often a RAM-backed tmpfs too small for it.
+
+**The HIGH gate** (from `oi-v0.3.0-15`). Both scanners then run again at HIGH:
+trivy over the image (`--ignore-unfixed`) and osv-gate over the venv, and fail on a
+fixable HIGH that neither `scan-ignore` nor `scan-baseline` lists. `scan-baseline`
+is the HIGH backlog recorded when the gate came in (#567), in `scan-ignore`'s
+format, each entry scoped to the package URL it was found in, with no expiry.
+`make scan-baseline` writes it from a scan of the built image
+(`steps/train/shared/scan_baseline.py`); review its diff before committing, since a
+new entry is a new finding. `scan-image` fails without the file, and osv-gate's
+`--summarise-stale` reports entries that no longer match, so the file shrinks as
+findings are fixed. A new HIGH is fixed, or accepted in `scan-ignore` with a reason
+and an expiry; it is not added to the baseline to pass the gate.
+
+**`litellm` is 1.95.0** (from `oi-v0.3.0-15`). 1.84.0 carried GHSA-g5ff-637f-6q2m
+(HIGH, fixed in 1.95.0). 1.95.0 needs `openai>=2.20.0`, which the overrides add.
+`finetune.py` does not import litellm.
+
+Result for `oi-v0.3.0-15`: pending (hashed overrides, `litellm` 1.95.0, the
+`opentelemetry` set wandb requires, the hf_rungs whole-epoch check, the memory-mapped
+`--tokenized_data` load, and the rung watcher's TERM fix).
 
 **`wandb-core` is deleted** (from `oi-v0.3.0-14`). wandb bundles a Go binary,
 `wandb/bin/wandb-core`. `make scan-image` on the published `oi-v0.3.0-13`
@@ -316,7 +342,7 @@ CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
 
-The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-14`), not the
+The Makefile's `IMAGE_VERSION` is a stable version (`oi-v0.3.0-15`), not the
 per-commit git SHA. The image is large, and the site's image cache keeps a `.sqsh` per tag
 (each new tag means a fresh cold import), so it must not churn on unrelated commits.
 

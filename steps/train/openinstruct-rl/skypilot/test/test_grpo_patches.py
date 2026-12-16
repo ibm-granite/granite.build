@@ -193,12 +193,14 @@ class _RM(http.server.BaseHTTPRequestHandler):
     """A reward model: the score is the reply's length; FAIL_NEXT 500s first."""
 
     requests: list = []
+    auth: list = []
     fail_next = 0
     answer = None
 
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         type(self).requests.append((self.path, body))
+        type(self).auth.append(self.headers.get("Authorization"))
         if type(self).fail_next:
             type(self).fail_next -= 1
             self.send_response(500)
@@ -222,7 +224,8 @@ class _RM(http.server.BaseHTTPRequestHandler):
 def rm(monkeypatch):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RM)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    _RM.requests, _RM.fail_next, _RM.answer = [], 0, None
+    _RM.requests, _RM.auth, _RM.fail_next, _RM.answer = [], [], 0, None
+    monkeypatch.delenv("RM_API_TOKEN_FILE", raising=False)
     monkeypatch.setenv("RM_API_URL", f"http://127.0.0.1:{server.server_port}/")
     monkeypatch.setenv("RM_API_RETRIES", "3")
     yield _RM
@@ -297,6 +300,29 @@ class TestRmReward:
         v = gtu.build_all_verifiers(object(), _Streaming())["general_rm"]
         with pytest.raises(RuntimeError, match="failed 3 times"):
             v([], "abc", json.dumps({"messages": [{"role": "user", "content": "q"}]}))
+
+    def test_no_token_file_sends_no_header(self, gtu, rm):
+        v = gtu.build_all_verifiers(object(), _Streaming())["general_rm"]
+        v([], "ab", json.dumps({"messages": [{"role": "user", "content": "q"}]}))
+        assert rm.auth == [None]
+
+    @pytest.mark.parametrize("name", ["general_rm", "general_identity_rm"])
+    def test_token_sent(self, gtu, rm, monkeypatch, tmp_path, name):
+        tok = tmp_path / "rm-server.token"
+        tok.write_text("s3cret\n")
+        monkeypatch.setenv("RM_API_TOKEN_FILE", str(tok))
+        v = gtu.build_all_verifiers(object(), _Streaming())[name]
+        v([], "ab", json.dumps({"messages": [{"role": "user", "content": "q"}]}))
+        assert rm.auth == ["Bearer s3cret"]
+
+    @pytest.mark.parametrize("content", [None, "", "\n"])
+    def test_bad_token_file_fails_at_build(self, gtu, monkeypatch, tmp_path, content):
+        tok = tmp_path / "rm-server.token"
+        if content is not None:
+            tok.write_text(content)
+        monkeypatch.setenv("RM_API_TOKEN_FILE", str(tok))
+        with pytest.raises(RuntimeError, match="token file"):
+            gtu.build_all_verifiers(object(), _Streaming())
 
     def test_no_url_raises(self, gtu, monkeypatch):
         monkeypatch.delenv("RM_API_URL", raising=False)

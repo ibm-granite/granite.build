@@ -87,16 +87,16 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
  && rm /tmp/grpo_no_abbrev.py /tmp/rm_reward.py /tmp/chat_template_file.py /tmp/code_auth.py
 
 # Security patches on top of the frozen lock: the openinstruct-sft image's pins
-# (CRITICAL with a fix, from trivy or quay's scanner; see README.md "Scanning"),
-# except that vllm STAYS: grpo_fast generates with it in-process. vllm 0.19.1 is
+# (see README.md "Scanning"), listed with their reasons in
+# requirements-overrides.in and installed from requirements-overrides.txt, which
+# `make overrides` compiles from it: every package that then differs from the
+# lock (the pins and what they need), each pinned and hashed. So the install is
+# --require-hashes, and --no-deps: no resolver runs here, and nothing outside the
+# lock goes in unhashed. vllm STAYS: grpo_fast generates with it in-process. vllm 0.19.1 is
 # the lock's; every fixed vllm needs torch 2.11, which would replace the locked
 # torch 2.10 + flash-attn training stack. Its one CRITICAL advisory is in vLLM's
 # OpenAI-compatible API server, which nothing in this image starts; it is accepted
-# in scan-ignore, scoped to that package and dated. The rest are upgraded to the
-# first fixed release, except Authlib (1.9.5, the newest when it was pinned) and
-# GitPython: 3.2.1, ahead of the openinstruct-sft image's 3.1.59, which carries
-# GHSA-gq48-pqfc-9p58 (unscored, fixed in 3.2.0; 3.2.0 carries GHSA-83vg-56qc-22m7).
-# Nothing requires GitPython any more (wandb 0.31.2 dropped it); the lock keeps it.
+# in scan-ignore, scoped to that package and dated.
 # wandb is upgraded past upstream's ==0.23.1 pin for its bundled wandb-core Go
 # binary, and that binary is then deleted: every wandb release up to 0.31.3 links
 # a Go stdlib and golang.org/x/net with fixable advisories (CVE-2026-97044 and
@@ -108,12 +108,11 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
 # GHSA-63hf-3vf5-4wqf; ray's vendored aiohttp 3.13.2 (its runtime-env agent's) is
 # deleted, so the agent imports the venv's. No clearml (the openinstruct-sft image
 # installs it): this step runs without experiment tracking.
+COPY requirements-overrides.txt /tmp/requirements-overrides.txt
 RUN uv sync --frozen \
- && uv pip install --python .venv/bin/python \
-      "pillow==13.0.0" "nltk==3.10.4" "litellm==1.84.0" "PyJWT==2.14.0" \
-      "Authlib==1.9.5" "fastmcp==3.2.0" "anyio==4.14.2" "GitPython==3.2.1" \
-      "certifi==2026.10.19" "cryptography==46.0.7" "wandb==0.31.2" \
-      "aiohttp==3.13.4" \
+ && uv pip install --python .venv/bin/python --no-deps --require-hashes \
+      -r /tmp/requirements-overrides.txt \
+ && rm /tmp/requirements-overrides.txt \
  && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
       .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
  && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \

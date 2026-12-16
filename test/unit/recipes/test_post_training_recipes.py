@@ -599,6 +599,12 @@ def test_rl_with_the_if_task_runs_binds_and_tears_down_the_code_server():
     assert {"rm-server", "code-server", "train", "teardown"} <= set(t)
     train = t["train"]["inputs"]
     assert train["rm_url"] == {"binding": "rm-server.rm_url"}
+    assert train["rm_token_file"] == {"binding": "rm-server.rm_token_file"}
+    assert set(t["rm-server"]["outputs"]) == {
+        "rm_url",
+        "rm_token_file",
+        "cluster_name",
+    }
     assert train["code_url"] == {"binding": "code-server.code_url"}
     assert train["code_token_file"] == {"binding": "code-server.code_token_file"}
     assert set(t["code-server"]["outputs"]) == {
@@ -708,7 +714,7 @@ def test_the_server_outputs_are_unique_per_run():
         }
 
     a, b = uris("/runs/a"), uris("/runs/b")
-    assert len(a) == 5 and not a & b
+    assert len(a) == 6 and not a & b
     assert all(u.startswith("mem://") for u in a)
 
 
@@ -825,6 +831,16 @@ _REFUSALS = [
         "sft-eval",
         {"RUNGS_DIR": "r", "EVAL_RUNGS": "step:2"},
         "RUNGS_DIR_must_be_an_absolute_path",
+    ),
+    (
+        "sft-eval",
+        {"RUNGS_DIR": "/r/a b", "EVAL_RUNGS": "step:2"},
+        "RUNGS_DIR_must_not_hold_whitespace_quotes_or_shell_characters",
+    ),
+    (
+        "rl-eval",
+        {"RUNGS_DIR": "/r/$x", "EVAL_RUNGS": "step:2"},
+        "RUNGS_DIR_must_not_hold_whitespace_quotes_or_shell_characters",
     ),
     (
         "sft-eval",

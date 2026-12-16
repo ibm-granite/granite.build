@@ -13,7 +13,7 @@
 #       [--dataset <path>] [--dataset-format native|fork] [--dataset-samples <n>]
 #       [--add-general-reward] [--identity-system-prompt <text>]
 #       [--identity-keywords <json list>] [--identity-keyword-bonus <float>]
-#       [--rm-url <url>] [--code-url <url> --code-token-file <path>]
+#       [--rm-url <url> --rm-token-file <path>] [--code-url <url> --code-token-file <path>]
 #       [--learners <n>] [--engines <n>]
 #       [--hf-rungs step:<N>[,<N>...]] [--rungs-path <dir>]
 #       [--rung-watch-interval <seconds>] -- <grpo_fast.py args...>
@@ -27,12 +27,15 @@
 #                  it, the grpo_fast args carry --dataset_mixer_list themselves.
 #   --rm-url       the rm-server step's URL, exported as RM_API_URL for the
 #                  general_rm / general_identity_rm verifiers.
+#   --rm-token-file  the rm-server step's token file, exported as
+#                  RM_API_TOKEN_FILE; the patched verifiers send its token.
 #   --code-url     the code-server step's URL: --code_api_url <url>/test_program.
 #   --code-token-file  the code-server step's token file, exported as
 #                  CODE_API_TOKEN_FILE; the patched CodeVerifier sends its token.
 #   --learners, --engines  GPUs for DeepSpeed learners and for vLLM engines; 0 (the
-#                  default) = half the GPUs learn (rounded down) and the rest
-#                  generate. On one GPU both share it (--single_gpu_mode).
+#                  default) = the GPUs the other side leaves, or, with both 0, half
+#                  the GPUs learn (rounded down) and the rest generate. Each side
+#                  needs a GPU. On one GPU both share it (--single_gpu_mode).
 #   --hf-rungs     step:<N>[,<N>...] (N >= 2): grpo_fast saves a Hugging Face model
 #                  every gcd(N...) steps (--save_freq) into
 #                  <stage>/<run>_checkpoints/step_<N>; the watcher moves each listed
@@ -58,6 +61,7 @@ identity_system_prompt=""
 identity_keywords=""
 identity_keyword_bonus="0"
 rm_url=""
+rm_token_file=""
 code_url=""
 code_token_file=""
 learners="0"
@@ -78,6 +82,7 @@ while [ "$#" -gt 0 ]; do
     --identity-keywords)      identity_keywords="$2";      shift 2 ;;
     --identity-keyword-bonus) identity_keyword_bonus="$2"; shift 2 ;;
     --rm-url)           rm_url="$2";           shift 2 ;;
+    --rm-token-file)    rm_token_file="$2";    shift 2 ;;
     --code-url)         code_url="$2";         shift 2 ;;
     --code-token-file)  code_token_file="$2";  shift 2 ;;
     --learners)         learners="$2";         shift 2 ;;
@@ -140,8 +145,15 @@ if [ "$num_gpus" -eq 1 ]; then
   learners=1 engines=1
   split=(--single_gpu_mode true)
 else
-  [ "$learners" -gt 0 ] || learners=$((num_gpus / 2))
+  # 0 = automatic: the GPUs the other side leaves, or half of them when both are 0.
+  if [ "$learners" -eq 0 ] && [ "$engines" -eq 0 ]; then
+    learners=$((num_gpus / 2))
+  fi
+  [ "$learners" -gt 0 ] || learners=$((num_gpus - engines))
   [ "$engines" -gt 0 ] || engines=$((num_gpus - learners))
+  # A side set to every GPU leaves the automatic other side at 0 (or below).
+  [ "$learners" -ge 1 ] && [ "$engines" -ge 1 ] \
+    || fail "learners and vLLM engines each need at least one of the ${num_gpus} GPUs on this node, got ${learners} and ${engines}; lower the one you set, or request more GPUs."
   [ $((learners + engines)) -le "$num_gpus" ] \
     || fail "${learners} learners + ${engines} vLLM engines need more than the ${num_gpus} GPUs on this node."
 fi
@@ -245,6 +257,10 @@ if [ -n "$rm_url" ]; then
   export RM_API_URL="${rm_url%/}"
   echo "openinstruct-rl: reward model at ${RM_API_URL}"
 fi
+if [ -n "$rm_token_file" ]; then
+  [ -n "$rm_url" ] || fail "--rm-token-file needs --rm-url"
+  export RM_API_TOKEN_FILE="$rm_token_file"
+fi
 services=()
 if [ -n "$code_url" ]; then
   export CODE_API_URL="${code_url%/}"
@@ -277,9 +293,11 @@ export RAY_CGRAPH_get_timeout="${RAY_CGRAPH_get_timeout:-300}"
 
 # --- rung watcher ----------------------------------------------------------------------
 rung_state="$(mktemp -d)"
+watch_stop=""
 sweep_rungs() {
   local name d src
   for name in ${rung_names[@]+"${rung_names[@]}"}; do
+    [ -n "$watch_stop" ] && return 0
     d="${rungs_dir}/${name}"
     [ -e "${rung_state}/${name}" ] || [ -e "${rung_state}/${name}.failed" ] && continue
     src=""
@@ -298,10 +316,16 @@ sweep_rungs() {
     fi
   done
 }
+# The TERM trap only sets watch_stop (and kills a pending sleep, so stopping never
+# waits out the interval). A sweep checks the flag before each rung, so the rung in
+# progress is finalized, marked and registered as one unit, and the main shell's
+# final sweep picks up the rest: a TERM can never land between finalizing a rung
+# and printing its marker.
 watch_rungs() {
-  trap 'kill $(jobs -p) 2>/dev/null || true; exit 0' TERM
-  while true; do
+  trap 'watch_stop=1; kill $(jobs -p) 2>/dev/null || true' TERM
+  while [ -z "$watch_stop" ]; do
     sweep_rungs
+    [ -n "$watch_stop" ] && break
     sleep "$rung_watch_interval" </dev/null >/dev/null 2>&1 &
     wait $! || true
   done

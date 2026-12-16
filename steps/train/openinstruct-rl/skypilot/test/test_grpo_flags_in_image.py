@@ -272,3 +272,48 @@ def test_vllm_is_the_scan_ignored_version():
     except importlib.metadata.PackageNotFoundError:
         pytest.skip("vllm is not installed here (a checkout, not the image)")
     assert version == "0.19.1"
+
+
+def _overrides() -> dict[str, str]:
+    """The ``name==version`` pins of requirements-overrides.txt."""
+    text = (_STEP_DIR / "requirements-overrides.txt").read_text()
+    return dict(re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", text, re.M))
+
+
+def test_every_override_is_installed():
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    pins = _overrides()
+    assert pins
+    wrong = {
+        pkg: (importlib.metadata.version(pkg), want)
+        for pkg, want in pins.items()
+        if importlib.metadata.version(pkg) != want
+    }
+    assert not wrong
+
+
+def test_the_venv_is_consistent():
+    # The overrides go in with --no-deps, so nothing else checks that what they
+    # need is there; `uv pip check` does.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    uv = pathlib.Path("/usr/local/bin/uv")
+    if not uv.is_file():
+        pytest.skip("no uv at /usr/local/bin/uv")
+    p = subprocess.run(
+        [str(uv), "pip", "check", "--python", sys.executable],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stdout + p.stderr

@@ -2,9 +2,11 @@
 
 """The image's venv holds the versions the Dockerfile installs on top of the lock.
 
-The post-`uv sync` installs (clearml and the security pins) are pinned on the
-command line, outside upstream's lock, so nothing else checks what they resolved
-to. The Dockerfile also deletes wandb's wandb-core binary, and the tracking path
+The post-`uv sync` install is requirements-overrides.txt (clearml, the security
+pins and what they need), hashed and with --no-deps: nothing resolves at build
+time, so these check that every compiled version is the one installed, and that
+the venv as a whole is consistent (`uv pip check`), which is what says the
+compiled delta missed nothing. The Dockerfile also deletes wandb's wandb-core binary, and the tracking path
 the step runs must work without it. They skip where the image's venv is absent
 (the repo venv). Run them in the image, with this step directory mounted, after a
 build:
@@ -31,18 +33,14 @@ _STEP_DIR = pathlib.Path(__file__).resolve().parents[1]
 _OI_HOME = pathlib.Path(os.environ.get("OPEN_INSTRUCT_HOME", "/opt/open-instruct"))
 _VENV = _OI_HOME / ".venv"
 
-# Every "name==version" on the Dockerfile's `uv pip install --python .venv/bin/python`
-# commands (the continuation lines included), and only those: a quoted pin elsewhere in
-# the file, or chained with && or ; after the command, is for another interpreter and
-# is not expected in this venv.
-_INSTALL_COMMAND = re.compile(
-    r"uv pip install --python \.venv/bin/python((?:[^\n\\&;]|\\\n|&(?!&))*)"
+# Every "name==version" in the compiled overrides the Dockerfile installs.
+_PINS = dict(
+    re.findall(
+        r"^([A-Za-z0-9_.-]+)==(\S+) \\$",
+        (_STEP_DIR / "requirements-overrides.txt").read_text(),
+        re.M,
+    )
 )
-_PINS = {
-    name: version
-    for command in _INSTALL_COMMAND.findall((_STEP_DIR / "Dockerfile").read_text())
-    for name, version in re.findall(r'"([A-Za-z0-9_.-]+)==([0-9][^"]*)"', command)
-}
 
 
 def _security_patches():
@@ -65,12 +63,32 @@ def test_runs_in_the_image_venv():
     assert pathlib.Path(sys.prefix).resolve() == _VENV.resolve()
 
 
-def test_pins_parsed_from_the_dockerfile():
-    # The regex found exactly the security pins plus clearml: no more, none missed.
+def test_pins_parsed_from_the_overrides():
+    # The compiled file holds the security pins and clearml (and what they need).
     patches = _security_patches()
-    assert set(_PINS) == set(patches) | {"clearml"}
+    assert set(patches) | {"clearml"} <= set(_PINS)
     for pkg, version in patches.items():
         assert _PINS[pkg] == version, pkg
+
+
+def test_the_venv_is_consistent():
+    uv = pathlib.Path("/usr/local/bin/uv")
+    if not uv.is_file():
+        pytest.skip("no uv at /usr/local/bin/uv")
+    p = subprocess.run(
+        [str(uv), "pip", "check", "--python", sys.executable],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if p.returncode == 0:
+        return
+    # vllm is uninstalled on purpose (test_vllm_removed), so a package requiring it
+    # is reported; any other line is a gap in the compiled overrides.
+    out = p.stdout + p.stderr
+    reports = [ln.strip() for ln in out.splitlines() if "requires" in ln]
+    assert reports, out
+    assert all("`vllm" in ln for ln in reports), out
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))

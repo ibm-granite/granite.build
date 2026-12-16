@@ -34,7 +34,15 @@ def token(tmp_path):
     return t
 
 
-def test_ok(base, tmp_path, token):
+@pytest.fixture
+def rm_token(tmp_path):
+    t = tmp_path / "rm-server.token"
+    t.write_text("s3cret\n")
+    t.chmod(0o600)
+    return t
+
+
+def test_ok(base, tmp_path, token, rm_token):
     (tmp_path / "t.jinja").write_text("x")
     proc = _guard(
         "--base-model",
@@ -45,6 +53,8 @@ def test_ok(base, tmp_path, token):
         str(tmp_path / "t.jinja"),
         "--rm-url",
         "http://10.0.0.5:8000",
+        "--rm-token-file",
+        str(rm_token),
         "--code-url",
         "https://code:1234",
         "--code-token-file",
@@ -61,13 +71,18 @@ def test_ok(base, tmp_path, token):
         (["--base-model", "{{ bindings.base.binding.path }}"], "unrendered Jinja"),
         (["--dataset", "/nope"], "does not exist"),
         (["--chat-template", "/nope.jinja"], "is not a file"),
-        (["--rm-url", "/http:/host:8000"], "is not an http(s) URL"),
+        (["--chat-template", "t.jinja"], "is not an absolute path"),
+        (
+            ["--rm-url", "/http:/host:8000", "--rm-token-file", "TOK"],
+            "is not an http(s) URL",
+        ),
         (["--code-url", "{{ bindings.code_url.binding.state }}"], "unrendered Jinja"),
-        (["--rm-url", "http://"], "is not an http(s) URL"),
+        (["--rm-url", "http://", "--rm-token-file", "TOK"], "is not an http(s) URL"),
         (["--bogus", "x"], "unknown option"),
     ],
 )
-def test_refusals(base, argv, shown):
+def test_refusals(base, rm_token, argv, shown):
+    argv = [str(rm_token) if a == "TOK" else a for a in argv]
     if "--base-model" not in argv and argv[:1] != []:
         argv = ["--base-model", str(base), *argv]
     proc = _guard(*argv)
@@ -110,3 +125,28 @@ def test_token_file_refusals(base, token, tmp_path, argv, shown):
 def test_not_a_model_dir(tmp_path):
     proc = _guard("--base-model", str(tmp_path))
     assert proc.returncode == 1 and "no config.json" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "argv,shown",
+    [
+        (["--rm-url", "http://r:8000"], "rm_url is set but rm_token_file is not"),
+        (["--rm-token-file", "TOKEN"], "rm_token_file is set but rm_url is not"),
+        (
+            ["--rm-url", "http://r:8000", "--rm-token-file", "rel/token"],
+            "is not an absolute path",
+        ),
+        (
+            ["--rm-url", "http://r:8000", "--rm-token-file", "/nope/token"],
+            "is not a file on this node",
+        ),
+        (["--rm-url", "http://r:8000", "--rm-token-file", "EMPTY"], "is empty"),
+    ],
+)
+def test_rm_token_file_refusals(base, rm_token, tmp_path, argv, shown):
+    empty = tmp_path / "empty.token"
+    empty.write_text("")
+    argv = [{"TOKEN": str(rm_token), "EMPTY": str(empty)}.get(a, a) for a in argv]
+    proc = _guard("--base-model", str(base), *argv)
+    assert proc.returncode == 1
+    assert shown in proc.stderr

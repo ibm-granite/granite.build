@@ -118,7 +118,8 @@ def test_tokenized_data_loads_from_disk_and_keeps_target_columns(tmp_path):
         _FakeDataset(["input_ids", "attention_mask", "labels", "dataset_source"])
     )
     out = ns["load"](_args(ns, tokenized_data="/tok"), fake, _mixer_unused)
-    assert calls == [("/tok", True)]
+    # Memory-mapped: no keep_in_memory, so the ranks share the page cache.
+    assert calls == [("/tok", False)]
     assert out.column_names == ["input_ids", "attention_mask", "labels"]
 
 
