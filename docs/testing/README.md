@@ -433,6 +433,27 @@ keeps the literal placeholder. The only file currently mounted this way is the
 distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
 template.
 
+The SLURM-templated `dpk-tok-image` fixture names its container image with
+`__GBTEST_DPK_TOKENIZATION_IMAGE__`. Like the hf-push and S3 placeholders, and unlike
+`__GBTEST_REPO_ROOT__`, the harness doesn't fill it: its pytest class does
+(`test/integration/standalone/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`,
+from `GBTEST_DPK_TOKENIZATION_IMAGE`; its docstring has the build commands). granite.build
+publishes no image for it: build the `Dockerfile` beside the fixture for the nodes'
+architecture (`--platform linux/amd64` on Apple Silicon), push it to a registry the cluster
+can pull from, and set the variable. The test skips when it is unset.
+
+A test class can fill its own placeholder the same way with
+`test/libgbtest/buildrunner/fixture_placeholder.py`: `build_yaml_override` runs the build from
+a rendered copy of `build.yaml`, and `replace_placeholder_in_expected_configs` fills the
+expected step configs. Before a build is created, the harness refuses a `build.yaml` whose keys
+or values still hold a `__GBTEST_<NAME>__` placeholder (`check_no_unfilled_placeholders` in
+`test/libgbtest/fixture_render.py`; comments aren't checked). So the `gbtest` CLI, which
+doesn't run the test classes, stops before launch on a fixture with a class-filled placeholder,
+rather than failing on the cluster. Handing it a filled copy with `--build-yaml` gets past the
+check, but the expected configs in `buildtest.yaml` still hold the placeholder, so the run fails
+when they are compared. A test that calls `_run_build_test_build` directly skips this check, as
+it skips the `__GBTEST_REPO_ROOT__` rendering.
+
 ## Build-level tests: `gbtest`
 
 For asserting on a *build* (expected status, per-target step/artifact counts, cancellation behaviour),
