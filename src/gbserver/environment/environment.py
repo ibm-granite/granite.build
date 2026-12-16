@@ -1606,8 +1606,8 @@ class Environment(ABC):
         preferred value is ``"default"`` (or unset); anything else is accepted for
         backwards compatibility with existing space configs (which may still carry
         legacy values like ``hf_pull``/``cos_pull``) but logs a
-        deprecation warning recommending ``"default"``. Mode-specific behavior only
-        exists in k8s.
+        deprecation warning recommending ``"default"``. K8s handlers skip this
+        warning to keep legacy k8s configs quiet.
 
         :param store_config: the StoreLoad/StorePush entry (or None).
         :param uri: the asset uri, for the warning message.
@@ -1692,6 +1692,11 @@ class Environment(ABC):
             assert assetstore is not None
             assert assetstoreenv_config is not None
             assetstore_type = assetstore.type.lower()
+            # Outside the try: an unsupported store is a config error whose own
+            # message says what to fix, so it is not re-wrapped below.
+            pull_fn = Environment._asset_handler(
+                self.pullasset_types, assetstore_type, "pull", type(self).__name__
+            )
             try:
                 storeload_config = (
                     assetstoreenv_config.pull[0]
@@ -1701,15 +1706,7 @@ class Environment(ABC):
                     )
                     else None
                 )
-                if assetstore_type not in self.pullasset_types:
-                    la_types = self.pullasset_types.keys()
-                    raise ValueError(
-                        f"the assetstore type '{assetstore_type}' is not supported"
-                        + f", supported ones are '{la_types}'"
-                    )
-                local_binding, targetrun_config = await self.pullasset_types[
-                    assetstore_type
-                ](
+                local_binding, targetrun_config = await pull_fn(
                     self,
                     uri=uri,
                     binding=binding,
@@ -1787,7 +1784,10 @@ class Environment(ABC):
                 )
                 else None
             )
-            result = await self.pushasset_types[assetstore_type](
+            push_fn = Environment._asset_handler(
+                self.pushasset_types, assetstore_type, "push", type(self).__name__
+            )
+            result = await push_fn(
                 self,
                 binding=binding,
                 binding_id=binding_id,
@@ -1823,6 +1823,37 @@ class Environment(ABC):
 
         asyncio_runner = task_group if task_group is not None else asyncio
         return asyncio_runner.create_task(pushasset_as_uri())
+
+    @staticmethod
+    def _asset_handler(
+        handlers: Dict[str, Callable],
+        assetstore_type: str,
+        direction: str,
+        environment_name: str,
+    ) -> Callable:
+        """Return the ``pullasset_*`` / ``pushasset_*`` handler for a store type.
+
+        A static method so callers that drive :meth:`pullasset` /
+        :meth:`pushasset` on a stand-in ``self`` still work.
+
+        :param handlers: ``pullasset_types`` or ``pushasset_types``.
+        :param assetstore_type: the lowercased store type, e.g. ``cosstore``.
+        :param direction: ``"pull"`` or ``"push"``, for the error message.
+        :param environment_name: the environment class name, for the message.
+        :returns: the unbound handler (pass ``self`` explicitly).
+        :raises ValueError: when this environment has no handler for the type,
+            naming the environment, the direction and the supported types.
+        """
+        handler = handlers.get(assetstore_type)
+        if handler is None:
+            raise ValueError(
+                f"the {environment_name} environment does not support {direction} "
+                f"for the assetstore type '{assetstore_type}'; supported types: "
+                f"{sorted(handlers)}. Remove that assetstore from the "
+                f"environment's {ENVIRONMENT_FILENAME}, or use an environment "
+                "that supports it."
+            )
+        return handler
 
     def _get_fns_with_prefix(self: Self, prefix: str) -> dict[str, Callable]:
         """

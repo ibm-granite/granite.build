@@ -119,6 +119,16 @@ class Cosstore(Assetstore):
         return rel_path
 
     def get_metadata(self, uri: URI) -> Dict:
+        """Return the store settings that apply to ``uri``.
+
+        Secret names default to ``COS_ACCESS_KEY_ID`` / ``COS_SECRET_ACCESS_KEY``;
+        every other key defaults to ''.
+
+        :param uri: the CosURI.
+        :returns: ``{"config": {...}}`` with the secret names, bucket override,
+            endpoint, region and gbserver-side endpoint.
+        :raises ValueError: if ``uri`` is not a CosURI.
+        """
         if not isinstance(uri, CosURI):
             raise ValueError(f"Expected a CosURI, got {type(uri)}: {uri}")
         self.cos_secret_access_key_secret_name = self._get_config_key(
@@ -128,10 +138,11 @@ class Cosstore(Assetstore):
             "cos_access_key_id_secret_name", "COS_ACCESS_KEY_ID"
         )
         self.cos_bucket_name = self._get_config_key("cos_bucket_name", "")
-        self.cos_endpoint = self._get_config_key(
-            "cos_endpoint", "s3.us-east.cloud-object-storage.appdomain.cloud"
-        )
-        self.cos_region = self._get_config_key("cos_region", "us-east")
+        # No endpoint/region default: an unset value must not silently route an
+        # AWS (or other) store's requests to one provider. Consumers that need
+        # an endpoint use required_endpoint().
+        self.cos_endpoint = self._get_config_key("cos_endpoint", "")
+        self.cos_region = self._get_config_key("cos_region", "")
         # Endpoint gbserver itself uses (e.g. CosURI.exists); defaults to
         # cos_endpoint. Set it when the cluster-side endpoint is not reachable
         # from gbserver (local SeaweedFS: gb-s3:9000 in-network, localhost:9000
@@ -245,9 +256,7 @@ class Cosstore(Assetstore):
     def configured(self: Self, key: str) -> str:
         """Return ``key`` exactly as the store.yaml sets it ('' when unset).
 
-        Unlike :meth:`get_metadata`, no default is filled in. Its defaults
-        (an IBM COS us-east endpoint and region) suit the K8s/LSF cosrclone
-        steps but would send an AWS store's requests to IBM COS.
+        Unlike :meth:`get_metadata`, the value is stripped and stringified.
 
         :param key: the store config key.
         :returns: the configured value as a stripped string, or ''.

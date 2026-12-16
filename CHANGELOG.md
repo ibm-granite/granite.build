@@ -987,6 +987,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
+  k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
+  couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /
+  `pushasset_cosstore` on `K8s` (with its `afm_mount` / `cos_mount` / `cos_pull` modes) and
+  `Lsf`. A `cos://` or `s3://` input or output on a K8s or LSF environment now fails at
+  dispatch with an error naming the environment and the store types it supports. Push used to
+  fail here with a bare `KeyError` for any unsupported store type. The native-LSF template
+  no longer declares `space://assetstores/s3/`, and its `S3_CACHE_PATH` parameter is gone.
+  `Cosstore.get_metadata` no longer fills in an IBM COS us-east `cos_endpoint` / `cos_region`
+  when unset; only the removed steps read those defaults. SkyPilot's `s3pull` / `s3push` are
+  unchanged.
 - **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an

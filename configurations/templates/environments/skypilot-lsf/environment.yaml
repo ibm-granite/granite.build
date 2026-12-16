@@ -128,7 +128,7 @@ assetstores:
       - mode: default
         config: {}
   # s3:// / cos:// lets a recipe source a teacher/student model, dataset or chat
-  # template from S3-compatible object storage, via cosrclone. Credentials are the
+  # template from S3-compatible object storage, via the s3pull/s3push steps. Credentials are the
   # store's own defaults (COS_ACCESS_KEY_ID / COS_SECRET_ACCESS_KEY, see
   # configurations/assets/assetstores/s3/store.yaml) resolved from the space's
   # secret manager.

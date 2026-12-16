@@ -118,7 +118,8 @@ def test_renders_to_lsf_environment_config(rendered: Dict[str, Any]) -> None:
         "GPU_MODEL": _example()["GPU_MODEL"],
     }
     stores = {s.store_uri: s for s in cfg.assetstores}
-    assert set(stores) == {"space://assetstores/hf", "space://assetstores/s3/"}
+    # No s3/cos store: native LSF has no COS transfer (granite.build#1017).
+    assert set(stores) == {"space://assetstores/hf"}
     for store in stores.values():
         assert store.pull[0].config["cache_path"]
 
@@ -194,7 +195,6 @@ def test_free_text_values_stay_strings(tmp_path: Path) -> None:
         "LOGIN_HOSTS": ["login1.example.org", "a: b #c"],
         "PYTHON_ENV_DIRS": ["/shared/envs: x", "/shared/py #2"],
         "HF_CACHE_PATH": "/shared/hf: cache #1",
-        "S3_CACHE_PATH": "/shared/s3 #cache",
     }
     env = _render_with(params, tmp_path)
     bsub = env["config"]["lsf"]["bsub"]
@@ -206,7 +206,7 @@ def test_free_text_values_stay_strings(tmp_path: Path) -> None:
     assert config["authentication"]["login_nodes"] == params["LOGIN_HOSTS"]
     assert config["workload"]["python_env"]["env_dirs"] == params["PYTHON_ENV_DIRS"]
     caches = [store["pull"][0]["config"]["cache_path"] for store in env["assetstores"]]
-    assert caches == [params["HF_CACHE_PATH"], params["S3_CACHE_PATH"]]
+    assert caches == [params["HF_CACHE_PATH"]]
     EnvironmentConfig(**env)
 
 
