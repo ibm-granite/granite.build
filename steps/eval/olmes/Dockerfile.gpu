@@ -1,0 +1,93 @@
+# Copyright 2026 Granite.Build Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# granite-evals image for the `olmes` benchmark family: upstream OLMES
+# (allenai/olmes) tasks and suites, through the generic `olmes` benchmark.
+#
+# One image per benchmark family, because the upstream harnesses' own dependencies
+# conflict with one another (see [tool.uv] conflicts in src/core/pyproject.toml).
+# Build context is steps/eval/ (see the Makefile):
+#   podman build --platform linux/amd64 --build-arg EVAL_BASE=<base-ref> -f olmes/Dockerfile.gpu . -t <registry>/steps/eval/olmes/images/gpu:<tag>
+#
+# The image builds FROM the shared GPU base (images/base/README.md), which the Makefile passes as
+# the EVAL_BASE build arg and which carries the system layer, the harness venv
+# (/opt/granite-evals/.venv: the core's dependencies and the torch stack) and vLLM in a venv of
+# its own (GRANITE_EVALS_VLLM -- granite_evals/serving.py starts it through that path). On top
+# of it the image carries the shared granite_evals core (src/core) overlaid with this family's
+# module (olmes/src). OLMES cannot share the harness venv (lm_eval 0.4.3, its own litellm, a
+# CPU torch), so olmes/extras.sh bakes the pinned tree at /opt/olmes/<commit> (Apache-2.0,
+# tarball sha256 + tree digest verified, granite.build's patches applied, .granite-commit
+# marker) with a hash-locked side venv (olmes-requirements.txt, no GPU packages); the module
+# runs it as a subprocess and OLMES reaches the served model through litellm. There is no
+# `olmes` extra (it would only churn the shared lock). MultiPL-E programs are graded in the job
+# by granite.build's executor (patch 0003), so the image carries the five languages'
+# toolchains: bash and g++ from the base; Node.js, a Temurin JDK (+ javatuples, extras.sh) and
+# rustc from upstream release builds (toolchains.sh). Datasets come from the mounted HF cache
+# (scripts/prefetch_datasets.py); deepmind_math's ships inside the OLMES tree.
+
+# A family layer may only ADD to the base. Replacing or deleting a file the
+# base ships leaves overlay whiteouts, and an unprivileged unsquashfs (Pyxis)
+# cannot apply those, so the container would not start on SLURM; the syncs
+# below therefore run --inexact (they never remove a base package), and the
+# image gate (scan-image-<family> / scan-image-cpu-<family>) refuses an image
+# with a whiteout in any layer.
+ARG EVAL_BASE
+FROM ${EVAL_BASE}
+
+# patch applies granite.build's OLMES patches (extras.sh); xz-utils unpacks the
+# toolchains' release archives (toolchains.sh). The rest comes with the base.
+RUN apt-get update && apt-get install -y --no-install-recommends patch xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js, Java and Rust for MultiPL-E from the projects' own sha256-pinned builds:
+# Debian's packages pull in libraries with CRITICAL advisories Debian has not fixed
+# (see toolchains.sh).
+RUN --mount=type=bind,source=olmes/toolchains.sh,target=/tmp/toolchains.sh \
+    bash /tmp/toolchains.sh
+
+# Where the MultiPL-E executor finds javatuples (extras.sh puts it there).
+ENV OLMES_JAVATUPLES_JAR=/opt/olmes/lib/javatuples-1.2.jar
+
+# The OLMES side venv first (olmes/extras.sh, with the family directory -- the
+# compiled requirements, patches/ and harness/ -- bind-mounted, so nothing is left
+# behind in a layer). UV_NO_CONFIG: the script runs from WORKDIR, and uv would
+# otherwise apply this project's [tool.uv] settings to the side venv.
+RUN --mount=type=bind,source=olmes,target=/tmp/extras/olmes \
+    UV_NO_CONFIG=1 FAMILY=/tmp/extras/olmes bash -euxo pipefail /tmp/extras/olmes/extras.sh
+
+# The core sync with the shared torch-stack extra only (no family extra: the harness
+# lives in the side venv), in a single layer. --inexact: a package the base installed
+# but this fork's resolution drops is left in place, not removed (see the header).
+# Dependencies come first so code edits don't reinstall them. --chmod: the build
+# host's checkout may be unreadable to other users, which COPY would preserve.
+COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
+RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack
+# The shared core first, then the family's module merged into the same package. The
+# harness files go beside the tests (tests/test_multiple_exec.py runs the executor
+# against every toolchain above).
+COPY --chmod=755 src/core/granite_evals ./src/granite_evals
+COPY --chmod=755 olmes/src ./src/granite_evals/benchmarks
+COPY --chmod=755 src/core/tests ./tests
+COPY --chmod=755 olmes/tests ./tests
+COPY --chmod=755 olmes/harness ./harness
+RUN uv sync --locked --inexact --no-dev --extra torch-stack \
+    && uv run --no-sync --with pytest pytest -q -p no:cacheprovider --basetemp=/opt/granite-evals/.pytest-tmp tests \
+    && granite-evals list \
+    && rm -rf /opt/granite-evals/.pytest-tmp /tmp/pytest-of-root
+
+# The HF cache's fixed in-container mount point; the environment bind-mounts its
+# cache here (or overrides HF_HOME).
+ENV HF_HOME=/opt/hf-cache
+ENTRYPOINT []
+CMD ["granite-evals", "--help"]

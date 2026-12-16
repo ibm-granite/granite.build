@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`olmes` eval family (#1010)**, `space://steps/eval/olmes`: a bridge to upstream OLMES at a
+  pinned commit, in a hash-locked side venv and its own GPU image. It runs MultiPL-E (sh, cpp,
+  java, js, rs), deepmind-math, gsm-symbolic, minerva-math and cruxeval. minerva-math runs here
+  because lm-eval's `minerva_math` needs antlr4 4.11 and the shared lock pins 4.9.3; cruxeval
+  runs here because lm-eval gates its code execution as unsafe. Recipes
+  `recipes/evals/olmes/{multipl-e-*,deepmind-math,gsm-symbolic,minerva-math,cruxeval}`.
+- **BigCodeBench in the nemoskills images (#1010)**: `benchmark: bigcodebench` grades in the
+  nemoskills images, so no separate BigCodeBench server or URL binding is needed. The dataset
+  is pinned by the step's top-level `dataset` / `dataset_revision`.
+- **SALAD-Bench in the judged family (#1010)**: `salad` and `salad-refusal`, recipe
+  `recipes/evals/judged/salad-bench`.
+- **ifeval in the lmeval image (#1010)**: `langdetect` and `immutabledict` are installed only in
+  the lmeval image, from a hash-locked `lmeval/ifeval-requirements.txt` (`--no-deps`), so the
+  shared lock and the base images are unchanged. The image bakes nltk's `punkt_tab`, so
+  ifeval runs offline.
+- **`recipes/granite4-350m/eval-catalog.yaml` (#1010, part of #943)**: the 27 evals the
+  post-training recipes run, each with its family step, benchmark id, options and a
+  `ready` / `verify` status, plus the named sets `code-eval`, `general-eval`, `math-eval`,
+  `safety-eval`, `multilingual-eval`, `bfcl` and `full-eval`. `olmes-gsm-symbolic`
+  (CC-BY-NC-ND-4.0 data) is opt-in only, in `opt-in-noncommercial`, not in `math-eval` or
+  `full-eval`.
+- **Gated datasets and models in `steps/eval/README.md` (#1010)**: Hugging Face authorizes the
+  account that owns `HF_TOKEN`, not the user the step runs as; fine-grained tokens need the
+  gated-repositories read permission.
+
 - **`recipes/evals/README.md` (#772)**: the eval recipes' group README, which
   `recipes/README.md` says each group has. It covers what the 71 recipes are (one per
   benchmark, 11 families, each running the family's `space://steps/eval/<family>` step
@@ -272,6 +297,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GBSERVER_IMAGE_PULL_SECRETS` (the Helm chart sets it from `deployments.imagePullSecrets`)
   in place of a built-in secret name. See
   [deployment.md](docs/configuration/deployment.md#images).
+
+- **The lmeval, olmes, judged and nemoskills images are rebuilt at `78ce2ea59` (#1010).** They
+  are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
+  and build tests are repinned to them. The other eval images stay at `e0f48662`.
 
 - **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
   They name the server the command used, and the context with how to view it (`gb config view

@@ -27,8 +27,8 @@ HF_HOME: ""
 #   make -C steps/eval image-nemoskills REGISTRY=quay.io/granitebuild publish-image-nemoskills REGISTRY=...
 #   make -C steps/eval image-cpu-nemoskills REGISTRY=... publish-image-cpu-nemoskills REGISTRY=...
 # (the tag defaults to the building checkout's git short SHA), then repoint here.
-IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:e0f48662"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:e0f48662"
+IMAGE: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:78ce2ea59"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:78ce2ea59"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
