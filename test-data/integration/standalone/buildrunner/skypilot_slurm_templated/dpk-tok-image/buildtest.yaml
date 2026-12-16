@@ -16,7 +16,8 @@ target_expectations:
   # push step. Same shape as the bare slurm-tok fixture, and as the sibling
   # dpk-pii fixture.
   #
-  # Verified against green runs on 2026-09-28 (builds bf7d1a76, 39d28601).
+  # Verified against green runs on 2026-09-28 (builds bf7d1a76, 39d28601), with the
+  # image then pushed to the site's registry from the same Dockerfile.
   - target_name: tokenize
     step_count: 2              # hfpull(docs) + dpk
     input_artifact_count: 1    # docs
@@ -35,7 +36,9 @@ target_expectations:
           dpk_config:
             transform: tokenization2arrow
             validate: true
-            dpk_image: us.icr.io/cil15-shared-registry/preprocessing-pipelines/tokenization-python:dpk-1.1.8
+            # Filled from GBTEST_DPK_TOKENIZATION_IMAGE by the pytest class, as in
+            # build.yaml (the gbtest CLI doesn't fill it).
+            dpk_image: __GBTEST_DPK_TOKENIZATION_IMAGE__
 # Same space as the sibling skypilot_slurm_templated fixtures: this repo's public space.
 #   * space://home/environments/skypilot-slurm -> $GB_HOME/configurations/assets (make templated-envs)
 #   * space://steps/data/dpk -> this repo's published dpk step
@@ -49,7 +52,7 @@ tests:
 # self-consistent and complete.
 simulate_step_failure: false
 # 45 minutes. Generous because this is the FIRST image-mode dpk run on any cluster:
-# the initial enroot pull of a private ICR image onto a cpu-partition node is unmeasured and
+# the initial enroot pull of the image onto a cpu-partition node is unmeasured and
 # is the dominant unknown, on top of real SLURM queueing. Unlike the bare fixtures
 # there is no pip install to pay for, so once the image is warm on a node this should
 # be much faster — retune after a few green runs.

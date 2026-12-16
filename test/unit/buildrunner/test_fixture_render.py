@@ -232,3 +232,106 @@ def test_maybe_render_preserves_sibling_for_relative_resolution(tmp_path, monkey
     finally:
         if tmp is not None:
             tmp.cleanup()
+
+
+# --- check_no_unfilled_placeholders: refuse a placeholder left for a test class ---
+
+
+def _write_build_yaml(tmp_path: pathlib.Path, text: str) -> pathlib.Path:
+    path = tmp_path / "build.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_unfilled_placeholders_in_values_and_keys_are_found(tmp_path):
+    """Placeholders in values (inside longer strings too) and in keys, sorted, once each."""
+    path = _write_build_yaml(
+        tmp_path,
+        "a: __GBTEST_B_VALUE__\n"
+        "b: [x, 'hf://datasets/__GBTEST_A_ORG__/repo']\n"
+        "__GBTEST_C_KEY__: 1\n"
+        "d: __GBTEST_B_VALUE__\n",
+    )
+    assert fixture_render.unfilled_placeholders(path) == [
+        "__GBTEST_A_ORG__",
+        "__GBTEST_B_VALUE__",
+        "__GBTEST_C_KEY__",
+    ]
+
+
+def test_comments_and_lowercase_lookalikes_are_not_placeholders(tmp_path):
+    """A fixture may mention a placeholder in a comment; only __GBTEST_<UPPER>__ counts."""
+    path = _write_build_yaml(
+        tmp_path,
+        "# fills __GBTEST_DPK_TOKENIZATION_IMAGE__ from the env\n"
+        "a: __gbtest_lower__\n"
+        "b: GBTEST_NO_UNDERSCORES\n",
+    )
+    assert fixture_render.unfilled_placeholders(path) == []
+    fixture_render.check_no_unfilled_placeholders(path)
+
+
+def test_missing_or_invalid_build_yaml_is_left_to_build_creation(tmp_path):
+    """Neither raises here: build creation reports them with its own error."""
+    missing = tmp_path / "nope.yaml"
+    assert fixture_render.unfilled_placeholders(missing) == []
+    invalid = _write_build_yaml(tmp_path, "a: [__GBTEST_X__\n")
+    assert fixture_render.unfilled_placeholders(invalid) == []
+    fixture_render.check_no_unfilled_placeholders(invalid)
+
+
+def test_check_names_the_placeholder_and_where_to_look(tmp_path):
+    """The error names the file and placeholder and points at the docs."""
+    path = _write_build_yaml(tmp_path, "image: __GBTEST_DPK_TOKENIZATION_IMAGE__\n")
+    with pytest.raises(ValueError) as err:
+        fixture_render.check_no_unfilled_placeholders(path)
+    message = str(err.value)
+    assert str(path) in message
+    assert "__GBTEST_DPK_TOKENIZATION_IMAGE__" in message
+    assert "gbtest CLI" in message
+    assert "build-test-fixture-placeholders" in message
+
+
+def test_every_class_filled_placeholder_fixture_is_caught():
+    """The repo's own fixtures with hf-push, S3 or image placeholders are all refused
+    unfilled, so the gbtest CLI stops before launch on each of them."""
+    root = pathlib.Path(fixture_render.repo_root())
+    candidates = [
+        *(root / "test-data").glob("**/build.yaml"),
+        *(root / "steps").glob("**/test-data/**/build.yaml"),
+    ]
+    caught = {
+        p: fixture_render.unfilled_placeholders(p)
+        for p in candidates
+        if fixture_render.unfilled_placeholders(p)
+    }
+    names = {name for found in caught.values() for name in found}
+    # One of each kind the test classes fill: hf-push, S3 and the dpk image.
+    assert {
+        "__GBTEST_HF_PUSH_ORG__",
+        "__GBTEST_S3_RUN__",
+        "__GBTEST_DPK_TOKENIZATION_IMAGE__",
+    } <= names, names
+
+
+def test_the_harness_refuses_before_creating_the_build(tmp_path, monkeypatch):
+    """_run_build_test runs the check before it sets up the space or creates the
+    build, so an unfilled fixture never reaches the cluster."""
+    from libgbtest.buildrunner import buildtest
+
+    path = _write_build_yaml(tmp_path, "image: __GBTEST_EXAMPLE__\n")
+    reached = []
+
+    class _Spec:
+        build_yaml = str(path)
+
+    def _fail(*_args, **_kwargs):
+        reached.append(True)
+        raise AssertionError("got past the check")
+
+    monkeypatch.setattr(buildtest.StoredBuild, "create", _fail)
+    test = object.__new__(buildtest.AbstractBuildTest)
+    monkeypatch.setattr(test, "_check_and_setup_space", _fail, raising=False)
+    with pytest.raises(ValueError, match="__GBTEST_EXAMPLE__"):
+        buildtest.AbstractBuildTest._run_build_test(test, None, _Spec())
+    assert not reached

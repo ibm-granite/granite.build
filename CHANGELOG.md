@@ -283,6 +283,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
   a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
   `rl-checkpoint-eval`, to `generate_build.py`).
+- **The `dpk-tok-image` SLURM build test takes its image from `GBTEST_DPK_TOKENIZATION_IMAGE`
+  (#986)**: it pulled a DPK tokenization image from a private registry, so it failed outside
+  IBM. The fixture now names a placeholder that the test fills in, and the test skips when the
+  variable is unset. Build the `Dockerfile` beside the fixture (public
+  `data-prep-toolkit-transforms[tokenization2arrow]==1.1.8`), push it to a registry the
+  cluster's nodes can pull from, and set the variable to it (the test module's docstring has
+  the commands). A build test now stops before launch when its `build.yaml` still holds a
+  `__GBTEST_<NAME>__` placeholder, e.g. when the `gbtest` CLI runs a fixture whose test class
+  fills one in.
 - **Site-identifying values replaced with neutral ones (#1019)**: shared paths, project, group
   and partition names, and the cluster user left in docs, test fixtures, recipes, the
   `skypilot-lsf` template steps and the step READMEs after #956 are now placeholders (`/shared/...`,
