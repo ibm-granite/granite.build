@@ -271,6 +271,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: SkyPilot environments on the LSF cloud now fail to load (#998).** A `type: Skypilot`
+  environment with `subtype: lsf` or `default_cloud: lsf` raises a validation error that names
+  the native `type: Lsf` environment and SkyPilot SLURM as the replacements. Before, it loaded and
+  failed at launch with an unknown-cloud error from SkyPilot.
+
 - **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
   POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
   `proj_<folder>`. A `FolderResolver` registered in the

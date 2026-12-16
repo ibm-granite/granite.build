@@ -456,3 +456,37 @@ def test_cluster_ssh_identity_step_cert_accepts_bool_or_unset():
             {"slurm": [{"Host": "mycluster", "IdentityStepCert": good}]}
         )
     ClusterSshConfigs.model_validate({"slurm": [{"Host": "mycluster"}]})
+
+
+@pytest.mark.parametrize(
+    "env_type, subtype, config",
+    [
+        ("Skypilot", "lsf", {}),
+        ("Skypilot", "LSF", {}),
+        ("Skypilot", None, {"default_cloud": "lsf"}),
+        ("Skypilot", "slurm", {"default_cloud": "lsf/mycluster"}),
+        ("skypilot", "lsf", {}),
+        ("Skypilot_managed", "lsf", {}),
+        ("skypilot_managed", None, {"default_cloud": "lsf"}),
+    ],
+)
+def test_skypilot_lsf_is_rejected_at_load(env_type, subtype, config):
+    with pytest.raises(
+        ValidationError, match="SkyPilot environments do not run on LSF"
+    ):
+        EnvironmentConfig(name="old", type=env_type, subtype=subtype, config=config)
+
+
+@pytest.mark.parametrize(
+    "env_type, subtype, config",
+    [
+        ("Skypilot", "slurm", {"default_cloud": "slurm"}),
+        ("Skypilot", "aws", {"default_cloud": "aws"}),
+        ("Skypilot", "kubernetes", {"default_cloud": "kubernetes"}),
+        ("Skypilot", None, {}),
+        ("Lsf", None, {}),
+        ("Lsf", "lsf", {}),
+    ],
+)
+def test_other_environments_still_load(env_type, subtype, config):
+    EnvironmentConfig(name="ok", type=env_type, subtype=subtype, config=config)

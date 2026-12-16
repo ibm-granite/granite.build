@@ -5231,8 +5231,8 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         ssh_hpc = launch_id in self._ssh_hpc_launches
         if "poll_failure_max_seconds" in kwargs:
             logger.warning(
-                "Monitor setting poll_failure_max_seconds is ignored: it applied "
-                "only to SkyPilot-LSF, which is being removed (#741)."
+                "Monitor setting poll_failure_max_seconds is ignored: SkyPilot "
+                "environments do not run on LSF."
             )
         poll_failures = _PollFailureTracker(
             cluster_name,
