@@ -22,38 +22,18 @@ from gbserver.utils.template import fill_template
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SKYPILOT = REPO_ROOT / "configurations/assets/environments/skypilot"
-# The LSF site environment is pluggable (space://home/environments/skypilot-lsf).
-LSF = REPO_ROOT / "configurations/templates/environments/skypilot-lsf/steps"
-# The evals are shared by every SkyPilot env (#664); the openinstruct steps are LSF's.
+# The evals are shared by every SkyPilot env (#664).
 SHARED = SKYPILOT / "steps"
 
 
 def _step_yaml(step: str) -> pathlib.Path:
-    shared = SHARED / step / "step.yaml"
-    return shared if shared.is_file() else LSF / step / "step.yaml"
+    return SHARED / step / "step.yaml"
 
 
 # (step, config section, config key, input, binding field, shell variable)
 CASES = [
     ("sage-eval", "sage_eval_config", "model_path", "model", "path", "MODEL_PATH"),
     ("bfcl-eval", "bfcl_config", "model_path", "model", "path", "MODEL_PATH"),
-    ("openinstruct-sft", "sft_config", "model_path", "model", "path", "MODEL_PATH"),
-    (
-        "openinstruct-rl",
-        "rl_config",
-        "rm_server_url",
-        "rm_url",
-        "state",
-        "RM_SERVER_URL",
-    ),
-    (
-        "openinstruct-rl",
-        "rl_config",
-        "code_server_url",
-        "code_url",
-        "state",
-        "CODE_SERVER_URL",
-    ),
 ]
 IDS = [f"{c[0]}:{c[3]}" for c in CASES]
 

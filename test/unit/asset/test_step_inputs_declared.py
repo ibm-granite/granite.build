@@ -25,11 +25,10 @@ from gbserver.types.stepconfig import StepConfig
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 # The templated environments' companion directories carry environment-owned steps
-# (e.g. skypilot-lsf/steps/), copied beside the rendered environment.yaml.
+# (a template's own steps/), copied beside the rendered environment.yaml.
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 
 _SKY = "environments/skypilot/steps"
-_LSF = "templates/skypilot-lsf/steps"
 _AWS = "environments/skypilot/aws/steps"
 
 # step dir (relative to configurations/assets, or templates/<rel> for one under
@@ -106,8 +105,6 @@ EXPECTED = {
     # key as a fallback.
     f"{_SKY}/sage-eval": (set(), {"model"}),
     f"{_SKY}/bfcl-eval": (set(), {"model"}),
-    f"{_LSF}/openinstruct-sft": (set(), {"model"}),
-    f"{_LSF}/openinstruct-rl": (set(), {"rm_url", "code_url"}),
     f"{_SKY}/data/dpk": (set(), {"docs"}),
     # data-designer: a seed dataset is optional (a sampler/LLM-only config needs none).
     f"{_SKY}/data/data-designer": (set(), {"seed"}),
@@ -127,9 +124,6 @@ EXPECTED = {
     f"{_SKY}/aux/byoc": (set(), set()),  # free-form command, any number of inputs
     f"{_SKY}/skypilot-teardown": (set(), set()),  # variable-length cluster list
     f"{_SKY}/serve/code-server": (set(), set()),  # the server needs nothing staged
-    f"{_LSF}/rm-server": (set(), set()),
-    f"{_LSF}/code-server": (set(), set()),
-    f"{_LSF}/bcb-server": (set(), set()),
     f"{_SKY}/bfcl-export": (set(), set()),  # ordering-only gate inputs
     f"{_SKY}/sage-export": (set(), set()),
     f"{_SKY}/combined-export": (set(), set()),

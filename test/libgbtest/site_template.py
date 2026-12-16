@@ -35,7 +35,7 @@ SLURM_TEMPLATE = (
 RENDER_ENV_TEMPLATE = REPO_ROOT / "scripts" / "render_env_template.py"
 # The templated environments (make templated-envs): one directory per template,
 # TEMPLATES_DIR/<name>/, holding environment.yaml, example-parameters.yaml and any
-# files copied beside the rendered environment (e.g. skypilot-lsf/steps/).
+# files copied beside the rendered environment (e.g. a steps/ directory).
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 TEMPLATE_FILE = "environment.yaml"
 EXAMPLE_PARAMETERS_FILE = "example-parameters.yaml"
@@ -88,7 +88,7 @@ def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
     it out in the GB home's assets.
 
     Args:
-        name: The template's basename, e.g. ``"skypilot-lsf"``.
+        name: The template's basename, e.g. ``"skypilot-slurm"``.
         dest: The environment directory to create.
 
     Returns:

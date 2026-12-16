@@ -9,7 +9,6 @@ repo.
 | Template | URI after rendering | Also copied beside it |
 |---|---|---|
 | `skypilot-slurm/` | `space://home/environments/skypilot-slurm` | — |
-| `skypilot-lsf/` | `space://home/environments/skypilot-lsf` | `steps/` (the environment's own steps) |
 | `lsf/` | `space://home/environments/lsf` (native `type: Lsf`, see [docs/environments/lsf.md](../../../docs/environments/lsf.md)). **Work in progress:** not yet verified on an LSF cluster (ibm-granite/granite.build#916) | — |
 
 Each template directory holds:
@@ -132,8 +131,7 @@ The SLURM tests name no site values: the `skypilot-slurm` template renders `vari
 `build.yaml` files use `zone: "{{ environment.variables.CPU_PARTITION }}"` for a CPU-only target
 and `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"` for a GPU one (see
 [Environment variables](../../../docs/environments/README.md#environment-variables)). So they
-run on any site's rendering of the template. The SkyPilot-LSF tests still set one site's queue,
-cluster and GPU model (ibm-granite/granite.build#876). The native-LSF test names none: its queue
+run on any site's rendering of the template. The native-LSF test names none either: its queue
 and group come from the `lsf` environment's `config.lsf.bsub`, and the template also renders
 `QUEUE` and `GPU_MODEL` as `variables:` for tests that need them.
 

@@ -22,7 +22,7 @@ import pytest
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _ASSETS = _REPO / "configurations" / "assets"
-# A templated environment's own steps (e.g. skypilot-lsf/steps/), copied beside it
+# A templated environment's own steps (its steps/ directory), copied beside it
 # when it is rendered into the GB home's assets.
 _TEMPLATES = _REPO / "configurations" / "templates" / "environments"
 _BUILTINS = _REPO / "src" / "gbserver" / "builtins" / "steps"

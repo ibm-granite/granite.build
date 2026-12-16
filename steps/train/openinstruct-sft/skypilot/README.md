@@ -484,10 +484,9 @@ reuses the published image.
 - **`publish-step`'s image check without skopeo (#568).** It reports a published
   single-platform image as missing, so this step was published with
   `PUBLISH_REQUIRE_IMAGE=false`.
-- **Legacy recipe compatibility (#569).** The 8 `recipes/granite4-350m/{lsf,aws}/sft*`
-  builds use the hand-authored `space://steps/openinstruct-sft` (the
-  `home/environments/skypilot-lsf` and `skypilot/aws` assets, unchanged here). They
-  depend on:
+- **Legacy recipe compatibility (#569).** The `recipes/granite4-350m/aws/sft`
+  builds use the hand-authored `space://steps/openinstruct-sft` (the `skypilot/aws`
+  asset, unchanged here). They depend on:
   - fork-only `finetune.py` flags: `--tokenized_data` (pre-tokenized data),
     `--padfree`, `--reduce_loss`, `--hf_dir`, `--chat_template <file>`;
   - FSDP with `fsdp_accelerate_mamba.yaml` for granite-4;

@@ -5232,7 +5232,7 @@ class Skypilot(SkypilotLaunchConfigCheck, Environment):
         if "poll_failure_max_seconds" in kwargs:
             logger.warning(
                 "Monitor setting poll_failure_max_seconds is ignored: it applied "
-                "only to SkyPilot-LSF, which is being removed (#741)."
+                "only to SkyPilot-LSF, which was removed (#741)."
             )
         poll_failures = _PollFailureTracker(
             cluster_name,

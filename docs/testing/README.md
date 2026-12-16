@@ -388,7 +388,7 @@ To run them, render the environments once (and again after editing a parameter f
 template change), define the secrets the parameter files name, and then run the tests as usual:
 
 ```bash
-make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypilot-lsf.yaml, lsf.yaml
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, lsf.yaml
 
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated

@@ -64,7 +64,7 @@ class ClusterSshConfigs(Config):
         if isinstance(data, dict) and "lsf" in data:
             logger.warning(
                 "cluster_ssh_configs.lsf is ignored: it applied only to "
-                "SkyPilot-LSF, which is being removed (#741)."
+                "SkyPilot-LSF, which was removed (#741)."
             )
         return data
 

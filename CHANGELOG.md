@@ -1047,10 +1047,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **The granite4-350m SkyPilot-LSF SFT and RL recipes (part of #943)**: `sft-10k-test`,
-  `sft-10k-eval-test`, `sft-eval-full-dataset`, `ifrl-smoke`, `ifrl-full`, `identityrl-smoke`,
-  `identityrl-full`, `rm-server-only` and `rl-checkpoint-eval` under `recipes/granite4-350m/lsf/`.
-  Use the `recipes/post-training/` recipes on SLURM.
+- **SkyPilot-LSF (part of #943, #741)**: every `recipes/granite4-350m/lsf/` recipe (the SFT,
+  RL and eval recipes, `bcb-server` and `export-results`), the `skypilot-lsf` environment
+  template with its own steps (`openinstruct-sft`, `openinstruct-rl`, `rm-server`,
+  `code-server`, `bcb-server`), and `docs/environments/skypilot-lsf.md`. Use the
+  `recipes/post-training/` recipes on SLURM. The native `Lsf` environment template and its
+  `command` step stay.
 
 - **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
   k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
