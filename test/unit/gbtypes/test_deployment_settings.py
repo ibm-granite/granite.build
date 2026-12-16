@@ -84,6 +84,21 @@ def test_list_env_forms(raw, expected):
     assert s.hf_enterprise_organizations == expected
 
 
+@pytest.mark.parametrize(
+    "raw,expected", [('["s1","s2"]', ["s1", "s2"]), ("s1, s2,", ["s1", "s2"])]
+)
+def test_image_pull_secrets_env_forms(raw, expected):
+    s = load_deployment_settings(environ={"GBSERVER_IMAGE_PULL_SECRETS": raw})
+    assert s.image_pull_secrets == expected
+
+
+def test_image_settings_default_to_unset():
+    """No registry is built in: the images and pull secrets come from the deployment."""
+    s = load_deployment_settings(environ={})
+    assert s.image_repository == ""
+    assert s.image_pull_secrets == []
+
+
 def test_missing_yaml_file_fails(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_deployment_settings(
@@ -216,6 +231,9 @@ def test_forwarded_settings_round_trip():
             "GBSERVER_DEPLOYMENT_NAME": "it's-a-name",  # quote is escaped
             "GBSERVER_SQL_SCHEMA": "s",
             "GBSERVER_HF_ENTERPRISE_ORGANIZATIONS": "a,b",
+            # The runner renders the steps' sidecar image from it.
+            "GBSERVER_IMAGE_REPOSITORY": "reg.example/ns/gbserver",
+            "GBSERVER_IMAGE_PULL_SECRETS": "s1,s2",
         }
     )
     env = forwarded_settings_env(server)
@@ -255,3 +273,44 @@ def test_gb_environment_warning_is_left_to_the_gbserver_command(monkeypatch):
         deployment.warn_legacy_gb_environment()
     log.warning.assert_called_once()
     assert log.warning.call_args.args[1] == "STAGING"
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "quay.io/my-org/gbserver",
+        "localhost:5000/gbserver",
+        "registry.example.com/a/gb-dev/gbserver",
+        "127.0.0.1:5000/ns/gbserver",
+        "my-org/gbserver",  # Docker Hub
+        "gbserver",
+    ],
+)
+def test_image_repository_accepts_repositories(repo):
+    s = load_deployment_settings(environ={"GBSERVER_IMAGE_REPOSITORY": repo})
+    assert s.image_repository == repo
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "quay.io/my-org/gbserver:t1",  # the tag is GBSERVER_IMAGE_TAG
+        "quay.io/my-org/gbserver@sha256:abc",
+        "quay.io/my-org/",
+        "quay.io/My-Org/gbserver",  # repository paths are lowercase
+        'quay.io/my-org/x"y',
+    ],
+)
+def test_image_repository_rejects_tags_and_bad_values(repo):
+    with pytest.raises(
+        ValueError, match=r"GBSERVER_IMAGE_REPOSITORY.*without tag or digest"
+    ):
+        load_deployment_settings(environ={"GBSERVER_IMAGE_REPOSITORY": repo})
+
+
+@pytest.mark.parametrize("raw", ["Bad_Name", "x'y", "-lead"])
+def test_image_pull_secrets_must_be_k8s_names(raw):
+    with pytest.raises(
+        ValueError, match=r"GBSERVER_IMAGE_PULL_SECRETS.*k8s Secret name"
+    ):
+        load_deployment_settings(environ={"GBSERVER_IMAGE_PULL_SECRETS": raw})

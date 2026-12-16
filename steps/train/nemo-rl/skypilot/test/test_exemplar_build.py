@@ -153,20 +153,23 @@ def test_gpus_are_not_requested_through_compute_config(build):
 
 
 def test_slurm_fixture_uses_the_environment_image_cache():
-    # bluevela's slurm_image_cache imports a registry image once into a
+    # The site's slurm_image_cache imports a registry image once into a
     # shared .sqsh and launches from it (#560). That only applies to a registry
     # ref: a hardcoded .sqsh path in the fixture is used as is, bypassing the
     # cache. Leave image_id unset so the step's pinned default is cached.
     env = load_templated_env("skypilot-slurm")
-    assert env["config"].get("slurm_image_cache"), "bluevela lost its image cache"
+    assert env["config"].get(
+        "slurm_image_cache"
+    ), "the slurm environment lost its image cache"
     nrl = _step(_target(_load("slurm-sft/build.yaml")))["config"]["nemo_rl_config"]
     assert "image_id" not in nrl, "slurm-sft must use the step's registry image"
 
 
 def test_slurm_fixture_asks_for_the_environments_gpu():
-    # The environment may pin every job to one GPU type (its sbatch constraint), so
-    # the fixture asks for the environment's own GPU model, GPU_TYPE, and runs on
-    # any site's templated skypilot-slurm environment.
+    # The environment may pin its GPU partition's jobs to one GPU type (the
+    # partition's sbatch constraint), so the fixture asks for the environment's
+    # own GPU model, GPU_TYPE, and runs on any site's templated skypilot-slurm
+    # environment.
     target = _target(_load("slurm-sft/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     assert _accelerators("slurm-sft/build.yaml").startswith(f"{_GPU_TYPE_REF}:")

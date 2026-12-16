@@ -48,6 +48,8 @@ spec:
           value: '{{ $buildWsPvcName }}'
         {{- /* Shared deploymentSettings (empty or null skipped; false and 0 kept), then this component's env. */}}
         {{- $env := dict }}
+        {{- /* Runner jobs pull the same gbserver image, so they get the same pull secrets. */}}
+        {{- with .Values.deployments.imagePullSecrets }}{{- $_ := set $env "GBSERVER_IMAGE_PULL_SECRETS" (join "," .) }}{{- end }}
         {{- range $key, $value := .Values.deploymentSettings }}
         {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") }}{{- $_ := set $env $key $value }}{{- end }}
         {{- end }}

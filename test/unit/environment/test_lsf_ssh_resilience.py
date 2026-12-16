@@ -238,7 +238,7 @@ class TestEnsureSshTunnel:
         assert kwargs["keepalive_interval"] == lsf.ssh_keepalive_interval_s
         assert kwargs["keepalive_count_max"] == lsf.ssh_keepalive_count_max
         # command_timeout bounds the slow server-side session/exec setup that is
-        # the actual bluevela bottleneck.
+        # the actual site bottleneck.
         assert kwargs["command_timeout"] == lsf.ssh_command_timeout_s
 
     @pytest.mark.asyncio

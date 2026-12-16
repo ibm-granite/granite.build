@@ -1,0 +1,27 @@
+# YAML spec for test_skypilot_slurm_templated_distill_tokenizer_align.py.
+
+# Runs the distill-tokenizer-align step on the SkyPilot SLURM environment.
+
+targets:
+  - align
+target_expectations:
+  - target_name: align
+    step_count: 3                # hfpull(teacher) + hfpull(student) + step — confirmed on a SLURM run (2026-12-14)
+    input_artifact_count: 2
+    output_artifact_count: 3
+    expected_steps:
+      - step_uri: space://steps/train/distill/tokenizer-align
+        metadata_matches:
+          distill_code_commit: "^[0-9a-f]{40}$"
+          distill_code_source: "^baked-image$"
+        config:
+          align_config:
+            chat_template: gbtest/chat_template.jinja
+            require_chatml: false
+            verify: true
+            dry_run: false
+space_uri: ../../space
+tests:
+  - runner
+simulate_step_failure: false
+timeout_minutes: 120

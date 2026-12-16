@@ -2990,13 +2990,19 @@ class TestInlineConfigMaterialization:
 
         def write(partition):
             cfg.write_text(
-                "slurm:\n  cluster_configs:\n    bluevela:\n      sbatch_options:\n"
+                "slurm:\n  cluster_configs:\n    mycluster:\n      sbatch_options:\n"
                 f'        partition: "{partition}"\n'
             )
 
         def sent():
             return skypilot_config.to_dict().get_nested(
-                ("slurm", "cluster_configs", "bluevela", "sbatch_options", "partition"),
+                (
+                    "slurm",
+                    "cluster_configs",
+                    "mycluster",
+                    "sbatch_options",
+                    "partition",
+                ),
                 None,
             )
 
@@ -3030,11 +3036,11 @@ class TestInlineConfigMaterialization:
         from gbserver.environment.skypilot import _reload_skypilot_client_config
 
         cfg = tmp_path / "config.yaml"
-        key = ("slurm", "cluster_configs", "bluevela", "sbatch_options", "partition")
+        key = ("slurm", "cluster_configs", "mycluster", "sbatch_options", "partition")
 
         def write(partition):
             cfg.write_text(
-                "slurm:\n  cluster_configs:\n    bluevela:\n      sbatch_options:\n"
+                "slurm:\n  cluster_configs:\n    mycluster:\n      sbatch_options:\n"
                 f'        partition: "{partition}"\n'
             )
 
@@ -3073,13 +3079,13 @@ class TestInlineConfigMaterialization:
 
         user = tmp_path / "config.yaml"
         user.write_text(
-            "slurm:\n  cluster_configs:\n    bluevela:\n      sbatch_options:\n"
+            "slurm:\n  cluster_configs:\n    mycluster:\n      sbatch_options:\n"
             '        partition: "user"\n        exclusive: "true"\n'
             "jobs:\n  controller:\n    resources:\n      cpus: 2\n"
         )
         # The project file overrides one nested key and adds another.
         (tmp_path / ".sky.yaml").write_text(
-            "slurm:\n  cluster_configs:\n    bluevela:\n      sbatch_options:\n"
+            "slurm:\n  cluster_configs:\n    mycluster:\n      sbatch_options:\n"
             '        partition: "project"\n'
             "kubernetes:\n  pod_config:\n    metadata:\n      labels:\n"
             "        team: gb\n"
@@ -3107,7 +3113,13 @@ class TestInlineConfigMaterialization:
         assert ours == theirs
         assert (
             theirs[0].get_nested(
-                ("slurm", "cluster_configs", "bluevela", "sbatch_options", "partition"),
+                (
+                    "slurm",
+                    "cluster_configs",
+                    "mycluster",
+                    "sbatch_options",
+                    "partition",
+                ),
                 None,
             )
             == "project"

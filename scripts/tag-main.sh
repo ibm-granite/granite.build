@@ -50,5 +50,5 @@ if [ "${2:-}" = "--move-min-supported" ]; then
 fi
 
 # Publish frontend/packages/ui-core as its own git ref at this tag, so external
-# consumers (e.g. the internal deployment repo) can depend on it directly.
+# consumers can depend on it directly.
 "$(dirname "$0")/publish-ui-core.sh" "$tag" 

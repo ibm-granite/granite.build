@@ -32,17 +32,28 @@ runs either BFCL version, `bfcl-v4` or `bfcl-v3`, from one image pair (its
 
 `make images REGISTRY=...` from this directory builds every family image from
 `<family>/Dockerfile.{gpu,cpu}` (build context: this directory; see the
-[Makefile](Makefile)). The steps themselves build nothing at run time: each picks
+[Makefile](Makefile)). Every family image builds `FROM` one of the shared
+base images ([images/base/README.md](images/base/README.md)): the base carries
+the system layer and the harness venv (the core's dependencies, plus the torch
+stack on GPU, plus vLLM in a venv of its own), so a family rebuild reinstalls
+only the family's own packages. `images/base/digests.mk` names the bases by
+digest (`EVAL_BASE_GPU` / `EVAL_BASE_CPU`); a family build refuses an empty
+reference or a base whose lock-hash label differs from this tree's, and a
+command-line override (`make image-bird EVAL_BASE_GPU=<ref>`) builds against
+a local base. The steps themselves build nothing at run time: each picks
 its pinned image (`config.image`, set by the recipe — e.g. the `IMAGE` /
-`IMAGE_CPU` parameters), serves the checkpoint with vLLM, and shells out to
+`IMAGE_CPU` parameters), serves the checkpoint with vLLM (through
+`GRANITE_EVALS_VLLM`, the vLLM venv's binary), and shells out to
 `granite-evals run <benchmark>` inside the job.
 
 Bumping a benchmark's behavior means editing `src/` or the family's
 `<family>/src/`, rebuilding the family image,
 pushing it (`make publish-image-<family> REGISTRY=quay.io/granitebuild`, and
 `publish-image-cpu-<family>` for its CPU image; `IMAGE_VERSION` defaults to the short
-SHA of the commit you build from, each publish first runs the vulnerability gate, and
-publishing refuses a tag that already exists), and re-pinning its tag in the recipe
+SHA of the commit you build from, each publish first runs the vulnerability gate,
+publishing refuses a tag that already exists, and after the push it attaches the
+image's SPDX SBOM to its digest; see [SBOMs](../README.md#sboms)), and re-pinning
+its tag in the recipe
 `parameters.yaml` — recipes under
 `recipes/evals/<family>/<benchmark>/skypilot/` choose which benchmarks a model
 family is scored on and own the image pins.
@@ -91,8 +102,8 @@ curated benchmark). Six families have one:
 | `nemoskills` | `nemoskills` | `benchmark=` (a NeMo-Skills dataset name); also `metric=`, `split=`, `max_failed_frac=`, and the required `dataset=` pin: a local path in ns's row format, a hub id at a commit, or a URL at a sha256 | any benchmark the pinned NeMo-Skills checkout ships, with ns's own prepare, prompts and metrics; the data is the recipe's pin: the prepare's HF reads, `urlretrieve`, `urlopen`, `wget` and local-builder `data_files` are checked against it and the run fails unless it read the pin; a prepare that fetches by other means (`requests`, `httpx`, `aiohttp`, `fsspec`, `HfApi().hf_hub_download`, `HfFileSystem`, a `build_opener` opener, `git`, `curl`, …, remote `data_files` on a pinned hub id, or remote data a local builder gets other than through `datasets.load_dataset`) is not checked and needs a local `dataset=` | `nemoskills/ns-math-500` |
 | `tau` | `tau3` | `domains=` (comma-separated; an unknown domain is refused at startup); also `task_split=`, `tasks=` | any combination of the pinned τ²-bench domains, headline the mean of pass^1 over them | `tau/tau3-airline-retail` |
 | `mcpmark` | `mcpmark` | `service=`; also `task_suite=` | any service the pinned MCPMark checkout ships that the image can run (today the curated three: filesystem, postgres, playwright) | `mcpmark/mcpmark-filesystem-easy`, `mcpmark/mcpmark-postgres-easy` |
-| `swebench` | `swebench` | `dataset=` (+ `dataset_revision=`); `instances=` subsets | any SWE-bench-format set carrying each instance's image, eval script and log parser (the Verified/Multilingual shape); not SWE-bench Pro | `swebench/swebench-multilingual-druid` |
-| `tbench` | `terminal-bench` | `dataset=` (+ `dataset_revision=`); `tasks=` / `exclude=` subset | any Terminal-Bench-format dataset, registry or registry-less layout | `tbench/terminal-bench-2.0` |
+| `swebench` | `swebench` | `dataset=` (pinned: a local path, or a hub id with `dataset_revision=` its 40-hex commit; an unpinned set is refused); `instances=` subsets | any SWE-bench-format set carrying each instance's image, eval script and log parser (the Verified/Multilingual shape); not SWE-bench Pro | `swebench/swebench-multilingual-druid` |
+| `tbench` | `terminal-bench` | `dataset=` (pinned: a local path, or a hub id with `dataset_revision=` its 40-hex commit; an unpinned dataset is refused); `tasks=` / `exclude=` subset | any Terminal-Bench-format dataset, registry or registry-less layout | `tbench/terminal-bench-2.0` |
 
 The shape, so other families can grow the same: the bridge is a thin subclass
 of the family's parameterized base, reusing its machinery (serving, adapters,
@@ -150,8 +161,13 @@ comma `+2C`, a `+` itself `+2B`), so distinct selections never map to one dir.
 Every character of the name is one a Hydra override value takes unquoted
 (NeMo-Skills passes paths as `++output_file=<path>`, and `=`, `,` or `~` there
 break its parser or make a sweep), none is a shell glob character, and there is
-no `%`. A name over 200 bytes is cut to 180 plus `@h-` and 16 hex of its sha256
-(ns-math-500's URL pin is). The options are read without glob expansion.
+no `%`. A URL `dataset` (the NeMo-Skills bridge's sha256-pinned form) does not
+spell its URL out -- encoded it is unreadable (`https+3A+2F+2Fgithub.com...`) and
+it alone can push the name past the cut: it names 16 hex of the URL's sha256
+(`@dataset-url-<hash>`), with the `dataset_revision` (the sha256 pin the run is
+pinned by) after it, so distinct URLs or pins never share a dir. A name over 200
+bytes is cut to 180 plus `@h-` and 16 hex of its sha256. The options are read
+without glob expansion.
 A run with none of these keeps `$OUTPUT_ROOT/$RUN_NAME/<id>`. A curated recipe
 that passes options or a dataset swap gets the named form too (the bfcl
 `categories=` recipes, a `judge_model=` or `thinking=` option, a `DATASET`

@@ -161,8 +161,8 @@ config:
     # where a stale pin fails loudly at install.
     pip_constraints:
       - "pyarrow<26"
-    # Container image to run the transform in, from ANY registry (quay.io,
-    # us.icr.io, a private one). Give the plain reference — the step adds
+    # Container image to run the transform in, from any registry. Give the
+    # plain reference; the step adds
     # SkyPilot's `docker:` scheme marker, which tells SkyPilot this is a container
     # rather than a cloud VM image.
     #

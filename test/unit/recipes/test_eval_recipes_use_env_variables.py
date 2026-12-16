@@ -9,8 +9,10 @@ defaults come from the environment's variables
 docs/environments/README.md#environment-variables), never a literal:
 
 - ``accelerators`` is ``{{ environment.variables.GPU_TYPE }}:$${TENSOR_PARALLEL_SIZE}``.
-- ``QUEUE`` (the GPU targets' zone) defaults to ``GPU_PARTITION``, and ``CPU_QUEUE`` (the
-  CPU-only score targets' zone) to ``CPU_PARTITION``. ``--param`` still overrides them.
+- ``GPU_PARTITION`` (the GPU targets' zone) defaults to the environment's ``GPU_PARTITION``,
+  and ``CPU_PARTITION`` (the CPU-only score targets' zone) to its ``CPU_PARTITION``: each
+  parameter is named after the variable it defaults to. ``--param`` still overrides them.
+- No recipe defines or references the retired ``QUEUE`` / ``CPU_QUEUE`` names (#966).
 """
 
 import pathlib
@@ -21,8 +23,8 @@ import pytest
 import yaml
 from libgbtest.site_template import REPO_ROOT
 
-_GPU_QUEUE = "{{ environment.variables.GPU_PARTITION }}"
-_CPU_QUEUE = "{{ environment.variables.CPU_PARTITION }}"
+_GPU_PARTITION = "{{ environment.variables.GPU_PARTITION }}"
+_CPU_PARTITION = "{{ environment.variables.CPU_PARTITION }}"
 _ACCELERATORS = re.compile(r"^\s*accelerators:\s*(?P<value>.*?)\s*$")
 _GPU_TYPE = "{{ environment.variables.GPU_TYPE }}:"
 
@@ -78,12 +80,12 @@ def test_accelerators_use_the_environment_gpu_type(path):
 
 
 @pytest.mark.parametrize("path", _PARAMS, ids=_rel)
-def test_queues_default_to_the_environment_partitions(path):
+def test_partitions_default_to_the_environment_variables(path):
     params = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if "QUEUE" in params:
-        assert params["QUEUE"] == _GPU_QUEUE, _rel(path)
-    if "CPU_QUEUE" in params:
-        assert params["CPU_QUEUE"] == _CPU_QUEUE, _rel(path)
+    if "GPU_PARTITION" in params:
+        assert params["GPU_PARTITION"] == _GPU_PARTITION, _rel(path)
+    if "CPU_PARTITION" in params:
+        assert params["CPU_PARTITION"] == _CPU_PARTITION, _rel(path)
 
 
 @pytest.mark.parametrize(
@@ -107,11 +109,27 @@ def test_the_check_accepts_the_environment_gpu_type():
 
 
 @pytest.mark.parametrize("path", _PARAMS, ids=_rel)
-def test_comments_name_only_the_queues_a_recipe_has(path):
+def test_comments_name_only_the_partitions_a_recipe_has(path):
     text = path.read_text(encoding="utf-8")
     params = yaml.safe_load(text)
     comments = "\n".join(
         line for line in text.splitlines() if line.lstrip().startswith("#")
     )
-    if "CPU_QUEUE" not in params:
-        assert "CPU_QUEUE" not in comments, f"{_rel(path)} has no CPU_QUEUE"
+    if "CPU_PARTITION" not in params:
+        assert "CPU_PARTITION" not in comments, f"{_rel(path)} has no CPU_PARTITION"
+
+
+_RETIRED_QUEUE_NAME = re.compile(r"\bQUEUE\b|\bCPU_QUEUE\b")
+
+
+def test_no_recipe_still_names_the_retired_queue_parameters():
+    # QUEUE and CPU_QUEUE were renamed to GPU_PARTITION and CPU_PARTITION (#966); no file
+    # under recipes/evals may define or reference the old names, in code or comments.
+    hits = []
+    for path in sorted((REPO_ROOT / "recipes" / "evals").rglob("*")):
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if _RETIRED_QUEUE_NAME.search(line):
+                hits.append(f"{_rel(path)}: {line.strip()}")
+    assert not hits, hits

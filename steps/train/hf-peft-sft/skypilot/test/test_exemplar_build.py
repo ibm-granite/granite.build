@@ -125,7 +125,7 @@ def test_fixtures_cover_every_method_and_sharding_mode():
 
 
 def test_templated_fixture_stages_a_small_base_model():
-    # BlueVela's hfpull runs in the cpu partition's 1 GiB cgroup (gbserver drops
+    # The site's hfpull runs in the cpu partition's 1 GiB cgroup (gbserver drops
     # compute_config memory on slurm) and downloads the whole repo with parallel
     # workers. SmolLM2-135M-Instruct also ships 1.7 GB of onnx exports and is
     # OOM-killed there (probe jobs 563715/563716); the base repo is 272 MB. The

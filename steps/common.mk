@@ -139,6 +139,18 @@ REGISTRY_LOGIN = $(if $(filter podman,$(notdir $(firstword $(DOCKER)))),$(REGIST
 # (exactly `true`) to replace the tag on purpose.
 PUBLISH_OVERWRITE ?= false
 
+# After the push, publish-image attaches an SPDX 2.3 SBOM of the image to its
+# registry digest (#948): scripts/publish-sbom.sh scans the image with syft and
+# attaches the result as an OCI referrer with oras, keeping a copy under SBOM_DIR.
+# If that fails, publish-image fails with the image already pushed; `make sbom`
+# then retries just the SBOM. SKIP_SBOM=true (exactly `true`) pushes without one.
+# SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR are empty here so the script's own pins and
+# default apply; set them to override.
+SKIP_SBOM  ?= false
+SYFT_IMAGE ?=
+ORAS_IMAGE ?=
+SBOM_DIR   ?=
+
 # `make test` for a custom-image step WARNS (and still runs the tests) when IMAGE_REF
 # is already published as a DIFFERENT image than the one it just built, or when it
 # cannot compare them: SkyPilot build tests (aws, SLURM, k8s) pull the published
@@ -213,6 +225,16 @@ PYTEST_CAPTURE ?= -s
 #   make test PYTEST_ARGS='-k "not cancellation"'
 TESTS       ?= $(TEST_DIR)
 PYTEST_ARGS ?=
+# Bare pytest marker expression (no `-m`), e.g. STEP_PYTEST_MARK_EXPR ?= not templated_cluster
+# to keep `make test` offline even when PYTEST_ARGS is overridden. The test
+# target below passes it as `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS
+# only when non-empty, so steps that do not set it are unaffected. Named
+# STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS because the root Makefile
+# already gives PYTEST_MARKERS a different meaning (a bare expression for the
+# repo-root suites, often exported); `?=` here would inherit such a value and
+# pytest would treat its bare words as test paths.
+# An explicit -m in PYTEST_ARGS replaces STEP_PYTEST_MARK_EXPR (pytest keeps the last -m); combine filters in STEP_PYTEST_MARK_EXPR instead.
+STEP_PYTEST_MARK_EXPR ?=
 
 # Repo-root virtualenv that `make test` activates before running pytest. The step
 # tests import gbserver/libgbtest (and their deps), which live in the repo's
@@ -229,6 +251,9 @@ README        := $(COMMON_MK_DIR)README.md
 # Prints present / absent / unknown for an image ref (exit 0 / 1 / 2); used by
 # publish-image's overwrite guard and publish-step's image check.
 TAG_STATUS    := sh $(COMMON_MK_DIR)scripts/registry-tag-status.sh
+# Generates and attaches the SBOM of a pushed image ref; used by publish-image and sbom.
+PUBLISH_SBOM   = DOCKER='$(DOCKER)' PLATFORM='$(PLATFORM)' SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	sh $(COMMON_MK_DIR)scripts/publish-sbom.sh
 
 # Relative file:// base_uri written into the generated space.yaml so space://
 # URIs (environments, monitors, other steps) resolve into the shared assets
@@ -335,7 +360,7 @@ PUBLISH_REQUIRE_IMAGE ?= true
 # STEP_PUBLISHABLE gates `publish-step` (see the includer variables above).
 STEP_PUBLISHABLE ?= true
 
-.PHONY: all help image publish-image space publish-step check-published test test-setup clean
+.PHONY: all help image publish-image sbom space publish-step check-published test test-setup clean
 
 # ---- Default goal ----------------------------------------------------------
 # `space` deliberately does NOT depend on image/publish-image so it stays a cheap,
@@ -357,7 +382,8 @@ help:
 	@echo "  publish-step   $(if $(filter-out true,$(STEP_PUBLISHABLE)),[DISABLED for this step: STEP_PUBLISHABLE=$(STEP_PUBLISHABLE)] ,)render the step into the assets tree (+ USAGE.md as README.md) + copy build tests into test/steps/ (not in all; image steps: image must be published first, override with PUBLISH_REQUIRE_IMAGE=false)"
 	@echo "  check-published  re-render to a temp dir and diff against the committed artifacts; exit 1 on drift"
 	@echo "  image          build the image from $(DOCKERFILE) for $(PLATFORM)  (no-op when no Dockerfile is present)"
-	@echo "  publish-image  push the image to the registry                 (no-op when no Dockerfile is present)"
+	@echo "  publish-image  push the image to the registry, then attach its SPDX SBOM (no-op when no Dockerfile is present; SKIP_SBOM=true: no SBOM)"
+	@echo "  sbom           generate the published image's SPDX SBOM and attach it to its digest (retries publish-image's last step)"
 	@echo "  all            $(if $(filter true,$(STEP_USES_IMAGE)),image + publish-image + space,space (this step builds no image))"
 	@echo "  test           render the Space + build the image locally, then run the step's tests in $(TEST_DIR)/ (no-op when absent)"
 	@echo "                 narrow with TESTS=<paths|node ids> (e.g. TESTS=test/slurm) and/or PYTEST_ARGS='-k ...'"
@@ -439,8 +465,23 @@ ifeq ($(STEP_USES_IMAGE),true)
 		esac; \
 	fi
 	$(DOCKER) push $(IMAGE_REF)
+	@if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[$(STEP_NAME)] SKIP_SBOM=true: $(IMAGE_REF) is published WITHOUT an SBOM; attach one later with 'make sbom'."; \
+	else \
+		$(PUBLISH_SBOM) '$(IMAGE_REF)' || { echo "[$(STEP_NAME)] ERROR: $(IMAGE_REF) is pushed, but its SBOM was not attached (see above); retry with 'make sbom' (with the same REGISTRY / IMAGE_VERSION / DOCKER)." >&2; exit 1; }; \
+	fi
 else
 	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; nothing to publish."
+endif
+
+# sbom: generate the SBOM of the published IMAGE_REF and attach it to its digest,
+# as publish-image does after its push; run it to retry that step alone.
+sbom:
+ifeq ($(STEP_USES_IMAGE),true)
+	$(call require-image-tag)
+	@$(PUBLISH_SBOM) '$(IMAGE_REF)'
+else
+	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; no custom image, so no SBOM."
 endif
 
 # ---- Rendering helper -------------------------------------------------------
@@ -629,8 +670,8 @@ space:
 # test`). The copied buildtest.yaml files have their space_uri rewritten to
 # $(MODE2_SPACE_URI) so the Mode-2 tests resolve the PUBLISHED step via
 # configurations/spaces/local instead of the local space/. Only LOCAL space_uris
-# are rewritten. A REMOTE one (see REMOTE_SPACE_URI_RE, e.g. the IBM
-# git+ssh://github.ibm.com space used by tests marked `ibm`) is copied unchanged:
+# are rewritten. A REMOTE one (see REMOTE_SPACE_URI_RE, e.g. a private
+# git+ssh:// space used by tests marked `templated_cluster`) is copied unchanged:
 # it already resolves the step from that remote space in both modes. Deliberately NOT part
 # of `all`: publish-step writes the committed assets tree.
 publish-step:
@@ -848,7 +889,7 @@ test: space image
 	. "$(VENV_DIR)/bin/activate"; \
 	export GBTEST_STANDALONE_ENVIRONMENT="$${GBTEST_STANDALONE_ENVIRONMENT:-STAGING}"; \
 	echo "[$(STEP_NAME)] GBTEST_STANDALONE_ENVIRONMENT=$$GBTEST_STANDALONE_ENVIRONMENT"; \
-	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(PYTEST_ARGS) $(TESTS)
+	PYTHONPATH="$(SRC_DIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -m pytest $(PYTEST_CAPTURE) $(if $(STEP_PYTEST_MARK_EXPR),-m "$(STEP_PYTEST_MARK_EXPR)") $(PYTEST_ARGS) $(TESTS)
 
 # ---- Optional pre-test setup hook ------------------------------------------
 # `test-setup` is where a step brings up the infrastructure its tests need (a

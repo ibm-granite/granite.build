@@ -19,6 +19,7 @@ from gbserver.types.constants import (
     ENV_VAR_GBSERVER_IMAGE_TAG,
     ENV_VAR_SIDECAR_MONITORING_IMAGE_TAG,
 )
+from gbserver.types.deployment import ENV_VARS as DEPLOYMENT_ENV_VARS
 
 TEST_ENV_VAR_PREFIX = "GBTEST_"
 
@@ -117,8 +118,8 @@ try:
 except ImportError:
     HAS_K8S = False
 
-# An ``ibm_extra`` mark: test/conftest.py skips the test when the module is missing.
-requires_k8s = pytest.mark.ibm_extra("kubernetes_asyncio")
+# An ``optional_module`` mark: test/conftest.py skips the test when the module is missing.
+requires_k8s = pytest.mark.optional_module("kubernetes_asyncio")
 
 
 # Marker for manual-only tests that depend on external, possibly-unpushed
@@ -142,7 +143,8 @@ manual_testing_only = pytest.mark.skipif(
 
 
 # Skip for K8s/BuildRunnerJob build tests, which launch the gbserver build-runner
-# image and the monitoring sidecar image and so need both image tags set. Like
+# image and the monitoring sidecar image and so need both image tags set, and
+# GBSERVER_IMAGE_REPOSITORY, which places both images (no registry is built in, #992). Like
 # manual_testing_only it reads the env at import time; a blank value counts as
 # unset (`make .test` may export the vars empty). Use `make info` in the dev or
 # main branch to get the tag values.
@@ -157,10 +159,14 @@ K8S_IMAGE_TAGS_MISSING = [
     for name in (ENV_VAR_GBSERVER_IMAGE_TAG, ENV_VAR_SIDECAR_MONITORING_IMAGE_TAG)
     if not os.getenv(name, "").strip()
 ]
+# The resolved setting, so a repository from GBSERVER_DEPLOYMENT_CONFIG counts too.
+if not DEPLOYMENT_SETTINGS.image_repository:
+    K8S_IMAGE_TAGS_MISSING.append(DEPLOYMENT_ENV_VARS["image_repository"])
 
 requires_k8s_image_tags = pytest.mark.skipif(
     bool(K8S_IMAGE_TAGS_MISSING),
-    reason=f"K8s build test needs the gbserver/sidecar image tags; "
+    reason=f"K8s build test needs the gbserver/sidecar image tags and the image "
+    f"repository; "
     f"{', '.join(K8S_IMAGE_TAGS_MISSING)} not set (use 'make info')",
 )
 

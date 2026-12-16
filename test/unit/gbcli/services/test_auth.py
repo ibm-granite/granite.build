@@ -5,7 +5,7 @@
 """Unit tests for gbcli auth service.
 
 Ported from gbcli-upstream test/unit_tests/services/test_auth.py. The GitHub
-``/user`` lookup is mocked — no IBM infrastructure or network required.
+``/user`` lookup is mocked — no network required.
 
 ``gh_login`` persists to the GB_CONFIG credentials file via ``GBCredentials``. We
 point ``GB_CONFIG`` at a throwaway directory so the test starts from an empty store

@@ -10,9 +10,35 @@ any hub id or local path.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+HUB_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+"""A dataset pin that cannot move: a hub id's commit (a branch or tag moves)."""
+
+
+def check_dataset_pin(benchmark_id: str, dataset: str, revision: str | None) -> None:
+    """The pinning rule every bridge that requires ``dataset=`` shares (#818):
+    the data must not float. A local path is its own pin (its bytes are on
+    disk); anything else is a hub id, which ``dataset_revision=<40-hex
+    commit>`` must pin -- an unpinned id, or a branch or tag, moves with the
+    Hub. A URL is refused too: only the NeMo-Skills bridge reads one (pinned
+    by its sha256). SystemExit names the missing pin."""
+    if not dataset or Path(dataset).exists():
+        return
+    if dataset.startswith(("http://", "https://")):
+        raise SystemExit(
+            f"{benchmark_id}: dataset={dataset} is a URL, which this bridge does not "
+            "read; give it a local path or a hub id with dataset_revision=<40-hex commit>"
+        )
+    if not HUB_COMMIT.match(revision or ""):
+        raise SystemExit(
+            f"{benchmark_id}: dataset={dataset} is a hub id: pin it with "
+            "dataset_revision=<40-hex commit> (an unpinned id floats with the Hub; "
+            "a local path needs no pin)"
+        )
 
 
 def load_split(

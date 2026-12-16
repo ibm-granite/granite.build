@@ -255,8 +255,8 @@ class TestSbatchOptionsWithMetadataComment:
 # resources.accelerators + image_id rather than hardcoded per-environment, so
 # a step requesting a different GPU count/type is never silently miscounted.
 # Opt-in per environment (slurm_gpu_sbatch_directives: true): the generated
-# values encode BlueVela's submit filter and driver layout, so only
-# BlueVela-like environments enable them.
+# values encode one site's submit filter and driver layout, so only
+# environments for such sites enable them.
 # ---------------------------------------------------------------------------
 _PYXIS_EXPORT = (
     "ALL,NVIDIA_VISIBLE_DEVICES=all,NVIDIA_DRIVER_CAPABILITIES=all,"
@@ -451,7 +451,7 @@ class TestPyxisGpuSbatchDirectives:
     @pytest.mark.asyncio
     async def test_default_off_without_the_flag(self):
         # Opt-in: an environment that does not set slurm_gpu_sbatch_directives
-        # (the local slurm-docker fixture, any non-BlueVela cluster) gets no
+        # (the local slurm-docker fixture, any cluster without that submit filter) gets no
         # generated directives even for a containerized GPU step.
         env = _make_env({"default_cloud": "slurm"})
         overrides = await _overrides_for(

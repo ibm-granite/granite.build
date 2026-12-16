@@ -6,10 +6,9 @@ from typing import Optional
 import requests
 from requests.exceptions import ConnectionError
 
-from gbcli.utils.context import cli_config, server_api
+from gbcli.utils.context import cli_config, server_api, server_connection_hint
 from gbcli.utils.gbconstants import (
     USER_NOT_LOGGED_IN_ERROR_MESSAGE,
-    VPN_CONNECTION_ERROR_MESSAGE,
 )
 from gbcli.utils.gbserver import gbserver_post
 from gbcli.utils.gh_auth import get_user
@@ -169,7 +168,7 @@ def run_logquery(
         callback(
             callback_event="error",
             callback_args={
-                "reason": f"Logs server connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+                "reason": f"Logs server connection error. {server_connection_hint()}"
             },
         )
         return None

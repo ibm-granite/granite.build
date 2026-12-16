@@ -2,7 +2,7 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Integration test: the officeqa eval step runs end to end on BlueVela SLURM (Skypilot).
+"""Integration test: the officeqa eval step runs end to end on a SLURM site (Skypilot).
 
 Runs the recipes' two-target shape on the shared
 ``space://home/environments/skypilot-slurm``: officeqa-pro generates on
@@ -22,9 +22,11 @@ Run it with::
 
     make -C steps/eval/officeqa/skypilot test TESTS=test/slurm-templated
 
-**Real cluster.** Extended-suite only, marked ``ibm``, and skipped unless the
-BlueVela key for the ``granitebuild`` functional ID is at the path the
-environment names. Also skipped in CI, which has no key on the host.
+**Real cluster.** Extended-suite only, marked ``templated_cluster``, and skipped until
+``make templated-envs`` has rendered the ``skypilot-slurm`` environment, and
+in CI. The environment authenticates with the space secret its parameter
+file's ``SSH_KEY_SECRET`` names (``CLUSTER_SSH_PRIVATE_KEY`` in the example
+parameters), so the space this test runs in must hold that secret.
 """
 
 from pathlib import Path
@@ -37,7 +39,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
@@ -45,7 +47,7 @@ pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
 # "skypilot" group, and under --dist=loadgroup any other group is a UsageError.
 @requires_templated_env("skypilot-slurm")
 class TestSkypilotSlurmTemplatedEvalOfficeqa(AbstractYamlBuildRunnerTest):
-    """The officeqa step runs officeqa-pro end to end on BlueVela SLURM."""
+    """The officeqa step runs officeqa-pro end to end on a SLURM site."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding build.yaml and buildtest.yaml."""

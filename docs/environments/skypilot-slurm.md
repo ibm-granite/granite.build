@@ -118,19 +118,34 @@ See [Inline SkyPilot config](skypilot.md#inline-skypilot-config-cluster_ssh_conf
 SkyPilot reaches compute nodes through an `sshd` that trusts only the cluster user's
 `~/.ssh/authorized_keys`, and each launch appends SkyPilot's own key (`sky-key`) there if it is
 missing. Build-runner pods start with an empty `~/.sky`, so SkyPilot would add a new key on every
-build. Build runners therefore install the launch target's `IdentityFile`/`IdentityKey` as `sky-key`
-before a Slurm launch; the login key is already listed, so nothing is appended. Limits:
+build, and each standalone setup would add its own. gbserver therefore installs the launch target's
+`IdentityFile`/`IdentityKey` as `sky-key` before a Slurm launch; the login key is already listed, so
+nothing is appended. This is on by default; set `GBSERVER_SKYPILOT_REUSE_LOGIN_KEY=false` to keep
+SkyPilot's own key. Limits:
 
 - If login does not go through `authorized_keys` (`IdentityStepCert`, `AuthorizedKeysCommand`),
-  SkyPilot's key is appended once per build.
-- A runner keeps the first `sky-key` it has (from a Kubernetes step, or the first Slurm cluster), so
-  a later launch to a cluster with a different login key appends once.
-- The installed `sky-key` has the login key's type (often ed25519, not RSA), so a later launch from
-  the same runner to a cloud that accepts only RSA keys may fail.
-- A standalone gbserver keeps SkyPilot's own key, which persists in `~/.sky`.
+  SkyPilot's key is appended once per build (build runners) or once per machine (standalone).
+- An existing `sky-key` is kept, since clusters still up may use it (from a Kubernetes step, another
+  Slurm cluster, or an earlier standalone run). A launch to a cluster with a different login key then
+  appends it once and logs a warning naming both keys. Standalone `~/.sky` persists, so a machine
+  keeps its first key until switched (below).
+- The installed `sky-key` has the login key's type (often ed25519, not RSA). Standalone, the `sky`
+  CLI shares `~/.sky`, so your own launches use it too, and a launch to a cloud that accepts only
+  RSA keys may fail.
 
-Keys added before this change stay until removed by hand. SkyPilot keys are plain `ssh-rsa` lines,
-so check each against the keys that should be there before deleting it.
+##### Switching an existing machine
+
+A machine that ran SkyPilot before has its own RSA `sky-key`, which is kept. To switch it to the
+login key:
+
+1. Check that `sky status` lists no clusters; `sky down` any that are up, since they use the old key.
+2. Move the old pair aside: `mv ~/.sky/clients/<hash>/ssh ~/.sky/clients/<hash>/ssh.bak`, where
+   `<hash>` is the content of `~/.sky/user_hash`.
+3. Launch to the Slurm cluster through gbserver, which installs the login key. A plain `sky launch`
+   before that restores the old key from SkyPilot's state database instead.
+4. Remove the old key from the cluster's `authorized_keys`. SkyPilot keys are plain `ssh-rsa` lines
+   with no comment, so check each against the keys that should be there (compare `ssh-keygen -lf`
+   fingerprints) before deleting it.
 
 #### Multiple login nodes (`HostName` list)
 
@@ -218,27 +233,29 @@ of a missing secret. `IdentityKey` is stricter, because it names key *contents*:
 with no matching secret fails the launch immediately instead of writing a garbage key file:
 
 ```text
-SSH host 'bluevela': IdentityKey names secret BV_SSH_PRIVATE_KEY, which is not defined in this space.
+SSH host 'mycluster': IdentityKey names secret CLUSTER_SSH_PRIVATE_KEY, which is not defined in this space.
 Create it (see docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs) and retry.
 ```
 
-The shipped `bluevela` environment names its login nodes and service account as literals — they
-are not secrets (the asset already names the cluster's `/proj` paths, account, and partitions in the
-clear), so a space running it defines exactly **one** secret:
+The templated `skypilot-slurm` environment names its login nodes and user as literals from the
+parameter file — they are not secrets (the rendered environment already names the cluster's paths,
+account, and partitions in the clear), so a space running it defines exactly **one** secret, the
+one the parameter file's `SSH_KEY_SECRET` names (`CLUSTER_SSH_PRIVATE_KEY` in the example
+parameters):
 
 | Secret | Holds |
 |---|---|
-| `BV_SSH_PRIVATE_KEY` | The SSH private key contents (`IdentityKey`). |
+| `CLUSTER_SSH_PRIVATE_KEY` | The SSH private key contents (`IdentityKey`). |
 
 How you set it depends on the secret manager the space's `space.yaml` selects (see
 [Secrets](../secrets/README.md) for the full backend docs); on a machine that already holds the
-key, `gb secret create BV_SSH_PRIVATE_KEY --from-file ~/.ssh/<key>` is the quickest route:
+key, `gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<key>` is the quickest route:
 
 - **`local`** — a file in the space's secrets dir (default
   `$GB_HOME_DIR/space_secrets/<space name>/`), with the value base64-encoded in `payload` and tagged
   `labels: [encode:base64]` — for a private key, `base64 < ~/.ssh/<key>` → `payload: <output>`.
 - **`env`** — environment variables with the `GBSERVER_SECRET_` prefix, e.g.
-  `GBSERVER_SECRET_BV_SSH_PRIVATE_KEY` (ideal for CI/CD and containers).
+  `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY` (ideal for CI/CD and containers).
 - **`ibmcloud`** — the secret of the same name in IBM Cloud Secrets Manager (read-only at build time).
 
 ### `cluster` / `zone`
@@ -267,11 +284,12 @@ falling back to the environment's own `config.cluster` / `config.zone`, this env
 **enforced for every step**, including step types not listed under `config.steps` (see
 [Per-step-type config defaults](README.md#per-step-type-config-defaults-configstepstype)). A
 `command` step with no `zone` of its own thus lands on the environment's partition, while the step
-types listed under `config.steps` (`hfpull`, `hfpush` and `dpk` in the `skypilot-slurm` template)
-take their per-type partition. For a real-cluster example, the SLURM/BlueVela integration fixtures
-under `test-data/integration/ibm/buildrunner/skypilot/slurm_templated/` run on BlueVela (reached
-through its SLURM login nodes) via the templated `skypilot-slurm` environment, whose default
-partition, rendered with BlueVela's parameters, is `gpu-mid`.
+types listed under `config.steps` (`hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` in the
+`skypilot-slurm` template)
+take their per-type partition. For a real-cluster example, the SLURM integration fixtures
+under `test-data/integration/standalone/buildrunner/skypilot_slurm_templated/` run on a SLURM site
+(reached through its login nodes) via the templated `skypilot-slurm` environment, whose default
+partition is the parameter file's `GPU_PARTITION`.
 
 > **Those fixtures and the step build tests under `steps/` use the templated `skypilot-slurm`
 > environment.** They resolve `space://home/environments/skypilot-slurm` through this repo's
@@ -279,14 +297,13 @@ partition, rendered with BlueVela's parameters, is `gpu-mid`.
 > finds it once `make templated-envs` has rendered it from
 > [`configurations/templates/environments/skypilot-slurm/environment.yaml`](../../configurations/templates/environments/skypilot-slurm/environment.yaml)
 > and the developer's parameter file (see [Templated environments](README.md#templated-environments)).
-> Rendered with BlueVela's parameters, it sets `cluster: bluevela`, `zone: gpu-mid`, a shared
+> Rendered, it sets `cluster` and `zone` from the parameter file's `CLUSTER` and `GPU_PARTITION`, a shared
 > `shared_workdir`, and the `cloud_config` workdir mapping described below, and authenticates to
-> the SLURM login node with the SSH key held in the space's `BV_SSH_PRIVATE_KEY` secret (see
+> the SLURM login node with the SSH key held in the space secret `SSH_KEY_SECRET` names (see
 > [Secrets in `cluster_ssh_configs`](#secrets-in-cluster_ssh_configs)).
 >
-> BlueVela is IBM-internal. Using the `bluevela` environment needs IBM network access and the
-> `granitebuild` key, held in the `BV_SSH_PRIVATE_KEY` space secret. Outside IBM, treat it as a
-> template for your own SLURM cluster, or use the local Docker SLURM environment instead
+> Using it needs network access to your site's login nodes and the site user's key, held in
+> that space secret. Without a SLURM site, use the local Docker SLURM environment instead
 > (`make slurm-setup`; see [skypilot-slurm-setup.md](setup/skypilot-slurm-setup.md)).
 
 #### Override the partition (`zone`) per build
@@ -294,7 +311,7 @@ partition, rendered with BlueVela's parameters, is `gpu-mid`.
 To run a target on a different partition than its environment declares, set `zone` in the build's
 step `config` — no `environment.yaml` change needed. Either build-level layer above works. Because a
 `zone` without a `cluster` is rejected (see above), also supply a `cluster` unless the environment
-already sets one (it does for `bluevela`).
+already sets one (the `skypilot-slurm` template does).
 
 Layer 2 — under `launcher_config.resources` (wins over a top-level `zone`):
 
@@ -309,8 +326,8 @@ targets:
           launcher_config:
             resources:
               zone: gpu-high        # override the env's gpu-mid partition
-              accelerators: "H200:1"  # BlueVela GPU partitions need a GPU request (see below)
-              # cluster: bluevela   # only if the environment doesn't already set one
+              accelerators: "H200:1"  # a GPU partition may need a GPU request (see below)
+              # cluster: mycluster  # only if the environment doesn't already set one
 ```
 
 A build meant to run on any site's templated `skypilot-slurm` environment names no partition or
@@ -334,13 +351,16 @@ Layer 3 — a plain top-level `zone` in the step `config` (shorter; overridden b
           zone: gpu-high            # override the partition
           launcher_config:
             resources:
-              accelerators: "H200:1"  # still needed on a BlueVela GPU partition
+              accelerators: "H200:1"  # still needed on such a GPU partition
 ```
 
 > **CPU-only steps belong on the CPU partition.** A site may reject a job that requests no GPUs
-> on its GPU partition (BlueVela does: `sbatch: error: This job requests no GPUs, so it cannot
+> on its GPU partition (for example: `sbatch: error: This job requests no GPUs, so it cannot
 > run in gpu-mid`). For step types that never need a GPU, the `skypilot-slurm` template does this
-> itself: its `config.steps` sends `hfpull`, `hfpush` and `dpk` to `CPU_PARTITION`. For any other
+> itself: its `config.steps` sends `hfpull`, `hfpush`, `s3pull`, `s3push` and `dpk` to
+> `CPU_PARTITION`, and gives the four I/O steps an `sbatch_options.time` (`IO_TIME_LIMIT`,
+> default 45 minutes; see the time limit note under
+> [`sbatch_options`](#sbatch_options--slurm-sbatch-directives)). For any other
 > step, such as `command`, only the build knows whether it needs a GPU, so a CPU-only step sets
 > its zone:
 >
@@ -388,6 +408,26 @@ steps:
 
 Values use SLURM's own formats — e.g. `time` accepts bare minutes (`240`),
 `MM:SS`, `HH:MM:SS` (`"4:00:00"`), or `D-HH:MM:SS` (`"7-00:00:00"`).
+
+> **Set `time` on short jobs.** With no `time`, SkyPilot asks for the partition's
+> `MaxTime` (its `DefaultTime` only when `MaxTime` is `UNLIMITED`), which can be
+> days. The backfill scheduler starts a lower-priority job early only if it ends
+> before the resources it uses are promised to higher-priority jobs, so a small job
+> with a days-long limit waits on `Priority` even with idle nodes. The limit counts
+> from when the job starts (container import, SkyPilot's runtime setup on the node,
+> the step's `setup`, then its `run`), not time in the queue; a job that runs past it
+> is killed by SLURM. SkyPilot checks only the format of `time`, not that it fits the
+> partition, so a value above the partition's `MaxTime` leaves the job pending
+> (`PartitionTimeLimit`) or rejected.
+>
+> The `skypilot-slurm` template gives its I/O steps (`hfpull`, `hfpush`, `s3pull`,
+> `s3push`) a limit through `config.steps`, from the optional `IO_TIME_LIMIT`
+> parameter (default `"00:45:00"`). A build can't set those auto-queued steps'
+> `launcher_config`, so set `IO_TIME_LIMIT` in the site's parameter file to raise it
+> for very large transfers. These steps always retry, so a transfer killed at the
+> limit is relaunched, up to the environment's `retry.max_retries` times: a limit
+> that is too small shows up as repeated relaunches, not one clear failure. A build
+> sets its own steps' limits as above.
 
 > **Some directives are managed by SkyPilot and silently dropped from
 > `sbatch_options`.** SkyPilot generates a set of `#SBATCH` lines itself from the
@@ -437,7 +477,7 @@ Notes:
 - For a containerized GPU step, gbserver can additionally **generate** a typed
   `gpus-per-node` directive and the `NVIDIA_*` export list Pyxis needs — opt-in
   per environment via `slurm_gpu_sbatch_directives: true` (off by default; the
-  bluevela environment sets it). An explicit `sbatch_options` value still
+  `skypilot-slurm` template sets it). An explicit `sbatch_options` value still
   wins per key — but the generated directive is `gpus-per-node`, so overriding
   the GPU type/count means setting `gpus-per-node` yourself: an explicit `gpus`
   is a *different* key, and both would be emitted. See the GPU note under
@@ -457,7 +497,7 @@ When gbserver sends no memory, SkyPilot's SLURM catalog decides `--mem` itself:
 | Can't be read (SSH error, or no answer within 60 s) | nothing (gbserver logs a WARNING) | usually `--mem` = 1 GB per requested CPU. SkyPilot runs its own check, with no time limit, and assumes memory is tracked unless it finds otherwise. |
 
 A step without `total_memory_per_node` also gets SkyPilot's 1 GB per CPU on a memory-tracking
-cluster. That is what starved `hfpull` (`num_cpus_per_node: 1`) on BlueVela before this was
+cluster. That is what starved `hfpull` (`num_cpus_per_node: 1`) on a SLURM site before this was
 applied: 1 GB is too little for an `hf download` of a multi-GB repo.
 
 Any `launcher_config.resources.memory` key (in the step, build, or the environment's `steps:`
@@ -523,7 +563,7 @@ launch fails with `NotSupportedError`; the `run:` command then executes directly
 Given a registry `image_id`, SkyPilot's SLURM driver passes `registry#path` to Pyxis, which runs a full
 `enroot import` inside the job's allocation and discards the result when the job ends. enroot's own
 cache is node-local and only covers the layer download, so every launch pays the whole import again.
-On BlueVela that is about 22 minutes for a 5 GB eval image, with the GPU idle.
+On one site that is about 22 minutes for a 5 GB eval image, with the GPU idle.
 
 `slurm_image_cache` makes gbserver import each image once into a shared squashfs file and launch from
 that file:
@@ -583,8 +623,8 @@ A malformed block (a bad path, partition or `sbatch_options` key or value, a non
 rejected when the environment loads. Partition names and `sbatch_options` keys and values are
 allowlisted because they become `#SBATCH` lines in the import script.
 
-File names are the image reference with `/` and `:` replaced by `-` (`us.icr.io/a/b:tag` →
-`us.icr.io-a-b-tag.sqsh`).
+File names are the image reference with `/` and `:` replaced by `-` (`registry.example.com/a/b:tag` →
+`registry.example.com-a-b-tag.sqsh`).
 
 The cache never fails a launch. If the import fails, times out or the login node is unreachable, gbserver
 logs a warning and launches from the registry reference as before. An `image_id` that is already a
@@ -616,7 +656,7 @@ config:
   cloud_config:
     slurm:
       cluster_configs:
-        bluevela:                                    # must match config.cluster
+        mycluster:                                   # must match config.cluster
           workdir: /proj/data-eng/llmb-read-write/builds   # ancestor of shared_workdir
 ```
 
@@ -654,18 +694,18 @@ config:
   cloud_config:
     slurm:
       cluster_configs:
-        bluevela:                              # must match config.cluster
+        mycluster:                             # must match config.cluster
           container_mounts:
             /proj:
               host_path: /proj
               mode: rw
 ```
 
-The `bluevela` environment mounts the whole `/proj` GPFS tree identity, so inputs and outputs staged
-anywhere under `/proj` are visible in-container regardless of which group tree holds them, and every
-node of a multi-node job sees an identical layout. That supersedes an earlier, narrower
-`/proj/granite-build`-only mount and matches the mount set BlueVela ops validated for multi-node
-NCCL training (`container_mounts=/proj:/proj` in their reference sbatch script). Nested overlap with
+This example, from one GPFS site, mounts the whole `/proj` tree identity, so inputs and outputs
+staged anywhere under `/proj` are visible in-container regardless of which group tree holds them,
+and every node of a multi-node job sees an identical layout. It replaced that site's earlier,
+narrower `/proj/granite-build`-only mount and matches the mount set the site's operators
+validated for multi-node NCCL training (`container_mounts=/proj:/proj` in their reference sbatch script). Nested overlap with
 `workdir` is fine: bind mounts of the same underlying filesystem coexist.
 
 ### Multi-node jobs and NCCL
@@ -679,9 +719,9 @@ SkyPilot SLURM executor (`sky/skylet/executor/slurm.py`) runs one task per node
 (e.g. the `logit-distill` step) consume for `--node_rank`/`--nnodes`. No PMIx or hostfile plumbing is
 needed; `MASTER_ADDR`/`MASTER_PORT` come from the step's own launcher script.
 
-No device mounts are needed for NCCL on this cluster: enroot's own device hook carries `/dev` into
-the container (with `/dev/shm` explicitly mounted even under `ENROOT_RESTRICT_DEV`), and BlueVela
-ops' multi-node all-reduce reference runs on exactly the `home + ccache + workdir + /proj` mount set
+No device mounts were needed for NCCL on that site: enroot's own device hook carries `/dev` into
+the container (with `/dev/shm` explicitly mounted even under `ENROOT_RESTRICT_DEV`), and the site
+operators' multi-node all-reduce reference runs on exactly the `home + ccache + workdir + /proj` mount set
 this environment produces. If a future step needs an additional shared path, add it via
 [`container_mounts`](#container_mounts-extra-container-bind-mounts), not device nodes.
 
