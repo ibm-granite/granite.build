@@ -46,6 +46,7 @@ granite.build:
       outputs:
         results:
           uri: "env://{{ binding.path }}"
+          type: dataset
       steps:
         - step_uri: space://steps/command
           config:

@@ -5,15 +5,15 @@ targets:
   - teardown
 target_expectations:
   - target_name: code-server
-    step_count: 1               # CALIBRATE against the first green run
+    step_count: 1
     input_artifact_count: 0
     output_artifact_count: 3    # code_url, code_token_file, cluster_name (mem://, from the step's markers)
   - target_name: probe
-    step_count: 1               # CALIBRATE against the first green run
+    step_count: 1
     input_artifact_count: 2     # code, code_token_file
     output_artifact_count: 1    # results
   - target_name: teardown
-    step_count: 1               # CALIBRATE against the first green run
+    step_count: 1
     input_artifact_count: 2     # results, code_cluster
     output_artifact_count: 0
 space_uri: ../../../../../../configurations/spaces/local
