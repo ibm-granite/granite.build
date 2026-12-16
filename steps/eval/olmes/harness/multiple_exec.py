@@ -219,7 +219,10 @@ def _tool_works(tool: str) -> bool:
 
 def missing_toolchains(languages: Sequence[str]) -> List[str]:
     """Tools the given languages need that do not work here (or the jar)."""
-    missing = [] if shutil.which(PRLIMIT) else [PRLIMIT]
+    if shutil.which(PRLIMIT) is None:
+        # Every probe below runs under prlimit, so none can answer without it.
+        return [PRLIMIT]
+    missing = []
     for lang in languages:
         _, build, run = LANGUAGES[lang]
         for argv in (build or [], run):

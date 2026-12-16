@@ -438,9 +438,10 @@ class ResponseJudgedBenchmark(JudgedBenchmark):
             log.warning("%s: %d empty answers were cut off at max_tokens (a rerun gives the same); raise "
                         "max_tokens or set enable_thinking=false", self.id, truncated)
         policy = failure_policy(self.id, "responses", failed, len(units), self.opt("max_failed_frac", 0.05))
-        if failed:
+        # The truncated ones are in failed but a rerun reproduces them (warned above).
+        if retryable := failed - truncated:
             log.warning("%s: %d/%d responses without a grade, left out of the score; rerun to retry them",
-                        self.id, failed, len(units))
+                        self.id, retryable, len(units))
         if not rows:
             raise SystemExit(f"{self.id}: nothing was graded")
         usage = [r["usage"] for _, _, r in rows if r.get("usage")]

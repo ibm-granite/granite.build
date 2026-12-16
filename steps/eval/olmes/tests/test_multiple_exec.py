@@ -162,7 +162,8 @@ def test_limits_hold_from_exec_without_preexec_fn(monkeypatch):
 def test_a_missing_prlimit_refuses(monkeypatch):
     real = mx.shutil.which
     monkeypatch.setattr(mx.shutil, "which", lambda t: None if t == "prlimit" else real(t))
-    assert "prlimit" in mx.missing_toolchains([])
+    # The probes themselves run under prlimit, so it is reported, not raised.
+    assert mx.missing_toolchains(["sh", "java", "rs"]) == ["prlimit"]
 
 
 def test_a_timeout_does_not_wait_on_a_grandchild_outside_the_group(monkeypatch):
@@ -194,7 +195,8 @@ def test_workers_follow_the_cpus_the_job_may_use(monkeypatch):
 
 
 def test_missing_toolchain_refuses_instead_of_scoring_zero(monkeypatch):
-    monkeypatch.setattr(mx.shutil, "which", lambda _: None)
+    real = mx.shutil.which
+    monkeypatch.setattr(mx.shutil, "which", lambda t: real(t) if t == "prlimit" else None)
     with pytest.raises(RuntimeError, match="missing .*node"):
         mx.code_eval_granite([_item("js", STRLEN["js"][1])])
 
