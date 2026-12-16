@@ -156,7 +156,7 @@ class TestImageId:
         [
             ("docker:quay.io/x/i:t", "docker:quay.io/x/i:t"),
             ("quay.io/x/i:t", "docker:quay.io/x/i:t"),
-            ("/proj/cache/i.sqsh", "docker:/proj/cache/i.sqsh"),
+            ("/shared/cache/i.sqsh", "docker:/shared/cache/i.sqsh"),
         ],
     )
     def test_docker_prefix(self, given, want):

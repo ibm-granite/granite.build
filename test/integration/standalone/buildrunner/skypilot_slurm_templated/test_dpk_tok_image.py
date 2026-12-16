@@ -18,7 +18,7 @@ what differs is the environment and the image.
 cover the two SLURM execution paths, which fail differently:
 
 * ``test_dpk_pii.py`` — bare path. Its ``file_mounts`` run on the host as
-  ``granitebuild``, so it needs the file-mount wrap-exemption fix in
+  the cluster user, so it needs the file-mount wrap-exemption fix in
   ``gbserver/utils/sky_patches.py``. Do not "fix" a regression there by containerizing it.
 * this test — containerized path. Its ``file_mounts`` run as root inside the enroot
   container, where SkyPilot aliases ``sudo`` away, so it passes with or without that

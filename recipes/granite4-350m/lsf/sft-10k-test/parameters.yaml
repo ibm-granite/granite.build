@@ -2,10 +2,10 @@
 # Override any of these with: gb build start --param KEY=VALUE
 
 # Paths
-MODEL_PATH: "/proj/granite-build/g4os/granite-4.0-350m-base/r251014a"
-TOKENIZED_DATA_PATH: "/proj/granite-build/g4os/datasets/tokenized/all_combined/tokenized/8192/data_filtered_10k"
-CHAT_TEMPLATE_PATH: "/proj/granite-build/g4os/chat_template.jinja"
-OUTPUT_DIR: "/proj/granite-build/g4os/sft/checkpoints-cma"
+MODEL_PATH: "/shared/gb/granite-4.0-350m-base/r251014a"
+TOKENIZED_DATA_PATH: "/shared/gb/datasets/tokenized/all_combined/tokenized/8192/data_filtered_10k"
+CHAT_TEMPLATE_PATH: "/shared/gb/chat_template.jinja"
+OUTPUT_DIR: "/shared/gb/sft/checkpoints-cma"
 
 # Infrastructure
 # Granite-4 350M has tied embeddings (tie_word_embeddings: true). With

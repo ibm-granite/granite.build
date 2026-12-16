@@ -19,6 +19,6 @@ space_uri: ../../../../configurations/spaces/local
 tests:
   - runner
 simulate_step_failure: false
-# A cold image cache imports the 7.5 GB image in a CPU job first, then gpu-mid
+# A cold image cache imports the 7.5 GB image in a CPU job first, then GPU-partition
 # queueing; the test itself takes seconds once the container starts.
 timeout_minutes: 240

@@ -246,6 +246,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Site-identifying values replaced with neutral ones (#1019)**: shared paths, project, group
+  and partition names, and the cluster user left in docs, test fixtures, recipes, the
+  `skypilot-lsf` template steps and the step READMEs after #956 are now placeholders (`/shared/...`,
+  `gpu`, `my-user`). The `granite4-350m/lsf` recipes' parameter paths are now neutral
+  `/shared/gb/...` paths that exist on no cluster: override them for your site.
+  `scripts/slurm/gbfind.sh` and `gbmeta.sh` default `GB_BUILDS_ROOT` to `/shared/gb/builds`:
+  set it to your site's build tree.
 - **Breaking: no registry is built in for the platform images (#992).** granite.build
   publishes no gbserver or monitoring-sidecar image; a deployment pushes its own with
   `make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>` (these replace
@@ -1001,6 +1008,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Cosstore.get_metadata` no longer fills in an IBM COS us-east `cos_endpoint` / `cos_region`
   when unset; only the removed steps read those defaults. SkyPilot's `s3pull` / `s3push` are
   unchanged.
+- **The SkyPilot PR workflow and its Makefile targets (#1019)**: `.github/workflows/skypilot-pr.yml`
+  (disabled, and it failed whenever it ran: its `pytest -m g4os` filter matched no test), the
+  `cicd-skypilot-pr` and `test-g4os` targets, the `G4OS_TEST_FILES` list, and the deprecated
+  `standalone-venv`, `demo-venv` and `g4os-skypilot-venv` aliases of `make venv`. The listed files
+  already run in `ci.yml`'s `make quick-tests`.
 - **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
   `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
   repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an

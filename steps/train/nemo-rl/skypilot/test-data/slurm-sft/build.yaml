@@ -4,7 +4,7 @@ granite.build:
   # same ONE target, the smallest shipped SFT config, a short run. What differs is
   # how the run reaches the node, called out below. Reaching SUCCESS proves the
   # step's SLURM path: a separate hfpull step stages the base model onto shared
-  # /proj, the NeMo-RL image runs as a Pyxis/enroot container from the
+  # storage, the NeMo-RL image runs as a Pyxis/enroot container from the
   # environment's shared .sqsh image cache (#560), run_sft.py trains, DCP->HF
   # conversion runs, and the `model` artifact is
   # registered from the step's marker. `dataset` is unbound, so sft.yaml's built-in
@@ -12,7 +12,7 @@ granite.build:
   targets:
 
     train:
-      # The site's SLURM, gpu-mid partition, as the shared granitebuild functional ID.
+      # The site's SLURM GPU partition, as the shared cluster user.
       environment_uri: space://home/environments/skypilot-slurm
       inputs:
         base_model:
@@ -38,7 +38,7 @@ granite.build:
               # (<share_path>/enroot/nvcr.io-nvidia-nemo-rl@sha256-<digest>.sqsh).
               # On a miss gbserver imports it first in a cpu-partition job (about
               # 72 min for this 20 GB image) and only then submits the GPU job, so
-              # the import no longer eats a gpu-mid job's preemption window. Do not
+              # the import no longer eats a GPU-partition job's preemption window. Do not
               # set a .sqsh path here: it would bypass the cache.
               overrides:
                 # Keep the run tiny: a handful of steps on a small model.

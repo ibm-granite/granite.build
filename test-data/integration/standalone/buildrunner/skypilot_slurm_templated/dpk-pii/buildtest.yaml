@@ -46,7 +46,7 @@ tests:
 # SUCCESS is a real signal that the transform ran.
 simulate_step_failure: false
 # REQUIRES the Slurm file-mount wrap-exemption fix in sky_patches.py; without it this fails in SkyPilot's file-mount stage (`sudo mkdir -p
-# /proj/...` needs a password on the compute node). See test_dpk_pii.py.
+# <shared_workdir>/...` needs a password on the compute node). See test_dpk_pii.py.
 # 60 minutes, rather than the 20-30 the sibling SLURM-site fixtures use. The
 # [pii-redactor] extra resolves to 125 packages including torch, flair, and
 # presidio (numpy pinned <1.29 by DPK's own constraint) and the transform

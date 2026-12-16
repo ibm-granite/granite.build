@@ -69,11 +69,11 @@ SAMPLE_CONFIG = {
             **_load()["config"]["rl_config"],  # start from shipped defaults
             "exp_name": "gb-ifrl-test",
             "run_name": "ifrl-run-0",
-            "model_name_or_path": "/proj/models/granite4-350m",
+            "model_name_or_path": "/shared/models/granite4-350m",
             "dataset_mixer": '{"ai2-adapt-dev/rlvr_gsm8k_zs": 1.0}',
             "dataset_eval_mixer": '{"ai2-adapt-dev/rlvr_gsm8k_zs": 16}',
-            "output_dir": "/proj/runs/ifrl/checkpoints",
-            "checkpoint_state_dir": "/proj/runs/ifrl/state",
+            "output_dir": "/shared/runs/ifrl/checkpoints",
+            "checkpoint_state_dir": "/shared/runs/ifrl/state",
             "learning_rate": "5e-7",
             "rm_server_url": "http://rm-server:8000",
         }
@@ -102,8 +102,8 @@ class TestOpeninstructRlRun:
         assert "open_instruct.grpo_fast" in run
         assert "--exp_name gb-ifrl-test" in run
         assert "--learning_rate 5e-7" in run
-        assert "--output_dir /proj/runs/ifrl/checkpoints" in run
-        assert "--model_name_or_path /proj/models/granite4-350m" in run
+        assert "--output_dir /shared/runs/ifrl/checkpoints" in run
+        assert "--model_name_or_path /shared/models/granite4-350m" in run
 
     def test_heredoc_is_quoted_and_self_contained(self):
         run = _render_run()
@@ -141,7 +141,7 @@ class TestOpeninstructRlRun:
     def test_emits_artifact_line(self):
         run = _render_run()
         emitted = (
-            "GB_ARTIFACT_ID:checkpoint GB_ARTIFACT_PATH:/proj/runs/ifrl/checkpoints"
+            "GB_ARTIFACT_ID:checkpoint GB_ARTIFACT_PATH:/shared/runs/ifrl/checkpoints"
         )
         assert emitted in run
 
@@ -158,7 +158,7 @@ class TestOpeninstructRlRun:
                 "rl_config": {
                     **_load()["config"]["rl_config"],
                     "exp_name": "gb-ifrl-test",
-                    "output_dir": "/proj/runs/ifrl/checkpoints",
+                    "output_dir": "/shared/runs/ifrl/checkpoints",
                     "with_tracking": True,
                     "set_weight_decay_on_bias_and_norm": True,
                     "additive_format_reward": True,
@@ -190,7 +190,7 @@ class TestOpeninstructRlRun:
                 "rl_config": {
                     **_load()["config"]["rl_config"],
                     "exp_name": "gb-ifrl-test",
-                    "output_dir": "/proj/runs/ifrl/checkpoints",
+                    "output_dir": "/shared/runs/ifrl/checkpoints",
                     # mirror quoted $${...} substitution: all strings
                     "with_tracking": "false",
                     "gradient_checkpointing": "true",
@@ -235,14 +235,15 @@ class TestOpeninstructRlMonitor:
             e for e in events if e["event_type"] == "NEWARTIFACT_IN_ENVIRONMENT_EVENT"
         )
         emitted = (
-            "GB_ARTIFACT_ID:checkpoint " "GB_ARTIFACT_PATH:/proj/runs/ifrl/checkpoints"
+            "GB_ARTIFACT_ID:checkpoint "
+            "GB_ARTIFACT_PATH:/shared/runs/ifrl/checkpoints"
         )
         assert re.search(newart["line_regex"], emitted)
         path_field = next(
             f for f in newart["event_fields"] if f["field_name"] == "path"
         )
         m = re.search(path_field["field_regex"], emitted)
-        assert m and m.group(0) == "/proj/runs/ifrl/checkpoints"
+        assert m and m.group(0) == "/shared/runs/ifrl/checkpoints"
 
     def test_progress_regex_matches_metric_line(self):
         """The status banner is appended by the step via extra_event_configs and
