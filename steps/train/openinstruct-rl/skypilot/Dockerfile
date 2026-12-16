@@ -119,6 +119,25 @@ RUN uv sync --frozen \
  && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \
  && chmod -R a+rX /opt/open-instruct /opt/uv-python
 
+# NLTK data for upstream's IFEval verifier (ifeval rows): word_tokenize needs
+# punkt_tab, count_sentences loads punkt, and the keyword helpers read the words
+# corpus. Upstream's Dockerfile fetches the same three with `nltk.downloader`; here
+# they come from a fixed nltk_data commit, each checked against its sha256, into
+# the venv's nltk_data (on NLTK's search path, so no NLTK_DATA is needed).
+ARG NLTK_DATA_COMMIT=550b6625bcef1f2abff2ff770a5a0d272c9c6b2a
+RUN set -e; d=/opt/open-instruct/.venv/nltk_data; mkdir -p "$d/tokenizers" "$d/corpora"; \
+    for spec in \
+      "tokenizers/punkt 51c3078994aeaf650bfc8e028be4fb42b4a0d177d41c012b6a983979653660ec" \
+      "tokenizers/punkt_tab e57f64187974277726a3417ca6f181ec5403676c717672eef6a748a7b20e0106" \
+      "corpora/words 54ed02917d6771dcc3e8141218960d020947f7f2ccfd9ac9b320979349746015"; do \
+      set -- $spec; z="/tmp/$(basename "$1").zip"; \
+      curl -fsSL -o "$z" "https://raw.githubusercontent.com/nltk/nltk_data/${NLTK_DATA_COMMIT}/packages/$1.zip"; \
+      echo "$2  $z" | sha256sum -c -; \
+      /opt/open-instruct/.venv/bin/python -m zipfile -e "$z" "$d/$(dirname "$1")"; \
+      rm "$z"; \
+    done; \
+    chmod -R a+rX "$d"
+
 # The step's scripts, and the rm-server's app. step.yaml's setup:/run: call them
 # at /opt/openinstruct-rl/ (the rm-server and code-server steps too).
 COPY src/ /opt/openinstruct-rl/

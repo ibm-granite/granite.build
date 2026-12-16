@@ -178,7 +178,7 @@ findings are `-4`'s, unchanged: 214 advisory groups (1 CRITICAL, 99 HIGH,
 
 ## Bumping IMAGE_VERSION
 
-`IMAGE_VERSION` (`oi-v0.3.0-5`) is a stable version, as in openinstruct-sft. Bump the
+`IMAGE_VERSION` (`oi-v0.3.0-6`) is a stable version, as in openinstruct-sft. Bump the
 suffix when the Dockerfile, `patches/` or `src/` changes, and the prefix with the
 Open-Instruct pin. After a bump: build, scan, publish the image, then
 `make publish-step`.
@@ -188,7 +188,7 @@ Open-Instruct pin. After a bump: build, scan, publish the image, then
 ```bash
 make -C steps/train/openinstruct-rl/skypilot image scan-image
 make -C steps/train/openinstruct-rl/skypilot publish-image
-sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-5
+sh steps/scripts/registry-tag-status.sh quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-6
 make -C steps/train/openinstruct-rl/skypilot publish-step check-published
 ```
 

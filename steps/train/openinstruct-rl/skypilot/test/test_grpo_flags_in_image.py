@@ -214,6 +214,35 @@ def test_cv2_imports_and_leaves_sys_path_alone():
     assert "/cv2/" not in out.stdout
 
 
+def test_ifeval_verifier_finds_its_nltk_data():
+    # The IFEval verifier (ifeval rows) tokenizes replies with NLTK: word_tokenize
+    # needs punkt_tab, count_sentences punkt, and the keyword helpers the words
+    # corpus. Without them the first IF reward raises LookupError and training
+    # stops; the Dockerfile installs all three into the venv's nltk_data.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    code = (
+        "from open_instruct.IFEvalG import instructions_util as u\n"
+        "print(len(u.nltk.word_tokenize('One two. Three!')),"
+        " u.count_sentences('One two. Three four.'),"
+        " len(u.nltk.corpus.words.words()) > 0)\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=_OI_HOME,
+        env={k: v for k, v in os.environ.items() if k != "NLTK_DATA"},
+    )
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.split() == ["5", "2", "True"]
+
+
 def test_grpo_fast_calls_wandb_only_under_with_tracking():
     # What makes deleting wandb-core safe: an upstream bump that starts wandb
     # outside `if args.with_tracking` fails here first.
