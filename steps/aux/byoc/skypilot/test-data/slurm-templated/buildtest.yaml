@@ -1,7 +1,7 @@
 # YAML-driven spec for test_skypilot_slurm_templated_byoc.py (located by the
 # test/ <-> test-data/ helper; see steps/README.md). Same byoc workload as the
-# local slurm test, on the BlueVela SLURM cluster, using the shared BlueVela
-# SLURM environment. The environment.yaml beside this file is an example of a
+# local slurm test, on the site's SLURM cluster, using the shared
+# SLURM-site environment. The environment.yaml beside this file is an example of a
 # custom one (switch build.yaml to `environment_uri: file:.` to use it).
 targets:
   - byoc-run
@@ -25,5 +25,5 @@ space_uri: ../../space
 tests:
   - runner
 simulate_step_failure: false
-# Shared-partition queueing on BlueVela can take a while.
+# Shared-partition queueing on the site can take a while.
 timeout_minutes: 30

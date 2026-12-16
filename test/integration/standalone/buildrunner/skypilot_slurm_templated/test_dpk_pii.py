@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The shared `dpk` step on BlueVela SLURM (via Skypilot), running a real transform.
+"""The shared `dpk` step on the site's SLURM (via Skypilot), running a real transform.
 
-Runs the `dpk` step's ``pii_redactor`` transform against the BlueVela SLURM
+Runs the `dpk` step's ``pii_redactor`` transform against the site's SLURM
 environment (space://home/environments/skypilot-slurm), which reaches
-BlueVela's SLURM login node (login1) over SSH and submits to its CPU
+the site's SLURM login node (login1) over SSH and submits to its CPU
 partition (the environment's ``config.steps.dpk`` default, CPU_PARTITION,
 in place of its GPU partition). This is the real-cluster
 counterpart of the step's own local fixture at
@@ -18,13 +18,12 @@ so what this fixture adds is the CLUSTER, not the transform.
 
 Both assets resolve through this repo's local space, as for the sibling fixtures:
 the templated ``space://home/environments/skypilot-slurm`` environment, from the
-developer's GB home assets, and the published ``space://steps/data/dpk`` step. (An internal copy of this test, in granite.build.internal, keeps the remote
-gb-test space.) The step admits this env
-because its ``environment_configs`` declares ``Skypilot`` with no ``subtypes:``
-restriction.
+developer's GB home assets, and the published ``space://steps/data/dpk`` step. The
+step admits this env because its ``environment_configs`` declares ``Skypilot`` with
+no ``subtypes:`` restriction.
 
 **No container, so no Pyxis.** The sibling ``test_1step.py`` / ``test_2target.py``
-set ``command_config.image`` and therefore exercise BlueVela's Pyxis SPANK plugin.
+set ``command_config.image`` and therefore exercise the site's Pyxis SPANK plugin.
 This target sets no ``dpk_config.dpk_image``, so DPK pip-installs onto the bare
 launcher node. A failure here alongside a passing 1step points at the step or DPK,
 not at containerization.
@@ -36,13 +35,13 @@ ibm-research dataset repo, this needs only a READ-scoped HF_TOKEN.
 
 **It is slow.** The ``[pii-redactor]`` extra resolves to 125 packages including
 torch, flair, and presidio, and the transform downloads a flair NER model on first
-use; the fixture allows 60 minutes, where the sibling bluevela fixtures use 20-30.
+use; the fixture allows 60 minutes, where the sibling SLURM-site fixtures use 20-30.
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
 
 REQUIRES the Slurm file-mount wrap-exemption fix in ``gbserver/utils/sky_patches.py``
-(green on BlueVela SLURM 2026-09-28). Without it the test fails in SkyPilot's
+(green on the site's SLURM 2026-09-28). Without it the test fails in SkyPilot's
 file-mount stage, before the transform runs::
 
     sudo: a password is required
@@ -54,7 +53,7 @@ Why, because it applies to any bare-host step that ships files, not just dpk:
 1. The dpk step ships its scripts via ``file_mounts: {src: src}``, a RELATIVE
    destination that gbserver's ``_remap_relative_dest`` (environment/skypilot.py)
    rewrites onto the shared ``${build_workdir}/src`` — an absolute ``/proj/...``
-   path on BlueVela.
+   path on the site.
 2. SkyPilot's ``_execute_file_mounts`` sudo-symlink-wraps every absolute
    destination not under ``~/``/``/tmp/`` unless the runner's
    ``get_unwrapped_mount_prefixes()`` exempts it. On SLURM every runner command is
@@ -69,10 +68,10 @@ A containerized step never hit this — its file_mounts run as root inside the
 enroot container, where SkyPilot aliases ``sudo`` away — which is why the sibling
 image-mode fixtures, and ``test_dpk_tok_image.py``, passed without the fix.
 
-**Memory is requested explicitly.** BlueVela enforces per-job memory. Before #657,
+**Memory is requested explicitly.** The site enforces per-job memory. Before #657,
 gbserver dropped ``compute_config.total_memory_per_node`` on slurm, so the job got
 SkyPilot's 1 GB per CPU (2 CPUs / 2G) and was OOM-killed loading
-``flair/ner-english-large``. The floor now applies on BlueVela, and the build's
+``flair/ner-english-large``. The floor now applies on the site, and the build's
 explicit ``launcher_config.resources.memory`` wins either way.
 """
 
@@ -105,7 +104,7 @@ pytestmark = pytest.mark.templated_cluster
 @requires_templated_env("skypilot-slurm")
 @requires_env("HF_TOKEN")
 class TestDPKSlurmTemplated(AbstractYamlBuildRunnerTest):
-    """dpk step running pii_redactor on BlueVela SLURM (cpu partition), bare launcher node."""
+    """dpk step running pii_redactor on the site's SLURM (cpu partition), bare launcher node."""
 
     def _get_yaml_spec_dir(self) -> Path:
         """Return the fixture dir holding this test's build.yaml and buildtest.yaml."""

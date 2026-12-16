@@ -401,7 +401,7 @@ slurm-teardown: ## Stop the local SLURM cluster
 ##@ Setup
 # Render the templated environments (configurations/templates/environments/<name>/)
 # from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
-# GB home's assets, as space://home/environments/<name>. The BlueVela build tests and
+# GB home's assets, as space://home/environments/<name>. The real-cluster build tests and
 # recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
 # no default); keep it out of this repo, e.g. in a private repo. See
 # configurations/templates/environments/README.md.
@@ -490,10 +490,10 @@ test-live-storage: ## All non-extended tests in mock mode with live storage
 	source $(VENVDIR)/bin/activate && \
 		GBTEST_MODE=mock GBTEST_LIVE_STORAGE=true pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
-# --- Open-source CI targets (no IBM credentials required) ---
+# --- Open-source CI targets (no credentials required) ---
 
 .PHONY: test-standalone
-test-standalone: ## Open-source CI: test/unit without IBM infra, NATS or Docker
+test-standalone: ## Open-source CI: test/unit without a configured cluster, NATS or Docker
 	source $(VENVDIR)/bin/activate && pytest -s -m "$(STANDALONE_PYTEST_MARKERS)" --strict-markers test/unit
 
 .PHONY: test-docker
@@ -591,8 +591,7 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 
 # `make venv` builds $(VENVDIR) from $(VENV_INSTALL_TARGET), from PyPI only. It
 # forces (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
-# (sky-api-stop + rm). The IBM-only deps are installed by the internal add-on's
-# own `make venv`.
+# (sky-api-stop + rm).
 .PHONY: venv
 venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B $(VENVDIR)

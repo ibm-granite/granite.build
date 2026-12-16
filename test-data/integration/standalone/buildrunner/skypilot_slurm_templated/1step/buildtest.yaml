@@ -2,9 +2,9 @@
 # test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py.
 # build_yaml defaults to ./build.yaml (sibling) when omitted.
 #
-# Single containerized command-step target on BlueVela SLURM (Skypilot): the
+# Single containerized command-step target on the site's SLURM (Skypilot): the
 # command runs inside an image (command_config.image set) on the cpu
-# partition, needing the Pyxis plugin BlueVela provides, with real hf:// I/O.
+# partition, needing the Pyxis plugin the site provides, with real hf:// I/O.
 targets:
   - slurm-run
 target_expectations:

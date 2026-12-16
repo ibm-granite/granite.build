@@ -8,7 +8,7 @@ These tests ensure that when --format json is used, the output is pure JSON
 without warnings, validation messages, or other text pollution.
 
 Ported from gbcli-upstream test/unit_tests/commands/test_json_output_clean.py.
-``click.echo`` is mocked — no IBM infrastructure required.
+``click.echo`` is mocked — no external services required.
 """
 
 import unittest

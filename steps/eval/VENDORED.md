@@ -31,6 +31,8 @@ Changes from upstream:
   pass `--option judge_base_url=...` / `--option search_mcp_url=...`.
 - `languages=ibm` is now `languages=extended`.
 - Site-specific scripts, docs, registry defaults and author metadata were dropped.
+- Comments and test names that named an upstream site-specific launcher are generic
+  (`lmeval/src/chat_if.py`, `lmeval/tests/test_chat_if.py`).
 - `chat_if.py` is split so IFBench ships in its own family image.
 
 Build the images with `make -C steps/eval images REGISTRY=<registry>`.

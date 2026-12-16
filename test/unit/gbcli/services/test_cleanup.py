@@ -5,7 +5,7 @@
 """Unit tests for gbcli cleanup service.
 
 Ported from gbcli-upstream test/unit_tests/services/test_cleanup.py. Filesystem and
-GitHub collaborators are mocked — no IBM infrastructure required.
+GitHub collaborators are mocked — no external services required.
 
 The path-resolution helpers read ``GB_CONFIG`` live via ``get_local_gb_config()``.
 Outside CLI invocation ``configureGBWorkingEnv()`` never runs, so we point

@@ -102,9 +102,6 @@ EXPECTED = {
     # data-designer: a seed dataset is optional (a sampler/LLM-only config needs none).
     f"{_SKY}/data/data-designer": (set(), {"seed"}),
     f"{_AWS}/openinstruct-sft": (set(), {"model"}),
-    f"{_SKY}/digit": (set(), {"digit_input"}),
-    "environments/skypilot-managed/kubernetes/steps/digit": (set(), {"digit_input"}),
-    "steps/k8s/digit": (set(), {"digit_input"}),
     "environments/bash/steps/inference": ({"model"}, set()),
     "environments/bash/steps/inference-lora": ({"model"}, {"adapter"}),
     "environments/bash/steps/lora-finetune": ({"model"}, {"dataset"}),
@@ -125,8 +122,6 @@ EXPECTED = {
     f"{_SKY}/bfcl-export": (set(), set()),  # ordering-only gate inputs
     f"{_SKY}/sage-export": (set(), set()),
     f"{_SKY}/combined-export": (set(), set()),
-    f"{_SKY}/sage": (set(), set()),
-    "environments/skypilot-managed/kubernetes/steps/sage": (set(), set()),
     # AWS evals take the model as an S3 URI mounted by file_mounts.
     f"{_AWS}/sage-eval": (set(), set()),
     f"{_AWS}/sage-eval-bcb": (set(), set()),

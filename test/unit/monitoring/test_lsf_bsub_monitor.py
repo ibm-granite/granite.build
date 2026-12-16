@@ -236,7 +236,7 @@ async def test_legacy_bjobs_payload_without_pend_reason_still_parses():
 async def test_exit_with_empty_exit_code_fails_the_build():
     """EXIT with a blank EXIT_CODE must FAIL, not succeed.
 
-    Regression guard for the measured bug: on BlueVela, 103,256 of 315,504 EXIT
+    Regression guard for the measured bug: on an LSF site, 103,256 of 315,504 EXIT
     jobs report EXIT_CODE="" (102,208 of them TERM_OWNER, i.e. killed). The old
     ``int(record.EXIT_CODE or "0")`` scored every one of those as returncode 0,
     so a third of genuinely failed LSF jobs were reported as successful builds.

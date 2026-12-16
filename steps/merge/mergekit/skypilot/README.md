@@ -199,5 +199,5 @@ docker exec skypilot-control-plane rm -rf /var/local/gb-shared/mergekit-test    
 ```
 
 **Not covered by a build test yet:** GPU merges (`--cuda`), `mk_image`, `hf://` outputs,
-aws and BlueVela, LoRA merges (`<model>+<lora>`), and `modules` recipes. A LoRA merge has a
+aws and SLURM, LoRA merges (`<model>+<lora>`), and `modules` recipes. A LoRA merge has a
 real-MergeKit test in `make test-mergekit`; `modules` has unit tests only.

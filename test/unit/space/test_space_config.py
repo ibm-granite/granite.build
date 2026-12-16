@@ -29,9 +29,6 @@ class TestAssetsLayout:
     def test_environments_dir_exists(self):
         assert (ASSETS_DIR / "environments").is_dir()
 
-    def test_steps_dir_exists(self):
-        assert (ASSETS_DIR / "steps").is_dir()
-
     def test_no_space_yaml_at_root(self):
         # assets/ is a base_uris target, not a space — there should be no
         # space.yaml claiming this directory as a standalone space.

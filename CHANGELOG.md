@@ -273,6 +273,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are built on the vLLM 0.33.0 base images (#877) and carry the changes above; their recipes
   and build tests are repinned to them. The other eval images stay at `e0f48662`.
 
+- **`gb`'s server-connection errors (#1016)**: they no longer tell you to connect to a VPN.
+  They name the server the command used, and the context with how to view it (`gb config view
+  <context>`), since `--context`, `GB_CONTEXT` or `GBSERVER_HOST` can select a server other
+  than the current context's. A server that accepts the connection but doesn't answer in time
+  now gets the same hint in `gb version`, rather than the raw `Read timed out` error. A
+  structured error detail from the server, such as a 422's field errors, is shown as text
+  rather than a Python list. `gb version`:
+  - reports an error the server returned as that error, rather than as a connection failure;
+  - says to log in again when the server rejects the token. Its old check matched text the
+    server never sends, so an expired token showed the raw 401.
+- **`gb artifact push`/`register`'s origin message no longer points to internal resources (#1024)**:
+  the error printed when neither `--origin`/`--origin-list` nor `--certify-no-restrictions` is
+  given drops the pointer to an internal Slack channel, the "New Requirement" banner and the
+  pointer to a restricted-model list the docs don't have. It now starts with ❌ like the other
+  errors, lists the two options, names both commands' `--help`, and points questions to GitHub
+  Discussions. The notice shown when `push` finds an origin file drops the banner too. The
+  `--origin` and `--certify-no-restrictions` help is reworded and now matches across `push` and
+  `register`; only `push`'s `--origin` help describes the origin file, since `register` doesn't
+  read one. `gb artifact download --help` now says Hugging Face downloads write that file.
+- **`gb artifact push` warns when `--certify-no-restrictions` meets an origin file; the origin
+  error goes to stderr (#1028)**: `--certify-no-restrictions` is rejected with `--origin`, but
+  push accepted it with an origin file found under `--from-local` without saying so, and recorded
+  both. Push still records both, but now warns on stderr, naming the file to remove to push with only
+  the certification. The "needs origin information" error from `push` and `register` now goes to
+  stderr, like the other errors.
+- **The login-node SSH key secret is documented as `CLUSTER_SSH_PRIVATE_KEY` (#956).** The
+  docs, tests, skills and both SkyPilot templates' `example-parameters.yaml` (`skypilot-slurm`,
+  `skypilot-lsf`) now use `CLUSTER_SSH_PRIVATE_KEY` (and `GBSERVER_SECRET_CLUSTER_SSH_PRIVATE_KEY`
+  for the `env` secret manager) as the space secret holding the cluster login node's SSH key.
+  gbserver never hardcoded the name: it reads whatever the parameter file's `SSH_KEY_SECRET`
+  names. A parameter file that sets `SSH_KEY_SECRET` to an existing secret, under any name, keeps
+  working. Nothing needs renaming. The unitxt `slurm-templated` build test now takes the secret
+  name from the rendered environment's `IdentityKey` instead of hardcoding it. Docs, comments
+  and test fixtures no longer name one internal site. The step tests' and READMEs' skip notes now
+  describe the real gate (a rendered templated environment, not a key file on the host). The
+  `llmbuild/...-ssh` node-label key in `k8s/dep-build-runner.yaml` is unchanged, since the
+  sentinel that applies it lives outside this repo.
+
 - **The eval recipes and build tests pin the `e0f48662` eval images (#995).** All 19
   family images, built from #995 (the compute-eval data removed from the bird, ifbench
   and nemoskills images, the bridge fixes, and the orjson advisory PYSEC-2026-4406
@@ -312,6 +350,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts from scratch. All eleven eval steps are
   re-published with the updated run-dir block.
 
+- **Breaking: the `ibm_extra` pytest marker is now `optional_module` (#990).** It marks the
+  tests that need an optional package (e.g. `kubernetes_asyncio`), and `test/conftest.py` skips
+  them, naming the module, when it is missing. `requires_k8s` in `test/libgbtest/constants.py`
+  uses the new name. pytest accepts an unknown name in `-m` even with `--strict-markers`, so an
+  expression that still names `ibm_extra` fails silently: `-m "not ibm_extra"` selects everything,
+  including these tests, which then skip on the missing module. Change it to `optional_module`.
 - **Breaking: the `ibm` pytest marker is now `templated_cluster` (#976).** It marks the tests
   that run on a cluster you configure with `make templated-envs`. The repository's suites, the
   step Makefiles' `STEP_PYTEST_MARK_EXPR` and the PR template use the new name. A `-m` expression
@@ -954,6 +998,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Private space repos in `samples/config` (#994)**: `create-dev-spaces.yaml`,
+  `create-prod-spaces.yaml` and `create-staging-spaces.yaml` registered spaces from private
+  repos. One `samples/config/create-spaces.yaml` with placeholder URIs replaces them, as an
+  example `gbserver create-spaces --spaces-path` file.
+- **The DiGiT and Sage templates and the `sage` and `digit` steps (#993).** They ran images from
+  a private registry. Removed: `space://templates/{DiGiT,Sage}_Skypilot{,_PVC}`, and
+  `space://steps/sage` and `space://steps/digit` for the SkyPilot, SkyPilot managed Kubernetes and
+  K8s environments, and the local space's `S3_DIGIT_INPUT_URI`, `S3_DIGIT_OUTPUT_URI` and
+  `S3_SAGE_OUTPUT_URI` variables. A build that uses them now fails to resolve the URI.
 - **`gb model` (#929)**: `gb model list|prompt|chat` and the client's `Model` class worked with
   one specific inference service only. Use any OpenAI-compatible client instead.
 - **Unused code (#929)**: `GBSERVER_IBM_SEC_MAN_ENDPOINT`/`_API_KEY` and the secrets-manager

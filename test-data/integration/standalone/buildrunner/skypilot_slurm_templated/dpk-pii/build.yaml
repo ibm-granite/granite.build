@@ -1,6 +1,6 @@
 granite.build:
   name: skypilot-slurm-templated-dpk-pii-redactor-test
-  # PII redaction through the shared `dpk` step on BlueVela SLURM (via Skypilot),
+  # PII redaction through the shared `dpk` step on the site's SLURM (via Skypilot),
   # submitted to the environment's CPU partition. This is the REAL-CLUSTER
   # counterpart of steps/data/dpk/skypilot/test-data/slurm-pii/build.yaml (local
   # Docker SLURM) and of test-data/aws-pii (EC2): same step, same transform, same
@@ -12,7 +12,7 @@ granite.build:
   #   pip    -> data-prep-toolkit-transforms[pii-redactor]==<dpk_version>
   #
   # NO CONTAINER, SO NO PYXIS. Unlike the sibling 1step/2target fixtures — whose
-  # `command` step sets command_config.image and therefore needs BlueVela's Pyxis
+  # `command` step sets command_config.image and therefore needs the site's Pyxis
   # SPANK plugin — this target sets no dpk_config.dpk_image, so DPK installs with
   # pip onto the bare launcher node. That makes this fixture independent of the
   # Pyxis/enroot path: if it fails while 1step passes, the fault is in the step or
@@ -35,10 +35,10 @@ granite.build:
   targets:
 
     redact:
-      # The templated skypilot-slurm env (BlueVela SLURM when rendered from its
+      # The templated skypilot-slurm env (the site's SLURM when rendered from its
       # parameters), resolved through this repo's local space and the GB home's assets
       # (same space_uri the sibling 1step/2target fixtures use). This transform asks
-      # for zero GPUs, and BlueVela rejects GPU-less jobs on its GPU partition
+      # for zero GPUs, and the site rejects GPU-less jobs on its GPU partition
       # ("This job requests no GPUs, so it cannot run in gpu-mid. CPU-only work
       # runs in the cpu lane"), so the environment's `config.steps.dpk` runs dpk
       # on its CPU_PARTITION, the partition it uses for hfpull/hfpush.
@@ -70,7 +70,7 @@ granite.build:
         - step_uri: space://steps/data/dpk
           config:
             # Fast completion detection for the test (base skypilot default 300s),
-            # matching the sibling bluevela fixtures.
+            # matching the sibling SLURM-site fixtures.
             poll_interval_seconds: 5
             dpk_config:
               transform: pii_redactor
@@ -102,14 +102,14 @@ granite.build:
             # hfpull/hfpush; that partition carries no GPU constraint.
             launcher_config:
               resources:
-                # The explicit memory request. BlueVela enforces memory per job
+                # The explicit memory request. The site enforces memory per job
                 # (cgroups). Before #657, gbserver dropped compute_config's memory
                 # floor on slurm, so the job got SkyPilot's 1 GB per CPU: sacct
                 # showed AllocCPUS=2 ReqMem=2G, and the transform step was
                 # OOM-killed (OUT_OF_MEMORY 0:125, MaxRSS ~1.3G) while loading
                 # flair/ner-english-large — build c82e576e, 2026-09-28. The floor
-                # is applied now (BlueVela tracks memory), but this explicit value
-                # wins either way; bare GiB, the same form the LSF ibm-bluevela
+                # is applied now (the site tracks memory), but this explicit value
+                # wins either way; bare GiB, the same form the LSF site
                 # steps use.
                 memory: "16"
             compute_config:

@@ -160,7 +160,7 @@ def test_lsf_hfpull_command_compiles_under_jinja():
     stray ``{#`` (even in a shell comment, which Jinja still parses) fails the
     step "on creation" with "Missing end of comment tag". This copy had no such
     test, so a ``${#intpart}`` left in a comment only surfaced in the nightly
-    bluevela run; compile it here to catch that in a fast unit test.
+    SLURM site run; compile it here to catch that in a fast unit test.
     """
     env = Environment()
     # Raises jinja2.TemplateSyntaxError on any stray Jinja token (e.g. the {#

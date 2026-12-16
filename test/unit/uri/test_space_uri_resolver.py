@@ -232,7 +232,7 @@ class TestBaseOrder:
 
     def test_sibling_env_copy_in_earlier_base_is_not_a_candidate(self, tmp_path):
         """A copy in another env's ``steps/`` dir doesn't serve the active env,
-        even from an earlier base: the BlueVela env gets its own copy, not the
+        even from an earlier base: the site env gets its own copy, not the
         aws env's copy from a base listed first."""
         space_root = tmp_path / "space"
         space_root.mkdir()
@@ -241,7 +241,7 @@ class TestBaseOrder:
         _write_step(aws / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _write_env(aws, "Skypilot", "aws")
         assets = tmp_path / "assets"
-        env_dir = assets / "environments" / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = assets / "environments" / "skypilot" / "lsf" / "mysite"
         own = _write_step(env_dir / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _set_bases(space_root, gbtest, assets)
 
@@ -430,7 +430,7 @@ class TestBaseOrder:
             ["Skypilot"],
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, repo)
 
@@ -450,7 +450,7 @@ class TestBaseOrder:
             shared / "environments" / "skypilot" / "steps" / "digit", ["Skypilot"]
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, shared)
 
@@ -712,7 +712,7 @@ class TestEnvFolderOwnership:
         base = tmp_path / "assets"
         _write_step(base / "skypilot" / "steps" / "x", ["Skypilot"])
         _write_step(base / "skypilot" / "lsf" / "steps" / "x", ["Skypilot"])
-        env_dir = base / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = base / "skypilot" / "lsf" / "mysite"
         env_dir.mkdir(parents=True)
         _set_bases(base)
 
