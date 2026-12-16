@@ -53,7 +53,7 @@ GROUP_SECRET_MANAGERS = "gbserver.secret_managers"
 GROUP_ASSET_STORES = "gbserver.asset_stores"
 GROUP_URI_HANDLERS = "gbserver.uri_handlers"
 # /files folder resolvers, keyed by the environment they serve.
-GROUP_FILES_FOLDER_RESOLVERS = "gbserver.files_folder_resolvers"
+GROUP_ENVIRONMENT_FILES_RESOLVERS = "gbserver.environment_files_resolvers"
 
 # Groups reserved for subsystems that will adopt this same mechanism in
 # follow-up PRs. Declared now so the plugin package and its docs can be written

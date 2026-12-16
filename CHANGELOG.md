@@ -273,10 +273,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
   POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
-  `proj_<folder>`. A `FolderResolver` registered in the `gbserver.files_folder_resolvers`
-  entry-point group under the environment's name now maps them (see
-  [Plugins](docs/plugins/README.md#files-folder-resolvers)); with none, every folder is the
-  uniform 404. `files_base` (`GBSERVER_FILES_BASE`) is removed. **Upgrade:** a deployment
+  `proj_<folder>`. A `FolderResolver` registered in the
+  `gbserver.environment_files_resolvers` entry-point group under the environment's name now
+  maps them (see [Plugins](docs/plugins/README.md#files-folder-resolvers)); with none, every
+  folder is the uniform 404. A server that sees no resolver for its files environment logs a
+  warning once. `files_base` (`GBSERVER_FILES_BASE`) is removed. **Upgrade:** a deployment
   serving `/files` must install a resolver for its `GBSERVER_FILES_ENVIRONMENT`.
 - **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
   `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for

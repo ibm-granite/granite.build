@@ -399,7 +399,7 @@ class TestFolderResolverDiscovery:
             "iter_entry_point_classes",
             lambda group, base: (
                 [("My-Cluster", _TestFolderResolver)]
-                if group == plugins.GROUP_FILES_FOLDER_RESOLVERS
+                if group == plugins.GROUP_ENVIRONMENT_FILES_RESOLVERS
                 else []
             ),
         )

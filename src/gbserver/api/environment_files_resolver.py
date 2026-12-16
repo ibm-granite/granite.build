@@ -5,10 +5,10 @@
 """Where a ``/files/{environment}/{folder}`` folder lives, and who may read it.
 
 That is the site's convention, so a ``FolderResolver`` plugin supplies it,
-registered in ``gbserver.files_folder_resolvers`` under the environment's name
+registered in ``gbserver.environment_files_resolvers`` under the environment's name
 (``GBSERVER_FILES_ENVIRONMENT``)::
 
-    [project.entry-points."gbserver.files_folder_resolvers"]
+    [project.entry-points."gbserver.environment_files_resolvers"]
     my-cluster = "my_package.files:MyClusterFolderResolver"
 
 Without one, the base ``FolderResolver`` resolves nothing: every folder is
@@ -20,7 +20,7 @@ from pathlib import PurePosixPath
 from typing import Dict, Optional, Set, Type
 
 from gbcommon.plugins import (
-    GROUP_FILES_FOLDER_RESOLVERS,
+    GROUP_ENVIRONMENT_FILES_RESOLVERS,
     PluginRegistrar,
     keys_by_name,
     rebuild_registry,
@@ -77,7 +77,7 @@ def load_folder_resolvers(force: bool = False) -> None:
     )
     rebuild_registry(
         folder_resolver_types,
-        lambda: registrar.discover(GROUP_FILES_FOLDER_RESOLVERS, FolderResolver),
+        lambda: registrar.discover(GROUP_ENVIRONMENT_FILES_RESOLVERS, FolderResolver),
     )
     _loaded = True
 
@@ -95,7 +95,7 @@ def get_folder_resolver(environment: str) -> FolderResolver:
             logger.warning(
                 "no %s plugin is registered for /files environment %r; "
                 "no folder resolves",
-                GROUP_FILES_FOLDER_RESOLVERS,
+                GROUP_ENVIRONMENT_FILES_RESOLVERS,
                 environment,
             )
         cls = FolderResolver

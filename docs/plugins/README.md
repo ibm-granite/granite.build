@@ -78,12 +78,12 @@ listed base class and provide the listed key.
 | `gbserver.auth_providers` | a `gbserver.api.auth_providers.AuthProvider` subclass | the **entry-point name** (the provider name; independent of the class's `provider_name`) |
 | `gbserver.resilience_strategies` | a `gbserver.resilience.retry_handler.RetryStrategy` subclass | the **entry-point name** (the strategy config `type`) |
 | `gbcli.plugins` | a `click.Command` / `click.Group` object | the **entry-point name** (the `gb` subcommand name) |
-| `gbserver.files_folder_resolvers` | a `gbserver.api.environment_files_resolver.FolderResolver` subclass | the **entry-point name** (the `/files` environment, `GBSERVER_FILES_ENVIRONMENT`) |
+| `gbserver.environment_files_resolvers` | a `gbserver.api.environment_files_resolver.FolderResolver` subclass | the **entry-point name** (the `/files` environment, `GBSERVER_FILES_ENVIRONMENT`) |
 
 There are exactly two key-derivation shapes, and every group uses one of them:
 
 - **Name-keyed** (`gbserver.environments`, `gbserver.secret_managers`, `gbserver.auth_providers`,
-  `gbserver.resilience_strategies`, `gbcli.plugins`, `gbserver.files_folder_resolvers`): the
+  `gbserver.resilience_strategies`, `gbcli.plugins`, `gbserver.environment_files_resolvers`): the
   entry-point *name* — which you own as the plugin author — is the registration key, following the
   standard entry-point convention. Choose the name a user will write in config (or type as a `gb`
   subcommand) to select your implementation.
@@ -119,7 +119,7 @@ class MyClusterFolderResolver(FolderResolver):
 ```
 
 ```toml
-[project.entry-points."gbserver.files_folder_resolvers"]
+[project.entry-points."gbserver.environment_files_resolvers"]
 my-cluster = "my_package.files:MyClusterFolderResolver"
 ```
 
