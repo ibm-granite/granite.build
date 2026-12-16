@@ -271,6 +271,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `/files` folders come from a resolver plugin (#1031).** A folder's path and
+  POSIX group were fixed: `<GBSERVER_FILES_BASE>/<folder>` (default `/proj`) and
+  `proj_<folder>`. A `FolderResolver` registered in the
+  `gbserver.environment_files_resolvers` entry-point group under the environment's name now
+  maps them (see [Plugins](docs/plugins/README.md#files-folder-resolvers)); with none, every
+  folder is the uniform 404. A server that sees no resolver for its files environment logs a
+  warning once. `files_base` (`GBSERVER_FILES_BASE`) is removed. **Upgrade:** a deployment
+  serving `/files` must install a resolver for its `GBSERVER_FILES_ENVIRONMENT`.
 - **The `granite4-350m/lsf` recipes default `CLUSTER` to `mycluster` (#888)**: their
   `parameters.yaml` files named a site's cluster. A run that relied on that default now asks for
   a cluster named `mycluster` and fails at launch: pass `--param CLUSTER=<your-cluster>` (for
@@ -1043,6 +1051,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The LSF job wrapper's helm values merge (#1031).** Every LSF step merged its values files
+  into `output-values.yaml`, which nothing read, in a conda env
+  (`LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`) that defaulted to a path on one cluster. The
+  merge, its script, the LSF copies of the values files, and `LLMB_LSF_HELM_MERGE_SCRIPT_PATH`
+  and `LLMB_LSF_ASSET_MERGED_VALUES_PATH` are gone, so LSF sites no longer need that env.
 - **Breaking: the builtin `cosrclone` steps and COS/S3 stores on K8s and LSF (#1017).** The
   k8s `cosrclone` step pulled a private image (`icr.io/gb-prod/rclone`), so outside users
   couldn't run it. Removed: `builtins/steps/{k8s,lsf}/cosrclone`, and `pullasset_cosstore` /

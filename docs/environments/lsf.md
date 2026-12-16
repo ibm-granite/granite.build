@@ -45,13 +45,10 @@ The LSF job scripts assume these on the cluster. The template can't set them:
 - **conda on the compute nodes.** When `conda` isn't on PATH, the job wrapper
   (`llmb_lsf_wrapper.sh`) sources `/opt/share/miniconda/etc/profile.d/conda.sh`, and the job
   exits if conda still isn't available.
-- **The helm-merge conda env**, for a step that ships `values.yaml` files: the wrapper activates
-  `LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`, whose default is a path on the cluster it was
-  written for. Set it on another site.
 - **A shared filesystem** for `remote_dir` and the asset caches, seen by the login and compute
   nodes.
 
-Making the first two configurable is part of verifying the template on a cluster
+Making the conda location configurable is part of verifying the template on a cluster
 (ibm-granite/granite.build#916).
 
 

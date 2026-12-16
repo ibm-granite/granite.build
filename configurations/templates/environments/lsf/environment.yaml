@@ -17,9 +17,7 @@
 #
 # Site requirements this template can't set (see docs/environments/lsf.md#site-requirements):
 # the LSF job wrapper needs conda on the compute nodes (it sources
-# /opt/share/miniconda/etc/profile.d/conda.sh when `conda` isn't on PATH), and a
-# step that ships values.yaml files needs the helm-merge conda env
-# (LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV).
+# /opt/share/miniconda/etc/profile.d/conda.sh when `conda` isn't on PATH).
 #
 # Syntax: the gb CLI's build.yaml parameter syntax, rendered under StrictUndefined,
 # so a key missing from the parameter file is an error. Free-text values go through
