@@ -36,7 +36,18 @@ import math
 import os
 import sys
 
-FIELDS = ["target", "family", "benchmark", "model", "eval", "metric", "value", "n", "status", "path"]
+FIELDS = [
+    "target",
+    "family",
+    "benchmark",
+    "model",
+    "eval",
+    "metric",
+    "value",
+    "n",
+    "status",
+    "path",
+]
 
 
 def _under(path, root):
@@ -47,7 +58,11 @@ def _under(path, root):
 
 
 def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def check_granite(row):
@@ -68,7 +83,9 @@ def check_granite(row):
     row["n"] = "" if n is None else str(n)
     row["value"] = "" if value is None else str(value)
     if record.get("benchmark") != row["benchmark"]:
-        return f"results.json is for {record.get('benchmark')!r}, not {row['benchmark']!r}"
+        return (
+            f"results.json is for {record.get('benchmark')!r}, not {row['benchmark']!r}"
+        )
     if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
         return "n is not a positive integer"
     if not _is_number(value):
@@ -96,7 +113,9 @@ def read_manifest(path):
             if not parts:
                 continue
             if len(parts) != 7:
-                raise SystemExit(f"results.py: {path}:{number}: expected 7 fields, got {len(parts)}")
+                raise SystemExit(
+                    f"results.py: {path}:{number}: expected 7 fields, got {len(parts)}"
+                )
             target, eval_name, family, benchmark, model, expected, result = parts
             rows.append(
                 {
@@ -157,7 +176,9 @@ def write_md(rows, failed, path):
     for row in rows:
         metric.setdefault(row["eval"], row["metric"])
     lines = ["# Eval results", ""]
-    lines.append(f"{len(rows) - len(failed)} of {len(rows)} evals passed the results check.")
+    lines.append(
+        f"{len(rows) - len(failed)} of {len(rows)} evals passed the results check."
+    )
     lines.append("")
     lines.append("| eval | metric | " + " | ".join(models) + " |")
     lines.append("|---|---|" + "---|" * len(models))
@@ -166,7 +187,9 @@ def write_md(rows, failed, path):
         for model in models:
             row = cells.get((name, model))
             row_cells.append(_cell(row) if row else "")
-        lines.append(f"| {name} | {metric.get(name) or ''} | " + " | ".join(row_cells) + " |")
+        lines.append(
+            f"| {name} | {metric.get(name) or ''} | " + " | ".join(row_cells) + " |"
+        )
     if failed:
         lines += ["", "## Failed", ""]
         for row in failed:

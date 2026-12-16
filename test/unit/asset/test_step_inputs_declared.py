@@ -69,7 +69,10 @@ EXPECTED = {
     # Open-Instruct SFT: new, so base_model is required outright; dataset and
     # tokenized_dataset are optional (bind one, or train on
     # openinstruct_sft_config.dataset_mixer_list instead).
-    f"{_SKY}/train/openinstruct-sft": ({"base_model"}, {"dataset", "tokenized_dataset"}),
+    f"{_SKY}/train/openinstruct-sft": (
+        {"base_model"},
+        {"dataset", "tokenized_dataset"},
+    ),
     # Open-Instruct GRPO: new, so base_model is required outright; dataset is
     # optional (or openinstruct_rl_config.dataset_mixer_list), and the servers'
     # rm_url / code_url / code_token_file bindings are optional mem:// values.

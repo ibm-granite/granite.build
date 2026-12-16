@@ -39,7 +39,9 @@ def _load(name, path):
     return mod
 
 
-fin = _load("openinstruct_sft_finalize", _STEP_DIR / "src" / "openinstruct_sft_finalize.py")
+fin = _load(
+    "openinstruct_sft_finalize", _STEP_DIR / "src" / "openinstruct_sft_finalize.py"
+)
 
 # config.json as transformers 5.4.0 wrote it for granite-4.0-350m in the SLURM
 # smoke run (the keys these rules touch), and the base model's.
@@ -84,7 +86,9 @@ class TestModelConfig:
 
     def test_disagreeing_top_level_refused(self):
         with pytest.raises(fin.FinalizeError, match="disagrees"):
-            fin.normalise_model_config({"rope_theta": 1, "rope_parameters": {"rope_theta": 5}})
+            fin.normalise_model_config(
+                {"rope_theta": 1, "rope_parameters": {"rope_theta": 5}}
+            )
 
     def test_bool_is_not_copied(self):
         out, _ = fin.normalise_model_config({"x_parameters": {"flag": True}})
@@ -126,11 +130,17 @@ class TestTokenizer:
         assert len(changes) == 2
 
     def test_transformers5_backend_class_rewritten(self):
-        out, _ = fin.normalise_tokenizer_config({"tokenizer_class": "TokenizersBackend"})
+        out, _ = fin.normalise_tokenizer_config(
+            {"tokenizer_class": "TokenizersBackend"}
+        )
         assert out["tokenizer_class"] == "PreTrainedTokenizerFast"
 
     def test_tokenizer_json_runtime_state_cleared(self):
-        raw = {"truncation": {"max_length": 466}, "padding": None, "model": {"type": "BPE"}}
+        raw = {
+            "truncation": {"max_length": 466},
+            "padding": None,
+            "model": {"type": "BPE"},
+        }
         out, changes = fin.normalise_tokenizer_json(raw)
         assert out == {"truncation": None, "padding": None, "model": {"type": "BPE"}}
         assert changes == ["tokenizer.json: cleared truncation"]
@@ -142,7 +152,9 @@ def _model_dir(tmp_path, *, cfg=None, base_cfg=None, weights=True):
     base.mkdir()
     (model / "config.json").write_text(json.dumps(cfg or _SAVED_CONFIG))
     (model / "tokenizer_config.json").write_text(json.dumps(_SAVED_TOKENIZER_CONFIG))
-    (model / "tokenizer.json").write_text(json.dumps({"truncation": None, "padding": None}))
+    (model / "tokenizer.json").write_text(
+        json.dumps({"truncation": None, "padding": None})
+    )
     if base_cfg is not False:
         (base / "config.json").write_text(json.dumps(base_cfg or _BASE_CONFIG))
     if weights:
@@ -155,7 +167,9 @@ class TestFinalize:
         model, base = _model_dir(tmp_path)
         cast = []
         monkeypatch.setattr(fin, "drop_tied_lm_head", lambda d, c: ["tied"])
-        monkeypatch.setattr(fin, "cast_weights", lambda d, t: cast.append((d, t)) or ["cast"])
+        monkeypatch.setattr(
+            fin, "cast_weights", lambda d, t: cast.append((d, t)) or ["cast"]
+        )
         changes = fin.finalize(model, base)
         assert cast == [(model, "bfloat16")]
         cfg = json.loads((model / "config.json").read_text())
@@ -183,7 +197,9 @@ class TestFinalize:
             fin.finalize(model, base)
 
     def test_main_reports_error(self, tmp_path, capsys):
-        model, base = _model_dir(tmp_path, cfg={"rope_theta": 1, "rope_parameters": {"rope_theta": 5}})
+        model, base = _model_dir(
+            tmp_path, cfg={"rope_theta": 1, "rope_parameters": {"rope_theta": 5}}
+        )
         (base / "config.json").write_text("{}")
         assert fin.main(["--model-dir", str(model), "--base-model", str(base)]) == 1
         assert "openinstruct-sft: ERROR finalize:" in capsys.readouterr().err
@@ -230,16 +246,24 @@ class TestParityWithHfExport:
         ],
     )
     def test_tokenizer_config(self, hf, tok):
-        assert fin.normalise_tokenizer_config(tok)[0] == hf.normalise_tokenizer_config(tok)[0]
+        assert (
+            fin.normalise_tokenizer_config(tok)[0]
+            == hf.normalise_tokenizer_config(tok)[0]
+        )
 
     def test_tokenizer_json(self, hf):
         raw = {"truncation": {"max_length": 466}, "padding": {"x": 1}, "model": {}}
-        assert fin.normalise_tokenizer_json(raw)[0] == hf.normalise_tokenizer_json(raw)[0]
+        assert (
+            fin.normalise_tokenizer_json(raw)[0] == hf.normalise_tokenizer_json(raw)[0]
+        )
 
     def test_constants(self, hf):
         assert fin.STRIP_TOKENIZER_KEYS == hf.STRIP_TOKENIZER_KEYS
         assert fin.TOKENIZER_CLASS_REWRITES == hf.TOKENIZER_CLASS_REWRITES
-        assert fin.STRIP_TOKENIZER_JSON_RUNTIME_KEYS == hf.STRIP_TOKENIZER_JSON_RUNTIME_KEYS
+        assert (
+            fin.STRIP_TOKENIZER_JSON_RUNTIME_KEYS
+            == hf.STRIP_TOKENIZER_JSON_RUNTIME_KEYS
+        )
         assert fin.NESTED_PARAM_SUFFIX == hf.NESTED_PARAM_SUFFIX
 
 
@@ -281,8 +305,12 @@ class TestCastWeights:
         import torch
         from safetensors.torch import save_file
 
-        save_file({"a": torch.ones(8)}, str(tmp_path / "model-00001-of-00002.safetensors"))
-        save_file({"b": torch.ones(8)}, str(tmp_path / "model-00002-of-00002.safetensors"))
+        save_file(
+            {"a": torch.ones(8)}, str(tmp_path / "model-00001-of-00002.safetensors")
+        )
+        save_file(
+            {"b": torch.ones(8)}, str(tmp_path / "model-00002-of-00002.safetensors")
+        )
         index = tmp_path / "model.safetensors.index.json"
         index.write_text(json.dumps({"metadata": {"total_size": 64}, "weight_map": {}}))
         fin.cast_weights(tmp_path, "bfloat16")
@@ -308,11 +336,22 @@ class TestTiedLmHead:
         from safetensors.torch import load_file
 
         e = torch.randn(10, 4)
-        self._save(tmp_path / "model.safetensors",
-                   {"model.embed_tokens.weight": e, "lm_head.weight": e.clone(), "x": torch.ones(2)})
+        self._save(
+            tmp_path / "model.safetensors",
+            {
+                "model.embed_tokens.weight": e,
+                "lm_head.weight": e.clone(),
+                "x": torch.ones(2),
+            },
+        )
         changes = fin.drop_tied_lm_head(tmp_path, {"tie_word_embeddings": True})
-        assert sorted(load_file(str(tmp_path / "model.safetensors"))) == ["model.embed_tokens.weight", "x"]
-        assert changes == ["weights: dropped lm_head.weight (bit-identical to model.embed_tokens.weight; tie_word_embeddings is true)"]
+        assert sorted(load_file(str(tmp_path / "model.safetensors"))) == [
+            "model.embed_tokens.weight",
+            "x",
+        ]
+        assert changes == [
+            "weights: dropped lm_head.weight (bit-identical to model.embed_tokens.weight; tie_word_embeddings is true)"
+        ]
         assert not list(tmp_path.glob("*.tmp"))
 
     def test_differing_head_refused(self, tmp_path):
@@ -322,7 +361,9 @@ class TestTiedLmHead:
         path = tmp_path / "model.safetensors"
         self._save(path, {"model.embed_tokens.weight": e, "lm_head.weight": e + 1})
         before = path.read_bytes()
-        with pytest.raises(fin.FinalizeError, match="differs from model.embed_tokens.weight"):
+        with pytest.raises(
+            fin.FinalizeError, match="differs from model.embed_tokens.weight"
+        ):
             fin.drop_tied_lm_head(tmp_path, {"tie_word_embeddings": True})
         assert path.read_bytes() == before
 
@@ -340,22 +381,43 @@ class TestTiedLmHead:
     def test_no_matching_embedding_reported(self, tmp_path):
         import torch
 
-        self._save(tmp_path / "model.safetensors",
-                   {"model.embed_tokens.weight": torch.ones(3, 4), "lm_head.weight": torch.ones(10, 4)})
+        self._save(
+            tmp_path / "model.safetensors",
+            {
+                "model.embed_tokens.weight": torch.ones(3, 4),
+                "lm_head.weight": torch.ones(10, 4),
+            },
+        )
         (changes,) = fin.drop_tied_lm_head(tmp_path, {"tie_word_embeddings": True})
-        assert changes.startswith("weights: kept lm_head.weight") and "0 input embeddings" in changes
+        assert (
+            changes.startswith("weights: kept lm_head.weight")
+            and "0 input embeddings" in changes
+        )
 
     def test_sharded_head_in_its_own_shard(self, tmp_path):
         import torch
 
         e = torch.randn(10, 4)
-        self._save(tmp_path / "model-00001-of-00002.safetensors", {"model.embed_tokens.weight": e, "a": torch.ones(8)})
-        self._save(tmp_path / "model-00002-of-00002.safetensors", {"lm_head.weight": e.clone()})
+        self._save(
+            tmp_path / "model-00001-of-00002.safetensors",
+            {"model.embed_tokens.weight": e, "a": torch.ones(8)},
+        )
+        self._save(
+            tmp_path / "model-00002-of-00002.safetensors", {"lm_head.weight": e.clone()}
+        )
         index = tmp_path / "model.safetensors.index.json"
-        index.write_text(json.dumps({"metadata": {"total_size": 0}, "weight_map": {
-            "model.embed_tokens.weight": "model-00001-of-00002.safetensors",
-            "a": "model-00001-of-00002.safetensors",
-            "lm_head.weight": "model-00002-of-00002.safetensors"}}))
+        index.write_text(
+            json.dumps(
+                {
+                    "metadata": {"total_size": 0},
+                    "weight_map": {
+                        "model.embed_tokens.weight": "model-00001-of-00002.safetensors",
+                        "a": "model-00001-of-00002.safetensors",
+                        "lm_head.weight": "model-00002-of-00002.safetensors",
+                    },
+                }
+            )
+        )
         fin.drop_tied_lm_head(tmp_path, {"tie_word_embeddings": True})
         assert not (tmp_path / "model-00002-of-00002.safetensors").exists()
         data = json.loads(index.read_text())
@@ -371,10 +433,12 @@ class TestTiedLmHead:
 
         model, base = _model_dir(tmp_path, weights=False)
         e = torch.randn(10, 4)
-        self._save(model / "model.safetensors", {"model.embed_tokens.weight": e, "lm_head.weight": e.clone()})
+        self._save(
+            model / "model.safetensors",
+            {"model.embed_tokens.weight": e, "lm_head.weight": e.clone()},
+        )
         changes = fin.finalize(model, base)
         got = load_file(str(model / "model.safetensors"))
         assert list(got) == ["model.embed_tokens.weight"]
         assert got["model.embed_tokens.weight"].dtype == torch.bfloat16
         assert changes[0].startswith("weights: dropped lm_head.weight")
-

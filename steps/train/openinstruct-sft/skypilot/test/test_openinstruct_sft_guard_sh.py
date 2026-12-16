@@ -18,7 +18,15 @@ def _run(
     base_model: str, dataset: str = "", *extra: str
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", str(_SCRIPT), "--base-model", base_model, "--dataset", dataset, *extra],
+        [
+            "bash",
+            str(_SCRIPT),
+            "--base-model",
+            base_model,
+            "--dataset",
+            dataset,
+            *extra,
+        ],
         capture_output=True,
         text=True,
         env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
@@ -88,7 +96,9 @@ def test_unknown_option_refused():
     assert "unknown option" in proc.stderr
 
 
-def _saved_dataset(tmp_path: pathlib.Path, marker: str = "dataset_info.json") -> pathlib.Path:
+def _saved_dataset(
+    tmp_path: pathlib.Path, marker: str = "dataset_info.json"
+) -> pathlib.Path:
     d = tmp_path / "tok"
     d.mkdir()
     (d / marker).write_text("{}")
@@ -113,14 +123,19 @@ def test_tokenized_dataset_not_saved_with_datasets_refused(tmp_path):
 
 
 def test_tokenized_dataset_missing_refused(tmp_path):
-    proc = _run(str(_model(tmp_path)), "", "--tokenized-dataset", str(tmp_path / "nope"))
+    proc = _run(
+        str(_model(tmp_path)), "", "--tokenized-dataset", str(tmp_path / "nope")
+    )
     assert proc.returncode == 1
     assert "is not a directory" in proc.stderr
 
 
 def test_unrendered_tokenized_dataset_refused(tmp_path):
     proc = _run(
-        str(_model(tmp_path)), "", "--tokenized-dataset", "{{ bindings.x.binding.path }}"
+        str(_model(tmp_path)),
+        "",
+        "--tokenized-dataset",
+        "{{ bindings.x.binding.path }}",
     )
     assert proc.returncode == 1
     assert "unrendered Jinja" in proc.stderr

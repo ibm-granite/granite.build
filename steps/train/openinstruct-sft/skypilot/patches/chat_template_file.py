@@ -39,7 +39,9 @@ def patch(path: pathlib.Path) -> None:
     # The target line is kept at the end of NEW, so a patched file would still
     # match it once: refuse a second application explicitly.
     if NEW in text:
-        sys.exit(f"openinstruct-sft: chat_template_file patch already applied to {path}")
+        sys.exit(
+            f"openinstruct-sft: chat_template_file patch already applied to {path}"
+        )
     if text.count(OLD) != 1:
         sys.exit(
             "openinstruct-sft: chat_template_file patch target not found exactly once in "

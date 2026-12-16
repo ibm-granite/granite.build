@@ -114,13 +114,17 @@ def normalise_model_config(
                     )
                 continue
             out[key] = value
-            changes.append(f"config.json: copied {parent}.{key}={value!r} to top-level {key}")
+            changes.append(
+                f"config.json: copied {parent}.{key}={value!r} to top-level {key}"
+            )
     if out.get("use_cache") is False:
         out["use_cache"] = True
         changes.append("config.json: use_cache False -> True")
     for key in [k for k, v in sorted(out.items()) if _has_float_sentinel(v)]:
         out.pop(key)
-        changes.append(f"config.json: dropped {key} (a transformers 5 {FLOAT_SENTINEL_KEY!r} value)")
+        changes.append(
+            f"config.json: dropped {key} (a transformers 5 {FLOAT_SENTINEL_KEY!r} value)"
+        )
     if dtype is not None:
         for key in ("dtype", "torch_dtype"):
             if out.get(key) != dtype:
@@ -143,7 +147,9 @@ def assert_config_portable(cfg: dict[str, Any]) -> None:
                 )
     for key, value in sorted(cfg.items()):
         if _has_float_sentinel(value):
-            raise FinalizeError(f"config.json: {key}={value!r} holds a {FLOAT_SENTINEL_KEY!r} value.")
+            raise FinalizeError(
+                f"config.json: {key}={value!r} holds a {FLOAT_SENTINEL_KEY!r} value."
+            )
 
 
 def normalise_tokenizer_config(raw: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -157,7 +163,9 @@ def normalise_tokenizer_config(raw: dict[str, Any]) -> tuple[dict[str, Any], lis
     portable = TOKENIZER_CLASS_REWRITES.get(current) if current else None
     if portable is not None:
         out["tokenizer_class"] = portable
-        changes.append(f"tokenizer_config.json: tokenizer_class {current!r} -> {portable!r}")
+        changes.append(
+            f"tokenizer_config.json: tokenizer_class {current!r} -> {portable!r}"
+        )
     if out.get("padding_side") != PUBLISHED_PADDING_SIDE:
         changes.append(
             f"tokenizer_config.json: padding_side {out.get('padding_side')!r} -> "
@@ -180,10 +188,21 @@ def normalise_tokenizer_json(raw: dict[str, Any]) -> tuple[dict[str, Any], list[
 LM_HEAD = "lm_head.weight"
 # Bytes per element for the safetensors dtype names the index's total_size counts.
 _SAFETENSORS_ITEMSIZE = {
-    "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
-    "I16": 2, "U16": 2, "F16": 2, "BF16": 2,
-    "I32": 4, "U32": 4, "F32": 4,
-    "I64": 8, "U64": 8, "F64": 8,
+    "BOOL": 1,
+    "U8": 1,
+    "I8": 1,
+    "F8_E4M3": 1,
+    "F8_E5M2": 1,
+    "I16": 2,
+    "U16": 2,
+    "F16": 2,
+    "BF16": 2,
+    "I32": 4,
+    "U32": 4,
+    "F32": 4,
+    "I64": 8,
+    "U64": 8,
+    "F64": 8,
 }
 
 
@@ -251,7 +270,8 @@ def drop_tied_lm_head(model_dir: Path, cfg: dict[str, Any]) -> list[str]:
 
     head = tensor(LM_HEAD)
     candidates = [
-        n for n in where
+        n
+        for n in where
         if n != LM_HEAD and "embed" in n and shape(n) == tuple(head.shape)
     ]
     if len(candidates) != 1:
@@ -276,7 +296,9 @@ def drop_tied_lm_head(model_dir: Path, cfg: dict[str, Any]) -> list[str]:
     else:
         path.unlink()
     _rewrite_index(model_dir)
-    return [f"weights: dropped {LM_HEAD} (bit-identical to {embed}; tie_word_embeddings is true)"]
+    return [
+        f"weights: dropped {LM_HEAD} (bit-identical to {embed}; tie_word_embeddings is true)"
+    ]
 
 
 def cast_weights(model_dir: Path, dtype: str) -> list[str]:
@@ -294,7 +316,9 @@ def cast_weights(model_dir: Path, dtype: str) -> list[str]:
         tensors = load_file(str(path))
         before = {str(t.dtype).removeprefix("torch.") for t in tensors.values()}
         cast = {
-            name: (t.to(target) if t.is_floating_point() and t.dtype != target else t).contiguous()
+            name: (
+                t.to(target) if t.is_floating_point() and t.dtype != target else t
+            ).contiguous()
             for name, t in tensors.items()
         }
         if any(cast[n].dtype != tensors[n].dtype for n in tensors):
@@ -325,9 +349,13 @@ def finalize(model_dir: Path, base_model: Path) -> list[str]:
     cfg_path = model_dir / "config.json"
     cfg = _load_json(cfg_path)
     base_cfg_path = base_model / "config.json"
-    base_dtype = config_dtype(_load_json(base_cfg_path)) if base_cfg_path.is_file() else None
+    base_dtype = (
+        config_dtype(_load_json(base_cfg_path)) if base_cfg_path.is_file() else None
+    )
     if base_dtype is not None and base_dtype not in DTYPES:
-        raise FinalizeError(f"base model {base_model} records dtype {base_dtype!r}, not one of {list(DTYPES)}.")
+        raise FinalizeError(
+            f"base model {base_model} records dtype {base_dtype!r}, not one of {list(DTYPES)}."
+        )
 
     if not list(model_dir.glob("*.safetensors")):
         raise FinalizeError(f"{model_dir} has no *.safetensors weights.")

@@ -80,9 +80,12 @@ def _fake_datasets(loaded):
         calls.append((path, keep_in_memory))
         return loaded
 
-    return types.SimpleNamespace(
-        load_from_disk=load_from_disk, DatasetDict=_FakeDatasetDict
-    ), calls
+    return (
+        types.SimpleNamespace(
+            load_from_disk=load_from_disk, DatasetDict=_FakeDatasetDict
+        ),
+        calls,
+    )
 
 
 def _tok_module(tmp_path):
@@ -172,7 +175,7 @@ def test_without_tokenized_data_the_mixer_runs(tmp_path):
 _RL = _load("finetune_reduce_loss")
 
 _RL_UPSTREAM = (
-    '''from dataclasses import dataclass, field
+    """from dataclasses import dataclass, field
 
 
 @dataclass
@@ -186,9 +189,9 @@ class FlatArguments:
         default=False,
     )
 
-'''
+"""
     + _RL.CHECK_OLD
-    + '''            raise ValueError("Need either a dataset name, dataset mixer, or dataset mixer list.")
+    + """            raise ValueError("Need either a dataset name, dataset mixer, or dataset mixer list.")
 
 
 def step(args, model, batch, torch):
@@ -197,7 +200,7 @@ def step(args, model, batch, torch):
             if True:
                 outputs = model(**batch, use_cache=False)
 
-'''
+"""
     + _RL.LOSS_OLD
     + """                return loss
 """
@@ -262,7 +265,9 @@ def test_sum_is_the_token_sum_of_the_cross_entropy(tmp_path):
     args = ns["FlatArguments"](reduce_loss="sum")
     got = ns["step"](args, model, {"labels": labels}, torch=torch)
     want = sum(
-        torch.nn.functional.cross_entropy(logits[b, t - 1], labels[b, t], reduction="sum")
+        torch.nn.functional.cross_entropy(
+            logits[b, t - 1], labels[b, t], reduction="sum"
+        )
         for b in range(2)
         for t in range(1, 5)
         if labels[b, t] != -100
@@ -274,8 +279,7 @@ def test_sum_is_the_token_sum_of_the_cross_entropy(tmp_path):
 
 _CT = _load("chat_template_file")
 
-_CT_UPSTREAM = (
-    '''import os
+_CT_UPSTREAM = """import os
 from functools import cached_property
 
 CHAT_TEMPLATES = {"tulu": "TULU"}
@@ -289,9 +293,7 @@ class TokenizerConfig:
 
     @cached_property
     def tokenizer(self):
-'''
-    + _CT.OLD
-)
+""" + _CT.OLD
 
 
 def _ct_module(tmp_path):

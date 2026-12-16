@@ -23,7 +23,11 @@ exec(compile(_PATH.read_text(encoding="utf-8"), str(_PATH), "exec"), results.__d
 def _result(tmp_path, rel, **record):
     path = tmp_path / rel / "results.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"benchmark": "lm-eval", "metric": "acc", "value": 0.5, "n": 2, **record}))
+    path.write_text(
+        json.dumps(
+            {"benchmark": "lm-eval", "metric": "acc", "value": 0.5, "n": 2, **record}
+        )
+    )
     return path
 
 
@@ -37,15 +41,32 @@ def _run(tmp_path, lines):
     return rc, rows, (out / "summary.md").read_text()
 
 
-def _line(tmp_path, path, target="lmeval-gsm8k", model="model", benchmark="lm-eval", family="lmeval"):
-    return [target, "lmeval-gsm8k", family, benchmark, model, tmp_path / "lmeval" / "gsm8k", path]
+def _line(
+    tmp_path,
+    path,
+    target="lmeval-gsm8k",
+    model="model",
+    benchmark="lm-eval",
+    family="lmeval",
+):
+    return [
+        target,
+        "lmeval-gsm8k",
+        family,
+        benchmark,
+        model,
+        tmp_path / "lmeval" / "gsm8k",
+        path,
+    ]
 
 
 def test_a_real_result_is_green(tmp_path):
     path = _result(tmp_path, "lmeval/gsm8k/lm-eval_gsm8k")
     rc, rows, md = _run(tmp_path, [_line(tmp_path, path)])
     assert rc == 0
-    assert rows[0]["status"] == "ok" and rows[0]["value"] == "0.5" and rows[0]["n"] == "2"
+    assert (
+        rows[0]["status"] == "ok" and rows[0]["value"] == "0.5" and rows[0]["n"] == "2"
+    )
     assert "1 of 1 evals passed" in md
 
 
@@ -68,7 +89,10 @@ def test_an_empty_or_foreign_result_fails(tmp_path, record, why):
 
 
 def test_a_missing_file_fails(tmp_path):
-    rc, rows, _ = _run(tmp_path, [_line(tmp_path, tmp_path / "lmeval" / "gsm8k" / "x" / "results.json")])
+    rc, rows, _ = _run(
+        tmp_path,
+        [_line(tmp_path, tmp_path / "lmeval" / "gsm8k" / "x" / "results.json")],
+    )
     assert rc == 1 and "no results.json" in rows[0]["status"]
 
 
@@ -96,7 +120,15 @@ def test_rungs_compare_side_by_side(tmp_path):
     for rung, value in (("step_2", 0.25), ("step_4", 0.75)):
         path = _result(tmp_path, f"{rung}/lmeval/gsm8k/x", value=value)
         lines.append(
-            [f"lmeval-gsm8k-{rung.replace('_', '')}", "lmeval-gsm8k", "lmeval", "lm-eval", rung, tmp_path / rung / "lmeval" / "gsm8k", path]
+            [
+                f"lmeval-gsm8k-{rung.replace('_', '')}",
+                "lmeval-gsm8k",
+                "lmeval",
+                "lm-eval",
+                rung,
+                tmp_path / rung / "lmeval" / "gsm8k",
+                path,
+            ]
         )
     rc, _, md = _run(tmp_path, lines)
     assert rc == 0
