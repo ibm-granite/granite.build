@@ -17,7 +17,7 @@ environment_configs:
         config:
           # image_id follows command_config.image, mirroring the builtin `command`
           # step: a non-empty image runs via the Pyxis SPANK plugin on SLURM
-          # (BlueVela provides it), an empty one runs on the bare node. This
+          # (the site provides it), an empty one runs on the bare node. This
           # test's build.yaml sets a minimal image, so file_mounts must land
           # inside the container — exercising file_mounts + the Pyxis image path.
           image_id: '{{ ("docker:" ~ config.command_config.image) if config.command_config.image else "" }}'

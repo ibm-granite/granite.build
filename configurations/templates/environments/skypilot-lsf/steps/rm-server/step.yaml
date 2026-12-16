@@ -59,7 +59,7 @@ environment_configs:
             {% endif %}
 
             # RM server runs from /stage with no PYTHONPATH override
-            # (matches gbansible bluevela_rm_server CONTAINER_CMD).
+            # (matches the site's Ansible RM-server playbook CONTAINER_CMD).
             cd /stage
             if [[ -x /opt/miniconda3/bin/python ]]; then
                 PYTHON_BIN=/opt/miniconda3/bin/python

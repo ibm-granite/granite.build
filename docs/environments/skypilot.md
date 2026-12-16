@@ -154,7 +154,7 @@ admin provisions — gbserver does not create or mount it. When set, `shared_wor
   dir;
 - keeps each launch's output in `job.log` under the native-LSF layout,
   `${shared_workdir}/llm-build-<build_id>/target-<target>/target-run-<id>/step-<step>/step-run-<id>/launch-<launch_id>/outputs/job.log`
-  (exported as `GB_JOB_LOG_DIR`), so on bluevela, where `shared_workdir` equals the LSF
+  (exported as `GB_JOB_LOG_DIR`), so on a site where `shared_workdir` equals the LSF
   `workspace.remote_dir`, SkyPilot and LSF job logs sit side by side and whatever collects LSF logs
   sees both. The launcher tees both `setup` and `run` stdout/stderr into it (setup first; node rank
   N>0 writes `job.rankN.log`). Like native LSF, a `job.log.metadata` file beside it carries the
@@ -441,7 +441,7 @@ A **`~`/`~/…` destination is rejected** (like a `~` source): `~` is not expand
 
 **Relative in, relative out.** Because the `run` script's CWD is the per-run workdir, a **relative**
 destination puts the payload at exactly `./<dst>` — the same path, relative to the step, that the
-source occupies next to your `step.yaml`. On shared-FS backends (bluevela `/proj`) that path is also
+source occupies next to your `step.yaml`. On shared-FS backends (e.g. a GPFS `shared_workdir`) that path is also
 visible **inside** the step container. This is the simplest option and gives implicit per-target
 isolation:
 

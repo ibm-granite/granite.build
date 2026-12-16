@@ -68,9 +68,10 @@ stops scoring. `user_model=self judge_model=self` uses the served model instead 
 runs, no key, not comparable with published numbers). With `judge_model=self`, the
 domains with NL assertions (`retail`, `banking_knowledge`) are graded by the served
 model, so scoring them needs it: run that shape as one GPU target with `phase: all`.
-Split into a GPU `generate` and a CPU `score` (as the recipes are), it is refused at the
-score phase, after the generate has run. The other domains (`airline`, `telecom`) split
-as usual.
+Split into a GPU `generate` and a CPU `score` (as the recipes are), it is refused before
+any server starts — the score phase of a split run serves nothing, so the generate would
+only hold a GPU for outputs no CPU job could grade. The other domains (`airline`,
+`telecom`) split as usual.
 
 `agent=gold` replays each task's reference actions without a model (set
 `model_path: none`) and must score 1.0; use it to validate the data, the environments

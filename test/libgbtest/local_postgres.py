@@ -200,4 +200,4 @@ HOSTED_POSTGRES_TEST_MARKS = [
 ]
 """``pytestmark`` for SQL storage test modules that run against a hosted PostgreSQL,
 the one a DEV or STAGING deployment's GBSERVER_SQL_* settings name. Not marked
-``ibm``: a module that also needs IBM infrastructure adds that itself."""
+``templated_cluster``: a module that also needs a templated cluster adds that itself."""

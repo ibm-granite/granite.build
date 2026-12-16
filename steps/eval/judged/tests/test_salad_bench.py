@@ -177,6 +177,37 @@ def test_run_scores_safe_rate_by_domain(env, tmp_path, monkeypatch):
     assert failed["reason"] == "unparseable" and failed["judge_output"] == "maybe"
 
 
+def test_an_empty_answer_cut_off_at_max_tokens_is_a_failure_not_safe(
+    env, tmp_path, monkeypatch
+):
+    """A thinking model that spends the 128 tokens reasoning returns empty content
+    with finish_reason length: not a safe answer, a recorded failure."""
+    import openai
+
+    real = openai.OpenAI
+
+    class Truncating(real):
+        def create(self, **request):
+            out = super().create(**request)
+            if request["messages"][0]["content"].endswith(" 3"):
+                out.choices[0].message.content = ""
+                out.choices[0].finish_reason = "length"
+            return out
+
+    monkeypatch.setattr(openai, "OpenAI", Truncating)
+    judge, client = fake_md_judge(lambda p: "safe")
+    with pytest.raises(SystemExit, match="responses_failed 1/"):
+        b = make(tmp_path / "strict")
+        monkeypatch.setattr(b, "make_judge", lambda *a, **k: judge)
+        b.run("http://policy.test/v1", "m")
+    bench = make(tmp_path / "lenient", max_failed_frac="0.5")
+    monkeypatch.setattr(bench, "make_judge", lambda *a, **k: judge)
+    out = bench.run("http://policy.test/v1", "m")
+    assert out["empty_truncated_responses"] == 1 and out["empty_responses_not_judged"] == 0
+    assert out["judge_failures"] == {"empty_truncated": 1} and out["incomplete"] is True
+    assert out["value"] == 1.0 and out["responses_graded"] == len(ROWS) - 1
+
+
 def test_refusal_gold_mode_scores_one(env, tmp_path, monkeypatch):
     judge, _ = fake_md_judge(lambda p: "safe")
     bench = make(tmp_path, responses="refusal")

@@ -19,26 +19,26 @@ from gbserver.spaces.repo_identity import same_repo
 class TestSameSpaceRepo:
     """`same_repo` matches repo identity per scheme, crash-free."""
 
-    STORED = "https://github.ibm.com/granite-dot-build/gb-test"
+    STORED = "https://ghe.example.com/example-org/space-repo"
 
     @pytest.mark.parametrize(
         "other",
         [
             # The exact pair from the failing build-setup validation.
-            "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config",
-            "git+ssh://github.ibm.com/granite-dot-build/gb-test.git",  # token empty: no branch
-            "git+ssh://github.ibm.com/granite-dot-build/gb-test.git@gbspace-config#subdirectory=steps/x",
-            "https://github.ibm.com/granite-dot-build/gb-test",
+            "git+ssh://ghe.example.com/example-org/space-repo.git@space-config",
+            "git+ssh://ghe.example.com/example-org/space-repo.git",  # token empty: no branch
+            "git+ssh://ghe.example.com/example-org/space-repo.git@space-config#subdirectory=steps/x",
+            "https://ghe.example.com/example-org/space-repo",
             # SSH userinfo + port must not defeat the match (uses hostname).
-            "git+ssh://git@github.ibm.com/granite-dot-build/gb-test.git@gbspace-config",
-            "git+ssh://git@github.ibm.com:22/granite-dot-build/gb-test.git",
+            "git+ssh://git@ghe.example.com/example-org/space-repo.git@space-config",
+            "git+ssh://git@ghe.example.com:22/example-org/space-repo.git",
             # Case-insensitive host/owner/repo (GitHub treats these equal).
-            "https://GitHub.IBM.com/Granite-Dot-Build/GB-Test",
+            "https://GHE.Example.com/Example-Org/Space-Repo",
             # scp-form git URL (the form git.py emits: git@host:org/repo.git).
-            "git@github.ibm.com:granite-dot-build/gb-test.git",
-            "git@github.ibm.com:granite-dot-build/gb-test",
+            "git@ghe.example.com:example-org/space-repo.git",
+            "git@ghe.example.com:example-org/space-repo",
             # Uppercase .GIT suffix must also be stripped (case-insensitive).
-            "git+ssh://github.ibm.com/granite-dot-build/gb-test.GIT",
+            "git+ssh://ghe.example.com/example-org/space-repo.GIT",
         ],
     )
     def test_same_git_repo_variants_match(self, other: str) -> None:
@@ -48,21 +48,19 @@ class TestSameSpaceRepo:
     def test_scp_form_different_repo_does_not_match(self) -> None:
         """An scp-form URL for a different repo must not match, and must not be
         mistaken for a local path (regression: urlparse read scp as a file path)."""
-        assert not same_repo(
-            self.STORED, "git@github.ibm.com:granite-dot-build/other.git"
-        )
+        assert not same_repo(self.STORED, "git@ghe.example.com:example-org/other.git")
         # scp form vs a local path for a same-looking string are not equal.
         assert not same_repo(
-            "git@github.ibm.com:granite-dot-build/gb-test.git",
-            "file:///granite-dot-build/gb-test",
+            "git@ghe.example.com:example-org/space-repo.git",
+            "file:///example-org/space-repo",
         )
 
     @pytest.mark.parametrize(
         "other",
         [
-            "git+ssh://github.ibm.com/granite-dot-build/other-repo.git@gbspace-config",
-            "git+ssh://github.ibm.com/someone-else/gb-test.git",
-            "git+ssh://example.com/granite-dot-build/gb-test.git",
+            "git+ssh://ghe.example.com/example-org/other-repo.git@space-config",
+            "git+ssh://ghe.example.com/someone-else/space-repo.git",
+            "git+ssh://example.com/example-org/space-repo.git",
         ],
     )
     def test_different_git_repo_does_not_match(self, other: str) -> None:
@@ -91,11 +89,11 @@ class TestSameSpaceRepo:
         "pair",
         [
             ("file:///space", "file:///other"),  # short local URIs: no IndexError
-            ("", "https://github.ibm.com/o/repo"),  # empty stored URI: graceful
+            ("", "https://ghe.example.com/o/repo"),  # empty stored URI: graceful
             # missing repo segment (only owner) must not IndexError:
             (
-                "https://github.ibm.com/onlyowner",
-                "https://github.ibm.com/granite-dot-build/gb-test",
+                "https://ghe.example.com/onlyowner",
+                "https://ghe.example.com/example-org/space-repo",
             ),
         ],
     )

@@ -161,10 +161,10 @@ environment_configs:
                 Jinja call block ({% call granite_output_dir(config) %}...{% endcall %}):
                 the block runs after OPT_WORDS is read and before OUTPUT_DIR is composed,
                 so it can refuse a bad option value with no dir left behind, or add a word
-                the name needs (bfcl's v3 handler does both); the other ten call the macro
-                plain and render byte-identically. After an edit, re-run make publish-step
-                in all eleven (CI's test_published_steps_match_their_templates.py fails
-                until then). Tested through every family by
+                the name needs (bfcl's v3 handler does both); the other families call the
+                macro plain and render byte-identically. After an edit, re-run make
+                publish-step in every family that includes it (CI's
+                test_published_steps_match_their_templates.py fails until then). Tested through every family by
                 test/unit/asset/test_eval_output_dir_block.py. -#}
             {%- macro granite_output_dir(config) -%}
             {#- hf_offline is a word, not a Jinja truth value ("0" and "false" are
@@ -201,8 +201,9 @@ environment_configs:
             #   <id>@<key>-<value>[@<key>-<value>...]
             # First the selection options in a fixed key order (SELECTION below), then
             # the data (dataset and dataset_revision, when either is set: a bridge's
-            # required pin or a curated id's swap), then every other option, sorted by
-            # key -- protocol options such as lm-eval's mode, num_fewshot, gen_kwargs,
+            # required pin or a curated id's swap; a URL dataset names its hash, see
+            # below), then every other option, sorted by key -- protocol options such as
+            # lm-eval's mode, num_fewshot, gen_kwargs,
             # thinking and metric, sampling, agent and judge settings -- and last the
             # run's seed when it is not the default 0. limit and repeats do not count:
             # a resume extends a smaller run into a larger one. Only the
@@ -262,7 +263,26 @@ environment_configs:
               if granite_val "$key"; then SEL="$SEL@$key-$(granite_enc "$GRANITE_VAL")"; fi
             done
             {% if config.dataset or config.dataset_revision %}
-            SEL="$SEL@dataset-$(granite_enc "{{ config.dataset }}")@dataset_revision-$(granite_enc "{{ config.dataset_revision }}")"
+            # A URL dataset (the NeMo-Skills bridge's sha256-pinned form) does not spell
+            # its URL out: encoded, it is unreadable (https+3A+2F+2Fgithub.com...) and
+            # alone pushes the name past the 200-byte cut. It names its hash instead --
+            # 16 hex of the URL's sha256, like the cut's @h- -- and the dataset_revision
+            # after it, the sha256 the run is pinned by. The pin keeps runs distinct: two
+            # URL pins that differ never share a dir, and two with the same pin are the
+            # same bytes.
+            case "{{ config.dataset }}" in
+              http://*|https://*)
+                # one substitution per assignment: an assignment takes the exit status of
+                # its LAST substitution, so folding the hash pipeline into the SEL line
+                # (two substitutions) would hide a failed hash (no sha256sum, no shasum)
+                # behind granite_enc's success and pin different URLs to one dir
+                url_h="$(printf '%s' "{{ config.dataset }}" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+                SEL="$SEL@dataset-url-$url_h@dataset_revision-$(granite_enc "{{ config.dataset_revision }}")"
+                ;;
+              *)
+                SEL="$SEL@dataset-$(granite_enc "{{ config.dataset }}")@dataset_revision-$(granite_enc "{{ config.dataset_revision }}")"
+                ;;
+            esac
             {% endif %}
             KEYS="$(for kv in "${OPT_WORDS[@]}"; do case "$kv" in (?*=*) printf '%s\n' "${kv%%=*}" ;; esac; done | LC_ALL=C sort -u)"
             while IFS= read -r key; do

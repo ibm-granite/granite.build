@@ -20,12 +20,12 @@ See [build-retry.md](build-retry.md) for details.
 
 ## Step-Level Retries
 When a step, either internal (e.g., hfpull, hfpush) or external 
-(e.g, tuning, digit, etc), encounters an error, it can be retried through the RetryHandler and Environment implementations.  
+(e.g. tuning), encounters an error, it can be retried through the RetryHandler and Environment implementations.  
 
 1. Step-level retries are performed within the framework of a single build execution.
 1. In general, but as defined by the environment implementation, a retried step is provided the same on-disk state as when the step failed. 
 This allows resumable steps, that can start from the point they left off (i.e. failed),
-to avoid unnecessary recomputations.  Steps such as `tuning` or `digit` allow this.
+to avoid unnecessary recomputations.  Steps such as `tuning` allow this.
 1. When retried, a step may be retried transparently or non-transparently.  
      * Tanparent retries result in the build target and step metadata 
      (gb_target/steps tables) being left as if the step had never been retried.  

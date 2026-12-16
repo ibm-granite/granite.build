@@ -49,7 +49,7 @@ DEFAULT_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_
 # PR runs the quick (non-extended) selection; merge includes extended tests.
 PR_PYTEST_MARKERS ?= $(DEFAULT_PYTEST_MARKERS) and not extended
 MERGE_PYTEST_MARKERS ?=  $(DEFAULT_PYTEST_MARKERS)
-STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_required and not ibm and not nats and not extended and not browser
+STANDALONE_PYTEST_MARKERS ?= not secret_manager and not nats_server and not docker_required and not templated_cluster and not nats and not extended and not browser
 
 # `make` with no target lists the targets.
 .DEFAULT_GOAL := help
@@ -250,9 +250,9 @@ quick-tests-setup: ## Build the standalone venv for quick-tests
 # HF is never touched — the action has no HF_TOKEN secret on PRs and we don't want
 # CI flaking on HF rate limits. A test needing real HF opts in via @pytest.mark.live("hf").
 .PHONY: quick-tests
-quick-tests: ## Fast suite: mock mode, not ibm, not extended (narrow with PYTEST_TEST_TARGETS)
+quick-tests: ## Fast suite: mock mode, not templated_cluster, not extended (narrow with PYTEST_TEST_TARGETS)
 	$(MAKE) GBTEST_MODE=mock				\
-		PYTEST_MARKERS="not ibm and not extended and not browser" \
+		PYTEST_MARKERS="not templated_cluster and not extended and not browser" \
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
 		.test
 
@@ -287,9 +287,9 @@ extended-tests-teardown: ## Stop what extended-tests-setup started
 # point rather than just this target. No export is needed here; set it in the
 # environment to override that default.
 .PHONY: extended-tests
-extended-tests: check-image-tag-not-dirty ## Full non-IBM suite in live mode, extended tests included
+extended-tests: check-image-tag-not-dirty ## Full suite in live mode without the templated-cluster tests, extended tests included
 	$(MAKE) GBTEST_MODE=live				\
-		PYTEST_MARKERS="not ibm and not browser" 	\
+		PYTEST_MARKERS="not templated_cluster and not browser" 	\
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
 		.test
 
@@ -401,7 +401,7 @@ slurm-teardown: ## Stop the local SLURM cluster
 ##@ Setup
 # Render the templated environments (configurations/templates/environments/<name>/)
 # from the developer's parameter files (ENV_PARAMS_DIR/<name>.yaml, one per template) into the
-# GB home's assets, as space://home/environments/<name>. The BlueVela build tests and
+# GB home's assets, as space://home/environments/<name>. The real-cluster build tests and
 # recipes run on these; they skip when theirs is missing. ENV_PARAMS_DIR is required (there is
 # no default); keep it out of this repo, e.g. in a private repo. See
 # configurations/templates/environments/README.md.
@@ -490,10 +490,10 @@ test-live-storage: ## All non-extended tests in mock mode with live storage
 	source $(VENVDIR)/bin/activate && \
 		GBTEST_MODE=mock GBTEST_LIVE_STORAGE=true pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers test
 
-# --- Open-source CI targets (no IBM credentials required) ---
+# --- Open-source CI targets (no credentials required) ---
 
 .PHONY: test-standalone
-test-standalone: ## Open-source CI: test/unit without IBM infra, NATS or Docker
+test-standalone: ## Open-source CI: test/unit without a configured cluster, NATS or Docker
 	source $(VENVDIR)/bin/activate && pytest -s -m "$(STANDALONE_PYTEST_MARKERS)" --strict-markers test/unit
 
 .PHONY: test-docker
@@ -560,18 +560,46 @@ build: $(VENVDIR) ## Build the Python distribution into dist/
 	${PYTHON} -m build
 
 ##@ Images, release and deployment
-# This publishes a bash image for use in build tests in CI/CD 
-publish-test-images-icr: ## Push bash:latest to ICR for the CI/CD build tests
-	$(DOCKER) pull bash:latest
-	$(MAKE) DOCKER_IMAGE_NAME=bash DOCKER_IMAGE_VERSION=latest publish-icr
+# publish-image / publish-sidecar-image push the local image built by `make image`
+# / `make sidecar-image` to $(REGISTRY), the registry + namespace you publish to
+# (e.g. quay.io/my-org), as in steps/common.mk. It has no default. Point the
+# server at the result with GBSERVER_IMAGE_REPOSITORY=$(REGISTRY)/gbserver; the
+# server finds the sidecar beside it, at $(REGISTRY)/gb-sidecar-monitoring.
+#
+# They assume you are logged in to the registry (`podman login`). For CI, export
+# REGISTRY_USER and REGISTRY_PASSWORD in the ENVIRONMENT (not as make variables)
+# and they log in first, the secret piped via --password-stdin.
+REGISTRY ?=
+# REGISTRY without a trailing slash, so quay.io/my-org/ works too.
+PUBLISH_REGISTRY = $(patsubst %/,%,$(strip $(REGISTRY)))
+# The first path segment is the registry host when it looks like one (a '.' or ':',
+# or localhost), as docker and podman read it; otherwise it is a Docker Hub namespace.
+REGISTRY_FIRST = $(firstword $(subst /, ,$(PUBLISH_REGISTRY)))
+REGISTRY_HAS_HOST = $(or $(findstring .,$(REGISTRY_FIRST)),$(findstring :,$(REGISTRY_FIRST)),$(filter localhost,$(REGISTRY_FIRST)))
+REGISTRY_HOST = $(if $(REGISTRY_HAS_HOST),$(REGISTRY_FIRST),docker.io)
+# podman can scope a login to the namespace; docker logs in per host only.
+REGISTRY_LOGIN = $(if $(filter podman,$(notdir $(DOCKER))),$(if $(REGISTRY_HAS_HOST),,docker.io/)$(PUBLISH_REGISTRY),$(REGISTRY_HOST))
 
-publish-icr: ## Tag and push DOCKER_IMAGE_NAME:DOCKER_IMAGE_VERSION to ICR
-	#ibmcloud login -q -u "$(IBM_CLOUD_USER)" -apikey "$(IBM_CLOUD_API_KEY)" 
-	$(MAKE) ibmcloud-cr-login
-	#ibmcloud cr login --client $(DOCKER) 
-	$(DOCKER) tag $(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION) us.icr.io/cil15-shared-registry/$(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION)
-	$(DOCKER) push us.icr.io/cil15-shared-registry/$(DOCKER_IMAGE_NAME):$(DOCKER_IMAGE_VERSION)
-	# ibmcloud cr image-list | grep $(DOCKER_IMAGE_NAME)
+# $(call push-image,<local name:tag>): tag it as $(REGISTRY)/<name:tag> and push.
+define push-image
+	@test -n "$(PUBLISH_REGISTRY)" || { echo "REGISTRY is not set: pass the registry + namespace to push to, e.g. make $@ REGISTRY=quay.io/my-org" >&2; exit 1; }
+	@test "$(words $(PUBLISH_REGISTRY))" -le 1 || { echo "REGISTRY '$(PUBLISH_REGISTRY)' has a space: pass one registry + namespace, e.g. REGISTRY=quay.io/my-org" >&2; exit 1; }
+	@case "$(PUBLISH_REGISTRY)" in *://*) echo "REGISTRY is a registry + namespace, not a URL: drop the scheme, e.g. REGISTRY=quay.io/my-org" >&2; exit 1 ;; esac
+	@if [ -n "$${REGISTRY_USER:-}" ] && [ -n "$${REGISTRY_PASSWORD:-}" ]; then \
+		echo "Logging in to $(REGISTRY_LOGIN) as $$REGISTRY_USER"; \
+		printf '%s' "$$REGISTRY_PASSWORD" | $(DOCKER) login "$(REGISTRY_LOGIN)" -u "$$REGISTRY_USER" --password-stdin; \
+	fi
+	$(DOCKER) tag $(1) $(PUBLISH_REGISTRY)/$(1)
+	$(DOCKER) push $(PUBLISH_REGISTRY)/$(1)
+endef
+
+.PHONY: publish-image
+publish-image: ## Push the gbserver image (make image) to $(REGISTRY), e.g. REGISTRY=quay.io/my-org
+	$(call push-image,$(IMAGE_NAME_AND_TAG))
+
+.PHONY: publish-sidecar-image
+publish-sidecar-image: ## Push the sidecar image (make sidecar-image) to $(REGISTRY)
+	$(call push-image,$(SIDECAR_IMAGE_NAME_AND_TAG))
 
 ##@ Setup
 # Stop any SkyPilot API server running from the venv we're about to rebuild.
@@ -591,8 +619,7 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 
 # `make venv` builds $(VENVDIR) from $(VENV_INSTALL_TARGET), from PyPI only. It
 # forces (-B) a rebuild through the $(VENVDIR) rule, which owns the cleanup
-# (sky-api-stop + rm). The IBM-only deps are installed by the internal add-on's
-# own `make venv`.
+# (sky-api-stop + rm).
 .PHONY: venv
 venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B $(VENVDIR)
@@ -649,13 +676,6 @@ sidecar-image: check-git-status-clean ## Build the sidecar monitoring image
 	--build-arg GBSERVER_IMAGE_TAG=${IMAGE_TAG} \
 	--platform linux/x86_64 \
 	--load
-
-# Deprecated
-.PHONY: ibmcloud-cr-login
-ibmcloud-cr-login:
-	ibmcloud login -q -u "${IBM_CLOUD_USER}" -apikey "${IBM_CLOUD_API_KEY}"
-	ibmcloud cr region-set us-south
-	ibmcloud cr login --client ${DOCKER}
 
 .PHONY: create-release-branch
 create-release-branch: ## Create a release branch to PR into main

@@ -10,7 +10,7 @@
 #   more_itertools sympy nltk>=3.10.4 en_core_web_sm @
 #   https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
 #   urllib3>=2.8.0 oauthlib>=4.0.1 dnspython>=2.9.2 pyasn1>=0.6.5
-#   UV_NO_CONFIG=1 uv pip compile olmes.in --python-version 3.12 \
+#   UV_NO_CONFIG=1 uvx --from uv==0.13.6 uv pip compile olmes.in --python-version 3.12 \
 #     --python-platform x86_64-manylinux_2_28 --extra-index-url https://download.pytorch.org/whl/cpu \
 #     --index-strategy unsafe-best-match --emit-index-url --generate-hashes --no-header \
 #     -o olmes-requirements.txt

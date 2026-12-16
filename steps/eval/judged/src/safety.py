@@ -230,6 +230,10 @@ class ResponseJudgedBenchmark(JudgedBenchmark):
     extra = "judged"
     harness_packages = ("openai",)
     splittable = True
+    # An empty final answer cut off at max_tokens (finish_reason "length": a
+    # thinking model that spent the cap reasoning) is a recorded failure,
+    # bounded by max_failed_frac, instead of empty_result's grade.
+    empty_truncated_is_failure: bool = False
     gold_modes: ClassVar[tuple[str, ...]] = ("refusal",)
     split: ClassVar[str] = "train"
     deviations: ClassVar[tuple[str, ...]] = ()
@@ -385,6 +389,12 @@ class ResponseJudgedBenchmark(JudgedBenchmark):
         path = self._judgment_path(item, k)
         if path.exists():
             return {"status": "judged", "result": json.loads(path.read_text())}
+        if (
+            self.empty_truncated_is_failure
+            and not gen["response"].strip()
+            and gen.get("finish_reason") == "length"
+        ):
+            return {"status": "empty_truncated", "result": None}
         if not gen["response"].strip() and (empty := self.empty_result(item)) is not None:
             result = {**empty, "skipped": "empty_response", "usage": None}
         else:
@@ -442,6 +452,7 @@ class ResponseJudgedBenchmark(JudgedBenchmark):
             "statuses": _count(j["status"] if j["status"] != "judged" else g["status"] for g, j in zip(gens, judged)),
             "judge_failures": _count(j["status"] for j in judged if j["result"] is None),
             "empty_responses_not_judged": sum(r.get("skipped") == "empty_response" for _, _, r in rows),
+            "empty_truncated_responses": sum(j["status"] == "empty_truncated" for j in judged),
             "think_leaks": sum(bool(g.get("think_leak")) for g in gens),
             "sampling": self.sampling_record(),
             **provenance,

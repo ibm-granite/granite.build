@@ -29,7 +29,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Image (GPU only) ──────────────────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:d3d71fd4"
+IMAGE: "quay.io/granitebuild/steps/eval/olmes/images/gpu:bbd8571f5"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -48,9 +48,9 @@ HF_OFFLINE: "1"
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-# The target's partition (QUEUE) defaults to the environment's GPU_PARTITION, and the
-# GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
-QUEUE: "{{ environment.variables.GPU_PARTITION }}"
+# The target's partition (GPU_PARTITION) defaults to the environment's variable of the
+# same name, and the GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
 MAX_RETRIES: 2
 POLL_INTERVAL_SECONDS: 300

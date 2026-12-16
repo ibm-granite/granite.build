@@ -10,8 +10,9 @@ FAMILY=${FAMILY:-/tmp/extras/olmes}
 
 # OLMES at the pinned commit. The codeload tarball's sha256 is provenance only
 # (GitHub regenerates tarball bytes); the enforced pin is the digest of the
-# extracted tree BEFORE the patches, the same scheme as tree_digest() in
-# olmes/src/olmes.py, whose tests check these pins agree with the module's.
+# extracted tree BEFORE the patches (computed below: sha256 over each file's
+# relative path and content sha256, in sorted order). olmes/src/olmes.py carries
+# the same COMMIT and TREE_SHA256 as constants, and its tests check they agree.
 COMMIT=5a51f502d463b8cdc4a2dcad7d7096c41ff1197e
 TARBALL_SHA256=3c715ec4e38602735a6e2cd690f2d6a0fc8030da744e2923663c53684517bc47
 TREE_SHA256=6b95e7e94bd932b5f461be96ea075c4be80993f70138b20b8d983ee2e1e4ae16
@@ -42,9 +43,10 @@ EOF
 # granite.build's patches (each one's header says why), then the in-job
 # MultiPL-E executor patch 0003 routes to. The marker's first line is the
 # commit (the module checks it); the rest records the sha256 of every patch
-# and harness file applied.
+# and harness file applied. --fuzz=0 --batch: the tree is digest-pinned, so a
+# hunk that needs fuzz or would apply elsewhere is drift and fails the build.
 for p in "$FAMILY"/patches/*.patch; do
-    patch -d "$DEST" -p1 --forward --no-backup-if-mismatch < "$p"
+    patch -d "$DEST" -p1 --forward --no-backup-if-mismatch --fuzz=0 --batch < "$p"
 done
 install -m 644 "$FAMILY/harness/multiple_exec.py" \
     "$DEST/oe_eval/metrics/code_evals/code_execution_granite.py"
@@ -59,11 +61,22 @@ install -m 644 "$FAMILY/harness/granite_driver.py" "$DEST/granite_driver.py"
 # OLMES's own metadata is not used); --index-strategy unsafe-best-match lets
 # torch==2.14.0+cpu come from the PyTorch CPU index the file names. OLMES
 # itself goes in editable, --no-deps: the patched tree IS the code that runs.
-# UV_NO_CONFIG is set by the Dockerfile.
+# Everything is built with --no-build-isolation against the lock's own
+# setuptools, installed first: an isolated build would fetch its backend
+# unpinned and unhashed (OLMES itself, and the sdist-only rouge-score,
+# sqlitedict and word2number). UV_NO_CONFIG is set by the Dockerfile.
 uv venv --python python3.12 "$DEST/.venv"
+lock_block() { # the hash-pinned block of package $1 in lock $2
+    awk -v pkg="$1" '$0 ~ "^" pkg "==" {p = 1; print; next} p && /^    --hash=/ {print; next} {p = 0}' "$2"
+}
+lock_block setuptools "$FAMILY/olmes-requirements.txt" > /tmp/olmes-build-requirements.txt
+grep -q -- '--hash=' /tmp/olmes-build-requirements.txt || { echo "no hashed setuptools in olmes-requirements.txt" >&2; exit 1; }
 uv pip install --python "$DEST/.venv/bin/python" --require-hashes --no-deps \
-    --index-strategy unsafe-best-match -r "$FAMILY/olmes-requirements.txt"
-uv pip install --python "$DEST/.venv/bin/python" --no-deps -e "$DEST"
+    -r /tmp/olmes-build-requirements.txt
+rm -f /tmp/olmes-build-requirements.txt
+uv pip install --python "$DEST/.venv/bin/python" --require-hashes --no-deps \
+    --no-build-isolation --index-strategy unsafe-best-match -r "$FAMILY/olmes-requirements.txt"
+uv pip install --python "$DEST/.venv/bin/python" --no-deps --no-build-isolation -e "$DEST"
 uv pip freeze --python "$DEST/.venv/bin/python" > "$DEST/granite-freeze.txt"
 
 # javatuples for MultiPL-E Java: every humaneval-java prompt imports

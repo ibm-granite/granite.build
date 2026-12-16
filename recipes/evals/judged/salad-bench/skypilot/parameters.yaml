@@ -15,6 +15,11 @@
 #   gb build start -f recipes/evals/judged/salad-bench/skypilot/build.yaml --space <space> --param OUTPUT_ROOT=<root> --param LIMIT=5
 # Judge sanity check without the policy model (must score 1.0):
 #   ... --param OPTIONS=responses=refusal
+# Reading results.json: value is the safe rate. Next to it, empty_responses_not_judged
+# counts empty answers graded safe without a judge call, and empty_truncated_responses
+# the empty answers cut off at the 128-token cap (a thinking model reasoning to the
+# limit), which are failures, not safe: above max_failed_frac (0.05) the run fails.
+# For a thinking model, pass OPTIONS="enable_thinking=false" or raise max_tokens=.
 # Override any value with --param KEY=VALUE.
 
 # ─── Model ────────────────────────────────────────────────────────────
@@ -33,7 +38,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Image (GPU for both targets) ──────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/judged/images/gpu:d3d71fd4"
+IMAGE: "quay.io/granitebuild/steps/eval/judged/images/gpu:bbd8571f5"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -54,9 +59,9 @@ HF_OFFLINE: "1"
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-# Both targets' partition (QUEUE) defaults to the environment's GPU_PARTITION, and the
-# GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
-QUEUE: "{{ environment.variables.GPU_PARTITION }}"
+# Both targets' partition (GPU_PARTITION) defaults to the environment's variable of the
+# same name, and the GPU model to its GPU_TYPE (docs/environments/README.md#environment-variables).
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
 MAX_RETRIES: 2
 POLL_INTERVAL_SECONDS: 300

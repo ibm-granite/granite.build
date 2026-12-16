@@ -9,7 +9,7 @@ STEP_NAME := openinstruct-sft
 REGISTRY ?= quay.io/granitebuild
 
 # The image tag. A stable version instead of the per-commit git SHA: the image is large and
-# BlueVela runs it from a .sqsh built from this exact tag, so it must not churn
+# the site runs it from a .sqsh built from this exact tag, so it must not churn
 # on unrelated commits. Bump the suffix when the Dockerfile or src/ changes; the
 # prefix with the Open-Instruct pin.
 IMAGE_VERSION ?= oi-v0.3.0-14

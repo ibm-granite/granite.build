@@ -30,4 +30,4 @@ the data licenses. Development notes:
 - The bridge's tests are in `steps/eval/olmes/tests/` (`make -C steps/eval
   test-src`); `test_real_side_venv_*` run OLMES itself and need
   `GRANITE_OLMES_HOME` pointing at an `olmes/extras.sh` install.
-- `test/slurm-templated/` is the BlueVela SLURM build test (extended suite).
+- `test/slurm-templated/` is the SLURM build test (extended suite).

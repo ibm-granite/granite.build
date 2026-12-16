@@ -16,6 +16,8 @@ torch==2.14.0+cpu
 transformers==5.22.2
 datasets==5.0.1
 lm_eval==0.4.3
+# A pre-release, on purpose: upstream OLMES pins omegaconf 2.4.0.dev3 next to antlr4
+# 4.11 (its pyproject.toml) for minerva_math's parse_latex; keep the pair together.
 omegaconf==2.4.0.dev3
 antlr4-python3-runtime==4.11
 alpaca-eval==0.6.6

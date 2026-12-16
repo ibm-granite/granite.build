@@ -1,16 +1,16 @@
 # `file_mounts` on sudo-less SLURM (symlink wrap)
 
 **Status:** fixed by [`sky_patches.py`](../../src/gbserver/utils/sky_patches.py) until the fix
-lands in SkyPilot. Verified with a bare `dpk` step on BlueVela SLURM (2026-09-28).
+lands in SkyPilot. Verified with a bare `dpk` step on a SLURM site (2026-09-28).
 
 **Affects:** a **bare (non-containerized)** step with an absolute or relative `file_mounts`
 destination on a `skypilot`/`slurm` environment that sets a SLURM `workdir` and whose SSH user
-has no passwordless sudo (e.g. `dpk` and `byoc`, both `src: src`, on BlueVela).
+has no passwordless sudo (e.g. `dpk` and `byoc`, both `src: src`, on such a site).
 
 ## Cause
 
 1. gbserver remaps a relative `file_mounts` destination onto the shared per-run workdir
-   (`_remap_relative_dest`), an absolute `/proj/...` path on BlueVela.
+   (`_remap_relative_dest`), an absolute `/proj/...` path on that site.
 2. SkyPilot's `_execute_file_mounts` symlink-wraps every absolute destination not under
    `~/` or `/tmp/`, which runs `sudo mkdir -p` on the node.
 3. On SLURM every runner command is `srun`'d to the compute node. Bare, it runs as the login

@@ -2,10 +2,10 @@
 
 One recipe per benchmark: a `build.yaml` + `parameters.yaml` pair at
 `recipes/evals/<family>/<benchmark>/skypilot/` that serves a checkpoint with vLLM and
-scores it on one benchmark, writing its results under `OUTPUT_ROOT`. There are 71
-recipes in 11 families — `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`,
-`nemoskills`, `officeqa`, `swebench`, `tau`, `tbench` — one family per granite-evals
-image, because the upstream harnesses' dependencies conflict
+scores it on one benchmark, writing its results under `OUTPUT_ROOT`. The recipes come
+in 12 families — `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`,
+`nemoskills`, `officeqa`, `olmes`, `swebench`, `tau`, `tbench` — one family per
+granite-evals image, because the upstream harnesses' dependencies conflict
 ([`steps/eval/README.md`](../../steps/eval/README.md)).
 
 Every recipe runs the family's eval step, `space://steps/eval/<family>`, on the
@@ -57,7 +57,7 @@ never enter the repo. Which ones you need depends on the recipes you run:
 | Secret | Read by |
 |---|---|
 | `HF_TOKEN` | `nemoskills`: `browsecomp-plus`, `flores200`, `gpqa`, `hle`, `hle-tools`, `wmt24pp` (gated Hub data, and for `flores200` / `wmt24pp` the gated XCOMET-XXL judge they score with); `officeqa`: `officeqa-full`, `officeqa-pro` (the dataset's click-through gate) |
-| `EVAL_JUDGE_API_KEY` | `judged` (all seven recipes); `nemoskills`: `aa-lcr`, `arena-hard-v2`, `browsecomp`, `browsecomp-plus`, `hle`, `hle-tools`, `imo-answerbench`, `omniscience`, `omniscience-hallucination`; `tau`: `tau3-airline-retail`, `tau3-banking-knowledge`, `tau3-bench`, `tau3-retail` — the paid LLM judge, reached at the recipe's `JUDGE_BASE_URL` (no default; set it for your site) |
+| `EVAL_JUDGE_API_KEY` | `judged` (every recipe but `salad-bench`, which serves its MD-Judge judge in the job); `nemoskills`: `aa-lcr`, `arena-hard-v2`, `browsecomp`, `browsecomp-plus`, `hle`, `hle-tools`, `imo-answerbench`, `omniscience`, `omniscience-hallucination`; `tau`: `tau3-airline-retail`, `tau3-banking-knowledge`, `tau3-bench`, `tau3-retail` — the paid LLM judge, reached at the recipe's `JUDGE_BASE_URL` (no default; set it for your site) |
 | `EVAL_USER_API_KEY` | `tau` (all six recipes) — the LLM user simulator, at `USER_BASE_URL` (defaults to the judge gateway) |
 | `ARTIFICIAL_ANALYSIS_API_KEY` | `nemoskills`: `critpt`, `critpt-tools` — CritPt's scoring API |
 
@@ -73,8 +73,8 @@ space picks, so one recipe runs on any site's rendered environment.
 | Value | Comes from | Override for one build |
 |---|---|---|
 | The environment | the space's `SKYPILOT_SLURM_ENVIRONMENT_URI` variable (recipe key `ENVIRONMENT_URI`) | `--param ENVIRONMENT_URI=<uri>` |
-| The GPU targets' partition | the environment's `GPU_PARTITION` (recipe key `QUEUE`) | `--param QUEUE=<partition>` |
-| The CPU score targets' partition | the environment's `CPU_PARTITION` (recipe key `CPU_QUEUE`) | `--param CPU_QUEUE=<partition>` |
+| The GPU targets' partition | the environment's `GPU_PARTITION` (recipe key `GPU_PARTITION`) | `--param GPU_PARTITION=<partition>` |
+| The CPU score targets' partition | the environment's `CPU_PARTITION` (recipe key `CPU_PARTITION`) | `--param CPU_PARTITION=<partition>` |
 | The GPU model | the environment's `GPU_TYPE` (the accelerators line; the count is `TENSOR_PARALLEL_SIZE`) | — |
 
 The variables are read as `{{ environment.variables.NAME }}`; see
@@ -84,7 +84,7 @@ The variables are read as `{{ environment.variables.NAME }}`; see
 
 ## Per-run parameters
 
-- **`OUTPUT_ROOT`** — required, no default, in every one of the 71 recipes: runs land
+- **`OUTPUT_ROOT`** — required, no default, in every recipe: runs land
   in `$OUTPUT_ROOT/$RUN_NAME/<benchmark>`. Pass `--param OUTPUT_ROOT=<root>`,
   somewhere the dispatching user can write (a `<shared-fs>` path the containers see).
 - **`SCORE_REMOTE_HOST`** — required by `judged/multi-challenge`'s
@@ -128,10 +128,11 @@ never share one; see "Run dirs" in
 | `bfcl` | `space://steps/eval/bfcl` | `bfcl-agentic`, `bfcl-live`, `bfcl-multiturn`, `bfcl-v3`, `bfcl-v4` | BFCL function-calling; `bfcl-agentic` scores the v4 web-search+memory categories and, with `bfcl-v4`, takes a web-search MCP endpoint (`SEARCH_MCP_URL`); `bfcl-live` scores the live categories |
 | `bird` | `space://steps/eval/bird` | `birdbench` | text-to-SQL: the predicted and gold queries both execute on the question's SQLite database |
 | `ifbench` | `space://steps/eval/ifbench` | `ifbench` | instruction-following, NeMo-Skills' own ifbench verifiers (loose and strict) |
-| `judged` | `space://steps/eval/judged` | `fortress-adversity`, `fortress-benign`, `gdpval`, `mcpatlas`, `multi-challenge`, `profbench`, `strongreject` | every recipe scores with a paid LLM judge, on the CPU image; `multi-challenge` also has the `build-local.yaml` / `score-local.yaml` local-scoring variants (see Per-run parameters), and `mcpatlas` takes `SEARCH_MCP_URL` |
+| `judged` | `space://steps/eval/judged` | `fortress-adversity`, `fortress-benign`, `gdpval`, `mcpatlas`, `multi-challenge`, `profbench`, `salad-bench`, `strongreject` | every recipe but `salad-bench` scores with a paid LLM judge, on the CPU image; `salad-bench` scores on a GPU, serving the open MD-Judge model itself (no API key); `multi-challenge` also has the `build-local.yaml` / `score-local.yaml` local-scoring variants (see Per-run parameters), and `mcpatlas` takes `SEARCH_MCP_URL` |
 | `lmeval` | `space://steps/eval/lmeval` | `gpqa-diamond`, `gsm8k`, `hellaswag`, `include-44`, `mmlu-prox-lite` | one GPU target (`--phase all`); `gsm8k`, `hellaswag` and `gpqa-diamond` run the lm-eval bridge, and `gpqa-diamond` runs offline from a warm HF cache (the dataset is Hub-gated) |
 | `mcpmark` | `space://steps/eval/mcpmark` | `mcpmark-filesystem`, `mcpmark-filesystem-easy`, `mcpmark-playwright`, `mcpmark-postgres`, `mcpmark-postgres-easy` | one GPU target; the MCP services run in the job container. The `-easy` recipes run the `mcpmark` bridge on the easy task suites, and `mcpmark-playwright` drives the live public web, so expect run-to-run variance |
 | `nemoskills` | `space://steps/eval/nemoskills` | `aa-lcr`, `aime24`, `aime25`, `aime26`, `arena-hard-v2`, `browsecomp`, `browsecomp-plus`, `critpt`, `critpt-tools`, `flores200`, `gpqa`, `hle`, `hle-tools`, `hmmt-feb25`, `human-eval`, `human-eval-tools`, `imo-answerbench`, `livecodebench-v6`, `math-500`, `mbpp`, `mbpp-tools`, `mmlu-pro`, `ns-math-500`, `omniscience`, `omniscience-hallucination`, `ruler-64k`, `ruler-128k`, `ruler-256k`, `ruler-512k`, `ruler-1m`, `scicode`, `wmt24pp` | the largest family. Nine recipes judge with `EVAL_JUDGE_API_KEY` (`aa-lcr`, `arena-hard-v2`, `browsecomp`, `browsecomp-plus`, `hle`, `hle-tools`, `imo-answerbench`, `omniscience`, `omniscience-hallucination`), six read gated Hub data with `HF_TOKEN`, `critpt` / `critpt-tools` score via CritPt's API, three add web search (`SEARCH_MCP_URL`), the `ruler-*` recipes sweep five context lengths, and `ns-math-500` is the generic `nemoskills` bridge; several run in enroot sandboxes (`SANDBOX_CACHE`) |
+| `olmes` | `space://steps/eval/olmes` | `cruxeval`, `deepmind-math`, `gsm-symbolic`, `minerva-math`, `multipl-e-cpp`, `multipl-e-java`, `multipl-e-js`, `multipl-e-rs`, `multipl-e-sh` | upstream OLMES's task configs through the generic `olmes` bridge, one GPU target (`--phase all`: OLMES grades inside the run); MultiPL-E and cruxeval execute the model's code in the job. The HF datasets are pinned and read from a warm cache (`HF_OFFLINE` on) |
 | `officeqa` | `space://steps/eval/officeqa` | `officeqa-full`, `officeqa-pro`, `officeqa-pro-warmcache` | the dataset is behind the Hub's click-through gate (`HF_TOKEN`); `officeqa-pro-warmcache` instead runs offline from a warm HF cache, no token in the job |
 | `swebench` | `space://steps/eval/swebench` | `swebench-multilingual`, `swebench-multilingual-druid`, `swebench-pro`, `swebench-verified` | agentic coding; every benchmark runs each instance in its own sandbox (`SANDBOX_CACHE`, a shared squashfs cache), and `swebench-multilingual-druid` is the generic `swebench` bridge |
 | `tau` | `space://steps/eval/tau` | `tau3-airline`, `tau3-airline-retail`, `tau3-banking-knowledge`, `tau3-bench`, `tau3-retail`, `tau3-telecom` | the served model is the tool-calling agent against an LLM user simulator on a paid API (`EVAL_USER_API_KEY`); four also LLM-judge their assertions (`EVAL_JUDGE_API_KEY`); `tau3-airline-retail` is the generic `tau3` bridge |

@@ -103,8 +103,8 @@ curated benchmark). Seven families have one:
 | `tau` | `tau3` | `domains=` (comma-separated; an unknown domain is refused at startup); also `task_split=`, `tasks=` | any combination of the pinned τ²-bench domains, headline the mean of pass^1 over them | `tau/tau3-airline-retail` |
 | `mcpmark` | `mcpmark` | `service=`; also `task_suite=` | any service the pinned MCPMark checkout ships that the image can run (today the curated three: filesystem, postgres, playwright) | `mcpmark/mcpmark-filesystem-easy`, `mcpmark/mcpmark-postgres-easy` |
 | `olmes` | `olmes` | `task=` (one OLMES task, task suite or spec); also `api=` (`auto` follows the tasks' `use_chat_format`), `max_length=`, `max_failed_frac=` | any task or suite in the pinned OLMES tree (876 tasks), run by OLMES's own `run_eval` in a side venv against the served model; MultiPL-E's programs graded in the job; the HF datasets the catalogued tasks read are pinned in the module | `olmes/gsm-symbolic`, `olmes/deepmind-math`, `olmes/multipl-e-*` |
-| `swebench` | `swebench` | `dataset=` (+ `dataset_revision=`); `instances=` subsets | any SWE-bench-format set carrying each instance's image, eval script and log parser (the Verified/Multilingual shape); not SWE-bench Pro | `swebench/swebench-multilingual-druid` |
-| `tbench` | `terminal-bench` | `dataset=` (+ `dataset_revision=`); `tasks=` / `exclude=` subset | any Terminal-Bench-format dataset, registry or registry-less layout | `tbench/terminal-bench-2.0` |
+| `swebench` | `swebench` | `dataset=` (pinned: a local path, or a hub id with `dataset_revision=` its 40-hex commit; an unpinned set is refused); `instances=` subsets | any SWE-bench-format set carrying each instance's image, eval script and log parser (the Verified/Multilingual shape); not SWE-bench Pro | `swebench/swebench-multilingual-druid` |
+| `tbench` | `terminal-bench` | `dataset=` (pinned: a local path, or a hub id with `dataset_revision=` its 40-hex commit; an unpinned dataset is refused); `tasks=` / `exclude=` subset | any Terminal-Bench-format dataset, registry or registry-less layout | `tbench/terminal-bench-2.0` |
 
 The shape, so other families can grow the same: the bridge is a thin subclass
 of the family's parameterized base, reusing its machinery (serving, adapters,
@@ -162,8 +162,13 @@ comma `+2C`, a `+` itself `+2B`), so distinct selections never map to one dir.
 Every character of the name is one a Hydra override value takes unquoted
 (NeMo-Skills passes paths as `++output_file=<path>`, and `=`, `,` or `~` there
 break its parser or make a sweep), none is a shell glob character, and there is
-no `%`. A name over 200 bytes is cut to 180 plus `@h-` and 16 hex of its sha256
-(ns-math-500's URL pin is). The options are read without glob expansion.
+no `%`. A URL `dataset` (the NeMo-Skills bridge's sha256-pinned form) does not
+spell its URL out -- encoded it is unreadable (`https+3A+2F+2Fgithub.com...`) and
+it alone can push the name past the cut: it names 16 hex of the URL's sha256
+(`@dataset-url-<hash>`), with the `dataset_revision` (the sha256 pin the run is
+pinned by) after it, so distinct URLs or pins never share a dir. A name over 200
+bytes is cut to 180 plus `@h-` and 16 hex of its sha256. The options are read
+without glob expansion.
 A run with none of these keeps `$OUTPUT_ROOT/$RUN_NAME/<id>`. A curated recipe
 that passes options or a dataset swap gets the named form too (the bfcl
 `categories=` recipes, a `judge_model=` or `thinking=` option, a `DATASET`

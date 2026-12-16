@@ -13,6 +13,7 @@ import pytest
 import yaml
 from libgbtest.site_template import (
     EXAMPLE_PARAMETERS_FILE,
+    LEAK,
     SLURM_TEMPLATE,
     render,
     render_templated_home,
@@ -21,6 +22,7 @@ from libgbtest.templated_envs import (
     requires_templated_env,
     skip_unless_templated_env,
     templated_env_dir,
+    templated_env_identity_key,
 )
 
 _NAME = "skypilot-slurm"
@@ -290,3 +292,23 @@ def test_eval_partition_gets_the_constraint(tmp_path: Path) -> None:
         "qos": "evalq",
         "constraint": _example_params()["GPU_CONSTRAINT"],
     }
+
+
+def test_identity_key_read_from_rendered_env(rendered_home: Path) -> None:
+    """The SSH key secret name comes from the rendered env's IdentityKey."""
+    assert templated_env_identity_key(_NAME) == "CLUSTER_SSH_PRIVATE_KEY"
+
+
+def test_identity_key_none_when_not_rendered(empty_home: Path) -> None:
+    """An unrendered environment gives None instead of skipping (safe at import)."""
+    assert templated_env_identity_key(_NAME) is None
+
+
+@pytest.mark.parametrize(
+    # Built from parts so the old names stay out of `git grep`.
+    "text",
+    ["Blue" + "Vela", "blue" + "vela", "login3." + "blue" + "vela", "B" + "V_SSH_HOST"],
+)
+def test_leak_guard_still_matches_old_site_names(text: str) -> None:
+    """The leak guard keeps catching the old site's names after its rewording."""
+    assert LEAK.search(text)

@@ -277,14 +277,69 @@ def test_missing_task_metrics_fail(tmp_path, monkeypatch, home):
         make(tmp_path, monkeypatch, h, options={"task": "s"}).run("u", "p")
 
 
-def test_a_rerun_clears_the_previous_task_files(tmp_path, monkeypatch, home):
+def _interrupted(tmp_path, monkeypatch, **kw):
+    """A run that finished task 0's files and died before metrics-all.jsonl."""
     h = FakeHarness([CHAT_LEAF], [_row("a::x", 0.5, 4, 0)])
-    b = make(tmp_path, monkeypatch, h)
-    b.run("u", "p")
-    stale = b.config.output_dir / "olmes" / "task-007-old-predictions.jsonl"
+    b = make(tmp_path, monkeypatch, h, **kw)
+    b.run("http://node1:8000/v1", "p")
+    out = b.config.output_dir / "olmes"
+    (out / "metrics-all.jsonl").unlink()
+    done = out / "task-000-a-metrics.json"
+    done.write_text("{}")
+    return h, done
+
+
+def test_a_rerun_with_another_limit_clears_an_interrupted_runs_task_files(
+    tmp_path, monkeypatch, home
+):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    make(tmp_path, monkeypatch, h).run("http://node1:8000/v1", "p")
+    assert not done.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"model": "other"},
+        {"options": {"task": "a::x", "max_length": "4096"}},
+    ],
+)
+def test_a_rerun_with_another_model_or_args_starts_clean(
+    tmp_path, monkeypatch, home, change
+):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    served = change.pop("model", "p")
+    make(tmp_path, monkeypatch, h, limit=2, **change).run("http://node1:8000/v1", served)
+    assert not done.exists()
+
+
+def test_a_retry_keeps_what_the_interrupted_run_finished(tmp_path, monkeypatch, home):
+    h, done = _interrupted(tmp_path, monkeypatch, limit=2)
+    # A retry: same inputs, a new server (another node and port) and batch size.
+    b = make(tmp_path, monkeypatch, h, limit=2, workers=7)
+    b.run("http://node2:8123/v1", "p")
+    assert done.exists()
+    fp = json.loads((b.config.output_dir / "olmes" / mod.FINGERPRINT_FILE).read_text())
+    assert fp["task_configs"][0]["limit"] == 2 and "api_base_url" not in fp["model_args"]
+
+
+def test_task_files_without_a_fingerprint_are_cleared(tmp_path, monkeypatch, home):
+    h = FakeHarness([CHAT_LEAF], [_row("a::x", 0.5, 4, 0)])
+    out = tmp_path / "out" / "olmes"
+    out.mkdir(parents=True)
+    stale = out / "task-007-old-predictions.jsonl"
     stale.write_text(json.dumps({"model_output": [{"llm_error": "old"}]}) + "\n")
-    assert b.run("u", "p")["responses_failed"] == 0
+    assert make(tmp_path, monkeypatch, h).run("u", "p")["responses_failed"] == 0
     assert not stale.exists()
+
+
+def test_a_task_without_a_primary_score_is_named(tmp_path, monkeypatch, home):
+    leaves = [_leaf("a::x", chat=True), _leaf("b::x", chat=True)]
+    rows = [_row("a::x", 0.5, 4, 0), _row("b::x", None, 4, 1)]
+    with pytest.raises(SystemExit, match="no primary_score for 1 task.*b::x"):
+        make(
+            tmp_path, monkeypatch, FakeHarness(leaves, rows), options={"task": "s"}
+        ).run("u", "p")
 
 
 # -- the real side venv ---------------------------------------------------------------

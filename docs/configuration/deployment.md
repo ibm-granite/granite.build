@@ -20,7 +20,8 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `deployment_name` | `GBSERVER_DEPLOYMENT_NAME` | `standalone` | A label (display, the `gb_environment` step variable, the per-user secret group). **Required in shared mode.** |
 | `default_sql_schema` | `GBSERVER_SQL_SCHEMA` | `standalone` | PostgreSQL schema. **Required in shared mode.** |
 | `default_pod_namespace` | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | `default` | Namespace for build-runner jobs. |
-| `image_repository` | `GBSERVER_IMAGE_REPOSITORY` | — | gbserver image (no tag) for runner jobs and built-in steps. |
+| `image_repository` | `GBSERVER_IMAGE_REPOSITORY` | — | gbserver image (no tag, no digest) for runner jobs and built-in steps. It also places the monitoring-sidecar image: `gb-sidecar-monitoring` beside it (`quay.io/my-org/gbserver` → `quay.io/my-org/gb-sidecar-monitoring`), which k8s steps whose monitor is `sidecar_monitor` or `event_monitor` need; without it they fail at render. |
+| `image_pull_secrets` | `GBSERVER_IMAGE_PULL_SECRETS` | — | Pull secrets for the gbserver image in build-runner jobs (JSON list or comma-separated). The Helm chart sets it from `deployments.imagePullSecrets`. |
 | `buildwatcher_deployment_yaml` | `GBSERVER_BUILDWATCHER_DEPLOYMENT_YAML` | `k8s/dep-build-runner.yaml` | Runner job template (k8s job runner); relative to the working directory. |
 | `public_space_git_uri` | `GBSERVER_PUBLIC_SPACE_GIT_URI` | — | The public space's repo. |
 | `space_config_branch_name` | `GBSERVER_SPACE_CONFIG_BRANCH_NAME` | `main` | Branch in a space repo holding steps, assetstores, etc. |
@@ -58,6 +59,34 @@ repo's default branch, and a warning is logged.
 
 Build-runner pods receive the server's resolved settings in `GBSERVER_DEPLOYMENT_CONFIG_JSON`, so they
 need no separate configuration.
+
+## Images
+
+granite.build publishes no gbserver or monitoring-sidecar image: a deployment builds both
+and pushes them to a registry it controls (#992).
+
+```bash
+make image sidecar-image                                  # local gbserver:<tag>, gb-sidecar-monitoring:<tag>
+make publish-image publish-sidecar-image REGISTRY=quay.io/my-org
+```
+
+`REGISTRY` is the registry and namespace, as in the [step framework](../../steps/README.md);
+it has no default. The targets assume you are logged in (`podman login`), or log in first
+when `REGISTRY_USER` and `REGISTRY_PASSWORD` are set in the environment. Then point the
+server at the pushed images:
+
+- `GBSERVER_IMAGE_REPOSITORY=quay.io/my-org/gbserver`. The sidecar image is found beside it,
+  at `quay.io/my-org/gb-sidecar-monitoring`, where `publish-sidecar-image` puts it;
+- the tags need no setting: `make image` bakes both into the gbserver image
+  (`GBSERVER_IMAGE_TAG`, `GBSERVER_SIDECAR_MONITORING_IMAGE_TAG`), and build-runner pods,
+  which render the steps, read them from there. Build and publish both images from the same
+  commit (`make info` prints the tags);
+- for a private registry, the pull secret's name in the Helm chart's
+  `deployments.imagePullSecrets` (the server pods and build-runner jobs). Step pods, which
+  run the sidecar, take theirs from the k8s environment's `config.imagePullSecrets`
+  (secrets already in the cluster), or from a step's
+  `config.k8s.secrets.secret_names_to_use_as_pull_secret` (see
+  [K8s](../environments/k8s.md#step-config-blocks-read-by-k8s)).
 
 ## Server mode (`GBSERVER_MODE`)
 

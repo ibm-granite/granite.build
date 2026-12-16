@@ -20,7 +20,7 @@
 # and the family's benchmark modules in <family>/src/ (which the Dockerfiles
 # overlay onto the core's granite_evals/benchmarks/ package directory).
 #
-#   make images REGISTRY=quay.io/myorg            build all 11 GPU + 8 CPU images
+#   make images REGISTRY=quay.io/myorg            build every family's GPU and CPU images
 #   make image-nemoskills REGISTRY=...            build one (image-cpu-<family>: its CPU image)
 #   make scan-image-nemoskills REGISTRY=...       the image gate on a built image (scan-image-cpu-<family>)
 #   make publish-image-nemoskills REGISTRY=...    scan, then push one, refusing an existing tag, then attach its SBOM

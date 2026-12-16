@@ -3,7 +3,9 @@ granite.build patch 0001: import OLMo-core lazily; keep litellm on its bundled c
 Upstream allenai/olmes@5a51f502 imports oe_eval.models.eleuther_olmo_core (and with it
 ai2-olmo-core) at module load, and sets LITELLM_LOCAL_MODEL_COST_MAP=False for the
 litellm model type, a network fetch at the first request. The step serves the model
-through litellm, offline, and runs no OLMo-core model.
+through litellm, offline, and runs no OLMo-core model. The patch defaults the variable
+to True instead (setdefault: the bridge, which sets it too, or a caller still decides),
+since litellm fetches the map when it is unset as well.
 
 --- a/oe_eval/utilities/model_utils.py
 +++ b/oe_eval/utilities/model_utils.py
@@ -15,14 +17,16 @@ through litellm, offline, and runs no OLMo-core model.
  from oe_eval.models.eleuther_vllm_causallms import VLLM_Verbose
  from oe_eval.models.judge_models import (
      APIJudgeModel,
-@@ -89,9 +88,15 @@
+@@ -89,9 +88,17 @@
      elif model_type == "vllm":
          model_class = VLLM_Verbose
      elif model_type == "litellm":
 -        os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "False"
 +        # granite.build: keep litellm on its bundled cost map. Upstream flips this to
 +        # "False" here, which makes litellm (1.113 loads the map lazily) fetch it from
-+        # the network at the first request; the job may have no network.
++        # the network at the first request; the job may have no network. Unset,
++        # litellm fetches too, so default it to "True" (a caller's value wins).
++        os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
          model_class = LiteLLM
      elif model_type == "olmo_core":
 +        # granite.build: imported here, not at module load, so the image needs no

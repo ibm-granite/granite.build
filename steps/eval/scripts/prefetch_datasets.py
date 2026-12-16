@@ -221,7 +221,18 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
     # The olmes bridge's HF reads (olmes/src/olmes.py DATASET_PINS): OLMES's own
     # task configs name no revision, so the bridge pins them. GSM-Symbolic is
     # CC-BY-NC-ND-4.0 (read, never redistributed); MultiPL-E fetches only the
-    # HumanEval translation the entry names.
+    # HumanEval translation the entry names; CRUXEval and MATH (minerva_math)
+    # are MIT.
+    "cruxeval": (
+        "cruxeval-org/cruxeval",
+        "b96af0450242eb4da433032b90998f25588a5d0f",
+        "olmes",
+    ),
+    "minerva-math": (
+        "EleutherAI/hendrycks_math",
+        "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "olmes",
+    ),
     "gsm-symbolic": (
         "apple/GSM-Symbolic",
         "93b5b3758d9d9841ffe81d6cd2ae2b030685b078",
@@ -259,6 +270,10 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
     ),
 }
 
+# Entries that are not dataset repos (default "dataset"): snapshot only, never
+# load_dataset'ed (--config is refused for them).
+REPO_TYPES: dict[str, str] = {"salad-bench-judge": "model"}
+
 # benchmark id -> the configs its reader passes to datasets.load_dataset (None:
 # the default config), each prepared at the entry's pinned revision (see the
 # docstring). The defaults each benchmark requests with no selection option;
@@ -275,15 +290,13 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
 #   lm-eval reads: mmlu-prox-lite (chat_if.py OFFICIAL_LANGUAGES), include-44
 #     (include.py LANGUAGES, all 44)
 #   OLMES reads (inside the olmes side venv, datasets 5.0.1 like the job's): the
-#     task configs' dataset_name (gsm_symbolic: main; multipl_e: humaneval-<lang>)
+#     task configs' dataset_name (gsm_symbolic: main; multipl_e: humaneval-<lang>;
+#     cruxeval: none; minerva_math: the seven MATH_TASK_TYPES subjects)
 # Not listed (snapshot only): officeqa (snapshot_download), mcpatlas and
 # fortress and salad-bench (hf_hub_download of one pinned file), salad-bench-judge
 # (a model snapshot), terminal-bench-2.1
 # (snapshot_download into a local_dir, which offline never reads the cache
 # for: tbench cannot run under hf_offline).
-# Entries that are not dataset repos (default "dataset").
-REPO_TYPES: dict[str, str] = {"salad-bench-judge": "model"}
-
 LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "hmmt-feb25": (None,),
     "aime26": (None,),
@@ -372,6 +385,16 @@ LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "multipl-e-java": ("humaneval-java",),
     "multipl-e-js": ("humaneval-js",),
     "multipl-e-rs": ("humaneval-rs",),
+    "cruxeval": (None,),
+    "minerva-math": (
+        "algebra",
+        "counting_and_probability",
+        "geometry",
+        "intermediate_algebra",
+        "number_theory",
+        "prealgebra",
+        "precalculus",
+    ),
 }
 
 # The shared core lives in src/core/; each family's modules in <family>/src/.
@@ -451,6 +474,11 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"unknown benchmark(s) {unknown}; known: {sorted(DATASETS)}")
     if args.config and len(chosen) != 1:
         ap.error("--config needs exactly one --benchmark")
+    if args.config and chosen[0] in REPO_TYPES:
+        ap.error(
+            f"--config does not apply to {chosen[0]}: a {REPO_TYPES[chosen[0]]} repo, "
+            "snapshotted, not loaded with load_dataset"
+        )
     if args.list:
         for b in chosen:
             repo, rev, fam = DATASETS[b][:3]

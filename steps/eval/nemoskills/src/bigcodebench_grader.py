@@ -28,7 +28,10 @@ with that env's Python:
 * the ground-truth pass (each task's canonical solution, run first) is cached
   under the samples' directory, per task selection, not in ``~/.cache``. Its
   pass rate, which measures what the lifted library versions broke, is in
-  ``<file>_pass_at_k.json`` (``gt_pass_rate``, ``failed_tasks``);
+  ``<file>_pass_at_k.json`` (``gt_pass_rate``, ``failed_tasks``), and the
+  nemoskills bridge records it in results.json (:func:`ground_truth`). Like
+  upstream, a task whose own solution fails is still graded, so each one
+  counts as a model failure;
 * a ``<file>_eval_results.json`` left by an interrupted run is removed first:
   bigcodebench would otherwise stop at an interactive overwrite prompt.
 """
@@ -110,7 +113,8 @@ def evaluate(
         raise ValueError(f"{samples}: no samples to grade")
     directory = sample_path.parent
     problems = problems_file(directory)
-    known = {json.loads(line)["task_id"] for line in problems.open() if line.strip()}
+    with problems.open() as f:
+        known = {json.loads(line)["task_id"] for line in f if line.strip()}
     unknown = sorted(set(ids) - known)
     if unknown:
         raise ValueError(
@@ -160,3 +164,29 @@ def evaluate(
             p.get("gt_pass_rate"),
             len(p.get("failed_tasks") or ()),
         )
+
+
+def ground_truth(generation_dir: Path, repeats: int) -> dict[str, Any]:
+    """The ground-truth pass each repeat's grading recorded
+    (``output-rs<k>_pass_at_k.json``): how many of the graded tasks' own
+    solutions pass in this env, and which fail. ``gt_pass_rate`` is ``None``
+    when a repeat's file is missing (the grading wrote none)."""
+    per_repeat, failed = [], set()
+    for k in range(repeats):
+        path = Path(generation_dir) / f"output-rs{k}_pass_at_k.json"
+        if not path.is_file():
+            log.warning("bigcodebench: %s is missing: no ground-truth pass rate", path)
+            per_repeat.append({"repeat": k, "gt_pass_rate": None, "failed_tasks": None})
+            continue
+        p = json.loads(path.read_text())
+        tasks = sorted(p.get("failed_tasks") or ())
+        failed.update(tasks)
+        per_repeat.append({"repeat": k, "gt_pass_rate": p.get("gt_pass_rate"), "failed_tasks": tasks})
+    rates = [r["gt_pass_rate"] for r in per_repeat]
+    return {
+        "gt_pass_rate": None if not rates or None in rates else min(rates),
+        "failed_tasks": sorted(failed),
+        "per_repeat": per_repeat,
+        "note": "tasks whose own solution fails in this env are still graded (as upstream): "
+        "each counts as a model failure",
+    }

@@ -8,7 +8,7 @@ its ZMQ ipc sockets, and Python < 3.13 multiprocessing its pymp-* listeners. A
 unix socket path may be at most 107 characters (sizeof(sockaddr_un.sun_path) - 1).
 
 When the directory was named after SKYPILOT_TASK_ID, which embeds the cluster
-name, the socket path ran to about 150 characters, and on BlueVela the dense
+name, the socket path ran to about 150 characters, and on the site the dense
 granite-4.1-3b model failed SALAD-Bench at engine start:
 
     zmq.error.ZMQError: ipc path "/opt/nvme/granitebuild/tmp-sky-2026-10-11-03-40-54-
@@ -47,7 +47,7 @@ OTHER_TMPDIR_STEPS = {
 STEP_ROOTS = [ENVIRONMENTS, REPO_ROOT / "src/gbserver/builtins", REPO_ROOT / "samples"]
 SETS_TMPDIR = re.compile(r"^\s*(export\s+)?TMPDIR=", re.M)
 
-# The task id of the failing BlueVela run above.
+# The task id of the failing site run above.
 TASK_ID = (
     "sky-2026-10-11-03-40-54-185155_"
     "gb-distill-350m-model-s-eval-salad-bench-m1-72e9eaa5-641_1"

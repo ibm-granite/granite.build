@@ -136,12 +136,35 @@ chmod -R a+rX /opt/comet
 # stand-in (nemoskills/harness/bigcodebench, granite_evals.benchmarks.bigcodebench_grader).
 BIGCODEBENCH_WHEEL=bigcodebench-0.2.5-py3-none-any.whl
 BIGCODEBENCH_WHEEL_SHA256=7adda739687317102db71b3088d2b6e8350c887a16245a7e7c5272f893c11ae3
+# The lock's setuptools goes in first and everything is built against it
+# (--no-build-isolation): tempdir, wget, wikipedia and wordninja publish only
+# sdists, and an isolated build would fetch an unpinned, unhashed backend.
 uv venv --python /usr/local/bin/python3 /opt/bigcodebench
-uv pip install --python /opt/bigcodebench/bin/python --require-hashes -r /tmp/extras/bigcodebench-requirements.txt
+awk '/^setuptools==/ {p = 1; print; next} p && /^    --hash=/ {print; next} {p = 0}' \
+    /tmp/extras/bigcodebench-requirements.txt > /tmp/bcb-build-requirements.txt
+grep -q -- '--hash=' /tmp/bcb-build-requirements.txt || { echo "no hashed setuptools in bigcodebench-requirements.txt" >&2; exit 1; }
+uv pip install --python /opt/bigcodebench/bin/python --require-hashes --no-deps -r /tmp/bcb-build-requirements.txt
+rm -f /tmp/bcb-build-requirements.txt
+uv pip install --python /opt/bigcodebench/bin/python --require-hashes --no-build-isolation \
+    -r /tmp/extras/bigcodebench-requirements.txt
 mkdir -p /tmp/bcb-wheel
 fetch "/tmp/bcb-wheel/$BIGCODEBENCH_WHEEL" "$BIGCODEBENCH_WHEEL_SHA256" \
     "https://files.pythonhosted.org/packages/py3/b/bigcodebench/$BIGCODEBENCH_WHEEL"
 uv pip install --python /opt/bigcodebench/bin/python --no-deps "/tmp/bcb-wheel/$BIGCODEBENCH_WHEEL"
 rm -rf /tmp/bcb-wheel
+# The wheel went in --no-deps: import its evaluator through the runner's own
+# stubs, so a module it loads that is neither locked nor stubbed fails the build
+# here, not in an offline grading job.
+(cd /tmp && /opt/bigcodebench/bin/python -I -c '
+import sys
+sys.path.insert(0, "/tmp/extras")
+import bigcodebench_runner as r
+r.install_stubs()
+import bigcodebench
+from bigcodebench.evaluate import evaluate
+from bigcodebench.eval import untrusted_check
+from bigcodebench.gen.util import trusted_check
+print("bigcodebench env", bigcodebench.__version__)
+')
 uv pip freeze --python /opt/bigcodebench/bin/python > /opt/bigcodebench/granite-freeze.txt
 chmod -R a+rX /opt/bigcodebench

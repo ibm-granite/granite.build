@@ -98,7 +98,7 @@ compatible with the project Apache 2.0 license.
 - **tqdm** (MPL-2.0 AND MIT): MPL-2.0 is weak copyleft (file-level); also offered under MIT.
 - **psycopg[binary]** ([postgres] extra, LGPL-3.0): Compatible as unmodified library dep; not in core install.
 - **asyncssh** ([ssh] extra, EPL-2.0 OR GPL-2.0-or-later): EPL-2.0 is ASF Category B. Users may elect EPL-2.0. Not in core or standalone path.
-- **IBM-only extras** (ibm_cloud_sdk_core, ibm_secrets_manager_sdk): IBM-specific packages, not for OSS use. (dmf-lib and aspera were dropped with the Lakehouse removal.)
+- **`ibm` extra** (ibm_cloud_sdk_core, ibm_secrets_manager_sdk): IBM Cloud client packages; not in the core or standalone install. (dmf-lib and aspera were dropped with the Lakehouse removal.)
 - **getdaft replaced with daft**: getdaft was a deprecated stub with no declared license; daft is Apache-2.0.
 
 ## JavaScript Dependencies (NOTICE review, 2026-11-12)
@@ -173,7 +173,7 @@ versions listed for “every eval GPU/CPU image” are also in the respective ba
 | `python:3.12-slim-bookworm` (Debian 12) | all eval images | PSF (Python); per-package Debian licenses, GPL and LGPL among them | The eval images copy its root filesystem into `FROM scratch`; Debian's `/usr/share/doc/*/copyright` files come with it. |
 | `ubuntu:22.04`, `ubuntu:24.04` | distill CPU; hf-export | per-package Ubuntu licenses, GPL and LGPL among them | |
 | `nvcr.io/nvidia/cuda` `13.0.3-devel`, `12.8.1-devel`, `13.2.1-devel`, `12.8.2-base` | distill GPU, openinstruct-sft, hf-peft-sft, fms-hf-tuning | [NVIDIA Deep Learning Container License](https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license) | As worded, the license allows redistribution as a derived container that adds material functionality and passes on terms at least as protective; not stand-alone, not under a license that requires free redistribution; CUDA only to run on NVIDIA GPUs. NVIDIA publishes the GPL sources of these images at <https://developer.download.nvidia.com/compute/cuda/opensource/image>. See open items. |
-| Eclipse Temurin JDK 25, Node.js 26 (binary only), Rust 1.100 (`rustc` + `rust-std`) | olmes (not yet published) | GPL-2.0 with the Classpath Exception (Temurin; its `legal/` directory is kept); MIT plus bundled third-party licenses (Node.js; its `LICENSE` is kept); MIT or Apache-2.0, with LLVM under Apache-2.0 with LLVM exceptions (Rust) | Upstream release builds, sha256-pinned in `steps/eval/olmes/toolchains.sh` (Debian's packages pull in libraries with unfixed CRITICAL advisories). The toolchains the in-job MultiPL-E executor compiles and runs the model's programs with. The image also bakes the upstream OLMES tree (`allenai/olmes`, Apache-2.0, with deepmind_math's data) and javatuples 1.2 (Apache-2.0, from Maven Central). |
+| Eclipse Temurin JDK 25, Node.js 26 (binary only), Rust 1.100 (`rustc` + `rust-std`) | olmes | GPL-2.0 with the Classpath Exception (Temurin; its `legal/` directory is kept); MIT plus bundled third-party licenses (Node.js; its `LICENSE` is kept); MIT or Apache-2.0, with LLVM under Apache-2.0 with LLVM exceptions (Rust) | Upstream release builds, sha256-pinned in `steps/eval/olmes/toolchains.sh` (Debian's packages pull in libraries with unfixed CRITICAL advisories). The toolchains the in-job MultiPL-E executor compiles and runs the model's programs with. The image also bakes the upstream OLMES tree (`allenai/olmes`, Apache-2.0, with deepmind_math's data) and javatuples 1.2 (Apache-2.0, from Maven Central). |
 | npm | mcpmark | Artistic-2.0 | With Node.js 20 (MIT, bundled third-party licenses), Chromium installed through Playwright (BSD-3-Clause plus bundled third-party licenses, LGPL parts of FFmpeg among them) and PostgreSQL 17 with pgvector (PostgreSQL License). |
 | python-build-standalone | distill, hf-export and the train images (Python 3.12); the nemoskills sandbox venv (Python 3.10) | MPL-2.0 and PSF | uv-managed Python builds, with bundled third-party libraries (OpenSSL, zlib, SQLite, ...). |
 
@@ -208,7 +208,7 @@ CUDA wheels torch pulls in, are covered by the NVIDIA rows below.
 | GPL | Levenshtein (0.27.6) | GPL-2.0-or-later | nemoskills GPU and CPU (the BigCodeBench venv: a library BigCodeBench's tasks import) |
 | GPL | nvitop (1.6.1) | Apache-2.0 AND GPL-3.0-only | openinstruct-sft (a direct dependency of open-instruct) |
 | GPL | imageio-ffmpeg (0.6.0) | BSD-2-Clause (the wrapper); bundles a static FFmpeg 7.0.2 binary built with `--enable-gpl --enable-version3`, libx264 and libx265, for which the wheel carries no notice | judged GPU and CPU (through stirrup and moviepy) |
-| Data license | compute-eval (0.1.0, from git, a dependency of nemo-skills): the problem sets in `compute_eval/releases/` | the code is Apache-2.0; the data is under the NVIDIA Evaluation Dataset License, which as worded grants use for internal evaluation and benchmarking, and bars training on it, distributing or hosting it, and using it in a way that makes it subject to an open-source license | bird, ifbench, nemoskills (GPU and CPU); no curated benchmark uses it |
+| Data license | compute-eval (0.1.0, from git, a dependency of nemo-skills): the problem sets in `compute_eval/releases/` | the code is Apache-2.0; the data is under the NVIDIA Evaluation Dataset License, which as worded grants use for internal evaluation and benchmarking, and bars training on it, distributing or hosting it, and using it in a way that makes it subject to an open-source license | bird, ifbench, nemoskills (GPU and CPU), the code only: the images built in this round delete `compute_eval/releases/` from the venv (#947); no curated benchmark uses it |
 | Mixed classifiers | docutils (0.22.4) | classifiers BSD, GPL and Public Domain | openinstruct-sft (through fastmcp, cyclopts and rich-rst). The one GPL-3.0-or-later file upstream is an Emacs mode that is not in the wheel; the wheel carries only the GPL text. |
 | NVIDIA proprietary | `nvidia-*` CUDA wheels (cuBLAS, cuDNN, cuFFT, cuRAND, cuSOLVER, cuSPARSE, NCCL, nvJitLink, NVSHMEM, CUTLASS DSL, ...) | NVIDIA proprietary (CUDA EULA) | every GPU image; bird, ifbench and nemoskills CPU. Not every `nvidia-*` wheel: nvidia-ml-py is BSD, nvidia-nccl-cu12 (fms-hf-tuning, openinstruct-sft) declares BSD-3-Clause (classifier: proprietary), nvidia-nvtx declares Apache 2.0 in some releases (classifier: proprietary) and no license in others (13.2.86, in hf-peft-sft), and nvidia-cudnn-frontend is Apache-2.0 AND MIT except in openinstruct-sft. |
 | NVIDIA proprietary | cuda-bindings, cuda-python (12.9.4, 13.0.3), nvidia-cudnn-frontend (1.17.0) | NVIDIA Software License (cuda-bindings, cuda-python); NVIDIA Proprietary Software (nvidia-cudnn-frontend) | openinstruct-sft only; the newer releases in the other images are Apache-2.0 |
@@ -219,7 +219,7 @@ CUDA wheels torch pulls in, are covered by the NVIDIA rows below.
 | Not declared | ipadic (1.0.0) | none in metadata; the sdist carries the NAIST IPAdic license | ifbench, nemoskills |
 | Not declared | beaker-py (2.5.7), sentencepiece (0.2.1) | none in the wheel; both upstream repositories are Apache-2.0 | openinstruct-sft (beaker-py: dev group) |
 | Not declared | wordninja (2.0.0) | none in the metadata; the upstream repository is MIT | nemoskills GPU and CPU (the BigCodeBench venv) |
-| LGPL | chardet (6.0.0.post1) | LGPL-2.1-or-later | lmeval; swebench GPU and CPU; olmes (the OLMES venv; image not yet published) |
+| LGPL | chardet (6.0.0.post1) | LGPL-2.1-or-later | lmeval; swebench GPU and CPU; olmes (the OLMES venv) |
 | LGPL | docxtpl (0.20.2), gensim (4.4.0) | LGPL-2.1-only | nemoskills GPU and CPU (the BigCodeBench venv) |
 | LGPL | soxr (1.2.0) | LGPL-2.1-or-later | nemoskills GPU and CPU (the BigCodeBench venv, through librosa) |
 | LGPL | func-timeout (4.3.5) | LGPLv2 | bird, ifbench, nemoskills (GPU and CPU) |
@@ -292,7 +292,14 @@ in the BigCodeBench venv), the Granite, SmolLM2, Qwen2.5 and Mixtral example mod
 and the `kernels-community` kernels were checked and are under the licenses this section
 leaves out (`Idavidrein/gpqa` and `cais/hle` are gated). `allenai/tulu-3-sft-mixture`
 (the openinstruct-sft example) is ODC-BY, but parts of the mixture carry their own
-terms, which were not checked sample by sample. arena-hard-auto's data (`arena-hard-v2`)
+terms, which were not checked sample by sample. The build tests' inputs were checked
+too. The distill and hf-export SLURM build tests pull `ibm-granite/granite-4.0-1b` and
+`ibm-granite/granite-4.0-350m-base` (Apache-2.0) and the
+`HuggingFaceTB/everyday-conversations-llama3.1-2k` dataset (Apache-2.0). The
+openinstruct-sft build tests pull `allenai/tulu-3-sft-personas-algebra`. Its own card
+declares no license; the Tulu 3 SFT mixture card lists it as ODC-BY-1.0 ("Tulu 3
+Persona Algebra"). Like the mixture, it holds output generated by third-party models,
+which carry their own terms. arena-hard-auto's data (`arena-hard-v2`)
 and the CritPt grading API (a service) were not checked. Not audited one by one: the
 repositories fm-tune and byoc clone from URLs the user supplies, the models users pull
 through data-designer's Ollama, the packages data-prep-toolkit transforms and unitxt
@@ -334,14 +341,21 @@ with legal review where the project can get it.
   and what notice of NVIDIA's terms they should carry; the license text alone doesn't
   settle it.
 - **Restricted, share-alike and unlicensed data in the images.** The bird, ifbench and
-  nemoskills images include compute-eval's problem sets, whose NVIDIA Evaluation Dataset
+  nemoskills images included compute-eval's problem sets, whose NVIDIA Evaluation Dataset
   License bars distributing them; nemo-skills pulls compute-eval in, and no curated
-  benchmark uses it. The nemoskills image also includes the CC-BY-SA-4.0 RULER data, and
+  benchmark uses it. Removed from the images built in this round (#947): every layer
+  that syncs those extras deletes `compute_eval/releases/` from the venv, and a
+  build-time assert keeps it out. Decision: the eval images published before this round
+  that contain the data (the `bird`, `ifbench` and `nemoskills` GPU and CPU images at
+  `f866aa72` and earlier tags) are removed from the registry once the recipes pinning
+  the new `e0f48662` images are on `main`; the recipes and build tests now pin
+  `e0f48662`. The nemoskills image also
+  includes the CC-BY-SA-4.0 RULER data, and
   the essays and SciCode file for which no license was found (checked: the upstream
   repositories, Hugging Face cards and source sites); the openinstruct-sft image
   includes open-instruct's human-eval data, with no license stated. Unresolved: whether
-  to keep them (and with which notices), fetch them at run time like the non-commercial
-  and undeclared datasets above, or, for compute-eval, keep its data out of the images.
+  to keep them (and with which notices) or fetch them at run time like the non-commercial
+  and undeclared datasets above.
 - **Not audited:** the contents of every manylinux x86_64 wheel in the images' locks
   were listed, but not: statically linked third-party code inside the bundled
   executables other than `wandb-core` (for example ray's `gcs_server` and `raylet`, z3,

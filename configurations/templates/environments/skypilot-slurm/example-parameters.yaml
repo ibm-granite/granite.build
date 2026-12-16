@@ -69,4 +69,4 @@ LOGIN_HOSTS:
 # The user the jobs are submitted as.
 SSH_USER: "my-user"
 # NAME of the space secret holding that user's SSH private key (not the key).
-SSH_KEY_SECRET: "MY_CLUSTER_SSH_KEY"
+SSH_KEY_SECRET: "CLUSTER_SSH_PRIVATE_KEY"

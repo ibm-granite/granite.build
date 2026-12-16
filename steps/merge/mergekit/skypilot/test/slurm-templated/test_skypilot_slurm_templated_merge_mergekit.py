@@ -4,7 +4,7 @@
 models runs on your SLURM cluster, and its metadata matches the local SLURM test's.
 
 Runs on the templated ``skypilot-slurm`` environment, which ``make templated-envs``
-renders from your parameter file. Extended suite only, marked ``ibm``. Skipped until
+renders from your parameter file. Extended suite only, marked ``templated_cluster``. Skipped until
 that environment is rendered, and in SPS CI (``requires_templated_env``). The space
 must hold the SSH key secret your parameter file's ``SSH_KEY_SECRET`` names. The step
 resolves from your source. Fixtures live in the test-data/ dir mirroring this file
@@ -21,7 +21,7 @@ from libgbtest.buildrunner.buildtest import (
 from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.ibm]
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
