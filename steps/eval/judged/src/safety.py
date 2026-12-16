@@ -432,6 +432,11 @@ class ResponseJudgedBenchmark(JudgedBenchmark):
     def _aggregate(self, items, units, gens, judged, judge: Judge, provenance) -> dict[str, Any]:
         rows = [(item, k, j["result"]) for (item, k), j in zip(units, judged) if j["result"] is not None]
         failed = len(units) - len(rows)
+        truncated = sum(j["status"] == "empty_truncated" for j in judged)
+        if truncated:
+            # Not a transient failure: a rerun reproduces the same truncation.
+            log.warning("%s: %d empty answers were cut off at max_tokens (a rerun gives the same); raise "
+                        "max_tokens or set enable_thinking=false", self.id, truncated)
         policy = failure_policy(self.id, "responses", failed, len(units), self.opt("max_failed_frac", 0.05))
         if failed:
             log.warning("%s: %d/%d responses without a grade, left out of the score; rerun to retry them",
