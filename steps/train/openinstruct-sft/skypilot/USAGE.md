@@ -35,17 +35,21 @@ Inputs are assetstore bindings (portable across endpoints), not `file_mounts`.
 |---|---|---|---|---|
 | `base_model` | input | **yes** | model | The model to fine-tune. Must be a Hugging Face model directory with a `config.json` at its root. An `hf://` URI or a prior-step model binding. Passed as `--model_name_or_path <path>`. |
 | `dataset` | input | no | dataset | Training data as a staged dataset dir (for example an `hf:///datasets/...` URI). Passed as `--dataset_mixer_list <path> 1.0`. |
+| `tokenized_dataset` | input | no | dataset | Training data already tokenized: a directory written by `datasets.save_to_disk` (a `Dataset`, or a `DatasetDict` with a `train` split) whose columns include `input_ids`, `attention_mask` and `labels`. Passed as `--tokenized_data <path>`; the step skips tokenization and `dataset_mixer_list_splits`. |
 | `model` | output | no | model | The trained HF model. Registered under the name in `openinstruct_sft_config.output` (default `model`). |
+| `<output>_epoch_<N>`, `<output>_step_<N>` | output | no | model | With `hf_rungs`, one servable HF model per rung, registered mid-run. The target declares one per rung (`env://{{ binding.path }}`). See [Rungs: models mid-run](#rungs-models-mid-run). |
 
-**Exactly one data source.** Either bind a `dataset` input or set
-`openinstruct_sft_config.dataset_mixer_list`. Setting both, or neither, fails the
-build at step creation, before any node is provisioned.
+**Exactly one data source.** Bind a `dataset` input, bind a `tokenized_dataset`
+input, or set `openinstruct_sft_config.dataset_mixer_list`. Setting more than one, or
+none, fails the build at step creation, before any node is provisioned.
 
 The step accepts extra inputs and outputs (`allow_unknown: true`), so a recipe can
 bind other inputs purely to order targets.
 
 Before training, the step checks on the node that `base_model` is a directory with
-a `config.json`, that a bound `dataset` exists, and that neither path still holds an
+a `config.json`, that a bound `dataset` exists, that a bound `tokenized_dataset` is a directory
+holding `dataset_info.json` or `dataset_dict.json`, that a `chat_template_path` is a
+file, and that no path still holds an
 unrendered `{{ ... }}` (a misspelled binding name).
 
 ## Config contract (openinstruct_sft_config)
@@ -56,9 +60,14 @@ All fields live under the step's `config.openinstruct_sft_config`.
 |---|---|---|---|
 | `output` | string | `model` | Name of the declared target output (type `model`) to register: the artifact marker's ID. Must be one word with no double quote. |
 | `output_path` | string | `""` | Where the trained HF model is written and registered from. Empty means `./model_output` in the per-target workdir, which teardown removes. See [When a downstream target reads the model](#when-a-downstream-target-reads-the-model). |
-| `dataset_mixer_list` | map | `{}` | HF dataset id to a fraction (`<= 1.0`) or a sample count, rendered as `--dataset_mixer_list <id> <value> ...`. Exactly one of this or a bound `dataset` input supplies the training data. |
+| `hf_rungs` | string | `""` | `epoch:<N>[,<N>...]` or `step:<N>[,<N>...]`: also save and register a servable model at each of these points of the run, while training continues. Empty: only the final model. See [Rungs: models mid-run](#rungs-models-mid-run). |
+| `rungs_path` | string | `""` | Where the rungs are written, one `epoch_<N>` or `step_<N>` dir each. Empty means `<output_path>.rungs`. Cleared at the start of every run. Refused without `hf_rungs`. |
+| `rung_watch_interval_seconds` | int | `60` | Seconds between the rung watcher's sweeps. |
+| `dataset_mixer_list` | map | `{}` | HF dataset id to a fraction (`<= 1.0`) or a sample count, rendered as `--dataset_mixer_list <id> <value> ...`. Exactly one of this, a bound `dataset` or a bound `tokenized_dataset` supplies the training data. |
 | `dataset_mixer_list_splits` | list | `["train"]` | Split names, rendered as `--dataset_mixer_list_splits <split> ...`. Must be a non-empty list. |
 | `deepspeed_config` | string | `stage3_no_offloading_accelerate.conf` | A file under the image's `/opt/open-instruct/configs/ds_configs/`. Empty means plain accelerate (no DeepSpeed). A value containing `/` is refused. |
+| `accelerate_config` | string | `""` | A file under the image's `/opt/openinstruct-sft/accelerate/`, passed as `accelerate launch --config_file`; the step's own launch flags (processes, mixed precision) override its keys. The image ships `fsdp_full_shard.yaml` (FSDP full shard, transformer-based wrap). Requires `deepspeed_config: ""`. A value containing `/` is refused. |
+| `chat_template_path` | string | `""` | The absolute path of a Jinja chat-template file on the node, passed as `--chat_template_name <path>`; the image's `finetune.py` reads a `chat_template_name` that is an existing file as the template itself. Do not also set `args.chat_template_name`. |
 | `mixed_precision` | string | `bf16` | Passed to `accelerate launch --mixed_precision`. |
 | `args` | map | `{}` | Any other `finetune.py` flag, rendered as `--<key> <value>`. Keys are full `finetune.py` flag names: an abbreviation of a step-owned flag is refused at step creation, any other fails the run. See [Passing finetune.py flags (args)](#passing-finetunepy-flags-args). |
 | `image_id` | string | the step's published image | The step's image, filled in when the step is generated. Override it with another image or, on SLURM, optionally a `.sqsh` path (SLURM environments with a `slurm_image_cache` cache the registry image themselves). `docker:` is added when missing. |
@@ -69,7 +78,10 @@ All fields live under the step's `config.openinstruct_sft_config`.
 Config errors fail the build at step creation, with a message that starts
 `openinstruct-sft:`. Examples:
 
-- both or neither data source;
+- more than one data source, or none;
+- an `accelerate_config` containing `/`, or set together with a `deepspeed_config`;
+- `chat_template_path` together with `args.chat_template_name`;
+- `args.reduce_loss: sum` together with `args.use_liger_kernel: true`;
 - an empty or multi-word `output`;
 - a bad `clearml_enabled`;
 - in `args`: a key that is not a bare flag name (it holds `=`, a leading `-` or
@@ -119,10 +131,11 @@ model_name_or_path, output_dir, dataset_name, dataset_mixer, dataset_mixer_list,
 dataset_mixer_list_splits, with_tracking, report_to, wandb_entity, push_to_hub,
 try_launch_beaker_eval_jobs, try_auto_save_to_beaker, do_not_randomize_output_dir,
 resume_from_checkpoint, dataset_local_cache_dir, dataset_cache_mode,
-no_push_to_hub, no_try_launch_beaker_eval_jobs, no_try_auto_save_to_beaker
+no_push_to_hub, no_try_launch_beaker_eval_jobs, no_try_auto_save_to_beaker,
+tokenized_data
 ```
 
-Use the `base_model`/`dataset` inputs, `output_path`, `dataset_mixer_list(_splits)`
+Use the `base_model`/`dataset`/`tokenized_dataset` inputs, `output_path`, `dataset_mixer_list(_splits)`
 or `clearml_*` instead. The step always passes `--push_to_hub false`,
 `--try_launch_beaker_eval_jobs false`, `--try_auto_save_to_beaker false`,
 `--do_not_randomize_output_dir` and `--dataset_cache_mode local`
@@ -229,6 +242,102 @@ The model is written to `<output_path>.partial` first. It is moved to `output_pa
 only after training saved a `config.json`. A run that saves no model registers
 nothing.
 
+Before the move, the step makes the saved model ready to serve. Each change is
+printed as an `openinstruct-sft: finalize:` line in the log:
+
+- **Weights in the base model's dtype.** FSDP saves its float32 master weights, so
+  a bf16 base model would come out twice the size, and vLLM serves float32
+  checkpoints in float16 by default. Floating-point tensors are cast to the dtype
+  the base model's `config.json` records, which is then written as both `dtype` and
+  `torch_dtype`. A base model that records no dtype keeps the saved weights.
+- **One copy of a tied embedding matrix.** With `tie_word_embeddings: true`, FSDP's
+  gathered state dict stores the shared matrix twice, as `lm_head.weight` and the
+  input embedding. A bit-identical `lm_head.weight` is dropped (205 MB of the
+  350m model). One that differs is refused: consumers of a tied config would use
+  the input embedding for both and serve a model that was not trained.
+- **RoPE settings at the top level of `config.json`.** transformers 5 writes them
+  only inside `rope_parameters`. vLLM and other consumers on the transformers 4
+  schema read the top-level `rope_theta`; without it, granite 4 is served at RoPE
+  base 10,000 instead of 10,000,000. Every numeric value in a nested
+  `*_parameters` dict is copied to the top level, and the nested dict is kept.
+  `use_cache` is turned back on, and keys holding transformers 5's `__float__`
+  value are dropped.
+- **Published tokenizer defaults.** `padding_side` is set to `right` (training
+  pads left), the load-time keys `is_local` and `local_files_only` are removed, and
+  `tokenizer.json`'s truncation and padding are cleared. `tokenizer_class` is kept
+  as the base model has it, except transformers 5's `TokenizersBackend`, which is
+  written as `PreTrainedTokenizerFast` so that transformers 4 can load it.
+
+These are the rules `space://steps/aux/hf-export` applies to a training
+checkpoint, so the output needs no export step. If the model cannot be finalized
+(for example, a nested RoPE value disagrees with the top-level one), the step
+fails and registers nothing.
+
+## Rungs: models mid-run
+
+`hf_rungs` makes the step register a servable model at named points of the run, so
+a target bound to one (an eval, say) runs while training continues. That is what a
+recipe needs to compare epochs or steps and decide where to stop.
+
+```yaml
+    train:
+      outputs:
+        model:
+          uri: "env:///shared/runs/sft-run1/model"
+          type: model
+        # One output per rung, named <output>_epoch_<N> (or _step_<N>).
+        model_epoch_1:
+          uri: "env://{{ binding.path }}"
+          type: model
+        model_epoch_2:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/openinstruct-sft
+          config:
+            openinstruct_sft_config:
+              output_path: /shared/runs/sft-run1/model
+              hf_rungs: "epoch:1,2"
+              rungs_path: /shared/runs/sft-run1/rungs
+              args:
+                num_train_epochs: 3
+    eval-epoch-1:
+      inputs:
+        model:
+          binding: train.model_epoch_1
+```
+
+- **What a rung is.** `epoch:<N>` is the model after N completed epochs, counted
+  from 1. `step:<N>` is the model after optimizer step N. One unit per run.
+- **How it is written.** At each rung every rank runs upstream's
+  `save_with_accelerate`, the same save the final model gets (FSDP and DeepSpeed
+  state are gathered the same way), into `<rungs_path>/epoch_<N>`, then writes
+  `COMPLETED` (the `--hf_rungs` patch, `patches/finetune_hf_rungs.py`). Training
+  waits for the save; each rung costs one full-model write.
+- **How it is registered.** A watcher in the run script sweeps `rungs_path` every
+  `rung_watch_interval_seconds`. For each rung with a `COMPLETED` file, it applies
+  the final model's finalize (dtype, tied head, RoPE, tokenizer; see above) and
+  prints `GB_ARTIFACT_ID:<output>_epoch_<N>`. The monitor reads it on its next log
+  retrieval (`log_retrieval_interval_seconds`), and a target bound to the rung is
+  dispatched while training goes on. A last sweep after training catches a rung the
+  watcher had not reached.
+- **Checked before training.** A malformed list is refused at step creation. A rung
+  past the end of the run (an epoch above `num_train_epochs`, a step above
+  `max_train_steps`) fails before the first training step.
+- **Checked after training.** A rung that was never written, or could not be
+  finalized, fails the step and the final model is not registered: a target bound
+  to a missing rung would otherwise wait forever. Rungs registered before a training
+  failure stay registered.
+- **Not `checkpointing_steps`.** Upstream's `--checkpointing_steps` saves training
+  state (`accelerator.save_state`), which no server loads, and its cleanup removes
+  only `output_path`'s checkpoints. Rungs are independent of it. `rungs_path` must
+  not overlap `output_path`, its `.partial` staging dir or the base model.
+- **On a retry.** Every run starts fresh, so a retried target clears `rungs_path`,
+  trains again and registers every rung again at the same paths. gbserver accepts
+  the re-registration within one build, and with `target_reuse_enabled` it reuses a
+  bound target that already succeeded instead of re-running it: such an eval keeps
+  the score of the previous attempt's weights.
+
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
@@ -334,7 +443,45 @@ To train on your own data, bind a `dataset` input and remove `dataset_mixer_list
           uri: hf:///datasets/my-org/my-sft-data
 ```
 
+## Pre-tokenized data, summed loss, FSDP and a chat-template file
+
+Four build-time patches (see the README's Patches section) add what recipes written
+for a forked `finetune.py` relied on. The fork's flags map onto this step as follows:
+
+| Fork flag | This step |
+|---|---|
+| `--tokenized_data <dir>` | the `tokenized_dataset` input |
+| `--reduce_loss sum` | `args.reduce_loss: sum` (default `mean`: upstream's per-token mean). `sum` adds the token losses of each micro-batch, ignoring `-100` labels; it is refused with `sequence_parallel_size > 1`, and with `use_liger_kernel: true` (liger's fused cross-entropy returns the mean and no logits; the fork turned the fused loss off instead) |
+| `--padfree` | `args.packing: true` (padding-free collator; it labels each sequence boundary `-100`, so `sum` stays per-sequence) |
+| `--chat_template <file>` | `chat_template_path` |
+| FSDP via accelerate | `accelerate_config: fsdp_full_shard.yaml` with `deepspeed_config: ""` |
+
+Example:
+
+```yaml
+      inputs:
+        base_model:
+          uri: $${BASE_MODEL_URI}
+        tokenized_dataset:
+          uri: $${TOKENIZED_DATA_URI}
+      config:
+        openinstruct_sft_config:
+          deepspeed_config: ""
+          accelerate_config: fsdp_full_shard.yaml
+          chat_template_path: $${CHAT_TEMPLATE_PATH}
+          args:
+            packing: true
+            reduce_loss: sum
+            max_seq_length: 4096
+```
+
 ## Notes and limitations
+
+- **Hybrid Mamba models and `packing`.** The image has no `mamba_ssm` or
+  `causal_conv1d` kernels, so a hybrid model's Mamba layers (Granite 4.0 "H"
+  models, for example) run transformers' slower PyTorch path, which does not keep
+  packed sequences apart. Leave `args.packing` off for such a model. Models whose
+  layers are all attention, such as the dense Granite 4.0 models, are unaffected.
 
 - **Single node only.** The step sets `single_node: true`, so gbserver refuses, when it
   creates the step, a resolved `num_nodes` other than 1 (`1.0` and `"01"` count as 1): of
@@ -346,10 +493,10 @@ To train on your own data, bind a `dataset` input and remove `dataset_mixer_list
   `26de99604002d6a7b25a2c5f2ee880e388a21dca`), so upstream changes do not reach you
   unannounced. The commit is recorded as the step metadata `open_instruct_commit`.
 - **A model without a chat template needs `args.chat_template_name`** (for example
-  `tulu`).
+  `tulu`) or a `chat_template_path`.
 - **Every run starts fresh.** There is no resume. `resume_from_checkpoint` is
   step-owned, and each run trains into a fresh staging dir, so a warm-cluster re-run
-  never resumes an earlier run.
+  never resumes an earlier run. `rungs_path` is cleared the same way.
 - **A gated model or dataset needs `HF_TOKEN`** in the step env (a space secret).
 - **Progress shows in the step status.** `finetune.py` logs a progress line every
   `args.logging_steps` steps. The step's monitor turns each one into a `RUNNING`

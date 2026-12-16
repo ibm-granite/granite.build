@@ -62,6 +62,8 @@
 #   IMAGE_NAME     image repository          (default: steps/<step path>/<env>, one per step)
 #   IMAGE_VERSION  version part of the tag   (default: git short SHA, else "latest")
 #   IMAGE_TAG      image tag                 (default: $(IMAGE_VERSION))
+#   IMAGE_REVISION the image's org.opencontainers.image.revision label (default:
+#                  the git HEAD sha, with -dirty when this step's dir has changes)
 #   QUAY_API_TOKEN quay.io OAuth token in the ENVIRONMENT; publish-image creates a new
 #                  repository public with it (default: unset, no API call)
 #   STEP_ENV    step's environment segment      (default: this Makefile's dir name)
@@ -124,6 +126,11 @@ IMAGE_NAME    ?= steps/$(STEP_PATH)/$(STEP_ENV)
 # Makefile, e.g. IMAGE_VERSION ?= 0.1.0.
 IMAGE_VERSION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo latest)
 IMAGE_TAG     ?= $(IMAGE_VERSION)
+# The commit an image was built from, as its OCI revision label, so a pinned tag
+# can be traced back to its sources (`podman image inspect --format
+# '{{ index .Labels "org.opencontainers.image.revision" }}'`). -dirty: the step's
+# directory had uncommitted changes, so the commit alone does not reproduce it.
+IMAGE_REVISION ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)$(if $(shell git status --porcelain -- . 2>/dev/null),-dirty)
 
 # Registry host (e.g. quay.io) parsed from REGISTRY (quay.io/my-org) — this is
 # what `docker login` authenticates against. Used only by publish-image's
@@ -399,7 +406,7 @@ help:
 image:
 ifeq ($(STEP_USES_IMAGE),true)
 	$(call require-image-tag)
-	$(DOCKER) build --platform $(PLATFORM) -f $(DOCKERFILE) . -t $(IMAGE_REF)
+	$(DOCKER) build --platform $(PLATFORM) --label org.opencontainers.image.revision=$(IMAGE_REVISION) -f $(DOCKERFILE) . -t $(IMAGE_REF)
 else
 	@echo "[$(STEP_NAME)] no $(DOCKERFILE) found; no custom image to build."
 endif

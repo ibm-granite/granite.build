@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Smoke layer for recipes/post-training/sft and rl: the whole graph in minutes.
+# Pass it LAST, after the catalog layer (and for rl, after the task layer):
+#
+#   gb build start -f recipes/post-training/sft/build.yaml \
+#     --param-file <site.yaml> \
+#     --param-file recipes/post-training/models/granite4-350m.yaml \
+#     --param-file recipes/post-training/eval-catalog.yaml \
+#     --param-file recipes/post-training/smoke.yaml \
+#     --param OUTPUT_ROOT=/shared/runs/sft-smoke-$(date +%Y%m%d-%H%M)
+#
+#   gb build start -f recipes/post-training/rl/build.yaml \
+#     --param-file <site.yaml> \
+#     --param-file recipes/post-training/models/granite4-350m.yaml \
+#     --param-file recipes/post-training/eval-catalog.yaml \
+#     --param-file recipes/post-training/tasks/<if|identity>.yaml \
+#     --param-file recipes/post-training/smoke.yaml \
+#     --param OUTPUT_ROOT=/shared/runs/rl-smoke-$(date +%Y%m%d-%H%M)
+#
+# Four optimizer steps (sft: on 64 samples; rl: 32 rollouts each), with a rung at
+# steps 2 and 4, each scored on the smoke set (one cheap entry per family the
+# recipe must prove, including the judge's self-check) at two examples per task.
+# The scores mean nothing; the run is green when eval-results is, which needs a
+# real result from every eval.
+#
+# Every key is a recipe parameter of sft or rl, or a task-layer key; a recipe
+# ignores the others. sft-eval's and rl-eval's smoke is --param EVAL_SET=smoke
+# --param LIMIT=2.
+
+# ─── Both ─────────────────────────────────────────────────────────────
+EVAL_RUNGS: "step:2,4"
+EVAL_SET: "smoke"
+LIMIT: 2
+
+# ─── sft ──────────────────────────────────────────────────────────────
+NUM_EPOCHS: 1
+MAX_TRAIN_STEPS: 4
+MAX_TRAIN_SAMPLES: 64
+
+# ─── rl ───────────────────────────────────────────────────────────────
+# 128 // (8 * 4) = 4 GRPO steps on two GPUs (one learner, one vLLM engine), with
+# short replies. The servers stop after four hours even if teardown never runs.
+TOTAL_EPISODES: 128
+NUM_UNIQUE_PROMPTS_ROLLOUT: 8
+NUM_SAMPLES_PER_PROMPT_ROLLOUT: 4
+RESPONSE_LENGTH: 512
+PACK_LENGTH: 1024
+REF_POLICY_UPDATE_FREQ: 2
+RL_GPUS: 2
+RL_MEMORY: 256
+SERVER_MAX_LIFETIME_SECONDS: 14400

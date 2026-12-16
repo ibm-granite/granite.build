@@ -10,11 +10,6 @@ over **SSH** (login nodes), staging job scripts and assets to a remote workspace
 log to emit build events. This is the *native* LSF path — gbserver builds and submits the `bsub`
 command itself.
 
-> LSF can also be reached **through SkyPilot** ([skypilot-lsf.md](skypilot-lsf.md)), where SkyPilot's
-> LSF provisioner submits the job. Use the native `Lsf` type when you want gbserver's SSH workspace
-> management and `bsub` lifecycle directly; use SkyPilot-LSF for a single environment definition that
-> shares a launcher shape with other clouds.
-
 The implementation is [`Lsf`](../../src/gbserver/environment/lsf.py).
 
 ## Templated environment
@@ -290,6 +285,5 @@ environment_configs:
 ## See also
 
 - [Environments overview](README.md) and the shared [event_configs schema](README.md#event_configs--log-line-parsing-rules)
-- [SkyPilot on LSF](skypilot-lsf.md) — the same cluster, fronted by SkyPilot
 - [Build retry](../builds/build-retry.md)
 - [Troubleshooting](../help/troubleshooting.md)

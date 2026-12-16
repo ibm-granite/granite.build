@@ -249,10 +249,9 @@ steps:
         command: "python train.py --reward-url {{ bindings.rm_url.binding.state }}"
 ```
 
-Reference definitions that show both variants in real use:
+A reference definition that shows both rules in real use:
 
 - [`builtins/monitors/bash/monitor.yaml`](../../src/gbserver/builtins/monitors/bash/monitor.yaml) — the shared bash monitor, carrying the `GB_ARTIFACT_PATH` and `GB_ARTIFACT_STATE` rules (dual-accepting the legacy `LLMB_` prefix) side by side. The [`builtins/steps/bash/command/step.yaml`](../../src/gbserver/builtins/steps/bash/command/step.yaml) step references it with `ref: space://monitors/bash`.
-- [`skypilot/.../rm-server/step.yaml`](../../configurations/templates/environments/skypilot-lsf/steps/rm-server/step.yaml) — a long-lived service that keeps its monitor **inline** (its startup-log scraping is bespoke) and publishes its URL as a `mem://` `state` binding.
 
 ## Per-environment monitor behaviour
 

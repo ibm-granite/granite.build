@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`recipes/post-training/` (part of #943)**: four model-agnostic SLURM recipes. `sft`
+  trains with `openinstruct-sft` and can evaluate step or epoch rungs while training
+  continues; `sft-eval` evaluates a Hub model, a model directory or an earlier run's rungs;
+  `rl` runs GRPO with `openinstruct-rl` against the `rm-server` and, for IFRL, the
+  `code-server` SERVICE steps, and tears both down; `rl-eval` evaluates RL checkpoints. A
+  build is the recipe's `parameters.yaml` plus `--param-file` layers (site, model, eval
+  catalog, task, smoke), each key in exactly one layer. `OUTPUT_ROOT` is required and new
+  per run. Each recipe ends in an `eval-results` target that fails unless every eval left a
+  result. The eval catalog moves here from `recipes/granite4-350m/eval-catalog.yaml`.
+- **`openinstruct-rl` step (#734)**, `space://steps/train/openinstruct-rl`: GRPO with upstream
+  Open-Instruct `grpo_fast` at a pinned commit, in a sibling image of `openinstruct-sft`
+  (`quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:<version>`). Build-time patches
+  add reward-model verifiers, a chat-template file, full flag names only, and both
+  servers' bearer tokens. The run script converts native or fork-format data, registers
+  HF-format rungs mid-run and finalizes the model. Build test on SLURM.
+- **`rm-server` and `code-server` steps**, `space://steps/serve/{rm-server,code-server}`: SLURM
+  SERVICE steps that publish their URL as a `mem://` value for consumers to bind, with a
+  `max_lifetime_seconds` backstop. Both servers require a bearer token, which each writes to
+  a 0600 file on shared storage and publishes as an output for the trainer to bind (the
+  rm-server's file name is random, so two rm-servers of one build keep their own). On a
+  timeout, the stop file, a signal or the server's own exit, the server's process group
+  gets TERM, then KILL after `SERVICE_KILL_GRACE` seconds. Build tests on SLURM.
+
 - **`olmes` eval family (#1010)**, `space://steps/eval/olmes`: a bridge to upstream OLMES at a
   pinned commit, in a hash-locked side venv and its own GPU image. It runs MultiPL-E (sh, cpp,
   java, js, rs), deepmind-math, gsm-symbolic, minerva-math and cruxeval. minerva-math runs here
@@ -1067,6 +1090,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **SkyPilot-LSF (part of #943, #741)**: every `recipes/granite4-350m/lsf/` recipe (the SFT,
+  RL and eval recipes, `bcb-server` and `export-results`), the `skypilot-lsf` environment
+  template with its own steps (`openinstruct-sft`, `openinstruct-rl`, `rm-server`,
+  `code-server`, `bcb-server`), and `docs/environments/skypilot-lsf.md`. Use the
+  `recipes/post-training/` recipes on SLURM. The native `Lsf` environment template and its
+  `command` step stay.
+
 - **The LSF job wrapper's helm values merge (#1031).** Every LSF step merged its values files
   into `output-values.yaml`, which nothing read, in a conda env
   (`LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`) that defaulted to a path on one cluster. The
@@ -1551,6 +1581,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty, wrong answers.
 
 ### Security
+
+- **openinstruct-sft and openinstruct-rl images: hashed overrides and a HIGH gate (part of
+  #943).** The security pins on top of upstream's lock are installed from a compiled,
+  hash-checked `requirements-overrides.txt` (`--no-deps --require-hashes`) instead of by
+  version; `make overrides` regenerates it. `litellm` moves to 1.100.4 (GHSA-g5ff-637f-6q2m,
+  GHSA-7hp6-4w63-5g45, GHSA-3cv6-jpf6-8222), with `openai`, `boto3` and `pydantic-settings`
+  at the versions it needs; `aiohttp` to 3.14.4 and `cryptography` to 50.0.0 (twelve and
+  three HIGH advisories); and the `opentelemetry` packages to the versions wandb 0.31.2 needs.
+  `make scan-image` also fails on a fixable HIGH outside `scan-ignore` and a reviewed
+  `scan-baseline` of the existing backlog (#567). New tags `oi-v0.3.0-15` (SFT) and
+  `oi-v0.3.0-7` (RL). Step images record their source commit in the
+  `org.opencontainers.image.revision` label.
 
 - **datamodel-code-generator 0.25.7 → 0.84.0 in both bfcl venvs (#237).** bfcl-eval pins 0.25.7,
   under 8 fixable HIGH advisories (fixed by 0.81.0); the job venv overrides it

@@ -47,10 +47,9 @@ configurations/
 │       ├── skypilot-slurm/              # -> space://home/environments/skypilot-slurm
 │       │   ├── environment.yaml         # the template ($${KEY} placeholders)
 │       │   └── example-parameters.yaml  # every key, with fake values
-│       └── skypilot-lsf/                # -> space://home/environments/skypilot-lsf
+│       └── lsf/                         # -> space://home/environments/lsf (native type: Lsf)
 │           ├── environment.yaml
-│           ├── example-parameters.yaml
-│           └── steps/<name>/step.yaml   # copied beside the rendered env: its own steps
+│           └── example-parameters.yaml
 └── spaces/
     └── local/                       # user-facing local/public/standalone space
         └── space.yaml               # name: public, base_uris: [file://../../assets,

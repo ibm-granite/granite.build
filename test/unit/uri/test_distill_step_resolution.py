@@ -6,7 +6,7 @@
 resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
-lived only under ``home/environments/skypilot-lsf/steps/`` (plus AWS variants of the
+lived only under the since-removed SkyPilot-LSF environment's ``steps/`` (plus AWS variants of the
 two evals under ``skypilot/aws/steps/``). Neither is an ancestor of a SLURM env,
 so env-class-match chose between them and its lexicographic tie-break picked the
 AWS evals (``infra: aws/us-east-2``) for SLURM.
@@ -42,7 +42,6 @@ EXPECTED = {
     # ancestor-walk from the env dir up to skypilot/steps/.
     "slurm": _SHARED_ALL,
     "local": _SHARED_ALL,
-    "lsf": _SHARED_ALL,
     "kubernetes": _SHARED_ALL,
     "aws": _SHARED_ALL,
 }
@@ -92,10 +91,9 @@ def local_overlay(tmp_path: Path) -> Path:
     render_templated_env(
         "skypilot-slurm", assets / "environments/skypilot-local/test-slurm"
     )
-    # The templated environments (make templated-envs), rendered from their
+    # The templated environment (make templated-envs), rendered from its
     # example parameters into the home assets' home/environments/.
-    for name in ("skypilot-slurm", "skypilot-lsf"):
-        render_templated_env(name, assets / "home/environments" / name)
+    render_templated_env("skypilot-slurm", assets / "home/environments/skypilot-slurm")
     return assets
 
 
@@ -110,7 +108,6 @@ def _setup(env_key: str, overlay: Optional[Path]) -> Path:
     assert overlay is not None
     return {
         "slurm": overlay / "home/environments/skypilot-slurm",
-        "lsf": overlay / "home/environments/skypilot-lsf",
         "aws": SKY / "aws",
         "kubernetes": SKY / "kubernetes",
     }[env_key]

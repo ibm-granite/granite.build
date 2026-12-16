@@ -1,0 +1,65 @@
+# sft: the experiment's knobs. Nothing about the site, nothing about the model.
+#
+# Layers, in order: this file, then your site file, the model layer and the
+# catalog layer (--param-file each), then any --param. A key here may not also be
+# defined in the site file or the model layer. Values from --param arrive as
+# STRINGS; mappings (SFT_EXTRA_ARGS) can only come from a file.
+#
+# OUTPUT_ROOT is not here on purpose: it is set per run, on the command line, and
+# the render refuses a build without it.
+
+# ─── Environment ──────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment (its SKYPILOT_SLURM_ENVIRONMENT_URI
+# variable). Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+
+# ─── Training ─────────────────────────────────────────────────────────
+NUM_EPOCHS: 2
+# Stop after this many optimizer steps, or train on only this many samples (smoke
+# knobs). Empty: the whole dataset for NUM_EPOCHS.
+MAX_TRAIN_STEPS: ""
+MAX_TRAIN_SAMPLES: ""
+PER_DEVICE_BATCH_SIZE: 4
+GRADIENT_ACCUMULATION_STEPS: 2
+LEARNING_RATE: 1.0e-5
+LR_SCHEDULER_TYPE: "linear"
+WARMUP_RATIO: 0.03
+WEIGHT_DECAY: 0.0
+CLIP_GRAD_NORM: 1.0
+MIXED_PRECISION: "bf16"
+SEED: 123
+LOGGING_STEPS: 1
+# Any other finetune.py flag, as {flag: value}. A flag the recipe already sets from
+# a parameter above is refused; change that parameter instead.
+SFT_EXTRA_ARGS: {}
+# ClearML: auto (on when the step env has the CLEARML_API_* credentials), true or
+# false.
+CLEARML_ENABLED: "auto"
+# Host memory in GB of the training job.
+SFT_MEMORY: 512
+
+# ─── Rungs ────────────────────────────────────────────────────────────
+# "epoch:1,2,3" or "step:500,1000": save a servable model at each, mid-run, and
+# evaluate those instead of the final model. Empty: evaluate the final model.
+EVAL_RUNGS: ""
+
+# ─── Evals ────────────────────────────────────────────────────────────
+# A comma list of EVAL_SETS and EVAL_CATALOG names from the catalog layer
+# (../eval-catalog.yaml). Empty: train only.
+EVAL_SET: ""
+# Smoke knob: only the first N examples of each task. Empty is the full benchmark.
+LIMIT: ""
+# Host memory in GB of a GPU eval job (one GPU each), of the CPU score half of a
+# split entry, and of the unitxt job.
+EVAL_MEMORY: 256
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
+UNITXT_MEMORY: 64
+# The results check: one CPU, enough memory to read JSON.
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8
+
+# ─── Retries and the monitor ──────────────────────────────────────────
+MAX_RETRIES: 5
+POLL_INTERVAL_SECONDS: 60
+LOG_RETRIEVAL_INTERVAL_SECONDS: 60

@@ -2,12 +2,17 @@
 
 """The image's venv holds the versions the Dockerfile installs on top of the lock.
 
-The post-`uv sync` installs (clearml and the security pins) are pinned on the
-command line, outside upstream's lock, so nothing else checks what they resolved
-to. They skip where the image's venv is absent (the repo venv). Run them in the
-image, with this step directory mounted, after a build:
+The post-`uv sync` install is requirements-overrides.txt (clearml, the security
+pins and what they need), hashed and with --no-deps: nothing resolves at build
+time, so these check that every compiled version is the one installed, and that
+the venv as a whole is consistent (`uv pip check`), which is what says the
+compiled delta missed nothing. The Dockerfile also deletes wandb's wandb-core binary, and the tracking path
+the step runs must work without it. They skip where the image's venv is absent
+(the repo venv). Run them in the image, with this step directory mounted, after a
+build:
 
-    podman run --rm --platform linux/amd64 --entrypoint bash \\
+    podman run --rm --platform linux/amd64 --security-opt label=disable \\
+      --entrypoint bash \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
       -c 'python -m pytest -p no:cacheprovider /step/test/test_image_pins_in_image.py'
 
@@ -19,6 +24,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 import pytest
@@ -27,18 +33,14 @@ _STEP_DIR = pathlib.Path(__file__).resolve().parents[1]
 _OI_HOME = pathlib.Path(os.environ.get("OPEN_INSTRUCT_HOME", "/opt/open-instruct"))
 _VENV = _OI_HOME / ".venv"
 
-# Every "name==version" on the Dockerfile's `uv pip install --python .venv/bin/python`
-# commands (the continuation lines included), and only those: a quoted pin elsewhere in
-# the file, or chained with && or ; after the command, is for another interpreter and
-# is not expected in this venv.
-_INSTALL_COMMAND = re.compile(
-    r"uv pip install --python \.venv/bin/python((?:[^\n\\&;]|\\\n|&(?!&))*)"
+# Every "name==version" in the compiled overrides the Dockerfile installs.
+_PINS = dict(
+    re.findall(
+        r"^([A-Za-z0-9_.-]+)==(\S+) \\$",
+        (_STEP_DIR / "requirements-overrides.txt").read_text(),
+        re.M,
+    )
 )
-_PINS = {
-    name: version
-    for command in _INSTALL_COMMAND.findall((_STEP_DIR / "Dockerfile").read_text())
-    for name, version in re.findall(r'"([A-Za-z0-9_.-]+)==([0-9][^"]*)"', command)
-}
 
 
 def _security_patches():
@@ -61,12 +63,32 @@ def test_runs_in_the_image_venv():
     assert pathlib.Path(sys.prefix).resolve() == _VENV.resolve()
 
 
-def test_pins_parsed_from_the_dockerfile():
-    # The regex found exactly the security pins plus clearml: no more, none missed.
+def test_pins_parsed_from_the_overrides():
+    # The compiled file holds the security pins and clearml (and what they need).
     patches = _security_patches()
-    assert set(_PINS) == set(patches) | {"clearml"}
+    assert set(patches) | {"clearml"} <= set(_PINS)
     for pkg, version in patches.items():
         assert _PINS[pkg] == version, pkg
+
+
+def test_the_venv_is_consistent():
+    uv = pathlib.Path("/usr/local/bin/uv")
+    if not uv.is_file():
+        pytest.skip("no uv at /usr/local/bin/uv")
+    p = subprocess.run(
+        [str(uv), "pip", "check", "--python", sys.executable],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if p.returncode == 0:
+        return
+    # vllm is uninstalled on purpose (test_vllm_removed), so a package requiring it
+    # is reported; any other line is a gap in the compiled overrides.
+    out = p.stdout + p.stderr
+    reports = [ln.strip() for ln in out.splitlines() if "requires" in ln]
+    assert reports, out
+    assert all("`vllm" in ln for ln in reports), out
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))
@@ -74,6 +96,76 @@ def test_pinned_version_installed(pkg):
     assert importlib.metadata.version(pkg) == _PINS[pkg]
 
 
+def test_ray_vendored_aiohttp_removed():
+    import ray
+
+    agent = (
+        pathlib.Path(ray.__file__).parent
+        / "_private/runtime_env/agent/thirdparty_files"
+    )
+    assert agent.is_dir()
+    assert not list(agent.glob("aiohttp*"))
+
+
 def test_vllm_removed():
     with pytest.raises(importlib.metadata.PackageNotFoundError):
         importlib.metadata.version("vllm")
+
+
+# finetune.py's tracker sequence with ClearML on (openinstruct_sft_run.sh passes
+# --with_tracking --report_to wandb clearml --wandb_entity none): accelerate's wandb
+# and clearml trackers, init_trackers with finetune.py's init_kwargs, the wandb run's
+# URL, a few logs, end_training. With ClearML off the step passes no tracking flags,
+# so no tracker starts.
+_TRACKING_RUN = """
+import pathlib, wandb
+from accelerate import Accelerator
+assert not (pathlib.Path(wandb.__file__).parent / "bin" / "wandb-core").exists()
+acc = Accelerator(log_with=["wandb", "clearml"])
+acc.init_trackers(
+    "open_instruct_internal",
+    {"learning_rate": 2e-5},
+    init_kwargs={"wandb": {"name": "exp", "entity": "none", "tags": ["exp"]}},
+)
+print("url", acc.get_tracker("wandb").run.url)
+for step in range(1, 4):
+    acc.log({"train/loss": 1.0 / step}, step=step)
+acc.end_training()
+"""
+
+
+def test_wandb_core_binary_deleted():
+    import wandb
+
+    assert not (pathlib.Path(wandb.__file__).parent / "bin" / "wandb-core").exists()
+
+
+def test_disabled_wandb_next_to_clearml_runs_without_wandb_core(tmp_path):
+    # The step always exports WANDB_MODE=disabled; ClearML runs offline here.
+    if pathlib.Path(sys.prefix).resolve() != _VENV.resolve():
+        pytest.skip(f"not the image's venv (sys.prefix {sys.prefix})")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path),
+        "WANDB_MODE": "disabled",
+        "CLEARML_OFFLINE_MODE": "1",
+        "CLEARML_PROJECT": "openinstruct-sft",
+        "CLEARML_TASK": "finetune",
+        "CUDA_VISIBLE_DEVICES": "",
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", _TRACKING_RUN],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "url None" in out.stdout.splitlines()
+    # ClearML's offline session recorded the loss.
+    sessions = list((tmp_path / ".clearml/cache/offline").glob("*.zip"))
+    assert len(sessions) == 1
+    import zipfile
+
+    with zipfile.ZipFile(sessions[0]) as z:
+        assert b"train/loss" in z.read("metrics.jsonl")
