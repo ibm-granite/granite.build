@@ -28,6 +28,11 @@ def _jsonl(path: pathlib.Path, rows) -> pathlib.Path:
     return path
 
 
+def _grpo_prompt(messages):
+    """The prompt grpo_fast's rlvr_tokenize_v1 (open-instruct 26de9960) takes."""
+    return messages if len(messages) == 1 else messages[:-1]
+
+
 def _convert(tmp_path, rows, *argv):
     src = _jsonl(tmp_path / "in.jsonl", rows)
     out = tmp_path / "out.jsonl"
@@ -97,6 +102,25 @@ class TestNative:
             tmp_path, [{"messages": msgs, "ground_truth": "1", "dataset": "gsm8k"}]
         )
         assert rows[0]["messages"] == msgs[:1]
+
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            [{"role": "user", "content": "q"}],
+            [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}],
+            [
+                {"role": "user", "content": "q1"},
+                {"role": "assistant", "content": "a1"},
+                {"role": "user", "content": "q2"},
+            ],
+        ],
+    )
+    def test_grpo_fast_reads_back_the_whole_prompt(self, tmp_path, prompt):
+        msgs = [*prompt, {"role": "assistant", "content": "reply"}]
+        rc, rows = _convert(
+            tmp_path, [{"messages": msgs, "ground_truth": "1", "dataset": "gsm8k"}]
+        )
+        assert rc == 0 and _grpo_prompt(rows[0]["messages"]) == prompt
 
     def test_add_general_reward(self, tmp_path):
         rc, rows = _convert(
@@ -230,7 +254,9 @@ class TestFork:
         assert rc == 0
         # Identity replaces the general reward; the policy's prompt is unchanged.
         assert rows[0]["dataset"] == ["general_identity_rm"]
-        assert rows[0]["messages"] == row["messages"]
+        # grpo_fast cuts the last message: the placeholder reply, not the question.
+        assert rows[0]["messages"] == [*row["messages"], data.PLACEHOLDER_REPLY]
+        assert _grpo_prompt(rows[0]["messages"]) == row["messages"]
         label = json.loads(rows[0]["ground_truth"][0])
         assert label == {
             "messages": [

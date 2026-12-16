@@ -89,7 +89,10 @@ grpo_fast trains on rows of `messages` (the prompt; a trailing assistant reply i
 dropped), `ground_truth` and `dataset` (the verifier that scores the reply against
 that ground truth). Both may be lists, one label per verifier, and the rewards are
 summed. The step converts a bound `dataset` into one JSONL file of such rows, with
-every label as a string (a code row's list of tests becomes its JSON).
+every label as a string (a code row's list of tests becomes its JSON). grpo_fast
+takes every message but the last as the prompt when a row has more than one, so the
+step ends each such prompt with an empty assistant reply for it to drop: a
+`[system, user]` prompt keeps its question.
 
 `dataset_format: native` takes rows already in that format, such as
 `allenai/RLVR-GSM` (`dataset: gsm8k`) or a code-RL set (`dataset: code`, the
