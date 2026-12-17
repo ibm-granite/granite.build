@@ -7,12 +7,13 @@ A fixture's build.yaml names its pushed datasets with two placeholders:
   ``hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/<name>___GBTEST_HF_PUSH_RUN__``
 
 Before the build runs, :class:`HfPushCleanupMixin` replaces them with the push
-org (``GBTEST_HF_PUSH_ORG``, default ``ibm-research`` — the org the nightly's
-token writes, as the slurm tests' pushes do) and a fresh per-run suffix, and runs
-the rendered copy. So the test knows each dataset's exact id: after a successful
-build it asserts each one exists — proof the push landed, not just that the push
-step exited 0 — and, pass or fail, it deletes whichever exist, so runs do not pile
-datasets up in the org.
+org (``GBTEST_HF_PUSH_ORG``) and a fresh per-run suffix, and runs the rendered
+copy. There is no default org: the variable is required to run these tests, and
+they skip — naming it — when it is unset or empty, so no build ever pushes to an
+org baked into the repo. Knowing each dataset's exact id, the test then asserts
+after a successful build that each one exists — proof the push landed, not just
+that the push step exited 0 — and, pass or fail, it deletes whichever exist, so
+runs do not pile datasets up in the org.
 
 Pushing needs an ``HF_TOKEN`` that can write the org, and deleting needs one that
 can delete there. Locally, to push to your own namespace with your own token::
@@ -28,24 +29,29 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Self
+from typing import Optional, Self
 
+import pytest
 from libgbtest.buildrunner.buildtest import AbstractYamlBuildRunnerTest
 
 logger = logging.getLogger(__name__)
 
 ENV_VAR_GBTEST_HF_PUSH_ORG = "GBTEST_HF_PUSH_ORG"
-DEFAULT_GBTEST_HF_PUSH_ORG = "ibm-research"
 
 ORG_PLACEHOLDER = "__GBTEST_HF_PUSH_ORG__"
 RUN_PLACEHOLDER = "__GBTEST_HF_PUSH_RUN__"
 
+SKIP_REASON_NO_PUSH_ORG = (
+    "GBTEST_HF_PUSH_ORG is not set: set it to a Hugging Face org or user "
+    "your HF_TOKEN can write to run this HF-push build test"
+)
+
 _DATASET_URI = re.compile(r"hf://huggingface\.co/datasets/([\w.-]+/[\w.-]+)")
 
 
-def hf_push_org() -> str:
-    """The HF org (or user namespace) the fixtures push to."""
-    return os.environ.get(ENV_VAR_GBTEST_HF_PUSH_ORG) or DEFAULT_GBTEST_HF_PUSH_ORG
+def hf_push_org() -> Optional[str]:
+    """The HF org (or user namespace) the fixtures push to, or None when unset."""
+    return os.environ.get(ENV_VAR_GBTEST_HF_PUSH_ORG, "").strip() or None
 
 
 def render_push_build_yaml(src: Path, dest_dir: Path) -> tuple[Path, list[str]]:
@@ -55,10 +61,15 @@ def render_push_build_yaml(src: Path, dest_dir: Path) -> tuple[Path, list[str]]:
     :param dest_dir: Directory for the rendered copy.
     :returns: The rendered build.yaml and the dataset ids it pushes to.
     :raises AssertionError: If ``src`` pushes to no placeholder-named dataset.
+    :raises Skipped: If ``GBTEST_HF_PUSH_ORG`` is unset or empty — before any
+        rendering or build launch, so the test never pushes to a baked-in org.
     """
+    org = hf_push_org()
+    if org is None:
+        pytest.skip(SKIP_REASON_NO_PUSH_ORG)
     text = src.read_text(encoding="utf-8")
     run = uuid.uuid4().hex[:8]
-    text = text.replace(ORG_PLACEHOLDER, hf_push_org()).replace(RUN_PLACEHOLDER, run)
+    text = text.replace(ORG_PLACEHOLDER, org).replace(RUN_PLACEHOLDER, run)
     repos = sorted({m for m in _DATASET_URI.findall(text) if m.endswith(run)})
     assert repos, f"{src} has no hf:// dataset output named with {RUN_PLACEHOLDER}"
     dest = dest_dir / src.name

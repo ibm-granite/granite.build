@@ -294,6 +294,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **HF-push build tests need `GBTEST_HF_PUSH_ORG`**: build tests that push datasets to the
+  Hugging Face Hub no longer default their target org to a fixed one in the repo. The
+  `GBTEST_HF_PUSH_ORG` environment variable is now required to run them, and they skip with a
+  reason naming it when it is unset, so they no longer push to an org baked into the public
+  repo. (The AWS build tests are unchanged: they push to the test account's own
+  `granite-build-test` user namespace, which their HF token owns.)
+  The fixtures that pushed to a fixed org name it with the per-run `__GBTEST_HF_PUSH_ORG__` /
+  `__GBTEST_HF_PUSH_RUN__` placeholders instead, and the nightly workflow passes the org as a
+  repository variable. Set it locally to an org or user your `HF_TOKEN` can write.
 - **`test/integration/standalone/` is flattened into `test/integration/` (#975).** With the `ibm/`
   tree gone (#962), the `standalone/` level no longer separated anything, so `api/`,
   `buildrunner/`, `buildwatcher/`, `lineage/`, `node_health/` and `utils/` now sit directly under

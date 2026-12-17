@@ -30,8 +30,8 @@ not at containerization.
 
 **Read-only HF.** The hf:// input is pulled (its own step on slurm — the pull is
 not inline as it is on aws) and the output is a terminal ``env://``, so buildrunner
-queues an hfpull and NO hfpush. Unlike 1step/2target, which push to an
-ibm-research dataset repo, this needs only a READ-scoped HF_TOKEN.
+queues an hfpull and NO hfpush. Unlike 1step/2target, which push to the
+``GBTEST_HF_PUSH_ORG`` org (required for them), this needs only a READ-scoped HF_TOKEN.
 
 **It is slow.** The ``[pii-redactor]`` extra resolves to 125 packages including
 torch, flair, and presidio, and the transform downloads a flair NER model on first

@@ -24,8 +24,8 @@ source tree. That environment logs in as the site's user with the key in the spa
 secret its parameter file's ``SSH_KEY_SECRET`` names (``CLUSTER_SSH_PRIVATE_KEY`` in
 the example parameters), created once in the local space
 (``gb secret create CLUSTER_SSH_PRIVATE_KEY --from-file ~/.ssh/<cluster>.key``). It
-also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (default
-ibm-research).
+also needs an ``HF_TOKEN`` that can write ``GBTEST_HF_PUSH_ORG`` (required to
+run this test — it skips when the variable is unset).
 
 A templated cluster reached through the local space, so marked ``templated_cluster``;
 extended suite only. Skips in CI/CD, and unless the local space holds the secret the

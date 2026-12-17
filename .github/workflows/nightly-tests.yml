@@ -101,6 +101,8 @@ jobs:
       - name: Run extended tests
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          # Org the HF-push tests push to; they skip when this repo variable is unset.
+          GBTEST_HF_PUSH_ORG: ${{ vars.GBTEST_HF_PUSH_ORG }}
         run: make extended-tests
 
       # The SkyPilot API server logs only here.

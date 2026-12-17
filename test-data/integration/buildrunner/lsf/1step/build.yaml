@@ -10,7 +10,8 @@ granite.build:
   # REAL HuggingFace pull and push steps around the command: the input is downloaded
   # into the environment's hf cache_path on the shared filesystem and bound, and the
   # command must write a real file for its output to be pushed (hfpush refuses an
-  # empty or missing source). Requires HF_TOKEN with write access to the output repo.
+  # empty or missing source). Requires HF_TOKEN with write access to the
+  # GBTEST_HF_PUSH_ORG output repo (no default org; the test skips without it).
   targets:
     lsf-run:
       environment_uri: space://home/environments/lsf
@@ -18,8 +19,11 @@ granite.build:
         hf_input:
           uri: hf:///datasets/ibm-research/vira-intents-live
       outputs:
+        # HfPushCleanupMixin (libgbtest.hfpush) fills in the __GBTEST_HF_PUSH_*__
+        # tokens per run (org from the required GBTEST_HF_PUSH_ORG), checks the
+        # push landed, and deletes the dataset.
         hf_output:
-          uri: hf://huggingface.co/datasets/ibm-research/test-output1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/test-output1___GBTEST_HF_PUSH_RUN__
           type: fileset
       steps:
         - step_uri: space://steps/command

@@ -15,8 +15,8 @@ docker:<image>), the SLURM containerized path that needs the Pyxis SPANK plugin
 the site provides.
 
 Because the hf:// URIs drive live HuggingFace pulls/pushes (real files, real
-uploads to ibm-research), this is @extended_testing_only and needs HF_TOKEN with
-write access to the output repos.
+uploads to GBTEST_HF_PUSH_ORG — required, the test skips without it), this is
+@extended_testing_only and needs HF_TOKEN with write access to the output repos.
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
@@ -30,6 +30,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.hfpush import HfPushCleanupMixin
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
@@ -54,7 +55,9 @@ pytestmark = pytest.mark.templated_cluster
 @requires_env("HF_TOKEN")
 # above buildtest.yaml's timeout_minutes (45); pyproject's global 1200s would kill it first
 @pytest.mark.timeout(3000)
-class TestSkypilotSlurmTemplated2Target(AbstractYamlBuildRunnerTest):
+class TestSkypilotSlurmTemplated2Target(
+    HfPushCleanupMixin, AbstractYamlBuildRunnerTest
+):
     """Two hf:// command targets on the site's SLURM; target 2 binds target 1's output."""
 
     def _get_yaml_spec_dir(self) -> Path:

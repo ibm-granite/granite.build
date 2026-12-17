@@ -25,18 +25,21 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.hfpush import HfPushCleanupMixin
 
 pytestmark = pytest.mark.skypilot_integration
 
 
 # Real-infra build test (launches a SLURM job via Skypilot) — only run in the
-# extended suite (make extended-tests), not the fast quick-tests suite.
+# extended suite (make extended-tests), not the fast quick-tests suite. The
+# hf:// outputs are pushed to GBTEST_HF_PUSH_ORG (required; the test skips
+# without it) and deleted afterwards by HfPushCleanupMixin.
 @extended_testing_only
 @pytest.mark.skipif(
     not _slurm_cluster_reachable(),
     reason="Docker SLURM cluster not reachable (run: make slurm-setup)",
 )
-class TestSkypilotSlurm1Step(AbstractYamlBuildRunnerTest):
+class TestSkypilotSlurm1Step(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """HF input -> command step on slurm via Skypilot -> HF output."""
 
     def _get_yaml_spec_dir(self) -> Path:

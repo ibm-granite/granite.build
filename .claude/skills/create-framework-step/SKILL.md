@@ -180,7 +180,8 @@ End with this report. Build the placeholder lines from `grep -rn FIXME steps/<pa
    6. **Pick test data**: replace each `uri: FIXME` input in the fixture `build.yaml`s
       (they fail validation until then), and confirm each output's dataset name (the
       `# FIXME` above its `hf://` uri). Pushing needs an `HF_TOKEN` that can write
-      `GBTEST_HF_PUSH_ORG` (default `ibm-research`; locally use your own HF user). Add
+      `GBTEST_HF_PUSH_ORG` (required: HF-push build tests skip when it is unset;
+      locally use your own HF user). Add
       `expected_steps` checks once results are known.
    7. **Write `USAGE.md`** for the step's users, and `README.md` for its developers.
    8. **Run it**. The render test passes from the start and is the fastest check; it

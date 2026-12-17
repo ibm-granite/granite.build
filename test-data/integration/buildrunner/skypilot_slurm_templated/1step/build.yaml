@@ -12,7 +12,8 @@ granite.build:
   # auto-queues REAL HuggingFace pull/push steps around the command: the input
   # is downloaded onto the compute node and bound, and the command must write a
   # real file for its output to be pushed (hfpush refuses an empty/missing
-  # source). Requires HF_TOKEN with write access to the ibm-research output repo.
+  # source). Requires HF_TOKEN with write access to the GBTEST_HF_PUSH_ORG
+  # output repo (no default org; the test skips without it).
   #
   # It ALSO declares an env:// input and an env:// output alongside the hf ones.
   # The env:// store is a no-op on every backend: pull just hands the command the
@@ -36,8 +37,11 @@ granite.build:
       outputs:
         # Real hf:// output — buildrunner queues an hfpush step that uploads the
         # fileset the command registers via the GB_ARTIFACT marker below.
+        # HfPushCleanupMixin (libgbtest.hfpush) fills in the __GBTEST_HF_PUSH_*__
+        # tokens per run (org from the required GBTEST_HF_PUSH_ORG), checks the
+        # push landed, and deletes the dataset.
         hf_output:
-          uri: hf://huggingface.co/datasets/ibm-research/test-output1_{{ binding.path | short_hash }}
+          uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/test-output1___GBTEST_HF_PUSH_RUN__
           type: fileset
         # env:// (filesystem) output — no-op push registers the concrete path the
         # command produces. `binding.path` resolves to the absolute GB_ARTIFACT_PATH

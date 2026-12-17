@@ -15,8 +15,9 @@ fixture under test/integration/buildrunner/skypilot_slurm).
 The target declares real hf:// input and output alongside an env:// no-op pair, so
 buildrunner auto-queues an hfpull before and an hfpush after the command
 (step_count 3: hfpull, command, hfpush; the env:// pull/push add no steps). Because
-the hf:// output is pushed to an ibm-research dataset repo, this test REQUIRES
-HF_TOKEN with write access and is @extended_testing_only.
+the hf:// output is pushed to a dataset repo in GBTEST_HF_PUSH_ORG (required; the
+test skips without it), this test REQUIRES HF_TOKEN with write access and is
+@extended_testing_only.
 
 The fixture's build.yaml and buildtest.yaml live in the directory returned by
 _get_yaml_spec_dir below.
@@ -30,6 +31,7 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.hfpush import HfPushCleanupMixin
 from libgbtest.live_env import requires_env
 from libgbtest.templated_envs import requires_templated_env
 from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
@@ -55,7 +57,7 @@ pytestmark = pytest.mark.templated_cluster
 # above buildtest.yaml's timeout_minutes (45) plus teardown; pyproject's global 1200s
 # would kill it first
 @pytest.mark.timeout(3000)
-class TestSkypilotSlurmTemplated1Step(AbstractYamlBuildRunnerTest):
+class TestSkypilotSlurmTemplated1Step(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """Single containerized command step on the site's SLURM (cpu partition), real hf:// I/O."""
 
     def _get_yaml_spec_dir(self) -> Path:
