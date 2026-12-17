@@ -255,6 +255,10 @@ def test_the_kernel_base_installs_the_kernels_runtime_dependencies_from_fm_tunes
     deps_run = install.split("src/fm-tune/uv.lock /opt/kernel-deps/", 1)[1].split("\nENV ", 1)[0]
 
     assert "uv export --frozen" in deps_run
+    # Without --no-cache, uv export leaves an (empty) cache directory in /root/.cache/uv.
+    assert re.search(r"uv export [^\n]*--no-cache", deps_run), (
+        "uv export must not create a uv cache"
+    )
     assert "-c " in deps_run
     for kernel in _KERNELS:
         assert f"--only-binary {kernel}" in deps_run, f"{kernel} could be recompiled here"

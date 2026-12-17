@@ -22,7 +22,12 @@
 # Mitigations: digest pins, a hashed lock, apt-get upgrade, and a vulnerability
 # scan before `make publish-image`. Runs as root, like the other step images,
 # because SkyPilot's docker runtime requires it (README.md, "Security trade-off").
+#
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 
 # CUDA 13.2, matching torch 2.15.0's bundled runtime (DeepSpeed JIT uses this
 # nvcc). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (SLURM site) drivers.
@@ -37,8 +42,6 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git sudo \
  && apt-get purge -y cuda-nsight-compute-13-2 nsight-compute-2026.1.1 \
  && rm -rf /var/lib/apt/lists/*
-
-COPY --from=uv /uv /uvx /usr/local/bin/
 
 # Managed Python under /opt, not root's home: the venv's interpreter is a symlink
 # into it, and /opt (a+rX) works whatever user and $HOME the container runtime
@@ -56,7 +59,9 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
 # ensurepip are removed from the managed CPython: their vendored msgpack/urllib3/
 # setuptools were the only fixable HIGH findings in the peft-v0.21.2-1 scan.
 COPY requirements.lock /tmp/requirements.lock
-RUN uv venv --python 3.12 /opt/hf-peft-sft/.venv \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+ && uv venv --python 3.12 /opt/hf-peft-sft/.venv \
  && DS_BUILD_OPS=0 uv pip install --python /opt/hf-peft-sft/.venv/bin/python \
       --require-hashes --no-deps -r /tmp/requirements.lock \
  && rm /tmp/requirements.lock \
@@ -71,6 +76,14 @@ RUN find /opt/hf-peft-sft -maxdepth 2 -not -path '/opt/hf-peft-sft/.venv*' -exec
 ENV HF_PEFT_SFT_HOME=/opt/hf-peft-sft \
     PATH=/opt/hf-peft-sft/.venv/bin:${PATH} \
     HF_HUB_DISABLE_TELEMETRY=1
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/hf-peft-sft python-tools python-wheels tokenizers python-build-standalone cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Root, like the repo's other step images: SkyPilot's docker runtime saves root's
 # environment (HOME=/root) to /etc/profile.d, so a non-root default USER fails

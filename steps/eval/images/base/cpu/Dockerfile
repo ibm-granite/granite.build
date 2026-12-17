@@ -83,7 +83,11 @@ RUN mkdir /tmp/apt-security \
     && rm -rf /tmp/apt-security /var/lib/apt/lists/* \
     && python3 -m pip uninstall -y --root-user-action=ignore pip
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 /uv /usr/local/bin/uv
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
+FROM ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 
 FROM scratch
 COPY --from=sysdeps / /
@@ -125,8 +129,19 @@ LABEL org.granitebuild.eval-lock-sha256=${EVAL_LOCK_SHA256}
 # build host makes the Makefile's hash come out empty) must fail here, not
 # label the image with an empty hash.
 COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
-RUN test -n "$EVAL_LOCK_SHA256" \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && test -n "$EVAL_LOCK_SHA256" \
     && uv sync --locked --no-install-project --no-dev
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+# An image built FROM this base rewrites /licenses for the whole image in its own
+# last step (overwriting these files in place, so no whiteouts).
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/eval/images/base/cpu python-official-image python-tools python-wheels
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # No GRANITE_EVALS_SANDBOX and no HF_HOME: those stay per family. The base is
 # built on, never run, and carries no granite-evals entry point, so no CMD

@@ -18,6 +18,14 @@ _DOCKERFILE = (_STEP_DIR / "Dockerfile").read_text()
 _TEMPLATE = (_STEP_DIR / "step-template.yaml").read_text()
 
 
+# The install RUN: `uv sync --frozen`, after the build-time uv mount and its PATH export
+# (the image carries no uv).
+_UV_SYNC = re.compile(
+    r"(--mount=type=bind,from=uv,\S+ \\\n\s+export PATH=/tmp/gb-uv:\$PATH && )?"
+    r"uv sync --frozen"
+)
+
+
 def _instructions(name: str) -> list[str]:
     return re.findall(rf"^{name}\s+(.+)$", _DOCKERFILE, re.M)
 
@@ -53,9 +61,7 @@ def _pins(text):
 
 
 def test_the_overrides_are_installed_hashed_without_a_resolver():
-    install = next(
-        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
-    )
+    install = next(r for r in _DOCKERFILE.split("\nRUN ") if _UV_SYNC.match(r))
     assert (
         "uv pip install --python .venv/bin/python --no-deps --require-hashes \\\n"
         "      -r /tmp/requirements-overrides.txt" in install
@@ -130,9 +136,7 @@ def test_security_patches_pinned():
 def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
     # In the same RUN as the install, so no layer of the image holds it (README.md,
     # "Scanning").
-    install = next(
-        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
-    )
+    install = next(r for r in _DOCKERFILE.split("\nRUN ") if _UV_SYNC.match(r))
     assert "rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core" in install
 
 

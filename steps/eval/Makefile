@@ -51,6 +51,9 @@ DOCKER    ?= podman
 IMAGE_VERSION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo latest)
 HF_HOME   ?=
 PYTHON    ?= python
+# The `image-support` build context every image's last step mounts: the /licenses
+# generator (see ../scripts/image-support/finalize-image.sh).
+IMAGE_SUPPORT_DIR ?= $(abspath ../scripts/image-support)
 
 gpu_ref = $(REGISTRY)/steps/eval/$(1)/images/gpu:$(IMAGE_VERSION)
 cpu_ref = $(REGISTRY)/steps/eval/$(1)/images/cpu:$(IMAGE_VERSION)
@@ -378,7 +381,7 @@ $(addprefix image-cpu-,$(CPU_FAMILIES)): image-cpu-%:
 	$(call require-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU)
 	$(call require-lock-sha,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU),$(EVAL_LOCK_FILES_CPU))
 	$(call check-eval-base,$(EVAL_BASE_CPU),EVAL_BASE_CPU,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU))
-	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_CPU) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
+	$(DOCKER) build --platform $(PLATFORM) --build-context image-support=$(IMAGE_SUPPORT_DIR) --build-arg EVAL_BASE=$(EVAL_BASE_CPU) -f $*/Dockerfile.cpu . -t $(call cpu_ref,$*)
 
 $(addprefix scan-image-cpu-,$(CPU_FAMILIES)): scan-image-cpu-%: scan-deps
 	$(require_registry)
@@ -400,7 +403,7 @@ $(addprefix image-,$(FAMILIES)): image-%:
 	$(call require-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU)
 	$(call require-lock-sha,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU),$(EVAL_LOCK_FILES_GPU))
 	$(call check-eval-base,$(EVAL_BASE_GPU),EVAL_BASE_GPU,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU))
-	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_BASE=$(EVAL_BASE_GPU) $(FAMILY_BUILD_ARGS) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
+	$(DOCKER) build --platform $(PLATFORM) --build-context image-support=$(IMAGE_SUPPORT_DIR) --build-arg EVAL_BASE=$(EVAL_BASE_GPU) $(FAMILY_BUILD_ARGS) -f $*/Dockerfile.gpu . -t $(call gpu_ref,$*)
 
 $(addprefix scan-image-,$(FAMILIES)): scan-image-%: scan-deps
 	$(require_registry)
@@ -437,12 +440,12 @@ images-base: image-base-gpu image-base-cpu
 image-base-gpu:
 	$(require_registry)
 	$(call require-lock-sha,EVAL_LOCK_SHA256_GPU,$(EVAL_LOCK_SHA256_GPU),$(EVAL_LOCK_FILES_GPU))
-	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_GPU) -f images/base/gpu/Dockerfile . -t $(base_gpu_ref)
+	$(DOCKER) build --platform $(PLATFORM) --build-context image-support=$(IMAGE_SUPPORT_DIR) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_GPU) -f images/base/gpu/Dockerfile . -t $(base_gpu_ref)
 
 image-base-cpu:
 	$(require_registry)
 	$(call require-lock-sha,EVAL_LOCK_SHA256_CPU,$(EVAL_LOCK_SHA256_CPU),$(EVAL_LOCK_FILES_CPU))
-	$(DOCKER) build --platform $(PLATFORM) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_CPU) -f images/base/cpu/Dockerfile . -t $(base_cpu_ref)
+	$(DOCKER) build --platform $(PLATFORM) --build-context image-support=$(IMAGE_SUPPORT_DIR) --build-arg EVAL_LOCK_SHA256=$(EVAL_LOCK_SHA256_CPU) -f images/base/cpu/Dockerfile . -t $(base_cpu_ref)
 
 scan-image-base-gpu: scan-deps
 	$(require_registry)
