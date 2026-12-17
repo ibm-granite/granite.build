@@ -56,7 +56,7 @@ from libgbtest.templated_envs import (
     templated_env_identity_key,
 )
 
-pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
+pytestmark = pytest.mark.skypilot_integration
 
 # The environment authenticates with a space secret (cluster_ssh_configs
 # IdentityKey, the parameter file's SSH_KEY_SECRET), so the test skips when the

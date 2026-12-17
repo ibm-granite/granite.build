@@ -155,8 +155,10 @@ It then writes the whole skeleton:
 * **`Dockerfile`**, for a custom image: a buildable Debian-slim skeleton with a
   non-root user.
 * **One build test per chosen cluster**, in `test/<cluster>/`, with fixtures in
-  `test-data/<cluster>/`. A test on a templated environment, or whose `space_uri` is a
-  private git space, is marked `templated_cluster` (see [Two test modes](#two-test-modes)). Fixture outputs are `hf://`
+  `test-data/<cluster>/`. A test on a templated environment uses
+  `@requires_templated_env(...)`, which marks it `templated_cluster`; a test whose
+  `space_uri` is a private git space sets `pytestmark = pytest.mark.templated_cluster`
+  itself (see [Two test modes](#two-test-modes)). Fixture outputs are `hf://`
   datasets that `HfPushCleanupMixin` names per run and deletes afterwards.
 * **`USAGE.md` and `README.md`** outlines.
 
@@ -793,8 +795,10 @@ only.
 **Remote-space build tests.** A cluster whose environment only a remote git space
 defines needs a fixture whose
 `space_uri` is that remote git space, e.g.
-`git+ssh://ghe.example.com/<org>/<space-repo>.git@<branch>`. Mark such a
-test `pytestmark = pytest.mark.templated_cluster`, so the default suites skip it. `publish-step` copies a **remote** `space_uri`
+`git+ssh://ghe.example.com/<org>/<space-repo>.git@<branch>`. A test on a templated
+environment gets the `templated_cluster` marker from `@requires_templated_env(...)`.
+A remote-space test with no templated environment sets
+`pytestmark = pytest.mark.templated_cluster` itself, so the default suites skip it. `publish-step` copies a **remote** `space_uri`
 (any `<scheme>://` URI other than `file://`, such as `git://`, `git+ssh://` or
 `https://`, or the scp-like `user@host:path` form) through **unchanged**. It rewrites
 only local ones: a bare path or a `file://` URI. In both modes, a remote-space test resolves

@@ -2,6 +2,7 @@
 
 """libgbtest.xdist_groups puts every real-SkyPilot test in one xdist group."""
 
+import ast
 import importlib.util
 import inspect
 import pathlib
@@ -16,8 +17,37 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 # An uncommented environment_uri naming a SkyPilot environment: a shipped one
 # (environments/skypilot/...) or a templated one (home/environments/skypilot-slurm).
 _SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
-# The `templated_cluster` marker, not `optional_module` (an optional dependency).
-_TEMPLATED_CLUSTER_MARK = re.compile(r"\bpytest\.mark\.templated_cluster\b")
+
+
+def _has_templated_cluster_mark(path: pathlib.Path) -> bool:
+    """Whether a module's code gives its tests the ``templated_cluster`` mark.
+
+    The mark comes from a ``@requires_templated_env(...)`` decorator on a class or
+    function, or from ``pytest.mark.templated_cluster`` written out. The module is
+    parsed, so text in comments, docstrings and other strings does not count.
+
+    Args:
+        path: The test module.
+
+    Returns:
+        True if the module's code applies the mark.
+    """
+    for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                target = (
+                    decorator.func if isinstance(decorator, ast.Call) else decorator
+                )
+                name = getattr(target, "id", getattr(target, "attr", None))
+                if name == "requires_templated_env":
+                    return True
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "templated_cluster"
+            and ast.unparse(node.value) == "pytest.mark"
+        ):
+            return True
+    return False
 
 
 class _Item:
@@ -100,12 +130,35 @@ def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
     return modules
 
 
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ('@requires_templated_env("skypilot-slurm")\nclass TestA:\n    pass\n', True),
+        (
+            '@templated_envs.requires_templated_env("x")\ndef test_a():\n    pass\n',
+            True,
+        ),
+        ("pytestmark = pytest.mark.templated_cluster\n", True),
+        ('"""Notes.\n\n@requires_templated_env("skypilot-slurm")\n"""\n', False),
+        ('TEXT = "pytest.mark.templated_cluster"\n', False),
+        ("# @requires_templated_env(\n", False),
+    ],
+)
+def test_templated_cluster_mark_found_in_code_only(
+    tmp_path: pathlib.Path, source: str, expected: bool
+):
+    """Decorators and mark expressions count; strings and comments do not."""
+    module = tmp_path / "test_module.py"
+    module.write_text(source)
+    assert _has_templated_cluster_mark(module) is expected
+
+
 def test_every_extended_skypilot_build_test_is_grouped():
     """templated_cluster tests need a cluster you configure and never run in CI, so are skipped."""
     modules = [
         m
         for m in _skypilot_fixture_test_modules()
-        if not _TEMPLATED_CLUSTER_MARK.search(m.read_text())
+        if not _has_templated_cluster_mark(m)
     ]
     assert len(modules) > 15, modules  # the fixture scan still finds them
     unmarked = [
@@ -166,14 +219,15 @@ def test_templated_cluster_skypilot_build_tests_use_the_skypilot_group():
     (``make integration-test`` selects on it), so the conftest hook doesn't
     regroup them. This imports each module and reads the marks pytest applies
     to each test, so mark constants, base classes and module ``pytestmark``
-    count, and comments and docstrings don't. Only modules that mention the
-    ``templated_cluster`` mark are imported: the others are covered above, and many run
-    reachability probes (ssh, kubectl) at import time.
+    count, and comments and docstrings don't. Only modules that use
+    ``@requires_templated_env`` or name the ``templated_cluster`` mark are imported: the
+    others are covered above, and many run reachability probes (ssh, kubectl) at
+    import time.
     """
     wrong = {}
     checked = 0
     for path in sorted(_skypilot_fixture_test_modules()):
-        if not _TEMPLATED_CLUSTER_MARK.search(path.read_text()):
+        if not _has_templated_cluster_mark(path):
             continue
         for item, marks in _test_items(_load(path)).items():
             if not any(m.name == "templated_cluster" for m in marks):

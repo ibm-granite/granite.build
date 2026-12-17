@@ -83,7 +83,11 @@ def _old_layout_hint(name: str) -> str:
 
 
 def requires_templated_env(name: str):
-    """Decorator: skip a test (class or function) unless ``name`` is rendered.
+    """Decorator: mark a test ``templated_cluster``, skip it until ``name`` is rendered.
+
+    Applies to a test class or a test function. The ``templated_cluster`` mark keeps
+    the test out of ``-m "not templated_cluster"`` selections, so the test module
+    needs no ``pytestmark`` for it.
 
     The rendered-environment check runs at test setup, not at import: for a class,
     before its ``setup_method`` (so a skipped build test creates no storage); for a
@@ -101,11 +105,12 @@ def requires_templated_env(name: str):
         os.environ.get("RUNNING_IN_CICD", "False").lower() == "true",
         reason="No cluster credentials on CI/CD hosts",
     )
+    templated_cluster = pytest.mark.templated_cluster
 
     def decorate(test: _T) -> _T:
         if isinstance(test, type):
             _check_before_setup(test, name)
-            return cast(_T, cicd(test))
+            return cast(_T, templated_cluster(cicd(test)))
         func = cast(Callable[..., Any], test)
 
         @functools.wraps(func)
@@ -113,7 +118,7 @@ def requires_templated_env(name: str):
             skip_unless_templated_env(name)
             return func(*args, **kwargs)
 
-        return cast(_T, cicd(wrapper))
+        return cast(_T, templated_cluster(cicd(wrapper)))
 
     return decorate
 
