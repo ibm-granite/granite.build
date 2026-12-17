@@ -1661,16 +1661,17 @@ class Environment(ABC):
         A pull waits for the URI's event in this thread's ``asset_events``, which a
         push creates and sets. An asset no push in this run will produce (a literal
         input URI, or the output of a target reused from an earlier run) gets an
-        already-set event here instead.
+        already-set event here instead. An event the URI already has is set rather
+        than replaced, so a pull already waiting on it is released, not orphaned.
 
         Args:
             uristr: The normalised URI (``URI.get_uristr``).
         """
-        if not hasattr(cls._thread_local, "asset_events"):
-            cls._thread_local.asset_events = {}  # URI to event map
-        event = asyncio.Event()
+        events = cls._thread_local.__dict__.setdefault("asset_events", {})
+        event = events.get(uristr)
+        if event is None:
+            event = events[uristr] = asyncio.Event()
         event.set()
-        cls._thread_local.asset_events[uristr] = event
 
     @staticmethod
     def _is_cached_uri(uristr: str) -> bool:
