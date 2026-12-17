@@ -46,6 +46,9 @@ FROM ${CUDA_BASE}
 # autotunex/Dockerfile's shared runtime stage (pip calls, HEALTHCHECK, CMD) work
 # unchanged on this base and on the CPU one.
 #
+# apt-get upgrade: the pinned NVIDIA base ships 2025 apt, openssl and gnupg with
+# fixable HIGH CVEs (#645); upgrading them moves no CUDA or Python pin.
+#
 # userdel: Ubuntu 24.04 ships a stock `ubuntu` account at UID 1000, which the
 # runtime stage's `useradd --uid 1000 appuser` would collide with. `-r` exits
 # non-zero when there is no home directory to remove, hence the guard.
@@ -56,6 +59,7 @@ FROM ${CUDA_BASE}
 # no tty.
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         python3.12 \
         python3.12-venv \
