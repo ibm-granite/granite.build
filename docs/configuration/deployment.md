@@ -33,7 +33,7 @@ Nothing deployment-specific is built into the code: a shared server sets its own
 | `server_log_application_name` | `GBSERVER_LOG_APPLICATION_NAME` | `gbserver-standalone` | Application name in log queries. |
 | `user_secret_group` | `GBSERVER_USER_SECRET_GROUP` | `_gbuser-<NAME>` | Secret-manager group for per-user secrets. |
 | `hf_organization` | `GBSERVER_HF_ORGANIZATION` | — | Default HuggingFace organization for pushes. |
-| `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | all (standalone: the bundled hf store's list) | HF orgs using Enterprise resource groups (JSON list or comma-separated). Advertised to the CLI. |
+| `hf_enterprise_organizations` | `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` | unset: pushes use each hf store's `store.yaml` list (missing key = all); advertised to the CLI as all (standalone: the bundled store's list) | HF orgs using Enterprise resource groups (JSON list or comma-separated). When set, it overrides the hf asset store's `store.yaml` list for the server's own pushes too, not just the CLI advertisement. |
 | `hf_resource_group_suffix` | `GBSERVER_HF_RESOURCE_GROUP_SUFFIX` | — | Appended to space resource-group names (`gbspace-<space>-<suffix>`). |
 | `require_prod_safe_artifacts` | `GBSERVER_REQUIRE_PROD_SAFE_ARTIFACTS` | `false` | Reject artifact registrations whose URI isn't production-safe. |
 | `files_environment` | `GBSERVER_FILES_ENVIRONMENT` | — (API off) | The LSF environment the `/files` API serves (`environments/<name>` in the public space config repo). Where its folders live, and the POSIX group guarding each, come from the `gbserver.environment_files_resolvers` plugin registered under this name (see [Plugins](../plugins/README.md)); with none, no folder resolves. |

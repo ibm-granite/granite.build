@@ -1205,6 +1205,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Server-side pushes honor `GBSERVER_HF_ENTERPRISE_ORGANIZATIONS` (#951)**: whether a push
+  target is an HF Enterprise org (and so gets a `gbspace-<space>` resource group) was decided
+  only from the hf asset store's `store.yaml` (`config.enterprise_organizations`), while the
+  `hf_enterprise_organizations` deployment setting was merely advertised to the CLI via
+  `/deployment-config` — so a server with the setting set pushed as if it were unset. The
+  setting now wins for the server's own pushes too, including an explicit empty list (no org is
+  Enterprise); unset, the `store.yaml` list applies as before (a missing key still means every
+  org is Enterprise). The precedence lives in one helper shared by the push path and the
+  `/deployment-config` advertisement, so the two cannot disagree. See
+  `docs/builds/hf-push.md` and `docs/configuration/deployment.md`.
 - **The bird, ifbench and nemoskills eval images no longer ship compute-eval's problem sets
   (#947)**: nemo-skills depends on compute-eval, whose wheel force-includes its problem sets
   (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars

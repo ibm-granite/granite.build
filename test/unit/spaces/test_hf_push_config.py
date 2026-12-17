@@ -396,6 +396,68 @@ class TestResolveHfpushResourceGroupIdEnterprise:
             )
 
 
+class TestResolveHfpushResourceGroupIdSettingPrecedence:
+    """The ``hf_enterprise_organizations`` deployment setting also drives
+    server-side pushes (#951): an org listed only there — not in the hf store's
+    own ``store.yaml`` list — still gets a resource group resolved."""
+
+    def test_org_only_in_the_setting_resolves_a_resource_group(self, monkeypatch):
+        from gbserver.asset.hfstore import Hfstore
+        from gbserver.types.assetstoreconfig import AssetStoreConfig
+        from gbserver.types.deployment import GBServerDeploymentSettings
+
+        # The setting lists the org; the store's own list says no org is
+        # Enterprise. The setting must win.
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(hf_enterprise_organizations=["ibm-research"]),
+        )
+        store = Hfstore(
+            AssetStoreConfig(base_uri="hf:/", config={"enterprise_organizations": []})
+        )
+
+        with patch(
+            "gbserver.spaces.hf_push_config.resolve_space_resource_group_id",
+            return_value="space-id",
+        ) as mock_resolve:
+            rg_id, _, _ = resolve_hfpush_resource_group_id(
+                hfuri=_make_hfuri(owner="ibm-research"),
+                assetstore=store,
+                space_name="public",
+            )
+
+        assert rg_id == "space-id"
+        assert mock_resolve.call_args.kwargs["organization"] == "ibm-research"
+
+    def test_org_only_in_the_store_list_is_not_enterprise(self, monkeypatch):
+        """The mirror case: the setting (here empty) removes the store's orgs."""
+        from gbserver.asset.hfstore import Hfstore
+        from gbserver.types.assetstoreconfig import AssetStoreConfig
+        from gbserver.types.deployment import GBServerDeploymentSettings
+
+        monkeypatch.setattr(
+            "gbserver.types.constants.DEPLOYMENT_SETTINGS",
+            GBServerDeploymentSettings(hf_enterprise_organizations=[]),
+        )
+        store = Hfstore(
+            AssetStoreConfig(
+                base_uri="hf:/", config={"enterprise_organizations": ["ibm-research"]}
+            )
+        )
+
+        with patch(
+            "gbserver.spaces.hf_push_config.resolve_space_resource_group_id"
+        ) as mock_resolve:
+            rg_id, _, _ = resolve_hfpush_resource_group_id(
+                hfuri=_make_hfuri(owner="ibm-research"),
+                assetstore=store,
+                space_name="public",
+            )
+
+        assert rg_id is None
+        mock_resolve.assert_not_called()
+
+
 class TestResolveHfpushConfigPrecedence:
     """Environment-level config is honored, with build.yaml overriding it."""
 
