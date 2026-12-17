@@ -6,7 +6,8 @@
 
 The recipe tests get the same home-directory isolation as ``test/unit`` (the autouse
 fixtures in ``libgbtest/home_isolation.py``): a temp ``GB_HOME_DIR`` and ``GB_CONFIG``
-per test, and a guard that fails the run if any test wrote to the real SQLite db.
+per test, and a guard that fails the run if any test wrote to the real SQLite db (the
+guard is registered once, by ``test/conftest.py``).
 
 Every test collected here is marked ``recipe``, the same way ``test/steps/conftest.py``
 marks its tree ``extended``, so no test file carries the marker by hand and a
@@ -19,7 +20,6 @@ import pytest
 
 # pylint: disable=unused-import
 from libgbtest.home_isolation import (  # noqa: F401
-    _guard_real_gb_home_db,
     _isolate_gb_home_dir,
     _isolate_gbcli_contexts,
 )

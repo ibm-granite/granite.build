@@ -7,16 +7,16 @@ gbcli keeps its contexts under ``GB_CONFIG`` (default ~/.gbcli). Many tests crea
 randomly named tables through ``SqliteStorageFactory()``; without these fixtures they
 would pile up in the developer's real db.
 
-A tree opts in by importing the fixtures into its ``conftest.py``::
+A tree opts in by importing the two per-test fixtures into its ``conftest.py``::
 
     from libgbtest.home_isolation import (  # noqa: F401
-        _guard_real_gb_home_db,
         _isolate_gb_home_dir,
         _isolate_gbcli_contexts,
     )
 
-The trees that do are listed in ``ISOLATED_TEST_DIRS``; the real-db guard relies on
-that list to tell an isolated run from one that also collects integration/e2e tests.
+The session-wide real-db guard, ``_guard_real_gb_home_db``, is registered once, by
+``test/conftest.py``, so a run of several isolated trees sets it up once. It needs no
+list of the trees: a test is isolated when ``_isolate_gb_home_dir`` applies to it.
 """
 
 import sqlite3
@@ -29,11 +29,6 @@ from gbcommon.types.constants import get_gb_home_dir
 from gbserver.storage import singleton_storage
 from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
 from gbserver.storage.sqlite.sqlite_storage import SQLITE_DB_FILE_NAME
-
-_TEST_DIR = Path(__file__).resolve().parents[1]
-
-# The test trees whose conftest.py imports these fixtures.
-ISOLATED_TEST_DIRS = (_TEST_DIR / "unit", _TEST_DIR / "recipes")
 
 # Cached module globals in singleton_storage that a test can populate lazily.
 _SINGLETON_GLOBALS = ("__STORAGE", "__STORAGE_FACTORY")
@@ -57,13 +52,16 @@ def _real_db_tables(db_path: Path) -> set[str]:
 
 
 def _all_items_isolated(session: pytest.Session) -> bool:
-    """Return True when every collected test lives under one of ``ISOLATED_TEST_DIRS``.
+    """Return True when ``_isolate_gb_home_dir`` applies to every collected test.
+
+    It applies to the tests of every tree whose conftest.py imports it, so this needs
+    no list of those trees.
 
     :param session: the pytest session holding the collected items.
     :returns: True if no collected test comes from a non-isolated tree.
     """
     return all(
-        any(item.path.resolve().is_relative_to(d) for d in ISOLATED_TEST_DIRS)
+        "_isolate_gb_home_dir" in getattr(item, "fixturenames", ())
         for item in session.items
     )
 
@@ -72,11 +70,11 @@ def _all_items_isolated(session: pytest.Session) -> bool:
 def _guard_real_gb_home_db(request):
     """Fail the run if any isolated test left new tables in the real db.
 
-    Resolved before any per-test override, so it is the db the developer's
-    standalone server actually uses. Only active when every collected test is in an
-    isolated tree (``ISOLATED_TEST_DIRS``): integration/e2e tests are not isolated
-    and may legitimately use the real db, which would show up here as a false
-    positive.
+    Registered once, by test/conftest.py. Resolved before any per-test override, so
+    it is the db the developer's standalone server actually uses. Only active when
+    every collected test is isolated (``_all_items_isolated``): integration/e2e tests
+    are not, and may legitimately use the real db, which would show up here as a
+    false positive.
 
     :param request: the pytest fixture request (for the session's items).
     :raises AssertionError: at session end, if the real db gained tables or was created.
