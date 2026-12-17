@@ -22,7 +22,7 @@ import yaml
 from gbserver.utils.template import fill_objtemplate, fill_template
 
 _ASSETS = (
-    pathlib.Path(__file__).resolve().parents[3]
+    pathlib.Path(__file__).resolve().parents[2]
     / "configurations"
     / "assets"
     / "environments"

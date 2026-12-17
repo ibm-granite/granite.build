@@ -21,8 +21,8 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 |---------|--------------|
 | `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure, no coverage unless `PYTEST_COV` is given. |
 | `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not templated_cluster"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
-| `make test-standalone` | Open-source CI suite — `test/unit`, without the templated-cluster tests. |
-| `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
+| `make test-standalone` | Open-source CI suite — `test/unit` and `test/recipes`, without the templated-cluster tests. |
+| `make test-pr` / `make test-merge` | Live suites over `test/unit`, `test/recipes` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
 The `.test`-based suites (`quick-tests`, `extended-tests`, `test-pr`, `test-merge`) call `pytest` with
@@ -110,6 +110,9 @@ The two you'll reach for most:
   in [`test/libgbtest/constants.py`](../../test/libgbtest/constants.py)). The fast suites run `-m "not extended"`;
   `make extended-tests` (or `pytest -m extended`) includes them. There is **no enable-flag environment
   variable** — extended tests are gated purely by this marker.
+- **`recipe`** — the tests of the recipes under `recipes/`. `test/recipes/conftest.py` applies it to
+  every test under `test/recipes/`, so no test file carries it by hand. Every suite still runs them;
+  `pytest -m recipe` runs just these, and `-m "not recipe"` leaves them out.
 
 Other markers: `standalone` (only standalone deps), `thirdparty` (open-source deps, CI-runnable),
 `secret_manager` (IBM Cloud Secrets Manager), `nats_server` (running NATS), `docker_required`
@@ -281,6 +284,9 @@ test/
 ├── conftest.py            # session fixtures (secret loading, failure-state dumps)
 ├── libgbtest/             # shared harness (incl. buildrunner/{buildtest,gbtest,gbtest_runner}.py)
 ├── unit/                  # unit tests
+├── recipes/               # tests of the recipes under recipes/, one dir per recipe family
+│                          #   (distill/, evals/, granite-switch/, post-training/); auto-marked
+│                          #   `recipe`; home-isolated like unit/ (libgbtest/home_isolation.py)
 ├── integration/
 │   ├── api/               # REST API tests (mixins; see below)
 │   ├── buildrunner/       # build tests per environment (incl. skypilot_aws: AWS, gated on credentials;

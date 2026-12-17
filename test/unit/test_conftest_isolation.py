@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""The admin storage isolation in test/unit/conftest.py.
+"""The admin storage isolation in test/unit/conftest.py (libgbtest/home_isolation.py).
 
 CI runs integration and e2e tests on the same xdist workers as the unit tests,
 and one of them can leave the admin storage singleton built on its own db,
