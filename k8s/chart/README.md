@@ -93,6 +93,5 @@ content need not survive.
 
 The same templates serve the cluster running the server (`rest-server`, `build-watch`, build runners)
 and a cluster running only workloads. `generateResourcesForLLMBBackendCluster` in `values.yaml`
-selects which resources are generated. A workload cluster can also get shared volumes,
-`gb-workload-rw` and `gb-workload-ro` (`pvcs.workloadReadWrite.enable`, `pvcs.workloadReadOnly.enable`;
-off by default).
+selects which resources are generated. A workload cluster can also get a shared volume,
+`gb-workload-rw` (`pvcs.workloadReadWrite.enable`, off by default).

@@ -236,15 +236,11 @@ pvcs:
     # enable: false
     storageClassName: ""  # empty: the cluster's default storage class
     storageSize: 1000Gi
-  # Shared workload volumes; workload clusters only.
+  # Shared workload volume; workload clusters only.
   workloadReadWrite:
     enable: false
     storageClassName: ""
     storageSize: 4Ti
-  workloadReadOnly:
-    enable: false
-    storageClassName: ""
-    storageSize: 2Ti
 routes:
   enable: true
   # enable: false
