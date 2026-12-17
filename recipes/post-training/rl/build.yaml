@@ -43,7 +43,7 @@
 # saved and registered mid-run into OUTPUT_ROOT/rungs/step_<N>, as in sft.
 #
 # THE CATALOG AND EVAL BLOCKS ARE THE SFT RECIPE'S OWN TEXT, copied between their
-# markers; test/unit/recipes/test_post_training_eval_block.py holds the copies
+# markers; test/recipes/post-training/test_post_training_eval_block.py holds the copies
 # byte-identical.
 #
 # Two templating layers meet in this file: the CLI resolves the dollar-dollar-brace

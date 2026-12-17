@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import json
 import logging
 import os
@@ -7,7 +8,7 @@ import re
 from typing import List
 
 import yaml
-from jinja2 import Environment, StrictUndefined
+from jinja2 import Environment, StrictUndefined, Template
 from jinja2.exceptions import UndefinedError
 from jsonpatch import apply_patch
 
@@ -21,7 +22,8 @@ def render_parameters(contents: str, params_dict: dict) -> str:
 
     Uses the build.yaml parameter syntax: ``$${NAME}`` variables and ``<% %>``
     blocks. Plain ``{{ }}`` is left untouched for gbserver's runtime templating.
-    Has no side effects.
+    Has no side effects. The compiled template is cached on ``contents``
+    (``_build_template``), so rendering the same text again only re-renders it.
 
     Args:
         contents: The template text.
@@ -35,7 +37,7 @@ def render_parameters(contents: str, params_dict: dict) -> str:
         jinja2.exceptions.UndefinedError: A referenced parameter has no value.
         jinja2.exceptions.TemplateSyntaxError: The template is malformed.
     """
-    return _parameters_env().from_string(contents).render(params_dict)
+    return _build_template(contents).render(params_dict)
 
 
 # "'NAME' is undefined": the message StrictUndefined raises for a missing
@@ -80,6 +82,24 @@ def undefined_parameters(
     return missing
 
 
+@functools.lru_cache(maxsize=16)
+def _build_template(contents: str) -> Template:
+    """Compile a build file's text as a parameter template, cached on the text.
+
+    Compiling a large build.yaml costs far more than rendering it, and the same text
+    is often rendered many times with different parameters (a test grid, or a CLI
+    session rendering one recipe repeatedly). A compiled Template holds no render
+    state, so one instance can be rendered any number of times.
+
+    :param contents: the build file's text, with ``$${...}`` variables and
+        ``<% ... %>`` blocks.
+    :returns: the compiled template, rendering undefined names as errors.
+    :raises jinja2.exceptions.TemplateSyntaxError: when ``contents`` is not a valid
+        template (not cached, so a fixed file compiles again).
+    """
+    return _parameters_env().from_string(contents)
+
+
 def _parameters_env() -> Environment:
     """The Jinja environment for build/environment parameter templates."""
     return Environment(
@@ -92,10 +112,26 @@ def _parameters_env() -> Environment:
 
 
 def apply_parameters(contents, params, params_from_file, build_folder_path):
-    """Replace parameters given in the format etc. 'name=xyz, name0.name1=abc, name1.name3=def'
+    """Render a build file's text with its parameters.
 
-    Renders with render_parameters, then records the applied parameters in
-    BUILD_PARAMETERS_APPLIED_FILE under ``build_folder_path`` (when any).
+    The parameters are ``params_from_file`` with each ``params`` entry
+    (``name=xyz``, ``name0.name1=abc``, ...) applied over it; when there are any,
+    they are also written to ``BUILD_PARAMETERS_APPLIED_FILE`` in
+    ``build_folder_path``. It renders with ``render_parameters``, whose compiled
+    template is cached on ``contents`` (``_build_template``), so rendering the same
+    text again only re-renders it.
+
+    :param contents: the build file's text.
+    :param params: ``key=value`` overrides; a dotted key sets a nested value.
+    :param params_from_file: the parameters read from the parameter files (updated
+        in place by ``params``).
+    :param build_folder_path: directory to write the applied parameters to.
+    :returns: the rendered text.
+    :raises jinja2.exceptions.TemplateSyntaxError: when the text is not a valid
+        template.
+    :raises jinja2.exceptions.UndefinedError: when the text uses an undefined name.
+    :raises Exception: when a ``params`` entry is not ``key=value``, or a dotted key
+        runs through a value that is not a mapping.
     """
     params_dict = parse_params(params, params_from_file)
     params_replacement = render_parameters(contents, params_dict)

@@ -20,7 +20,7 @@ import re
 
 import pytest
 
-_REPO = pathlib.Path(__file__).resolve().parents[3]
+_REPO = pathlib.Path(__file__).resolve().parents[2]
 _ASSETS = _REPO / "configurations" / "assets"
 # A templated environment's own steps (its steps/ directory), copied beside it
 # when it is rendered into the GB home's assets.

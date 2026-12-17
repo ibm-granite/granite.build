@@ -54,7 +54,7 @@ _OUTPUT_ROOTS = (
 # The developer's rendered skypilot-slurm environment (make templated-envs), when
 # they have one: the tests comparing against it skip otherwise, since the site's own
 # environment is no longer in the public repo. Same path as the build tests' gate
-# (``templated_env_dir``). Looked up at import on purpose: test/unit/conftest.py
+# (``templated_env_dir``). Looked up at import on purpose: test/recipes/conftest.py
 # points GB_HOME_DIR at an empty temp dir for every test, so at test time it would
 # never find the developer's environment.
 _REAL_ENV_PATH = templated_env_dir("skypilot-slurm") / "environment.yaml"

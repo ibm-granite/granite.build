@@ -248,5 +248,5 @@ so the four recipes cannot include a shared file. Instead:
   targets, between `# ─── catalog …` and `# ─── evals …` markers.
 - `eval-results` carries `results.py` inline.
 
-[`test_post_training_eval_block.py`](../../test/unit/recipes/test_post_training_eval_block.py)
+[`test_post_training_eval_block.py`](../../test/recipes/post-training/test_post_training_eval_block.py)
 holds every copy equal. Change one, then copy it to the other three.

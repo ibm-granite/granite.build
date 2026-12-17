@@ -395,12 +395,12 @@ the generation floor and `stop_at_step` are in the vendored trainer.
 | your site file (from [`site.example.yaml`](site.example.yaml)) | the recipes' paths, models, datasets, accelerator models, eval partitions and registry | no; only the fake example |
 | [`distill/parameters.yaml`](distill/parameters.yaml), [`distill-eval/parameters.yaml`](distill-eval/parameters.yaml) | the experiment's knobs; no key may also be a site key | yes |
 
-[`test_distill_site.py`](../../test/unit/recipes/test_distill_site.py) scans every file
+[`test_distill_site.py`](../../test/recipes/distill/test_distill_site.py) scans every file
 under `recipes/distill/` for site-specific tokens.
 
 ## Site-file validation
 
-[`test_distill_site.py`](../../test/unit/recipes/test_distill_site.py) checks that the
+[`test_distill_site.py`](../../test/recipes/distill/test_distill_site.py) checks that the
 example site file holds exactly the recipes' own keys, names the space's SLURM environment,
 and agrees with the template's example parameters on the cluster's names. A real site file
 is checked when you run a recipe: `parameters.yaml` defaults none of its keys, so one left

@@ -53,6 +53,11 @@ import libgbtest.constants
 from libgbtest import abort_cleanup, live_env, xdist_groups
 from libgbtest.constants import BUILD_ID_PATTERN
 
+# The real-db guard of the home-isolated trees (test/unit, test/recipes), registered
+# here once rather than by each tree's conftest; it is inactive in any run that also
+# collects a test from a tree that isn't isolated.
+from libgbtest.home_isolation import _guard_real_gb_home_db  # noqa: F401
+
 import gbserver.types.constants
 from gbcommon.types.testing import ENV_VAR_GBTEST_STANDALONE_ENVIRONMENT
 from gbserver.storage.artifact_registration import ArtifactRegistration
