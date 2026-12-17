@@ -2,13 +2,13 @@
 Starting experiment gbkwikyqc5
 running command...
 2025-05-25:14:06:13,044 DEBUG    [generate_data.py:145] Available databuilders: ['knowledge_sdg']
-2025-05-25:14:06:13,044 DEBUG    [generate_data.py:179] Builder config for knowledge_sdg: {'name': 'knowledge_sdg', 'blocks': [{'name': 'generator', 'type': 'rits', 'model_id_or_path': 'mistralai/mixtral-8x22B-instruct-v0.1', 'temperature': 0.5, 'max_new_tokens': 1024, 'min_new_tokens': 1, 'base_url': 'https://inference-3scale-apicast-production.apps.rits.fmaas.res.ibm.com/mixtral-8x22b-instruct-v01/v1'}, {'name': 'validator', 'type': 'lm_judge', 'filter': True, 'lm_config': {'type': 'rits', 'model_id_or_path': 'mistralai/mixtral-8x22B-instruct-v0.1', 'temperature': 0.5, 'max_new_tokens': 1024, 'min_new_tokens': 1, 'base_url': 'https://inference-3scale-apicast-production.apps.rits.fmaas.res.ibm.com/mixtral-8x22b-instruct-v01/v1'}}], 'metadata': {'version': 1.0}}
+2025-05-25:14:06:13,044 DEBUG    [generate_data.py:179] Builder config for knowledge_sdg: {'name': 'knowledge_sdg', 'blocks': [{'name': 'generator', 'type': 'openai', 'model_id_or_path': 'mistralai/mixtral-8x22B-instruct-v0.1', 'temperature': 0.5, 'max_new_tokens': 1024, 'min_new_tokens': 1, 'base_url': 'https://llm.example.com/mixtral-8x22b-instruct-v01/v1'}, {'name': 'validator', 'type': 'lm_judge', 'filter': True, 'lm_config': {'type': 'openai', 'model_id_or_path': 'mistralai/mixtral-8x22B-instruct-v0.1', 'temperature': 0.5, 'max_new_tokens': 1024, 'min_new_tokens': 1, 'base_url': 'https://llm.example.com/mixtral-8x22b-instruct-v01/v1'}}], 'metadata': {'version': 1.0}}
 2025-05-25:14:06:13,045 DEBUG    [utils.py:202] Attempting dynamic import of fms_dgt.watsonx.databuilders.instructlab.knowledge_sdg.generate
 /app/dgt/fms_dgt/base/prompt.py:28: SyntaxWarning: invalid escape sequence '\{'
   self.input_variables = re.findall("\{\{(.*?)\}\}", self._prompt)
 2025-05-25:14:06:18,571 DEBUG    [utils.py:202] Attempting dynamic import of fms_dgt.core.datastores.default
 2025-05-25:14:06:18,755 DEBUG    [utils.py:202] Attempting dynamic import of fms_dgt.core.dataloaders.default
-2025-05-25:14:06:18,774 DEBUG    [utils.py:202] Attempting dynamic import of fms_dgt.granite.blocks.generators.llm.rits
+2025-05-25:14:06:18,774 DEBUG    [utils.py:202] Attempting dynamic import of fms_dgt.granite.blocks.generators.llm.openai
 
 Running generation tasks:   0%|          | 0/1 [00:00<?, ?it/s]2025-05-25:14:06:19,621 INFO     [generate.py:88] Generating knowledge for the domain IBM Maximo ...
 

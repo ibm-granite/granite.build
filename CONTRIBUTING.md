@@ -26,7 +26,7 @@ description.
    make venv
    ```
 
-   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. IBM developers who need the IBM-only dependencies use `make ibm-venv` instead (requires `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY`). `make venv` needs no IBM Artifactory access, but it does download from PyPI.
+   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. It downloads from PyPI only.
 
 3. Activate the virtual environment:
 
@@ -42,7 +42,7 @@ Run the standalone test suite:
 make test-standalone
 ```
 
-This runs unit tests, skipping any that require IBM-internal infrastructure, a NATS server, or Docker.
+This runs unit tests, skipping any that require a cluster you configure, a NATS server, or Docker.
 
 To run a specific test file or method directly:
 
@@ -65,7 +65,7 @@ The repository is a monorepo with several source packages:
 | gbserver | `src/gbserver/` | Build orchestration server |
 | gbcli | `src/gbcli/` | CLI client (`gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`) |
 | gbcommon | `src/gbcommon/` | Shared types and utilities |
-| gb_ui_backend | `src/gb_ui_backend/` | Analytics service (charts, AI analysis, Agent Chat) backing the frontend, included directly into gbserver (`analytics`/`standalone`/`chat` extras). Also independently pip-installable via its own nested `pyproject.toml` — see `AGENTS.md`'s "Frontend (gb-ui)" section — so the IBM-internal `gb-ui` deployment can depend on it without pulling in the rest of this repo. `gbcommon` is bundled into that nested distribution rather than declared as its own dependency (see the same section for why) |
+| gb_ui_backend | `src/gb_ui_backend/` | Analytics service (charts, AI analysis, Agent Chat) backing the frontend, included directly into gbserver (`analytics`/`standalone`/`chat` extras). Also independently pip-installable via its own nested `pyproject.toml` — see `AGENTS.md`'s "Frontend (gb-ui)" section — so another deployment can depend on it without pulling in the rest of this repo. `gbcommon` is bundled into that nested distribution rather than declared as its own dependency (see the same section for why) |
 
 All packages follow the same code style rules and are linted together.
 
@@ -129,10 +129,10 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
 
 ## Pull Request Process
 
-1. Create a feature branch from `dev`:
+1. Create a feature branch from `main`:
 
    ```bash
-   git checkout -b my-feature dev
+   git checkout -b my-feature main
    ```
 
 2. Make your changes. Write tests for new functionality.
@@ -156,7 +156,7 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
    git commit -m "feat: add support for new environment backend"
    ```
 
-6. Push to your fork and open a pull request against `dev`.
+6. Push to your fork and open a pull request against `main`.
 
 ## Commit Messages
 

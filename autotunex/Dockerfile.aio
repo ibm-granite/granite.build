@@ -16,10 +16,9 @@
 # 127.0.0.1 for every caller — identical fix in Podman and on OpenShift. Clients
 # keep using :8080 unchanged. See docker/aio/Caddyfile.
 #
-# granite.build is installed via its PUBLIC standalone path from THIS checkout (no
-# internal Artifactory), so an image built from a commit runs the gbserver in that
-# commit. Build from the repository root; autotunex/Dockerfile.aio.dockerignore
-# sets what enters the context:
+# granite.build is installed via its PUBLIC standalone path from THIS checkout,
+# so an image built from a commit runs the gbserver in that commit. Build from the
+# repository root; autotunex/Dockerfile.aio.dockerignore sets what enters the context:
 #   docker build -f autotunex/Dockerfile.aio -t autotunex-aio:local .
 # From a git worktree or a shallow clone, which reach no v* tag, pass the version:
 # --build-arg GB_VERSION=0.3.10 (see the py-builder stage).
@@ -230,8 +229,8 @@ RUN --mount=type=bind,from=git-dir,source=/git,target=/opt/granite.build/.git \
 # Postgres metadata store (GBSERVER_METADATA_STORAGE=sql). Its SQL storage layer
 # is synchronous and GBSERVER_SQL_SCHEME defaults to `postgresql`, i.e. the
 # psycopg2 DBAPI — but upstream declares psycopg2-binary only in the Tier-3 `ibm`
-# extra, which would also drag in skypilot-from-git, kubernetes, aspera and
-# dmf-lib. The async driver asyncpg already arrives via `[standalone]` ->
+# extra, which would also drag in skypilot-from-git and kubernetes. The async
+# driver asyncpg already arrives via `[standalone]` ->
 # `[analytics]` and is NOT a substitute: the analytics routers use it, the
 # metadata store cannot. The `-binary` wheel bundles its own libpq, so the
 # runtime stage needs no extra apt package when it copies /opt/venv.

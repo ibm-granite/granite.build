@@ -6,6 +6,12 @@ registers the merged model as a standard Hugging Face model directory. The merge
 MergeKit's own YAML, passed through unchanged except that a model may be named by one of
 the step's input names.
 
+MergeKit is installed unmodified into the step's own venv at run time. It is not part of
+this project, and this project's Apache-2.0 license does not cover it. As of 2026-12,
+every MergeKit release on PyPI is LGPL-3.0. The v0.1.0 to v0.1.3 GitHub tags are
+BUSL-1.1 (not open source) and are not on PyPI, so check the license of a MergeKit that
+comes from another `pip_index_url` or an `mk_image`.
+
 ## Referencing the step
 
 ```yaml
@@ -237,19 +243,18 @@ Two measurements with mergekit 0.1.5 on a CPU: a peak of 1.25 GB for the example
   node) does not, and the staged model can be as large as the output. Remove leftover
   `.mergekit-stage.*` directories by hand.
 
-## Running on BlueVela
+## Running on the templated SLURM environment
 
-The step runs on the CPU by default. BlueVela's environment sends jobs to the `gpu-mid` partition with an `h200` constraint, and that partition's submit filter rejects a job with no GPUs. For a CPU merge, send the step to the `cpu` partition and clear the constraint, as the environment does for its own hfpull and hfpush steps (`configurations/templates/environments/skypilot-slurm/environment.yaml`):
+The step runs on the CPU by default. The templated `skypilot-slurm` environment sends jobs to its GPU partition, and a site's submit filter may reject a job with no GPUs there. For a CPU merge, send the step to the environment's CPU partition, as the environment does for its own hfpull and hfpush steps (`configurations/templates/environments/skypilot-slurm/environment.yaml`). The CPU partition carries no GPU constraint, so there is nothing else to clear:
 
 ```yaml
 - step_uri: space://steps/merge/mergekit
   config:
-    zone: cpu
+    zone: "{{ environment.variables.CPU_PARTITION }}"
     launcher_config:
-      sbatch_options: {constraint: null}
       resources: {memory: "16"}
 ```
 
-Not yet verified by a BlueVela build test.
+Set `resources.memory` only where the cluster enforces per-job memory (see [Memory](#memory)). The step's `slurm-templated` build test (`steps/merge/mergekit/skypilot/test-data/slurm-templated/build.yaml` in the granite.build repository) uses this `zone`, without a memory request.
 
 For the step framework, see `steps/README.md` in the granite.build repository.

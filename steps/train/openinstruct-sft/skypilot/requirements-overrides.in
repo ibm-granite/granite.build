@@ -1,0 +1,52 @@
+# The packages the openinstruct-sft image installs on top of upstream Open-Instruct's
+# frozen lock, without vllm (README.md, "Scanning"). `make overrides` compiles this
+# file into requirements-overrides.txt, hashed, which the Dockerfile installs with
+# --require-hashes --no-deps. Keep it equal to openinstruct-rl's, plus clearml
+# (that step's test/test_dockerfile.py holds them equal).
+#
+# The ClearML tracker (clearml_enabled).
+clearml==2.1.12
+#
+# Security fixes: the first fixed release of each (CRITICAL or HIGH with a fix),
+# except Authlib (the newest when it was pinned), GitPython (3.2.1: 3.1.59
+# carries GHSA-gq48-pqfc-9p58, 3.2.0 GHSA-83vg-56qc-22m7) and litellm (below).
+pillow==13.0.0
+nltk==3.10.4
+# 1.100.4: the first release with GHSA-7hp6-4w63-5g45 (HIGH) fixed, which also
+# has GHSA-g5ff-637f-6q2m (HIGH) and GHSA-3cv6-jpf6-8222 (moderate) fixed.
+litellm==1.100.4
+PyJWT==2.14.0
+Authlib==1.9.5
+fastmcp==3.2.0
+anyio==4.14.2
+GitPython==3.2.1
+certifi==2026.10.19
+cryptography==50.0.0
+# Past upstream's ==0.23.1 for its bundled wandb-core binary, which the Dockerfile
+# then deletes.
+wandb==0.31.2
+aiohttp==3.14.4
+#
+# Needed by the pins above: the lowest release that resolves with the lock.
+# litellm requires openai>=2.20.0, boto3>=1.43.1 (and so botocore and
+# s3transfer) and pydantic-settings>=2.14.1; 2.14.2 has GHSA-4xgf-cpjx-pc3j
+# (moderate) fixed.
+openai==2.20.0
+boto3==1.43.1
+botocore==1.43.1
+s3transfer==0.17.0
+pydantic-settings==2.14.2
+# aiohttp 3.14.4 requires yarl>=1.25.1.
+yarl==1.25.1
+# wandb 0.31.2 requires opentelemetry-{api,sdk,proto,exporter-otlp-proto-common}
+# >=1.43.0; the rest of the family moves with them, or the locked exporters (vLLM's
+# tracing) would require the old sdk.
+opentelemetry-api==1.43.0
+opentelemetry-sdk==1.43.0
+opentelemetry-proto==1.43.0
+opentelemetry-semantic-conventions==0.64b0
+opentelemetry-exporter-otlp==1.43.0
+opentelemetry-exporter-otlp-proto-common==1.43.0
+opentelemetry-exporter-otlp-proto-grpc==1.43.0
+opentelemetry-exporter-otlp-proto-http==1.43.0
+opentelemetry-exporter-prometheus==0.64b0

@@ -9,7 +9,7 @@ type: docker_log
 config:
   event_configs:
     # filesystem-path artifact: registers <path> for the named output. Consumed by
-    # any filesystem-backed store (file://, hf://, cos://, lh://, env://); the
+    # any filesystem-backed store (file://, hf://, cos://, env://); the
     # output's uri scheme in build.yaml picks the handler, not this marker.
     # Unanchored, to match the skypilot monitor (whose retrieved logs are
     # prefixed). Docker streams raw stdout so an anchor would also work, but

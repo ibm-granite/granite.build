@@ -98,7 +98,7 @@ async def get_ai_daemon_status(config: Config = Depends(get_config)):
     return {
         "running": _trigger_task is not None and not _trigger_task.done(),
         "analyzing": _trigger_analyzing,
-        "llm_configured": bool(config.llm_base_url and config.llm_api_key),
+        "llm_configured": bool(config.llm_base_url),
     }
 
 
@@ -114,9 +114,10 @@ async def run_analysis(body: RunAnalysisIn, config: Config = Depends(get_config)
 
     if _trigger_analyzing:
         raise HTTPException(409, "Analysis already running")
-    if not config.llm_base_url or not config.llm_api_key:
+    if not config.llm_base_url:
         raise HTTPException(
-            503, "LLM not configured — set GB_UI_LLM_BASE_URL and GB_UI_LLM_API_KEY"
+            503,
+            "LLM not configured — set GB_UI_LLM_BASE_URL (and GB_UI_LLM_API_KEY if it needs one)",
         )
     if not config.db_enabled:
         raise HTTPException(503, "Database not configured — set GB_UI_DATABASE_URL")
@@ -140,6 +141,8 @@ async def run_analysis(body: RunAnalysisIn, config: Config = Depends(get_config)
                     llm_api_key=config.llm_api_key,
                     llm_models=config.llm_models_list,
                     llm_timeout=config.llm_timeout,
+                    llm_api_key_header=config.llm_api_key_header,
+                    llm_url_layout=config.llm_url_layout,
                     gbserver_db_url=config.gbserver_db_url,
                     gbserver_db_schema=config.gbserver_db_schema,
                 )
@@ -156,6 +159,8 @@ async def run_analysis(body: RunAnalysisIn, config: Config = Depends(get_config)
                     categories=body.categories,
                     days_back=body.days_back,
                     llm_timeout=config.llm_timeout,
+                    llm_api_key_header=config.llm_api_key_header,
+                    llm_url_layout=config.llm_url_layout,
                 )
             await engine.dispose()
         except Exception as e:
@@ -244,6 +249,8 @@ async def analyze_logs(
         llm_api_key=config.llm_api_key,
         llm_models=config.llm_models_list,
         llm_timeout=config.llm_timeout,
+        llm_api_key_header=config.llm_api_key_header,
+        llm_url_layout=config.llm_url_layout,
     )
 
     if result.error:

@@ -1,5 +1,5 @@
 # A space intended for use only when GB_ENVIRONMENT=STANDALONE.
-# Build tests under test/integration/standalone/buildrunner/ point their
+# Build tests under test/integration/buildrunner/ point their
 # space_uri at this space; the base_uris chain resolves space:// URIs into
 # the shared assets directory.
 name: public
@@ -14,7 +14,7 @@ base_uris:
   # space://home/environments/skypilot-slurm. After assets, so they add URIs and
   # never shadow a committed environment; skipped when the directory is absent.
   # See configurations/templates/environments/README.md.
-  - file://$GB_HOME/local-space/overlay
+  - file://$GB_HOME/configurations/assets
 variables:
   DEFAULT_ENVIRONMENT: skypilot/kubernetes
   # The SkyPilot SLURM environment the eval recipes run on (their ENVIRONMENT_URI):
@@ -22,6 +22,3 @@ variables:
   # ~/.granite.build by `make templated-envs`. The same for everyone, so leave it;
   # a shared space sets its own. Override one build with --param ENVIRONMENT_URI=.
   SKYPILOT_SLURM_ENVIRONMENT_URI: space://home/environments/skypilot-slurm
-  S3_DIGIT_INPUT_URI: "s3://<your-bucket>/digit/input"
-  S3_DIGIT_OUTPUT_URI: "s3://<your-bucket>/digit/output"
-  S3_SAGE_OUTPUT_URI: "s3://<your-bucket>/sage/output"

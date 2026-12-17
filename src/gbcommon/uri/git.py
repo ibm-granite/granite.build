@@ -223,8 +223,8 @@ class GitURI(URI):
             3. Append #subdirectory=
 
         For example,
-            https://github.ibm.com/granite-dot-build/gbspace-public becomes
-            git+ssh://github.ibm.com/granite-dot-build/gbspace-public.git@gbspace-config#subdirectory=
+            https://github.example.com/my-org/gbspace-public becomes
+            git+ssh://github.example.com/my-org/gbspace-public.git@gbspace-config#subdirectory=
         Args:
             token (): github token used to read the repo; None (default) uses
                 the service token for the repo's host, "" skips the lookup.

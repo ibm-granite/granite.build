@@ -2,6 +2,8 @@
 
 """libgbtest.xdist_groups puts every real-SkyPilot test in one xdist group."""
 
+import importlib.util
+import inspect
 import pathlib
 import re
 import types
@@ -11,8 +13,11 @@ from libgbtest import xdist_groups
 from libgbtest.kube import KUBE_XDIST_GROUP
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
-# An uncommented environment_uri naming a SkyPilot environment.
-_SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot/", re.M)
+# An uncommented environment_uri naming a SkyPilot environment: a shipped one
+# (environments/skypilot/...) or a templated one (home/environments/skypilot-slurm).
+_SKYPILOT_ENV = re.compile(r"^\s*environment_uri:\s*\S*environments/skypilot[/-]", re.M)
+# The `templated_cluster` marker, not `optional_module` (an optional dependency).
+_TEMPLATED_CLUSTER_MARK = re.compile(r"\bpytest\.mark\.templated_cluster\b")
 
 
 class _Item:
@@ -76,7 +81,10 @@ def test_another_group_is_tolerated_without_loadgroup():
 
 
 def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
-    """Test modules whose build.yaml fixture (test-data/<dir>, any depth) targets SkyPilot."""
+    """Test modules whose build.yaml fixture (test-data/<dir>, any depth) targets SkyPilot.
+
+    :returns: the test modules next to those fixtures.
+    """
     modules = set()
     for build in (_REPO / "test-data").rglob("build.yaml"):
         if not _SKYPILOT_ENV.search(build.read_text()):
@@ -93,11 +101,11 @@ def _skypilot_fixture_test_modules() -> set[pathlib.Path]:
 
 
 def test_every_extended_skypilot_build_test_is_grouped():
-    """ibm-marked tests run only in ibm-extended-tests, never in CI, so are skipped."""
+    """templated_cluster tests need a cluster you configure and never run in CI, so are skipped."""
     modules = [
         m
         for m in _skypilot_fixture_test_modules()
-        if "pytest.mark.ibm" not in m.read_text()
+        if not _TEMPLATED_CLUSTER_MARK.search(m.read_text())
     ]
     assert len(modules) > 15, modules  # the fixture scan still finds them
     unmarked = [
@@ -106,6 +114,85 @@ def test_every_extended_skypilot_build_test_is_grouped():
         if "pytest.mark.skypilot_integration" not in m.read_text()
     ]
     assert not unmarked, unmarked
+
+
+def _own_marks(obj: object) -> list[pytest.Mark]:
+    """The marks set directly on a module, class or function (``pytestmark``)."""
+    marks = vars(obj).get("pytestmark", []) if hasattr(obj, "__dict__") else []
+    if not isinstance(marks, list):
+        marks = [marks]
+    return [getattr(m, "mark", m) for m in marks]
+
+
+def _test_items(module: types.ModuleType) -> dict[str, list[pytest.Mark]]:
+    """Each test pytest would collect from a module, with the marks it carries.
+
+    As pytest applies them: the module's marks, the class's marks through its
+    MRO, and the function's (order doesn't matter here, only the set). Classes
+    named ``Test*`` and functions named ``test*``, defined in the module itself.
+    """
+    module_marks = _own_marks(module)
+    items: dict[str, list[pytest.Mark]] = {}
+    for name, obj in vars(module).items():
+        if getattr(obj, "__module__", None) != module.__name__:
+            continue
+        if inspect.isclass(obj) and name.startswith("Test"):
+            class_marks = [m for k in obj.__mro__ for m in _own_marks(k)]
+            for attr in dir(obj):
+                func = getattr(obj, attr)
+                if attr.startswith("test") and callable(func):
+                    items[f"{name}::{attr}"] = (
+                        module_marks + class_marks + _own_marks(func)
+                    )
+        elif inspect.isfunction(obj) and name.startswith("test"):
+            items[name] = module_marks + _own_marks(obj)
+    return items
+
+
+def _load(path: pathlib.Path) -> types.ModuleType:
+    """Import a test module under a private name, apart from pytest's own import."""
+    name = "_xdist_guard_" + "_".join(path.relative_to(_REPO).with_suffix("").parts)
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    assert spec is not None and spec.loader is not None, path
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_templated_cluster_skypilot_build_tests_use_the_skypilot_group():
+    """templated_cluster SkyPilot build tests are in the "skypilot" group and no other.
+
+    They skip the check above, and they don't all carry ``skypilot_integration``
+    (``make integration-test`` selects on it), so the conftest hook doesn't
+    regroup them. This imports each module and reads the marks pytest applies
+    to each test, so mark constants, base classes and module ``pytestmark``
+    count, and comments and docstrings don't. Only modules that mention the
+    ``templated_cluster`` mark are imported: the others are covered above, and many run
+    reachability probes (ssh, kubectl) at import time.
+    """
+    wrong = {}
+    checked = 0
+    for path in sorted(_skypilot_fixture_test_modules()):
+        if not _TEMPLATED_CLUSTER_MARK.search(path.read_text()):
+            continue
+        for item, marks in _test_items(_load(path)).items():
+            if not any(m.name == "templated_cluster" for m in marks):
+                continue
+            checked += 1
+            groups = {
+                m.kwargs.get("name", m.args[0] if m.args else "default")
+                for m in marks
+                if m.name == "xdist_group"
+            }
+            if any(m.name == "skypilot_integration" for m in marks):
+                # the conftest hook adds "skypilot"; any other name stays merged in
+                ok = groups <= {xdist_groups.SKYPILOT_XDIST_GROUP_NAME}
+            else:
+                ok = groups == {xdist_groups.SKYPILOT_XDIST_GROUP_NAME}
+            if not ok:
+                wrong[f"{path.relative_to(_REPO)}::{item}"] = sorted(groups)
+    assert checked > 40, checked  # the fixture scan still finds them (60 today)
+    assert not wrong, wrong
 
 
 def test_is_loadgroup_reads_the_worker_option():

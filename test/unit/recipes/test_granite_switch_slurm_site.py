@@ -148,16 +148,17 @@ def test_no_site_specific_tokens_under_the_slurm_recipes():
 
 
 @pytest.mark.parametrize(
+    # Built from parts so the old values stay out of `git grep`.
     "line",
     [
-        'DATA_ROOT: "/proj/x/data"',
-        'ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"',
-        "User: granitebuild",
+        'DATA_ROOT: "/pr' + 'oj/x/data"',
+        "User: granite" + "build",
     ],
 )
 def test_leak_guard_catches_the_old_defaults(line):
     """The guard is not vacuous: it catches the kinds of value the recipe and
-    its environment used to name (a shared path, the environment, the user)."""
+    its environment used to name (a shared path, the user). The old site name
+    itself is covered by test_templated_envs.py's leak-guard test."""
     assert LEAK.search(line), line
 
 

@@ -75,7 +75,7 @@ the old `dpk_config.input_path` keep validating. When `docs` is unbound the step
 With neither, the step refuses to run before it installs anything. The step accepts extra
 inputs (`allow_unknown: true`), so a recipe can bind other inputs purely to order targets.
 
-Filesystem-backed schemes (`hf://`, `env://`, `file://`, `s3://`, `lh://`) are staged by
+Filesystem-backed schemes (`hf://`, `env://`, `file://`, `s3://`) are staged by
 the assetstore before `run`; an `hf://` input is downloaded during `setup` automatically.
 
 ## Per-transform DPK documentation
@@ -277,9 +277,9 @@ dpk_config:
 
 Two things to know:
 
-* **Any registry works.** Give the plain reference (`quay.io/...`, `us.icr.io/...`, a private
-  registry); the step adds SkyPilot's `docker:` scheme marker for you, which is what tells
-  SkyPilot the value is a container rather than a cloud VM image.
+* **Any registry works.** Give the plain image reference; the step adds SkyPilot's `docker:`
+  scheme marker for you, which is what tells SkyPilot the value is a container rather than a
+  cloud VM image.
 * **The pip install is skipped entirely.** That is the point — a prebaked image starts
   faster. It also means **the image must already provide DPK**; `dpk_version` is ignored, so
   a base image without DPK will not work.

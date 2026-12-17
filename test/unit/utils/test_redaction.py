@@ -242,13 +242,13 @@ def test_redact_string_still_scrubs_url_credentials():
         "epoch 3 loss=0.123 lr=2e-5",
         "author: jane",
         "Traceback (most recent call last):",
-        "GB_ARTIFACT_ID:model GB_ARTIFACT_PATH:/proj/out/model",
+        "GB_ARTIFACT_ID:model GB_ARTIFACT_PATH:/shared/out/model",
         # The sensitive word is only part of the name (review item 3):
         "max_tokens=2048",
         "--max-new-tokens=512",
         "tokens_per_second=4512.3",
         "Total tokens: 1000000",
-        "tokenizer: /proj/models/granite-tok",
+        "tokenizer: /shared/models/granite-tok",
         "export TOKENIZERS_PARALLELISM=false",
         "PWD=/home/user/work",
         "secret_names_to_use_as_env_variable: [x]",
@@ -357,7 +357,7 @@ def test_prefix_bound_still_leaves_non_secret_names_alone():
     isn't sensitive, however many parts they have."""
     for line in (
         "MY_ORG_PROD_MAX_TOKENS=2048",
-        "a.b.c.d.e.f.g.tokenizer=/proj/tok",
+        "a.b.c.d.e.f.g.tokenizer=/shared/tok",
         "A_B_C_D_E_F_G_H_I_TOKEN_COUNT=5",
     ):
         assert redact_sensitive(line) == line

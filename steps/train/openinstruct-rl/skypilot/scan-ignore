@@ -1,0 +1,26 @@
+# Vulnerabilities the openinstruct-rl image gate (`make scan-image`) accepts on purpose.
+# The format is steps/eval/scan-ignore's (read by steps/eval/scripts/trivy-ignore.py and
+# steps/train/distill/images/osv-gate.py): one advisory id per line,
+#
+#   <id> exp:<YYYY-MM-DD> pkg:<type>/<name>@<version> [pkg:... ...]
+#
+# with every alias listed (trivy reports by CVE, osv-scanner and quay by GHSA or PYSEC;
+# the aliases are from the advisory's record at osv.dev), an expiry after which the gate
+# fails again so the entry is re-reviewed, and the package URLs it is accepted in, and
+# nowhere else. Every entry says why it is accepted and what removes it.
+
+# ---- vllm 0.19.1: OpenAI API server authentication bypass ---------------------------
+# CRITICAL (CVSS 9.1), fixed in vllm 0.22.0. vllm 0.19.1 is Open-Instruct's own lock at
+# the pinned commit (26de9960, and still at upstream main on 2026-12-14). Every vllm
+# from 0.20.0 on requires torch 2.11, while the lock's training stack (torch 2.10,
+# flash-attn 2.8.3 built for torch 2.10, DeepSpeed) is what grpo_fast's learners run;
+# no 0.19.x release carries the fix. Not reachable: the advisory is in the
+# AuthenticationMiddleware of vLLM's OpenAI-compatible HTTP server
+# (vllm/entrypoints/openai/api_server.py). grpo_fast imports vLLM's engine inside its
+# Ray actors and calls it in-process; it never starts that server, and neither does
+# any other entry point of this image (the rm-server step serves its own FastAPI app,
+# the code-server step upstream's open_instruct.code_utils.api). Removed when the
+# Open-Instruct pin moves to a lock with vllm >= 0.22.0. Until 2027-06-30.
+GHSA-94f4-hr76-p5j6 exp:2027-06-30 pkg:pypi/vllm@0.19.1
+CVE-2026-48746 exp:2027-06-30 pkg:pypi/vllm@0.19.1
+PYSEC-2026-226 exp:2027-06-30 pkg:pypi/vllm@0.19.1

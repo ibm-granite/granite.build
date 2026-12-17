@@ -48,7 +48,7 @@ class BuildStorageTestSupport(AbstractStorageTestSupport):
         obj = StoredBuild(
             name=f"bname{index}",
             space_name=f"myspace{index}",
-            source_uri=f"https://git.ibm.com/{index}",
+            source_uri=f"https://git.example.com/{index}",
             username=username,
             build_archive="",
             description=f"description{index}",

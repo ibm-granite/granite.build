@@ -5,7 +5,8 @@
 They skip where that source is absent (the repo venv). Run them in the image,
 with this step directory mounted, after a build or an Open-Instruct pin bump:
 
-    podman run --rm --platform linux/amd64 --entrypoint bash \\
+    podman run --rm --platform linux/amd64 --security-opt label=disable \\
+      --entrypoint bash \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
       -c 'python -m pytest -p no:cacheprovider /step/test/test_finetune_flags_in_image.py'
 
@@ -111,3 +112,64 @@ def test_patched_parser_refuses_abbreviations():
     )
     with pytest.raises(ValueError, match="not used by the HfArgumentParser"):
         parser.parse_args_into_dataclasses(["--learning_rat", "0.5"])
+
+
+def test_fork_parity_fields_are_patched_in():
+    # patches/finetune_tokenized_data.py and finetune_reduce_loss.py.
+    fields = _fields(_FINETUNE, "FlatArguments")
+    assert fields["tokenized_data"][0] == "str | None"
+    assert fields["reduce_loss"][0] == "str"
+    assert "'mean'" in fields["reduce_loss"][1] or '"mean"' in fields["reduce_loss"][1]
+
+
+def test_hf_rungs_patch_is_in():
+    # patches/finetune_hf_rungs.py.
+    fields = _fields(_FINETUNE, "FlatArguments")
+    assert fields["hf_rungs"][0] == "str | None"
+    assert fields["hf_rungs_dir"][0] == "str | None"
+    text = _FINETUNE.read_text()
+    assert 'save_hf_rung(f"step_{completed_steps}")' in text
+    assert 'save_hf_rung(f"epoch_{epoch + 1}")' in text
+
+
+def test_chat_template_file_patch_is_in():
+    # patches/chat_template_file.py.
+    assert (
+        "granite.build patch: a chat_template_name that is a file"
+        in _DATASETS.read_text()
+    )
+
+
+# Every call in finetune.py that can start wandb (and so its deleted wandb-core
+# binary): accelerate's trackers, the wandb.login in maybe_use_ai2_wandb_entity, and
+# any direct wandb call an upstream bump might add.
+_WANDB_STARTS = (
+    "accelerator.init_trackers",
+    "maybe_use_ai2_wandb_entity",
+    "wandb.init",
+    "wandb.login",
+)
+
+
+def test_finetune_starts_wandb_only_under_with_tracking():
+    # What makes deleting wandb-core safe (README.md, "Scanning"): the step sets
+    # --with_tracking only with ClearML on, and always WANDB_MODE=disabled. An
+    # upstream bump that starts wandb outside `if args.with_tracking` fails here.
+    tree = ast.parse(_FINETUNE.read_text())
+    guarded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and "with_tracking" in ast.unparse(node.test):
+            guarded |= {id(n) for child in node.body for n in ast.walk(child)}
+    starts = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and ast.unparse(n.func) in _WANDB_STARTS
+    ]
+    assert {ast.unparse(n.func) for n in starts} >= {
+        "accelerator.init_trackers",
+        "maybe_use_ai2_wandb_entity",
+    }
+    for call in starts:
+        assert (
+            id(call) in guarded
+        ), f"finetune.py:{call.lineno} starts wandb outside with_tracking"

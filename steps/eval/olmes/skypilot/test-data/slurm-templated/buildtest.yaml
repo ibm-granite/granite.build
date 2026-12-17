@@ -1,0 +1,22 @@
+# YAML-driven spec for test_skypilot_slurm_templated_eval_olmes.py (located by
+# the test/ <-> test-data/ helper; see steps/README.md). A real model run of
+# OLMES gsm_symbolic::olmo3 (granite-4.2-3b served by vLLM in the job, small LIMIT), proving
+# the OLMES side venv, its litellm completions route to the served model, and the aggregated results.json.
+targets:
+- olmes-test
+target_expectations:
+- target_name: olmes-test
+  step_count: 2
+  input_artifact_count: 1
+  output_artifact_count: 1
+  expected_steps:
+  - config:
+      benchmark: olmes
+      phase: all
+      options: task=gsm_symbolic::olmo3
+    step_uri: space://steps/eval/olmes
+space_uri: ../../space
+tests:
+- runner
+simulate_step_failure: false
+timeout_minutes: 60

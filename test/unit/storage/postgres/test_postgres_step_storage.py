@@ -6,15 +6,14 @@ from libgbtest.storage.step_storage import (
     BaseStepStorageTest,
 )
 
-# The test bodies are mixins (SQL*Tests) shared with the IBM copy in
-# test/integration/ibm/storage/sql/test_sql_step_storage.py,
-# which runs them against the hosted PostgreSQL; here they run against the
-# local test PostgreSQL.
+# The test bodies are mixins (SQL*Tests), so another suite can run them against
+# another PostgreSQL by subclassing them; here they run against the local test
+# PostgreSQL.
 pytestmark = LOCAL_POSTGRES_TEST_MARKS
 
 
 class SQLStepStorageTests(PostgresStorageTestMixin, BaseStepStorageTest):
-    """SQLStepStorage tests, shared with the IBM copy (see TestSQLStepStorage below)."""
+    """SQLStepStorage tests, as a mixin (see TestSQLStepStorage below)."""
 
 
 class TestSQLStepStorage(SQLStepStorageTests):

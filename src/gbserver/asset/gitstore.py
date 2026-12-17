@@ -154,27 +154,3 @@ class Gitstore(Assetstore):
     #     if env:
     #         return Repo.clone_from(repo_url, dest, env=env, **clone_kwargs)
     #     return Repo.clone_from(repo_url, dest, **clone_kwargs)
-
-
-# Below lines can be removed after PR approval - this is intended for testing purposes
-
-# uri_str = "git+ssh://github.ibm.com/granite-dot-build/gbspace-tuning.git"
-# git_uri = GitURI.parse(uri_str)
-
-# Load  SSH key from ~/.ssh/id_ed25519
-# ssh_key_path = Path.home() / ".ssh/id_ed25519"
-# with open(ssh_key_path, "r") as f:
-#     test_ssh_key = f.read()
-
-# secrets = {"GIT_SSH_KEY": test_ssh_key}
-
-# # Create Gitstore
-# store = Gitstore(git_uri, secrets=secrets)
-# resolved_token = store._resolve_secret(git_uri)
-# print("Resolved secret:", resolved_token)
-# # Destination path
-# dest = "/tmp/test-git-ssh"
-
-# print("Cloning via SSH into", dest)
-# repo = store.pull(git_uri,dest=dest)
-# print("Repo cloned successfully:", repo)

@@ -8,7 +8,6 @@ from git.exc import GitCommandError
 
 from gbcommon.types.constants import DEFAULT_GH_DOMAIN
 from gbcommon.uri.git import GitURI
-from gbserver.types.constants import SPACE_REPO_CONFIG_BRANCH_NAME
 
 
 def test_space_config_uris_without_config_branch():
@@ -83,43 +82,50 @@ def test_space_config_uri_looks_up_branch_for_bare_git_ssh(branch_present, expec
     assert myghapi.call_args.kwargs["repo"] == "gb-test"
 
 
-@pytest.mark.ibm
-def test_space_config_uris_with_config_branch():
-    """Cases that append ``@gbspace-config`` when the branch is detected.
+_GB_TEST_HTTPS = f"https://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test"
 
-    Needs a GitHub token + live API access: ``get_gb_space_config_uri`` only
-    appends the branch when it can confirm the branch exists.  The `ibm` marker
-    + the conftest ``_check_test_env`` fixture enforce the cloud-config bundle.
+
+@pytest.mark.live(
+    "github"
+)  # see test_space_config_uri_looks_up_branch_for_bare_git_ssh
+@pytest.mark.parametrize(
+    "fragment",
+    ["", "#subdirectory=./foo", "#subdirectory="],
+    ids=["none", "subdir", "empty-subdir"],
+)
+def test_space_config_uri_appends_found_branch_to_https(fragment):
+    """An https:// URI becomes git+ssh:// with the config branch, when it exists.
+
+    The branch goes after ``.git`` and before the fragment, which is kept.
     """
-    # gbspace-public has a gbspace-config branch -> @branch appended.
-    uri = f"https://{DEFAULT_GH_DOMAIN}/granite-dot-build/gbspace-public"
-    config_branch_name = "gbspace-config"
-    cfg_uri = GitURI.get_gb_space_config_uri(
-        uri=uri, config_branch_name=config_branch_name
-    )
-    expected = f"git+ssh://{DEFAULT_GH_DOMAIN}/granite-dot-build/gbspace-public.git@{config_branch_name}"
-    assert cfg_uri == expected
+    with patch("gbserver.github.myghapi.MyGHApi") as myghapi:
+        myghapi.return_value.is_branch_present.return_value = True
+        cfg_uri = GitURI.get_gb_space_config_uri(
+            uri=_GB_TEST_HTTPS + fragment,
+            token="some-token",
+            config_branch_name="gbspace-config",
+        )
+    assert cfg_uri == f"{_GB_TEST_SSH}@gbspace-config{fragment}"
+    assert myghapi.call_args.kwargs["repo"] == "gb-test"
 
-    # gb-test has a gbspace-config branch -> @branch appended.
-    uri = f"https://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test"
-    config_branch_name = "gbspace-config"
-    cfg_uri = GitURI.get_gb_space_config_uri(
-        uri=uri, config_branch_name=config_branch_name
-    )
-    expected = f"git+ssh://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test.git@{config_branch_name}"
-    assert cfg_uri == expected
 
-    # With gbspace-config branch (default) and a fragment.
-    uri = f"https://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test#subdirectory=./foo"
-    cfg_uri = GitURI.get_gb_space_config_uri(uri=uri)
-    expected = f"git+ssh://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test.git@{SPACE_REPO_CONFIG_BRANCH_NAME}#subdirectory=./foo"
-    assert cfg_uri == expected
+@pytest.mark.live(
+    "github"
+)  # see test_space_config_uri_looks_up_branch_for_bare_git_ssh
+def test_space_config_uri_defaults_to_configured_branch():
+    """Without ``config_branch_name``, the environment's configured branch is used.
 
-    # With gbspace-config branch (default) and an empty subdir fragment.
-    uri = f"https://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test#subdirectory="
-    cfg_uri = GitURI.get_gb_space_config_uri(uri=uri)
-    expected = f"git+ssh://{DEFAULT_GH_DOMAIN}/granite-dot-build/gb-test.git@{SPACE_REPO_CONFIG_BRANCH_NAME}#subdirectory="
-    assert cfg_uri == expected
+    The default is bound at import (test/conftest.py reloads the module so it
+    follows the test environment), so compare with the current setting.
+    """
+    from gbserver.types import constants
+
+    branch = constants.SPACE_REPO_CONFIG_BRANCH_NAME
+    with patch("gbserver.github.myghapi.MyGHApi") as myghapi:
+        myghapi.return_value.is_branch_present.return_value = True
+        cfg_uri = GitURI.get_gb_space_config_uri(uri=_GB_TEST_HTTPS, token="some-token")
+    assert cfg_uri == f"{_GB_TEST_SSH}@{branch}"
+    myghapi.return_value.is_branch_present.assert_called_once_with(branch)
 
 
 def test_custom_step_uri():

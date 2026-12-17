@@ -104,10 +104,20 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+          # Cache pip's download cache (~/.cache/pip, which the venv's pip shares), so
+          # `make quick-tests-setup` reuses wheels instead of downloading them each run.
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install quick test dependencies
         run: |
           make quick-tests-setup
+          # test/unit/asset/test_eval_base_shared_set.py resolves the eval base
+          # locks with uv and skips without it. Pinned to the uv the eval base
+          # images install (steps/eval/images/base/{cpu,gpu}/Dockerfile); the
+          # --version call fails the step if the install did not take.
+          python -m pip install uv==0.12.20
+          uv --version
 
       # Preload Docker test images from the Actions cache, not a rate-limited
       # registry. Only pushes to main save; PRs, forks included, restore main's.
@@ -134,6 +144,8 @@ jobs:
           path: ~/.cache/ci-docker-images
           key: ${{ steps.docker-images-cache.outputs.cache-primary-key }}
 
+      # quick-tests skips coverage by default (it added ~40% to this step). The nightly
+      # extended-tests run (nightly-tests.yml) collects coverage and enforces the gate.
       - name: Run quick tests
         run: make quick-tests
 

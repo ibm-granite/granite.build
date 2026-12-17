@@ -4,7 +4,7 @@ targets:
 target_expectations:
   - target_name: tune
     # The bash env pulls hf:// inline (its hf assetstore handlers return a
-    # binding directly; see test-data/integration/standalone/buildrunner/bash/
+    # binding directly; see test-data/integration/buildrunner/bash/
     # 1step/buildtest.yaml, step_count 1 with an hf input), so no hfpull steps
     # are queued: just the fm-tune step.
     step_count: 1              # fm-tune only; hf pulls are inline (build 66b91b4d)

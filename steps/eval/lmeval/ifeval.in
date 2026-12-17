@@ -1,0 +1,7 @@
+# lm-eval's ifeval task imports these beside nltk, which the lock already resolves
+# for the lmeval extra; lm-eval declares them only in its own `ifeval` extra. Kept out
+# of the shared lock, whose sha256 the eval base images carry as a label: any edit to
+# it would invalidate the published bases for every family. Same versions as the
+# ifbench extra.
+langdetect==1.0.9
+immutabledict==4.3.1

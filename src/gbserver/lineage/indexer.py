@@ -47,7 +47,6 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from gbcommon.types.gbenvconfig import is_standalone
 from gbserver.lineage.db_jobstats import DBLineageStore
 from gbserver.lineage.index_writer import LineageIndexWriter
 from gbserver.lineage.jobstats import (
@@ -72,6 +71,7 @@ from gbserver.storage.storage import Pagination, QueryControl, SortOrder
 from gbserver.storage.stored_lineage_job import StoredLineageJob
 from gbserver.storage.stored_lineage_row import JobStore
 from gbserver.storage.stored_target_run import StoredTargetRun
+from gbserver.types.deployment import is_standalone_server
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -750,10 +750,14 @@ class JobLineageIndexer:
         """
         storage = storage or get_admin_storage()
         checkpoint = self.read_checkpoint(storage)
-        if checkpoint is None and is_standalone() and self._seeds_when_standalone:
+        if (
+            checkpoint is None
+            and is_standalone_server()
+            and self._seeds_when_standalone
+        ):
             self._seed_latest_in_standalone(storage)
             return 0
-        if checkpoint is None and not is_standalone():
+        if checkpoint is None and not is_standalone_server():
             # Re-read every scan, so seeding takes effect without a restart.
             if not self._missing_checkpoint_logged:
                 logger.info(

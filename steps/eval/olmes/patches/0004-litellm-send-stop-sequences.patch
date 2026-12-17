@@ -1,0 +1,36 @@
+granite.build patch 0004: send the stop sequences to the server (completions route).
+
+The litellm model cuts each reply at the task's stop sequences only after
+it arrives, so the served model always generates max_tokens (MultiPL-E:
+20 samples x 1024 tokens per problem). On the completions route
+(text-completion-openai/, the base-model tasks such as MultiPL-E and
+gsm_symbolic) passing them as `stop` ends each generation where the cut
+would have landed; the cut stays, so a reply is scored exactly as before.
+Chat requests are left as upstream sends them: vLLM matches stop strings
+against everything generated, the reasoning included, while the cut runs
+on the parsed content, so a server-side stop could end a thinking model's
+reasoning early.
+
+--- a/oe_eval/models/litellm.py
++++ b/oe_eval/models/litellm.py
+@@ -103,6 +103,20 @@
+             kwargs["temperature"] = 0.0
+         if self._api_base_url is not None:
+             kwargs["api_base"] = self._api_base_url
++        # granite.build: on the completions route, send the stop sequences to
++        # the server too. Upstream only cuts at them after the reply
++        # (process_response), so every request generates up to max_tokens; the
++        # server stops at the first occurrence, the same place the cut below
++        # lands, so scores do not change. Chat requests keep upstream's
++        # behaviour: vLLM matches stop strings against all generated text,
++        # reasoning included, while the cut below sees only the parsed content.
++        # vLLM takes any number of stop strings (OpenAI itself takes four).
++        if (
++            request.stop_sequences
++            and "stop" not in kwargs
++            and self.model.startswith("text-completion-")
++        ):
++            kwargs["stop"] = list(request.stop_sequences)
+ 
+         # Process context and messages
+         context = request.context

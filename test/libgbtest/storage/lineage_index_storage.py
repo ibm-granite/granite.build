@@ -10,7 +10,6 @@ run against a prefixed copy of the admin tables, so they never touch the real on
 
 - test/unit/storage/sqlite/test_sqlite_lineage_index_storage.py (SQLite)
 - test/unit/storage/postgres/test_postgres_lineage_index_storage.py (local PostgreSQL)
-- test/integration/ibm/storage/sql/test_sql_lineage_index_storage.py (hosted PostgreSQL)
 """
 
 from typing import Any

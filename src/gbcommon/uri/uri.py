@@ -5,13 +5,13 @@
 import hashlib
 import importlib
 import os
-import re
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Self, Tuple, Type, Union
 from urllib.parse import ParseResult, urlparse
 
+from gbcommon.utils.template_refs import missing_variables
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.spaceconfig import SpaceConfig
 from gbserver.utils.logger import get_logger
@@ -62,8 +62,7 @@ class URI(ABC):
         """Whether this URI may be registered in the PROD environment.
 
         Default-deny: URI types with no production-safety notion are rejected
-        in PROD. Subclasses that are always safe (HfURI) or conditionally safe
-        (LhURI) override this.
+        in PROD. Subclasses that are always safe (HfURI) override this.
         """
         return False
 
@@ -162,6 +161,9 @@ class URI(ABC):
         uri = fill_template(uri, URI.get_space_config(), True)
         parsed_uri = urlparse(uri, default_scheme)
         if parsed_uri.scheme not in cls.uri_handler_classes:
+            # After the registry lookup, so a plugin can still provide the scheme.
+            if parsed_uri.scheme == REMOVED_LH_SCHEME:
+                raise RemovedURIScheme(f"{LH_NO_LONGER_SUPPORTED} (uri: {uri})")
             logger.error("Unknown URI scheme %s uri: %s", parsed_uri.scheme, uri)
             raise UnknownURIScheme(f"Unknown URI scheme {parsed_uri.scheme} uri: {uri}")
         mycls = cls.uri_handler_classes[parsed_uri.scheme]
@@ -213,7 +215,7 @@ class URI(ABC):
         Subclasses should override this to provide type-specific mappings.
 
         Returns:
-            ArtifactType: UNDEFINED by default; overridden by LhURI and HfURI.
+            ArtifactType: UNDEFINED by default; overridden by HfURI.
         """
         return ArtifactType.UNDEFINED
 
@@ -240,14 +242,28 @@ class UnknownURIScheme(Exception):
     """Unknown URI Scheme exception"""
 
 
+class RemovedURIScheme(UnknownURIScheme):
+    """A scheme granite.build no longer supports (``lh://``).
+
+    A subclass so callers that tolerate leftovers (e.g. asset store loaders
+    skipping a stale ``lh://`` store) can tell it from a genuinely unknown scheme.
+    """
+
+
+# Lakehouse (dmf-lib) artifact storage was removed; lh:// gets a clear error.
+REMOVED_LH_SCHEME = "lh"
+LH_NO_LONGER_SUPPORTED = (
+    "lh:// URIs are no longer supported; Lakehouse artifact storage has been removed"
+)
+
+
+def is_removed_lh_uri(uri: Optional[str]) -> bool:
+    """Whether *uri* uses the removed ``lh://`` scheme (case-insensitive, like urlparse)."""
+    return bool(uri) and urlparse(uri.strip()).scheme == REMOVED_LH_SCHEME
+
+
 class UndefinedSpaceVariable(ValueError):
     """A URI references a space variable that the build's space does not define."""
-
-
-# `space.variables.NAME` or `space.variables['NAME']` inside a URI's Jinja.
-_SPACE_VARIABLE_REF = re.compile(
-    r"space\.variables(?:\.([A-Za-z_]\w*)|\[\s*['\"]([^'\"]+)['\"]\s*\])"
-)
 
 
 def missing_space_variables(text: str, space_config: dict) -> List[str]:
@@ -262,11 +278,10 @@ def missing_space_variables(text: str, space_config: dict) -> List[str]:
     Returns:
         The missing variable names, sorted and without duplicates.
     """
-    if not space_config or "{" not in text:
+    if not space_config:
         return []
     defined = (space_config.get("space") or {}).get("variables") or {}
-    names = {a or b for a, b in _SPACE_VARIABLE_REF.findall(text)}
-    return sorted(name for name in names if name not in defined)
+    return missing_variables([text], "space", defined)
 
 
 def check_space_variables(uri: str, space_config: dict) -> None:

@@ -52,8 +52,8 @@ granite.build:
         - step_uri: space://steps/command
           config:
             poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
-            # CPU-only: the CPU partition, without the environment-wide GPU
-            # constraint (as the environment does for hfpull/hfpush).
+            # CPU-only: the CPU partition (as the environment does for
+            # hfpull/hfpush), which carries no GPU constraint.
             zone: "$${CPU_PARTITION}"
             launcher_config:
               resources:
@@ -62,8 +62,6 @@ granite.build:
                 # then disagrees with SkyPilot's srun --cpus and srun aborts.
                 cpus: $${PREP_CPUS}
                 memory: "$${PREP_MEMORY}"
-              sbatch_options:
-                constraint: null
             command_config:
               # The hf-peft-sft image: its venv has the pinned pyarrow, and
               # train pulls the same image, so the node cache serves both.

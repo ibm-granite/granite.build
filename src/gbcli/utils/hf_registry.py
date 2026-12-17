@@ -312,7 +312,7 @@ model_id: "{repo_id}"
 
 # {model_type} Model
 
-This is a model uploaded via dmf-ng (Data Lineage Management for Hugging Face).
+This is a model uploaded via the Granite.build CLI.
 
 ## Model Details
 
@@ -341,7 +341,7 @@ This repository contains:
         model_card += f"""
 ## Upload Information
 
-- **Uploaded via:** dmf-ng
+- **Uploaded via:** Granite.build CLI
 - **Repository ID:** {repo_id}
 - **Upload date:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 

@@ -1,0 +1,16 @@
+{#- code-server's config checks. lc: the build's launcher_config. -#}
+{%- macro validate(c, lc) -%}
+{%- for key in ["port", "health_timeout_seconds", "health_poll_seconds", "stop_poll_seconds"] %}
+{%- set v = c[key] | string %}
+{%- if not v.isdigit() or (v | int) <= 0 %}{{ raise_error("code-server: code_server_config." ~ key ~ " must be a positive whole number, got '" ~ c[key] ~ "'.") }}{% endif -%}
+{%- endfor -%}
+{%- if (c.port | int) > 65535 %}{{ raise_error("code-server: code_server_config.port must be 1-65535, got " ~ c.port ~ ".") }}{% endif -%}
+{%- for key in ["workers", "memory_mb", "max_lifetime_seconds"] %}
+{%- if not (c[key] | string).isdigit() %}{{ raise_error("code-server: code_server_config." ~ key ~ " must be a whole number (0 = " ~ ({"workers": "one per CPU", "memory_mb": "no cap", "max_lifetime_seconds": "no cap"}[key]) ~ "), got '" ~ c[key] ~ "'.") }}{% endif -%}
+{%- endfor -%}
+{%- if (c.memory_mb | int) > 0 and (c.memory_mb | int) < 1024 %}{{ raise_error("code-server: code_server_config.memory_mb " ~ c.memory_mb ~ " is below 1024: the cap covers the server itself, which would not start.") }}{% endif -%}
+{%- set td = c.token_dir | default("", true) | string | trim -%}
+{%- if td and not td.startswith("/") %}{{ raise_error("code-server: code_server_config.token_dir must be an absolute path on shared storage, got '" ~ td ~ "'.") }}{% endif -%}
+{%- set res = lc.get("resources") or {} -%}
+{%- if res.get("accelerators") %}{{ raise_error("code-server: launcher_config.resources.accelerators is set ('" ~ res.accelerators ~ "'); the code server runs on CPU only. Request cpus (and a CPU partition) instead.") }}{% endif -%}
+{%- endmacro %}

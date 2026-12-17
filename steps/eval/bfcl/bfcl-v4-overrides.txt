@@ -1,0 +1,26 @@
+# bfcl-v4 side venv: overrides of bfcl-eval 2026.3.23's own pins, for the compile of
+# bfcl-v4-requirements.txt (the command is in its header). The install (extras.sh) takes the
+# compiled, hash-pinned file as it is, with --no-deps.
+#
+# datamodel-code-generator: bfcl-eval pins ==0.25.7, under fixable HIGH advisories (fixed by
+# 0.81.0). 0.84.0, the version the shared lock overrode it to while the bfcl extra was in
+# ../src/core/pyproject.toml (bfcl-v3-overrides.txt carries the same override). bfcl-eval
+# imports with it, and the handler the step registers (OpenAICompletionsHandler) never
+# calls it; only the MiniCPM handler's jsonschema_to_code does, and fails on it. The step
+# never selects MiniCPM.
+datamodel-code-generator==0.84.0
+# numpy: bfcl-eval pins ==1.26.4, a blanket "pin what is installed" upstream, not a
+# numpy-2 incompatibility (granite.build's step runs it on numpy 2). The shared lock
+# carried the same override (numpy>=2, for vllm==0.27.1) while the bfcl extra existed;
+# the side venv keeps the job venv fork's numpy 2, so behaviour does not change.
+numpy>=2
+# sentence-transformers and faiss-cpu: only the memory_vector category's backend imports
+# them (bfcl_eval/eval_checker/multi_turn_eval/func_source_code/memory_vector.py, loaded
+# lazily through multi_turn_utils.py, keyed by executable_backend_config.py). Dropping
+# them drops torch, transformers and tokenizers with them (~3 GB of wheels); every other
+# category's backend imports neither. The category is refused at selection
+# (granite_evals.benchmarks.bfcl), and the reference run excludes it anyway
+# (granite-4.2's 128k context cannot support it). A marker no CPython satisfies
+# replaces bfcl-eval's requirement, as the shared lock drops nemo-run.
+sentence-transformers ; python_version < '3'
+faiss-cpu ; python_version < '3'
