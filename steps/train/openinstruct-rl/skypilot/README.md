@@ -58,9 +58,13 @@ clearml: `requirements-overrides.in`, compiled by `make overrides` into the hash
 `test/test_dockerfile.py` holds the two `.in` files equal (but for clearml), and the
 bases and the Open-Instruct commit too. Bump both steps together.
 
-Ray's vendored `aiohttp` copy (the runtime-env agent's) is deleted, as in the SFT
-image. GRPO does start Ray, so the agent imports the venv's `aiohttp` 3.14.4. The
-build test is what proves that works.
+Ray's runtime-env agent vendors `aiohttp` and its dependencies (`yarl`, `multidict`,
+`propcache` and more) in `thirdparty_files`, first on its `sys.path`; the image
+deletes all of them, so the agent imports the venv's `aiohttp` 3.14.4 stack. GRPO
+starts Ray, and deleting only `aiohttp` (as the SFT image, which never starts Ray,
+does) left the vendored `yarl` 1.22.0 in front of `aiohttp` 3.14.4, which needs
+1.25.1: the agent failed to import and the raylet died at start
+(`oi-v0.3.0-7-rc1`). `test_grpo_flags_in_image.py` starts Ray and runs a task.
 
 ## Patches
 
@@ -101,6 +105,11 @@ podman run --rm --platform linux/amd64 --security-opt label=disable --entrypoint
 Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
 on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. The trivy
 run also prints the HIGH and CRITICAL table, fixed and unfixed, for the PR.
+
+CI does not run `make scan-image`: run it by hand on the built image before
+`make publish-image`. trivy and osv-scanner read their vulnerability databases at
+scan time, so the same image can fail a later scan once a new advisory is published
+or rescored; a failure with no code change is a new finding, not a regression.
 
 **`wandb-core` is deleted.** wandb bundles a Go binary, `wandb/bin/wandb-core`. The
 first scan of `oi-v0.3.0-1` (2026-12-15) failed on eight fixable, unscored findings in
@@ -236,7 +245,7 @@ until the tag exists on the registry.
 | `test_openinstruct_rl_finalize.py` | The finalize is openinstruct-sft's, renamed. |
 | `test_dockerfile.py` | Digest pins, the shared pin and security pins, every patch applied, the scan-ignore scope. |
 | `test_exemplar_build.py` | Every build.yaml this step ships renders through the template's validation. |
-| `test_grpo_flags_in_image.py` | In the image only (skips elsewhere): the step-owned flags against grpo_fast's dataclasses, the patches, the vLLM version. |
+| `test_grpo_flags_in_image.py` | In the image only (skips elsewhere): the step-owned flags against grpo_fast's dataclasses, the patches, the vLLM version, every override installed, `ground_truth_utils` (and so litellm) importing, Ray starting and running a task with nothing vendored in its agent, and `uv pip check` reporting nothing but the deliberate departures (open-instruct's own pins the `.in` moves past, upstream's `override-dependencies`). |
 | `slurm-templated/` | The build test: 2 GPUs, granite-4.0-1b on `allenai/RLVR-GSM`, 4 steps, rungs at 2 and 4. |
 
 The build test is `extended`: run it with `make test TESTS=test/slurm-templated`.

@@ -109,7 +109,7 @@ _PATCHED = {
     "pillow": "13.0.0",
     "nltk": "3.10.4",
     "litellm": "1.100.4",
-    "pyjwt": "2.14.0",
+    "pyjwt": "2.15.0",
     "authlib": "1.9.5",
     "fastmcp": "3.2.0",
     "anyio": "4.14.2",

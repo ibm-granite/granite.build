@@ -106,6 +106,18 @@ def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
     assert "rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core" in install
 
 
+def test_rays_vendored_agent_packages_are_all_deleted_in_the_install_layer():
+    # The runtime-env agent puts thirdparty_files first on sys.path. Deleting only
+    # its aiohttp left its yarl 1.22.0 in front of the venv's aiohttp 3.14.4, which
+    # needs yarl>=1.25.1: the agent failed to import, and the raylet died with it.
+    install = next(
+        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
+    )
+    agent = ".venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent"
+    assert f"rm -rf {agent}/thirdparty_files/*" in install
+    assert "thirdparty_files/aiohttp" not in _DOCKERFILE
+
+
 def test_every_patch_is_applied():
     for p in sorted((_STEP_DIR / "patches").glob("*.py")):
         assert f"COPY patches/{p.name} /tmp/{p.name}" in _DOCKERFILE, p.name

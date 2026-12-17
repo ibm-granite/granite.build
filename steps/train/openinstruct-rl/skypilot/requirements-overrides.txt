@@ -40,7 +40,7 @@
 #   pillow 12.1.0 -> 13.0.0 (pinned)
 #   py-key-value-aio - -> 0.4.6 (new)
 #   pydantic-settings 2.12.0 -> 2.14.2 (pinned)
-#   pyjwt 2.10.1 -> 2.14.0 (pinned)
+#   pyjwt 2.10.1 -> 2.15.0 (pinned)
 #   s3transfer 0.16.0 -> 0.17.0 (pinned)
 #   secretstorage - -> 3.5.0 (new)
 #   uncalled-for - -> 0.7.0 (new)
@@ -565,9 +565,9 @@ py-key-value-aio==0.4.6 \
 pydantic-settings==2.14.2 \
     --hash=sha256:a20c97b37910b6550d5ea50fbcc2d4187defe58cd57070b73863d069419c9440 \
     --hash=sha256:c19dd64b19097f1de80184f0cc7b0272a13ae6e170cbf240a3e27e381ed14a5f
-pyjwt==2.14.0 \
-    --hash=sha256:77283c83fb56ecf566a886c757a714bc83668e38156de2cce8263302f42e0b86 \
-    --hash=sha256:ad0cef71c756a56e74863c2919cf0985f72decbcfcb550ee2f422e7c62b5eedc
+pyjwt==2.15.0 \
+    --hash=sha256:7a3742debf6b879e912dbb9819ceec1594be812452b78c5f2e2dfc56564954f8 \
+    --hash=sha256:b11c5f9791d7bf51c2b39a81ed669f6b2dbbd669df2942f6c60167e9e3d1abe4
 s3transfer==0.17.0 \
     --hash=sha256:9edeb6d1c3c2f89d6050348548834ad8289610d886e5bf7b7207728bd43ce33a \
     --hash=sha256:ce3801712acf4ad3e89fb9990df97b4972e93f4b3b0004d214be5bce12814c20
