@@ -19,7 +19,7 @@ class StepConfigLsfBsubSection(BaseModel):
     # 1. very much not managed, user does the launching inside LSF
     jobid: str = ""
     log_path: str = ""  # to be used with jobid, an existing log file to monitor
-    # 2. not managed, we do the launching from RIS3
+    # 2. not managed, gbserver does the launching
     args: str = ""
     # 3. managed, we also construct the bsub command
     additional_args: str = ""
