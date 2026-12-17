@@ -317,7 +317,7 @@ def delete_space_member(token: str, space_name: str, username: str) -> Any:
 
 def _space_environments_url(space_name: str, env_path: str = "") -> str:
     """URL of a space's environments (or one of them), with each part quoted."""
-    url = f"{GBSERVER_SPACES_API}{quote(space_name, safe='')}/environments"
+    url = f"{server_api('spaces')}{quote(space_name, safe='')}/environments"
     return f"{url}/{quote(env_path, safe='/')}" if env_path else url
 
 

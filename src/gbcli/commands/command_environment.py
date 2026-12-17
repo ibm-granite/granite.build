@@ -20,10 +20,10 @@ import click
 from gbcli.client.client import GBClient
 from gbcli.commands.common_options import common_options, enforce_version_check
 from gbcli.services.service_environment import EnvironmentServiceError
+from gbcli.utils.context import cli_config
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.generateutil import GenerateError, write_generated
 from gbcli.utils.utils import render_plain, render_pretty
-from gbcommon.types.gbenvconfig import is_standalone
 
 _PATH_HELP = (
     "Environment path in the space, e.g. skypilot/aws/my-cluster"
@@ -412,13 +412,14 @@ def _check_create_options(ctx, create_in_space, output, env_path, space, force) 
 
 
 def _version_check(ctx, skip_version_check: bool) -> None:
-    """The version gate of gbserver-backed commands (skipped in standalone).
+    """The version gate of gbserver-backed commands, as `gb build start` runs it:
+    only for a GitHub-backed server (skipped in standalone).
 
     Args:
         ctx: The click context (exited on a mandatory upgrade).
         skip_version_check: Skip the gate.
     """
-    if not is_standalone():
+    if cli_config().has_github:
         enforce_version_check(ctx, skip_version_check)
 
 

@@ -4,6 +4,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -29,7 +30,10 @@ def server():
     with (
         patch.object(service, "resolve_space", return_value={"name": "sp"}),
         patch("gbcli.commands.command_environment.get_user_token", return_value="tok"),
-        patch("gbcli.commands.command_environment.is_standalone", return_value=True),
+        patch(
+            "gbcli.commands.command_environment.cli_config",
+            return_value=SimpleNamespace(has_github=False),
+        ),
         patch.object(service, "put_space_environment", return_value=_CHANGE) as put,
         patch.object(
             service, "delete_space_environment", return_value=_CHANGE

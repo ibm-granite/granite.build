@@ -94,19 +94,27 @@ def test_env_alias_resolves_to_environment_group(tmp_path):
 
 
 _REPO = Path(__file__).resolve().parents[4]
-_SLURM_TEMPLATE = _REPO / "recipes" / "environments" / "skypilot-slurm.template.yaml"
-
-
-@pytest.mark.parametrize(
-    "site",
-    [
-        "recipes/distill/site.example.yaml",
-        "recipes/granite-switch/skypilot/slurm/answerability-lora/site.example.yaml",
-    ],
+# The shipped environment templates, each with the example-parameters.yaml
+# beside it that shows every key (configurations/templates/environments/README.md).
+_TEMPLATE_DIRS = sorted(
+    p.parent
+    for p in (_REPO / "configurations" / "templates" / "environments").glob(
+        "*/example-parameters.yaml"
+    )
 )
-def test_generate_renders_the_shared_slurm_template(site):
-    # The SLURM recipes' template (loops over lists, optional EVAL_* settings
-    # under `| default`) with each shipped site file, which also holds keys the
-    # template does not use: the same input scripts/render_env_template.py takes.
-    text = environment_generate(str(_SLURM_TEMPLATE), [str(_REPO / site)])
+
+
+def test_shipped_environment_templates_are_found():
+    assert "skypilot-slurm" in [d.name for d in _TEMPLATE_DIRS]
+
+
+@pytest.mark.parametrize("template_dir", _TEMPLATE_DIRS, ids=lambda d: d.name)
+def test_generate_renders_the_shipped_templates(template_dir):
+    # The templates scripts/setup-templated-envs.sh renders (the SLURM one loops
+    # over lists and has optional settings under `| default`), from their
+    # example parameters.
+    text = environment_generate(
+        str(template_dir / "environment.yaml"),
+        [str(template_dir / "example-parameters.yaml")],
+    )
     EnvironmentConfig.model_validate(yaml.safe_load(text))

@@ -8,11 +8,10 @@ from typing import Any, Callable, Dict, Optional, Sequence
 import yaml
 from pydantic import ValidationError
 from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import Timeout
 
-from gbcli.utils.gbconstants import (
-    ENVIRONMENT_PARAMETERS_FILE,
-    VPN_CONNECTION_ERROR_MESSAGE,
-)
+from gbcli.utils.context import server_connection_hint
+from gbcli.utils.gbconstants import ENVIRONMENT_PARAMETERS_FILE
 from gbcli.utils.gbserver import (
     delete_space_environment,
     get_space_environment,
@@ -115,7 +114,18 @@ def _space_name(token: str, space: Optional[str]) -> str:
 
 
 def _call(request: Callable[[], Any]) -> Any:
-    """Run a gbserver call, turning its failures into EnvironmentServiceError."""
+    """Run a gbserver call, turning its failures into EnvironmentServiceError.
+
+    Args:
+        request: The call (no arguments).
+
+    Returns:
+        Its result.
+
+    Raises:
+        EnvironmentServiceError: gbserver answered 4xx/5xx, could not be
+            reached, or didn't respond in time.
+    """
     try:
         return request()
     except GBServerHTTPError as e:
@@ -123,8 +133,13 @@ def _call(request: Callable[[], Any]) -> Any:
             f"gbserver returned {e.status_code}: {e.detail}"
         ) from e
     except RequestsConnectionError as e:
+        # Before Timeout: ConnectTimeout is both, and is a failure to connect.
         raise EnvironmentServiceError(
-            f"gbserver connection error. {VPN_CONNECTION_ERROR_MESSAGE}"
+            f"gbserver connection error. {server_connection_hint()}"
+        ) from e
+    except Timeout as e:
+        raise EnvironmentServiceError(
+            f"gbserver didn't respond in time. {server_connection_hint()}"
         ) from e
 
 
