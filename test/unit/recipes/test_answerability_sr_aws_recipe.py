@@ -25,7 +25,7 @@ from gbcli.utils.buildutil import apply_parameters
 
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _RECIPE = _REPO / "recipes" / "granite-switch" / "skypilot" / "aws" / "answerability-sr"
-# setup-local-space.sh fills in its EFS id and region for the user's own space.
+# setup-local-space.sh fills in its EFS id and region in the user's GB home.
 _ENV = (
     _REPO
     / "recipes"

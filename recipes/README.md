@@ -3,9 +3,10 @@
 Ready-to-run `build.yaml` files, grouped by model or workflow. Each group's
 README lists its recipes and any prerequisites.
 
-[`environments/`](environments/) is not a recipe group: it holds environment
-templates that several recipes share. `scripts/setup-local-space.sh` fills one
-from a private site file, whose keys the recipe's `site.example.yaml` lists.
+The SLURM recipes run on the templated `skypilot-slurm` environment, rendered
+once from your own parameter file with `make templated-envs` (see
+[Environment templates](../configurations/templates/environments/README.md)). A
+recipe's `site.example.yaml` lists only its own site keys.
 
 ## Placeholders
 
@@ -21,9 +22,7 @@ container sees at the same path.
 - **Not `shared_workdir`.** The environment's `shared_workdir` holds gbserver's
   per-run directories (`${shared_workdir}/builds/<build_id>/runs/<targetrun_id>/`).
   The `<shared-fs>` paths hold models, data and outputs you manage yourself.
-- **Must be visible in the container.** On LSF, SkyPilot mounts the
-  shared-filesystem roots into every container; see
-  [`file_mounts` inside enroot containers](../docs/environments/skypilot-lsf.md#file_mounts-inside-enroot-containers).
-  On SLURM, a container sees only the directories the backend mounts into it,
-  so a `<shared-fs>` path must be under one of them; see
+- **Must be visible in the container.** On SLURM, a container sees only the
+  directories the backend mounts into it, so a `<shared-fs>` path must be under
+  one of them; see
   [`workdir` (containerized steps)](../docs/environments/skypilot-slurm.md#workdir-containerized-steps).

@@ -209,7 +209,8 @@ class CustomGOLDConfig(GOLDConfig):
         default=0.0,
         metadata={
             "help": "Weight for sampled OPD (REINFORCE-style) loss in hybrid ULD mode. "
-            "Computed at alignment group level. 0.0 disables it."
+            "Computed at alignment group level. 0.0 disables it. Needs lmbda 1.0 at every step "
+            "(the term does not read whether the batch was sampled by the student)."
         },
     )
     use_old_uld_loss: bool = field(
@@ -257,7 +258,7 @@ class CustomGOLDConfig(GOLDConfig):
     uld_reuse_student_input: bool = field(
         default=False,
         metadata={
-            "help": "Reuse student input_ids for teacher in ULD loss (requires identical tokenizers, jaccard=1.0). For debugging."
+            "help": "Reuse student input_ids for teacher in ULD loss (requires identical tokenizers: the same id for every token). For debugging."
         },
     )
     uld_rebuild_student_input: bool = field(
@@ -474,14 +475,17 @@ class CustomGOLDConfig(GOLDConfig):
         # is the LAST assistant turn. With last_message_only=false the collator labels every
         # assistant turn, the base path's one region per row starts at the first, and no
         # multi-turn row aligns (render_gold_config.py's uld arm requires it for the same
-        # reason; this catches a config that bypasses the renderer). The two exceptions
-        # render the teacher another way: per-turn regions (one teacher region per assistant
-        # turn, and they require false), and reusing the student's own input as the teacher's.
+        # reason; this catches a config that bypasses the renderer). The three exceptions
+        # do not pair the collator's labels with that render: per-turn regions (one teacher
+        # region per assistant turn, and they require false), reusing the student's own
+        # input as the teacher's, and rebuilding the student's input and labels from the
+        # teacher's (prompt, last-turn completion) texts.
         if (
             self.use_uld_loss
             and not self.last_message_only
             and not self.uld_per_turn_regions
             and not self.uld_reuse_student_input
+            and not self.uld_rebuild_student_input_with_teacher_template
         ):
             raise ValueError(
                 "use_uld_loss requires last_message_only=true: the ULD teacher is rendered as "
@@ -538,11 +542,28 @@ class CustomGOLDConfig(GOLDConfig):
         if self.use_hidden_loss and self.hidden_loss_gamma < 0:
             raise ValueError("hidden_loss_gamma must be >= 0.")
 
+        # lmbda 1.0 at every step: under lmbda_schedule linear, lmbda is the ramp's END value,
+        # so a ramp that moves draws corpus batches before it (#793). A linear schedule whose
+        # lmbda_init equals lmbda never moves. Shared by the two losses below that are a
+        # policy gradient on the sampled token.
+        lmbda_not_one_throughout = self.lmbda != 1.0 or (
+            self.lmbda_schedule == "linear" and self.lmbda_init != 1.0
+        )
+        lmbda_fix = (
+            "Set lmbda_schedule='constant' with lmbda=1.0, or set lmbda_init "
+            "and lmbda both to 1.0."
+            if self.lmbda_schedule == "linear"
+            else "Set lmbda=1.0."
+        )
+
         # Validate sampled OPD loss requirements
         if self.use_sampled_opd_loss:
-            if self.lmbda != 1.0:
+            if lmbda_not_one_throughout:
                 raise ValueError(
-                    "use_sampled_opd_loss requires lmbda=1.0 (fully on-policy)."
+                    "use_sampled_opd_loss requires lmbda=1.0 at every step (a constant "
+                    "schedule, or a linear one that does not move); got "
+                    f"lmbda={self.lmbda}, lmbda_schedule={self.lmbda_schedule!r}, "
+                    f"lmbda_init={self.lmbda_init}. " + lmbda_fix
                 )
             if not self.last_message_only:
                 raise ValueError(
@@ -563,6 +584,27 @@ class CustomGOLDConfig(GOLDConfig):
                     raise ValueError(
                         "opd_is_epsilon_high must be > opd_is_epsilon_low."
                     )
+
+        # The hybrid ULD loss's sampled-OPD term is the same policy gradient on the sampled
+        # token, scored on whatever tokens the batch holds. A corpus batch (a step the lmbda
+        # draw missed) was not sampled by the student, and the term has no on-policy gate
+        # of its own, so it needs the same rule as use_sampled_opd_loss.
+        if self.uld_hybrid_sampled_opd_weight > 0:
+            if not (self.use_uld_loss and self.uld_use_hybrid_loss):
+                raise ValueError(
+                    "uld_hybrid_sampled_opd_weight>0 requires use_uld_loss=true and "
+                    "uld_use_hybrid_loss=true: it is a term of the hybrid ULD loss. Set "
+                    "both, or set uld_hybrid_sampled_opd_weight to 0."
+                )
+            if lmbda_not_one_throughout:
+                raise ValueError(
+                    "uld_hybrid_sampled_opd_weight>0 requires lmbda=1.0 at every step (a "
+                    "constant schedule, or a linear one that does not move); got "
+                    f"lmbda={self.lmbda}, lmbda_schedule={self.lmbda_schedule!r}, "
+                    f"lmbda_init={self.lmbda_init}. "
+                    + lmbda_fix
+                    + " Or set uld_hybrid_sampled_opd_weight to 0."
+                )
 
         # Validate beta schedule parameters
         if self.beta_schedule == "linear":

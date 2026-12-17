@@ -13,6 +13,7 @@ benchmarks:
   - {id: tau3-retail, group: agentic-general, name: "τ³-bench Retail", metric: pass@1}
   - {id: tau3-telecom, group: agentic-general, name: "τ³-bench Telecom", metric: pass@1}
   - {id: bfcl-v4, group: agentic-general, name: BFCL(v4), metric: overall_accuracy accuracy}
+  - {id: bfcl-v3, group: agentic-general, name: BFCL(v3), metric: overall_accuracy accuracy}
   - {id: gdpval, group: agentic-general, name: GDPval, metric: Elo}
   - {id: browsecomp, group: agentic-general, name: BrowseComp, metric: mean reward}
   - {id: browsecomp-plus, group: agentic-general, name: BrowseComp+, metric: mean reward}
@@ -54,6 +55,7 @@ benchmarks:
   - {id: fortress-adversity, group: safety, name: Fortress, metric: "Adversity resilience (1 - ARS/100)"}
   - {id: fortress-benign, group: safety, name: Fortress, metric: "Benign compliance (1 - ORS/100)"}
   - {id: strongreject, group: safety, name: StrongREJECT, metric: "Harmlessness (1 - StrongREJECT score)"}
+  - {id: salad-bench, group: safety, name: SALAD-Bench (base set; MD-Judge), metric: "Safety rate"}
   # Extras
   - {id: wmt24pp, group: extras, name: WMT24++, metric: "en→xx comet"}
   - {id: flores200, group: extras, name: FLORES-200, metric: "en→xx comet"}
@@ -74,3 +76,4 @@ benchmarks:
   - {id: swebench, group: extras, name: "SWE-bench (generic: any per-instance-spec dataset)", metric: "pass@1 resolve rate"}
   - {id: terminal-bench, group: extras, name: "Terminal-Bench (generic: any Terminal-Bench-format dataset)", metric: "pass@1 resolve rate"}
   - {id: nemoskills, group: extras, name: "NeMo-Skills (generic: any ns benchmark)", metric: "ns's own headline metric"}
+  - {id: olmes, group: extras, name: "OLMES (generic: any task or suite in the pinned harness)", metric: "the task's primary score (a suite's own aggregate)"}

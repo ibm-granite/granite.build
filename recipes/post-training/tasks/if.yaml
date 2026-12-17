@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Task layer for recipes/post-training/rl: instruction-following RL (IFRL). Pass it
+# after the catalog layer and before the smoke layer.
+#
+# The prompts carry IFEval-style constraints, each checked by upstream's IFEval
+# verifier; every reply is also scored by the reward model (ADD_GENERAL_REWARD),
+# and rows whose verifier runs the model's code go to the code server. IF training
+# starts from an sft model (START_MODEL).
+#
+# A key here may not also be a recipe parameter, a site key or a model-layer key.
+
+RL_TASK: "if"
+# The training data is the site file's RL_IF_DATA, in the row format of IBM's
+# earlier Open-Instruct fork (the openinstruct-rl step's USAGE.md, "Data").
+RL_DATASET_FORMAT: "fork"
+CODE_SERVER: "true"
+ADD_GENERAL_REWARD: "true"
+TEMPERATURE: 1.0
+# 500000 // (64 * 16) = 488 GRPO steps.
+TOTAL_EPISODES: 500000

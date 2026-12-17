@@ -98,7 +98,7 @@ class LineageIndexWriter:
         entry = (record.attributes or {}).get(ENTRY_ATTRIBUTE) or {}
         if entry.get("rows"):
             # Already-built rows, from an importer whose source is one row per
-            # edge (Lakehouse): written as given, nothing to decompose.
+            # edge: written as given, nothing to decompose.
             for data in entry["rows"]:
                 row = self._prebuilt_row(record, data)
                 if row is not None:
@@ -302,7 +302,7 @@ class LineageIndexWriter:
 def fill_job_from_record(row: StoredLineageRow, record: StoredLineageJob) -> None:
     """Copy the record's job fields onto a prebuilt row's ``job`` group.
 
-    An importer that builds rows itself (Lakehouse) leaves them at ``{name, type,
+    An importer that builds rows itself leaves them at ``{name, type,
     id}``, while the record holds the namespace, owner, status and span. The
     ``lineage-index`` routes read the index alone, and the access filter reads
     ``namespace`` off the row, so they are carried here. What the row already

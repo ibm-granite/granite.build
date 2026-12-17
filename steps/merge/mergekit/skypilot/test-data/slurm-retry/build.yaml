@@ -1,7 +1,7 @@
 granite.build:
   name: skypilot-slurm-mergekit-retry
   # An in-place build retry (retries.max_retries) after the merge already finished.
-  # The pattern of test/integration/standalone/buildrunner/bash/test_buildrunner_retry.py,
+  # The pattern of test/integration/buildrunner/bash/test_buildrunner_retry.py,
   # on the local Docker SLURM cluster:
   #   attempt 1: hfpulls, the merge (moves the model into place and writes its retry
   #              record), then the byoc step fails: the target fails.

@@ -187,9 +187,9 @@ class TestSbatchOptionsLaunch:
 
 # ---------------------------------------------------------------------------
 # Interaction with the build-tracking --comment (from run_metadata). The
-# launcher applies the comment via apply_slurm_comment_override BEFORE the
-# per-step sbatch_options deep-merge, so the two must land together under
-# slurm.sbatch_options without clobbering. These guard that merge order.
+# launcher merges the per-step sbatch_options and then applies the comment
+# (merge_slurm_sbatch_options), so the two land together under
+# slurm.sbatch_options and a step's own comment can't replace the tag.
 # ---------------------------------------------------------------------------
 class TestSbatchOptionsWithMetadataComment:
     @pytest.mark.asyncio
@@ -215,9 +215,9 @@ class TestSbatchOptionsWithMetadataComment:
         }
 
     @pytest.mark.asyncio
-    async def test_explicit_sbatch_comment_overrides_metadata(self):
-        # An explicit `comment` in sbatch_options is merged last, so it wins
-        # over the build-tracking comment (documented precedence).
+    async def test_explicit_sbatch_comment_cannot_replace_metadata(self):
+        # The tracking comment is applied after sbatch_options, so a build
+        # author can't forge or drop the tag the queue API relies on.
         env = _make_env({"default_cloud": "slurm"})
         overrides = await _overrides_for(
             env,
@@ -230,7 +230,7 @@ class TestSbatchOptionsWithMetadataComment:
             config={},
             run_metadata={"build_id": "b1"},
         )
-        assert overrides["slurm"]["sbatch_options"]["comment"] == "operator-note"
+        assert overrides["slurm"]["sbatch_options"]["comment"] == "build_id=b1"
 
     @pytest.mark.asyncio
     async def test_env_and_space_from_launch_config_reach_comment(self):
@@ -255,8 +255,8 @@ class TestSbatchOptionsWithMetadataComment:
 # resources.accelerators + image_id rather than hardcoded per-environment, so
 # a step requesting a different GPU count/type is never silently miscounted.
 # Opt-in per environment (slurm_gpu_sbatch_directives: true): the generated
-# values encode BlueVela's submit filter and driver layout, so only
-# BlueVela-like environments enable them.
+# values encode one site's submit filter and driver layout, so only
+# environments for such sites enable them.
 # ---------------------------------------------------------------------------
 _PYXIS_EXPORT = (
     "ALL,NVIDIA_VISIBLE_DEVICES=all,NVIDIA_DRIVER_CAPABILITIES=all,"
@@ -451,7 +451,7 @@ class TestPyxisGpuSbatchDirectives:
     @pytest.mark.asyncio
     async def test_default_off_without_the_flag(self):
         # Opt-in: an environment that does not set slurm_gpu_sbatch_directives
-        # (the local slurm-docker fixture, any non-BlueVela cluster) gets no
+        # (the local slurm-docker fixture, any cluster without that submit filter) gets no
         # generated directives even for a containerized GPU step.
         env = _make_env({"default_cloud": "slurm"})
         overrides = await _overrides_for(

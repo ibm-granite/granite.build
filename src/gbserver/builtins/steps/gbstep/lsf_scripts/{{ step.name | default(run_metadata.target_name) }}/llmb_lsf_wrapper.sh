@@ -45,37 +45,6 @@ else
     exit 1
 fi
 
-# --------------------------------------------------------------------------
-# Emulate the Helm merge algorithm
-
-if [[ -f "${LLMB_LSF_ASSET_LSF_SCRIPTS_DIR}/values-default.yaml" ]]; then
-if [[ -f "${LLMB_LSF_ASSET_LSF_SCRIPTS_DIR}/values.yaml" ]]; then
-if [[ -f "${LLMB_LSF_ASSET_LSF_SCRIPTS_DIR}/values-config.yaml" ]]; then
-
-LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV="${LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV:-/u/granitebuild/llmb_python_envs/conda-llmbhelmmergeemulation}"
-echo "${LLMB_LSF_JOB_NAME}: found some values.yaml files, emulating the helm values merge algo with the script ${LLMB_LSF_HELM_MERGE_SCRIPT_PATH} and the conda env ${LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV}" | tee -a "${LLMB_LSF_LOG_FILE_COMBINED}"
-conda activate "$LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV"
-EXIT_CODE=$?
-if [[ "${EXIT_CODE}" != "0" ]]; then
-    echo "${LLMB_LSF_JOB_NAME}: failed to activate the conda env: ${LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV}" | tee -a "${LLMB_LSF_LOG_FILE_COMBINED}"
-    exit 1
-fi
-python3 "$LLMB_LSF_HELM_MERGE_SCRIPT_PATH"
-EXIT_CODE=$?
-if [[ "${EXIT_CODE}" != "0" ]]; then
-    echo "${LLMB_LSF_JOB_NAME}: the helm merge script failed: ${LLMB_LSF_HELM_MERGE_SCRIPT_PATH}" | tee -a "${LLMB_LSF_LOG_FILE_COMBINED}"
-    exit 1
-fi
-conda deactivate
-
-# Sanity check to see if the output file is actually there
-echo "${LLMB_LSF_JOB_NAME}: ls -la ${LLMB_LSF_ASSET_MERGED_VALUES_PATH}" | tee -a "${LLMB_LSF_LOG_FILE_COMBINED}"
-ls -la "$LLMB_LSF_ASSET_MERGED_VALUES_PATH" || exit 1
-
-fi
-fi
-fi
-
 {%- if virtual_env or conda_env %}
 # --------------------------------------------------------------------------
 # Deactivate python venvs

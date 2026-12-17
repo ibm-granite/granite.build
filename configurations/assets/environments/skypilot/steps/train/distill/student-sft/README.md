@@ -1,8 +1,7 @@
-# student-sft (SkyPilot / LSF or SLURM)
+# student-sft (SkyPilot / SLURM)
 
-Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that runs on
-the LSF and SLURM SkyPilot environments (`subtypes: [lsf, slurm]`), on one GPU node, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/gpu:534644e8` image; it builds no image.
+Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that declares SkyPilot's SLURM backend (`subtypes: [slurm]`) and runs on one GPU node, in the prebuilt
+`docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; SLURM is the tested path. It builds no image.
 With `precomputed_logits_dir` set, the same step becomes forward-KL distillation against a
 frozen teacher — see [Two uses](#two-uses-and-the-second-one-is-not-a-control).
 
@@ -37,7 +36,7 @@ was built for.
 | `output_dir` | string | Trainer output directory and the `checkpoint` artifact; relative values resolve against `$GB_BUILD_WORKDIR`. Default: `sft`. |
 | `check_weight_residency` | boolean | Runs `src/check_weight_residency.py` on the student before launch, to refuse when GPFS has migrated its weights to tape. See [Weight residency](#weight-residency). Default: `true`. |
 | `allow_offline_weights` | boolean | Proceed through a migrated-weights refusal, loudly. For when the recall is already under way. Does not override a weight path that cannot be stat'd. Default: `false`. |
-| `response_template` | string | Fallback masking string, used only when the student's chat template has no `{% generation %}` markers. Carried as a literal backslash-n; see [The response template's trailing newline](#the-response-templates-trailing-newline). Default: `'<\|im_start\|>assistant\n'` (single-quoted). |
+| `response_template` | string | The literal whose match locates each assistant span for the loss mask. In plain SFT (the default) `sft.py` never requests the `{% generation %}` mask — `render_sft_config.py` pins `assistant_only_loss: False` — so this string is always what masks the loss and must match the student's chat markup: the ChatML default fits a ChatML student, a Granite-role student needs `'<\|start_of_role\|>assistant<\|end_of_role\|>'`. In KD mode (`precomputed_logits_dir` set) the `{% generation %}` mask is requested and this is the fallback, used only when that mask comes back with no assistant tokens. Carried as a literal backslash-n; see [The response template's trailing newline](#the-response-templates-trailing-newline). Default: `'<\|im_start\|>assistant\n'` (single-quoted). |
 | `max_length` | integer | Must be the same parameter the corpus was filtered at and the eval steps measure at. Default: `4096`. |
 | `per_device_train_batch_size` | integer | Default: `1`. |
 | `gradient_accumulation_steps` | integer | Default: `8`. |
@@ -74,13 +73,14 @@ was built for.
 
 | Field | Type | Purpose |
 |---|---|---|
-| `clearml_project` | string | Default: `""`. |
-| `clearml_run_name` | string | Default: `""`. |
-| `wandb_entity` | string | Default: `""`. |
-| `wandb_project` | string | Default: `""`. |
-| `wandb_run_name` | string | Default: `""`. |
+| `tool` | string | `wandb`, `clearml`, or `none`. Default: `""` (none: tracking off). |
+| `clearml_project` | string | ClearML project; required with `tool: clearml`. Default: `""`. |
+| `clearml_run_name` | string | ClearML task name; derived when empty. Default: `""`. |
+| `wandb_entity` | string | W&B entity; required with `tool: wandb`. Default: `""`. |
+| `wandb_project` | string | W&B project; required with `tool: wandb`. Default: `""`. |
+| `wandb_run_name` | string | W&B run name; derived when empty. Default: `""`. |
 
-All five empty means tracking off; see [Tracking](#tracking) before setting any of them.
+All empty means tracking off; see [Tracking](#tracking) before setting any of them.
 
 ### Monitor (top-level `config`)
 
@@ -147,7 +147,7 @@ The warm-up stage, after align and data-prep (their targets as in the
 
 ```yaml
     train-sft:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
           binding: align.retagged_student
@@ -169,6 +169,14 @@ The warm-up stage, after align and data-prep (their targets as in the
             sft_config:
               output_dir: "$${RUN_NAME}/train-sft"
               max_length: $${MAX_LENGTH}             # the corpus's own budget
+              # Must match the student's chat template: plain SFT always masks via this
+              # string. The align target in the data-prep step's example runs
+              # tokenizer-align with its defaults, which gives a ChatML student — so keep
+              # this step's ChatML default ('<|im_start|>assistant\n', single-quoted YAML
+              # with a literal backslash-n; see the trailing-newline section below). Set
+              # the Granite-role markup only when align installed a Granite-role
+              # chat_template (require_chatml: false), e.g.:
+              # response_template: '<|start_of_role|>assistant<|end_of_role|>'
 ```
 
 `max_length` must be the same parameter the corpus was filtered at and the eval steps measure at.
@@ -212,9 +220,13 @@ response template differs too, by its trailing newline; see the next section.
 The single easiest thing to get silently wrong here, and it is a **transport** problem rather than
 a config one.
 
-`sft.py` builds assistant masks from `apply_chat_template`'s `{% generation %}` markers and raises
-if the mask is all zeros. `response_template` is its *fallback*: a literal string searched for in
-the rendered token ids. Its trailing newline **is the data** — that is where loss masking begins.
+`sft.py` can mask the loss to assistant tokens two ways: `apply_chat_template`'s
+`{% generation %}` markers, or a scan of the rendered token ids for the literal
+`response_template`; it raises if the resulting mask is all zeros. Which one runs depends on the
+arm: KD (`precomputed_logits_dir` set) requests the markers, with `response_template` as its
+fallback; plain SFT — `render_sft_config.py` pins `assistant_only_loss: False` — never requests
+the markers, so `response_template` is always what masks the loss and must match the student's
+chat markup. Its trailing newline **is the data** — that is where loss masking begins.
 
 But gbserver fills every config string through Jinja, and its `SandboxedEnvironment`s are built
 without `keep_trailing_newline`, so **Jinja strips exactly one trailing newline from each value**:
@@ -225,7 +237,7 @@ without `keep_trailing_newline`, so **Jinja strips exactly one trailing newline 
 
 A run then masks a span one token off, trains, and reports success — nothing errors, no NaN,
 checkpoints written, loss plausible. That was measured on the `space://steps/train/distill/logit-distill` step
-(build `d8470f14`) and is fixed the same way here: the default is **single-quoted YAML holding a
+and is fixed the same way here: the default is **single-quoted YAML holding a
 literal backslash-n**, which has no trailing whitespace for anything to strip, and the launcher
 decodes it once inside the container.
 
@@ -233,10 +245,12 @@ The decode uses a sentinel — `"$(printf '%b.' "$V")"` then strip the `.` — b
 *also* strips trailing newlines, so the obvious form loses exactly the character the mechanism
 exists to carry. A test executes both forms and asserts the sentinel version keeps one more byte.
 
-With the `space://steps/train/distill/tokenizer-align` step in the pipeline the `{% generation %}`
-markers are present, so the fallback should never be reached. It matters anyway: it is what runs
-if a student arrives without them. A student with no markers **and** an empty
-`response_template` is refused before launch.
+Installing `{% generation %}` markers via the `space://steps/train/distill/tokenizer-align`
+step does **not** make them the mask in plain SFT — they are never requested there — so a
+Granite-role student still needs `response_template` set to its own role markup; the SLURM build
+test overrides the key for exactly that. The markers take over only in KD mode, where the
+`response_template` fallback runs just if they yield no assistant tokens. A student whose
+template has no markers **and** an empty `response_template` is refused before launch.
 
 ### Weight residency
 
@@ -260,7 +274,7 @@ The one deepspeed config the distill steps use is the shared
 `steps/train/distill/images/gpu/configs/` — `student-sft` has none of its own and reuses that
 one. `configs/distillation/deepspeed/` was the pre-port path (an in-image
 `/opt` copy that does not exist in this image) and stayed as a stale default through the port,
-until a real run confirmed it missing (build `30e46247`: "deepspeed config not found"). It is an
+until a real run confirmed it missing ("deepspeed config not found"). It is an
 **accelerate** config, not a bare DeepSpeed one, and it is load-bearing — its own header records a
 predecessor whose `offload_param  offload_param_device: none` parsed as *one* key, so the setting
 was silently dead. A typo in this file does not fail loudly.
@@ -287,18 +301,102 @@ report the declared one. Lifting it needs the provisioner's `RANK`/`TOTAL_NODES`
 fed in as the `space://steps/train/distill/logit-distill` step does.
 
 `gpus_per_node` is asserted for a related reason: a mismatch between what the recipe asked for and
-what LSF granted is a run that trains at a different effective batch size than the config says.
+what the scheduler granted is a run that trains at a different effective batch size than the config
+says.
 
 ### Tracking
 
-All five `tracking` keys empty means off. A step that invented a project name would log every
-recipe's runs into one bucket. A *partial* config aborts rather than being completed with a
-guess, because neither backend fails on an incomplete config — they log to their own defaults,
-which is how a multi-day run ends up somewhere nobody looks.
+One tool per run. `tool` chooses it: `wandb`, `clearml`, or `none` (empty, the default, means
+none: tracking off). A step that invented a project name would log every recipe's runs into one
+bucket, so nothing is on unless the recipe says where.
 
-**Measured for this image: `clearml` and `wandb` are both absent.** `tracking.py` imports them
-lazily and only when a project is configured, so empty is safe — but setting any of these five
-would fail at import.
+**Breaking (#752):** a `tracking` block that set project keys without `tool` turned that tool on
+before; it is now refused. Add `tool: clearml` or `tool: wandb`.
+
+Refused when gbserver renders the step (before anything is launched; the distill recipe refuses
+the same at render time, from `TRACKING_TOOL`):
+- an unknown `tool`;
+- another tool's keys beside the chosen one, or any tool's keys with no tool chosen. Nothing is
+  inferred from which keys happen to be set;
+- a *partial* config: W&B needs `wandb_entity` and `wandb_project`, ClearML `clearml_project`.
+  Neither tool fails on an incomplete config, they log to their own defaults, which is how a
+  multi-day run ends up somewhere nobody looks;
+- a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
+  newline (the values are pasted into a shell command).
+
+Refused when the trainer starts, before it loads a model (only the node can see these):
+- the chosen tool's package missing from the image;
+- no credentials for the chosen tool (`WANDB_API_KEY` and the like, from `TRACKING_SECRETS` in the
+  recipe or the step's secrets; offline and disabled modes need none);
+- the credentials probe errored: ClearML's config could not be read (a broken `clearml.conf` or
+  `CLEARML_CONFIG_FILE`, or the interpreter cannot import it);
+- a W&B server address wandb rejects, checked with wandb's own validator, and a `WANDB_MODE`
+  wandb rejects (it is case-sensitive: `online`, `offline`, `shared`, `disabled`, `dryrun`,
+  `run`).
+
+The chosen tool is the only tracker the Trainer reports to: any other integration in
+`report_to` is dropped, with a message; local TensorBoard stays. `extra_config_yaml`
+may set `report_to` to `tensorboard` (or `[tensorboard]`), which is how to turn TensorBoard on
+here, or to `none`, `[none]` or `[]` (all become `[]`: they only turn integrations off).
+Anything else (`all`, `wandb`, `[clearml, tensorboard]`) is refused at render. logit-distill has
+no such passthrough. The run name is optional;
+left empty, it is derived from the student, the corpus and the arm.
+
+**Servers.** Each tool talks to its public server unless the user names another:
+- W&B: `https://api.wandb.ai`, unless the job's environment sets `WANDB_BASE_URL` or one of
+  wandb's settings files sets `base_url`: `wandb/settings` under the directory the trainer starts
+  in, then `~/.config/wandb/settings` (or `$WANDB_CONFIG_DIR/settings`). wandb 0.31 and later
+  default to `https://api.forge.coreweave.com` (CoreWeave Forge; W&B and CoreWeave say
+  `api.wandb.ai` keeps working with the same keys). The step sets
+  `WANDB_BASE_URL=https://api.wandb.ai` when nothing is set, as wandb before 0.31 defaulted.
+  An address with an `@` in it (a user or password; `%40` and a fullwidth `＠` count) is
+  refused and shown as `https://***@host`, in `WANDB_BASE_URL`, `WANDB_APP_URL` (or
+  `WANDB_APP_URL_OVERRIDE`, in any case) or a settings file (the global one, and
+  `<cwd>/wandb/settings`, or `<cwd>/.wandb/settings` when that directory exists): wandb itself
+  prints the addresses it is given. Name the host only, and give
+  the credentials as `WANDB_API_KEY` or in the netrc. Refused too, as wandb would print a
+  secret from them: a settings file with a `%` wandb cannot interpolate, an unparsable one with
+  an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); and a proxy
+  (`WANDB_HTTP(S)_PROXY`, `http(s)_proxy`) with an `@` that wandb rejects. A valid
+  authenticated proxy is kept. `WANDB_BASE_URL` must be spelled so: wandb also reads other
+  cases of it, which the check does not.
+- ClearML: the step sets nothing. clearml reads its server from its environment
+  (`CLEARML_API_HOST`) and its configuration (`api.api_server`), and falls back to
+  `https://api.clear.ml` (with `https://app.clear.ml` and `https://files.clear.ml`) on its own.
+  A self-hosted server named in `clearml.conf` is therefore kept, and its keys go to it. The log
+  says only "public" or "self-hosted", never the URL.
+
+**Credentials** are looked up on the node, the way each tool looks them up, for that server:
+- W&B: `WANDB_API_KEY`, or `WANDB_IDENTITY_TOKEN_FILE` (not both; in every mode but `disabled`,
+  a token path that is not a file is refused, as wandb would fail on it; wandb takes the path as
+  written, with no `~` expansion); else the netrc entry for the
+  server's host (`$NETRC`, else `~/.netrc`, else `~/_netrc`), which `wandb login` writes. For a
+  Forge server the entry for `api.wandb.ai` also counts, as wandb accepts it.
+- ClearML: clearml's own config loader decides, in a subprocess that reports only yes/no:
+  `CLEARML_AUTH_TOKEN`, or an access/secret key pair from `CLEARML_API_ACCESS_KEY`/
+  `CLEARML_API_SECRET_KEY` or from the configuration clearml merges: `~/clearml.conf` and
+  `~/trains.conf` (or `$CLEARML_CONFIG_FILE` in their place), together with
+  `$CLEARML_CONFIG_PATH/default/*.conf` when that is set, in any HOCON form. One key without
+  the other is not enough to log in.
+
+The distill recipe can pass these from space secrets (`TRACKING_SECRETS`); a step used on its own
+declares them under `config.skypilot.secrets`. With a tool chosen, none found ends the run
+before any model loads (like a missing package), and the message says what to set and where it
+looked. So does a ClearML configuration that cannot be read. Only `tool: none`, an empty tool or
+no `tracking` block is off. The ClearML check runs on local rank 0 of each node, once per node,
+and the other ranks do not repeat it.
+`WANDB_MODE=offline` or `CLEARML_OFFLINE_MODE=1` needs no credentials; `WANDB_MODE=disabled`
+turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
+the environment sets it. If ClearML cannot create its task, the run is refused, on global rank 0,
+before the model loads: at once for credentials it rejects, and for a server that does not answer
+only once clearml's own retries (`api.http.retries` in its config) give up, which with clearml's
+defaults takes hours.
+
+The shared GPU image carries both tools: clearml 2.1.12 and wandb 0.31.2
+(`steps/train/distill/images/gpu/pyproject.toml`). The rules live in
+`steps/train/distill/src/gb_steps_post_training/distillation/tracking.py`; its self-test runs in
+logit-distill's suite and in `make test-in-image`, not in CI.
 
 ### Hub kernels
 
@@ -309,8 +407,8 @@ and the environment mounts. On a cold cache the preflight fetches
 `kernels-community/{mamba-ssm,causal-conv1d}` at the revisions `hub_kernel_pins.py` pins, and
 `kernels-community/flash-attn2` at the major version transformers 5.20.2 asks for (3), which
 transformers needs because the renderer selects `flash_attention_2` for a granite student. That
-costs a hub fetch per run unless the mounted cache persists; a warm shared cache (upstream's
-`scripts/bluevela/prefetch-kernels.sh` against a persistent `workload.hf_home`) avoids it.
+costs a hub fetch per run unless the mounted cache persists; a warm shared cache (the pinned
+kernels prefetched once, out of band, against a persistent `workload.hf_home`) avoids it.
 
 ## Running as root
 

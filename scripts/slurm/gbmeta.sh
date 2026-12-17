@@ -115,9 +115,9 @@ fetch_job_state() {
   printf '%s' "$st"
 }
 
-# Root of the shared build-artifact tree on /proj. Override with GB_BUILDS_ROOT
-# if the deployment moves it.
-GB_BUILDS_ROOT="${GB_BUILDS_ROOT:-/proj/data-eng/llmb-read-write/builds}"
+# Root of the shared build-artifact tree (a placeholder default). Set GB_BUILDS_ROOT
+# to your site's tree, e.g. <shared_workdir>/builds.
+GB_BUILDS_ROOT="${GB_BUILDS_ROOT:-/shared/gb/builds}"
 
 # resolve_launch_id BUILD_ID TARGET_ID STEP_ID JOB_NAME
 # Echo the full launch_id (GB_SKYPILOT_LAUNCH_ID). The id is not in the SLURM

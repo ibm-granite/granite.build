@@ -2,11 +2,11 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
-"""Which copy of the distill recipe's eval, export and teardown steps each
-SkyPilot environment resolves (#664).
+"""Which copy of the distill recipe's teardown step each SkyPilot environment
+resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
-lived only under ``skypilot/lsf/ibm-bluevela/steps/`` (plus AWS variants of the
+lived only under the since-removed SkyPilot-LSF environment's ``steps/`` (plus AWS variants of the
 two evals under ``skypilot/aws/steps/``). Neither is an ancestor of a SLURM env,
 so env-class-match chose between them and its lexicographic tie-break picked the
 AWS evals (``infra: aws/us-east-2``) for SLURM.
@@ -21,6 +21,7 @@ from typing import Optional
 
 import pytest
 import yaml
+from libgbtest.site_template import render_templated_env
 
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
@@ -29,18 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ASSETS = REPO_ROOT / "configurations/assets"
 SKY = ASSETS / "environments/skypilot"
 
-STEP_NAMES = (
-    "skypilot-teardown",
-    "sage-eval",
-    "bfcl-eval",
-    "sage-export",
-    "bfcl-export",
-    "combined-export",
-)
-EVALS = ("sage-eval", "bfcl-eval")
+STEP_NAMES = ("skypilot-teardown",)
 
 SHARED = "environments/skypilot/steps"
-AWS = "environments/skypilot/aws/steps"
 
 # Expected resolution, as a directory relative to configurations/assets, or None
 # for unresolvable.
@@ -50,18 +42,8 @@ EXPECTED = {
     # ancestor-walk from the env dir up to skypilot/steps/.
     "slurm": _SHARED_ALL,
     "local": _SHARED_ALL,
-    "lsf": _SHARED_ALL,
-    # Kubernetes: teardown and the exports are the same files as before #664, now
-    # at the shared location. The evals deliberately change: before, class-match
-    # gave kubernetes the AWS variants (infra: aws/us-east-2), which cannot run
-    # there; now it gets the shared copies.
     "kubernetes": _SHARED_ALL,
-    # AWS keeps its own evals (restricted to subtypes: [aws]); the other four
-    # resolve to the shared copies, the same files it resolved before.
-    "aws": {
-        name: (f"{AWS}/{name}" if name in EVALS else f"{SHARED}/{name}")
-        for name in STEP_NAMES
-    },
+    "aws": _SHARED_ALL,
 }
 
 _THREAD_LOCAL_ATTRS = (
@@ -102,26 +84,30 @@ def _env(env_dir: Path):
 
 @pytest.fixture
 def local_overlay(tmp_path: Path) -> Path:
-    """The standalone layout ``scripts/setup-local-space.sh`` writes: a SLURM env
-    under ``<space>/overlay/environments/skypilot-local/<name>``, with the overlay
-    ahead of ``configurations/assets`` in base_uris."""
-    env_dir = tmp_path / "overlay/environments/skypilot-local/test-slurm"
-    env_dir.mkdir(parents=True)
-    src = SKY / "slurm/bluevela/environment.yaml"
-    (env_dir / "environment.yaml").write_text(src.read_text(encoding="utf-8"))
-    return tmp_path / "overlay"
+    """The GB home's assets as ``scripts/render-env.sh`` writes them: a SLURM
+    env under ``$GB_HOME/configurations/assets/environments/skypilot-local/<name>``,
+    which configurations/spaces/local lists after ``configurations/assets``."""
+    assets = tmp_path / "configurations/assets"
+    render_templated_env(
+        "skypilot-slurm", assets / "environments/skypilot-local/test-slurm"
+    )
+    # The templated environment (make templated-envs), rendered from its
+    # example parameters into the home assets' home/environments/.
+    render_templated_env("skypilot-slurm", assets / "home/environments/skypilot-slurm")
+    return assets
 
 
 def _setup(env_key: str, overlay: Optional[Path]) -> Path:
     """Point base_uris for ``env_key`` and return its env dir."""
     if env_key == "local":
         assert overlay is not None
-        SpaceURI.set_baseuris([f"file://{overlay}", f"file://{ASSETS}"], {})
+        # As configurations/spaces/local orders them: the home assets last.
+        SpaceURI.set_baseuris([f"file://{ASSETS}", f"file://{overlay}"], {})
         return overlay / "environments/skypilot-local/test-slurm"
     SpaceURI.set_baseuris([f"file://{ASSETS}"], {})
+    assert overlay is not None
     return {
-        "slurm": SKY / "slurm/bluevela",
-        "lsf": SKY / "lsf/ibm-bluevela",
+        "slurm": overlay / "home/environments/skypilot-slurm",
         "aws": SKY / "aws",
         "kubernetes": SKY / "kubernetes",
     }[env_key]

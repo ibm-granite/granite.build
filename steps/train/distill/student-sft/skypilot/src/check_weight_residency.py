@@ -2,11 +2,11 @@
 
 """Refuse to hold an allocation waiting for weights that live on tape.
 
-BYTE-IDENTICAL across every step that reads model weights (distill-gold,
-distill-sft, distill-logit-precompute) and asserted so by distill-gold's
+BYTE-IDENTICAL across every step that reads model weights (logit-distill,
+student-sft, teacher-logits) and asserted so by logit-distill's
 test_weight_residency_contract.py, for the same reason the source-delivery region is
 asserted by test_source_contract.py: three copies that drift are worse than one copy that
-is checked. distill-gold is the reference, and its test_check_weight_residency.py is where
+is checked. logit-distill is the reference, and its test_check_weight_residency.py is where
 this module's behaviour is pinned -- including the fixtures from the incident below.
 
 WHY THIS EXISTS. A shared network filesystem may be tape-backed (e.g. GPFS with HSM). A migrated file is fully
@@ -14,7 +14,7 @@ readable -- `open()` succeeds, the bytes are correct -- and reading it blocks on
 that can run to tens of GB. So every cheap gate passes and the expensive one pays: on
 2026-09-21 a teacher checkpoint cleared a tokenizer-load gate, a config-key gate and a
 dry-run gate, because all three ask questions a migrated file answers correctly. Its nine
-shards were symlinks into another account's archive on fileset `data-eng-cos`, eight of
+shards were symlinks into another account's archive on a tape-backed fileset, eight of
 them with ONE 512-byte block allocated against ~5 GB logical each: ~44 GB of tape recall
 away. The first read would have been the trainer's, with the GPUs already held, in the
 PREEMPTABLE queue, killable before step 1 and paying the recall again on requeue.
@@ -155,7 +155,7 @@ def weight_files(d: Path) -> list[Path]:
 
     rglob rather than glob because a sharded checkpoint is sometimes one level down. Dot
     directories are skipped, and `.git` is the case that matters rather than tidiness: the
-    granite checkpoints under /proj are git-lfs clones, so each carries a `.git` holding a
+    granite checkpoints on the shared filesystem are git-lfs clones, so each carries a `.git` holding a
     SECOND copy of every shard. Walking it would double every count and report residency
     for files no trainer will ever open.
     """

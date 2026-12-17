@@ -9,7 +9,7 @@ Getting it from a recipe to the trainer crosses a layer that silently eats it:
 and gbserver's SandboxedEnvironments are built without ``keep_trailing_newline``,
 so Jinja's default strips exactly one trailing newline from each VALUE.
 
-That is not hypothetical. Build d8470f14 (gold-sweep-smoke on BlueVela, 2026-09-14)
+That is not hypothetical. Build d8470f14 (gold-sweep-smoke on an LSF site, 2026-09-14)
 rendered ``"<|im_start|>assistant\\n"`` correctly into build.yaml, dispatched
 ``--response-template '<|im_start|>assistant'``, trained two steps against the
 wrong span, and reported success — the exact silent failure the recipe exists to
@@ -55,11 +55,11 @@ def _render_config(tmp_path, response_template):
             "--total-nodes",
             "1",
             "--model-name-or-path",
-            "/proj/student",
+            "/shared/student",
             "--teacher-model-name-or-path",
-            "/proj/teacher",
+            "/shared/teacher",
             "--dataset-name",
-            "/proj/train.jsonl",
+            "/shared/train.jsonl",
             "--response-template",
             response_template,
         ],

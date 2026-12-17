@@ -11,7 +11,7 @@ You're authoring a `build.yaml`, picking environments, and submitting builds wit
 
 - [Getting started](getting-started.md) — first build on the standalone server
 - [Builds](builds/README.md) — the build definition: targets, steps, environments, and artifacts
-- [`build.yaml` reference](builds/build-yaml-reference.md) — full schema
+- [`build.yaml` specification](builds/build-yaml-specification.md) — full schema
 - [Inputs, outputs, and bindings](builds/bindings.md) — chaining targets, and how build.yaml and step.yaml I/O fit together
 - [`gb` CLI reference](cli/gb-cli-reference.md) — client subcommands (submit and monitor builds)
 - [Templates](templates/README.md) — reusable build.yaml patterns and how to create your own
@@ -40,13 +40,14 @@ Cross-cutting [build features](builds/README.md#advanced) you'll reach for:
 You're deploying gbserver, configuring environments, and keeping it healthy in production.
 
 - [`gbserver` CLI reference](cli/gbserver-cli-reference.md) — running the REST API, watchers, build runner, standalone, and admin
-- [Configuration](configuration/README.md) — runtime settings: env vars, config files, and `GB_ENVIRONMENT`
+- [Configuration](configuration/README.md) — runtime settings: env vars, config files, and deployment settings
 - [Spaces](spaces/README.md) — what a space is and the full `space.yaml` schema (`secret_manager`, `base_uris`, `variables`)
 - [Environments](environments/README.md) — the compute-endpoint map, per-type `environment.yaml` reference (Bash, Docker, Kubernetes, LSF, RunPod, SkyPilot and its clouds), and the setup guides (SkyPilot Kubernetes/SLURM, RunPod)
+- [Environment templates](../configurations/templates/environments/README.md) — site-specific environments (a SLURM or LSF cluster) you render from your own parameter files with `make templated-envs`, used as `space://home/environments/<name>`
 - [Step resolution](environments/step-resolution.md) — how `space://steps/<name>` URIs route to the right impl per env
-- [Asset stores](asset-stores/README.md) — how artifacts are located and reached by URI scheme (file, git, COS/S3, HF, Lakehouse, env-local)
+- [Asset stores](asset-stores/README.md) — how artifacts are located and reached by URI scheme (file, git, COS/S3, HF, env-local)
 - [Secrets](secrets/README.md) — secret-manager backends (local, env, hybrid, IBM Cloud) and how secrets are resolved
-- [REST API](rest-api/README.md) — the `/api/v1` HTTP API, its interactive OpenAPI docs, and authentication (GitHub, IBMid, API key)
+- [REST API](rest-api/README.md) — the `/api/v1` HTTP API, its interactive OpenAPI docs, and authentication (GitHub, SSO via OIDC, API key)
 - [Troubleshooting](help/troubleshooting.md) — common failures and where to look
 
 ### I'm changing gbserver

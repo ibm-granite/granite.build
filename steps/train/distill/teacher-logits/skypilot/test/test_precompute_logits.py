@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-PORTED from the upstream gb-steps-collection-post-training step collection:
-  path   steps/distill-logit-precompute/test/test_precompute_logits.py
-  commit 70c1550a171aa8e09a9ad9047a5bf763c39e8579
+Ported from an earlier step collection at commit
+70c1550a171aa8e09a9ad9047a5bf763c39e8579
+(steps/distill-logit-precompute/test/test_precompute_logits.py).
 
-Divergence, about path resolution rather than behaviour: upstream's sys.path inserts are
+Divergence, about path resolution rather than behaviour: the original's sys.path inserts are
 removed; conftest.py resolves the step's own src/ and the shared distillation package from
 the in-repo steps/train/distill/src.
 
-Keep this a near-verbatim copy so re-syncing upstream stays a three-way merge.
+Keep this a near-verbatim copy so a re-sync stays a three-way merge.
 """
 
-"""Unit tests for distill-logit-precompute.
+"""Unit tests for teacher-logits.
 
 Nothing here needs a GPU, torch, or a teacher. That is by construction, not luck: the module
 imports torch/transformers/accelerate INSIDE run_precompute(), so the resume repair, the
@@ -737,8 +737,8 @@ def test_ensure_process_group_initializes_a_single_rank_group():
     }, "env:// rendezvous, so the env below is the whole contract"
     assert env["RANK"] == "0" and env["WORLD_SIZE"] == "1"
     # LOCAL_RANK specifically: transformers' initialize_tensor_parallelism() indexes it out of
-    # os.environ and raised KeyError without it (LSF job 1201632). Satisfying torch alone is not
-    # enough, which is why all six are set.
+    # os.environ and raised KeyError without it (measured on a cluster run). Satisfying torch
+    # alone is not enough, which is why all six are set.
     assert env["LOCAL_RANK"] == "0" and env["LOCAL_WORLD_SIZE"] == "1"
     # A concrete free port, not the conventional 29500 -- these nodes are shared and a collision
     # would hang the rendezvous instead of raising.

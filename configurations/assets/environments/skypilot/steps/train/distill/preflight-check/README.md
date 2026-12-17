@@ -1,4 +1,4 @@
-# preflight-check (SkyPilot / LSF or SLURM)
+# preflight-check (SkyPilot; SLURM declared but not yet exercised)
 
 Runs one of three cheap checks on a checkpoint, used to settle questions before a
 distillation run is spent on them. It trains nothing and produces no artifact: the
@@ -9,6 +9,9 @@ answer is a `PROBE VERDICT` line in the target's log.
 | `load-student` | does the model load in this image, with FlashAttention-2 and with eager attention? | 1 GPU |
 | `tokenizer` | does the checkpoint's declared `tokenizer_class` change how text is split into tokens? | CPU |
 | `tokenizer-fit` | which way of splitting do the checkpoint's weights prefer, measured by NLL per byte? | 1 GPU |
+
+It has no SLURM build test and no cluster run is recorded yet; its tests
+(`test/test_distill_probe.py`, and `test/test_step_template.py`) cover the probe scripts.
 
 > **Developing or testing this step?** See `steps/train/distill/preflight-check/skypilot/README.md` in
 > the granite.build repository for how the step is generated, tested, and published.
@@ -49,7 +52,7 @@ All fields live under the step's `config.probe_config`.
 The step declares no named inputs (`inputs: {allow_unknown: true}`): it is a diagnostic
 run against literal paths, not a pipeline stage. It reads the `checkpoint` directory and,
 for `tokenizer-fit`, the `corpus` file, both given as plain paths in `probe_config` that
-must be visible on the compute node (for example under `/proj/...` on BlueVela). A target
+must be visible on the compute node (for example on the cluster's shared filesystem). A target
 that wants to probe an upstream target's output can set either field to
 `{{ bindings.<name>.binding.path }}` after declaring the input on the target.
 
@@ -86,39 +89,39 @@ granite.build:
   name: preflight-check-example
   targets:
     load-student:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", cluster: "bluevela", zone: "normal", memory: 256}
+              resources: {accelerators: "{{ environment.variables.GPU_TYPE }}:1", memory: 256}
             probe_config:
               probe: load-student
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
     tokenizer:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 2}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 32}
+              resources: {zone: "{{ environment.variables.CPU_PARTITION }}", memory: 32}
             probe_config:
               probe: tokenizer
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
     tokenizer-fit:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       steps:
         - step_uri: space://steps/train/distill/preflight-check
           config:
             compute_config: {num_nodes: 1, num_gpus_per_node: 1}
             launcher_config:
-              resources: {accelerators: "H100:1", cluster: "bluevela", zone: "normal", memory: 256}
+              resources: {accelerators: "{{ environment.variables.GPU_TYPE }}:1", memory: 256}
             probe_config:
               probe: tokenizer-fit
-              checkpoint: /proj/run/checkpoints/epoch_hf_2
-              corpus: /proj/run/corpus/eval.jsonl
+              checkpoint: <shared-fs>/run/checkpoints/epoch_hf_2
+              corpus: <shared-fs>/run/corpus/eval.jsonl
               rows: 200
 ```
 
@@ -135,7 +138,7 @@ granite.build:
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/gpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/gpu/Dockerfile`) or set `securityContext.runAsUser` in the

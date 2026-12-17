@@ -19,7 +19,7 @@ MULTI_LINE_TRACE = (
     "Traceback (most recent call last):\n"
     '  File "/app/src/gbserver/environment/skypilot.py", line 2051, in _provision\n'
     "    request_id = await asyncio.shield(launch_fut)\n"
-    "ValueError: Failed to get partitions for cluster bluevela\n"
+    "ValueError: Failed to get partitions for cluster mycluster\n"
 )
 
 
@@ -45,7 +45,7 @@ def test_trace_preserves_frames_and_entity_id(caplog):
     )
     assert "step-123" in message
     assert "skypilot.py" in message
-    assert "Failed to get partitions for cluster bluevela" in message
+    assert "Failed to get partitions for cluster mycluster" in message
     # Escaped newlines keep frame boundaries legible and are trivially reversed.
     assert "\\n" in message
     assert message.index("Traceback") < message.index("ValueError")

@@ -34,7 +34,8 @@
 # distinct BETWEEN builds, which is a correctness setting: gbserver refuses to
 # register an artifact URI another build already registered, the target still
 # reports SUCCESS with an EMPTY output list, and on a retry every consumer of it
-# waits forever while the build reports SUCCESS having skipped them (b5f030cd).
+# waits forever while the build reports SUCCESS having skipped them (found in a
+# test run).
 ######
 <%- set YES = ("true", "yes", "1", "on") %>
 <%- set SFT = INCLUDE_SFT | string | trim | lower in YES %>
@@ -105,9 +106,103 @@ $${ LAST_MESSAGE_ONLY_must_be_true_when_LOSS_ARM_is_uld }
 # config both refuse it without), whether it is named as LOSS_ARM sampled_opd or switched
 # on by USE_SAMPLED_OPD_LOSS.
 <%- set SOPD = LOSS_ARM | string | trim | lower == "sampled_opd" or (USE_SAMPLED_OPD_LOSS | string | trim | lower) in YES %>
+# And it is on-policy only, at lmbda 1.0 at every step: off-policy nothing renders
+# use_sampled_opd_loss (the on-policy block below carries it), so the switch would be
+# dropped and the run would train plain JSD; a ramp draws corpus batches until its end,
+# which the loss would score as if the student had sampled them (#793). The step's
+# renderer refuses both, but only once the allocation is up.
+<%- if SOPD and MODE != "on-policy" %>
+$${ LMBDA_MODE_must_be_on_policy_for_the_sampled_OPD_loss }
+<%- endif %>
+# And fully on-policy: CustomGOLDConfig requires lmbda 1.0 for it, so an LMBDA override
+# other than 1 would fail at trainer start (the arm, at the step's launch).
+<%- if SOPD and ONLINE and L != 1.0 %>
+$${ LMBDA_must_be_1_for_the_sampled_OPD_loss }
+<%- endif %>
+# Nor with the fused Liger JSD, which CustomGOLDConfig refuses beside it.
+<%- if SOPD and (USE_LIGER_FUSED_JSD | string | trim | lower) in YES %>
+$${ USE_LIGER_FUSED_JSD_must_be_false_for_the_sampled_OPD_loss }
+<%- endif %>
 <%- if SOPD and not LMO %>
 $${ LAST_MESSAGE_ONLY_must_be_true_for_the_sampled_OPD_loss }
 <%- endif %>
+# ── LOSS_ARM against the step's arm table ──────────────────────────────────
+# The step's renderer (LOSS_ARMS in render_gold_config.py) refuses an arm it does not
+# know, an arm whose requirements the run does not meet, and an arm beside a standalone
+# switch that contradicts it, but only once the allocation is up. Refused here by the
+# same rules; test_distill_recipe.py renders every arm x mode x switch through both and
+# checks that the renderer takes every config this file takes. The arm is passed on
+# trimmed and lowercased, as it is read here.
+<%- set ARM = LOSS_ARM | string | trim | lower %>
+<%- if ARM not in ("", "jsd", "kl_interpolation", "liger_fused_jsd", "liger_fused_kl_interpolation", "distillm2", "distillm2_like", "reversed_distillm2_like", "sampled_opd", "uld", "ce") %>
+$${ LOSS_ARM_must_be_empty_or_one_of_the_logit_distill_steps_arms }
+<%- endif %>
+# A named arm implies both switches (USE_LIGER_FUSED_JSD true for the two liger arms,
+# USE_SAMPLED_OPD_LOSS true for sampled_opd, both false otherwise), so a switch set true
+# against it is refused, and the implied value is what reaches the step.
+<%- set LIGER_ARM = ARM in ("liger_fused_jsd", "liger_fused_kl_interpolation") %>
+<%- set LIGER = LIGER_ARM or (USE_LIGER_FUSED_JSD | string | trim | lower) in YES %>
+<%- if ARM and not LIGER_ARM and LIGER %>
+$${ USE_LIGER_FUSED_JSD_must_be_false_beside_a_LOSS_ARM_that_does_not_imply_it }
+<%- endif %>
+<%- if ARM and ARM != "sampled_opd" and (USE_SAMPLED_OPD_LOSS | string | trim | lower) in YES %>
+$${ USE_SAMPLED_OPD_LOSS_must_be_false_beside_a_LOSS_ARM_other_than_sampled_opd }
+<%- endif %>
+# The arms' lmbda and beta requirements. ce trains on the corpus alone (lmbda 0); the
+# distillm2 arms need both policy classes, which a ramp has and a constant lmbda has
+# only strictly between 0 and 1; the kl_interpolation arms need 0 < BETA < 1.
+<%- if ARM == "ce" and L != 0.0 %>
+$${ LMBDA_MODE_must_be_off_policy_for_LOSS_ARM_ce }
+<%- endif %>
+<%- if ARM in ("distillm2", "distillm2_like", "reversed_distillm2_like") and not ((SCHEDULE == "linear" and L > 0.0) or 0.0 < L < 1.0) %>
+$${ LOSS_ARM_distillm2_needs_LMBDA_MODE_ramp_or_an_LMBDA_strictly_between_0_and_1 }
+<%- endif %>
+<%- if ARM in ("kl_interpolation", "liger_fused_kl_interpolation") and not (0.0 < BETA | float < 1.0) %>
+$${ BETA_must_be_strictly_between_0_and_1_for_the_kl_interpolation_arms }
+<%- endif %>
+# ── Experiment tracking, checked once ──────────────────────────────────────
+# One tool per run, or none. The steps (tracking.py) refuse the same combinations,
+# but only once the allocation is up; refused here before submission.
+<%- set TRACK = TRACKING_TOOL | string | trim | lower %>
+<%- set TRACK = "none" if TRACK == "" else TRACK %>
+<%- set T_WB = (TRACKING_WANDB_ENTITY | string | trim, TRACKING_WANDB_PROJECT | string | trim) %>
+<%- set T_CL = TRACKING_CLEARML_PROJECT | string | trim %>
+<%- if TRACK not in ("none", "wandb", "clearml") %>
+$${ TRACKING_TOOL_must_be_none_wandb_or_clearml }
+<%- endif %>
+<%- if TRACK == "wandb" and not (T_WB[0] and T_WB[1]) %>
+$${ TRACKING_TOOL_wandb_needs_TRACKING_WANDB_ENTITY_and_TRACKING_WANDB_PROJECT }
+<%- endif %>
+<%- if TRACK == "clearml" and not T_CL %>
+$${ TRACKING_TOOL_clearml_needs_TRACKING_CLEARML_PROJECT }
+<%- endif %>
+<%- if TRACK != "wandb" and (T_WB[0] or T_WB[1]) %>
+$${ TRACKING_WANDB_parameters_must_be_empty_unless_TRACKING_TOOL_is_wandb }
+<%- endif %>
+<%- if TRACK != "clearml" and T_CL %>
+$${ TRACKING_CLEARML_PROJECT_must_be_empty_unless_TRACKING_TOOL_is_clearml }
+<%- endif %>
+# These values (and RUN_NAME, which names the runs) are pasted into the steps' shell commands
+# inside double quotes, so a quote, $, backtick, backslash or newline would break the script or
+# expand in it. The steps refuse the same characters when they render.
+<%- if TRACK != "none" %>
+<%- for _v in (TRACKING_WANDB_ENTITY | string, TRACKING_WANDB_PROJECT | string, TRACKING_CLEARML_PROJECT | string, RUN_NAME | string) %>
+<%- for _c in ['"', "$", "`", "\\", "\n"] %>
+<%- if _c in _v %>
+$${ TRACKING_values_and_RUN_NAME_must_not_contain_a_double_quote_dollar_backtick_backslash_or_newline }
+<%- endif %>
+<%- endfor %>
+<%- endfor %>
+<%- endif %>
+# Credentials (and a server) from space secrets of the same names, for the chosen tool only. A
+# declared secret the space does not hold fails the target, so none is declared by default.
+<%- set T_SECRET_OK = {"none": (), "wandb": ("WANDB_API_KEY", "WANDB_BASE_URL"), "clearml": ("CLEARML_API_HOST", "CLEARML_WEB_HOST", "CLEARML_FILES_HOST", "CLEARML_API_ACCESS_KEY", "CLEARML_API_SECRET_KEY")} %>
+<%- set T_SECRETS = (TRACKING_SECRETS | string).split(",") | map("trim") | select | list %>
+<%- for _n in T_SECRETS %>
+<%- if _n not in T_SECRET_OK.get(TRACK, ()) %>
+$${ TRACKING_SECRETS_must_name_only_the_chosen_tools_variables }
+<%- endif %>
+<%- endfor %>
 # ── CKPT_LADDER, checked once ──────────────────────────────────────────────
 # Every rung binds a checkpoint the trainer emits MID-RUN. A rung it never
 # writes is not a late error but a target that never dispatches, so the ladder
@@ -293,7 +388,6 @@ granite.build:
               num_cpus_per_node: $${SOURCES_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 # Holds the sampled rows in memory while it shuffles them.
                 memory: $${SOURCES_MEMORY}
@@ -348,7 +442,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             align_config:
@@ -386,7 +479,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             corpus_config:
@@ -439,7 +531,6 @@ granite.build:
               num_cpus_per_node: $${CPU_ONLY_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${CPU_ONLY_MEMORY}
             pin_check_config:
@@ -478,7 +569,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${GPU_ACCELERATOR}:$${SFT_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
             workload:
@@ -487,6 +577,27 @@ $${ corpus_inputs() }
               # batch than the config says. More than one node is refused.
               gpus_per_node: $${SFT_NUM_GPUS}
               nodes: 1
+<%- if T_SECRETS %>
+            # Tracking credentials, from space secrets of the same names.
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+<%- for _n in T_SECRETS %>
+                  - { env_name: $${_n}, secret_name: $${_n} }
+<%- endfor %>
+<%- endif %>
+<%- if TRACK != "none" %>
+            tracking:
+              tool: "$${TRACK}"
+<%- if TRACK == "wandb" %>
+              wandb_entity: "$${TRACKING_WANDB_ENTITY}"
+              wandb_project: "$${TRACKING_WANDB_PROJECT}"
+              wandb_run_name: "$${RUN_NAME}-sft"
+<%- else %>
+              clearml_project: "$${TRACKING_CLEARML_PROJECT}"
+              clearml_run_name: "$${RUN_NAME}-sft"
+<%- endif %>
+<%- endif %>
             sft_config:
               output_dir: "$${RUN_DIR}/train-sft"
               response_template: "$${RESPONSE_TEMPLATE}"
@@ -513,9 +624,9 @@ $${ corpus_inputs() }
     # ─── rollout-server (ramp, on-policy, or LMBDA set) ─────────────────────
     # Serves the STUDENT for on-policy rollouts in its OWN allocation: the trainer
     # reaches it through the mem:// URL below, every trainer node trains, and the
-    # trainer pushes its weights to it every VLLM_SYNC_FREQUENCY steps. This is the
-    # topology that has run (9973e766); the in-allocation split vllm_num_servers
-    # alone selects is never used here.
+    # trainer pushes its weights to it every VLLM_SYNC_FREQUENCY steps. This is
+    # the topology that has run (in an earlier build); the in-allocation split
+    # vllm_num_servers alone selects is never used here.
     #
     # The model is the SAME binding the trainer's student is, so the copy served and
     # the copy trained cannot be different weights.
@@ -545,7 +656,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${GPU_ACCELERATOR}:$${VLLM_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
                 memory: $${GPU_MEMORY}
             vllm_config:
@@ -557,7 +667,7 @@ $${ corpus_inputs() }
               # The backstop for teardown's one hole: teardown is gated on the
               # trainer's checkpoint, which a FAILED trainer never emits. stop_file
               # below covers a trainer that exits; this ceiling covers a rank 0
-              # killed outright, which writes nothing (d77546a9).
+              # killed outright, which writes nothing (seen on a cluster run).
               max_lifetime_seconds: $${VLLM_MAX_LIFETIME_SECONDS}
               # The trainer's rollout_stop_file, the same path: its appearance means
               # the trainer failed, so the server stops instead of waiting for a
@@ -631,6 +741,27 @@ $${ corpus_inputs() }
             # The rollout server's stop_file, the same path; see STOP_FILE above.
             rollout_stop_file: "$${STOP_FILE}"
 <%- endif %>
+<%- if T_SECRETS %>
+            # Tracking credentials, from space secrets of the same names.
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+<%- for _n in T_SECRETS %>
+                  - { env_name: $${_n}, secret_name: $${_n} }
+<%- endfor %>
+<%- endif %>
+<%- if TRACK != "none" %>
+            tracking:
+              tool: "$${TRACK}"
+<%- if TRACK == "wandb" %>
+              wandb_entity: "$${TRACKING_WANDB_ENTITY}"
+              wandb_project: "$${TRACKING_WANDB_PROJECT}"
+              wandb_run_name: "$${RUN_NAME}-distill"
+<%- else %>
+              clearml_project: "$${TRACKING_CLEARML_PROJECT}"
+              clearml_run_name: "$${RUN_NAME}-distill"
+<%- endif %>
+<%- endif %>
             compute_config:
               num_nodes: $${GOLD_NUM_NODES}
               num_gpus_per_node: $${GOLD_NUM_GPUS}
@@ -641,7 +772,6 @@ $${ corpus_inputs() }
                 # and a host-memory kill presents as a cross-node NCCL hang.
                 accelerators: "$${GPU_ACCELERATOR}:$${GOLD_NUM_GPUS}"
                 memory: $${GPU_MEMORY}
-                cluster: "$${CLUSTER}"
                 zone: "$${GPU_PARTITION}"
             gold_config:
               run_name: "$${RUN_NAME}"
@@ -670,8 +800,8 @@ $${ corpus_inputs() }
               temperature: $${TEMPERATURE}
               lmbda: $${L}
               beta: $${BETA}
-              use_liger_fused_jsd: $${USE_LIGER_FUSED_JSD}
-              loss_arm: "$${LOSS_ARM}"
+              use_liger_fused_jsd: <% if LIGER_ARM %>true<% else %>$${USE_LIGER_FUSED_JSD}<% endif %>
+              loss_arm: "$${ARM}"
 <%- if ULD and not ONLINE %>
               # The step emits this off-policy for the uld arm alone, and the on-policy
               # block below, which carries it otherwise, is not rendered here.
@@ -695,7 +825,13 @@ $${ corpus_inputs() }
               vllm_mode: "server"
               vllm_sync_frequency: $${VLLM_SYNC_FREQUENCY}
               top_p: $${TOP_P}
+<%- if SOPD %>
+              # LOSS_ARM sampled_opd implies the switch, and the step's renderer refuses
+              # the arm beside use_sampled_opd_loss false, so either form passes true.
+              use_sampled_opd_loss: true
+<%- else %>
               use_sampled_opd_loss: $${USE_SAMPLED_OPD_LOSS}
+<%- endif %>
               last_message_only: $${LAST_MESSAGE_ONLY}
               clip_alpha: $${CLIP_ALPHA}
               opd_importance_sampling: $${OPD_IMPORTANCE_SAMPLING}
@@ -771,7 +907,6 @@ $${ corpus_inputs() }
               num_cpus_per_node: $${EXPORT_CPUS}
             launcher_config:
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${CPU_PARTITION}"
                 memory: $${EXPORT_MEMORY}
             export_config:
@@ -826,7 +961,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${EVAL_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${GPU_MEMORY}
             eval_config:
@@ -874,7 +1008,6 @@ $${ corpus_inputs() }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:1"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${GPU_MEMORY}
             gen_smoke_config:
@@ -939,7 +1072,6 @@ $${ model_input(N) }
             launcher_config:
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${SAGE_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endif %>
@@ -980,7 +1112,6 @@ $${ model_input(N) }
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
                 accelerators: "$${EVAL_ACCELERATOR}:$${BFCL_NUM_GPUS}"
-                cluster: "$${CLUSTER}"
                 zone: "$${EVAL_PARTITION}"
                 memory: $${EVAL_MEMORY}
 <%- endfor %>
@@ -1016,7 +1147,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -1043,7 +1173,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${BFCL_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endfor %>
@@ -1081,7 +1210,6 @@ $${ model_input(N) }
             launcher_config:
               image_id: "docker:$${EVAL_IMAGE_REGISTRY}/$${SAGE_EXPORT_IMAGE}"
               resources:
-                cluster: "$${CLUSTER}"
                 zone: "$${EXPORT_PARTITION}"
                 memory: $${EXPORT_MEMORY}
 <%- endif %>

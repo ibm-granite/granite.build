@@ -193,7 +193,7 @@ def test_legacy_shared_workdir_alone_still_valid():
 def test_committed_fixture_env_validates():
     p = (
         Path(__file__).parents[3]
-        / "test-data/integration/ibm/buildrunner/skypilot/aws/shared-fs/space"
+        / "test-data/integration/buildrunner/skypilot_aws/shared-fs/space"
         / "environments/skypilot/aws-shared-fs/environment.yaml"
     )
     data = yaml.safe_load(p.read_text(encoding="utf-8"))
@@ -437,20 +437,22 @@ def test_cluster_ssh_identity_step_cert_rejects_non_bool():
     for bad in ("no", "false", "0", "yes", 1):
         with pytest.raises(ValidationError, match="IdentityStepCert"):
             ClusterSshConfigs.model_validate(
-                {"slurm": [{"Host": "bv", "IdentityStepCert": bad}]}
+                {"slurm": [{"Host": "mycluster", "IdentityStepCert": bad}]}
             )
 
 
-def test_cluster_ssh_identity_step_cert_rejects_non_bool_on_lsf():
-    with pytest.raises(ValidationError, match="IdentityStepCert"):
-        ClusterSshConfigs.model_validate(
-            {"lsf": [{"Host": "bv", "IdentityStepCert": "no"}]}
-        )
+def test_cluster_ssh_lsf_hosts_are_ignored(caplog):
+    """An ``lsf`` section is dropped, not validated."""
+    ssh = ClusterSshConfigs.model_validate(
+        {"lsf": [{"Host": "mycluster", "IdentityStepCert": "no"}]}
+    )
+    assert not hasattr(ssh, "lsf")
+    assert "cluster_ssh_configs.lsf is ignored" in caplog.text
 
 
 def test_cluster_ssh_identity_step_cert_accepts_bool_or_unset():
     for good in (True, False, None):
         ClusterSshConfigs.model_validate(
-            {"slurm": [{"Host": "bv", "IdentityStepCert": good}]}
+            {"slurm": [{"Host": "mycluster", "IdentityStepCert": good}]}
         )
-    ClusterSshConfigs.model_validate({"slurm": [{"Host": "bv"}]})
+    ClusterSshConfigs.model_validate({"slurm": [{"Host": "mycluster"}]})

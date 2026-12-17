@@ -31,19 +31,19 @@ class TestDefaults:
         # is a deliberate hold on the rollout, not a missing piece: a deployment
         # opts in with GBSERVER_LINEAGE_PROVIDER=db. This assertion is what makes
         # flipping the default a conscious edit rather than an accident.
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
         assert _resolve_lineage_provider() == "none"
 
     def test_non_standalone_defaults_to_wandb(self, monkeypatch):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STAGING")
+        monkeypatch.setenv("GBSERVER_MODE", "shared")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
         assert _resolve_lineage_provider() == "wandb"
 
     def test_resolution_does_not_leak_into_the_environment(self, monkeypatch):
         import os
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.delenv("GBSERVER_LINEAGE_PROVIDER", raising=False)
         _resolve_lineage_provider()
         assert os.environ.get("GBSERVER_LINEAGE_PROVIDER") is None
@@ -65,7 +65,7 @@ class TestExplicitValues:
         assert _resolve_lineage_provider() == "db"
 
     def test_an_explicit_value_beats_the_standalone_default(self, monkeypatch):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setenv("GBSERVER_LINEAGE_PROVIDER", "wandb")
         assert _resolve_lineage_provider() == "wandb"
 

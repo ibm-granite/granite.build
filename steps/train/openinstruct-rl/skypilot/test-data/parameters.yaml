@@ -1,0 +1,13 @@
+# Parameters for build.yaml (gb build ... --param-file parameters.yaml).
+# The step's build test runs on SLURM; set your site's GPU type below.
+ENVIRONMENT: "skypilot/slurm"
+# Public, Apache-2.0, with a chat template (the prompts are formatted with it).
+# A gated model needs HF_TOKEN in the step env (space secret).
+BASE_MODEL: "hf:///ibm-granite/granite-3.3-2b-instruct"
+MODEL_URI: "env:///model"
+# One 8-GPU node: four DeepSpeed learners and four vLLM engines.
+ACCELERATORS: "H100:8"
+# Public, MIT: grade-school math prompts scored by the gsm8k verifier.
+DATASET: "allenai/RLVR-GSM"
+DATASET_SAMPLES: 1.0
+POLL_INTERVAL_SECONDS: 300

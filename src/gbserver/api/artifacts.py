@@ -4,14 +4,13 @@
 
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Annotated, Any, List, Optional, Tuple, Union, cast
+from typing import Annotated, Any, List, Optional, Tuple, cast
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
 from gbcommon.uri.hf import HfType, HfURI
-from gbcommon.uri.lh import LH_URI_SCHEME, LhURI
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import LH_NO_LONGER_SUPPORTED, URI, is_removed_lh_uri
 from gbserver.api.utils import (
     NO_ACCESSIBLE_SPACE,
     ListAppendOrSet,
@@ -40,8 +39,7 @@ from gbserver.storage.singleton_storage import get_admin_storage
 from gbserver.types.artifact import ArtifactType
 from gbserver.types.constants import (
     ENV_URI_SCHEME,
-    GB_ENVIRONMENT,
-    LAKEHOUSE_ENVIRONMENT,
+    REQUIRE_PROD_SAFE_ARTIFACTS,
     get_hf_token,
 )
 from gbserver.utils.logger import get_logger
@@ -55,36 +53,10 @@ class RegisterArtifactResponse(BaseModel):
     registered: ArtifactRegistration
 
 
-class ArtifactDestination(BaseModel):
-    namespace: str
-    type: str
-    table_name: str
-
-
-class ArtifactRegistrationRequest(BaseModel):
-    location: ArtifactDestination
-    artifact: ArtifactRegistration
-
-
-# @artifacts_api.post("/lh")
-# def register_lakehouse_artifact(
-#     request: ArtifactRegistrationRequest,
-# ) -> RegisterArtifactResponse:
-#     """Deprecated in favor of lh/model, lh/table and lh/dataset endpoints"""
-#     location = request.location
-#     uri = LhURI._get_uri_from_name(uri_suffix=location.table_name, lh_type=LhType(location.type.lower()), namespace=location.namespace)
-#     request.artifact.uri = uri
-#     return register_artifact(request.artifact)
-
-
 class BaseArtifactRequest(BaseModel):
     space_name: str
     username: str
-    namespace: str
-    table_name: str
     name: str = ""
-    """ Optional and will be set to tablename if not set"""
-    lh_env: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     certified_no_restrictions: bool = False
     origin_uris: Optional[List[str]] = None
@@ -110,7 +82,6 @@ def _get_artifact_registrations(
     if artifact_uris is None or len(artifact_uris) == 0:
         return []
     artifact_storage: IArtifactRegistry = get_admin_storage().artifact_registry
-    # assert isinstance(artifact_storage,LhArtifactRegistry)
     artifacts: List[ArtifactRegistration] = []
     for artifact_uri in artifact_uris:
         artifact = artifact_storage.get_by_uri(uri=artifact_uri, space_name=space_name)
@@ -132,7 +103,7 @@ def __get_registerable_uris(uris: Optional[list[str]]) -> Tuple[list[str], list[
     non_reg_uris = []
     reg_uris = []
     for item_uri in uris:
-        # Ignore origin uris that are from the local file system (e.g on BlueVela or other perhaps)
+        # Ignore origin uris on an environment's local file system (env://)
         if item_uri.startswith(ENV_URI_SCHEME + "://"):
             non_reg_uris.append(item_uri)
         else:
@@ -140,16 +111,12 @@ def __get_registerable_uris(uris: Optional[list[str]]) -> Tuple[list[str], list[
     return reg_uris, non_reg_uris
 
 
-def _validate_lh_uri(uri: str) -> None:
-    """Reject an lh:// URI that LhURI refuses (e.g. a reserved table name) as a 400."""
-    if not uri.startswith(f"{LH_URI_SCHEME}://"):
-        return
-    try:
-        URI.get_uri(uri)
-    except ValueError as e:
+def _reject_removed_lh_uri(uri: str) -> None:
+    """Reject lh:// URIs: Lakehouse artifact storage has been removed."""
+    if is_removed_lh_uri(uri):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
-        ) from e
+            status_code=status.HTTP_400_BAD_REQUEST, detail=LH_NO_LONGER_SUPPORTED
+        )
 
 
 def _create_and_register_artifact(
@@ -158,7 +125,7 @@ def _create_and_register_artifact(
     uri: str,
     type: ArtifactType,
 ) -> RegisterArtifactResponse:
-    _validate_lh_uri(uri)
+    _reject_removed_lh_uri(uri)
     # Authorize before anything below touches the requested space: the
     # origin-uri lookup would otherwise let a non-member probe that space's
     # registry, and the jobstats write would leave a lineage record in it even
@@ -168,8 +135,6 @@ def _create_and_register_artifact(
         username_on_target=artifact_request.username,
         space_name=artifact_request.space_name,
     )
-    if artifact_request.name == "":
-        artifact_request.name = getattr(artifact_request, "table_name", "")
 
     art_status = _convert_status_str(artifact_request.status)
 
@@ -187,7 +152,7 @@ def _create_and_register_artifact(
         status=art_status,
     )
 
-    # Get the set of origin uris that are registerable in the artifact register.  Not to include env:// uris from BlueVela, etc.
+    # Get the set of origin uris that are registerable in the artifact register.  env:// uris (environment-local paths) are not registerable.
     reg_uris, non_reg_uris = __get_registerable_uris(artifact_request.origin_uris)
     if len(reg_uris) > 0:
         # When the artifact has a set of source data used to create it,
@@ -221,112 +186,17 @@ def _create_and_register_artifact(
     return resp
 
 
-class ArtifactTableRequest(BaseArtifactRequest):
-    pass
-
-
-@artifacts_api.post("/lh/table")
-def register_lakehouse_table(
-    request: Request,
-    artifact_request: ArtifactTableRequest,
-) -> RegisterArtifactResponse:
-    """Register a whole Lakehouse table in the artifact registry"""
-    lh_env = artifact_request.lh_env or LAKEHOUSE_ENVIRONMENT.lower()
-    if GB_ENVIRONMENT == "PROD" and lh_env != "prod":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Non-production artifacts are not allowed!",
-        )
-    uri = LhURI.get_table_uri(
-        table_name=artifact_request.table_name,
-        namespace=artifact_request.namespace,
-        lh_env=lh_env,
-    )
-    return _create_and_register_artifact(
-        request, artifact_request, uri, ArtifactType.TABLE
-    )
-
-
-class ArtifactDatasetRequest(BaseArtifactRequest):
-    dataset_name: str
-
-
-@artifacts_api.post("/lh/dataset")
-def register_lakehouse_dataset(
-    request: Request,
-    artifact_request: ArtifactDatasetRequest,
-) -> RegisterArtifactResponse:
-    lh_env = artifact_request.lh_env or LAKEHOUSE_ENVIRONMENT.lower()
-    uri = LhURI.get_dataset_uri(
-        namespace=artifact_request.namespace,
-        table_name=artifact_request.table_name,
-        dataset_name=artifact_request.dataset_name,
-        lh_env=lh_env,
-    )
-    return _create_and_register_artifact(
-        request, artifact_request, uri, ArtifactType.DATASET
-    )
-
-
-class ArtifactModelRequest(BaseArtifactRequest):
-    model_label: str
-    model_revision: str = ""
-
-
-@artifacts_api.post("/lh/model")
-def register_lakehouse_model(
-    request: Request,
-    artifact_request: ArtifactModelRequest,
-) -> RegisterArtifactResponse:
-    lh_env = artifact_request.lh_env or LAKEHOUSE_ENVIRONMENT.lower()
-    uri = LhURI.get_model_uri(
-        namespace=artifact_request.namespace,
-        table_name=artifact_request.table_name,
-        model_label=artifact_request.model_label,
-        model_revision=artifact_request.model_revision,
-        lh_env=lh_env,
-    )
-    return _create_and_register_artifact(
-        request, artifact_request, uri, ArtifactType.MODEL
-    )
-
-
-class ArtifactFilesetlRequest(BaseArtifactRequest):
-    fileset_label: str
-    fileset_version: str = ""
-
-
-@artifacts_api.post("/lh/fileset")
-def register_lakehouse_fileset(
-    request: Request,
-    artifact_request: ArtifactFilesetlRequest,
-) -> RegisterArtifactResponse:
-    if not artifact_request.fileset_version:
-        artifact_request.fileset_version = ""
-    lh_env = artifact_request.lh_env or LAKEHOUSE_ENVIRONMENT.lower()
-    uri = LhURI.get_fileset_uri(
-        namespace=artifact_request.namespace,
-        table_name=artifact_request.table_name,
-        fileset_label=artifact_request.fileset_label,
-        fileset_version=artifact_request.fileset_version,
-        lh_env=lh_env,
-    )
-    return _create_and_register_artifact(
-        request, artifact_request, uri, ArtifactType.FILESET
-    )
-
-
 def register_artifact(
     request: Request,
     artifact: ArtifactRegistration,
 ) -> RegisterArtifactResponse:
     new_artifact = artifact
-    _validate_lh_uri(new_artifact.uri)
+    _reject_removed_lh_uri(new_artifact.uri)
 
-    # Only allow artifacts whose URI type is production-safe in the PROD env.
-    # HfURI is always safe (HF host is env-independent); LhURI is safe only when
-    # it points at the production Lakehouse host; all other URI types are rejected.
-    if GB_ENVIRONMENT == "PROD":
+    # Where required, only allow artifacts whose URI type is production-safe.
+    # HfURI is always safe (HF host is env-independent); all other URI types
+    # are rejected.
+    if REQUIRE_PROD_SAFE_ARTIFACTS:
         uri_obj = URI.get_uri(new_artifact.uri)
         if not uri_obj.is_prod_safe():
             raise HTTPException(
@@ -424,18 +294,6 @@ def unarchive_artifact(request: Request, artifact_id: str) -> ChangeArchiveRespo
     return set_archive_bit(request, artifact_id, False)
 
 
-class DecodedURIResponse(BaseModel):
-    uri: str
-    namespace: str
-    table_name: str
-    type: str
-    model_label: Optional[str] = None
-    model_revision: Optional[str] = None
-    fileset_label: Optional[str] = None
-    fileset_version: Optional[str] = None
-    dataset_name: Optional[str] = None
-
-
 class DecodedHfURIResponse(BaseModel):
     uri: str
     host: str
@@ -445,12 +303,6 @@ class DecodedHfURIResponse(BaseModel):
     hf_type: Optional[str] = None
     organization: Optional[str] = None
     resource_group_id: Optional[str] = None
-
-
-def __get_lh_decoded_uri_response(lh_uri: LhURI) -> DecodedURIResponse:
-    metadata = lh_uri.get_metadata()
-    response = DecodedURIResponse(**metadata)
-    return response
 
 
 def __get_hf_decoded_uri_response(hf_uri: HfURI) -> DecodedHfURIResponse:
@@ -512,7 +364,7 @@ def resolve_hf_resource_group(
 @artifacts_api.get("/decode")
 def decode_uri(
     request: Request, uri: Optional[str] = None, id: Optional[str] = None
-) -> Union[DecodedURIResponse, DecodedHfURIResponse]:
+) -> DecodedHfURIResponse:
     if uri is None and id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -548,16 +400,20 @@ def decode_uri(
         )
         uri = artifact.uri
     assert uri is not None, "uri is None"
-    uriobj = URI.get_uri(uri)
-    if isinstance(uriobj, LhURI):
-        return __get_lh_decoded_uri_response(uriobj)
-    elif isinstance(uriobj, HfURI):
-        return __get_hf_decoded_uri_response(uriobj)
-    else:
+    try:
+        uriobj = URI.get_uri(uri)
+    except Exception as e:
+        logger.info("Cannot decode uri %s: %s", uri, e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Received unsupported uri {uri}",
         )
+    if isinstance(uriobj, HfURI):
+        return __get_hf_decoded_uri_response(uriobj)
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=f"Received unsupported uri {uri}",
+    )
 
 
 class ListedArtifact(ArtifactRegistration):
@@ -638,8 +494,7 @@ def _by_lineage_uri(storage, uri: str, **filters) -> List[ArtifactRegistration]:
 
     The opt-in (``match_lineage_uri=true``) fallback for a ``uri`` with no exact
     match, so a lineage graph node's ``id`` (``https://huggingface.co/...``,
-    ``s3://`` for a ``cos://`` artifact, an ``lh://`` URI without the default
-    revision at its revision position) finds its registry entry. Applies
+    ``s3://`` for a ``cos://`` artifact) finds its registry entry. Applies
     the same filters, space scope included, as the exact lookup -- only the URI
     comparison differs. Reads the scoped candidates and compares in Python, since
     the registry stores raw URIs; it runs only when the exact match found nothing.
@@ -815,16 +670,12 @@ class HFModelRegistrationRequest(BaseArtifactRequest):
     model_id: str = ""
     organization: str = ""
     revision: Optional[str] = None
-    namespace: str = ""
-    table_name: str = ""
 
 
 class HFDatasetRegistrationRequest(BaseArtifactRequest):
     dataset_id: str = ""
     organization: str = ""
     revision: Optional[str] = None
-    namespace: str = ""
-    table_name: str = ""
 
 
 def _hf_uri_from_request(
@@ -905,8 +756,6 @@ class ArtifactBucketRequest(BaseArtifactRequest):
     bucket_id: str = ""
     organization: str = ""
     revision: Optional[str] = None
-    namespace: str = ""
-    table_name: str = ""
 
 
 @artifacts_api.post("/hf/bucket")

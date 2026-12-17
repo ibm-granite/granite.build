@@ -16,16 +16,16 @@
 #
 # Keep this a near-verbatim copy so re-syncing upstream stays a three-way merge.
 #
-# distill-eval: measure how far the student's distribution sits from the teacher's on a
+# teacher-divergence: measure how far the student's distribution sits from the teacher's on a
 # held-out corpus, and how peaked the student's own predictions are.
 #
-# WHY THIS STEP EXISTS ALONGSIDE steps/bfcl-eval, WHICH ALREADY EVALUATES MODELS.
+# WHY THIS STEP EXISTS ALONGSIDE steps/eval/bfcl, WHICH ALREADY EVALUATES MODELS.
 # BFCL scores tool-calling accuracy against ground truth: it answers "is the student
 # right?". It structurally cannot answer "did the student move toward the TEACHER?",
 # because that is not a property of one model's outputs -- it is a distance between two
 # models' distributions over the same inputs, and BFCL sees only one model and a label.
 # For a distillation recipe that distance is the direct read on whether transfer happened,
-# and it needs no labelled data at all. So the recipe wires BOTH: bfcl-eval for capability,
+# and it needs no labelled data at all. So the recipe wires BOTH: eval/bfcl for capability,
 # this for transfer. The plan doc asked for that finding to be recorded rather than routed
 # around, and this header is where it lives.
 #
@@ -75,7 +75,7 @@ for name in STUDENT_MODEL CORPUS OUT_DIR; do
 done
 
 # PYBIN is not hardcoded to `python`, and that is not defensive style -- it is the fix for
-# a defect that executing the rendered command caught in distill-corpus-prep (LSF job
+# a defect that executing the rendered command caught in data-prep (LSF job
 # 1137785): a launcher that says `python` works in the image and fails everywhere the step
 # is verified outside it, which is where these steps are actually exercised first.
 PYBIN="${PYBIN:-python}"

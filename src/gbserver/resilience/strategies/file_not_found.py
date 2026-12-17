@@ -33,7 +33,6 @@ class FileNotFoundRetryStrategy(RetryStrategy):
     but cannot be accessed. Retrying on a different node resolves the issue.
 
     Example error messages detected:
-        FileNotFoundError: No such file or directory: '/gb-lakehouse-prod-read-only/.../model.safetensors'
         FileNotFoundError: [Errno 2] No such file or directory: '/path/to/file'
 
     Related Issues:

@@ -63,7 +63,9 @@ Generation failures: a request that kept failing is an ns soft failure
 computes the metrics, so the bridge cannot leave it out). Over
 ``max_failed_frac`` (default 0.05, in [0, 1]) of all generations the run
 fails instead of reporting that score; ``generations_failed`` and
-``generations_total`` record the counts.
+``generations_total`` record the counts. ``incomplete`` is true when any
+generation failed (parity with lm-eval's ``incomplete``; ns, not the bridge,
+scores the failed rows as wrong).
 
 ``metric=`` overrides the headline metric key (the class default, ns's
 ``symbolic_correct``). ``split=`` picks which prepared ``<split>.jsonl`` the
@@ -105,6 +107,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import urllib.parse
 from pathlib import Path
@@ -205,14 +208,29 @@ def fetch_pinned(url, headers=(), via="wget"):
         )
     fetch, sha = pins[url]
     import httpx
+    import time
 
     sent = {}
     for header in headers:
         key, _, value = header.partition(":")
         sent[key.strip()] = value.strip()
-    response = httpx.get(fetch, headers=sent, follow_redirects=True, timeout=300)
-    if response.status_code >= 400:
-        raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+    response = None
+    for attempt in range(4):
+        try:
+            response = httpx.get(fetch, headers=sent, follow_redirects=True, timeout=300)
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError) as e:
+            if attempt < 3:
+                time.sleep(1 * (2 ** attempt))
+                continue
+            raise GuardError(f"{safe_url(fetch)}: {type(e).__name__}") from None
+        if response.status_code >= 500:
+            if attempt < 3:
+                time.sleep(1 * (2 ** attempt))
+                continue
+            raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+        if response.status_code >= 400:
+            raise GuardError(f"{safe_url(fetch)}: HTTP {response.status_code}")
+        break
     digest = hashlib.sha256(response.content).hexdigest()
     if digest != sha:
         raise GuardError(f"{safe_url(fetch)}: sha256 {digest} != pinned {sha}")
@@ -295,27 +313,78 @@ def check_local_builder(path, args, kwargs):
 
 SECRET_ENV_WORDS = ("TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
 
+_AUTH_RE = re.compile(r"""(?i)(?:(?P<kq>["'])Authorization(?P=kq)|Authorization)[ \t]*[:=][ \t]*(?P<vq>["'])?""")
+_BEARER_RE = re.compile(r"""(?i)(bearer[ \t]+)[^\s'",\]]+""")
+
 
 def redact(text):
     """``text`` without the values of secret-looking environment variables
     (HF_TOKEN, *_API_KEY, ...) and without Authorization/Bearer values: a
     failed ``subprocess.run(..., check=True)`` in prepare.py prints its argv,
-    and mmau-pro's carries ``Authorization: Bearer $HF_TOKEN``."""
-    import re
-
+    and mmau-pro's carries ``Authorization: Bearer $HF_TOKEN``. The
+    Authorization value is redacted as a whole, scheme included."""
     for key, value in os.environ.items():
         if len(value) >= 8 and any(w in key.upper() for w in SECRET_ENV_WORDS):
             text = text.replace(value, "<redacted>")
-    # A header value never spans a line, and a scheme word is not a value: an
-    # empty token (HF_TOKEN=) leaves "Authorization: Bearer " alone instead of
-    # eating the next line's first word.
-    scheme = r"(?:bearer|basic|token|digest)"
-    text = re.sub(
-        rf"(?i)(authorization:[ \t]*)({scheme}[ \t]+)?(?!{scheme}\b)[^\s'\",\]]+",
-        r"\1\2<redacted>",
-        text,
-    )
-    return re.sub(r"(?i)(bearer[ \t]+)[^\s'\",\]]+", r"\1<redacted>", text)
+    out = []
+    last = 0
+    for m in _AUTH_RE.finditer(text):
+        if m.start() < last:
+            continue
+        prefix = m.group(0)
+        vq = m.group("vq")
+        start = m.end()
+        q = vq
+        if not q and m.start() > 0 and text[m.start() - 1] in ("'", '"'):
+            q = text[m.start() - 1]
+        if q:
+            nl = len(text)
+            for ch in ("\n", "\r"):
+                idx = text.find(ch, start)
+                if idx != -1 and idx < nl:
+                    nl = idx
+            closing = -1
+            pos = start
+            while True:
+                idx = text.find(q, pos)
+                if idx == -1 or idx >= nl:
+                    break
+                bs = 0
+                j = idx - 1
+                while j >= start and text[j] == "\\":
+                    bs += 1
+                    j -= 1
+                if bs % 2 == 0:
+                    closing = idx
+                    break
+                pos = idx + 1
+            if closing != -1:
+                end = closing
+                has_closing = True
+            else:
+                end = nl
+                has_closing = False
+        else:
+            nl = len(text)
+            for ch in ("\n", "\r"):
+                idx = text.find(ch, start)
+                if idx != -1 and idx < nl:
+                    nl = idx
+            end = nl
+            has_closing = False
+        if text[start:end].strip() == "":
+            out.append(text[last:m.start()] + prefix)
+            last = start
+            continue
+        out.append(text[last:m.start()] + prefix + "<redacted>")
+        if has_closing:
+            out.append(q)
+            last = end + 1
+        else:
+            last = end
+    out.append(text[last:])
+    text = "".join(out)
+    return _BEARER_RE.sub(r"\1<redacted>", text)
 
 
 def redact_urls(text):
@@ -430,10 +499,12 @@ def dataset_form(dataset: str, revision: str) -> str:
     SystemExit naming what is missing."""
     if not dataset:
         raise SystemExit(
-            "nemoskills: dataset= is required, pinning the data: a local path to ns's "
-            "prepared rows, a hub id with dataset_revision=<40-hex commit> (the dataset "
-            "ns's prepare.py reads), or an http(s) URL with dataset_revision=sha256:<hex> "
-            "(the file ns's prepare.py downloads)"
+            "nemoskills: a dataset is required, pinning the data: the step's dataset and "
+            "dataset_revision config keys (the CLI's --dataset / --dataset-revision), not "
+            "--option words. dataset is a local path to ns's prepared rows, a hub id with "
+            "dataset_revision=<40-hex commit> (the dataset ns's prepare.py reads), or an "
+            "http(s) URL with dataset_revision=sha256:<hex> (the file ns's prepare.py "
+            "downloads)"
         )
     if dataset.startswith(("http://", "https://")):
         if not SHA256.match(revision):
@@ -495,11 +566,31 @@ class Nemoskills(NemoSkillsBenchmark):
         request that kept failing is an ns soft failure (``finish_reason:
         error``), which ns scores as an empty, wrong answer. Over
         ``max_failed_frac`` of all generations the run fails instead of
-        reporting that score."""
+        reporting that score. ``incomplete`` parity with lm-eval: true when any
+        generation failed; ns, not the bridge, scores failed rows as wrong."""
         outcome = super().run(base_url, served_model_name)
+        if self.ns_benchmark == "bigcodebench" and "value" in outcome:
+            # The env lifts BigCodeBench's library pins: how far the score can be
+            # trusted is the share of reference solutions that still pass.
+            from granite_evals.benchmarks.bigcodebench_grader import ground_truth
+
+            outcome["bigcodebench_ground_truth"] = ground_truth(
+                self.config.output_dir / "generation", self.repeats
+            )
         statuses = outcome.get("statuses") or {}
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total
+        base_incomplete = bool(outcome.get("incomplete"))
+        outcome["incomplete"] = base_incomplete or failed > 0
+        if failed > 0:
+            # cli.py prints this note instead of its generic "some items failed
+            # and were left out; rerun to retry them" INCOMPLETE message, so
+            # when the run was already incomplete for another reason (judged
+            # items left out, say), spell that out here rather than hide it.
+            note = "ns scores failed generations as empty, wrong answers (left in the score)"
+            if base_incomplete:
+                note += "; some other items failed and were left out; rerun to retry them"
+            outcome["generations_failed_note"] = note
         if failed and (not total or failed / total > self.max_failed_frac):
             raise SystemExit(
                 f"nemoskills: generations_failed {failed}/{total} is above the allowed fraction "

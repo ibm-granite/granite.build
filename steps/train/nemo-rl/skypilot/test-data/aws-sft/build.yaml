@@ -33,9 +33,8 @@ granite.build:
               # Readable release tag (the step default is the equivalent digest).
               image_id: nvcr.io/nvidia/nemo-rl:v0.7.0
               # Push the converted HF model to the granite-build-test write-token
-              # account. Requires HF_TOKEN=<write token> and
-              # GBTEST_SPS_ENABLE_ENV_VAR_OVERRIDE=true (else conftest clobbers it
-              # with the read-only SPS token and the upload 403s).
+              # account. Requires HF_TOKEN=<write token> (a read-only token
+              # makes the upload 403).
               hf_output_repo: granite-build-test/nemo-rl-sft-smoke
               overrides:
                 # Keep the run tiny: a handful of steps on a small model.

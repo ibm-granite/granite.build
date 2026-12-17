@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Contract tests for the corpus-sources step-template.yaml.
+"""Contract tests for the data-mixture step-template.yaml.
 
 The run script is rendered with gbserver's own template filler and then executed, so a
 sources list that does not reach the script, or a shell error, fails here rather than on
@@ -59,9 +59,9 @@ def _render(step, launcher, **overrides):
     return fill_template(templ=launcher["run"], data={"config": config})
 
 
-def test_it_is_an_lsf_skypilot_step(step):
+def test_subtypes_are_slurm(step):
     assert step["name"] == "data-mixture"
-    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
 
 def test_it_declares_the_output_it_registers(step):

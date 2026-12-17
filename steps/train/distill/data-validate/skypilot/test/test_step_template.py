@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Contract tests for the corpus-pin-check step-template.yaml.
+"""Contract tests for the data-validate step-template.yaml.
 
 The run script is rendered with gbserver's own template filler and executed against a
 fixture corpus, so an argument that reaches the script in the wrong position fails here.
@@ -53,9 +53,9 @@ def launcher(step):
     return step["environment_configs"]["Skypilot"]["launchers"]["pin_check"]["config"]
 
 
-def test_it_is_an_lsf_skypilot_step(step):
+def test_subtypes_are_slurm(step):
     assert step["name"] == "data-validate"
-    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
 
 def test_it_declares_the_output_it_registers(step):

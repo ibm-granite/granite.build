@@ -2,9 +2,11 @@
 
 """Unit tests for src/openinstruct_sft_run.sh.
 
-`accelerate` and `nvidia-smi` are stubs on PATH: the fake accelerate logs its argv,
-cwd and tracking env, then (like finetune.py) writes config.json into the
---output_dir it was given, unless told not to. So these pin the SHELL the step
+`accelerate`, `nvidia-smi` and `python` are stubs on PATH: the fake accelerate logs
+its argv, cwd and tracking env, then (like finetune.py) writes config.json into the
+--output_dir it was given, unless told not to; the fake python logs the finalize
+call and marks the model it was handed (test_openinstruct_sft_finalize.py covers
+the real finalize). So these pin the SHELL the step
 runs: the launch argv, ClearML on/off, the staging swap, and the markers. Real
 training is the build tests' job.
 """
@@ -28,12 +30,52 @@ rec = {"argv": argv, "cwd": os.getcwd(),
        "env": {k: os.environ.get(k) for k in ("WANDB_MODE", "CLEARML_PROJECT", "CLEARML_TASK")}}
 with open(os.environ["ACC_LOG"], "w") as f:
     json.dump(rec, f)
+# --hf_rungs: write each rung named in FAKE_RUNGS (as finetune_hf_rungs.py does:
+# the model, then COMPLETED), except those in FAKE_RUNGS_INCOMPLETE, which get no
+# COMPLETED. FAKE_RUN_SECONDS keeps "training" going after the rungs, so the
+# watcher registers them mid-run; FAKE_TRAIN_END marks the end on stdout.
+if "--hf_rungs_dir" in argv:
+    import time
+    rdir = argv[argv.index("--hf_rungs_dir") + 1]
+    incomplete = os.environ.get("FAKE_RUNGS_INCOMPLETE", "").split(",")
+    for name in filter(None, os.environ.get("FAKE_RUNGS", "").split(",")):
+        d = os.path.join(rdir, name)
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "config.json"), "w").write("{}")
+        if name not in incomplete:
+            open(os.path.join(d, "COMPLETED"), "w").write("COMPLETED")
+    time.sleep(float(os.environ.get("FAKE_RUN_SECONDS", "0")))
+    print("FAKE_TRAIN_END", flush=True)
 if os.environ.get("FAKE_FAIL"):
     sys.exit(3)
 out = argv[argv.index("--output_dir") + 1]
 os.makedirs(out, exist_ok=True)
 if not os.environ.get("FAKE_NO_MODEL"):
     open(os.path.join(out, "config.json"), "w").write("{}")
+PY
+"""
+
+# The image venv's `python`, which the run script calls only for the finalize step.
+_PYTHON = """#!/usr/bin/env bash
+python3 - "$@" <<'PY'
+import json, os, sys
+argv = sys.argv[1:]
+with open(os.environ["FIN_LOG"], "w") as f:
+    json.dump(argv, f)
+d = argv[argv.index("--model-dir") + 1]
+# Every finalize call, in order (FIN_LOG keeps only the last).
+with open(os.environ["FIN_LOG"] + ".all", "a") as f:
+    f.write(d + "\\n")
+if os.environ.get("FAKE_FINALIZE_FAIL"):
+    sys.exit(1)
+bad = os.environ.get("FAKE_FINALIZE_FAIL_RUNG")
+if bad and d.endswith("/" + bad):
+    sys.exit(1)
+# FAKE_FINALIZE_SLEEP: a slow rung finalize, so training can end mid-finalize.
+if ".rungs/" in d:
+    import time
+    time.sleep(float(os.environ.get("FAKE_FINALIZE_SLEEP", "0")))
+open(os.path.join(d, "finalized"), "w").write("")
 PY
 """
 
@@ -49,6 +91,7 @@ def node(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _exe(bin_dir / "accelerate", _ACCELERATE)
+    _exe(bin_dir / "python", _PYTHON)
     _exe(
         bin_dir / "nvidia-smi",
         'echo "GPU 0: NVIDIA A10G (UUID: x)"\necho "GPU 1: NVIDIA A10G (UUID: y)"\n',
@@ -84,6 +127,7 @@ def _run(
         "HOME": str(tmp),
         "OPEN_INSTRUCT_HOME": str(home),
         "ACC_LOG": str(tmp / "acc.json"),
+        "FIN_LOG": str(tmp / "finalize.json"),
         "SKYPILOT_NUM_GPUS_PER_NODE": "1",
         "OPEN_INSTRUCT_COMMIT": "26de99604002d6a7b25a2c5f2ee880e388a21dca",
     }
@@ -156,6 +200,39 @@ class TestLaunch:
     def test_no_deepspeed(self, node):
         _, rec = _run(node, deepspeed_config="")
         assert "--use_deepspeed" not in rec["argv"]
+
+    def test_accelerate_config_file(self, node):
+        proc, rec = _run(
+            node, deepspeed_config="", accelerate_config="fsdp_full_shard.yaml"
+        )
+        assert proc.returncode == 0, proc.stderr
+        argv = rec["argv"]
+        cfg = str(_SCRIPT.parent / "accelerate" / "fsdp_full_shard.yaml")
+        # The file first, so the command-line flags override its keys.
+        assert argv[: argv.index("open_instruct/finetune.py")] == [
+            "launch",
+            "--config_file",
+            cfg,
+            "--mixed_precision",
+            "bf16",
+            "--num_machines",
+            "1",
+            "--num_processes",
+            "1",
+        ]
+
+    def test_accelerate_and_deepspeed_refused(self, node):
+        proc, rec = _run(node, accelerate_config="fsdp_full_shard.yaml")
+        assert proc.returncode == 1
+        assert "both set" in proc.stderr
+        assert rec is None
+
+    @pytest.mark.parametrize("bad", ["missing.yaml", "../x.yaml"])
+    def test_bad_accelerate_config_refused(self, node, bad):
+        proc, rec = _run(node, deepspeed_config="", accelerate_config=bad)
+        assert proc.returncode == 1
+        assert "openinstruct-sft: ERROR" in proc.stderr
+        assert rec is None
 
     def test_gpu_count_from_skypilot(self, node):
         _, rec = _run(node, env={"SKYPILOT_NUM_GPUS_PER_NODE": "4"})
@@ -322,6 +399,31 @@ class TestOutput:
         assert "no config.json" in proc.stderr
         assert _markers(proc) == []
 
+    def test_finalized_before_registering(self, node):
+        proc, _ = _run(node)
+        assert proc.returncode == 0, proc.stderr
+        argv = json.loads((node[0] / "finalize.json").read_text())
+        assert argv[0].endswith("/openinstruct_sft_finalize.py")
+        assert argv[1:] == [
+            "--model-dir",
+            str(node[3] / "model_output.partial"),
+            "--base-model",
+            "/staged/base",
+        ]
+        # It ran on the staged model, which then became output_path.
+        assert (node[3] / "model_output" / "finalized").is_file()
+
+    def test_finalize_failure_registers_nothing(self, node):
+        proc, _ = _run(node, env={"FAKE_FINALIZE_FAIL": "1"})
+        assert proc.returncode == 1
+        assert "could not be finalized" in proc.stderr
+        assert _markers(proc) == []
+        assert not (node[3] / "model_output").exists()
+
+    def test_no_model_saved_is_not_finalized(self, node):
+        _run(node, env={"FAKE_NO_MODEL": "1"})
+        assert not (node[0] / "finalize.json").exists()
+
     def test_training_failure_propagates(self, node):
         proc, _ = _run(node, env={"FAKE_FAIL": "1"})
         assert proc.returncode == 3
@@ -331,3 +433,200 @@ class TestOutput:
     def test_bad_output_id(self, node, bad):
         proc, rec = _run(node, output_id=bad)
         assert proc.returncode == 1 and rec is None
+
+
+class TestRungs:
+    """--hf-rungs: the watcher finalizes and registers each rung mid-run."""
+
+    @staticmethod
+    def _rungs(proc):
+        return [m for m in _markers(proc) if "_epoch_" in m or "_step_" in m]
+
+    @staticmethod
+    def _final(proc):
+        return [m for m in _markers(proc) if m.startswith("GB_ARTIFACT_ID:model ")]
+
+    def test_off_by_default(self, node):
+        proc, rec = _run(node)
+        assert proc.returncode == 0, proc.stderr
+        assert "--hf_rungs" not in rec["argv"]
+        assert not (node[3] / "model_output.rungs").exists()
+
+    def test_rungs_registered_then_the_final_model(self, node):
+        work = node[3]
+        proc, rec = _run(
+            node, env={"FAKE_RUNGS": "epoch_1,epoch_2"}, hf_rungs="epoch:1,2"
+        )
+        assert proc.returncode == 0, proc.stderr
+        rungs = work / "model_output.rungs"
+        assert _opt(rec["argv"], "--hf_rungs") == "epoch:1,2"
+        assert _opt(rec["argv"], "--hf_rungs_dir") == str(rungs)
+        assert self._rungs(proc) == [
+            f"GB_ARTIFACT_ID:model_epoch_1 GB_ARTIFACT_PATH:{rungs}/epoch_1",
+            f"GB_ARTIFACT_ID:model_epoch_2 GB_ARTIFACT_PATH:{rungs}/epoch_2",
+        ]
+        assert _markers(proc)[-1] == (
+            f"GB_ARTIFACT_ID:model GB_ARTIFACT_PATH:{work}/model_output"
+        )
+        for n in (1, 2):
+            assert (rungs / f"epoch_{n}" / "finalized").is_file()
+        # Each rung is finalized once, like the final model.
+        done = (node[0] / "finalize.json.all").read_text().split()
+        assert done == [
+            f"{rungs}/epoch_1",
+            f"{rungs}/epoch_2",
+            f"{work}/model_output.partial",
+        ]
+
+    def test_rungs_registered_while_training_runs(self, node):
+        proc, _ = _run(
+            node,
+            env={"FAKE_RUNGS": "step_2", "FAKE_RUN_SECONDS": "4"},
+            hf_rungs="step:2",
+            rung_watch_interval="1",
+        )
+        assert proc.returncode == 0, proc.stderr
+        out = proc.stdout.splitlines()
+        marker = next(i for i, ln in enumerate(out) if "model_step_2" in ln)
+        assert marker < out.index("FAKE_TRAIN_END")
+
+    def test_training_ending_mid_finalize_still_registers_the_rung(self, node):
+        # The watcher is stopped while it finalizes step_2: it finishes that rung
+        # (finalize, mark, marker) before it exits, and the rung is finalized and
+        # registered exactly once.
+        rungs = node[3] / "model_output.rungs"
+        proc, _ = _run(
+            node,
+            env={
+                "FAKE_RUNGS": "step_2",
+                "FAKE_RUN_SECONDS": "2",
+                "FAKE_FINALIZE_SLEEP": "3",
+            },
+            hf_rungs="step:2",
+            rung_watch_interval="1",
+        )
+        assert proc.returncode == 0, proc.stderr
+        out = proc.stdout.splitlines()
+        assert out.index("FAKE_TRAIN_END") < out.index(
+            "openinstruct-sft: rung step_2 finalized"
+        ), "the TERM landed mid-finalize"
+        assert self._rungs(proc) == [
+            f"GB_ARTIFACT_ID:model_step_2 GB_ARTIFACT_PATH:{rungs}/step_2"
+        ]
+        done = (node[0] / "finalize.json.all").read_text().split()
+        assert done.count(f"{rungs}/step_2") == 1
+
+    def test_output_id_prefixes_the_rung_ids(self, node):
+        proc, _ = _run(
+            node, env={"FAKE_RUNGS": "step_3"}, hf_rungs="step:3", output_id="sft"
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert self._rungs(proc)[0].startswith("GB_ARTIFACT_ID:sft_step_3 ")
+
+    def test_rungs_path(self, node):
+        work = node[3]
+        proc, rec = _run(
+            node, env={"FAKE_RUNGS": "epoch_1"}, hf_rungs="epoch:1", rungs_path="r/x"
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert _opt(rec["argv"], "--hf_rungs_dir") == str(work / "r" / "x")
+
+    def test_a_rung_never_written_fails_the_step(self, node):
+        proc, _ = _run(node, env={"FAKE_RUNGS": "epoch_1"}, hf_rungs="epoch:1,2")
+        assert proc.returncode != 0
+        assert "rung epoch_2 was never written" in proc.stderr
+        assert self._final(proc) == []
+
+    def test_an_incomplete_rung_is_not_registered(self, node):
+        proc, _ = _run(
+            node,
+            env={"FAKE_RUNGS": "epoch_1", "FAKE_RUNGS_INCOMPLETE": "epoch_1"},
+            hf_rungs="epoch:1",
+        )
+        assert proc.returncode != 0
+        assert self._rungs(proc) == []
+        assert "rung epoch_1 was never written" in proc.stderr
+
+    def test_a_rung_finalize_failure_fails_the_step(self, node):
+        proc, _ = _run(
+            node,
+            env={
+                "FAKE_RUNGS": "epoch_1,epoch_2",
+                "FAKE_FINALIZE_FAIL_RUNG": "epoch_1",
+            },
+            hf_rungs="epoch:1,2",
+        )
+        assert proc.returncode != 0
+        assert "rung epoch_1 in" in proc.stderr
+        assert "could not be finalized" in proc.stderr
+        assert [m.split()[0] for m in self._rungs(proc)] == [
+            "GB_ARTIFACT_ID:model_epoch_2"
+        ]
+        assert self._final(proc) == []
+
+    def test_rungs_written_before_a_training_failure_are_registered(self, node):
+        proc, _ = _run(
+            node, env={"FAKE_RUNGS": "epoch_1", "FAKE_FAIL": "1"}, hf_rungs="epoch:1,2"
+        )
+        assert proc.returncode == 3
+        assert "training failed (exit 3)" in proc.stderr
+        assert [m.split()[0] for m in self._rungs(proc)] == [
+            "GB_ARTIFACT_ID:model_epoch_1"
+        ]
+        assert self._final(proc) == []
+
+    def test_a_previous_runs_rungs_are_cleared(self, node):
+        old = node[3] / "model_output.rungs" / "epoch_9"
+        old.mkdir(parents=True)
+        (old / "COMPLETED").write_text("COMPLETED")
+        proc, _ = _run(node, env={"FAKE_RUNGS": "epoch_1"}, hf_rungs="epoch:1")
+        assert proc.returncode == 0, proc.stderr
+        assert not old.exists()
+
+    def test_refuses_a_rungs_path_holding_other_files(self, node):
+        keep = node[3] / "model_output.rungs" / "notes.txt"
+        keep.parent.mkdir()
+        keep.write_text("x")
+        proc, rec = _run(node, env={"FAKE_RUNGS": "epoch_1"}, hf_rungs="epoch:1")
+        assert proc.returncode != 0
+        assert "not a rung dir" in proc.stderr
+        assert rec is None and keep.is_file()
+
+    @pytest.mark.parametrize(
+        "where",
+        ["./model_output", "./model_output/r", "./model_output.partial", "/staged"],
+    )
+    def test_refuses_a_rungs_path_overlapping_output_or_base(self, node, where):
+        proc, rec = _run(node, hf_rungs="epoch:1", rungs_path=where)
+        assert proc.returncode != 0
+        assert "overlaps" in proc.stderr
+        assert rec is None
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "epoch",
+            "epochs:1",
+            "epoch:",
+            "epoch:0",
+            "epoch:01",
+            "step:a",
+            "epoch:1,1",
+            "epoch:1,",
+            "epoch:,1",
+            "epoch:1,,2",
+            "step:-1",
+        ],
+    )
+    def test_bad_rungs_refused_before_training(self, node, bad):
+        proc, rec = _run(node, hf_rungs=bad)
+        assert proc.returncode != 0
+        assert "--hf-rungs" in proc.stderr
+        assert rec is None
+
+    @pytest.mark.parametrize("bad", ["0", "x", ""])
+    def test_bad_watch_interval_refused(self, node, bad):
+        proc, rec = _run(node, rung_watch_interval=bad)
+        assert proc.returncode != 0
+        assert "--rung-watch-interval" in proc.stderr
+        assert rec is None

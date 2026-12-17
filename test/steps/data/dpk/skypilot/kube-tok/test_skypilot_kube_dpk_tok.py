@@ -14,8 +14,9 @@ as on slurm — the ``hf://`` input is pulled by a separate hfpull step into
 /shared/hf_cache, and the bundled ``src/`` reaches the pod via file_mounts. The
 ``tokens`` output is an ``hf://`` dataset pushed by a separate hfpush pod, which
 reads it from the same volume: :class:`libgbtest.hfpush.HfPushCleanupMixin` names it
-per run in ``GBTEST_HF_PUSH_ORG``, checks it landed on the Hub, and deletes it, so
-the run needs an ``HF_TOKEN`` that can write that org (the input stays public).
+per run in ``GBTEST_HF_PUSH_ORG`` (required to run this test — it skips when the
+variable is unset), checks it landed on the Hub, and deletes it, so the run needs
+an ``HF_TOKEN`` that can write that org (the input stays public).
 
 **Never runs against a shared cluster by accident.** Extended-suite only AND skips
 unless the local kind cluster and its shared volume are up
@@ -41,6 +42,7 @@ from libgbtest.kube import (
     kind_cluster_reachable,
     kind_skip_reason,
 )
+from libgbtest.live_env import requires_env
 
 pytestmark = pytest.mark.skypilot_integration
 
@@ -48,6 +50,7 @@ pytestmark = pytest.mark.skypilot_integration
 @KUBE_XDIST_GROUP
 @extended_testing_only
 @pytest.mark.skipif(not kind_cluster_reachable(), reason=kind_skip_reason())
+@requires_env("HF_TOKEN")
 class TestSkypilotKubeDpkTok(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
     """dpk step: tokenization with in-step validation, end to end in a kube pod."""
 

@@ -1,4 +1,4 @@
-# terminal-bench (the generic bridge) on the official Terminal-Bench 2.0 mirror -- BlueVela (SkyPilot / SLURM), tbench family image.
+# terminal-bench (the generic bridge) on the official Terminal-Bench 2.0 mirror -- SkyPilot/SLURM, tbench family image.
 # Data: https://huggingface.co/datasets/harborframework/terminal-bench-2.0 @ f2e8c75e23add71613117eecc9498f53bcd7e04e
 # (the recipe's pin, DATASET/DATASET_REVISION below; the job downloads it at run start.
 # The prefetch has no entry for it, and terminal-bench does not run under hf_offline).
@@ -25,7 +25,7 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU only) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/tbench/images/gpu:89bc7311"
+IMAGE: "quay.io/granitebuild/steps/eval/tbench/images/gpu:e0f48662"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -46,11 +46,17 @@ TENSOR_PARALLEL_SIZE: 1
 SANDBOX_CACHE: ""
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

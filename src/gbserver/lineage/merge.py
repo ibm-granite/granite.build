@@ -4,8 +4,8 @@
 """Write-time dedup for the lineage index: one copy per execution, whoever wrote it.
 
 ``gb_lineage_index`` is the source of truth, and more than one writer fills it: the
-indexer (from ``gb_targets`` or a lineage store) and the Lakehouse importer. They can
-describe the *same* execution -- a granite.build target run is pushed to Lakehouse
+indexer (from ``gb_targets`` or a lineage store) and an external importer. They can
+describe the *same* execution -- an importer may record a granite.build target run
 under ``job_id = targetrun.uuid``, the very id the indexer uses -- so a plain insert
 that tolerates the unique collision would keep whichever copy landed first and throw
 the other away, even when the second knew more (the namespace, the payloads, the
@@ -74,7 +74,7 @@ _JOB_COLUMNS = ("job_namespace", "space_name", "owner", "status", "started_at")
 # Statuses a job moves on from. Fill-blank alone would freeze a record written
 # while the job ran at RUNNING forever, so a finished status replaces one of these
 # (column and ``job.status`` alike, with ``job.completed_at`` taken along). Matched
-# case-insensitively: granite.build, W&B and Lakehouse spell them differently.
+# case-insensitively: granite.build, W&B and importers spell them differently.
 _IN_PROGRESS_STATUSES = frozenset(
     {"running", "pending", "queued", "started", "starting", "created", "submitted"}
 )

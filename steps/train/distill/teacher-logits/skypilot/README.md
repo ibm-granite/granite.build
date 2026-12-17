@@ -10,7 +10,7 @@ released step as its `README.md`.
 | `step-template.yaml` | here | here |
 | `src/run-precompute.sh` | here, a near-verbatim port | **upstream**, then re-sync |
 | `test/test_step_template.py` | here | here |
-| `test/test_precompute_logits.py` | here, a near-verbatim port | **upstream**, then re-sync |
+| `test/test_precompute_logits.py` | here, a near-verbatim port (upstream revision recorded in its header) | **upstream**, then re-sync |
 | `precompute_logits`, `step_state` | `steps/train/distill/src` (see `VENDORED.md`), baked into the image | there, then rebuild the image |
 
 ## Written from lessons, not from another six cluster runs
@@ -45,10 +45,11 @@ The package and this step's `src/` are baked into the shared GPU image under `$D
 make space && make test && make publish-step && make check-published
 ```
 
-No `test-data/lsf/` fixture and no build test: this step is wired into no recipe, so there is
-nothing for a fixture to chain to. It was verified by a one-off build instead (`ed6894ee`,
-recorded in USAGE.md), which reused artifacts earlier runs left on /proj rather than re-running
-align and prep.
+No build test: this step is wired into no recipe, so there is
+nothing for a fixture to chain to. It was verified by a one-off LSF run instead (recorded
+in USAGE.md), which reused artifacts earlier runs left on the shared filesystem rather than
+re-running align and prep. SLURM has not been exercised for this step, and it has no SLURM
+build test.
 
 ## Tests
 

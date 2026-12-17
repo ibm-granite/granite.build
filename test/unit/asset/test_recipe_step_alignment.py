@@ -31,6 +31,7 @@ FAMILIES = (
     "mcpmark",
     "nemoskills",
     "officeqa",
+    "olmes",
     "swebench",
     "tau",
     "tbench",

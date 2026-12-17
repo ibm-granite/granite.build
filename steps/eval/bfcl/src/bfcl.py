@@ -23,10 +23,24 @@ the same ``{title, href, body}`` shape; ``fetch_url_content`` is BFCL's own. Thi
 is a documented deviation: search results (and so web-search scores) are not
 identical to SerpAPI/DuckDuckGo's.
 
-BFCL runs in a child process (``python -m granite_evals.benchmarks.bfcl``) because
-it reads ``BFCL_PROJECT_ROOT`` at import time and keeps state in module globals.
+BFCL runs in a child process (:mod:`bfcl_v4_child`, ``python -I``) because it
+reads ``BFCL_PROJECT_ROOT`` at import time and keeps state in module globals --
+and, since its pins left the shared lock (they clash with the other families';
+see bfcl-v4-requirements.txt), in the bfcl image's side venv
+(``GRANITE_BFCL_V4_PYTHON``, default ``/opt/bfcl-v4/bin/python``, hash-locked),
+as bfcl-v3 runs in /opt/bfcl-v3: this module never imports ``bfcl_eval``, and
+the job venv no longer carries it. The parent stays here, reading the child's
+result files and recording the side venv's harness versions
+(``details.harness_versions``).
+
 Generation resumes natively (finished test ids are skipped); inference errors
-that look like infrastructure failures are dropped on restart so they are retried.
+that look like infrastructure failures are dropped on restart so they are retried
+(a memory category with one is regenerated whole). Those that remain are never
+scored as model answers (they would read as wrong in AST categories and as
+correct in irrelevance): failure_policy, as for the other infra-dependent
+families, leaves them out of the score and marks the run incomplete, up to
+``--option max_failed_frac`` (default 0.05). Above it, generate exits non-zero,
+so the target retry resumes it, and the score phase refuses.
 
 Phases: ``--phase generate`` runs BFCL's generation only (vLLM and the search
 MCP server; results under ``bfcl/result/``); ``--phase score`` runs only BFCL's
@@ -34,6 +48,10 @@ evaluation on those files, which replays multi-turn calls in BFCL's local
 simulators and never calls the model or web search. Every selected test id
 needs a result: BFCL itself refuses a full evaluation with missing ones (and
 silently drops them from a partial one), so a missing one fails the score phase.
+
+``memory_vector`` is refused when named explicitly in ``--option categories=``
+(its embedding backend is not in the side venv, and the reference run excludes
+it anyway); collections keep excluding it silently (21/22 scoring categories).
 
 Repeats: one generation per test id only (``--repeats 1``). BFCL keeps one
 result per test id under one project root and its "Overall Acc" is a weighted
@@ -49,40 +67,40 @@ import csv
 import json
 import logging
 import os
-import random
-import re
 import subprocess
-import sys
-import threading
-import time
 from pathlib import Path
 from typing import Any
 
-from granite_evals.mcp_search import SEARCH_TOOL, MCPSearch, parse_search_text  # noqa: F401
-from granite_evals.registry import Benchmark, pass_at_k_record, register
+from granite_evals.benchmarks.bfcl_v4_child import (
+    CSV_UNSAFE,  # noqa: F401  re-exported: bfcl_v3's child copies it (a test keeps them equal)
+    DEFAULT_MAX_FAILED_FRAC,
+    HARNESS_VERSIONS,
+    INFRA_ERROR,  # noqa: F401  re-exported: bfcl_v3's child copies it (a test keeps them equal)
+    INFRA_EXIT,
+    MISSING_EXIT,
+    REGISTRY_NAME,
+    SEARCH_STATS,
+    TEST_IDS_FILE,
+    category_over_limit,
+    failed_entries,
+    missing_results,
+    over_limit_categories,  # noqa: F401  re-exported for test_bfcl_v3's copy check
+    prune_infra_errors,  # noqa: F401  re-exported: bfcl_v3's parent prunes with it
+    refuse_memory_vector,
+    scored_ids,
+)
+from granite_evals.mcp_search import SEARCH_TOOL
+from granite_evals.registry import Benchmark, failure_policy, pass_at_k_record, register
 
 log = logging.getLogger(__name__)
 
 HARNESS = "bfcl-eval"
 HARNESS_VERSION = "2026.3.23"
-REGISTRY_NAME = "granite-fc"  # BFCL model-registry key; no "_" (BFCL maps "_" <-> "/")
 DEFAULT_SEARCH_MCP_URL = ""  # set --option search_mcp_url=<MCP search endpoint>
 CHILD_CONFIG = "granite_bfcl_config.json"
-SEARCH_STATS = "web_search_stats.json"
-TEST_IDS_FILE = "test_case_ids_to_generate.json"  # BFCL's TEST_IDS_TO_GENERATE_PATH, under BFCL_PROJECT_ROOT
-MISSING_EXIT = 3  # the child's exit code when the score phase finds test ids without a result
-
-EXCLUDED_CATEGORIES = {"memory_vector"}
-"""The reference run excludes this category: granite-4.2's 128k context can't
-support it. Filtered out of every default/collection selection (21/22 scoring
-categories), still selectable with an explicit --option categories=."""
-
-# An inference error with one of these in its message is an infrastructure
-# failure, not a model failure: drop it on restart so the entry is regenerated.
-INFRA_ERROR = re.compile(
-    r"Connection error|APIConnectionError|APITimeoutError|Request timed out|InternalServerError"
-    r"|Error code: 5\d\d|ServiceUnavailable|RemoteProtocolError",
-)
+CHILD = Path(__file__).with_name("bfcl_v4_child.py")
+PYTHON_ENV = "GRANITE_BFCL_V4_PYTHON"
+DEFAULT_PYTHON = "/opt/bfcl-v4/bin/python"
 
 
 @register
@@ -90,8 +108,9 @@ class BFCLv4(Benchmark):
     id = "bfcl-v4"
     metric = "overall_accuracy accuracy"
     default_repeats = 1
-    extra = "bfcl"
-    harness_packages = (HARNESS,)
+    # The harness is in the side venv, not the job venv results.json reads
+    # versions from; details.harness_versions records the side venv's.
+    harness_packages = ()
     splittable = True
     # The data ships inside the pinned package (bfcl_eval/data), so the dataset
     # is the exact package release, pinned by its wheel's sha256.
@@ -111,15 +130,24 @@ class BFCLv4(Benchmark):
                 out[key] = cast(self.config.options[key])
         return out
 
+    def python(self) -> str:
+        python = os.environ.get(PYTHON_ENV) or DEFAULT_PYTHON
+        if not Path(python).exists():
+            raise SystemExit(f"{self.id}: no BFCL v4 interpreter at {python} (the bfcl image's side venv; "
+                             f"set {PYTHON_ENV} to a venv with {HARNESS}=={HARNESS_VERSION})")
+        return python
+
     def run(self, base_url: str, served_model_name: str) -> dict[str, Any]:
         if self.repeats != 1:
             raise SystemExit(
                 "bfcl-v4 is a single-run metric (one BFCL result per test id; Overall Acc is BFCL's weighted "
                 "mix of category scores, undefined over k samples); use --repeats 1"
             )
+        categories = [c for c in self.opt("categories", "all_scoring").split(",") if c]
+        refuse_memory_vector(categories)  # before any inference (the child parses groups itself)
+        python = self.python()
         root = self.config.output_dir / "bfcl"
         root.mkdir(parents=True, exist_ok=True)
-        categories = [c for c in self.opt("categories", "all_scoring").split(",") if c]
         child = {
             "served_model_name": served_model_name,
             "categories": categories,
@@ -129,6 +157,7 @@ class BFCLv4(Benchmark):
             "search_mcp_url": self.opt("search_mcp_url", DEFAULT_SEARCH_MCP_URL),
             "include_input_log": self.opt("include_input_log", "false").lower() == "true",
             "phase": self.phase,
+            "max_failed_frac": self.opt("max_failed_frac", DEFAULT_MAX_FAILED_FRAC),
         }
         (root / CHILD_CONFIG).write_text(json.dumps(child, indent=2))
         env = {
@@ -142,21 +171,29 @@ class BFCLv4(Benchmark):
             env.pop("OPENAI_BASE_URL")  # score phase: the handler is built, never called
         log.info("%s: categories=%s limit=%s workers=%d sampling=%s", self.id, ",".join(categories),
                  self.config.limit, self.config.workers, child["sampling"] or "generation_config")
-        cmd = [sys.executable, "-m", "granite_evals.benchmarks.bfcl", str(root / CHILD_CONFIG)]
-        proc = subprocess.run(cmd, env=env, check=False)
+        proc = subprocess.run([python, "-I", str(CHILD), str(root / CHILD_CONFIG)], env=env, check=False)
         if proc.returncode == MISSING_EXIT and not self.generating:
             missing = missing_results(root)
             raise self.not_generated(f"{len(missing)} test ids (first: {', '.join(missing[:5])})")
+        failed, total, by_cat = failed_entries(root) if (root / TEST_IDS_FILE).exists() else ([], 0, {})
+        if proc.returncode == INFRA_EXIT:
+            raise infra_failure(self.id, failed, total, by_cat, child["max_failed_frac"], not self.generating)
         if proc.returncode != 0:
             raise RuntimeError(f"bfcl child process exited with {proc.returncode}")
+        policy = {**failure_policy(self.id, "entries", len(failed), total, child["max_failed_frac"]),
+                  "entries_failed_by_category": {c: f for c, (f, _) in by_cat.items() if f}}
         stats_path = root / SEARCH_STATS
         search_stats = json.loads(stats_path.read_text()) if stats_path.exists() else {}
+        versions_path = root / HARNESS_VERSIONS
+        versions = json.loads(versions_path.read_text()) if versions_path.exists() else {}
         if not self.scoring:
             missing = missing_results(root)
             generated = len(scored_ids(root)) - len(missing)
-            log.info("%s: generated %d entries, %d without a result", self.id, generated, len(missing))
-            return {"n": generated, "missing": len(missing), "categories": categories,
-                    "sampling": child["sampling"] or "checkpoint generation_config", "web_search": search_stats}
+            log.info("%s: generated %d entries, %d without a result, %d with an infrastructure error",
+                     self.id, generated, len(missing), len(failed))
+            return {"n": generated, "missing": len(missing), "categories": categories, **policy,
+                    "sampling": child["sampling"] or "checkpoint generation_config", "web_search": search_stats,
+                    "harness_versions": versions}
 
         per_category = read_category_scores(root / "score" / REGISTRY_NAME)
         overall = read_overall(root / "score" / "data_overall.csv")
@@ -170,10 +207,13 @@ class BFCLv4(Benchmark):
             "dataset": self.dataset,
             "dataset_revision": self.dataset_revision,
             "harness": f"{HARNESS}=={HARNESS_VERSION}",
+            "harness_versions": versions,
             "handler": "OpenAICompletionsHandler (FC) via vLLM tool parser",
             "sampling": child["sampling"] or "checkpoint generation_config",
+            "max_tokens": budget_record(self.config.output_dir, self.config.options),
             "categories": categories,
             "partial": self.config.limit is not None,
+            **policy,  # entries_failed / entries_total / incomplete: failed entries are left out of the score
             "groups": overall["groups"],
             "pass_at_k": pass_at_k_record(1, overall["overall"], overall["overall"], n, "BFCL Overall Acc, one sample"),
             "per_category": per_category,
@@ -207,6 +247,17 @@ OVERALL_GROUPS = {
 }
 
 
+def check_cells(path: Path, row: dict[str, Any]) -> None:
+    """Refuse a csv.DictReader row with more or fewer cells than the header has columns (BFCL
+    writes its CSVs unquoted, so a "," in the model name shifts the columns after it, and a quote or
+    line break can fold the cells after it into one)."""
+    if None in row or None in row.values():  # a surplus cell sits under the key None, a missing one is None
+        raise RuntimeError(
+            f"{path}: more or fewer cells than columns (a ',' in the model name adds cells; "
+            "a quote or line break in it can swallow them)"
+        )
+
+
 def read_overall(path: Path) -> dict[str, Any]:
     """BFCL's own "Overall Acc" and group scores from data_overall.csv, as fractions."""
     with path.open(newline="") as f:
@@ -214,6 +265,7 @@ def read_overall(path: Path) -> dict[str, Any]:
     if len(rows) != 1:
         raise RuntimeError(f"{path}: expected one model row, found {len(rows)}")
     row = rows[0]
+    check_cells(path, row)
     return {
         "overall": _pct(row["Overall Acc"]) or 0.0,
         "groups": {k: _pct(row[col]) for k, col in OVERALL_GROUPS.items()},
@@ -231,204 +283,47 @@ def read_category_scores(score_dir: Path) -> dict[str, dict[str, Any]]:
     return out
 
 
-# -- test selection (--limit) -----------------------------------------------
+# -- infrastructure errors: the parent's failure record ----------------------
 
 
-def select_ids(entries_by_category: dict[str, list[dict]], limit: int | None) -> dict[str, list[str]]:
-    """First ``limit`` scored entries of every category, in the given (harness)
-    order. Memory entries bring the prerequisite conversations they depend on."""
-    out = {}
-    for cat, entries in entries_by_category.items():
-        scored = [e for e in entries if "prereq" not in e["id"]]
-        chosen = scored if limit is None else scored[:limit]
-        ids = {e["id"] for e in chosen}
-        for e in chosen:
-            ids.update(e.get("depends_on") or [])
-        out[cat] = [e["id"] for e in entries if e["id"] in ids]
-    return out
+FC_BUDGET_FILE = "fc_budget.json"
 
 
-def scored_ids(root: Path) -> list[str]:
-    """The selected test ids BFCL scores (memory prereq conversations are not scored)."""
-    ids = json.loads((root / TEST_IDS_FILE).read_text())
-    return [i for cat_ids in ids.values() for i in cat_ids if "prereq" not in i]
+def budget_record(output_dir: Path, options: dict) -> dict:
+    """results.json's max_tokens: what bounded each request's output. An explicit
+    max_tokens option is sent with every request. Otherwise the bfcl step's decision,
+    which its bfcl_serving wrote to the output dir's fc_budget.json before serving the
+    generate (or all) phase; the score phase serves nothing and reports that record."""
+    from granite_evals.benchmarks.bfcl_serving import describe
+
+    if options.get("max_tokens"):
+        return {"cap": int(options["max_tokens"]), "source": "the max_tokens option, sent with every request"}
+    path = output_dir / FC_BUDGET_FILE
+    return describe(json.loads(path.read_text()).get("fc_budget") if path.exists() else None)
 
 
-def missing_results(root: Path) -> list[str]:
-    """Selected scored test ids with no entry in any result file under ``root``."""
-    present = set()
-    for path in (root / "result" / REGISTRY_NAME).rglob("BFCL_v4_*_result.json"):
-        present.update(json.loads(line)["id"] for line in path.read_text().splitlines() if line.strip())
-    return [i for i in scored_ids(root) if i not in present]
-
-
-def prune_infra_errors(result_file: Path) -> int:
-    """Drop results that failed for infrastructure reasons, so resume retries them."""
-    if not result_file.exists():
-        return 0
-    keep, dropped = [], 0
-    for line in result_file.read_text().splitlines():
-        if not line.strip():
-            continue
-        rec = json.loads(line)
-        res = rec.get("result")
-        if isinstance(res, str) and res.startswith("Error during inference") and INFRA_ERROR.search(res):
-            dropped += 1
-            continue
-        keep.append(line)
-    if dropped:
-        result_file.write_text("".join(line + "\n" for line in keep))
-    return dropped
-
-
-# -- web search through the MCP server (client in granite_evals.mcp_search) --
-
-
-def make_search_engine_query(search: MCPSearch):
-    """A replacement for WebSearchAPI.search_engine_query with BFCL's signature
-    and return shape ({title, href, body}, body dropped without snippets)."""
-
-    def search_engine_query(self, keywords: str, max_results: int | None = 10, region: str | None = "wt-wt"):
-        # region: the Google PSE tool has no region parameter; ignored.
-        n = max(1, min(int(max_results or 10), 10))
-        try:
-            hits = search.search(keywords, n)
-        except Exception as e:
-            print(f"[WebSearchAPI/MCP] {e}", flush=True)
-            return {"error": str(e)}
-        if not hits:
-            return {"error": "Failed to retrieve the search results from server. Please try again later."}
-        if self.show_snippet:
-            return hits[:n]
-        return [{"title": h["title"], "href": h["href"]} for h in hits[:n]]
-
-    return search_engine_query
-
-
-# -- the BFCL child process ----------------------------------------------------
-
-
-def _make_handler(sampling: dict[str, Any], progress: dict[str, int]):
-    from bfcl_eval.model_handler.api_inference.openai_completion import OpenAICompletionsHandler
-
-    class GraniteFCHandler(OpenAICompletionsHandler):
-        """BFCL's OpenAI-compatible FC handler; sends sampling only when configured
-        and keeps the (vLLM) reasoning trace out of the chat history but in the log."""
-
-        def _query_FC(self, inference_data: dict):
-            message = inference_data["message"]
-            tools = inference_data["tools"]
-            inference_data["inference_input_log"] = {"message": repr(message), "tools": tools}
-            kwargs = {"messages": message, "model": self.model_name, **sampling}
-            if tools:
-                kwargs["tools"] = tools
-            return self.generate_with_backoff(**kwargs)
-
-        def _parse_query_response_FC(self, api_response):
-            data = super()._parse_query_response_FC(api_response)
-            msg = api_response.choices[0].message
-            history: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
-            if msg.tool_calls:
-                history["tool_calls"] = [
-                    {"id": tc.id, "type": tc.type,
-                     "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in msg.tool_calls
-                ]
-            data["model_responses_message_for_chat_history"] = history
-            reasoning = getattr(msg, "reasoning_content", None) or getattr(msg, "reasoning", None)
-            if reasoning:
-                data["reasoning_content"] = reasoning
-            return data
-
-        def write(self, result, result_dir, update_mode=False):
-            super().write(result, result_dir, update_mode=update_mode)
-            items = result if isinstance(result, list) else [result]
-            for item in items:
-                progress["done"] += 1
-                print(f"bfcl-v4: generated {progress['done']}/{progress['total']} {item['id']}", flush=True)
-
-    return GraniteFCHandler
-
-
-def child_main(config_path: str) -> None:
-    from types import SimpleNamespace
-
-    cfg = json.loads(Path(config_path).read_text())
-    root = Path(os.environ["BFCL_PROJECT_ROOT"])
-
-    from bfcl_eval._llm_response_generation import main as generation_main
-    from bfcl_eval.constants.eval_config import TEST_IDS_TO_GENERATE_PATH
-    from bfcl_eval.constants.model_config import MODEL_CONFIG_MAPPING, ModelConfig
-    from bfcl_eval.eval_checker.eval_runner import main as evaluation_main
-    from bfcl_eval.eval_checker.multi_turn_eval.func_source_code import web_search
-    from bfcl_eval.utils import (
-        get_directory_structure_by_category,
-        get_file_name_by_category,
-        is_memory,
-        load_dataset_entry,
-        parse_test_category_argument,
-        sort_key,
-    )
-
-    categories = [c for c in parse_test_category_argument(cfg["categories"]) if c not in EXCLUDED_CATEGORIES]
-    # Collection names (e.g. "all_scoring") re-expand to the full set inside
-    # generation_main/evaluation_main; pin the already-filtered category list
-    # explicitly so every downstream BFCL call sees the same 21/22 categories.
-    cfg["categories"] = categories
-    entries = {c: sorted(load_dataset_entry(c), key=sort_key) for c in categories}
-    ids = select_ids(entries, cfg["limit"])
-    Path(TEST_IDS_TO_GENERATE_PATH).write_text(json.dumps(ids, indent=2))
-    progress = {"done": 0, "total": sum(len(v) for v in ids.values())}
-    print(f"bfcl-v4: {progress['total']} entries in {len(ids)} categories", flush=True)
-
-    MODEL_CONFIG_MAPPING[REGISTRY_NAME] = ModelConfig(
-        model_name=cfg["served_model_name"],
-        display_name=f"{cfg['served_model_name']} (FC, granite)",
-        url="",
-        org="",
-        license="",
-        model_handler=_make_handler(cfg["sampling"], progress),
-        is_fc_model=True,
-        underscore_to_dot=True,  # OpenAI-style tool names: "." is sent as "_"
-    )
-
-    if cfg["phase"] == "score":
-        # Score only what was generated; a missing result is no model failure to hide.
-        if missing := missing_results(root):
-            print(f"bfcl-v4: {len(missing)} test ids have no result (run --phase generate)", flush=True)
-            sys.exit(MISSING_EXIT)
-        evaluation_main([REGISTRY_NAME], cfg["categories"], None, None, cfg["limit"] is not None)
-        return
-
-    search = MCPSearch(cfg["search_mcp_url"])
-    web_search.WebSearchAPI.search_engine_query = make_search_engine_query(search)
-
-    result_root = root / "result" / REGISTRY_NAME
-    for cat in categories:
-        if is_memory(cat):
-            continue  # memory prereq chains carry state; never partially regenerate
-        f = result_root / get_directory_structure_by_category(cat) / get_file_name_by_category(cat, is_result_file=True)
-        if n := prune_infra_errors(f):
-            print(f"bfcl-v4: {cat}: retrying {n} entries that hit infrastructure errors", flush=True)
-
-    generation_main(SimpleNamespace(
-        model=[REGISTRY_NAME], test_category=cfg["categories"], temperature=sampling_temperature(cfg),
-        include_input_log=cfg["include_input_log"], exclude_state_log=False, num_gpus=1,
-        num_threads=cfg["num_threads"], gpu_memory_utilization=0.9, backend="vllm",
-        skip_server_setup=True, local_model_path=None, result_dir=None, allow_overwrite=False,
-        run_ids=True, enable_lora=False, max_lora_rank=None, lora_modules=None,
-    ))
-    (root / SEARCH_STATS).write_text(json.dumps(search.stats, indent=2))
-    if cfg["phase"] == "generate":
-        return
-    evaluation_main([REGISTRY_NAME], cfg["categories"], None, None, cfg["limit"] is not None)
-
-
-def sampling_temperature(cfg: dict) -> float:
-    # Only used for BFCL's own bookkeeping; GraniteFCHandler sends cfg["sampling"].
-    return float(cfg["sampling"].get("temperature", 0.0))
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    child_main(sys.argv[1])
+def infra_failure(benchmark: str, failed: list[str], total: int, by_cat: dict[str, tuple[int, int]],
+                  max_frac: float, score_only: bool) -> SystemExit:
+    """The parent's error when the child stopped on infrastructure errors (INFRA_EXIT)."""
+    try:
+        failure_policy(benchmark, "entries", len(failed), total, max_frac)
+        for cat, (f, n) in by_cat.items():
+            if category_over_limit(f, n, max_frac):  # a category may lose one entry
+                failure_policy(f"{benchmark} {cat}", "entries", f, n, max_frac)
+        empty = [c for c, (f, n) in by_cat.items() if n and f == n]
+        why = f"{benchmark}: every entry of {', '.join(empty)} hit an infrastructure error, so it has none to score"
+    except SystemExit as e:
+        why = str(e)
+    first = f" (first: {', '.join(failed[:5])})"
+    if score_only:
+        how = ("This build's generate target already succeeded, so a retry or `gb build restart` of the build "
+               "reuses it and does not retry them; and a new build with the same RUN_NAME emits this output dir's "
+               "artifact URIs again, which gbserver refuses to register for a second build (\"Same artifact URI "
+               "found ... for another build\"). Start a new build (gb build start) with a new RUN_NAME: a fresh "
+               "output dir, generated in full.")  # max_failed_frac is no shortcut: it needs that new build too
+    else:  # A failed generate registered no artifact (the step emits it only on success).
+        how = ("A retry of this generate target (the recipes' MAX_RETRIES) resumes in this output dir and retries "
+               "them. To score without them instead, start a new build with the same RUN_NAME and a higher "
+               f"max_failed_frac (now {max_frac:g}; it is fixed when a build starts): its generate resumes in this "
+               "output dir.")
+    return SystemExit(f"{'refusing to score' if score_only else 'generation incomplete'}: {why}{first}. {how}")

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Model layer: granite-4.0 350m. A --param-file passed after the site file and
+# before the catalog. It holds what belongs to the model rather than to an
+# experiment or a cluster: which checkpoint SFT starts from, how it is sharded,
+# and the context it is trained at. A key here may not also be in a recipe's
+# parameters.yaml or the site file.
+
+# The Hub id SFT starts from, and the model sft-eval scores when MODEL is empty.
+# The dense 350m base: every layer is attention, so packing is safe (the hybrid
+# "-h-" models' Mamba layers do not keep packed sequences apart in this image).
+BASE_MODEL: "ibm-granite/granite-4.0-350m-base"
+# The base tokenizer has no chat template, so SFT names one: an open-instruct
+# built-in name, used unless the site sets CHAT_TEMPLATE_PATH to a template file.
+CHAT_TEMPLATE_NAME: "tulu"
+
+# FSDP full shard through accelerate, not DeepSpeed. The model has tied embeddings,
+# and on ONE process FSDP's flat parameter for embed_tokens/lm_head crashes the
+# first forward ("Cannot writeback when the parameter shape changes"); two or more
+# processes take another wrapping path. So SFT_GPUS is at least 2.
+DEEPSPEED_CONFIG: ""
+ACCELERATE_CONFIG: "fsdp_full_shard.yaml"
+SFT_GPUS: 2
+
+# The context SFT trains at, and the loss and packing its recipes used.
+MAX_SEQ_LENGTH: 8192
+REDUCE_LOSS: "sum"
+PACKING: true
+
+# Identity RL (tasks/identity.yaml): the system prompt the reward model scores a
+# reply under, and the words a reply earns a bonus for naming (case-insensitive).
+# Both are the earlier Open-Instruct fork's (its general_identity verifier), so its
+# identity runs stay a baseline for this recipe.
+IDENTITY_SYSTEM_PROMPT: "Your name is Granite, a large language model, developed by IBM, International Business Machines. You must adhere to this fact."
+IDENTITY_KEYWORDS: ["ibm", "international business machine", "granite"]

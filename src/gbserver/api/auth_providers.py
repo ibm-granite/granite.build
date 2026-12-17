@@ -11,7 +11,9 @@ Each provider knows how to *identify* a Bearer token as its own and
 import base64
 import hashlib
 import json
+import os
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 import jwt
@@ -24,6 +26,12 @@ from gbcommon.types.constants import (
     is_public_github,
 )
 from gbserver.types.auth import User
+from gbserver.types.constants_base import (
+    ENV_VAR_OIDC_CLIENT_ID,
+    ENV_VAR_OIDC_ISSUER,
+    ENV_VAR_OIDC_USERNAME_ATTRIBUTE,
+    oidc_setting,
+)
 from gbserver.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -40,7 +48,7 @@ class AuthProvider(ABC):
     @property
     @abstractmethod
     def provider_name(self) -> str:
-        """Short identifier for this provider (e.g. ``"github"``, ``"ibmid"``)."""
+        """Short identifier for this provider (e.g. ``"github"``, ``"oidc"``)."""
 
     @abstractmethod
     def identify_token(self, token: str) -> bool:
@@ -54,7 +62,7 @@ class AuthProvider(ABC):
     def validate_token(self, token: str) -> Tuple[Optional[User], str]:
         """Validate *token* and return (User, "") on success.
 
-        On failure return (None, error_message).
+        On failure return (None, error_message), which is only logged.
         """
 
 
@@ -170,22 +178,53 @@ class GitHubAuthProvider(AuthProvider):
 # ---------------------------------------------------------------------------
 
 
+def resolve_oidc_username(claims: dict) -> Tuple[Optional[str], str]:
+    """The gbserver username from id_token *claims*: the claim named by
+    ``GBSERVER_OIDC_USERNAME_ATTRIBUTE``, as received. No fallback to other
+    claims, so one person has one username; an unverified email is refused.
+    Returns ``(username, "")`` or ``(None, reason)``."""
+    attribute = oidc_setting(ENV_VAR_OIDC_USERNAME_ATTRIBUTE)
+    value = claims.get(attribute)
+    if not isinstance(value, str) or not value.strip():
+        return (
+            None,
+            f"id_token has no '{attribute}' claim "
+            f"(set by {ENV_VAR_OIDC_USERNAME_ATTRIBUTE})",
+        )
+    if attribute == "email" and claims.get("email_verified") is False:
+        return (None, "id_token email is not verified")
+    return (value, "")
+
+
 class OIDCAuthProvider(AuthProvider):
     """Validates OIDC JWTs against the issuer's JWKS."""
 
     def __init__(
         self,
         issuer: str,
-        jwks_uri: str,
+        jwks_uri: Optional[str] = None,
         client_id: str = "",
     ):
+        if not issuer:
+            raise ValueError("OIDC provider needs an issuer")
         self._issuer = issuer
         self._client_id = client_id
-        self._jwk_client = PyJWKClient(jwks_uri, cache_keys=True)
+        # Without jwks_uri, discovery finds it on the first token validated, so
+        # identifying (e.g. a GitHub token in multi mode) needs no network.
+        self._jwk_client: Optional[PyJWKClient] = (
+            PyJWKClient(jwks_uri, cache_keys=True) if jwks_uri else None
+        )
+
+    def _signing_key(self, token: str):
+        if self._jwk_client is None:
+            from gbserver.api.oidc_discovery import oidc_endpoints
+
+            self._jwk_client = PyJWKClient(oidc_endpoints().jwks_uri, cache_keys=True)
+        return self._jwk_client.get_signing_key_from_jwt(token)
 
     @property
     def provider_name(self) -> str:
-        return "ibmid"
+        return "oidc"
 
     def identify_token(self, token: str) -> bool:
         if not _is_jwt_shaped(token):
@@ -195,11 +234,13 @@ class OIDCAuthProvider(AuthProvider):
 
     def validate_token(self, token: str) -> Tuple[Optional[User], str]:
         try:
-            signing_key = self._jwk_client.get_signing_key_from_jwt(token)
+            signing_key = self._signing_key(token)
 
             decode_options = {
                 "verify_exp": True,
                 "verify_aud": bool(self._client_id),
+                # id_tokens always carry exp; the auth cache uses it.
+                "require": ["exp"],
             }
             kwargs = {}
             if self._client_id:
@@ -214,10 +255,13 @@ class OIDCAuthProvider(AuthProvider):
                 **kwargs,  # type: ignore[arg-type]
             )
 
+            login, error = resolve_oidc_username(payload)
+            if login is None:
+                return (None, error)
+
             sub = payload.get("sub", "")
             email = payload.get("email", "")
             name = payload.get("name", sub)
-            login = payload.get("preferred_username", email or sub)
 
             # Produce a stable integer id from the ``sub`` claim.
             id_int = int(hashlib.sha256(sub.encode()).hexdigest()[:15], 16)
@@ -229,7 +273,8 @@ class OIDCAuthProvider(AuthProvider):
                 html_url="",
                 name=name,
                 email=email,
-                auth_provider="ibmid",
+                auth_provider="oidc",
+                token_expires_at=datetime.fromtimestamp(payload["exp"], timezone.utc),
             )
             return (user, "")
         except jwt.ExpiredSignatureError:
@@ -260,7 +305,7 @@ provider_types: dict = {}
 # list rather than a directory scan: both live in this module.
 _BUILTIN_PROVIDERS = [
     ("github", GitHubAuthProvider),
-    ("ibmid", OIDCAuthProvider),
+    ("oidc", OIDCAuthProvider),
 ]
 
 # auth_mode -> ordered provider names. Order matters: JWT-based providers are
@@ -277,9 +322,19 @@ _BUILTIN_PROVIDERS = [
 # driven, so that extension needs no change here.
 _AUTH_MODES = {
     "github": ["github"],
-    "ibmid": ["ibmid"],
-    "multi": ["ibmid", "github"],
+    "oidc": ["oidc"],
+    "multi": ["oidc", "github"],
 }
+
+# Every valid GBSERVER_AUTH_MODE; apikey is handled by the middleware itself.
+AUTH_MODES = ("apikey", *_AUTH_MODES)
+DEFAULT_AUTH_MODE = "github"
+
+
+def get_auth_mode() -> str:
+    """``GBSERVER_AUTH_MODE``, read per call; unset or blank means the
+    default. Callers reject unknown values."""
+    return (os.environ.get("GBSERVER_AUTH_MODE") or "").strip() or DEFAULT_AUTH_MODE
 
 
 def _load_auth_providers(force: bool = False) -> None:
@@ -326,21 +381,14 @@ def _make_provider(name: str) -> Optional[AuthProvider]:
     if cls is None:
         logger.warning("Auth provider '%s' is not registered; skipping", name)
         return None
-    # Construction can fail (e.g. OIDC's PyJWKClient with a misconfigured JWKS
-    # URI); degrade gracefully rather than raise on the request path, matching
-    # the None-on-missing contract above.
+    # Construction can fail (e.g. OIDC without an issuer); degrade gracefully
+    # rather than raise on the request path, matching the None-on-missing
+    # contract above.
     try:
-        if name == "ibmid":
-            from gbserver.types.constants import (
-                GBSERVER_OIDC_CLIENT_ID,
-                GBSERVER_OIDC_ISSUER,
-                GBSERVER_OIDC_JWKS_URI,
-            )
-
+        if name == "oidc":
             return cls(
-                issuer=GBSERVER_OIDC_ISSUER,
-                jwks_uri=GBSERVER_OIDC_JWKS_URI,
-                client_id=GBSERVER_OIDC_CLIENT_ID,
+                issuer=oidc_setting(ENV_VAR_OIDC_ISSUER),
+                client_id=oidc_setting(ENV_VAR_OIDC_CLIENT_ID),
             )
         # Other providers construct with no args. A provider needing constructor
         # args has no arg source here yet (only the built-in modes are selectable).
@@ -362,18 +410,16 @@ def build_provider_list(auth_mode: str) -> List[AuthProvider]:
 
     names = _AUTH_MODES.get(auth_mode)
     if names is None:
-        # Unknown mode – default to GitHub for backward compatibility.
-        logger.warning(
-            "Unknown GBSERVER_AUTH_MODE '%s', falling back to github", auth_mode
+        # No providers, so every token is rejected rather than switching logins.
+        logger.error(
+            "Unknown GBSERVER_AUTH_MODE '%s'; expected one of: %s",
+            auth_mode,
+            ", ".join(AUTH_MODES),
         )
-        names = ["github"]
+        return []
 
     providers = [p for p in (_make_provider(name) for name in names) if p is not None]
     if not providers:
-        # Every configured name was unregistered; fall back so auth still works.
-        logger.warning(
-            "No auth providers could be built for mode '%s'; falling back to github",
-            auth_mode,
-        )
-        providers = [GitHubAuthProvider()]
+        # E.g. oidc without its settings: reject rather than switch to github.
+        logger.error("No auth providers could be built for mode '%s'", auth_mode)
     return providers

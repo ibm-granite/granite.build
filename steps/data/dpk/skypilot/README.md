@@ -181,28 +181,25 @@ backend is reachable:
   slurm, every pod mounts the shared volume at `/shared`: the hf pull is a separate step into
   `/shared/hf_cache`, the bundled `src/` reaches the pod via `file_mounts`, and the `tokens`
   output is an `hf://` dataset pushed by a separate hfpush pod from that volume (`step_count` 3).
-  The test names the dataset per run in `GBTEST_HF_PUSH_ORG` (default `ibm-research`), checks it
-  landed on the Hub and deletes it, so it needs an `HF_TOKEN` that can write that org; see
-  `test/libgbtest/hfpush.py` for pushing to your own namespace instead.
+  The test names the dataset per run in `GBTEST_HF_PUSH_ORG` (required to run it —
+  there is no default org, and it skips when the variable is unset), checks it
+  landed on the Hub and deletes it, so it needs an `HF_TOKEN` that can write that
+  org; see `test/libgbtest/hfpush.py` for pushing to your own namespace instead.
 
 > **No cluster coverage of the cross-node `env:///shared` handoff.** It was covered by the
 > two-target form of the `slurm` fixture, which `validate: true` replaced (see that fixture's
 > build.yaml). Nothing exercises a two-target `env://` handoff end to end now; restore the
 > two-target form from git history if a handoff regression is ever suspected.
 
-> **Image mode is covered only on BlueVela**, not by `make test`: the local Docker SLURM
+> **Image mode is covered only on a real SLURM site with Pyxis** (the `slurm-templated` tests), not by `make test`: the local Docker SLURM
 > cluster has no Pyxis SPANK plugin and so cannot run container images at all, and the
 > current aws and kube fixtures are bare-node. Kube runs images natively, so a kube image
 > fixture is the natural local home for this coverage; it needs a public-DPK image built
 > for the kind node's architecture (arm64 on Apple Silicon) and Debian/Ubuntu-based or
 > carrying SkyPilot's bootstrap packages (see docs/environments/skypilot-kubernetes.md,
-> "Custom images"). The IBM-infra build test
-> `test/integration/ibm/buildrunner/skypilot/slurm_bluevela/test_dpk_tok_image.py` runs
-> `tokenization2arrow` with `validate: true` from a prebaked image on BlueVela SLURM; the
-> Dockerfile for that image sits beside its build.yaml. An image for this step must
-> provide **public** DPK (`dpk_<transform>.runtime`), not IBM-internal DPK, whose module
-> names differ. Its sibling `test_dpk_pii.py` covers the bare-node path on the same
-> cluster.
+> "Custom images"). An image for this step must
+> provide **public** DPK (`dpk_<transform>.runtime`); a DPK build with other module
+> names fails.
 
 > Container images require the Pyxis SPANK plugin on SLURM/LSF, which the local Docker
 > SLURM cluster does not have — so the slurm fixtures leave `dpk_image` empty and run on the
@@ -229,7 +226,7 @@ dpk_config:
 The step takes a **path**, not a binding name — the
 [byoc](../../../aux/byoc/skypilot/USAGE.md) pattern, and byoc's `step-template.yaml` references
 `bindings` zero times for the same reason. Filesystem-backed schemes (`hf://`, `env://`,
-`file://`, `s3://`, `lh://`) are staged by the assetstore before `run`; an `hf://` input is
+`file://`, `s3://`) are staged by the assetstore before `run`; an `hf://` input is
 downloaded during `setup` automatically.
 
 **Why a path and not a name.** The step used to take `input: <name>` and resolve it itself,

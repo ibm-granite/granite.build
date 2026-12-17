@@ -1,4 +1,4 @@
-# data-validate (SkyPilot / LSF or SLURM)
+# data-validate (SkyPilot; SLURM declared but not yet exercised)
 
 Checks that a pinned corpus, one built by an earlier run and reused by this one, was
 built the way this build would have built it. It reads the corpus's
@@ -6,6 +6,11 @@ built the way this build would have built it. It reads the corpus's
 retagged tokenizer, and fails on any mismatch. It runs before any GPU allocation is held,
 so a stale or mismatched corpus fails in seconds rather than after a training run.
 CPU-only, standard library only, and it needs no trainer source.
+
+It is a `data_processing` step that declares SkyPilot's SLURM backend
+(`subtypes: [slurm]`) and runs on CPU. It has no SLURM build test and no cluster run is
+recorded yet; its unit tests (`test/test_check_corpus_pin.py`, which runs the check script locally,
+and `test/test_step_template.py`) cover it.
 
 > **Developing or testing this step?** See `steps/train/distill/data-validate/skypilot/README.md`
 > in the granite.build repository for how the step is generated, tested, and published.
@@ -103,10 +108,10 @@ granite.build:
   version: 0.0.1
   targets:
     data-validate:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         pinned_corpus:
-          uri: "env:///proj/run/corpus/train.jsonl"
+          uri: "env://<shared-fs>/run/corpus/train.jsonl"
           type: dataset
         tokenizer:
           binding: align.retagged_student
@@ -119,15 +124,15 @@ granite.build:
           config:
             compute_config: {num_nodes: 1, num_cpus_per_node: 4}
             launcher_config:
-              resources: {cluster: "bluevela", zone: "normal", memory: 32}
+              resources: {zone: "{{ environment.variables.CPU_PARTITION }}", memory: 32}
             pin_check_config:
-              corpus_dir: /proj/run/corpus
-              teacher_model: /proj/models/granite-4.1-3b-pinned
+              corpus_dir: <shared-fs>/run/corpus
+              teacher_model: <shared-fs>/models/<model>
               max_length: 4096
               think_policy: keep
               documents_policy: keep
               eval_fraction: 0.005
-              output_dir: /proj/run/corpus-pin
+              output_dir: <shared-fs>/run/corpus-pin
     train:
       inputs:
         pin_check: {binding: data-validate.pin_check}
@@ -184,7 +189,7 @@ the shared CPU image under `$DISTILL_HOME` (`/opt/distill`).
 ## Running as root
 
 This step's image (`quay.io/granitebuild/steps/train/distill/images/cpu`) defaults to `DISTILL_UID=0` (root). On SLURM/enroot that
-preserves the validated cluster behaviour: the containers run against group-shared
+is the expected behaviour: the containers run against group-shared
 filesystems and a shared HF cache whose group membership a fixed uid cannot assume. On
 Kubernetes or plain docker, where running as root is the actual exposure, build the image
 with `--build-arg DISTILL_UID=1000` (see `steps/train/distill/images/cpu/Dockerfile`) or set `securityContext.runAsUser` in the

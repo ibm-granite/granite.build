@@ -15,8 +15,8 @@ granite.build:
   #      queued hfpush uploads it to a Hugging Face dataset.
   #
   # HF_TOKEN: the model pull needs none (it's public), but the results push needs
-  # write access to GBTEST_HF_PUSH_ORG (default ibm-research). The nightly extended
-  # suite supplies it.
+  # write access to GBTEST_HF_PUSH_ORG (required to run this test — it skips
+  # without it; no default org). The nightly extended suite supplies both.
   #
   # Memory: the local cluster's nodes advertise RealMemory=1024. Measured outside
   # the cluster, this run peaks at ~560 MiB RSS in bf16 (~900 MiB in fp32), hence
@@ -34,7 +34,8 @@ granite.build:
           # A real hf:// output, so buildrunner queues an hfpush for the directory
           # the step registers. HfPushCleanupMixin (libgbtest.hfpush) fills in the
           # __GBTEST_HF_PUSH_*__ tokens per run (org from GBTEST_HF_PUSH_ORG,
-          # default ibm-research), checks the push landed, and deletes the dataset.
+          # required — the test skips without it), checks the push landed, and
+          # deletes the dataset.
           # The `test_` prefix still lets scripts/rm_hf_repos.py (--pattern
           # '^test_') clean up leftovers from aborted runs.
           uri: hf://huggingface.co/datasets/__GBTEST_HF_PUSH_ORG__/test_unitxt-results___GBTEST_HF_PUSH_RUN__

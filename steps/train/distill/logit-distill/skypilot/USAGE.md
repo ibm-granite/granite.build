@@ -1,8 +1,8 @@
-# logit-distill (SkyPilot / LSF or SLURM)
+# logit-distill (SkyPilot / SLURM)
 
 Distils a small **student** from a larger **teacher** with the GOLD trainer (generalized
-JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot LSF or SLURM
-cloud (one step, both subtypes).
+JSD, `gb_steps_post_training.distillation.gold`), multi-node via the SkyPilot SLURM
+cloud.
 The step renders the trainer's config, assigns each node its role (trainer, or vLLM server
 on the on-policy path) and starts `accelerate` with that node's rank. It registers the
 checkpoint directory as a `model` artifact, and optionally each intermediate checkpoint as
@@ -10,7 +10,7 @@ soon as it is written.
 
 > **Developing or testing this step?** See `steps/train/distill/logit-distill/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published — including
-> the opt-in that runs the real two-node BlueVela build test.
+> the SLURM build test that runs the real two-node training job on the SLURM cluster.
 
 ## Referencing the step
 
@@ -102,7 +102,7 @@ think-filtered** (`*_nothink.jsonl`): an assistant completion containing an inli
 | `nccl_debug_subsys` | string | `NCCL_DEBUG_SUBSYS`. Default: `INIT,NET`. |
 | `nccl_timeout_ms` | integer | Collective timeout (`TORCH_NCCL_TIMEOUT_MS` and `NCCL_TIMEOUT`). 1 h survives a slow 30B teacher forward without spurious aborts; lower it for debugging so a hang reports in minutes. Default: `3600000`. |
 | `nccl_enable_monitoring` | boolean | `TORCH_NCCL_ENABLE_MONITORING`: whether torch's monitor thread may abort a stalled collective. The reference launcher disables this; it defaults on here because with it off a deadlock hangs forever holding the allocation, with no diagnostic. Default: `true`. |
-| `nccl_ib_hca` | string | `NCCL_IB_HCA` for this run, overriding the environment's `nccl_tuning_file`. Empty => not touched. Keep the tuning file's exclusions when setting it, e.g. on BlueVela `^=mlx5_1,mlx5_6,mlx5_8` drops the mlx5_8 rail on top of the storage NICs. Default: `""`. |
+| `nccl_ib_hca` | string | `NCCL_IB_HCA` for this run, overriding the environment's `nccl_tuning_file`. Empty => not touched. Keep the tuning file's exclusions when setting it: extend its `^=` exclusion list with the rail to drop rather than replacing it. Default: `""`. |
 
 #### On-policy
 
@@ -123,7 +123,7 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `vllm_mode` | string | `server` = talk to a vLLM HTTP server (the reference launcher's value). Passed to the trainer on the external-server path; every on-policy config also states `vllm_mode: server`, because trl 1.x's own default is `colocate`. Default: `server`. |
 | `vllm_sync_frequency` | integer | How often, in optimizer steps, the trainer pushes updated weights to the server; a larger value samples from a staler policy. Passed to the trainer only on the external-server path. Default: `1`. |
 | `top_p` | number | Rollout sampling `top_p`; emitted only on-policy. Default: `0.95`. |
-| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy. Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
+| `use_sampled_opd_loss` | boolean | Sampled on-policy-distillation loss; emitted only on-policy, and `true` is refused off-policy, with `lmbda` other than 1.0, or under a `lmbda_schedule: linear` ramp that moves (it needs lmbda 1.0 at every step: a constant schedule, or a linear one that does not move). Prefer `loss_arm: sampled_opd`, which enforces its requirements. Default: `false`. |
 | `last_message_only` | boolean | Trainer `last_message_only`: supervise only the final assistant turn. Emitted on-policy, and off-policy only for `loss_arm: uld` (every other off-policy render leaves the trainer at its default, `false`). Required `true` by the `sampled_opd` and `uld` arms. Default: `false`. |
 | `clip_alpha` | number | Trainer `clip_alpha`; emitted only on-policy. Default: `0.1`. |
 | `opd_importance_sampling` | boolean | Truncated importance sampling for the sampled OPD loss; emitted only on-policy. Default: `false`. |
@@ -153,6 +153,105 @@ harmless where the gap doesn't exist — see `steps/train/distill/images/gpu/REA
 | `poll_interval_seconds` | integer | Monitor poll interval. Default: `900`. |
 | `log_retrieval_mode` | string | Default: `periodic`, because a distillation run lasts hours and `on_completion` surfaces nothing until the end. |
 | `log_retrieval_interval_seconds` | integer | Periodic log retrieval interval. Default: `900`. |
+
+### Experiment tracking (top-level `config.tracking`)
+
+| Field | Type | Purpose |
+|---|---|---|
+| `tool` | string | `wandb`, `clearml`, or `none`. Default: `""` (none: tracking off). |
+| `clearml_project` | string | ClearML project; required with `tool: clearml`. Default: `""`. |
+| `clearml_run_name` | string | ClearML task name; derived when empty. Default: `""`. |
+| `wandb_entity` | string | W&B entity; required with `tool: wandb`. Default: `""`. |
+| `wandb_project` | string | W&B project; required with `tool: wandb`. Default: `""`. |
+| `wandb_run_name` | string | W&B run name; derived when empty. Default: `""`. |
+
+One tool per run. `tool` chooses it: `wandb`, `clearml`, or `none` (empty, the default, means
+none: tracking off). A step that invented a project name would log every recipe's runs into one
+bucket, so nothing is on unless the recipe says where.
+
+Refused when gbserver renders the step (before anything is launched; the distill recipe refuses
+the same at render time, from `TRACKING_TOOL`):
+- an unknown `tool`;
+- another tool's keys beside the chosen one, or any tool's keys with no tool chosen. Nothing is
+  inferred from which keys happen to be set;
+- a *partial* config: W&B needs `wandb_entity` and `wandb_project`, ClearML `clearml_project`.
+  Neither tool fails on an incomplete config, they log to their own defaults, which is how a
+  multi-day run ends up somewhere nobody looks;
+- a project, entity or run name containing a double quote, `$`, a backtick, a backslash or a
+  newline (the values are pasted into a shell command).
+
+Refused when the trainer starts, before it loads a model (only the node can see these):
+- the chosen tool's package missing from the image;
+- no credentials for the chosen tool (`WANDB_API_KEY` and the like, from `TRACKING_SECRETS` in the
+  recipe or the step's secrets; offline and disabled modes need none);
+- the credentials probe errored: ClearML's config could not be read (a broken `clearml.conf` or
+  `CLEARML_CONFIG_FILE`, or the interpreter cannot import it);
+- a W&B server address wandb rejects, checked with wandb's own validator, and a `WANDB_MODE`
+  wandb rejects (it is case-sensitive: `online`, `offline`, `shared`, `disabled`, `dryrun`,
+  `run`).
+
+The chosen tool is the only tracker the Trainer reports to: any other integration in
+`report_to` is dropped, with a message; local TensorBoard stays. In student-sft,
+`extra_config_yaml` may set `report_to` to `tensorboard` (or `[tensorboard]`), which is how to
+turn TensorBoard on there, or to `none`, `[none]` or `[]`, which only turn integrations off.
+Any other value is refused. logit-distill has no such passthrough. The run name is optional;
+left empty, it is derived from the student, the corpus and the arm.
+
+**Servers.** Each tool talks to its public server unless the user names another:
+- W&B: `https://api.wandb.ai`, unless the job's environment sets `WANDB_BASE_URL` or one of
+  wandb's settings files sets `base_url`: `wandb/settings` under the directory the trainer starts
+  in, then `~/.config/wandb/settings` (or `$WANDB_CONFIG_DIR/settings`). wandb 0.31 and later
+  default to `https://api.forge.coreweave.com` (CoreWeave Forge; W&B and CoreWeave say
+  `api.wandb.ai` keeps working with the same keys). The step sets
+  `WANDB_BASE_URL=https://api.wandb.ai` when nothing is set, as wandb before 0.31 defaulted.
+  An address with an `@` in it (a user or password; `%40` and a fullwidth `＠` count) is
+  refused and shown as `https://***@host`, in `WANDB_BASE_URL`, `WANDB_APP_URL` (or
+  `WANDB_APP_URL_OVERRIDE`, in any case) or a settings file (the global one, and
+  `<cwd>/wandb/settings`, or `<cwd>/.wandb/settings` when that directory exists): wandb itself
+  prints the addresses it is given. Name the host only, and give
+  the credentials as `WANDB_API_KEY` or in the netrc. Refused too, as wandb would print a
+  secret from them: a settings file with a `%` wandb cannot interpolate, an unparsable one with
+  an `@` in it, or any key but `email`, `entity`, `project` and the proxies whose value has an
+  `@` (and a `project` wandb would reject); and a proxy
+  (`WANDB_HTTP(S)_PROXY`, `http(s)_proxy`) with an `@` that wandb rejects. A valid
+  authenticated proxy is kept. `WANDB_BASE_URL` must be spelled so: wandb also reads other
+  cases of it, which the check does not.
+- ClearML: the step sets nothing. clearml reads its server from its environment
+  (`CLEARML_API_HOST`) and its configuration (`api.api_server`), and falls back to
+  `https://api.clear.ml` (with `https://app.clear.ml` and `https://files.clear.ml`) on its own.
+  A self-hosted server named in `clearml.conf` is therefore kept, and its keys go to it. The log
+  says only "public" or "self-hosted", never the URL.
+
+**Credentials** are looked up on the node, the way each tool looks them up, for that server:
+- W&B: `WANDB_API_KEY`, or `WANDB_IDENTITY_TOKEN_FILE` (not both; in every mode but `disabled`,
+  a token path that is not a file is refused, as wandb would fail on it; wandb takes the path as
+  written, with no `~` expansion); else the netrc entry for the
+  server's host (`$NETRC`, else `~/.netrc`, else `~/_netrc`), which `wandb login` writes. For a
+  Forge server the entry for `api.wandb.ai` also counts, as wandb accepts it.
+- ClearML: clearml's own config loader decides, in a subprocess that reports only yes/no:
+  `CLEARML_AUTH_TOKEN`, or an access/secret key pair from `CLEARML_API_ACCESS_KEY`/
+  `CLEARML_API_SECRET_KEY` or from the configuration clearml merges: `~/clearml.conf` and
+  `~/trains.conf` (or `$CLEARML_CONFIG_FILE` in their place), together with
+  `$CLEARML_CONFIG_PATH/default/*.conf` when that is set, in any HOCON form. One key without
+  the other is not enough to log in.
+
+The distill recipe can pass these from space secrets (`TRACKING_SECRETS`); a step used on its own
+declares them under `config.skypilot.secrets`. With a tool chosen, none found ends the run
+before any model loads (like a missing package), and the message says what to set and where it
+looked. So does a ClearML configuration that cannot be read. Only `tool: none`, an empty tool or
+no `tracking` block is off. The ClearML check runs on local rank 0 of each node, once per node,
+and the other ranks do not repeat it.
+`WANDB_MODE=offline` or `CLEARML_OFFLINE_MODE=1` needs no credentials; `WANDB_MODE=disabled`
+turns W&B off and says so. ClearML's checkpoint upload is off (`CLEARML_LOG_MODEL=FALSE`) unless
+the environment sets it. If ClearML cannot create its task, the run is refused, on global rank 0,
+before the model loads: at once for credentials it rejects, and for a server that does not answer
+only once clearml's own retries (`api.http.retries` in its config) give up, which with clearml's
+defaults takes hours.
+
+The shared GPU image carries both tools: clearml 2.1.12 and wandb 0.31.2
+(`steps/train/distill/images/gpu/pyproject.toml`). The rules live in
+`steps/train/distill/src/gb_steps_post_training/distillation/tracking.py`; its self-test runs in
+logit-distill's suite and in `make test-in-image`, not in CI.
 
 ### Source delivery
 
@@ -196,7 +295,7 @@ inputs:
   corpus:
     binding: corpus.corpus
   teacher:
-    uri: "env:///proj/.../teacher"
+    uri: "env://<shared-fs>/models/teacher"
     type: model
   vllm:                               # external-server on-policy path only
     binding: rollout-server.vllm_url
@@ -230,10 +329,10 @@ and checks one.
 
 `run` executes on **every** node with that node's own rank, read from SkyPilot's own
 generic topology vars (`SKYPILOT_NODE_RANK`, `SKYPILOT_NUM_NODES`, `SKYPILOT_NODE_IPS`,
-`SKYPILOT_NUM_GPUS_PER_NODE` — present on both the lsf and slurm subtypes, unlike LSF's
-provisioner-specific `RANK`/`TOTAL_NODES`/`MASTER_ADDR`/`MASTER_PORT`). All paths are under
-`$GB_BUILD_WORKDIR` (the per-run workdir, on `/proj` on BlueVela and identity-mounted into
-the container), falling back to the current directory when unset:
+`SKYPILOT_NUM_GPUS_PER_NODE` — present on the slurm subtype) rather than
+provisioner-specific names. All paths are under
+`$GB_BUILD_WORKDIR` (the per-run workdir, on the cluster's shared filesystem and
+identity-mounted into the container), falling back to the current directory when unset:
 
 - `$DISTILL_HOME/steps/logit-distill` — the step's `src/` (config renderer and residency
   check), baked into the image.
@@ -257,16 +356,16 @@ granite.build:
   name: logit-distill-example
   targets:
     train:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         student:
-          uri: "env:///proj/.../student_overlays/granite-4.1-3b-base-hub"
+          uri: "env://<shared-fs>/student_overlays/granite-4.1-3b-base-hub"
           type: model
         teacher:
-          uri: "env:///proj/.../teacher_overlays/granite-4.2-30b"
+          uri: "env://<shared-fs>/teacher_overlays/granite-4.2-30b"
           type: model
         corpus:
-          uri: "env:///proj/.../subsampled_0.4_shuffled_nothink.jsonl"
+          uri: "env://<shared-fs>/subsampled_0.4_shuffled_nothink.jsonl"
           type: dataset
       outputs:
         checkpoint:
@@ -281,9 +380,7 @@ granite.build:
             launcher_config:
               resources:
                 accelerators: "H100:8"
-                memory: 256           # host memory per node; the LSF default is 16G
-                cluster: "bluevela"
-                zone: "normal"
+                memory: 256           # host memory per node; state it (see below)
             gold_config:
               gradient_accumulation_steps: 12
 ```
@@ -300,7 +397,7 @@ instead of four. For a full chain (align, data-prep, optional SFT, logit-distill
 |---|---|
 | Pinned deps (torch, transformers, trl, vllm, deepspeed) | baked into the shared GPU image via `uv sync --locked` at build time (see "Image" above) |
 | Trainer (`gold.py`, `custom_gold_trainer.py`, DeepSpeed config) | baked into the shared GPU image, from `steps/train/distill/src/` (see [Source delivery](#source-delivery)) |
-| Job submission, container import, per-node rank/master | the provisioner (LSF's `bsub`/`blaunch`/enroot, or SLURM's `sbatch`/`srun`/pyxis) |
+| Job submission, container import, per-node rank/master | the provisioner (SLURM's `sbatch`/`srun`/pyxis) |
 | Config rendering, node roles, `accelerate` launch | this step |
 
 ### Choosing a student/teacher pair
@@ -360,11 +457,12 @@ data instead.
 - **Keep `save_total_limit` high.** An early, less-forgotten checkpoint is often the best one
   to evaluate; a small limit deletes it irrecoverably.
 - **The image is an SM90 (H100) build** and will not run on A100.
-- **LSF and SLURM only** (`subtypes: [lsf, slurm]`) — not yet validated on aws/kubernetes.
+- **SkyPilot / SLURM** (`subtypes: [slurm]`). SLURM is the tested path. Not yet
+  validated on aws/kubernetes.
 - **Multi-node needs a SkyPilot build with multi-node support for the subtype in use.**
   gbserver refuses the launch otherwise rather than silently running on one node.
-- **State host memory on LSF.** The LSF provisioner defaults to 16G per node, and a
-  host-memory kill presents as a cross-node NCCL hang.
+- **State host memory.** A host-memory kill presents as a cross-node NCCL hang — say
+  what the run needs.
 
 ### Weight residency refusal
 
@@ -380,9 +478,9 @@ The check is metadata-only (`mmlsattr`, and `st_blocks` arithmetic where `mmlsat
 answer) and never touches file contents. It refuses on OFFLINE — GPFS's own verdict, or a
 large file with almost nothing allocated — or on a path it cannot stat at all; the
 cannot-stat refusal is not overridden by `allow_offline_weights`. If it cannot measure, it
-warns and proceeds, and a hub id rather than a path is not a finding. On BlueVela the
-environment bind-mounts `/usr/lpp/mmfs` so the container gets `mmlsattr`'s answer rather than
-only the arithmetic's. It is **not** a completeness check: a resident shard can still be
+warns and proceeds, and a hub id rather than a path is not a finding. Where the
+environment bind-mounts the cluster's shared-filesystem client tools, the container gets
+`mmlsattr`'s answer rather than only the arithmetic's. It is **not** a completeness check: a resident shard can still be
 truncated.
 
 ### Loss arms
@@ -406,9 +504,25 @@ it silently becomes a different arm.
 | `distillm2` | DistiLLM-2, comparative: reverse KL on on-policy tokens, forward KL off | `0 < lmbda < 1` |
 | `distillm2_like` | DistiLLM-2 shape, non-comparative; policy class per microbatch | `0 < lmbda < 1` |
 | `reversed_distillm2_like` | `distillm2_like` with the divergence roles exchanged | `0 < lmbda < 1` |
-| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0`, `last_message_only: true` |
+| `sampled_opd` | REINFORCE-style policy gradient on sampled tokens; optional truncated IS | `lmbda == 1.0` at every step (a constant schedule, or a linear one that does not move), `last_message_only: true` |
 | `uld` | Universal Logit Distillation over sorted logits; the cross-tokenizer arm | `last_message_only: true` (ULD's teacher is the last assistant turn; with `false` the student's span starts at the first, so no multi-turn row aligns and the loss is zero) |
-| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` |
+| `ce` | cross entropy only — in-trainer SFT control; the teacher is still loaded | `lmbda == 0.0` at every step (a constant schedule, or a linear one that does not move) |
+
+An `lmbda ==` requirement means lmbda is that value at every step: a constant schedule at
+that value, or a linear one whose `lmbda_init` and `lmbda` are both that value (a ramp that
+never moves). Under `lmbda_schedule: linear`, `lmbda` is only the ramp's end value, so any
+ramp that moves is refused.
+
+- For `sampled_opd`, a ramp from `lmbda_init` 0 to `lmbda` 1 draws corpus batches until its
+  end, which the loss (a policy gradient on the sampled token) would score as if the student
+  had sampled them.
+- For `ce`, a ramp down to 0 generates on-policy before its end, and the trainer reads only
+  the end value to decide the run is off-policy (`custom_gold_trainer.py` filters the
+  dataset on `args.lmbda == 0.0`, and `gold.py` labels the run off-policy from `lmbda`). So
+  the run would be treated as off-policy while it trains on the student's own samples.
+
+To fix a refusal, use `lmbda_schedule: constant` (dropping `lmbda_init` and the ramp window),
+or set `lmbda_init` and `lmbda` both to the required value.
 
 Under `lmbda_schedule: linear`, `0 < lmbda < 1` is judged over the whole ramp: a ramp from
 `lmbda_init` 0 to `lmbda` 1 has both policy classes at every step but its two ends, so it
@@ -426,7 +540,7 @@ A row whose alignment yields no groups contributes no loss and is skipped. That 
 the rare row, but when the two renders disagree for every row, the run trains at exactly zero
 gradient and still checkpoints and reports success. So the trainer sums, over every rank, the
 rows that reached alignment and the ones that did not, at every optimizer step, and fails the
-run with a `RuntimeError` in two cases.
+run with a `RuntimeError` in three cases.
 
 When every row of an optimizer step is unaligned. The check runs at the optimizer step
 (`on_pre_optimizer_step`). Under this step's DeepSpeed ZeRO-3, accelerate's backward has
@@ -442,6 +556,15 @@ unaligned. The final, partial window is judged when training ends:
 
 ```
 RuntimeError: ULD steps <a>-<b>: <u> of <r> rows (<pct>) yielded no alignment groups and contributed no loss, more than uld_max_unaligned_fraction=0.5. ...
+```
+
+When any row of an optimizer step has a completion at position 0, where no logit predicts
+its first token. The loss skips such a row, and the check at the optimizer step fails the run
+on every rank together, as in the first case; a row evaluated after the last step fails it
+when training ends (`ULD, at train end: ...`). No layout this step builds produces one:
+
+```
+RuntimeError: ULD step <n>: <k> rows (regions, on the hybrid path) across all ranks have a completion at position 0, so no logit predicts their first token; they were skipped. ...
 ```
 
 A log line carries the counts since the previous line, summed over ranks:
@@ -493,7 +616,7 @@ The checkpoint directory is under `GB_BUILD_WORKDIR`, which is new for every bui
 target run, so the trainer's own auto-resume (`gold.py` resumes when its `output_dir` already
 holds a `checkpoint-*`) never finds an earlier run's checkpoints. `resume_from_checkpoint_dir`
 names the `<run_name>_node<N>` directory of an earlier run, e.g.
-`/proj/.../builds/<build>/runs/<run>/checkpoints/<run_name>_node2`. Before the trainer
+`<shared-fs>/builds/<build>/runs/<run>/checkpoints/<run_name>_node2`. Before the trainer
 starts, rank 0 hardlinks every **complete** `checkpoint-<N>` from there into this run's
 checkpoint directory (falling back to a copy across filesystems; incomplete ones, and names
 HF never loads such as `checkpoint-final`, are skipped) and the trainer resumes from the
@@ -652,12 +775,12 @@ single node. On-policy continues from a good off-policy checkpoint — bind the 
 input to that checkpoint, not the base overlay. `--use_vllm` is passed to the trainer
 explicitly in both directions from `vllm_num_servers`: emitted only negatively, an
 on-policy run would allocate a vLLM node and then generate locally, leaving the server idle
-(build `d77546a9` did exactly that and died in the local path).
+(an early run did exactly that and died in the local path).
 
 With the optional `vllm` input bound, the server lives in another target's allocation and
 every node here trains. The trainer pushes updated student weights to the server over NCCL,
 so an external server means a NCCL process group spanning two allocations. This path has
-run on LSF (build `9973e766`) and on SLURM (on-policy smoke `9e5794c1` on BlueVela), each
+run on SLURM (an on-policy smoke run),
 against `student-rollout-generator` with all 362 parameter tensors synced across the two
 allocations (`n_sync_params: 362`). The renderer refuses the `vllm` input with `vllm_num_servers: 0` (the run
 would train off-policy while a server sat idle) or with `lmbda: 0` (the student would never

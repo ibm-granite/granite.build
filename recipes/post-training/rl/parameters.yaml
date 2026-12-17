@@ -1,0 +1,91 @@
+# rl: the experiment's knobs. Nothing about the site, the model or the task.
+#
+# Layers, in order: this file, then your site file, the model layer, the catalog
+# layer and a task layer (tasks/if.yaml or tasks/identity.yaml), --param-file each,
+# then any --param. A key here may not also be defined in the site file, the model
+# layer or a task layer. Values from --param arrive as STRINGS; mappings
+# (RL_EXTRA_ARGS) can only come from a file.
+#
+# OUTPUT_ROOT is not here on purpose: it is set per run, on the command line, and
+# the render refuses a build without it.
+
+# ─── Environment ──────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment (its SKYPILOT_SLURM_ENVIRONMENT_URI
+# variable). Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+
+# ─── Where training starts ────────────────────────────────────────────
+# A Hugging Face Hub id (org/name), or an absolute directory holding a Hugging Face
+# model: an sft run's OUTPUT_ROOT/model or one of its rungs, or an earlier rl run's.
+# Empty: the model layer's BASE_MODEL.
+START_MODEL: ""
+
+# ─── GRPO ─────────────────────────────────────────────────────────────
+# grpo_fast.py flags; the task layer sets TOTAL_EPISODES and TEMPERATURE. A step is
+# NUM_UNIQUE_PROMPTS_ROLLOUT prompts, NUM_SAMPLES_PER_PROMPT_ROLLOUT replies each.
+NUM_UNIQUE_PROMPTS_ROLLOUT: 64
+NUM_SAMPLES_PER_PROMPT_ROLLOUT: 16
+BETA: 0.05
+CLIP_LOWER: 0.2
+CLIP_HIGHER: 0.28
+LEARNING_RATE: 5.0e-7
+PER_DEVICE_BATCH_SIZE: 2
+DEEPSPEED_STAGE: 3
+MAX_PROMPT_TOKEN_LENGTH: 512
+RESPONSE_LENGTH: 8192
+# At least the prompt plus the response.
+PACK_LENGTH: 8704
+# standard: (reward - group mean) / group std; centered: reward - group mean.
+ADVANTAGE_NORMALIZATION_TYPE: "standard"
+# A reply that never stops earns NON_STOP_PENALTY_VALUE instead of its reward.
+NON_STOP_PENALTY: true
+NON_STOP_PENALTY_VALUE: -40.0
+# Reset the KL reference to the current policy every N steps. Empty: never.
+REF_POLICY_UPDATE_FREQ: 32
+SEED: 42
+# Any other grpo_fast.py flag, as {flag: value}. A flag the recipe already sets from
+# a parameter above is refused; change that parameter instead.
+RL_EXTRA_ARGS: {}
+# GPUs and host memory in GB of the training job.
+RL_GPUS: 8
+RL_MEMORY: 1024
+
+# ─── The servers ──────────────────────────────────────────────────────
+# The reward model: one GPU, host memory in GB, its batch and context.
+RM_MEMORY: 128
+RM_BATCH_SIZE: 8
+RM_MAX_LENGTH: 4096
+# The code server (CODE_SERVER true): CPUs, host memory in GB, uvicorn workers
+# (0: one per CPU).
+CODE_CPUS: 8
+CODE_MEMORY: 64
+CODE_WORKERS: 0
+# Both servers stop after this many seconds even if teardown never runs (a train
+# that fails for good). 0: no limit. Two days covers a full run.
+SERVER_MAX_LIFETIME_SECONDS: 172800
+
+# ─── Rungs ────────────────────────────────────────────────────────────
+# "step:200,400": save a servable model after each of these GRPO steps, mid-run,
+# and evaluate those instead of the final model. Empty: evaluate the final model.
+EVAL_RUNGS: ""
+
+# ─── Evals (the same knobs as ../sft) ─────────────────────────────────
+# A comma list of EVAL_SETS and EVAL_CATALOG names from the catalog layer
+# (../eval-catalog.yaml). Empty: train only.
+EVAL_SET: ""
+# Smoke knob: only the first N examples of each task. Empty is the full benchmark.
+LIMIT: ""
+# Host memory in GB of a GPU eval job (one GPU each), of the CPU score half of a
+# split entry, and of the unitxt job.
+EVAL_MEMORY: 256
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
+UNITXT_MEMORY: 64
+# The results check and the adopt targets: one CPU, enough memory to read JSON.
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8
+
+# ─── Retries and the monitor ──────────────────────────────────────────
+MAX_RETRIES: 5
+POLL_INTERVAL_SECONDS: 60
+LOG_RETRIEVAL_INTERVAL_SECONDS: 60

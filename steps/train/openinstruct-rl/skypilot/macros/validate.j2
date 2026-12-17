@@ -1,0 +1,59 @@
+{#- openinstruct-rl's config checks; setup: and run: both include this file. b: the bindings; lc: the build's launcher_config. -#}
+{%- macro validate(c, b, lc) -%}
+{%- set owned = ["model_name_or_path", "output_dir", "dataset_mixer_list", "dataset_mixer_list_splits", "with_tracking", "report_to", "wandb_entity", "push_to_hub", "hf_entity", "hf_repo_id", "hf_repo_revision", "hf_repo_url", "try_launch_beaker_eval_jobs_on_weka", "try_auto_save_to_beaker", "dataset_local_cache_dir", "dataset_cache_mode", "save_freq", "checkpoint_state_freq", "num_learners_per_node", "vllm_num_engines", "single_gpu_mode", "code_api_url", "num_nodes", "send_slack_alerts", "gs_bucket_path", "gs_checkpoint_state_dir", "oe_eval_tasks"] -%}
+{%- set bound = "dataset" in b -%}
+{%- if c.dataset_mixer_list is not mapping %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.dataset_mixer_list must map an HF dataset id to a fraction or count, e.g. {allenai/RLVR-GSM: 1.0}.") }}{% endif -%}
+{%- if c.dataset_mixer_list_splits is string or c.dataset_mixer_list_splits is not iterable or not c.dataset_mixer_list_splits %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.dataset_mixer_list_splits must be a non-empty list of split names, e.g. [train].") }}{% endif -%}
+{%- if bound and c.dataset_mixer_list %}{{ raise_error("openinstruct-rl: both the `dataset` input and openinstruct_rl_config.dataset_mixer_list are set; use one.") }}{% endif -%}
+{%- if not bound and not c.dataset_mixer_list %}{{ raise_error("openinstruct-rl: no training data: bind the `dataset` input, or set openinstruct_rl_config.dataset_mixer_list.") }}{% endif -%}
+{%- if (c.dataset_format | string) not in ["native", "fork"] %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.dataset_format must be native or fork, got '" ~ c.dataset_format ~ "'.") }}{% endif -%}
+{%- set agr = (c.add_general_reward | string | lower) -%}
+{%- if agr not in ["true", "false"] %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward must be true or false, got '" ~ c.add_general_reward ~ "'.") }}{% endif -%}
+{%- if not bound and (c.dataset_format != "native" or agr == "true" or c.identity_system_prompt) %}{{ raise_error("openinstruct-rl: dataset_format, add_general_reward and identity_system_prompt apply to the bound `dataset` input only; dataset_mixer_list rows go to grpo_fast unchanged.") }}{% endif -%}
+{%- if agr == "true" and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.add_general_reward is true but the `rm_url` input is not bound; bind it to an rm-server target's rm_url output.") }}{% endif -%}
+{%- if ("rm_url" in b) and ("rm_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `rm_url` input is bound but `rm_token_file` is not; bind both to the same rm-server target's rm_url and rm_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
+{%- if ("rm_token_file" in b) and ("rm_url" not in b) %}{{ raise_error("openinstruct-rl: the `rm_token_file` input is bound but `rm_url` is not; bind both to the same rm-server target's outputs.") }}{% endif -%}
+{%- if ("code_url" in b) and ("code_token_file" not in b) %}{{ raise_error("openinstruct-rl: the `code_url` input is bound but `code_token_file` is not; bind both to the same code-server target's code_url and code_token_file outputs (the server refuses requests without its token).") }}{% endif -%}
+{%- if ("code_token_file" in b) and ("code_url" not in b) %}{{ raise_error("openinstruct-rl: the `code_token_file` input is bound but `code_url` is not; bind both to the same code-server target's outputs.") }}{% endif -%}
+{%- if c.identity_system_prompt and "rm_url" not in b %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_system_prompt is set but the `rm_url` input is not bound; the identity reward is scored by the reward model.") }}{% endif -%}
+{%- if c.identity_keywords is string or c.identity_keywords is mapping or c.identity_keywords is not iterable %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_keywords must be a list of strings.") }}{% endif -%}
+{%- for k in c.identity_keywords %}{% if k is not string or not k %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_keywords must be a list of non-empty strings.") }}{% endif %}{% endfor -%}
+{%- if c.identity_keyword_bonus is not number %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.identity_keyword_bonus must be a number, got '" ~ c.identity_keyword_bonus ~ "'.") }}{% endif -%}
+{%- if c.dataset_samples is not number or c.dataset_samples <= 0 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.dataset_samples must be a positive fraction (<= 1.0) or row count, got '" ~ c.dataset_samples ~ "'.") }}{% endif -%}
+{%- if not c.output %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.output is required; it names the target's model output.") }}{% endif -%}
+{%- if ((c.output | string).split() | join("")) != (c.output | string) or '"' in (c.output | string) %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.output contains whitespace or a double quote: '" ~ c.output ~ "'.") }}{% endif -%}
+{%- set res = lc.get("resources") or {} -%}
+{%- if not (res.get("accelerators") or res.get("instance_type")) %}{{ raise_error("openinstruct-rl: no GPU request; set launcher_config.resources.accelerators to \"<type>:<count>\", e.g. \"H100:2\" (one learner and one vLLM engine). compute_config.num_gpus_per_node is not a SkyPilot GPU request.") }}{% endif -%}
+{%- for key in ["learners", "vllm_engines"] %}{% set v = c[key] | string %}{% if not v.isdigit() %}{{ raise_error("openinstruct-rl: openinstruct_rl_config." ~ key ~ " must be a whole number (0 = automatic), got '" ~ c[key] ~ "'.") }}{% endif %}{% endfor -%}
+{%- set a = c.args or {} -%}
+{%- set rs = (c.hf_rungs | default("", true) | string | replace(" ", "")) -%}
+{%- if rs -%}
+{%- set unit, sep, rest = rs.partition(":") -%}
+{%- if not sep or unit != "step" %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.hf_rungs must be step:<N>[,<N>...] (grpo_fast counts training steps), got '" ~ c.hf_rungs ~ "'.") }}{% endif -%}
+{%- set words = rest.split(",") -%}
+{%- for n in words %}{% if not n.isdigit() or n.startswith("0") %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.hf_rungs: '" ~ n ~ "' in '" ~ c.hf_rungs ~ "' is not a positive integer.") }}{% endif %}{% endfor -%}
+{%- if (words | unique | list | length) != (words | length) %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.hf_rungs lists a rung twice: '" ~ c.hf_rungs ~ "'.") }}{% endif -%}
+{#- grpo_fast: num_training_steps = total_episodes // (prompts per step * samples per prompt), with upstream's defaults when args leaves them out. -#}
+{%- set episodes = (a.get("total_episodes") if a.get("total_episodes") is not none else 100000) | int -%}
+{%- set per_step = ((a.get("num_unique_prompts_rollout") if a.get("num_unique_prompts_rollout") is not none else 16) | int) * ((a.get("num_samples_per_prompt_rollout") if a.get("num_samples_per_prompt_rollout") is not none else 4) | int) -%}
+{%- set steps = (episodes // per_step) if per_step > 0 else 0 -%}
+{%- for n in words %}
+{%- if (n | int) < 2 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.hf_rungs: step " ~ n ~ " is before grpo_fast's first save (step 2 at the earliest).") }}{% endif -%}
+{%- if (n | int) > steps %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.hf_rungs: step " ~ n ~ " is past the run's last step, " ~ steps ~ " (args.total_episodes " ~ episodes ~ " // " ~ per_step ~ " rollouts per step).") }}{% endif -%}
+{%- endfor -%}
+{%- elif c.rungs_path | default("", true) %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.rungs_path is set but hf_rungs is empty; set hf_rungs, or drop rungs_path.") }}{%- endif -%}
+{%- set wi = (60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) | string -%}
+{%- if not wi.isdigit() or (wi | int) <= 0 %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.rung_watch_interval_seconds must be a positive whole number of seconds, got '" ~ c.rung_watch_interval_seconds ~ "'.") }}{% endif -%}
+{%- if c.chat_template_path and "chat_template_name" in a %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path and args.chat_template_name are both set; use one.") }}{% endif -%}
+{#- finetune.py and grpo_fast.py run from the open-instruct checkout, so a relative
+    path would name a different file (or none, and the built-in default applies). -#}
+{%- if c.chat_template_path and not (c.chat_template_path | string).startswith("/") %}{{ raise_error("openinstruct-rl: openinstruct_rl_config.chat_template_path must be an absolute path on the node, got '" ~ c.chat_template_path ~ "'.") }}{% endif -%}
+{#- argparse expands a unique prefix (allow_abbrev), so a prefix of an owned flag
+    would override it. The image turns allow_abbrev off (patches/grpo_no_abbrev.py),
+    but image_id can name an older or custom image, and this fails before
+    provisioning. No other grpo_fast flag at the pin is a proper prefix of an
+    owned one (so no full_flags); test_grpo_flags_in_image.py re-checks that on a
+    pin bump. HfArgumentParser's --no_<f> is store_false and takes no
+    value, but args always renders one: refuse_no. -#}
+{{- validate_args("openinstruct-rl", "openinstruct_rl_config.args", a, owned, "grpo_fast.py flag", "the base_model/dataset/rm_url/rm_token_file/code_url/code_token_file inputs, output_path, hf_rungs, learners/vllm_engines or dataset_mixer_list(_splits)", "grpo_fast.py", refuse_no=true) -}}
+{%- endmacro %}

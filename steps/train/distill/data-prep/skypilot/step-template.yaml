@@ -15,7 +15,7 @@ version: 1.0.0
 # the trainer will truncate.
 #
 # DATA_PROCESSING and not DATA_GENERATION: nothing is sampled from a model here. Generating
-# data from the teacher is distill-logit-precompute's job.
+# data from the teacher is the teacher-logits step's job.
 type: data_processing
 config:
   # ─── Corpus ───────────────────────────────────────────────────────────────────
@@ -99,7 +99,7 @@ inputs:
     source_dataset:
       type: dataset
       accept: [uri, binding]
-    # The tokenizer that DEFINES this corpus. Normally distill-tokenizer-align's
+    # The tokenizer that DEFINES this corpus. Normally tokenizer-align's
     # `retagged_student`. Not decoration: max_length filtering and the completion-boundary
     # check are both measured on the RENDERED, TOKENIZED conversation, so the surviving set
     # of examples is a function of this directory. Its identity is copied into
@@ -119,7 +119,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: prep
     launchers:
@@ -128,7 +127,7 @@ environment_configs:
         monitors:
           - skypilot_monitor
         config:
-          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/cpu:534644e8"
+          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a"
           # No GPU: this renders and counts tokens on CPU.
           resources: {}
           envs:

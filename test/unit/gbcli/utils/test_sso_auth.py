@@ -6,9 +6,15 @@ import base64
 import hashlib
 import os
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
+
+from gbcommon.types.constants import get_gh_credentials_section
+from gbcommon.types.deploymentconfig import DeploymentConfig
+
+# The section the CLI uses for the default GitHub host.
+GH_SECTION = get_gh_credentials_section()
 
 # ---------------------------------------------------------------------------
 # PKCE helper tests
@@ -75,6 +81,7 @@ TOKEN_RESPONSE = {
         "email": "test@example.com",
         "preferred_username": "testuser",
     },
+    "username": "test@example.com",
 }
 
 
@@ -171,6 +178,7 @@ class TestSSOLoginClient:
 
         assert result.access_token == "at_test"
         assert result.user_info.email == "test@example.com"
+        assert result.username == "test@example.com"
 
     def test_loopback_ignores_other_state_and_keeps_waiting(self):
         """A stale tab (or another page) must not abort or complete the login."""
@@ -370,42 +378,102 @@ class TestCredentialStorage:
         """With the SSO default_provider, get_user_token returns the SSO id_token."""
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user]\ndefault_provider = "ibmid"\n\n'
-            '[user.ibmid]\naccess_token = "sso_access_token"\n'
-            'id_token = "sso_id_token"\n'
-            'login = "user@example.com"\nemail = "user@example.com"\nexpires_at = 9999999999\n'
+            '[user]\ndefault_provider = "sso"\n\n'
+            '[user.sso]\nid_token = "sso_id_token"\n'
+            'login = "user@example.com"\nemail = "user@example.com"\n'
         )
 
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
 
         assert token == "sso_id_token"
 
-    def test_get_user_token_exits_when_sso_token_expired(self, tmp_path):
-        """With the SSO default_provider and an expired token, get_user_token exits."""
+    def test_get_user_token_requires_relogin_for_unknown_provider(self, tmp_path):
+        """A default_provider this gbcli doesn't write asks for a new login, and a
+        GitHub token alongside it isn't used in its place."""
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user]\ndefault_provider = "ibmid"\n\n'
-            '[user.ibmid]\naccess_token = "sso_access_token"\n'
-            'id_token = "sso_id_token"\n'
-            'login = "user@example.com"\nemail = "user@example.com"\nexpires_at = 1000000000\n'
+            '[user]\ndefault_provider = "other"\n\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_x"\nlogin = "u"\nemail = "u@example.com"\n'
         )
 
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 with pytest.raises(SystemExit) as exc_info:
                     get_user_token()
 
-        assert "expired" in str(exc_info.value).lower()
+        assert "gb auth login --sso" in str(exc_info.value)
+
+    @staticmethod
+    def _sso_login(tmp_path, result):
+        from gbcli.services.service_auth import sso_login
+
+        with (
+            patch(
+                "gbcli.utils.gbcredentials.get_local_gb_config",
+                return_value=str(tmp_path),
+            ),
+            patch("gbcli.utils.sso_auth.SSOLoginClient") as mock_client,
+        ):
+            mock_client.return_value.login_loopback.return_value = result
+            return sso_login()
+
+    def test_sso_login_stores_server_username(self, tmp_path):
+        """Login stores the server's username and the id_token, not the access
+        token, and drops a previous login's refresh_token."""
+        import toml
+
+        from gbcli.utils.sso_auth import AuthFlowResult, SSOUserInfo
+
+        creds_path = tmp_path / "credentials"
+        creds_path.write_text(
+            '[user.sso]\nid_token = "old"\nrefresh_token = "old_rt"\n'
+        )
+        result = AuthFlowResult(
+            access_token="at",
+            id_token="new_idt",
+            expires_in=300,
+            user_info=SSOUserInfo(email="user@example.com", preferred_username="u1"),
+            username="user@example.com",
+        )
+        assert self._sso_login(tmp_path, result) == "user@example.com"
+
+        creds = toml.load(creds_path)
+        assert creds["user"]["default_provider"] == "sso"
+        sso = creds["user"]["sso"]
+        assert sso["id_token"] == "new_idt"
+        assert sso["login"] == "user@example.com"
+        assert not {"access_token", "expires_at", "refresh_token"} & sso.keys()
+
+    def test_sso_login_guesses_username_from_older_server(self, tmp_path):
+        """A server that sends no username: the CLI guesses from userinfo."""
+        from gbcli.utils.sso_auth import AuthFlowResult, SSOUserInfo
+
+        result = AuthFlowResult(
+            access_token="at",
+            id_token="idt",
+            user_info=SSOUserInfo(email="user@example.com", preferred_username="u1"),
+        )
+        assert self._sso_login(tmp_path, result) == "u1"
 
     def test_get_user_token_falls_back_to_github(self, tmp_path):
         """When no default_provider is set, fall back to GitHub token.
@@ -415,14 +483,19 @@ class TestCredentialStorage:
         """
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user.github]\ntoken = "ghp_test_token"\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_test_token"\n'
             'login = "testuser"\nemail = "test@example.com"\n'
         )
 
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 with patch(
                     "requests.get", side_effect=AssertionError("unexpected network")
                 ):
@@ -435,7 +508,7 @@ class TestCredentialStorage:
     def test_check_sso_values(self, tmp_path):
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
-            '[user.ibmid]\naccess_token = "at"\nid_token = "idt"\nlogin = "user"\nemail = "u@example.com"\n'
+            '[user.sso]\nid_token = "idt"\nlogin = "user"\nemail = "u@example.com"\n'
         )
 
         with patch(
@@ -469,7 +542,12 @@ class TestCredentialStorage:
         with patch(
             "gbcli.utils.gbcredentials.get_local_gb_config", return_value=str(tmp_path)
         ):
-            with patch("gbcli.utils.gbcredentials.is_standalone", return_value=False):
+            with patch.object(
+                DeploymentConfig,
+                "api_key_only",
+                new_callable=PropertyMock,
+                return_value=False,
+            ):
                 from gbcli.utils.gbcredentials import get_user_token
 
                 token = get_user_token()
@@ -553,18 +631,18 @@ class TestAuthLoginCommand:
         from gbcli.commands.command_auth import login
 
         runner = CliRunner()
-        result = runner.invoke(login, ["--sso", "ibm", "--token", "ghp_test"])
+        result = runner.invoke(login, ["--sso", "--token", "ghp_test"])
         assert result.exit_code != 0
         assert "mutually exclusive" in result.output.lower() or result.exit_code == 1
 
     def test_sso_and_gbserver_mutually_exclusive(self):
-        """--sso and --gbserver should not be used together."""
+        """--sso and --api-key should not be used together."""
         from click.testing import CliRunner
 
         from gbcli.commands.command_auth import login
 
         runner = CliRunner()
-        result = runner.invoke(login, ["--sso", "ibm", "--gbserver"])
+        result = runner.invoke(login, ["--sso", "--api-key"])
         assert result.exit_code != 0
 
     def test_sso_ibm_invokes_sso_login(self):
@@ -577,7 +655,7 @@ class TestAuthLoginCommand:
         with patch(
             "gbcli.client.GBClient.Auth.login_sso", return_value="user@example.com"
         ) as mock_login:
-            result = runner.invoke(login, ["--sso", "ibm"], input="y\n")
+            result = runner.invoke(login, ["--sso"], input="y\n")
 
         mock_login.assert_called_once()
         assert mock_login.call_args.kwargs.get("open_browser") is not None
@@ -650,7 +728,7 @@ class TestAuthLoginCommand:
         [
             ["--remote"],
             ["--redirect-port", "50123"],
-            ["--gbserver", "--remote"],
+            ["--api-key", "--remote"],
             ["--sso", "--remote", "--redirect-port", "50123"],
         ],
     )
@@ -682,16 +760,21 @@ class TestAuthProviderCommand:
         creds_path = tmp_path / "credentials"
         creds_path.write_text(
             '[user]\ndefault_provider = "github"\n\n'
-            '[user.github]\ntoken = "ghp_x"\nlogin = "testuser"\nemail = "t@example.com"\n'
+            f'[{GH_SECTION}]\ntoken = "ghp_x"\nlogin = "testuser"\nemail = "t@example.com"\n'
         )
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.is_standalone", return_value=False):
+        with patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=False,
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
+                instance.provider = "github"
                 instance.get.side_effect = lambda key, section="default": {
-                    ("default_provider", "user"): "github",
-                    ("login", "user.github"): "testuser",
+                    ("login", GH_SECTION): "testuser",
                 }.get((key, section))
                 result = runner.invoke(provider)
 
@@ -700,18 +783,24 @@ class TestAuthProviderCommand:
         assert "testuser" in result.output
 
     def test_provider_shows_current_sso(self, tmp_path):
-        """auth provider shows 'sso' when internal value is 'ibmid'."""
+        """auth provider shows 'sso' and the SSO login."""
         from click.testing import CliRunner
 
         from gbcli.commands.command_auth import provider
 
         runner = CliRunner()
-        with patch("gbcli.commands.command_auth.is_standalone", return_value=False):
+        with patch.object(
+            DeploymentConfig,
+            "api_key_only",
+            new_callable=PropertyMock,
+            return_value=False,
+        ):
             with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
                 instance = MockCreds.return_value
+                instance.provider = "sso"
+                instance.sso_section = "user.sso"
                 instance.get.side_effect = lambda key, section="default": {
-                    ("default_provider", "user"): "ibmid",
-                    ("login", "user.ibmid"): "user@example.com",
+                    ("login", "user.sso"): "user@example.com",
                 }.get((key, section))
                 result = runner.invoke(provider)
 
@@ -720,7 +809,7 @@ class TestAuthProviderCommand:
         assert "user@example.com" in result.output
 
     def test_provider_set_sso(self):
-        """auth provider --set sso stores 'ibmid' as default_provider."""
+        """auth provider --set sso stores 'sso' as default_provider."""
         from click.testing import CliRunner
 
         from gbcli.commands.command_auth import provider
@@ -732,7 +821,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "sso"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "ibmid", section="user")
+        instance.set_provider.assert_called_with("sso")
         instance.save.assert_called_once()
         assert "sso" in result.output
 
@@ -746,14 +835,14 @@ class TestAuthProviderCommand:
         with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
             instance = MockCreds.return_value
             instance.get.side_effect = lambda key, section="default": {
-                ("token", "user.github"): "ghp_x",
-                ("login", "user.github"): "testuser",
-                ("email", "user.github"): "t@example.com",
+                ("token", GH_SECTION): "ghp_x",
+                ("login", GH_SECTION): "testuser",
+                ("email", GH_SECTION): "t@example.com",
             }.get((key, section))
             result = runner.invoke(provider, ["--set", "github"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "github", section="user")
+        instance.set_provider.assert_called_with("github")
         instance.save.assert_called_once()
 
     def test_provider_set_gbserver(self):
@@ -769,7 +858,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "gbserver"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "apikey", section="user")
+        instance.set_provider.assert_called_with("apikey")
         instance.save.assert_called_once()
 
     def test_provider_set_apikey(self):
@@ -785,23 +874,7 @@ class TestAuthProviderCommand:
             result = runner.invoke(provider, ["--set", "apikey"])
 
         assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "apikey", section="user")
-        instance.save.assert_called_once()
-
-    def test_provider_set_ibmid_synonym(self):
-        """auth provider --set ibmid stores 'ibmid' as default_provider (synonym for sso)."""
-        from click.testing import CliRunner
-
-        from gbcli.commands.command_auth import provider
-
-        runner = CliRunner()
-        with patch("gbcli.commands.command_auth.GBCredentials") as MockCreds:
-            instance = MockCreds.return_value
-            instance.check_sso_values.return_value = True
-            result = runner.invoke(provider, ["--set", "ibmid"])
-
-        assert result.exit_code == 0
-        instance.set.assert_called_with("default_provider", "ibmid", section="user")
+        instance.set_provider.assert_called_with("apikey")
         instance.save.assert_called_once()
 
     def test_provider_set_sso_missing_credentials(self):

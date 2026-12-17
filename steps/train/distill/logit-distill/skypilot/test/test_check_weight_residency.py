@@ -3,8 +3,9 @@
 """The residency preflight, tested against the two readings it has to separate.
 
 Ported alongside src/check_weight_residency.py from this repo's standalone audit script,
-whose self-test these first cases are: the mmlsattr output below is VERBATIM from the
-incident of 2026-09-21, one shard of a migrated teacher and one of a resident student. They
+whose self-test these first cases are: the mmlsattr output below is from the
+incident of 2026-09-21 (paths and fileset names genericized), one shard of a migrated
+teacher and one of a resident student. They
 are kept as text rather than reduced to `{"ARCHIVE", "OFFLINE"}` because the parser's job is
 to survive the real format, and the real format is the thing that would change.
 
@@ -29,23 +30,25 @@ sys.path.insert(0, str(SRC_DIR))
 
 import check_weight_residency as cwr  # noqa: E402
 
-# Verbatim `mmlsattr -L` output, one shard of the migrated teacher on fileset data-eng-cos.
-FIXTURE_OFFLINE = """file name:            /proj/data-eng/archive/issei/models/granite-5.0-20b-sft/model-00008-of-00009.safetensors
+# Adapted from real `mmlsattr -L` output, one shard of the migrated teacher on the
+# archive fileset (path and fileset name genericized).
+FIXTURE_OFFLINE = """file name:            /shared/archive/models/granite-4.2-30b/model-00008-of-00009.safetensors
 metadata replication: 1 max 2
 data replication:     1 max 2
 immutable:            no
 appendOnly:           no
 flags:
 storage pool name:    system
-fileset name:         data-eng-cos
+fileset name:         models-archive
 snapshot name:
 creation time:        Thu Aug 13 02:09:44 2026
 Misc attributes:      ARCHIVE OFFLINE
 Encrypted:            no
 """
 
-# Verbatim, a resident shard. Note ARCHIVE with no OFFLINE: every file on this cluster
-# carries ARCHIVE, which is why a check keying on it would condemn the whole filesystem.
+# Adapted from real output, a resident shard. Note ARCHIVE with no OFFLINE: every file
+# on the measured filesystem carried ARCHIVE, which is why a check keying on it would
+# condemn the whole filesystem.
 FIXTURE_RESIDENT = """file name:            .../granite-4.1-3b-base_retagged_v2/model-00001-of-00002.safetensors
 metadata replication: 1 max 2
 data replication:     1 max 2
@@ -53,7 +56,7 @@ immutable:            no
 appendOnly:           no
 flags:
 storage pool name:    system
-fileset name:         data-eng
+fileset name:         models
 snapshot name:
 creation time:        Wed Aug 26 11:02:11 2026
 Misc attributes:      ARCHIVE
@@ -110,8 +113,9 @@ class TestTheTwoReadings:
         assert cwr.parse_misc_attributes(FIXTURE_RESIDENT) == {"ARCHIVE"}
 
     def test_offline_tokens_separates_the_two(self):
-        """The trap the module's docstring names: ARCHIVE is universal here, OFFLINE is the
-        signal. Keying on ARCHIVE would refuse every run on this cluster."""
+        """The trap the module's docstring names: ARCHIVE is universal on such a
+        filesystem, OFFLINE is the signal. Keying on ARCHIVE would refuse every run
+        on it."""
         assert cwr.parse_misc_attributes(FIXTURE_OFFLINE) & cwr.OFFLINE_TOKENS
         assert not cwr.parse_misc_attributes(FIXTURE_RESIDENT) & cwr.OFFLINE_TOKENS
         assert "ARCHIVE" not in cwr.OFFLINE_TOKENS
@@ -139,13 +143,14 @@ class TestTheTwoReadings:
 
 
 class TestTheToolCanLoadInsideAContainer:
-    """With /usr/lpp/mmfs bind-mounted into the step container, mmlsattr is FOUND and then
+    """With the GPFS client tree bind-mounted into the step container, mmlsattr is
+    FOUND and then
     fails to load libgpfs.so (rc 127): the host resolves it through /lib64/libgpfs.so, which
-    the image does not have. Measured on BlueVela 2026-09-25 -- the preflight then ran on the
+    the image does not have. Measured on a cluster run 2026-09-25 -- the preflight then ran on the
     heuristic alone and still said OK, so nothing but this test notices."""
 
     def _gpfs_tree(self, tmp_path):
-        """/usr/lpp/mmfs's shape: bin/mmlsattr a symlink to bin/tslsattr, lib/ beside bin/."""
+        """The GPFS client tree's shape: bin/mmlsattr a symlink to bin/tslsattr, lib/ beside bin/."""
         root = tmp_path / "mmfs"
         (root / "bin").mkdir(parents=True)
         (root / "lib").mkdir()
@@ -265,9 +270,9 @@ class TestWhichFilesAreEvenLookedAt:
         assert len(cwr.weight_files(tmp_path / "m")) == 2
 
     def test_dot_directories_are_skipped(self, tmp_path):
-        """`.git` is the case that matters, not tidiness: the granite checkpoints under
-        /proj are git-lfs clones, so each holds a SECOND copy of every shard that no
-        trainer will ever open. Walking it doubles every count."""
+        """`.git` is the case that matters, not tidiness: the granite checkpoints on
+        the shared filesystem are git-lfs clones, so each holds a SECOND copy of every
+        shard that no trainer will ever open. Walking it doubles every count."""
         _shard(tmp_path / "m", "model-00001-of-00001.safetensors")
         _shard(tmp_path / "m" / ".git" / "lfs", "model-00001-of-00001.safetensors")
         found = cwr.weight_files(tmp_path / "m")
@@ -288,7 +293,7 @@ class TestAHubIdIsNotAPath:
     def test_a_repo_id_is_not_a_path(self, value):
         assert not cwr.looks_like_a_local_path(value)
 
-    @pytest.mark.parametrize("value", ["/proj/x", "./x", "../x", "~/x"])
+    @pytest.mark.parametrize("value", ["/shared/x", "./x", "../x", "~/x"])
     def test_an_explicit_path_is_a_path(self, value):
         assert cwr.looks_like_a_local_path(value)
 
@@ -413,8 +418,8 @@ class TestExitCodes:
     def test_unmeasurable_is_rc_zero_with_a_warning(
         self, tmp_path, monkeypatch, capsys
     ):
-        """No mmlsattr is the normal case off this cluster, and must not stop a run that
-        would have been fine. In-process, because the absolute-path fallback in
+        """No mmlsattr is the normal case where the tool is absent, and must not stop a
+        run that would have been fine. In-process, because the absolute-path fallback in
         find_mmlsattr means a subprocess on a GPFS host would find the real tool no matter
         what PATH says -- and it is find_mmlsattr returning None that is under test."""
         d = tmp_path / "student"
@@ -432,6 +437,6 @@ class TestExitCodes:
     def test_a_malformed_argument_is_rc_two(self, tmp_path):
         """Distinct from the refusal: rc 2 says the CALLER is wrong, which is a template
         bug, not a storage finding."""
-        r = self._run(tmp_path, "/proj/some/path")
+        r = self._run(tmp_path, "/shared/some/path")
         assert r.returncode == 2
         assert "ROLE=PATH" in r.stderr

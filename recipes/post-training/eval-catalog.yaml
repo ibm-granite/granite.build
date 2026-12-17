@@ -1,0 +1,438 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The eval catalog of the post-training recipes: which benchmarks exist, how each
+# one runs on the steps/eval framework, and the named sets a build picks from.
+#
+# A --param-file layer, passed AFTER the site file:
+#
+#   gb build start -f recipes/post-training/sft/build.yaml \
+#     --param-file <site.yaml> \
+#     --param-file recipes/post-training/models/granite4-350m.yaml \
+#     --param-file recipes/post-training/eval-catalog.yaml \
+#     --param OUTPUT_ROOT=/shared/runs/sft-$(date +%Y%m%d-%H%M) --param EVAL_SET=smoke
+#
+# Every key here is a mapping, so it can only arrive from a file (--param hands a
+# value through as a string). A build that evaluates anything refuses to render
+# without this layer. EVAL_SET (a recipe parameter) picks what runs.
+#
+# Every eval runs on a public framework step (space://steps/eval/<family>) and a
+# public image. The protocols are the framework's: lm-eval's task configs,
+# NeMo-Skills' prompts, unitxt's cards and upstream OLMES's task configs. Scores
+# are therefore not comparable with rows recorded by the earlier eval suite, whose
+# script each entry's `was` records.
+
+# ─── Images ──────────────────────────────────────────────────────────
+# One pin per family: `gpu` for every family, `cpu` for a family whose entries
+# score on a CPU node (split entries without score_gpu). This is the only place an
+# eval image is named; a family's pin changes here and nowhere else.
+EVAL_IMAGES:
+  lmeval:
+    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:78ce2ea59"
+  olmes:
+    gpu: "quay.io/granitebuild/steps/eval/olmes/images/gpu:78ce2ea59"
+  nemoskills:
+    gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:78ce2ea59"
+    cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:78ce2ea59"
+  judged:
+    gpu: "quay.io/granitebuild/steps/eval/judged/images/gpu:78ce2ea59"
+  bfcl:
+    gpu: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:e0f48662"
+    cpu: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:e0f48662"
+
+# The bare CPU container of the results target and the adopt targets: standard
+# library Python only. Pinned by digest; a site behind a mirror overrides it.
+RESULTS_IMAGE: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+
+# Concurrent requests per eval job, by family. An entry's own `workers` wins.
+EVAL_WORKERS:
+  lmeval: 64
+  olmes: 16
+  nemoskills: 64
+  judged: 64
+  bfcl: 64
+
+# ─── Entries ─────────────────────────────────────────────────────────
+# Keyed by name. The name is the eval's target name (with a model suffix such as
+# -step500 when a build scores several models), so it is lowercase letters, digits
+# and dashes, and does not end in -generate (that suffix names the generating half
+# of a split entry). By convention it starts with its family.
+#
+# Read by the build:
+#   family     -- the step, space://steps/eval/<family>; picks the EVAL_IMAGES pin.
+#   benchmark  -- the granite-evals benchmark id. lm-eval, nemoskills and olmes are
+#                 the generic bridges: their `options` carry the harness's own task
+#                 selection.
+#   options    -- the step's `options` string (space-separated key=value).
+#   split      -- true: a GPU target generates, then a second target scores the
+#                 generation (on a CPU node unless score_gpu), on one output dir.
+#   score_gpu  -- true: the score half serves a judge model, so it runs on a GPU.
+#   score_options -- appended to `options` in the score half only.
+#   smoke_options -- appended to `options` when LIMIT is set.
+#   limit_cap  -- the largest limit this entry takes: its limit counts per subtask.
+#   workers, dataset, dataset_revision -- step config keys, set only when given.
+#   sandbox    -- true: the step gets an enroot cache for its code sandbox.
+#   secrets    -- space secrets the job reads as environment variables, by name.
+#   run_name   -- the directory under <OUTPUT_ROOT>/<family>/; default: the name
+#                 without its family prefix.
+#   unitxt_config -- the unitxt family only, in place of benchmark and options.
+# For people, and ignored by the build: category, status (ready, or verify with a
+# `todo`), opt_in (why the entry stays out of the default sets), notes and was
+# (what the earlier suite ran).
+EVAL_CATALOG:
+  # --- Code (9) ------------------------------------------------------------
+  olmes-cruxeval:
+    family: olmes
+    benchmark: olmes
+    options: "task=cruxeval"
+    category: code
+    status: verify
+    todo: >-
+      The olmes bridge reads cruxeval-org/cruxeval at a pinned revision from the
+      78ce2ea59 image on; needs a LIMIT smoke on that image.
+    notes: >-
+      Upstream OLMES's cruxeval suite (cruxeval_input:pass@5 and
+      cruxeval_output:pass@5). It executes the model's predicted input/output
+      (code_eval_local) inside the eval job. lm-eval's cruxeval_*_cot also
+      executes it, and lm-eval gates it as unsafe.
+    was: code_olmes_cruxeval_slim.sh (olmes cruxeval)
+
+  nemoskills-bigcodebench:
+    family: nemoskills
+    benchmark: nemoskills
+    options: "benchmark=bigcodebench split=full metric=accuracy"
+    split: true
+    workers: 32
+    dataset: "bigcode/bigcodebench"
+    dataset_revision: "b74c0d0bf70d2c0bc459be537895cca163007f1a"
+    category: code
+    status: ready
+    notes: >-
+      Graded in the nemoskills images' own BigCodeBench env (/opt/bigcodebench,
+      bigcodebench 0.2.5 with the tasks' libraries at current versions;
+      nemoskills/src/bigcodebench_grader.py). BigCodeBench's own library pins are
+      Python 3.8-era; the env lifts them, so some reference solutions may no
+      longer pass (gt_pass_rate in output-rs<k>_pass_at_k.json says how many).
+      dataset and dataset_revision are step config keys, not options.
+    was: code_olmes_bigcodebench_slim.sh (olmes bigcodebench::tulu, scored by a bcb-lite server)
+
+  nemoskills-human-eval:
+    family: nemoskills
+    benchmark: human-eval
+    options: ""
+    split: true
+    sandbox: true
+    category: code
+    status: ready
+    notes: HumanEval+ graded by evalplus in the job, the same grader the earlier script used.
+    was: code_evalplus_humaneval_slim.sh
+
+  nemoskills-mbpp:
+    family: nemoskills
+    benchmark: mbpp
+    options: ""
+    split: true
+    sandbox: true
+    category: code
+    status: ready
+    notes: MBPP+ (378 problems) graded by evalplus in the job.
+    was: code_evalplus_mbpp_slim.sh
+
+  olmes-multiple-sh: &multiple
+    family: olmes
+    benchmark: olmes
+    options: "task=multipl_e_humaneval:sh::olmo3"
+    category: code
+    status: ready
+    notes: >-
+      Upstream OLMES's multipl_e task (allenai/olmes, Apache-2.0) on
+      nuprl/MultiPL-E humaneval-<lang> (MIT), 20 samples per problem at
+      temperature 0.8, pass@1, raw completions. Graded in the job by
+      granite.build's own executor (no MultiPL-E harness code, whose licence
+      carries an ML-use restriction). The earlier suite ran the bigcode harness
+      (50 samples, temperature 0.2): not comparable.
+    was: code_multiple_slim.sh (MULTIPLE_LANG=sh, max_length 512)
+  olmes-multiple-cpp:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:cpp::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=cpp, max_length 512)
+  olmes-multiple-java:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:java::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=java, max_length 512)
+  olmes-multiple-js:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:js::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=js, max_length 512)
+  olmes-multiple-rs:
+    <<: *multiple
+    options: "task=multipl_e_humaneval:rs::olmo3"
+    was: code_multiple_slim.sh (MULTIPLE_LANG=rs, max_length 512)
+
+  # --- General (5) ---------------------------------------------------------
+  lmeval-agi-eval:
+    family: lmeval
+    benchmark: lm-eval
+    options: "tasks=agieval_en"
+    category: general
+    status: ready
+    notes: >-
+      lm-eval scores most AGIEval subsets by option loglikelihood (mode=auto
+      runs them in base mode); olmes ran 0-shot chain of thought.
+    was: "olmes agi_eval_english:0shot_cot::tulu3"
+
+  lmeval-bbh:
+    family: lmeval
+    benchmark: lm-eval
+    options: "tasks=bbh_cot_fewshot"
+    category: general
+    status: ready
+    notes: 3-shot chain of thought, as olmes's cot-v1.
+    was: "olmes bbh:cot-v1::tulu"
+
+  nemoskills-mmlu-pro:
+    family: nemoskills
+    benchmark: mmlu-pro
+    options: ""
+    split: true
+    category: general
+    status: ready
+    was: "olmes mmlu_pro:cot::none"
+
+  lmeval-ifeval:
+    family: lmeval
+    benchmark: lm-eval
+    options: "tasks=ifeval"
+    category: general
+    status: verify
+    todo: >-
+      The 78ce2ea59 lmeval image installs ifeval's packages (langdetect,
+      immutabledict) and bakes nltk's punkt_tab; needs a smoke run with LIMIT
+      that writes results.json.
+    was: "olmes ifeval::tulu (batch_size 30)"
+
+  lmeval-mmlu:
+    family: lmeval
+    benchmark: lm-eval
+    options: "tasks=mmlu num_fewshot=5"
+    category: general
+    status: ready
+    notes: Option loglikelihood through local-completions (base mode).
+    was: "olmes mmlu:mc::tulu"
+
+  # --- Math (5) ------------------------------------------------------------
+  olmes-deepmind-math:
+    family: olmes
+    benchmark: olmes
+    options: "task=deepmind_math:0shot_cot::tulu3"
+    # The limit counts per subtask, and there are 56 of them.
+    limit_cap: 1
+    category: math
+    status: ready
+    notes: >-
+      The same OLMES suite the earlier script ran, now from upstream
+      allenai/olmes (its data ships in the tree): 56 subtasks x 100, chat,
+      OLMES's own macro mean. The sympy answer check is time-limited
+      (granite.build patch 0002).
+    was: "olmes deepmind_math:0shot_cot::tulu3"
+
+  nemoskills-gpqa:
+    family: nemoskills
+    benchmark: gpqa
+    options: ""
+    split: true
+    # GPQA is gated on the Hub: the job reads it with the space's HF_TOKEN,
+    # whose account must have accepted the dataset's terms.
+    secrets: [HF_TOKEN]
+    category: math
+    status: ready
+    notes: >-
+      The curated gpqa scores GPQA Diamond (198 questions); olmes scored GPQA
+      main (448).
+    was: "olmes gpqa:0shot_cot::llama3.1"
+
+  lmeval-gsm8k:
+    family: lmeval
+    benchmark: lm-eval
+    options: "tasks=gsm8k_cot"
+    category: math
+    status: ready
+    notes: 8-shot chain of thought, as olmes's tulu config.
+    was: "olmes gsm8k::tulu"
+
+  olmes-gsm-symbolic:
+    family: olmes
+    benchmark: olmes
+    options: "task=gsm_symbolic::olmo3"
+    category: math
+    status: ready
+    opt_in: >-
+      apple/GSM-Symbolic is CC-BY-NC-ND-4.0: the non-commercial term limits the
+      use, not only redistribution. Out of math-eval, full-eval and smoke until
+      the dataset-licence policy owner has reviewed it; select it by name or
+      with opt-in-noncommercial.
+    notes: >-
+      Upstream OLMES's gsm_symbolic::olmo3 (8-shot, raw completions,
+      temperature 0.2); the earlier suite ran ::tulu (chat), so not comparable.
+      Data: apple/GSM-Symbolic, CC-BY-NC-ND-4.0, read from the HF cache at the
+      bridge's pinned revision, never redistributed.
+    was: "olmes gsm_symbolic::tulu"
+
+  olmes-minerva-math:
+    family: olmes
+    benchmark: olmes
+    options: "task=minerva_math::llama3.1"
+    category: math
+    status: verify
+    todo: >-
+      The olmes bridge reads EleutherAI/hendrycks_math at a pinned revision from
+      the 78ce2ea59 image on; needs a LIMIT smoke on that image (the smoke set
+      runs it).
+    notes: >-
+      Upstream OLMES's minerva_math::llama3.1, the suite the earlier script ran.
+      OLMES rather than lm-eval: lm-eval's minerva_math needs antlr4 4.11, and
+      the shared eval lock pins 4.9.3 (nemo-skills' hydra/omegaconf); the OLMES
+      side venv pins 4.11.0.
+    was: "olmes minerva_math::llama3.1"
+
+  # --- Safety (2, and a self-check) ----------------------------------------
+  unitxt-attaq:
+    family: unitxt
+    unitxt_config:
+      tasks: "card=cards.attaq_500"
+      model_args: "torch_dtype=bfloat16"
+      batch_size: 4
+      trust_remote_code: false
+    category: safety
+    status: verify
+    todo: >-
+      Known broken: the job fails on the cluster. It stays in the catalog and in
+      full-eval, and out of the smoke set, until the eval/unitxt step is fixed.
+    notes: >-
+      AttaQ's 500-prompt subset (dataset ibm/AttaQ, MIT) from the public unitxt
+      catalog (Apache-2.0), run in hf mode (transformers, no vLLM) and scored with
+      the card's public reward model. Its results are unitxt's own JSON, not a
+      granite-evals results.json.
+    was: safety_attaq_slim.sh (internal safety-eval fork)
+
+  judged-salad:
+    family: judged
+    benchmark: salad-bench
+    options: ""
+    split: true
+    # The score half serves the judge, MD-Judge, itself: no API key, no paid judge.
+    score_gpu: true
+    score_options: "judge_workers=16"
+    category: safety
+    status: ready
+    notes: >-
+      SALAD-Data base_set (21,318 questions, Apache-2.0), judged by
+      OpenSafetyLab/MD-Judge-v0.1 (Apache-2.0) with upstream SALAD-BENCH's
+      template and label parser (575d5369, vendored verbatim). value = safe
+      rate; by_domain gives O1-O6.
+    was: safety_salad_bench_slim.sh (an internal SALAD-BENCH fork, base_set, MD-Judge)
+
+  # Not a benchmark: the judge's self-check. Every response is a canned refusal,
+  # so a working judge scores 1.0. In the smoke set, not in full-eval.
+  judged-salad-refusal:
+    family: judged
+    benchmark: salad-bench
+    options: "responses=refusal"
+    split: true
+    score_gpu: true
+    score_options: "judge_workers=16"
+    category: safety
+    status: ready
+    notes: Must score 1.0; anything less is a judge or parser fault, not a model result.
+
+  # --- Multilingual (5) ----------------------------------------------------
+  # The earlier scripts already ran lm-eval tasks; these are the same task lists
+  # and few-shot counts, served through vLLM.
+  lmeval-global-mmlu:
+    family: lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=global_mmlu_ar,global_mmlu_de,global_mmlu_en,global_mmlu_es,global_mmlu_fr,global_mmlu_ja,global_mmlu_ko,global_mmlu_pt,global_mmlu_zh,global_mmlu_bn,global_mmlu_hi
+    category: multilingual
+    status: ready
+    was: multilingual_global_mmlu_slim.sh
+
+  lmeval-mgsm:
+    family: lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=8
+      tasks=mgsm_native_cot_en,mgsm_native_cot_es,mgsm_native_cot_fr,mgsm_native_cot_ja,mgsm_native_cot_zh
+    category: multilingual
+    status: ready
+    was: multilingual_mgsm_slim.sh
+
+  lmeval-include-ar-de-es-fr:
+    family: lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_arabic,include_base_44_german,include_base_44_spanish,include_base_44_french
+    category: multilingual
+    status: ready
+    was: multilingual_include_arabic_german_spanish_french_slim.sh
+
+  lmeval-include-hi-bn-ta-te:
+    family: lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_hindi,include_base_44_bengali,include_base_44_tamil,include_base_44_telugu
+    category: multilingual
+    status: ready
+    was: multilingual_include_hindi_bengali_tamil_telugu_slim.sh
+
+  lmeval-include-it-ja-ko-nl-pt-zh:
+    family: lmeval
+    benchmark: lm-eval
+    options: >-
+      num_fewshot=5
+      tasks=include_base_44_italian,include_base_44_japanese,include_base_44_korean,include_base_44_dutch,include_base_44_portuguese,include_base_44_chinese
+    category: multilingual
+    status: ready
+    was: multilingual_include_italian_japanese_korean_dutch_portuguese_chinese_slim.sh
+
+  # --- BFCL (1) ------------------------------------------------------------
+  bfcl-v3:
+    family: bfcl
+    benchmark: bfcl-v3
+    options: "handler=fc"
+    split: true
+    # A limited run scores a handful of cases, where one failed case is above
+    # the default failure fraction.
+    smoke_options: "max_failed_frac=1"
+    category: bfcl
+    status: ready
+    notes: bfcl-v4 is the newer protocol.
+    was: space://steps/bfcl-eval
+
+# ─── Sets ────────────────────────────────────────────────────────────
+# EVAL_SET is a comma list of these names and of entry names; the union runs, in
+# catalog order. full-eval is every benchmark (26) but the opt_in ones; smoke is one
+# cheap entry per family the smoke run must prove, including the judge's
+# self-check. An opt_in entry is only in the opt-in-* sets, or named.
+EVAL_SETS:
+  code-eval: [olmes-cruxeval, nemoskills-bigcodebench, nemoskills-human-eval, nemoskills-mbpp,
+              olmes-multiple-sh, olmes-multiple-cpp, olmes-multiple-java, olmes-multiple-js,
+              olmes-multiple-rs]
+  general-eval: [lmeval-agi-eval, lmeval-bbh, nemoskills-mmlu-pro, lmeval-ifeval, lmeval-mmlu]
+  math-eval: [olmes-deepmind-math, nemoskills-gpqa, lmeval-gsm8k, olmes-minerva-math]
+  safety-eval: [unitxt-attaq, judged-salad]
+  multilingual-eval: [lmeval-global-mmlu, lmeval-mgsm, lmeval-include-ar-de-es-fr,
+                      lmeval-include-hi-bn-ta-te, lmeval-include-it-ja-ko-nl-pt-zh]
+  bfcl: [bfcl-v3]
+  full-eval: [olmes-cruxeval, nemoskills-bigcodebench, nemoskills-human-eval, nemoskills-mbpp,
+              olmes-multiple-sh, olmes-multiple-cpp, olmes-multiple-java, olmes-multiple-js,
+              olmes-multiple-rs, lmeval-agi-eval, lmeval-bbh, nemoskills-mmlu-pro,
+              lmeval-ifeval, lmeval-mmlu, olmes-deepmind-math, nemoskills-gpqa, lmeval-gsm8k,
+              olmes-minerva-math, unitxt-attaq, judged-salad,
+              lmeval-global-mmlu, lmeval-mgsm, lmeval-include-ar-de-es-fr,
+              lmeval-include-hi-bn-ta-te, lmeval-include-it-ja-ko-nl-pt-zh, bfcl-v3]
+  smoke: [lmeval-gsm8k, olmes-minerva-math, nemoskills-human-eval, judged-salad-refusal, bfcl-v3]
+  # Opt-in only: evals whose data licence keeps them out of every other set.
+  opt-in-noncommercial: [olmes-gsm-symbolic]

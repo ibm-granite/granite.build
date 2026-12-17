@@ -3,7 +3,7 @@
 """Contract tests for step-template.yaml.
 
 Scope note: the source-delivery half of this template is spliced VERBATIM from
-distill-tokenizer-align, and
+tokenizer-align, and
 ``steps/train/distill/tokenizer-align/skypilot/test/test_source_contract.py`` asserts that
 every ported step's copy is byte-identical to it. That step's own suite asserts the
 region is *correct*. So this file does not re-assert those twelve properties — it would
@@ -74,8 +74,8 @@ class TestRunScriptIsValidShell:
 
 
 class TestLauncher:
-    def test_lsf_only(self, step):
-        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["lsf", "slurm"]
+    def test_slurm_subtype(self, step):
+        assert step["environment_configs"]["Skypilot"]["subtypes"] == ["slurm"]
 
     def test_runs_in_a_prebuilt_registry_image(self, launcher):
         assert launcher["image_id"].startswith("docker:")

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from datetime import datetime
+from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -20,6 +21,8 @@ class User(BaseModel):
     email: str = ""
     auth_provider: str = "github"
     gbserver_created_at: datetime = Field(default_factory=get_time)
+    # The token's exp, if any; caps how long the auth cache reuses this user.
+    token_expires_at: Optional[datetime] = None
 
     @field_validator("email", mode="before")
     @classmethod

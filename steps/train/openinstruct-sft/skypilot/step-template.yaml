@@ -11,14 +11,42 @@ config:
     # downstream target reads the model, set shared storage here and use the same
     # path in the output's env:/// uri.
     output_path: ""
+    # Rungs: also save a servable Hugging Face model at these points of the run,
+    # "epoch:<N>[,<N>...]" (after N completed epochs, counted from 1) or
+    # "step:<N>[,<N>...]" (after optimizer step N), and register each one MID-RUN,
+    # as soon as it is written and finalized, as the output <output>_epoch_<N> or
+    # <output>_step_<N> (e.g. model_epoch_2). Declare one such output per rung on
+    # the target (env://{{ binding.path }}): a target bound to it dispatches while
+    # training continues. A rung past the end of the run (epoch above
+    # num_train_epochs, step above max_train_steps) fails before training starts;
+    # a declared rung that is never registered fails the step. Empty: only the
+    # final model.
+    hf_rungs: ""
+    # Where the rungs go, one epoch_<N> / step_<N> dir each, cleared at the start
+    # of every run. Empty = <output_path>.rungs. Must not overlap output_path or
+    # the base model.
+    rungs_path: ""
+    # Seconds between the rung watcher's sweeps. The monitor's log retrieval
+    # interval (log_retrieval_interval_seconds) is the other half of the latency.
+    rung_watch_interval_seconds: 60
     # HF dataset id -> fraction (<= 1.0) or sample count, rendered as
-    # --dataset_mixer_list <id> <value> ... . Exactly one of this or a bound
-    # `dataset` input supplies the training data.
+    # --dataset_mixer_list <id> <value> ... . Exactly one of this, a bound
+    # `dataset` input or a bound `tokenized_dataset` input supplies the training
+    # data.
     dataset_mixer_list: {}
     dataset_mixer_list_splits: ["train"]
     # A file under the image's /opt/open-instruct/configs/ds_configs/. Empty =
     # plain accelerate (no DeepSpeed).
     deepspeed_config: "stage3_no_offloading_accelerate.conf"
+    # An accelerate config file under the image's /opt/openinstruct-sft/accelerate/
+    # (fsdp_full_shard.yaml: FSDP full sharding, the hybrid Mamba models' setup),
+    # passed as accelerate launch --config_file. Set deepspeed_config to "" with it.
+    accelerate_config: ""
+    # The absolute path of a chat template file on the node (a Jinja file), passed as
+    # --chat_template_name: the template the training rows are formatted with and
+    # saved with the model. Empty = the base model's own template (or
+    # args.chat_template_name, one of upstream's built-in names).
+    chat_template_path: ""
     mixed_precision: "bf16"
     # Any other finetune.py flag, rendered as --<key> <value>: a list becomes
     # repeated values, a bool true/false, null is omitted. Flags the step sets
@@ -56,12 +84,20 @@ inputs:
     dataset:
       type: dataset
       accept: [uri, binding]
+    # Already-tokenized training data: a dataset saved with datasets.save_to_disk
+    # whose rows hold input_ids, attention_mask and labels. Passed as
+    # --tokenized_data; no tokenization runs.
+    tokenized_dataset:
+      type: dataset
+      accept: [uri, binding]
 outputs:
   allow_unknown: true
   optional:
     # Registered under openinstruct_sft_config.output (default `model`).
     model:
       type: model
+    # With hf_rungs, one more output per rung, <output>_epoch_<N> or
+    # <output>_step_<N>, which the target declares itself (allow_unknown).
 
 environment_configs:
   Skypilot:
@@ -90,10 +126,12 @@ environment_configs:
             {#- gb-include macros/validate.j2 -#}
             {%- set c = config.openinstruct_sft_config %}
             {%- set b = bindings if bindings is defined else {} %}
-            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}) }}
+            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}, "tokenized_dataset" in b) }}
             bash /opt/openinstruct-sft/openinstruct_sft_guard.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
-              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}'
+              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
+              --tokenized-dataset '{{ q(b.tokenized_dataset.binding.path if "tokenized_dataset" in b else "") }}' \
+              --chat-template '{{ q(c.chat_template_path) }}'
             bash /opt/openinstruct-sft/openinstruct_sft_setup.sh
           # Each block is filled on its own (no shared Jinja scope across YAML
           # keys), so both pull in the macros; make space / make publish-step
@@ -106,28 +144,41 @@ environment_configs:
             {#- gb-include macros/validate.j2 -#}
             {%- set c = config.openinstruct_sft_config %}
             {%- set b = bindings if bindings is defined else {} %}
-            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}) }}
+            {{- validate(c, "dataset" in b, config.get("launcher_config") or {}, "tokenized_dataset" in b) }}
             {%- set ce = c.clearml_enabled | string | lower %}
             {%- set clearml_mode = "on" if ce in ["true", "on", "1"] else ("off" if ce in ["false", "off", "0"] else "auto") %}
             bash /opt/openinstruct-sft/openinstruct_sft_guard.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
-              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}'
+              --dataset '{{ q(b.dataset.binding.path if "dataset" in b else "") }}' \
+              --tokenized-dataset '{{ q(b.tokenized_dataset.binding.path if "tokenized_dataset" in b else "") }}' \
+              --chat-template '{{ q(c.chat_template_path) }}'
             bash /opt/openinstruct-sft/openinstruct_sft_run.sh \
               --base-model '{{ q(b.base_model.binding.path if "base_model" in b else "") }}' \
               --output-id '{{ q(c.output) }}' \
               --output-path '{{ q(c.output_path if c.output_path else "./model_output") }}' \
               --mixed-precision '{{ q(c.mixed_precision) }}' \
               --deepspeed-config '{{ q(c.deepspeed_config) }}' \
+              --accelerate-config '{{ q(c.accelerate_config) }}' \
               --clearml-mode '{{ clearml_mode }}' \
               --clearml-project '{{ q(c.clearml_project) }}' \
               --clearml-task '{{ q(c.clearml_task_name) }}' \
+              --hf-rungs '{{ q(c.hf_rungs | default("", true) | string | replace(" ", "")) }}' \
+              --rungs-path '{{ q(c.rungs_path | default("", true)) }}' \
+              --rung-watch-interval '{{ q(60 if c.rung_watch_interval_seconds is not defined or c.rung_watch_interval_seconds is none else c.rung_watch_interval_seconds) }}' \
               -- \
+              {%- if "tokenized_dataset" in b %}
+              '--tokenized_data' '{{ q(b.tokenized_dataset.binding.path) }}' \
+              {%- else %}
               {%- if "dataset" in b %}
               '--dataset_mixer_list' '{{ q(b.dataset.binding.path) }}' '1.0' \
               {%- else %}
               '--dataset_mixer_list' {% for k, v in c.dataset_mixer_list.items() %}'{{ q(k) }}' '{{ q(v) }}' {% endfor %}\
               {%- endif %}
               '--dataset_mixer_list_splits' {% for s in c.dataset_mixer_list_splits %}'{{ q(s) }}' {% endfor %}\
+              {%- endif %}
+              {%- if c.chat_template_path %}
+              '--chat_template_name' '{{ q(c.chat_template_path) }}' \
+              {%- endif %}
               {{ render_args(c.args) }}
     monitors:
       skypilot_monitor:

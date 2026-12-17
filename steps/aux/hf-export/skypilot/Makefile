@@ -1,4 +1,4 @@
-# hf-export step for the SkyPilot environment (SLURM and LSF).
+# hf-export step for the SkyPilot environment (SLURM).
 #
 # Packages one checkpoint-N of an HF Trainer / accelerate run into a self-contained,
 # downloadable HuggingFace model directory. Builds its own small CPU image from the
@@ -19,6 +19,20 @@ REGISTRY ?= quay.io/granitebuild
 IMAGE_NAME ?= steps/aux/hf-export
 IMAGE_VERSION ?= 7fa2c207
 UV_LOCK ?= uvx --from uv==0.13.6 uv
+
+# `make test` stays offline by default. The SLURM build test
+# (test/slurm-templated/, `templated_cluster`-marked) submits a real cluster job, so it is
+# deselected with `not templated_cluster` unless asked for. Opt in with
+# `make test STEP_PYTEST_MARK_EXPR=` (or STEP_PYTEST_MARK_EXPR=templated_cluster for only
+# the cluster test). Set BEFORE the include: common.mk also uses `?=`, so this
+# value wins. The expression is bare (no `-m`): common.mk passes it as
+# `-m "$(STEP_PYTEST_MARK_EXPR)"` ahead of PYTEST_ARGS, so `make test
+# PYTEST_ARGS='-k ...'` can narrow the run without dropping the filter, and an
+# explicit `-m` in PYTEST_ARGS replaces it (pytest keeps the last `-m`). Named
+# STEP_PYTEST_MARK_EXPR rather than PYTEST_MARKERS so an exported root-Makefile
+# PYTEST_MARKERS (a bare expression for the repo-root suites) cannot leak into
+# this step's pytest argv.
+STEP_PYTEST_MARK_EXPR ?= not templated_cluster
 
 include ../../../common.mk
 

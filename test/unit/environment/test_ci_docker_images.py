@@ -47,7 +47,7 @@ def test_kube_image_fixture_matches_manifest():
     build = yaml.safe_load(
         (
             MANIFEST.parent
-            / "integration/standalone/buildrunner/skypilot_kube/1step-image/build.yaml"
+            / "integration/buildrunner/skypilot_kube/1step-image/build.yaml"
         ).read_text()
     )
     step = build["granite.build"]["targets"]["image-run"]["steps"][0]

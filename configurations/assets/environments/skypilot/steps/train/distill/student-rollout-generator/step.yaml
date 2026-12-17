@@ -4,7 +4,7 @@ version: 1.0.0
 # training target can reach it.
 #
 # WHY THIS EXISTS. On-policy GOLD needs vLLM serving the student while trainers
-# train against it. distill-gold can already do that by carving the LAST N nodes
+# train against it. logit-distill can already do that by carving the LAST N nodes
 # out of its own allocation, which is what the reference launcher does — but that
 # shape has three problems the launcher solves in bash and a step cannot: the
 # server's address is only known at run time, the trainer must wait on the
@@ -18,13 +18,17 @@ version: 1.0.0
 #
 # The trainer pushes updated student weights to the server over NCCL, not HTTP
 # (the reference launcher's VLLM_NCCL_COORDINATOR_PORT), so a separate target means
-# a NCCL process group spanning two allocations. LSF build 9973e766 (the since-retired
-# gold-onpolicy-smoke recipe) showed that works: all 362 parameter tensors synced
-# across the two allocations, and the teardown target ended the server. It has not
-# yet run on SLURM.
+# a NCCL process group spanning two allocations. A smoke run of the since-retired
+# gold-onpolicy-smoke recipe (2026-09-15) showed that works on a non-SLURM (LSF)
+# cluster: all 362 parameter tensors synced across the two allocations, and the
+# teardown target ended the server. On SLURM the step passed a one-off manual run
+# on 2026-12-08 — a single-node, single-GPU server that passed its health gate,
+# published its URL and cluster name, and was torn down by the teardown target.
+# There is no build test for this step in the repo, so the cross-allocation NCCL
+# path has so far run only on that non-SLURM cluster.
 #
-# Division of labour, as in distill-gold: SkyPilot's LSF provisioner owns bsub,
-# enroot and the node topology; deps AND the server code (now
+# Division of labour, as in logit-distill: SkyPilot's provisioner owns job
+# submission, the container runtime and the node topology; deps AND the server code (now
 # gb_steps_post_training.distillation.run_vllm_serve) come from the shared GPU
 # image, same baked-in source every GPU distillation step uses — see
 # steps/train/distill/src/VENDORED.md.
@@ -32,7 +36,7 @@ type: SERVICE
 config:
   # No code_config: run_vllm_serve.py is baked into the shared GPU image
   # (steps/train/distill/images/gpu/Dockerfile COPYs steps/train/distill/src/, pinned
-  # a5d59bc45524a8d75706e20d44ae1a254f273f23), same as distill-gold, rather than
+  # a5d59bc45524a8d75706e20d44ae1a254f273f23), same as logit-distill, rather than
   # cloned at job-launch time. This step is single-node (a SERVICE, not a
   # multi-node training job), so there was never a clone-guard race to avoid here
   # either way — baking it in just drops the clone's network round-trip from
@@ -64,10 +68,13 @@ config:
     # Set it when a leak would be expensive. Teardown targets are gated on the
     # CONSUMER's output artifact (`binding: <train>.checkpoint`), which a failed
     # consumer never emits, and gbserver's schema has no on-failure semantics — so
-    # a crashed trainer strands this server. LSF SERVICE clusters never autostop
-    # either (skypilot.py:1817 passes autostop=None for the SSH/HPC clouds), so
-    # nothing underneath reclaims it. Build d77546a9 held 8 H100s that way until
-    # they were downed by hand. This is the backstop, not the normal path.
+    # a crashed trainer strands this server. Clusters on this step's
+    # SSH-provisioned HPC cloud never autostop either — the skypilot launch
+    # path passes idle_minutes_to_autostop=None for slurm
+    # (_SSH_HPC_CLOUDS in src/gbserver/environment/skypilot.py), whatever the
+    # target's type — so nothing underneath reclaims it. A stranded run once
+    # held 8 H100s that way until they were downed by hand. This is the
+    # backstop, not the normal path.
     max_lifetime_seconds: 0
     # A file on a filesystem the trainer's nodes share, whose appearance means the
     # trainer failed. EMPTY (default) = off, and nothing below renders. Set it to the
@@ -101,12 +108,12 @@ outputs:
   optional:
     # The URL, as a mem:// binding. mem:// and NOT env://: env:// would run the
     # value through filesystem-path normalisation and mangle http://host:8001 to
-    # /http:/host:8001, which is the bug recipes/granite4-350m/lsf/bcb-server
-    # still demonstrates.
+    # /http:/host:8001, a bug some older recipes still demonstrate.
     vllm_url:
       type: dataset
-    # For the teardown target: LSF SERVICE clusters never autostop and never get a
-    # terminal-status cleanup, so without this the allocation leaks.
+    # For the teardown target: SERVICE clusters on this step's SSH-provisioned
+    # HPC cloud (slurm) never autostop and never get a terminal-status
+    # cleanup, so without this the allocation leaks.
     cluster_name:
       type: dataset
 
@@ -116,7 +123,6 @@ environment_configs:
     # (compute_config, this launcher's config, or the build's launcher_config).
     single_node: true
     subtypes:
-      - lsf
       - slurm
     default_launcher: vllm
     launchers:
@@ -125,7 +131,7 @@ environment_configs:
         monitors:
           - skypilot_monitor
         config:
-          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/gpu:534644e8"
+          image_id: "docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a"
           resources: {}
           envs:
             # The SLURM executor runs the task under `env -u PYTHONPATH` and without
@@ -215,7 +221,7 @@ environment_configs:
 
             # The address to advertise. A hostname is not enough: the consumer is
             # in a DIFFERENT allocation, so this must resolve from there. Prefer
-            # the IP, resolved the way distill-gold resolves MASTER_ADDR (/etc/hosts,
+            # the IP, resolved the way logit-distill resolves MASTER_ADDR (/etc/hosts,
             # then getent), because that is the validated path on this cluster.
             HOST="$(hostname)"
             ADDR="$(grep -w "$HOST" /etc/hosts 2>/dev/null | awk '{print $1; exit}')"

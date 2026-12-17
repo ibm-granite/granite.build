@@ -1,4 +1,4 @@
-# officeqa-full on BlueVela (SkyPilot / SLURM), officeqa family image.
+# officeqa-full on SkyPilot/SLURM, officeqa family image.
 #
 # Data: huggingface.co/datasets/databricks/OfficeQA @ 763a8366abf2a3605c381d53586d844dc60fa756
 # — the 246 officeqa_full.csv questions plus the parsed U.S. Treasury Bulletin
@@ -46,8 +46,8 @@ HF_HOME: ""
 # (the tag defaults to the building checkout's git short SHA), then repoint here. The family image adds
 # only pandas and lxml (both BSD-3) on top of granite-evals, so any officeqa image
 # tag is license-clean to redistribute; the gated dataset is never baked in.
-IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:136b0f80"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:136b0f80"
+IMAGE: "quay.io/granitebuild/steps/eval/officeqa/images/gpu:e0f48662"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/officeqa/images/cpu:e0f48662"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -60,11 +60,17 @@ OPTIONS: ""
 TENSOR_PARALLEL_SIZE: 1
 
 # ─── Cluster ──────────────────────────────────────────────────────────
-ENVIRONMENT_URI: "space://environments/skypilot/slurm/bluevela"
-CLUSTER: "bluevela"
-QUEUE: "gpu-mid"
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm).
+# Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

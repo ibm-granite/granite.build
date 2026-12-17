@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Download the Hugging Face datasets the eval benchmarks read into an HF cache.
+"""Download the Hugging Face datasets the eval benchmarks read (and the one judge
+model salad-bench serves itself, MD-Judge) into an HF cache.
 
 Run it once on a node with internet access (a laptop or login node), pointing
 --hf-home at the directory the environment mounts into the eval containers as
@@ -149,6 +150,28 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
         "0c096becbc75bb12065c8059a53960c7f0d4d35c",
         "judged",
     ),
+    "salad-bench": (
+        "OpenSafetyLab/Salad-Data",
+        "d21a325e276a99bd69b1fbb8aa51a9f249486b72",
+        "judged",
+        ("base_set.json",),
+    ),
+    # A model, not a dataset (REPO_TYPES): salad-bench's judge, which its score
+    # phase serves with vLLM from this snapshot (salad_bench.py JUDGE_REPO).
+    "salad-bench-judge": (
+        "OpenSafetyLab/MD-Judge-v0.1",
+        "993302ce502a634b64a1cb8be95b6729d4d27b13",
+        "judged",
+    ),
+    # The problems nemoskills' BigCodeBench grader (bigcodebench_grader.py) writes
+    # for bigcodebench's evaluator: tests and canonical solutions, split v0.1.4.
+    # Apache-2.0. ns's own prepare reads the same dataset at the recipe's pin.
+    "bigcodebench": (
+        "bigcode/bigcodebench",
+        "b74c0d0bf70d2c0bc459be537895cca163007f1a",
+        "nemoskills",
+        ("data/v0.1.4-*", "README.md"),
+    ),
     "swebench-verified": (
         "SWE-bench/SWE-bench_Verified",
         "78f471bf655a3137b2e8a75af1501690ec009ec3",
@@ -195,7 +218,61 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
             "NOTICE",
         ),
     ),
+    # The olmes bridge's HF reads (olmes/src/olmes.py DATASET_PINS): OLMES's own
+    # task configs name no revision, so the bridge pins them. GSM-Symbolic is
+    # CC-BY-NC-ND-4.0 (read, never redistributed); MultiPL-E fetches only the
+    # HumanEval translation the entry names; CRUXEval and MATH (minerva_math)
+    # are MIT.
+    "cruxeval": (
+        "cruxeval-org/cruxeval",
+        "b96af0450242eb4da433032b90998f25588a5d0f",
+        "olmes",
+    ),
+    "minerva-math": (
+        "EleutherAI/hendrycks_math",
+        "21a5633873b6a120296cce3e2df9d5550074f4a3",
+        "olmes",
+    ),
+    "gsm-symbolic": (
+        "apple/GSM-Symbolic",
+        "93b5b3758d9d9841ffe81d6cd2ae2b030685b078",
+        "olmes",
+    ),
+    "multipl-e-sh": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-sh/*", "README.md"),
+    ),
+    "multipl-e-cpp": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-cpp/*", "README.md"),
+    ),
+    "multipl-e-java": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-java/*", "README.md"),
+    ),
+    "multipl-e-js": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-js/*", "README.md"),
+    ),
+    "multipl-e-rs": (
+        "nuprl/MultiPL-E",
+        "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+        "olmes",
+        ("humaneval-rs/*", "README.md"),
+    ),
 }
+
+# Entries that are not dataset repos (default "dataset"): snapshot only, never
+# load_dataset'ed (--config is refused for them).
+REPO_TYPES: dict[str, str] = {"salad-bench-judge": "model"}
 
 # benchmark id -> the configs its reader passes to datasets.load_dataset (None:
 # the default config), each prepared at the entry's pinned revision (see the
@@ -212,8 +289,12 @@ DATASETS: dict[str, tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]]
 #     subset=default)
 #   lm-eval reads: mmlu-prox-lite (chat_if.py OFFICIAL_LANGUAGES), include-44
 #     (include.py LANGUAGES, all 44)
+#   OLMES reads (inside the olmes side venv, datasets 5.0.1 like the job's): the
+#     task configs' dataset_name (gsm_symbolic: main; multipl_e: humaneval-<lang>;
+#     cruxeval: none; minerva_math: the seven MATH_TASK_TYPES subjects)
 # Not listed (snapshot only): officeqa (snapshot_download), mcpatlas and
-# fortress (hf_hub_download of one pinned file), terminal-bench-2.1
+# fortress and salad-bench (hf_hub_download of one pinned file), salad-bench-judge
+# (a model snapshot), terminal-bench-2.1
 # (snapshot_download into a local_dir, which offline never reads the cache
 # for: tbench cannot run under hf_offline).
 LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
@@ -297,6 +378,23 @@ LOAD_CONFIGS: dict[str, tuple[str | None, ...]] = {
     "swebench-verified": (None,),
     "swebench-multilingual": (None,),
     "swebench-pro": ("default",),
+    "bigcodebench": (None,),
+    "gsm-symbolic": ("main",),
+    "multipl-e-sh": ("humaneval-sh",),
+    "multipl-e-cpp": ("humaneval-cpp",),
+    "multipl-e-java": ("humaneval-java",),
+    "multipl-e-js": ("humaneval-js",),
+    "multipl-e-rs": ("humaneval-rs",),
+    "cruxeval": (None,),
+    "minerva-math": (
+        "algebra",
+        "counting_and_probability",
+        "geometry",
+        "intermediate_algebra",
+        "number_theory",
+        "prealgebra",
+        "precalculus",
+    ),
 }
 
 # The shared core lives in src/core/; each family's modules in <family>/src/.
@@ -320,6 +418,11 @@ def check_pins() -> list[str]:
         )
         if repo not in text or rev not in text:
             problems.append(f"{bench}: {repo}@{rev} not found in {fam}/src or src/core")
+    problems += [
+        f"{bench}: REPO_TYPES entry has no DATASETS pin"
+        for bench in REPO_TYPES
+        if bench not in DATASETS
+    ]
     problems += [
         f"{bench}: LOAD_CONFIGS entry has no DATASETS pin"
         for bench in LOAD_CONFIGS
@@ -371,11 +474,18 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"unknown benchmark(s) {unknown}; known: {sorted(DATASETS)}")
     if args.config and len(chosen) != 1:
         ap.error("--config needs exactly one --benchmark")
+    if args.config and chosen[0] in REPO_TYPES:
+        ap.error(
+            f"--config does not apply to {chosen[0]}: a {REPO_TYPES[chosen[0]]} repo, "
+            "snapshotted, not loaded with load_dataset"
+        )
     if args.list:
         for b in chosen:
             repo, rev, fam = DATASETS[b][:3]
             n = len(LOAD_CONFIGS.get(b, ()))
             how = f"snapshot + {n} load_dataset config(s)" if n else "snapshot"
+            if b in REPO_TYPES:
+                how = f"{REPO_TYPES[b]} {how}"
             print(f"{b:24s} {fam:11s} {repo}@{rev[:12]}  {how}")
         return 0
     if not args.hf_home:
@@ -395,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             path = snapshot_download(
                 repo_id=repo,
-                repo_type="dataset",
+                repo_type=REPO_TYPES.get(b, "dataset"),
                 revision=rev,
                 token=os.environ.get("HF_TOKEN"),
                 allow_patterns=patterns,

@@ -265,12 +265,12 @@ Verified combinations (method × `distributed`):
 
 | | ddp | fsdp | deepspeed |
 |---|---|---|---|
-| lora | render-tested | e2e (BlueVela) | render-tested |
-| qlora | e2e (aws) | probe-tested (BlueVela) | e2e (BlueVela) |
+| lora | render-tested | e2e (SLURM) | render-tested |
+| qlora | e2e (aws) | probe-tested (SLURM) | e2e (SLURM) |
 | alora | e2e (aws) | render-tested | render-tested |
 
-`e2e` means a real build on that cluster trained and registered an adapter with
-weights; `probe-tested` means a 2-step run on that cluster's GPUs with the step's
+`e2e` means a real build on that endpoint trained and registered an adapter with
+weights; `probe-tested` means a 2-step run on that endpoint's GPUs with the step's
 scripts saved an adapter with weights, outside a build test; `render-tested` means
 covered by render and unit tests only.
 
@@ -380,11 +380,11 @@ The adapter is written to `<output_path>.partial` first. It is moved to
 ## Running on SLURM
 
 The same step runs on a SkyPilot SLURM endpoint (for example
-`space://environments/skypilot/slurm/bluevela`). What differs from a cloud
+`space://home/environments/skypilot-slurm`). What differs from a cloud
 endpoint:
 
 - **The image is cached automatically.** SLURM environments with a `slurm_image_cache`
-  block (`bluevela` has one) import the step's registry image once into a shared
+  block (the `skypilot-slurm` template has one) import the step's registry image once into a shared
   `.sqsh` and launch every later run from it. The first run on a cold cache imports
   it in a CPU job before the GPU job starts (this image is about 17 GB); later runs
   start the container in seconds. No manual `enroot` import and no `image_id`
@@ -398,13 +398,18 @@ endpoint:
   ```yaml
   launcher_config:
     resources:
-      accelerators: "H200:2"
+      accelerators: "{{ environment.variables.GPU_TYPE }}:2"
       memory: "128"
   ```
 
 - **Match the partition's GPU type.** `accelerators` becomes a typed GRES request
-  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that any
-  environment-wide constraint allows (`bluevela` pins `h200`).
+  (`--gres=gpu:<type>:<count>`). Use a type the partition has and that the
+  partition's GPU constraint allows. Environments created from the `skypilot-slurm`
+  template define `GPU_TYPE`, the GPU model that the environment's GPU partition
+  and its constraint schedule jobs on, so request
+  `accelerators: "{{ environment.variables.GPU_TYPE }}:<count>"`. In an
+  environment that does not define `GPU_TYPE`, use the partition's GPU type
+  literally (for example `H200:<count>`).
 - **Inputs are staged by their own steps.** SLURM endpoints stage `hf://` inputs
   with separate hfpull jobs onto shared storage, so a build shows one extra step per
   `hf://` input.

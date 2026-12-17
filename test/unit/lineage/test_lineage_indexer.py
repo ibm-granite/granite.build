@@ -22,10 +22,10 @@ _NO_ARTIFACTS = SimpleNamespace(get_by_uuid=lambda uuid: None)
 def _standalone_by_default():
     """Most tests here exercise scanning, which only runs unseeded in standalone.
 
-    Pinned so the suite means the same under any GB_ENVIRONMENT; the tests about
+    Pinned so the suite means the same in any server mode; the tests about
     the non-standalone rule patch ``is_standalone`` themselves, inside this.
     """
-    with patch.object(idx, "is_standalone", return_value=True):
+    with patch.object(idx, "is_standalone_server", return_value=True):
         yield
 
 
@@ -127,7 +127,7 @@ def _project(monkeypatch):
 @pytest.mark.parametrize("standalone", [True, False])
 def test_source_follows_provider_in_every_mode(standalone, provider, expected):
     with (
-        patch("gbcommon.types.gbenvconfig.is_standalone", return_value=standalone),
+        patch.object(idx, "is_standalone_server", return_value=standalone),
         patch.object(idx, "_resolve_lineage_provider", return_value=provider),
     ):
         assert idx.resolve_indexer_source() == expected
@@ -530,7 +530,7 @@ def test_seed_all_writes_the_from_beginning_mark_and_scans_unfiltered():
     storage = _storage()
     assert ix.seed_if_absent(storage, "all") is True
     assert _checkpoint(storage)["timestamp"] == "1970-01-01T00:00:00Z"
-    with patch.object(idx, "is_standalone", return_value=False):
+    with patch.object(idx, "is_standalone_server", return_value=False):
         ix.scan_once(storage)
     # A full read, not a $gte filter on the sentinel date.
     assert "createdAt" not in (api.runs.call_args.kwargs.get("filters") or {})
@@ -864,7 +864,7 @@ def test_outside_standalone_no_checkpoint_indexes_nothing_until_seeded():
     jobs = [_job_record("j1", "2026-01-01T00:00:00.000000+00:00")]
     ix, storage, kv, writer = _job_indexer(jobs)
     with (
-        patch.object(idx, "is_standalone", return_value=False),
+        patch.object(idx, "is_standalone_server", return_value=False),
         patch.object(idx.logger, "info") as info,
     ):
         assert ix.scan_once(storage) == 0
@@ -884,14 +884,14 @@ def test_in_standalone_no_checkpoint_still_indexes_everything():
         _job_record("j2", "2026-01-02T00:00:00.000000+00:00"),
     ]
     ix, storage, _, _ = _job_indexer(jobs)
-    with patch.object(idx, "is_standalone", return_value=True):
+    with patch.object(idx, "is_standalone_server", return_value=True):
         assert ix.scan_once(storage) == 2
 
 
 def test_the_from_beginning_mark_is_a_full_read():
     ix, storage, _, _ = _job_indexer([])
     ix.seed_if_absent(storage, "all")
-    with patch.object(idx, "is_standalone", return_value=False):
+    with patch.object(idx, "is_standalone_server", return_value=False):
         ix.scan_once(storage)
     read = storage.lineage_job_storage.get_recorded_after
     assert read.call_args.args[0] is None  # no cutoff
@@ -901,7 +901,7 @@ def test_the_from_beginning_mark_is_a_full_read_without_keyset():
     ix, storage, _, _ = _job_indexer([], keyset=False)
     ix.seed_if_absent(storage, "all")
     with (
-        patch.object(idx, "is_standalone", return_value=False),
+        patch.object(idx, "is_standalone_server", return_value=False),
         patch.object(ix, "_keys_since", return_value=[]) as since,
     ):
         ix.scan_once(storage)
@@ -915,7 +915,7 @@ def test_standalone_indexer_honours_a_seeded_and_a_forced_checkpoint():
     )
     with (
         page,
-        patch.object(idx, "is_standalone", return_value=True),
+        patch.object(idx, "is_standalone_server", return_value=True),
         patch.object(idx, "_resolve_lineage_provider", return_value="none"),
     ):
         assert ix.seed_if_absent(storage, _ts(2)) is True
@@ -988,6 +988,24 @@ def test_wandb_api_is_fresh_per_scan(monkeypatch):
     first, second = ix._wandb_api(), ix._wandb_api()
     assert first is not second
     fake.login.assert_called_once()
+
+
+def test_wandb_login_skips_the_network_check(monkeypatch):
+    """Newer wandb verifies the key over the network at login by default and
+    raises on an unreachable host; the indexer keeps the earlier no-verify login."""
+    import sys
+
+    from gbserver.types.constants import (
+        GBSERVER_WANDB_API_KEY,
+        GBSERVER_WANDB_BASE_URL,
+    )
+
+    fake = SimpleNamespace(login=MagicMock(), Api=MagicMock())
+    monkeypatch.setitem(sys.modules, "wandb", fake)
+    idx.WandBLineageIndexer(sink=MagicMock())._wandb_api()
+    fake.login.assert_called_once_with(
+        key=GBSERVER_WANDB_API_KEY, host=GBSERVER_WANDB_BASE_URL, verify=False
+    )
 
 
 def test_index_storage_error_propagates_instead_of_advancing():

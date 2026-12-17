@@ -15,10 +15,10 @@ bash build and assert ONLY the final build status for three scenarios:
 
 The build runs in STANDALONE mode against the repo's ``configurations/spaces/local``
 space via the ``--space-dir`` option. The test extends
-``AbstractSingletonStorageUsingTest`` so each test method gets a unique admin-table
-prefix (dropped in teardown); that same prefix is handed to the subprocess via the
-root ``--gb-admin-table-prefix`` flag, so the parent and the build-runner share the
-same prefixed SQLite tables. The parent therefore:
+``AbstractIsolatedSqliteStorageTest`` so each test method gets a unique admin-table
+prefix in a private temp db (discarded in teardown); that same prefix is handed to
+the subprocess via the root ``--gb-admin-table-prefix`` flag, so the parent and the
+build-runner share the same prefixed SQLite tables. The parent therefore:
 
 * pre-registers the local space (as ``public``) in storage — ``load_build`` resolves
   the build's space by name, so it must exist before the runner starts; and
@@ -32,18 +32,13 @@ import os
 import shutil
 import signal
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
 import pytest
-from libgbtest.utils import AbstractSingletonStorageUsingTest
+from libgbtest.utils import AbstractIsolatedSqliteStorageTest
 
-from gbserver.storage.singleton_storage import reset_admin_storage
-from gbserver.storage.sql.engine_cache import get_singleton_engine_cache
-from gbserver.storage.sqlite.storage_factory import SqliteStorageFactory
-from gbserver.storage.storage_factory import StorageFactory
 from gbserver.storage.stored_build import StoredBuild
 from gbserver.storage.stored_space import StoredSpace
 from gbserver.types.constants import (
@@ -91,39 +86,26 @@ pytestmark = [
 ]
 
 
-class TestBuildRunnerCliSignals(AbstractSingletonStorageUsingTest):
+class TestBuildRunnerCliSignals(AbstractIsolatedSqliteStorageTest):
     """Drive the real build-runner CLI and assert the persisted build status.
 
     Uses SQLite storage so the parent and the STANDALONE subprocess share one
     backend. The base class supplies the per-method table prefix (handed to the
-    subprocess via ``--gb-admin-table-prefix``) and the storage handle used to
-    register the space and read the final status. GB_HOME_DIR is isolated to a
-    private temp db per test; teardown discards that whole db (rmtree) rather than
-    dropping tables one-by-one, because DROP TABLE wedges on a SQLite file the
-    subprocess wrote to concurrently (a FileLock/lock interaction the base class's
-    per-table teardown loop cannot clear).
+    subprocess via ``--gb-admin-table-prefix``), the storage handle used to
+    register the space and read the final status, and a private temp GB_HOME_DIR
+    per test whose whole db is discarded in teardown (DROP TABLE wedges on a
+    SQLite file the subprocess wrote to concurrently).
     """
 
-    @classmethod
-    def _get_storage_factory(cls) -> StorageFactory:
-        """Force SQLite so this process shares a backend with the subprocess."""
-        return SqliteStorageFactory()
+    _gb_home_prefix = "gb_cli_sig_"
 
     def setup_method(self, method):
         """Set up the prefixed storage and register the local space as 'public'.
 
-        Isolates GB_HOME_DIR to a private temp dir *before* the base class builds
-        the SQLite storage, so this test uses its own db rather than the shared
-        ``~/.granite.build`` one (which a running ``gbserver standalone`` server
-        could otherwise hold locked, deadlocking teardown's DROP TABLE). Beyond
-        the base setup (unique prefix + empty tables), it records the prefix to
-        pass to the subprocess and registers the local space so the CLI's
-        ``load_build`` can resolve it by name.
+        Beyond the base setup (isolated GB_HOME_DIR, unique prefix, empty tables),
+        it records the prefix to pass to the subprocess and registers the local
+        space so the CLI's ``load_build`` can resolve it by name.
         """
-        self._prev_gb_home = os.environ.get("GB_HOME_DIR")
-        self._gb_home = tempfile.mkdtemp(prefix="gb_cli_sig_")
-        os.environ["GB_HOME_DIR"] = self._gb_home
-
         super().setup_method(method)
         table = self.storage.build_storage.get_table_name()
         assert table.endswith(GB_BUILDS_TABLE_NAME)
@@ -133,30 +115,9 @@ class TestBuildRunnerCliSignals(AbstractSingletonStorageUsingTest):
                 StoredSpace(
                     name=PUBLIC_SPACE_NAME,
                     git_repo_uri=f"file://{_SPACE_DIR}",
-                    lakehouse_namespace="",
                 )
             ]
         )
-
-    def teardown_method(self, method):
-        """Discard the whole isolated db and restore GB_HOME_DIR.
-
-        Deliberately does NOT call the base class ``teardown_method`` (whose
-        per-table DROP loop hangs on a db the subprocess wrote to). Instead it
-        disposes pooled connections so no fds linger on the temp db, deletes the
-        temp home (removing all prefixed tables at once), and restores the prior
-        GB_HOME_DIR. ``self.storage`` is reset so the base class's next
-        ``setup_method`` (which asserts it is None) is satisfied.
-        """
-        get_singleton_engine_cache().dispose_all()
-        self.storage = None
-        # Don't leave a singleton pointing at the temp db we're about to delete.
-        reset_admin_storage()
-        if self._prev_gb_home is None:
-            os.environ.pop("GB_HOME_DIR", None)
-        else:
-            os.environ["GB_HOME_DIR"] = self._prev_gb_home
-        shutil.rmtree(self._gb_home, ignore_errors=True)
 
     def _run_build_runner(
         self,
@@ -189,7 +150,7 @@ class TestBuildRunnerCliSignals(AbstractSingletonStorageUsingTest):
         log_file = tmp_path / "run.log"
         env = {
             **os.environ,
-            "GB_ENVIRONMENT": "STANDALONE",
+            "GBSERVER_MODE": "standalone",
             # Share the parent's isolated SQLite db (same prefixed tables).
             "GB_HOME_DIR": self._gb_home,
             "GBSERVER_LOG_FILE": str(log_file),

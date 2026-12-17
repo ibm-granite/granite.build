@@ -1,0 +1,59 @@
+granite.build:
+  name: skypilot-slurm-templated-openinstruct-rl
+  # GRPO on a SLURM site. SUCCESS proves the SLURM path: separate hfpull
+  # steps stage the base model AND the dataset onto shared storage, the image runs
+  # under Pyxis from the environment's shared .sqsh cache, the step converts the
+  # bound dataset (upstream's native format: allenai/RLVR-GSM, scored by the gsm8k
+  # verifier, no reward model or code server), grpo_fast trains with one DeepSpeed
+  # learner and one vLLM engine on two GPUs, and the `model` artifact is registered
+  # from the step's marker. hf_rungs adds two rungs, registered mid-run as
+  # model_step_2 and model_step_4 (the last step, so the rung save and the final
+  # save both run): 64 episodes / (4 prompts x 4 samples) = 4 steps.
+  targets:
+    train:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        base_model:
+          uri: hf:///ibm-granite/granite-4.0-1b
+        dataset:
+          uri: hf:///datasets/allenai/RLVR-GSM
+      outputs:
+        model:
+          uri: "env:///model"
+          type: model
+        model_step_2:
+          uri: "env://{{ binding.path }}"
+          type: model
+        model_step_4:
+          uri: "env://{{ binding.path }}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/openinstruct-rl
+          config:
+            poll_interval_seconds: 30
+            launcher_config:
+              resources:
+                # The environment's GPU model (its GPU_TYPE), the one its GPU partition schedules.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:2"
+                # Explicit memory wins over compute_config on every cluster: bare
+                # GiB, as a string.
+                memory: "128"
+            openinstruct_rl_config:
+              hf_rungs: "step:2,4"
+              rung_watch_interval_seconds: 15
+              dataset_samples: 256
+              args:
+                total_episodes: 64
+                num_unique_prompts_rollout: 4
+                num_samples_per_prompt_rollout: 4
+                # RLVR-GSM's prompts carry 8 worked examples: 737-888 tokens with
+                # granite-4.0-1b's chat template. grpo_fast drops every longer prompt.
+                max_prompt_token_length: 1024
+                response_length: 128
+                pack_length: 1280
+                async_steps: 1
+                vllm_enforce_eager: true
+                vllm_gpu_memory_utilization: 0.5
+                local_eval_every: -1
+                learning_rate: 1.0e-6
+                seed: 123

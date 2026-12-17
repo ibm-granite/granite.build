@@ -11,6 +11,9 @@ runs against. For the `environment.yaml` reference for each backend, see the
   Kubernetes](../skypilot-kubernetes.md).
 - [skypilot-slurm-setup.md](skypilot-slurm-setup.md) — bring up a local Docker SLURM cluster + S3 store
   for development and integration testing. See also [SkyPilot on SLURM](../skypilot-slurm.md).
+- [Environment templates](../../../configurations/templates/environments/README.md) — for a real
+  SLURM or LSF cluster: render its environment from your own parameter file with
+  `make templated-envs`, then use it as `space://home/environments/<name>`.
 - [runpod-setup.md](runpod-setup.md) — run gbserver as a persistent CPU orchestrator on RunPod with
   on-demand GPU pods. See also the [RunPod environment](../runpod.md).
 

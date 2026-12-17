@@ -23,8 +23,8 @@ What only postgres can prove, and so is written here:
 - **The ``""`` terminal sentinel, not NULL,** under a dialect strict about
   ``NULL != NULL``.
 
-The bodies run here against the local test PostgreSQL and, re-exported by
-test/integration/ibm/storage/sql/test_sql_lineage_index_storage.py, against the hosted one.
+The bodies are a mixin, run here against the local test PostgreSQL; another
+suite can run them against another PostgreSQL by subclassing it.
 """
 
 import re
@@ -46,7 +46,7 @@ pytestmark = LOCAL_POSTGRES_TEST_MARKS
 class SQLLineageIndexStorageTests(
     PostgresStorageTestMixin, BaseLineageIndexStorageTest
 ):
-    """``gb_lineage_index`` tests, shared with the IBM copy (see TestSQLLineageIndexStorage below)."""
+    """``gb_lineage_index`` tests, as a mixin (see TestSQLLineageIndexStorage below)."""
 
     def _get_tested_storage(self) -> SQLLineageIndexStorage:
         storage = super()._get_tested_storage()

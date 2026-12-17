@@ -18,7 +18,8 @@ class ArtifactType(StrEnum):
     TUNED_MODEL = auto()
 
     UNDEFINED = ""
-    # Active artifact types (LH + HuggingFace)
+    # Active artifact types (HuggingFace); FILESET/TABLE are kept so old
+    # Lakehouse-registered entries still deserialize.
     MODEL = auto()
     DATASET = auto()
     FILESET = auto()
@@ -29,6 +30,5 @@ class ArtifactType(StrEnum):
 class ArtifactStoreType(StrEnum):
     """Enumeration of artifact storage backends."""
 
-    LAKEHOUSE = auto()
     COS = auto()
     LOCAL = auto()

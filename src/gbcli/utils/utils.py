@@ -37,21 +37,13 @@ from rich.panel import Panel
 from tabulate import tabulate
 
 from gbcli.utils.cli_config import get_local_build_cache
+from gbcli.utils.context import cli_config, server_api
 from gbcli.utils.gbconstants import (
     BUILD_LOG_DEFAULT_QUERY_RANGE,
-    GBSERVER_ARTIFACT_API,
-    SPACE_REPO_NAME,
-    SPACE_REPO_ORG,
-    WEB_UI_URL,
 )
 from gbcli.utils.gbserver import get_artifacts, make_gbserver_call
 from gbcli.utils.gh_auth import get_user
 from gbcli.utils.spaceutil import resolve_space
-from gbcommon.types.constants import DEFAULT_GH_DOMAIN
-
-_KNOWN_GH_DOMAINS = list(
-    dict.fromkeys([DEFAULT_GH_DOMAIN, "github.ibm.com", "github.com"])
-)
 
 
 def normalize_to_filename(value: str, allow_unicode: bool = False) -> str:
@@ -216,79 +208,6 @@ def parse_build_parameters(params: List[str]) -> str:
     return json.dumps(dict_params)
 
 
-def resolve_canonical_expression_to_url(expression: str, addSuffix: bool):
-    """
-    accept an expression such as granite-dot-build/gb-test or gb-test
-    {SPACE_REPO_ORG}/{SPACE_REPO_NAME} or {SPACE_REPO_NAME}
-
-    return a full git URL
-    """
-
-    # clean up '/' occurence at front or end of string
-    if expression.startswith("/"):
-        expression = expression[1:]
-    if expression.endswith("/"):
-        expression = expression[:-1]
-
-    # Strip any known GitHub URL prefix
-    for domain in _KNOWN_GH_DOMAINS:
-        if expression.startswith(f"https://{domain}/"):
-            expression = expression[len(f"https://{domain}/") :]
-            break
-        if expression.startswith(f"{domain}/"):
-            expression = expression[len(f"{domain}/") :]
-            break
-
-    slash_count = expression.count("/")
-
-    if slash_count == 0:
-        space_repo_name = expression
-        space_org = SPACE_REPO_ORG
-    else:
-        space_org, space_repo_name = expression.split("/", 1)
-
-    # default values if not provided in expression
-    space_org = space_org if space_org else SPACE_REPO_ORG
-    space_repo_name = space_repo_name if space_repo_name else SPACE_REPO_NAME
-
-    suffix = ""
-    if addSuffix:
-        suffix = ".git"
-
-    return f"https://{DEFAULT_GH_DOMAIN}/{space_org}/{space_repo_name}{suffix}"
-
-
-def resolve_url_to_canonical_expression(url: str, removeSuffix=True):
-    """
-    accept a github url
-    return canonical expression
-    """
-
-    expression = url
-    for domain in _KNOWN_GH_DOMAINS:
-        prefix = f"https://{domain}/"
-        if expression.startswith(prefix):
-            expression = expression[len(prefix) :]
-            break
-
-    if removeSuffix:
-        expression = remove_suffix(expression, ".git")
-
-    if expression.startswith(f"{SPACE_REPO_ORG}/"):
-        expression = expression.replace(f"{SPACE_REPO_ORG}/", "")
-
-    return expression
-
-
-def resolve_to_space_key(expression: str):
-    canonical_expression = resolve_url_to_canonical_expression(expression, True)
-    repo = None
-    if "/" in canonical_expression:
-        org, repo = canonical_expression.split("/")
-
-    return repo if repo else canonical_expression
-
-
 def format_artifact_tags(artifacts: list):
     formatted_artifacts = []
 
@@ -424,7 +343,9 @@ def map_build_spaces_to_user_spaces(user_spaces: List, profile: dict):
                     {
                         "name": "<default>",
                         "git_repo_uri": user_space.get("git_repo_uri"),
-                        "lakehouse_namespace": user_space.get("lakehouse_namespace"),
+                        "hf_default_resource_group_name": user_space.get(
+                            "hf_default_resource_group_name"
+                        ),
                         "hf_default_resource_group_id": user_space.get(
                             "hf_default_resource_group_id"
                         ),
@@ -436,7 +357,9 @@ def map_build_spaces_to_user_spaces(user_spaces: List, profile: dict):
                     {
                         "name": key,
                         "git_repo_uri": user_space.get("git_repo_uri"),
-                        "lakehouse_namespace": user_space.get("lakehouse_namespace"),
+                        "hf_default_resource_group_name": user_space.get(
+                            "hf_default_resource_group_name"
+                        ),
                         "hf_default_resource_group_id": user_space.get(
                             "hf_default_resource_group_id"
                         ),
@@ -449,7 +372,7 @@ def map_build_spaces_to_user_spaces(user_spaces: List, profile: dict):
                 {
                     "name": key,
                     "git_repo_uri": "<unknown>",
-                    "lakehouse_namespace": "<unknown>",
+                    "hf_default_resource_group_name": "<unknown>",
                     "hf_default_resource_group_id": "<unknown>",
                     "is_admin": "<unknown>",
                 }
@@ -460,7 +383,9 @@ def map_build_spaces_to_user_spaces(user_spaces: List, profile: dict):
             {
                 "name": space.get("name"),
                 "git_repo_uri": space.get("git_repo_uri"),
-                "lakehouse_namespace": space.get("lakehouse_namespace"),
+                "hf_default_resource_group_name": space.get(
+                    "hf_default_resource_group_name"
+                ),
                 "hf_default_resource_group_id": space.get(
                     "hf_default_resource_group_id"
                 ),
@@ -498,7 +423,7 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
 
     gbserver_artifacts = make_gbserver_call(
         lambda: get_artifacts(
-            github_token, GBSERVER_ARTIFACT_API, username, None, None
+            github_token, server_api("artifacts"), username, None, None
         )["artifacts"],
         callback,
     )
@@ -527,8 +452,10 @@ def get_artifact_uuid(github_token: str, uri: str, callback=None):
         return None
 
 
-def get_build_lineage_url(build_id: str):
-    return f"{WEB_UI_URL}/builds/{build_id}"
+def get_build_lineage_url(build_id: str) -> str:
+    """The web UI link to a build; "" when the server advertises no web UI."""
+    web_ui_url = cli_config().web_ui_url
+    return f"{web_ui_url}/builds/{build_id}" if web_ui_url else ""
 
 
 def custom_parse_markdown_str(markdown_str: str) -> str:
@@ -629,17 +556,6 @@ def origins_from_local(from_local: str) -> list:
             raise (f"Error reading or parsing {path}: {e}")
 
     return origins
-
-
-def get_standard_model_prompt() -> list:
-    # It's useful to include the date in the system prompt. System prompt can be overridden in chat subcommand.
-    today = datetime.now().strftime("%A, %Y-%m-%d")
-    return [
-        {
-            "role": "system",
-            "content": f"You are an advanced chatbot and assistant. Today is {today}.",
-        }
-    ]
 
 
 def is_valid_name(name_string: str, validation_type=None):

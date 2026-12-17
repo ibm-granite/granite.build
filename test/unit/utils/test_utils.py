@@ -316,11 +316,11 @@ assert 0 > 0
     def test_oserror_reason_names_errno_and_path(self):
         # An EROFS OSError must render errno, strerror, and the path so the
         # PR-facing reason names which mount was read-only.
-        e = OSError(errno.EROFS, "Read-only file system", "/proj/data-eng/builds")
+        e = OSError(errno.EROFS, "Read-only file system", "/shared/gb/builds")
         for out in (format_oserror(e), unwrap_errors(e)):
             assert "Errno 30" in out
             assert "Read-only file system" in out
-            assert "/proj/data-eng/builds" in out
+            assert "/shared/gb/builds" in out
 
     def test_oserror_without_errno_or_path_falls_back(self):
         # OSError subclasses with no diagnostic info (e.g. TimeoutError) should
@@ -330,7 +330,7 @@ assert 0 > 0
         assert unwrap_errors(e) == "operation timed out"
 
     def test_oserror_from_remote_server_has_no_path_to_report(self):
-        # Regression guard for the real bluevela/SLURM failure: SkyPilot's API
+        # Regression guard for the real SLURM-site failure: SkyPilot's API
         # server raises OSError(errno, strerror) with no filename, so
         # format_oserror has nothing beyond str(e) to add. The path must come
         # from the server-side traceback instead (see remote_stacktrace).
@@ -378,7 +378,7 @@ assert 0 > 0
 
     def test_readable_message_without_remote_traceback_unchanged(self):
         # Locally-raised exceptions must not gain the remote-traceback section.
-        e = OSError(errno.EROFS, "Read-only file system", "/proj/builds")
+        e = OSError(errno.EROFS, "Read-only file system", "/shared/builds")
         body = get_readable_error_message(e=e, err_stack="Traceback...\nOSError: x")
         assert "Traceback from the remote API server" not in body
 
@@ -466,7 +466,7 @@ class TestSanitizeK8sLabelValue:
         assert sanitize_k8s_label_value("a" * 63) == "a" * 63
 
     def test_email_username_is_sanitized_in_place(self):
-        # ibmid auth mode: username is an email address containing '@'. The
+        # SSO: username is an email address containing '@'. The
         # result stays as close to the original as possible -- illegal chars
         # are replaced in place, with no encoding or hash suffix.
         assert sanitize_k8s_label_value("ABC@foo.com") == "ABC_foo.com"

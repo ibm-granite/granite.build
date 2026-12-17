@@ -15,6 +15,7 @@ Stateless flow (``/oidc/*``), used by the CLI:
    ``--remote``, to ``/oidc/remote-callback``, which shows it for pasting.
 3. ``/oidc/token`` redeems the code with the client secret; the provider checks the
    CLI's verifier.
+4. ``/oidc/refresh`` trades the refresh token for a new id_token.
 Nothing is stored, so any worker or pod can serve any step.
 
 Legacy polling flow, kept for older CLIs:
@@ -38,21 +39,22 @@ import os
 import re
 import time
 import urllib.parse
+from time import monotonic
 from typing import Optional
 
+import jwt
 import requests
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from gbserver.api.auth_providers import resolve_oidc_username
+from gbserver.api.oidc_discovery import OIDCDiscoveryError, oidc_endpoints
 from gbserver.types.constants_base import (
-    ENV_VAR_OIDC_AUTHORIZE_URL,
     ENV_VAR_OIDC_CALLBACK_URL,
     ENV_VAR_OIDC_CLIENT_ID,
     ENV_VAR_OIDC_CLIENT_SECRET,
     ENV_VAR_OIDC_REMOTE_CALLBACK_URL,
-    ENV_VAR_OIDC_TOKEN_URL,
-    ENV_VAR_OIDC_USERINFO_URL,
     oidc_setting,
 )
 from gbserver.utils.logger import get_logger
@@ -161,7 +163,6 @@ def authorize(
 
     # Read config at request time (not import time).
     client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
-    authorize_url = oidc_setting(ENV_VAR_OIDC_AUTHORIZE_URL)
     callback_url = oidc_setting(ENV_VAR_OIDC_CALLBACK_URL)
 
     if not client_id:
@@ -174,6 +175,10 @@ def authorize(
             status_code=500,
             content={"detail": "GBSERVER_OIDC_CALLBACK_URL is not configured."},
         )
+    try:
+        authorize_url = oidc_endpoints().authorization_endpoint
+    except OIDCDiscoveryError as e:
+        return _discovery_failed(e)
 
     _sessions[state] = _AuthSession(code_challenge=code_challenge)
 
@@ -236,12 +241,11 @@ def callback(
     # Exchange the code for tokens (server-side, with client_secret).
     client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
     client_secret = oidc_setting(ENV_VAR_OIDC_CLIENT_SECRET)
-    token_url = oidc_setting(ENV_VAR_OIDC_TOKEN_URL)
     callback_url = oidc_setting(ENV_VAR_OIDC_CALLBACK_URL)
-    userinfo_url = oidc_setting(ENV_VAR_OIDC_USERINFO_URL)
 
     # Token exchange
     try:
+        token_url = oidc_endpoints().token_endpoint
         token_data = {
             "grant_type": "authorization_code",
             "code": code,
@@ -285,19 +289,10 @@ def callback(
             status_code=200,
         )
 
-    # Fetch userinfo
-    try:
-        ui_resp = requests.get(
-            userinfo_url,
-            headers={"Authorization": f"Bearer {session.access_token}"},
-            timeout=10,
-        )
-        ui_resp.raise_for_status()
-        session.user_info = ui_resp.json()
-    except Exception as e:
-        logger.warning("Failed to fetch SSO userinfo: %s", e)
-        session.user_info = {}
-
+    claims, error = _id_token_claims(session.id_token)
+    if claims is None:
+        logger.warning("SSO login has no usable id_token: %s", error)
+    session.user_info = _user_info(claims or {})
     session.status = "complete"
     return HTMLResponse(content=_AUTH_COMPLETE_HTML, status_code=200)
 
@@ -475,7 +470,10 @@ def oidc_authorize(
             status_code=500,
             content={"detail": "GBSERVER_OIDC_CLIENT_ID is not configured."},
         )
-    authorize_url = oidc_setting(ENV_VAR_OIDC_AUTHORIZE_URL)
+    try:
+        authorize_url = oidc_endpoints().authorization_endpoint
+    except OIDCDiscoveryError as e:
+        return _discovery_failed(e)
     params = {
         "response_type": "code",
         "client_id": client_id,
@@ -548,27 +546,152 @@ class OIDCTokenRequest(BaseModel):
     redirect_uri: Optional[str] = None
 
 
+class _ErrorReply(Exception):
+    """Ends the request with *response*."""
+
+    def __init__(self, response: JSONResponse):
+        super().__init__(response.status_code)
+        self.response = response
+
+
+def _client_credentials() -> tuple[str, str]:
+    """gbserver's ``(client_id, client_secret)``; a 500 if either is unset."""
+    client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
+    client_secret = oidc_setting(ENV_VAR_OIDC_CLIENT_SECRET)
+    if not client_id or not client_secret:
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=500,
+                content={
+                    "detail": "GBSERVER_OIDC_CLIENT_ID / _CLIENT_SECRET is not configured."
+                },
+            )
+        )
+    return client_id, client_secret
+
+
+# Less than this left after discovery: fail rather than call the provider.
+_MIN_PROVIDER_CALL_S = 2
+
+# /oidc/refresh's whole budget for the provider; the CLI's read timeout
+# (SSO_REFRESH_TIMEOUT_S in gbcli) must exceed it.
+_REFRESH_TIMEOUT_S = 10
+
+
+def _provider_token_call(
+    data: dict,
+    redact: str,
+    failure: str,
+    rejected: Optional[dict] = None,
+    budget: Optional[float] = None,
+) -> dict:
+    """The provider token endpoint's JSON body for *data*.
+
+    A provider 4xx is a 400, except ``invalid_client``: gbserver's own
+    credentials are wrong (502). With *rejected*, only ``invalid_grant`` is a
+    400 (body *rejected*); other errors, e.g. a 429, are 502s. *redact* is kept
+    out of error text; some providers echo it.
+
+    *budget*, if given, bounds discovery plus the token call; else the call gets
+    30s to connect and 30s per read.
+    """
+    deadline = None if budget is None else monotonic() + budget
+    try:
+        token_url = oidc_endpoints().token_endpoint
+    except OIDCDiscoveryError as e:
+        raise _ErrorReply(_discovery_failed(e)) from e
+    timeout: tuple[float, float] = (30, 30)
+    if deadline is not None:
+        remaining = deadline - monotonic()
+        if remaining < _MIN_PROVIDER_CALL_S:
+            # Don't start a call whose answer (e.g. a rotated token) can't be delivered.
+            logger.error(
+                "SSO %s skipped: provider discovery used the time budget", failure
+            )
+            raise _ErrorReply(
+                JSONResponse(
+                    status_code=502,
+                    content={"detail": "The SSO provider's discovery was too slow."},
+                )
+            )
+        # Connecting is quick; the answer gets the rest. requests' read timeout
+        # is per socket read, so this bounds a stall, not the total.
+        connect = min(3, remaining / 3)
+        timeout = (connect, remaining - connect)
+    try:
+        token_resp = requests.post(token_url, data=data, timeout=timeout)
+    except Exception as e:
+        logger.exception("SSO %s error", failure)
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=502,
+                content={
+                    "detail": f"{failure.capitalize()} with the SSO provider failed."
+                },
+            )
+        ) from e
+    if token_resp.status_code != 200:
+        body_json = _json_object(token_resp)
+        desc = _provider_error_summary(body_json, redact)
+        logger.error("SSO %s failed (%s): %s", failure, token_resp.status_code, desc)
+        client_error = 400 <= token_resp.status_code < 500
+        if body_json.get("error") == "invalid_client" or token_resp.status_code == 401:
+            client_error = False
+        if rejected is not None:
+            client_error = body_json.get("error") == "invalid_grant"
+        detail = {
+            "detail": f"{failure.capitalize()} failed: {desc or token_resp.status_code}"
+        }
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=400 if client_error else 502,
+                content=(rejected or detail) if client_error else detail,
+            )
+        )
+    tokens = _json_object(token_resp)
+    if not tokens:
+        logger.error("SSO %s response is not a JSON object", failure)
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=502,
+                content={"detail": "The SSO provider's token response is unreadable."},
+            )
+        )
+    return tokens
+
+
+def _id_token_identity(id_token: str, failure: str) -> tuple[dict, str]:
+    """The id_token's claims and gbserver username; 502 without a usable
+    username (the middleware would reject every request)."""
+    claims, error = _id_token_claims(id_token)
+    username = None
+    if claims is not None:
+        username, error = resolve_oidc_username(claims)
+    if claims is None or username is None:
+        logger.error("SSO %s has no usable username: %s", failure, error)
+        raise _ErrorReply(
+            JSONResponse(
+                status_code=502,
+                content={"detail": f"SSO {failure} failed: {error}."},
+            )
+        )
+    return claims, username
+
+
+# RFC 6749 section 5.1: token responses must not be cached.
+_NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
 @auth_api.post("/oidc/token")
 def oidc_token(body: OIDCTokenRequest):
     """Redeem the code with the client secret; the provider checks the verifier."""
     redirect_uri = _resolve_redirect_uri(body.redirect_uri)
     if redirect_uri is None:
         return _bad_redirect_uri(body.redirect_uri)
-    client_id = oidc_setting(ENV_VAR_OIDC_CLIENT_ID)
-    client_secret = oidc_setting(ENV_VAR_OIDC_CLIENT_SECRET)
-    if not client_id or not client_secret:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "detail": "GBSERVER_OIDC_CLIENT_ID / _CLIENT_SECRET is not configured."
-            },
-        )
-    token_url = oidc_setting(ENV_VAR_OIDC_TOKEN_URL)
-    userinfo_url = oidc_setting(ENV_VAR_OIDC_USERINFO_URL)
     try:
-        token_resp = requests.post(
-            token_url,
-            data={
+        client_id, client_secret = _client_credentials()
+        tokens = _provider_token_call(
+            {
                 "grant_type": "authorization_code",
                 "code": body.code,
                 "redirect_uri": redirect_uri,
@@ -576,58 +699,116 @@ def oidc_token(body: OIDCTokenRequest):
                 "client_id": client_id,
                 "client_secret": client_secret,
             },
-            timeout=30,
+            redact=body.code,
+            failure="token exchange",
         )
-    except Exception:
-        logger.exception("SSO token exchange error")
-        return JSONResponse(
-            status_code=502,
-            content={"detail": "Token exchange with the SSO provider failed."},
-        )
-    if token_resp.status_code != 200:
-        body_json = _json_object(token_resp)
-        desc = _provider_error_summary(body_json, body.code)
-        logger.error("SSO token exchange failed (%s): %s", token_resp.status_code, desc)
-        # 4xx: the provider rejected the code or verifier, except invalid_client:
-        # gbserver's own client credentials are wrong.
-        client_error = 400 <= token_resp.status_code < 500
-        if body_json.get("error") == "invalid_client" or token_resp.status_code == 401:
-            client_error = False
-        status_code = 400 if client_error else 502
-        return JSONResponse(
-            status_code=status_code,
-            content={
-                "detail": f"Token exchange failed: {desc or token_resp.status_code}"
-            },
-        )
-
-    tokens = _json_object(token_resp)
-    access_token = tokens.get("access_token", "")
-    if not access_token:
-        logger.error("SSO token response had no access_token")
-        return JSONResponse(
-            status_code=502,
-            content={"detail": "The SSO provider returned no access token."},
-        )
-    user_info: dict = {}
-    try:
-        ui_resp = requests.get(
-            userinfo_url,
-            headers={"Authorization": f"Bearer {access_token}"},
-            timeout=10,
-        )
-        ui_resp.raise_for_status()
-        user_info = _json_object(ui_resp)
-    except Exception as e:
-        logger.warning("Failed to fetch SSO userinfo: %s", e)
-    # RFC 6749 section 5.1: token responses must not be cached.
+        access_token = tokens.get("access_token", "")
+        if not access_token:
+            logger.error("SSO token response had no access_token")
+            return JSONResponse(
+                status_code=502,
+                content={"detail": "The SSO provider returned no access token."},
+            )
+        id_token = tokens.get("id_token", "")
+        claims, username = _id_token_identity(id_token, "login")
+    except _ErrorReply as e:
+        return e.response
     return JSONResponse(
-        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        headers=_NO_STORE,
         content={
             "access_token": access_token,
-            "id_token": tokens.get("id_token", ""),
+            "id_token": id_token,
             "refresh_token": tokens.get("refresh_token", ""),
             "expires_in": tokens.get("expires_in", 0),
-            "user_info": user_info,
+            "user_info": _user_info(claims),
+            # What gbserver will see as this user's username.
+            "username": username,
         },
     )
+
+
+# 400 codes from /oidc/refresh: the CLI drops its refresh token on either.
+REFRESH_REJECTED = "invalid_grant"
+REFRESH_UNSUPPORTED = "refresh_unsupported"
+
+
+class OIDCRefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1, max_length=8192)
+
+
+@auth_api.post("/oidc/refresh")
+def oidc_refresh(body: OIDCRefreshRequest):
+    """Trade a refresh token for a new id_token. A 400 (with ``code``) means
+    the refresh token is spent; a 502 may succeed on retry."""
+    try:
+        client_id, client_secret = _client_credentials()
+        tokens = _provider_token_call(
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": body.refresh_token,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+            redact=body.refresh_token,
+            failure="token refresh",
+            rejected={
+                "detail": "The SSO provider rejected the refresh token.",
+                "code": REFRESH_REJECTED,
+            },
+            # Within the CLI's timeout: a rotated token it never receives is lost.
+            budget=_REFRESH_TIMEOUT_S,
+        )
+        id_token = tokens.get("id_token", "")
+        if not id_token:
+            # Optional per OIDC Core 12.2, but gbserver only accepts id_tokens.
+            logger.error("SSO refresh response had no id_token")
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": "The SSO provider returns no id_token on refresh.",
+                    "code": REFRESH_UNSUPPORTED,
+                },
+            )
+        claims, username = _id_token_identity(id_token, "refresh")
+    except _ErrorReply as e:
+        return e.response
+    return JSONResponse(
+        headers=_NO_STORE,
+        content={
+            "id_token": id_token,
+            # Empty unless the provider rotated it.
+            "refresh_token": tokens.get("refresh_token", ""),
+            "user_info": _user_info(claims),
+            "username": username,
+        },
+    )
+
+
+def _discovery_failed(error: OIDCDiscoveryError) -> JSONResponse:
+    logger.error("SSO provider discovery failed: %s", error)
+    return JSONResponse(
+        status_code=502,
+        content={"detail": "The SSO provider's configuration can't be loaded."},
+    )
+
+
+def _id_token_claims(id_token: str) -> tuple[Optional[dict], str]:
+    """Claims of an id_token fresh from the provider's token endpoint. Received
+    over TLS, so its signature isn't checked here (OIDC Core 3.1.3.7); the
+    middleware verifies it on every request."""
+    if not id_token:
+        return (None, "the SSO provider returned no id_token")
+    try:
+        return (jwt.decode(id_token, options={"verify_signature": False}), "")
+    except jwt.InvalidTokenError as e:
+        return (None, f"the SSO provider's id_token can't be decoded ({e})")
+
+
+def _user_info(claims: dict) -> dict:
+    """The profile claims the CLI shows and stores; read from the id_token, so
+    no userinfo request is needed."""
+    return {
+        k: claims[k]
+        for k in ("sub", "email", "name", "preferred_username")
+        if isinstance(claims.get(k), str)
+    }

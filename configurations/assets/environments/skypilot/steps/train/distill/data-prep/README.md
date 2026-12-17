@@ -1,10 +1,11 @@
-# data-prep (SkyPilot / LSF or SLURM)
+# data-prep (SkyPilot / SLURM)
 
 Turns a conversation dataset into the GOLD training corpus: filter by rendered length, apply a
 think-tag policy, enforce the completion boundary, split deterministically, and record what was
-done in a manifest the trainer checks. It is a `data_processing` step that runs on the LSF
-and SLURM SkyPilot environments (`subtypes: [lsf, slurm]`), on CPU, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/cpu:534644e8` image; it builds no image.
+done in a manifest the trainer checks. It is a `data_processing` step that declares SkyPilot's
+SLURM backend (`subtypes: [slurm]`) and runs on CPU, in the prebuilt
+`docker:quay.io/granitebuild/steps/train/distill/images/cpu:7c39c59a` image; SLURM is the
+tested path. It builds no image.
 
 > **Developing or testing this step?** See `steps/train/distill/data-prep/skypilot/README.md` in the
 > granite.build repository for how the step is generated, tested, and published.
@@ -112,7 +113,7 @@ granite.build:
   name: data-prep-example
   targets:
     align:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       outputs:
         retagged_student:
           uri: "env://{{ binding.path }}"
@@ -137,7 +138,7 @@ granite.build:
               out_dir: "$${RUN_NAME}/align"
 
     corpus:
-      environment_uri: space://environments/skypilot/lsf/ibm-bluevela
+      environment_uri: space://home/environments/skypilot-slurm
       inputs:
         tokenizer:
           binding: align.retagged_student
@@ -193,9 +194,10 @@ and a declared-but-absent output is a resolver failure. A recipe that needs it r
 
 ### It cannot run without align's output
 
-Measured on BlueVela: **none** of the 13 hand-built `/proj` overlay directories has a real
-`{% generation %}` block tag in its chat template (they carry `add_generation_prompt`, which is a
-different thing), while the `space://steps/train/distill/tokenizer-align` step's output has four.
+Measured on a real cluster: **none** of the 13 hand-built shared-filesystem overlay
+directories has a real `{% generation %}` block tag in its chat template (they carry
+`add_generation_prompt`, which is a different thing), while the
+`space://steps/train/distill/tokenizer-align` step's output has four.
 Without that tag, `return_assistant_tokens_mask=True` returns an empty mask for **every** row and
 this step refuses:
 
@@ -215,7 +217,7 @@ generation markers its tokenizer does not have.
 
 ### Resume
 
-Like the align step, this one answers "has this already been done, and with what?" for itself,
+Like tokenizer-align, this one answers "has this already been done, and with what?" for itself,
 because a preemptable-queue recipe is restarted rather than resumed. Before the filtering loop,
 `src/prep_corpus.py` compares what is recorded in `out_dir` with what this run expects:
 

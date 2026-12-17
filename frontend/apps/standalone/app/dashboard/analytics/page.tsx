@@ -430,8 +430,8 @@ export default function AnalyticsPage() {
             }}
           >
             AI-powered categorization is not available. Set{" "}
-            <code>GB_UI_LLM_BASE_URL</code> and <code>GB_UI_LLM_API_KEY</code>{" "}
-            to enable failure classification.
+            <code>GB_UI_LLM_BASE_URL</code> (and <code>GB_UI_LLM_API_KEY</code>{" "}
+            if the endpoint needs one) to enable failure classification.
           </p>
         )}
 
