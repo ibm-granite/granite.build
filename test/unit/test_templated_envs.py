@@ -208,8 +208,7 @@ def _render_slurm(tmp_path: Path, **overrides: str) -> dict:
     site = tmp_path / "params.yaml"
     site.write_text(yaml.safe_dump(params), encoding="utf-8")
     out = tmp_path / "environment.yaml"
-    proc = render(site, out)
-    assert proc.returncode == 0, proc.stderr
+    render(site, out)
     return yaml.safe_load(out.read_text(encoding="utf-8"))
 
 

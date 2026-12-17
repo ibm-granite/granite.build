@@ -110,7 +110,7 @@ def test_shipped_environment_templates_are_found():
 
 @pytest.mark.parametrize("template_dir", _TEMPLATE_DIRS, ids=lambda d: d.name)
 def test_generate_renders_the_shipped_templates(template_dir):
-    # The templates scripts/setup-templated-envs.sh renders (the SLURM one loops
+    # The templates `gb environment render-templates` renders (the SLURM one loops
     # over lists and has optional settings under `| default`), from their
     # example parameters.
     text = environment_generate(

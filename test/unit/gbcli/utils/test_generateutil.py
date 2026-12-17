@@ -135,10 +135,19 @@ def test_write_generated_never_overwrites_an_input(tmp_path):
     assert Path(tmpl).read_text() == "a: 1\n"
 
 
+def test_write_generated_makes_missing_dirs_owner_only(tmp_path):
+    out = tmp_path / "a" / "b" / "env.yaml"
+    write_generated("x", str(out), [])
+    assert out.read_text() == "x"
+    assert stat.S_IMODE(os.stat(out.parent).st_mode) == 0o700
+
+
 def test_write_generated_leaves_no_temp_file_on_failure(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("not a dir")
     with pytest.raises(GenerateError):
-        write_generated("x", str(tmp_path / "missing" / "env.yaml"), [])
-    assert list(tmp_path.iterdir()) == []
+        write_generated("x", str(blocker / "env.yaml"), [])
+    assert [p.name for p in tmp_path.iterdir()] == ["file"]
 
 
 def test_write_failure_is_a_clean_error_and_leaves_no_temp(tmp_path, monkeypatch):

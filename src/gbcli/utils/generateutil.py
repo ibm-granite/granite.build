@@ -119,12 +119,16 @@ def _atomic_write(path: str, text: str) -> None:
         path: Destination path.
         text: The content.
 
+    Missing parent directories are created (mode 700).
+
     Raises:
-        GenerateError: The directory is missing or not writable, or the write
+        GenerateError: The directory can't be created or written, or the write
             failed (e.g. disk full); no temp file is left behind.
     """
     directory = os.path.dirname(path) or "."
     try:
+        # Missing parent dirs are made owner-only, like the file.
+        os.makedirs(directory, mode=0o700, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix=".gb-generate-")
     except OSError as e:
         raise GenerateError(f"{path}: cannot write: {e.strerror}") from e

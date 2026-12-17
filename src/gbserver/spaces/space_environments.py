@@ -398,14 +398,60 @@ def _create_in_tree(
     with ExitStack() as stack:
         root = stack.enter_context(edit_space_tree(row, dry_run=dry_run))
         unpack = _lazy_unpack_dir(stack)
-        replaced = _check_collisions(root, path, config, force)
-        bases, _ = _base_roots(row, root, unpack)
-        change = EnvironmentChange(
-            path=path, uri=URI_PREFIX + path, replaced=replaced, dry_run=dry_run
+
+        def base_warnings(env_path: str) -> List[str]:
+            bases, _ = _base_roots(row, root, unpack)
+            return _base_warnings(env_path, bases)
+
+        change = create_in_dir(
+            root, path, content, force, dry_run, before_write=base_warnings
         )
-        change.warnings = _base_warnings(path, bases)
-        if not dry_run:
-            _write_env_file(_env_file(root, path), content)
+    return change
+
+
+def create_in_dir(
+    root: Path,
+    env_path: str,
+    content: str,
+    force: bool = False,
+    dry_run: bool = False,
+    uri_prefix: str = URI_PREFIX,
+    before_write: Optional[Callable[[str], List[str]]] = None,
+) -> EnvironmentChange:
+    """Create (or with ``force`` replace) ``root/environments/<env_path>``.
+
+    The create rules for one directory holding an ``environments/`` tree: a
+    space's own directory (gbserver), or a GB home's assets
+    (``gb environment create --local``).
+
+    Args:
+        root: The directory whose ``environments/`` gets the environment.
+        env_path: The environment path (or ``space://environments/...`` URI).
+        content: The environment.yaml content.
+        force: Replace an environment already at ``env_path``.
+        dry_run: Run every check, write nothing.
+        uri_prefix: How the result is referenced, before its path
+            (``space://environments/`` in a space).
+        before_write: More checks before the write, given the normalized path;
+            returns warnings (and may raise to refuse).
+
+    Returns:
+        What was (or would be) done.
+
+    Raises:
+        EnvironmentPathError, EnvironmentContentError, EnvironmentConflict:
+            See normalize_env_path, parse_environment, _check_collisions.
+    """
+    path = normalize_env_path(env_path)
+    config = parse_environment(content, f"environment {path!r}")
+    replaced = _check_collisions(root, path, config, force)
+    change = EnvironmentChange(
+        path=path, uri=uri_prefix + path, replaced=replaced, dry_run=dry_run
+    )
+    if before_write is not None:
+        change.warnings = before_write(path)
+    if not dry_run:
+        _write_env_file(_env_file(root, path), content)
     return change
 
 
@@ -590,8 +636,8 @@ def _retry_on_edit_conflict(
 
 
 def _write_env_file(target: Path, content: str) -> None:
-    """Write an environment.yaml atomically, owner-only (0600)."""
-    target.parent.mkdir(parents=True, exist_ok=True)
+    """Write an environment.yaml atomically, owner-only (0600; new dirs 0700)."""
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".environment-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:

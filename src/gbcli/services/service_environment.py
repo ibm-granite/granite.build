@@ -2,6 +2,8 @@
 
 """Service layer for ``gb environment`` (compute environments in a space)."""
 
+import os
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence
 
@@ -21,6 +23,7 @@ from gbcli.utils.gbserver import (
 from gbcli.utils.gbserver_errors import GBServerHTTPError
 from gbcli.utils.generateutil import GenerateError, render_template_file
 from gbcli.utils.spaceutil import resolve_space
+from gbcommon.types.constants import get_gb_home_dir
 from gbserver.types.environmentconfig import EnvironmentConfig
 
 
@@ -173,6 +176,8 @@ def environment_create(
 ) -> Dict[str, Any]:
     """Create (or with ``force`` replace) an environment in a space from a file.
 
+    The ``--remote`` target: through gbserver, into any registered space.
+
     Args:
         token: The user's gbserver token.
         filename: The environment.yaml to upload (any file name).
@@ -192,12 +197,119 @@ def environment_create(
     """
     content = _read_text(filename)
     validate_environment_yaml(content, filename)
+    return create_remote_content(token, content, env_path, space, force, dry_run)
+
+
+def create_remote_content(
+    token: str,
+    content: str,
+    env_path: str,
+    space: Optional[str] = None,
+    force: bool = False,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """environment_create for content already read and validated.
+
+    Args:
+        token: The user's gbserver token.
+        content: The environment.yaml text.
+        env_path: Where in the space.
+        space: The space; the default space when None.
+        force: Replace an environment already at ``env_path``.
+        dry_run: Have the server run every check and change nothing.
+
+    Returns:
+        The server's answer (as environment_create's).
+
+    Raises:
+        EnvironmentServiceError: The space is unknown or gbserver refused.
+    """
     space_name = _space_name(token, space)
     return _call(
         lambda: put_space_environment(
             token, space_name, _env_path(env_path), content, force, dry_run
         )
     )
+
+
+# Where `--local` environments go: the GB home's assets, read through the
+# file://$GB_HOME/configurations/assets base that local spaces list. Under
+# home/, so they are space://home/environments/<path> and never shadow (or are
+# shadowed by) a shipped space://environments/<path>.
+HOME_URI_PREFIX = "space://home/environments/"
+
+
+def home_envs_root() -> Path:
+    """``$GB_HOME/configurations/assets/home``, with the GB home made absolute.
+
+    Its ``environments/<path>/`` dirs are ``space://home/environments/<path>``
+    (the same path test/libgbtest/templated_envs.py checks).
+    """
+    home = os.path.abspath(os.path.expanduser(get_gb_home_dir()))
+    return Path(home) / "configurations" / "assets" / "home"
+
+
+def environment_create_local(
+    filename: str, env_path: str, force: bool = False, dry_run: bool = False
+) -> Dict[str, Any]:
+    """Create (or with ``force`` replace) an environment in the GB home's assets.
+
+    The ``--local`` target: written directly (mode 600), with no server, as
+    ``space://home/environments/<env_path>`` for every local space that lists
+    ``file://$GB_HOME/configurations/assets``. The rules are the server's
+    (path in use, duplicate ``name:``, nesting).
+
+    Args:
+        filename: The environment.yaml (any file name).
+        env_path: Where: ``home/environments/<env_path>``.
+        force: Replace an environment already at ``env_path``.
+        dry_run: Run every check, write nothing.
+
+    Returns:
+        ``path``, ``uri``, ``replaced``, ``dry_run``, ``warnings``.
+
+    Raises:
+        GenerateError: The file cannot be read or is not UTF-8.
+        EnvironmentServiceError: The path, content or a collision is refused.
+    """
+    return create_local_content(_read_text(filename), env_path, force, dry_run)
+
+
+def create_local_content(
+    content: str, env_path: str, force: bool = False, dry_run: bool = False
+) -> Dict[str, Any]:
+    """environment_create_local for content already read.
+
+    Args:
+        content: The environment.yaml text.
+        env_path: Where: ``home/environments/<env_path>``.
+        force: Replace an environment already at ``env_path``.
+        dry_run: Run every check, write nothing.
+
+    Returns:
+        As environment_create_local.
+
+    Raises:
+        EnvironmentServiceError: The path, content or a collision is refused.
+    """
+    # Local import: gbserver's space modules pull in the build machinery,
+    # which only this command needs.
+    from gbserver.spaces import space_environments as rules
+
+    path = env_path.strip()
+    if path.startswith(HOME_URI_PREFIX):
+        path = path[len(HOME_URI_PREFIX) :]
+    try:
+        change = rules.create_in_dir(
+            home_envs_root(), path, content, force, dry_run, HOME_URI_PREFIX
+        )
+    except (
+        rules.EnvironmentPathError,
+        rules.EnvironmentContentError,
+        rules.EnvironmentConflict,
+    ) as e:
+        raise EnvironmentServiceError(str(e)) from e
+    return asdict(change)
 
 
 def environment_remove(

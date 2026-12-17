@@ -4,8 +4,8 @@
 
 The template (configurations/templates/environments/skypilot-slurm/environment.yaml)
 is rendered from its own example-parameters.yaml, the way make templated-envs
-renders it, by scripts/render_env_template.py run as a subprocess, so these tests
-exercise the real gb CLI parameter syntax (dollar-dollar-brace values, <% %> blocks).
+renders it (gb environment's renderer, in-process), so these tests exercise the real
+gb CLI parameter syntax (dollar-dollar-brace values, <% %> blocks).
 
 The example site file holds only the recipes' own keys: the environment is the
 space's templated one, named by the SKYPILOT_SLURM_ENVIRONMENT_URI space variable.
@@ -31,6 +31,8 @@ from libgbtest.site_template import (
     value_keys,
 )
 from libgbtest.templated_envs import templated_env_dir
+
+from gbcli.utils.generateutil import GenerateError
 
 _DISTILL = REPO_ROOT / "recipes" / "distill"
 _TEMPLATE = SLURM_TEMPLATE
@@ -126,8 +128,7 @@ def _env_params() -> dict:
 
 def _render(site_path, tmp_path):
     out = tmp_path / "rendered.yaml"
-    proc = render(site_path, out)
-    assert proc.returncode == 0, proc.stderr
+    render(site_path, out)
     return out.read_text(encoding="utf-8")
 
 
@@ -420,9 +421,8 @@ def test_an_eval_qos_needs_an_eval_partition(tmp_path):
     site.pop("EVAL_PARTITION", None)
     site_path = tmp_path / "site.yaml"
     site_path.write_text(yaml.safe_dump(site), encoding="utf-8")
-    proc = render(site_path, tmp_path / "rendered.yaml")
-    assert proc.returncode == 2, proc.stderr
-    assert "EVAL_PARTITION" in proc.stderr
+    with pytest.raises(GenerateError, match="EVAL_PARTITION"):
+        render(site_path, tmp_path / "rendered.yaml")
 
 
 def test_empty_gpu_constraint_drops_the_directive(tmp_path):

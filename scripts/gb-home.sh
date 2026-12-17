@@ -10,8 +10,9 @@
 #
 #   $GB_HOME/
 #     configurations/assets/                 rendered environments (site values)
-#       home/environments/<name>/            make templated-envs
-#       environments/skypilot-local/<name>/  scripts/render-env.sh, the AWS recipe
+#       home/environments/<name>/            make templated-envs, gb environment
+#                                            create --local / render-templates --local
+#       environments/skypilot-local/<name>/  the AWS recipe's setup-local-space.sh
 #     local-env/  space_secrets/  ...        other state, not touched here
 #
 # The GB home has no space of its own. The spaces reach these assets through a
@@ -26,9 +27,9 @@
 #   gb_home_warn_shadowed R  warn when the checkout also ships asset path R
 #   gb_home_migrate HOME     move an old (pre-#886) HOME to the current layout
 #
-# Sourced by scripts/render-env.sh, scripts/setup-templated-envs.sh and
-# recipes/granite-switch/skypilot/aws/setup-local-space.sh. Each function is
-# documented where it is defined.
+# Sourced by recipes/granite-switch/skypilot/aws/setup-local-space.sh. (make
+# templated-envs now runs `gb environment render-templates --local`, which does
+# not migrate.) Each function is documented where it is defined.
 #
 # gb_home_dir
 #   Print the GB home: $GB_HOME_DIR, or ~/.granite.build when it is unset or
@@ -83,8 +84,7 @@ gb_home_warn_shadowed() {
 # gb_home_migrate HOME
 #   Move a GB home still in the old (pre-#886) layout to the current one, before a
 #   setup script renders into it. It does nothing without HOME/local-space. A
-#   caller runs it once: setup-templated-envs.sh does, then runs render-env.sh with
-#   --no-migrate. Every action is reported on stderr, on lines starting migrate:
+#   caller runs it once, before it renders. Every action is reported on stderr, on lines starting migrate:
 #     - each file and symlink under local-space/overlay/ moves to the same path
 #       under configurations/assets/. Where the new layout already has the path,
 #       an identical old copy is removed and a differing one is kept beside it as
@@ -221,7 +221,7 @@ _gb_home_lists_old_overlay() {
 # _gb_home_migrate_space_yaml HOME
 #   Save HOME/local-space/space.yaml aside when a setup script wrote it, else keep
 #   it, warning when it still lists the old overlay. The header names
-#   scripts/setup-local-space.sh, render-env.sh's name when it still wrote that
+#   scripts/setup-local-space.sh, the name of the setup script that wrote that
 #   file, so that is the name matched.
 _gb_home_migrate_space_yaml() {
   local y="$1/local-space/space.yaml" saved="$1/local-space.space.yaml.pre-886"

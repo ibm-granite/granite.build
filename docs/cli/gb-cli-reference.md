@@ -178,24 +178,29 @@ artifacts.
 
 ### `environment` — compute environments
 
-Generate an `environment.yaml` from a template, and add, replace, remove and
-inspect the environments of a space. `gb env` is an alias. `generate` runs
-locally; the other subcommands go through gbserver and work on spaces stored in
-a directory (`file://`, e.g. `gbserver standalone --space-dir`) or in the
-gb_spaces table (`db://spaces/<name>`). A git-backed space's environments are
-committed to its repository instead. See
+Generate an `environment.yaml` from a template, add or replace it in your GB home or a
+space, and remove and inspect the environments of a space. `gb env` is an alias.
+`generate` runs locally. `create` and `render-templates` take a target:
+`--local` writes your GB home's assets directly, with no server
+(`space://home/environments/<path>`, read by every local space listing
+`file://$GB_HOME/configurations/assets`); `--remote --space <name>` goes through gbserver
+(the CLI context's) into a space stored in a directory (`file://`) or in the gb_spaces table
+(`db://spaces/<name>`), as `space://environments/<path>`. `remove`, `list` and `describe`
+go through gbserver. A git-backed space's environments are committed to its repository
+instead. See
 [Creating environments](../environments/README.md#creating-environments-gb-environment).
 
 | Subcommand | Purpose |
 |------------|---------|
-| `gb environment generate -f <template> [--param-file <file>]... [--param key=value]... [-o <file>] [--overwrite]` | Fill a template's `$${NAME}` parameters (base layer: `environment-parameters.yaml` next to the template) and validate the result. Prints it, or writes `-o` (mode 600). `--create --path <path>` then adds the written file to the space. |
-| `gb environment create -f <file> --path <path> [--force] [--dry-run]` | Add an environment file (any name) to the space as `environments/<path>/environment.yaml`, i.e. `space://environments/<path>`. Refuses a path already in use (unless `--force`), a yaml `name:` another environment of the space has, and a path nested in or around another environment. Overriding an inherited environment at the same path is allowed, with a warning. |
+| `gb environment generate -f <template> [--param-file <file>]... [--param key=value]... [-o <file>] [--overwrite]` | Fill a template's `$${NAME}` parameters (base layer: `environment-parameters.yaml` next to the template) and validate the result. Prints it, or writes `-o` (mode 600, creating its directory). Renders only. |
+| `gb environment create (--local \| --remote --space <name>) -f <file> --path <path> [--force] [--dry-run]` | Add an environment file (any name). `--local`: into your GB home's assets, as `space://home/environments/<path>`, no server. `--remote`: into the space, as `space://environments/<path>`. Refuses a path already in use (unless `--force`), a yaml `name:` another environment there has, and a path nested in or around another environment. With `--remote`, overriding an inherited environment at the same path is allowed, with a warning. |
+| `gb environment render-templates (--local \| --remote --space <name>) --env-params-dir <dir> [--templates-dir <dir>] [--dry-run]` | Render every environment template (default: the shipped `configurations/templates/environments/`) that has a `<dir>/<name>.yaml`, and create each at `<name>`, replacing an earlier one. `--local` also copies the template's other files and is what `make templated-envs` runs; `--remote` names the space variables to set. Nothing is created if a template doesn't render. See [Environment templates](../../configurations/templates/environments/README.md). |
 | `gb environment remove --path <path> [--recursive] [--yes] [--dry-run]` | Remove one of the space's own environments. `--recursive` also removes the directory's other files (e.g. environment-scoped `steps/`). |
 | `gb environment list [--all]` | List the space's environments; `--all` adds those inherited from `base_uris` (with their source, and which are shadowed). |
 | `gb environment describe --path <path>` | Print the `environment.yaml` the space resolves `<path>` to, and where it comes from. |
 
-All take `--space <name>` (default: the active space) and `--format`.
-Creating and removing need space admin.
+`remove`, `list` and `describe` take `--space <name>` (default: the active space); all take
+`--format`. Creating (`--remote`) and removing need space admin.
 
 ### `secret` — manage secrets
 

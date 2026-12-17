@@ -56,7 +56,14 @@ def _env_file(tmp_path: Path, text: str = _ENV) -> str:
 
 def test_create_uploads_file_and_reports(server, tmp_path):
     result = _run(
-        "create", "-f", _env_file(tmp_path), "--path", "space://environments/a/b/"
+        "create",
+        "--remote",
+        "--space",
+        "sp",
+        "-f",
+        _env_file(tmp_path),
+        "--path",
+        "space://environments/a/b/",
     )
     assert result.exit_code == 0, result.stderr
     server["put"].assert_called_once_with("tok", "sp", "a/b", _ENV, False, False)
@@ -65,7 +72,16 @@ def test_create_uploads_file_and_reports(server, tmp_path):
 
 
 def test_create_validates_locally_before_calling_server(server, tmp_path):
-    result = _run("create", "-f", _env_file(tmp_path, "name: x\n"), "--path", "a")
+    result = _run(
+        "create",
+        "--remote",
+        "--space",
+        "sp",
+        "-f",
+        _env_file(tmp_path, "name: x\n"),
+        "--path",
+        "a",
+    )
     assert result.exit_code == 1
     assert "not a valid environment" in result.stderr
     server["put"].assert_not_called()
@@ -74,7 +90,16 @@ def test_create_validates_locally_before_calling_server(server, tmp_path):
 def test_create_reports_server_refusal(server, tmp_path):
     server["put"].side_effect = GBServerHTTPError(409, "environment 'a' already exists")
     result = _run(
-        "create", "-f", _env_file(tmp_path), "--path", "a", "--force", "--dry-run"
+        "create",
+        "--remote",
+        "--space",
+        "sp",
+        "-f",
+        _env_file(tmp_path),
+        "--path",
+        "a",
+        "--force",
+        "--dry-run",
     )
     assert result.exit_code == 1
     assert "409" in result.stderr and "already exists" in result.stderr
@@ -83,7 +108,16 @@ def test_create_reports_server_refusal(server, tmp_path):
 
 def test_create_json(server, tmp_path):
     result = _run(
-        "create", "-f", _env_file(tmp_path), "--path", "a/b", "--format", "json"
+        "create",
+        "--remote",
+        "--space",
+        "sp",
+        "-f",
+        _env_file(tmp_path),
+        "--path",
+        "a/b",
+        "--format",
+        "json",
     )
     assert json.loads(result.stdout) == _CHANGE
 
@@ -153,42 +187,18 @@ def test_unknown_space(server, tmp_path):
     assert "'nope' not found" in result.stderr
 
 
-def test_generate_create_writes_then_uploads(server, tmp_path):
-    out = tmp_path / "environment.yaml"
-    result = _run(
-        "generate",
-        "-f",
-        _env_file(tmp_path),
-        "-o",
-        str(out),
-        "--create",
-        "--path",
-        "a/b",
-    )
-    assert result.exit_code == 0, result.stderr
-    assert out.read_text() == _ENV
-    server["put"].assert_called_once_with("tok", "sp", "a/b", _ENV, False, False)
-
-
-def test_generate_create_needs_output_and_path(server, tmp_path):
-    result = _run("generate", "-f", _env_file(tmp_path), "--create", "--path", "a")
-    assert result.exit_code == 1
-    assert "--output" in result.stderr
-    server["put"].assert_not_called()
-
-
-def test_generate_create_only_options_need_create(server, tmp_path):
-    out = tmp_path / "environment.yaml"
-    result = _run("generate", "-f", _env_file(tmp_path), "-o", str(out), "--path", "a")
-    assert result.exit_code == 1
-    assert "--path: only used with --create" in result.stderr
-    assert not out.exists()
-
-
 def test_create_non_utf8_file_is_a_clean_error(server, tmp_path):
     path = tmp_path / "latin1.yaml"
     path.write_bytes("name: caf\xe9\n".encode("latin-1"))
-    result = _run("create", "-f", str(path), "--path", "a")
+    result = _run("create", "--remote", "--space", "sp", "-f", str(path), "--path", "a")
     assert result.exit_code == 1
     assert "not UTF-8" in result.stderr
+    server["put"].assert_not_called()
+
+
+def test_generate_no_longer_creates(server, tmp_path):
+    out = tmp_path / "environment.yaml"
+    result = _run("generate", "-f", _env_file(tmp_path), "-o", str(out), "--create")
+    assert result.exit_code == 2
+    assert "No such option: --create" in result.stderr
     server["put"].assert_not_called()

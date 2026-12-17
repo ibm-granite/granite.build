@@ -77,6 +77,7 @@ _SUBCOMMANDS = [
     ("build", "monitor"),
     ("build", "init"),
     ("environment", "generate"),
+    ("environment", "render-templates"),
     ("environment", "create"),
     ("environment", "remove"),
     ("environment", "list"),

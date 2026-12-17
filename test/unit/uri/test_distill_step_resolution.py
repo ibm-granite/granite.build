@@ -84,7 +84,7 @@ def _env(env_dir: Path):
 
 @pytest.fixture
 def local_overlay(tmp_path: Path) -> Path:
-    """The GB home's assets as ``scripts/render-env.sh`` writes them: a SLURM
+    """The GB home's assets as ``make templated-envs`` writes them: a SLURM
     env under ``$GB_HOME/configurations/assets/environments/skypilot-local/<name>``,
     which configurations/spaces/local lists after ``configurations/assets``."""
     assets = tmp_path / "configurations/assets"

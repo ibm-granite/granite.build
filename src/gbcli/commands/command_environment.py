@@ -6,10 +6,13 @@
 builds reference by ``environment_uri``), not the gb deployment mode
 (``GB_ENVIRONMENT``).
 
-``generate`` runs locally. ``create``, ``remove``, ``list`` and ``describe``
-go through gbserver and support spaces stored in a directory (``file://``) or
-in the gb_spaces table (``db://``); a git-backed space's environments are
-committed to its repository instead.
+``generate`` renders a template locally. ``create`` and ``render-templates`` take
+a target: ``--local`` writes into your GB home's assets with no server
+(``space://home/environments/<path>``, for every local space listing
+``file://$GB_HOME/configurations/assets``), and ``--remote --space`` goes through
+gbserver into one space stored in a directory (``file://``) or in the gb_spaces
+table (``db://``). ``remove``, ``list`` and ``describe`` go through gbserver. A
+git-backed space's environments are committed to its repository instead.
 """
 
 import json
@@ -19,8 +22,12 @@ import click
 
 from gbcli.client.client import GBClient
 from gbcli.commands.common_options import common_options, enforce_version_check
-from gbcli.services.service_environment import EnvironmentServiceError
-from gbcli.utils.context import cli_config
+from gbcli.services import service_environment_templates as templates
+from gbcli.services.service_environment import (
+    EnvironmentServiceError,
+    environment_create_local,
+)
+from gbcli.utils.context import active_context, cli_config
 from gbcli.utils.gbcredentials import get_user_token
 from gbcli.utils.generateutil import GenerateError, write_generated
 from gbcli.utils.utils import render_plain, render_pretty
@@ -66,6 +73,62 @@ def _action_format_option(f):
     )(f)
 
 
+def _target_options(f):
+    """``--local`` / ``--remote`` / ``--space``: where ``create`` and
+    ``render-templates`` put environments (checked by ``_check_target``).
+
+    Args:
+        f: The command function.
+
+    Returns:
+        It, with the options added.
+    """
+    f = click.option(
+        "--space",
+        default=None,
+        help="With --remote: the space to create in (required).",
+    )(f)
+    f = click.option(
+        "--remote",
+        is_flag=True,
+        default=False,
+        help="Create through gbserver, in --space (the server is the CLI context's:"
+        " --context, GB_CONTEXT, GBSERVER_HOST, current-context).",
+    )(f)
+    return click.option(
+        "--local",
+        is_flag=True,
+        default=False,
+        help="Write directly into your GB home's assets"
+        " ($GB_HOME/configurations/assets/home/environments/), as"
+        " space://home/environments/<path>; no server.",
+    )(f)
+
+
+def _check_target(local: bool, remote: bool, space: str) -> str:
+    """The target ``--local``/``--remote`` name; a usage error (exit 2) otherwise.
+
+    Args:
+        local: ``--local``.
+        remote: ``--remote``.
+        space: ``--space``.
+
+    Returns:
+        ``templates.LOCAL`` or ``templates.REMOTE``.
+
+    Raises:
+        click.UsageError: Neither or both are given, ``--remote`` lacks
+            ``--space``, or ``--local`` has one.
+    """
+    if local == remote:
+        raise click.UsageError("give exactly one of --local or --remote")
+    if remote and not space:
+        raise click.UsageError("--remote needs --space")
+    if local and space:
+        raise click.UsageError("--space is only used with --remote")
+    return templates.LOCAL if local else templates.REMOTE
+
+
 @click.group("environment")
 @click.pass_context
 def cli(ctx):
@@ -106,21 +169,6 @@ def cli(ctx):
 @click.option(
     "--overwrite", is_flag=True, default=False, help="Replace an existing --output."
 )
-@click.option(
-    "--create",
-    "create_in_space",
-    is_flag=True,
-    default=False,
-    help="Then create the written --output in a space at --path (as 'gb environment create').",
-)
-@click.option("--path", "env_path", default=None, help=f"With --create: {_PATH_HELP}")
-@_space_option
-@click.option(
-    "--force",
-    is_flag=True,
-    default=False,
-    help="With --create: replace an environment already at --path.",
-)
 @_action_format_option
 @common_options
 def generate(
@@ -130,10 +178,6 @@ def generate(
     params: tuple,
     output: str,
     overwrite: bool,
-    create_in_space: bool,
-    env_path: str,
-    space: str,
-    force: bool,
     out_format: str,
     skip_version_check: bool,
     quiet: bool,
@@ -142,28 +186,15 @@ def generate(
 
     Runs locally (no server or login needed). The result is validated as an
     environment. Without --output it is written verbatim to stdout; messages
-    go to stderr. With --create, the written file is then created in a space.
+    go to stderr. To add it to your GB home or a space, run `gb environment
+    create` on the written file (or `render-templates` for the shipped templates).
     """
-    _check_create_options(ctx, create_in_space, output, env_path, space, force)
     try:
         text = GBClient.Environment("").generate(filename, param_files, params)
         if output:
             write_generated(text, output, [filename, *param_files], overwrite)
     except GenerateError as e:
         _fail(ctx, str(e))
-    if create_in_space:
-        _create(
-            ctx,
-            output,
-            env_path,
-            space,
-            force,
-            False,
-            out_format,
-            quiet,
-            skip_version_check,
-        )
-        return
     _echo_generated(text, output, out_format, quiet)
 
 
@@ -177,7 +208,7 @@ def generate(
     help="The environment.yaml to add (any file name).",
 )
 @click.option("--path", "env_path", required=True, help=_PATH_HELP)
-@_space_option
+@_target_options
 @click.option(
     "--force",
     is_flag=True,
@@ -188,7 +219,7 @@ def generate(
     "--dry-run",
     is_flag=True,
     default=False,
-    help="Run every check on the server; change nothing.",
+    help="Run every check; change nothing.",
 )
 @_action_format_option
 @common_options
@@ -196,6 +227,8 @@ def create(
     ctx,
     filename: str,
     env_path: str,
+    local: bool,
+    remote: bool,
     space: str,
     force: bool,
     dry_run: bool,
@@ -203,13 +236,25 @@ def create(
     skip_version_check: bool,
     quiet: bool,
 ):
-    """Create an environment in a space from an environment.yaml file.
+    """Create an environment from an environment.yaml file: --local or --remote.
 
-    Fails if --path is already used in the space (unless --force), if another
-    environment of the space has the same name, or if --path would nest with
-    another environment. Overriding an inherited (base_uris) environment at
-    the same path is allowed, with a warning.
+    --local writes it into your GB home's assets, with no server, as
+    space://home/environments/<path>. --remote --space creates it in that space
+    through gbserver, as space://environments/<path>.
+
+    Either way it fails if --path is already used (unless --force), if another
+    environment there has the same name, or if --path would nest with another
+    environment. With --remote, overriding an inherited (base_uris) environment
+    at the same path is allowed, with a warning.
     """
+    target = _check_target(local, remote, space)
+    if target == templates.LOCAL:
+        try:
+            result = environment_create_local(filename, env_path, force, dry_run)
+        except (EnvironmentServiceError, GenerateError) as e:
+            _fail(ctx, str(e))
+        _echo_change(result, _verb(result), out_format, quiet)
+        return
     _create(
         ctx,
         filename,
@@ -221,6 +266,71 @@ def create(
         quiet,
         skip_version_check,
     )
+
+
+@cli.command("render-templates")
+@click.pass_context
+@click.option(
+    "--env-params-dir",
+    required=True,
+    type=click.Path(exists=True, file_okay=False),
+    help="Your parameter files, one per template: <dir>/<name>.yaml fills"
+    " <templates-dir>/<name>/environment.yaml. Keep it out of the repo.",
+)
+@click.option(
+    "--templates-dir",
+    default=None,
+    type=click.Path(exists=True, file_okay=False),
+    help="The environment templates (default: the shipped"
+    " configurations/templates/environments).",
+)
+@_target_options
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    default=False,
+    help="Render and check every template; create nothing.",
+)
+@_action_format_option
+@common_options
+def render_templates(
+    ctx,
+    env_params_dir: str,
+    templates_dir: str,
+    local: bool,
+    remote: bool,
+    space: str,
+    dry_run: bool,
+    out_format: str,
+    skip_version_check: bool,
+    quiet: bool,
+):
+    """Render every environment template that has a parameter file, and create it.
+
+    Each <templates-dir>/<name>/environment.yaml with an <env-params-dir>/<name>.yaml
+    is rendered (as `generate` does) and created at path <name>, replacing an
+    earlier one. --local writes your GB home's assets with no server
+    (space://home/environments/<name>, with the template's other files beside
+    it); this is what `make templated-envs` runs. --remote --space creates them in
+    that space through gbserver (space://environments/<name>); set the space's
+    variables (e.g. SKYPILOT_SLURM_ENVIRONMENT_URI) to them. Templates with no
+    parameter file are skipped. Nothing is created if a template does not render.
+    """
+    target = _check_target(local, remote, space)
+    token = ""
+    if target == templates.REMOTE:
+        _version_check(ctx, skip_version_check)
+        token = get_user_token()
+    try:
+        result = templates.environment_render_templates(
+            env_params_dir, target, space, templates_dir, dry_run, token
+        )
+    except (EnvironmentServiceError, GenerateError) as e:
+        _fail(ctx, str(e))
+    if out_format == "json":
+        click.echo(json.dumps(templates.to_dict(result)))
+        return
+    _echo_rendered_templates(result, env_params_dir, space, quiet)
 
 
 @cli.command()
@@ -357,7 +467,7 @@ def _create(
     quiet,
     skip_version_check,
 ) -> None:
-    """Run ``gb environment create`` (shared with ``generate --create``).
+    """Run ``gb environment create --remote``.
 
     Args:
         ctx: The click context (exited with 1 on failure).
@@ -377,38 +487,12 @@ def _create(
         )
     except (EnvironmentServiceError, GenerateError) as e:
         _fail(ctx, str(e))
-    _echo_change(
-        result, "replaced" if result.get("replaced") else "created", out_format, quiet
-    )
+    _echo_change(result, _verb(result), out_format, quiet)
 
 
-def _check_create_options(ctx, create_in_space, output, env_path, space, force) -> None:
-    """Exit 1 on ``generate`` options that do not fit together.
-
-    ``--create`` needs ``--output`` (the file it uploads) and ``--path``;
-    ``--path``, ``--space`` and ``--force`` only mean something with ``--create``.
-
-    Args:
-        ctx: The click context.
-        create_in_space: ``--create``.
-        output: ``--output``.
-        env_path: ``--path``.
-        space: ``--space``.
-        force: ``--force``.
-    """
-    if create_in_space and not (output and env_path):
-        _fail(ctx, "--create needs --output (the file to upload) and --path")
-    given = [
-        name
-        for name, value in (
-            ("--path", env_path),
-            ("--space", space),
-            ("--force", force),
-        )
-        if value
-    ]
-    if given and not create_in_space:
-        _fail(ctx, f"{', '.join(given)}: only used with --create")
+def _verb(result: Dict[str, Any]) -> str:
+    """ "replaced" or "created", for a create's result."""
+    return "replaced" if result.get("replaced") else "created"
 
 
 def _version_check(ctx, skip_version_check: bool) -> None:
@@ -489,6 +573,53 @@ def _echo_environment_table(
         click.echo(render_plain(rows, headers))
     for entry in result.get("unscanned_base_uris") or []:
         click.echo(f"⚠️  base_uri not scanned (remote): {entry}", err=True)
+
+
+def _echo_rendered_templates(
+    result: "templates.RenderTemplatesResult",
+    params_dir: str,
+    space: str,
+    quiet: bool,
+) -> None:
+    """Report a render-templates run: URIs on stdout, the rest on stderr.
+
+    Args:
+        result: What the run did.
+        params_dir: The parameter dir (for the skipped messages).
+        space: The space (remote).
+        quiet: Print only the URIs.
+    """
+    for line in result.warnings + [
+        f"{p} matches no template; ignored" for p in result.unmatched
+    ]:
+        click.echo(f"⚠️  {line}", err=True)
+    for name, files in result.not_uploaded.items():
+        click.echo(
+            f"⚠️  {name}: not uploaded (create sends environment.yaml only):"
+            f" {', '.join(files)}",
+            err=True,
+        )
+    if not quiet:
+        where = (
+            "your GB home (no server)"
+            if result.target == templates.LOCAL
+            else f"space {space!r} on context {active_context().name!r}"
+        )
+        verb = "would be created in" if result.dry_run else "created in"
+        click.echo(
+            f"✅ {len(result.rendered)} environment(s) {verb} {where}:", err=True
+        )
+    for uri in result.rendered.values():
+        click.echo(uri if quiet else f"  {uri}")
+    if quiet:
+        return
+    for name in result.skipped:
+        click.echo(f"  (skipped {name}: no {params_dir}/{name}.yaml)", err=True)
+    hints = templates.space_variable_hints(result)
+    if result.target == templates.REMOTE and hints:
+        click.echo("Point the space's variables at them, in its space.yaml:", err=True)
+        for hint in hints:
+            click.echo(f"  {hint}", err=True)
 
 
 def _echo_generated(text: str, output: str, out_format: str, quiet: bool) -> None:

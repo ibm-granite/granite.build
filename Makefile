@@ -411,7 +411,8 @@ templated-envs: ## Render the environment templates from ENV_PARAMS_DIR into you
 			"configurations/templates/environments/README.md)" >&2; \
 		exit 2; \
 	fi
-	bash scripts/setup-templated-envs.sh --env-params-dir "$(ENV_PARAMS_DIR)"
+	source $(VENVDIR)/bin/activate && \
+		gb environment render-templates --local --env-params-dir "$(ENV_PARAMS_DIR)"
 
 # Local TLS-enabled PostgreSQL for the standalone SQL storage tests
 # (test/unit/storage/postgres). Setup writes the GBSERVER_SQL_* connection env to

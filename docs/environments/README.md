@@ -125,11 +125,21 @@ the result:
 
 ```bash
 gb environment generate -f my-template.yaml --param FS_ID=fs-0123 -o my-env.yaml
-gb environment create -f my-env.yaml --path skypilot-local/my-env   # space admin
+gb environment create --local -f my-env.yaml --path skypilot-local/my-env    # your GB home
+gb environment create --remote --space <space> -f my-env.yaml --path skypilot-local/my-env  # space admin
 gb environment list --all
 gb environment describe --path skypilot-local/my-env
 gb environment remove --path skypilot-local/my-env
 ```
+
+`create` takes a target. **`--local`** writes your GB home's assets directly, with no server:
+the environment is `space://home/environments/<path>` for every local space that lists
+`file://$GB_HOME/configurations/assets` (as `configurations/spaces/local` does).
+**`--remote --space <name>`** creates it in that space through gbserver, as
+`space://environments/<path>`, on the server of the CLI context (`--context`, `GB_CONTEXT`,
+`GBSERVER_HOST` or `current-context`). For the shipped environment templates,
+`gb environment render-templates` renders and creates them all at once; see
+[Environment templates](../../configurations/templates/environments/README.md).
 
 Templating works as in a build.yaml: list and map values, `<% for %>` and
 `<% if %>` blocks, and `| default(...)`. A parameter is missing only if the
@@ -143,8 +153,8 @@ Parameters are filled in comments too, so a template's comments must not use
 the `$${...}` syntax, and values in `{ ... }` flow mappings must not hold a
 parameter (its `}` would end the mapping).
 
-`create`, `remove`, `list` and `describe` go through gbserver and edit the
-space itself, never its `base_uris`:
+`create --remote`, `remove`, `list` and `describe` go through gbserver and edit
+the space itself, never its `base_uris`:
 
 * **`file://` spaces** (e.g. `gbserver standalone --space-dir <dir>`): the file
   is written under the directory, mode 600.
