@@ -40,7 +40,9 @@ def _container(db_ca_cert_key):
 
 
 def _cert_env(container):
-    return [e for e in container["env"] if e["name"] == "GBSERVER_SQL_SSLROOT_CERT"]
+    return [
+        e for e in container["env"] if e["name"] == "GBSERVER_SQL_SSLROOT_CERT_FILE"
+    ]
 
 
 def test_no_key_mounts_no_certificate():
@@ -54,7 +56,7 @@ def test_no_key_mounts_no_certificate():
 def test_key_mounts_the_certificate_and_sets_the_env():
     container = _container("db-ca.cert")
     assert _cert_env(container) == [
-        {"name": "GBSERVER_SQL_SSLROOT_CERT", "value": "db-ca.cert"}
+        {"name": "GBSERVER_SQL_SSLROOT_CERT_FILE", "value": "/app/db-ca.cert"}
     ]
     assert {
         "mountPath": "/app/db-ca.cert",

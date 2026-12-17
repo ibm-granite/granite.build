@@ -59,8 +59,8 @@ spec:
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
         {%- if db_ca_cert_key %}
-        - name: GBSERVER_SQL_SSLROOT_CERT
-          value: '{{ db_ca_cert_key }}'
+        - name: GBSERVER_SQL_SSLROOT_CERT_FILE
+          value: '/app/{{ db_ca_cert_key }}'
         {%- endif %}
         - name: GBSERVER_WANDB_API_KEY
           valueFrom:

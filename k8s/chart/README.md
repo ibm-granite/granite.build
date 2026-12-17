@@ -46,7 +46,7 @@ The templates mount these keys of the main secret by fixed names:
 
 For a PostgreSQL server signed by a private CA, put the CA certificate in the main secret and set
 `secrets.dbCaCertKey` to its key. Every component and build runner then mounts it as `/app/<key>`
-and connects with `sslmode=verify-full`. Unset (the default), nothing is mounted. For a RabbitMQ
+(`GBSERVER_SQL_SSLROOT_CERT_FILE`) and connects with `sslmode=verify-full`. Unset (the default), nothing is mounted. For a RabbitMQ
 broker on a private CA, also set `GBSERVER_RABBITMQ_TLS_VERIFY: /app/<key>` in
 `deployments.restServer.env`.
 
