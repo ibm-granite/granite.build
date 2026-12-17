@@ -1073,6 +1073,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- **fm-tune `--fleet` values `ccc-a100`, `bv-h100` and `bv-h200` (#1018).** The fleets are
+  now named by hardware rather than by site: `a100-1rail` (the new default), `h100-8rail` and
+  `h200-8rail`. The old names, and the earlier `a100` and `h100`, still select the same rails
+  and GPU model and log a deprecation warning. They will be removed in the next release.
 - **`gb build --parameters-path`, in favor of `--param-file` (#663).** The option now adds a
   layer instead of naming the one parameters file, and `--param-file` pairs with `--param`.
   `--parameters-path` still works on `start`, `validate` and `describe` as an alias, and the two

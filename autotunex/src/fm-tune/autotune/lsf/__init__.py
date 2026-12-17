@@ -6,6 +6,7 @@ from autotune.lsf.ray_down import stop_multinode_ray_cluster
 from autotune.lsf.ray_up_blaunch import (
     RayUpTimeoutError,
     _rdma_env,
+    resolve_fleet,
     start_multinode_ray_cluster_blaunch,
 )
 
@@ -14,4 +15,5 @@ __all__ = [
     "stop_multinode_ray_cluster",
     "RayUpTimeoutError",
     "_rdma_env",
+    "resolve_fleet",
 ]
