@@ -17,7 +17,9 @@ from jinja2.ext import debug
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import BaseModel
 
+from gbcommon.utils.utils import data_keys, template_label
 from gbserver.utils.logger import get_logger
+from gbserver.utils.redaction import redact_sensitive
 from gbserver.utils.utils import short_alphanumeric_lower_hash
 
 logger = get_logger(__name__)
@@ -76,7 +78,12 @@ def my_b64encode(xs: Union[str, bytes]) -> str:
 
 
 def raise_error(error: str):
-    """Raise a ValueError with the give message (for use in Jinja2 templates)"""
+    """Raise a ValueError with the given message (for use in Jinja2 templates)
+
+    fill_template logs the message and passes it on in the raised exception.
+    Templates must name config paths in it, never config values, which can be
+    credentials.
+    """
     raise ValueError(error)
 
 
@@ -108,18 +115,40 @@ env.filters["get_file_extension"] = get_file_extension
 env.filters["b64encode"] = my_b64encode
 
 
-def fill_template(templ: str, data: dict, strict: bool = False) -> str:
-    """
-    Fill the given template string with the given data.
-    If strict is True, undefined/unfillable parts of the template will throw errors.
+def fill_template(
+    templ: str, data: dict, strict: bool = False, source: Optional[str] = None
+) -> str:
+    """Render a Jinja template string with the given data.
+
+    Logs and errors leave out the values in ``data`` and the text of a
+    multi-line template, which can hold literal credentials. A single-line
+    template is shown with secret-looking parts masked.
+
+    Args:
+        templ: The template text.
+        data: The values the template reads.
+        strict: If True, an undefined variable raises an error. If False, it is
+            left in the output as is, for a later render.
+        source: Where the template was read from, such as a file path. When
+            given, logs and errors name it and leave out the template text.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        ValueError: If the template is not valid Jinja.
+        RuntimeError: If rendering fails.
     """
     template = None
     curr_env = strict_env if strict else env
+    # A single-line label is the template text itself, such as a config field
+    # holding a URL with credentials, so mask secret-looking parts of it.
+    label = redact_sensitive(template_label(templ, source))
     try:
         template = curr_env.from_string(templ)
     except Exception as e:
         logger.error("curr_env.from_string error: %s", e)
-        raise ValueError(f"the template is invalid:\n{templ}") from e
+        raise ValueError(f"the template is invalid:\n{label}") from e
     try:
         return template.render(data)
     except Exception as e:
@@ -131,11 +160,16 @@ def fill_template(templ: str, data: dict, strict: bool = False) -> str:
             "try again ==="
         )
         logger.error("template.render error: %s", e)
+        # Log only the top-level keys of data. The values are often the full
+        # build/step config and can hold literal credentials. Multi-line templates
+        # (whole files) are described, not shown, for the same reason.
         logger.error(
-            "failed to use the data '%s' to fill the template:\n%s", data, templ
+            "failed to use the data (top-level keys: %s) to fill the template:\n%s",
+            data_keys(data),
+            label,
         )
         raise RuntimeError(
-            f"failed to use the data to fill the template:\n{templ}"
+            f"failed to use the data to fill the template:\n{label}"
         ) from e
 
 
@@ -205,7 +239,7 @@ def fill_template_in_file(filepath: Path, data: dict, strict: bool = False):
     with open(filepath, "r", encoding="utf-8") as file:
         string = file.read()
     try:
-        filled = fill_template(string, data, strict)
+        filled = fill_template(string, data, strict, source=str(filepath))
         with open(filepath, "w", encoding="utf-8") as file:
             logger.info("filepath: %s", filepath)
             file.write(filled)
