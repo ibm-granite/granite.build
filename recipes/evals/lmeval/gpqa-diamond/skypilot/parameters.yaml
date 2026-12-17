@@ -69,15 +69,12 @@ HF_OFFLINE: "1"
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
-# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
-# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
-# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+# The GPU targets' partition (GPU_PARTITION) defaults to the environment's variable of
+# the same name, and the GPU model to its GPU_TYPE
+# (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition>.
 GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
-SCORE_CPUS: 8
-SCORE_MEMORY: 64
 MAX_RETRIES: 2
 POLL_INTERVAL_SECONDS: 300
 LOG_RETRIEVAL_INTERVAL_SECONDS: 300

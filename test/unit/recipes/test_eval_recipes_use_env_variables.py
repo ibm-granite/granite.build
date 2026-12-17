@@ -12,6 +12,8 @@ docs/environments/README.md#environment-variables), never a literal:
 - ``GPU_PARTITION`` (the GPU targets' zone) defaults to the environment's ``GPU_PARTITION``,
   and ``CPU_PARTITION`` (the CPU-only score targets' zone) to its ``CPU_PARTITION``: each
   parameter is named after the variable it defaults to. ``--param`` still overrides them.
+- ``CPU_PARTITION``, ``SCORE_CPUS`` and ``SCORE_MEMORY`` that ``parameters.yaml`` defines
+  must be referenced by a build file beside it; nothing may define them unread (#978).
 - No recipe defines or references the retired ``QUEUE`` / ``CPU_QUEUE`` names (#966).
 """
 
@@ -86,6 +88,36 @@ def test_partitions_default_to_the_environment_variables(path):
         assert params["GPU_PARTITION"] == _GPU_PARTITION, _rel(path)
     if "CPU_PARTITION" in params:
         assert params["CPU_PARTITION"] == _CPU_PARTITION, _rel(path)
+
+
+_SCORE_KEYS = ("CPU_PARTITION", "SCORE_CPUS", "SCORE_MEMORY")
+
+
+def _all_params_files() -> List[pathlib.Path]:
+    """Every ``parameters.yaml`` under ``recipes/evals``, any variant.
+
+    Returns:
+        The matching paths, sorted.
+    """
+    return sorted(REPO_ROOT.glob("recipes/evals/**/parameters.yaml"))
+
+
+@pytest.mark.parametrize("path", _all_params_files(), ids=_rel)
+def test_defined_score_keys_are_referenced_by_a_build_file(path):
+    params = yaml.safe_load(path.read_text(encoding="utf-8"))
+    others = [
+        other
+        for other in sorted(path.parent.glob("*.yaml"))
+        if other.name != "parameters.yaml"
+    ]
+    build_text = "\n".join(other.read_text(encoding="utf-8") for other in others)
+    for key in _SCORE_KEYS:
+        if key in params:
+            referenced = re.search(rf"\$\$\{{{re.escape(key)}\}}", build_text)
+            assert referenced, (
+                f"{_rel(path.parent)} defines {key} in parameters.yaml but no "
+                f"*.yaml build file in the directory references it"
+            )
 
 
 @pytest.mark.parametrize(

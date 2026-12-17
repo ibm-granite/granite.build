@@ -12,7 +12,9 @@ Every recipe runs the family's eval step, `space://steps/eval/<family>`, on the
 templated `skypilot-slurm` environment. Most are two targets over one output dir: a
 GPU target that generates, and a CPU score target that grades that output (no vLLM),
 so the GPU is held only while the model runs. The `lmeval`, `mcpmark` and `tbench` recipes
-are a single GPU target (`--phase all`): scoring runs inline with generation. Each
+are a single GPU target (`--phase all`): scoring runs inline with generation. The
+`nemoskills/flores200` and `nemoskills/wmt24pp` recipes are two GPU targets — their
+scorer (XCOMET-XXL) needs one — so they have no CPU score target either. Each
 `parameters.yaml` pins the family's images
 (`IMAGE`, and `IMAGE_CPU` where scoring splits from generation); they are public on
 `quay.io/granitebuild`, so nothing needs building to run them.
