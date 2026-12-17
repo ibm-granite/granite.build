@@ -106,6 +106,11 @@ Both fail on a fixable CRITICAL that `scan-ignore` does not list for that packag
 on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. The trivy
 run also prints the HIGH and CRITICAL table, fixed and unfixed, for the PR.
 
+CI does not run `make scan-image`: run it by hand on the built image before
+`make publish-image`. trivy and osv-scanner read their vulnerability databases at
+scan time, so the same image can fail a later scan once a new advisory is published
+or rescored; a failure with no code change is a new finding, not a regression.
+
 **`wandb-core` is deleted.** wandb bundles a Go binary, `wandb/bin/wandb-core`. The
 first scan of `oi-v0.3.0-1` (2026-12-15) failed on eight fixable, unscored findings in
 it, against the Go stdlib 1.27.4 and `golang.org/x/net` v0.63.0 it links:

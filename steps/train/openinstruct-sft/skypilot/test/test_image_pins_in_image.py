@@ -116,6 +116,27 @@ def _unexplained(check_output: str, missing_ok: frozenset = frozenset()) -> list
     return bad
 
 
+def _pip_check_problems(
+    returncode: int, output: str, missing_ok: frozenset = frozenset()
+) -> list[str]:
+    """What fails the venv check: a non-zero `uv pip check` with no report (uv itself
+    failing, a broken interpreter) or with a report _unexplained does not explain."""
+    if returncode == 0:
+        return []
+    if not any("requires" in line for line in output.splitlines()):
+        return [f"uv pip check exited {returncode} without a report"]
+    return _unexplained(output, missing_ok)
+
+
+def test_a_failed_check_needs_a_report():
+    assert not _pip_check_problems(0, "")
+    assert _pip_check_problems(2, "error: failed to query interpreter") == [
+        "uv pip check exited 2 without a report"
+    ]
+    report = "The package `foo` requires `bar>=2`, but `1.0` is installed"
+    assert _pip_check_problems(1, report) == [report]
+
+
 def test_the_venv_is_consistent():
     uv = pathlib.Path("/usr/local/bin/uv")
     if not uv.is_file():
@@ -126,12 +147,12 @@ def test_the_venv_is_consistent():
         text=True,
         check=False,
     )
-    if p.returncode == 0:
-        return
     # vllm is uninstalled on purpose (test_vllm_removed), so a package requiring it
     # is reported too.
     out = p.stdout + p.stderr
-    assert not _unexplained(out, missing_ok=frozenset({"vllm"})), out
+    assert not _pip_check_problems(
+        p.returncode, out, missing_ok=frozenset({"vllm"})
+    ), out
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))

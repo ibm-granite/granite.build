@@ -389,6 +389,27 @@ def _unexplained(check_output: str, missing_ok: frozenset = frozenset()) -> list
     return bad
 
 
+def _pip_check_problems(
+    returncode: int, output: str, missing_ok: frozenset = frozenset()
+) -> list[str]:
+    """What fails the venv check: a non-zero `uv pip check` with no report (uv itself
+    failing, a broken interpreter) or with a report _unexplained does not explain."""
+    if returncode == 0:
+        return []
+    if not any("requires" in line for line in output.splitlines()):
+        return [f"uv pip check exited {returncode} without a report"]
+    return _unexplained(output, missing_ok)
+
+
+def test_a_failed_check_needs_a_report():
+    assert not _pip_check_problems(0, "")
+    assert _pip_check_problems(2, "error: failed to query interpreter") == [
+        "uv pip check exited 2 without a report"
+    ]
+    report = "The package `foo` requires `bar>=2`, but `1.0` is installed"
+    assert _pip_check_problems(1, report) == [report]
+
+
 def test_the_venv_is_consistent():
     # The overrides go in with --no-deps, so nothing else checks that what they
     # need is there; `uv pip check` does, less the reports _unexplained explains.
@@ -409,7 +430,7 @@ def test_the_venv_is_consistent():
         check=False,
     )
     out = p.stdout + p.stderr
-    assert p.returncode == 0 or not _unexplained(out), out
+    assert not _pip_check_problems(p.returncode, out), out
 
 
 def test_ground_truth_utils_imports():

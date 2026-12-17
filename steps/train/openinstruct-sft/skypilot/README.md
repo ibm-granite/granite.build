@@ -198,6 +198,11 @@ Scan every image before `make publish-image`:
    step scripts).
 4. Record the CRITICAL and HIGH counts in the PR.
 
+CI does not run `make scan-image`: run it by hand on the built image before
+`make publish-image`. trivy and osv-scanner read their vulnerability databases at
+scan time, so the same image can fail a later scan once a new advisory is published
+or rescored; a failure with no code change is a new finding, not a regression.
+
 A fixable CRITICAL in a package that comes from upstream's lock is fixed by
 upgrading that package on top of `uv sync --frozen` in the install RUN (or removing
 it when SFT does not use it and the fix would move the training stack), then
