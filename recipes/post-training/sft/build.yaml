@@ -25,7 +25,7 @@
 #   (GPUs)     (GPU, or GPU then CPU)     (CPU)
 #
 # THE CATALOG AND EVAL BLOCKS ARE SHARED WITH sft-eval, rl and rl-eval, copied
-# between their markers; test/unit/recipes/test_post_training_eval_block.py holds
+# between their markers; test/recipes/post-training/test_post_training_eval_block.py holds
 # the copies byte-identical.
 #
 # Two templating layers meet in this file: the CLI resolves the dollar-dollar-brace

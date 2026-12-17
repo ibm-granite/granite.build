@@ -14,7 +14,7 @@ import re
 
 import pytest
 
-_RECIPES = pathlib.Path(__file__).resolve().parents[3] / "recipes"
+_RECIPES = pathlib.Path(__file__).resolve().parents[2] / "recipes"
 
 
 def _declares(path):
