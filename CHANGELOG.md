@@ -1205,6 +1205,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gb build restart` feeds a reused target's output to a downstream target that re-runs
+  (#907).** A restart reuses the targets that already succeeded and runs the rest in a fresh
+  runner, so nothing pushes a reused target's output in that run. A downstream target that
+  pulled it then failed at once with a bare `KeyError` naming the output's URI, for example
+  `train` after `prepare` succeeded and `train` hit a transient failure. A reused target's
+  outputs are now marked available (`Environment.mark_asset_available`, which literal-URI inputs
+  also use), and a pull of an asset nothing produced or marked fails with a clear error instead.
+  A two-target restart test covers it (`test_buildrunner_restart_downstream.py`).
 - **The bird, ifbench and nemoskills eval images no longer ship compute-eval's problem sets
   (#947)**: nemo-skills depends on compute-eval, whose wheel force-includes its problem sets
   (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars
