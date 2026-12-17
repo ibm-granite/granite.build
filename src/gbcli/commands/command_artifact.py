@@ -18,6 +18,8 @@ from gbcli.commands.common_options import (
     reject_standalone,
 )
 from gbcli.services.service_artifact import (
+    ArtifactRegistrationConflict,
+    ArtifactRetryError,
     ArtifactURIError,
     lookup_hf_resource_group_id,
 )
@@ -224,6 +226,88 @@ def cli(ctx):
     ctx.ensure_object(dict)  # Ensures `ctx.obj` is a dictionary
 
 
+def _warn_ignored_by_retry(**given) -> None:
+    """Warn that registration-only options are ignored by ``push --retry``.
+
+    Args:
+        **given: Option values keyed by name (``origins`` covers --origin and
+            --origin-list); truthy ones are named in the warning.
+    """
+    flags = {
+        "description": "--description",
+        "tags": "--tag/--tags",
+        "origins": "--origin/--origin-list",
+        "certify_no_restrictions": "--certify-no-restrictions",
+    }
+    ignored = [flags[name] for name, value in given.items() if value]
+    if ignored:
+        click.echo(
+            f"⚠️ Warning: --retry reuses the existing registration; "
+            f"{', '.join(ignored)} ignored.",
+            err=True,
+        )
+
+
+def _claim_retry_registration(
+    artifact_client, update_artifact_status, *, step: str, quiet: bool, **lookup
+) -> str:
+    """Find the registration ``push --retry`` reuses and claim it as pending.
+
+    Args:
+        artifact_client: The ``GBClient.Artifact``.
+        update_artifact_status: ``push``'s status updater.
+        step: Progress prefix, e.g. ``(3/5)``.
+        quiet: Suppress progress output.
+        **lookup: ``find_retryable_hf_artifact`` arguments.
+
+    Returns:
+        The registration's uuid.
+
+    Raises:
+        ArtifactRetryError: No registration may be reused.
+        ValueError: The server refused the claim.
+    """
+    if not quiet:
+        click.echo(f"{step} Looking up the registration to retry.")
+    existing = artifact_client.find_retryable_hf_artifact(**lookup)
+    # Claim before uploading, even when already pending (a no-op): the server
+    # refuses non-owners and a row that has since succeeded, so a refused retry
+    # uploads nothing. The claim is not exclusive.
+    update_artifact_status(existing["uuid"], "pending")
+    if not quiet:
+        click.echo(
+            f"\nReusing registration {existing['uuid']} (was '{existing['status']}')"
+        )
+    return existing["uuid"]
+
+
+def _register_pending(artifact_client, *, step: str, quiet: bool, **register) -> str:
+    """Register the artifact as pending before its upload.
+
+    Args:
+        artifact_client: The ``GBClient.Artifact``.
+        step: Progress prefix, e.g. ``(3/5)``.
+        quiet: Suppress progress output and the spinner.
+        **register: ``register_artifact`` arguments.
+
+    Returns:
+        The new registration's uuid.
+
+    Raises:
+        ArtifactRegistrationConflict: The URI is already registered in the space.
+    """
+    if not quiet:
+        click.echo(f"{step} Registering the artifact with status 'pending'.")
+    response = (
+        artifact_client.register_artifact(**register)
+        if quiet
+        else execute_with_spinner(artifact_client.register_artifact, **register)
+    )
+    if not quiet:
+        click.echo(f"\nArtifact registered successfully with uuid {response['uuid']}")
+    return response["uuid"]
+
+
 @cli.command()
 @click.pass_context
 @reject_standalone
@@ -306,6 +390,12 @@ def cli(ctx):
     default=False,
     help="Make the HuggingFace repository public (default is private).",
 )
+@click.option(
+    "--retry",
+    is_flag=True,
+    default=False,
+    help="Retry a manual push whose upload did not complete: reuse its registration (pending, failed or cancelled; yours or in a space you administer) and mark it success after the upload. Never overwrites a successful artifact or reuses a build's outputs. Description, tags and origins stay as registered.",
+)
 @_deprecated_store_option
 @click.option(
     "--calculate-checksum",
@@ -334,6 +424,7 @@ def push(
     hf_organization: str,
     resource_group_id: str,
     public: bool,
+    retry: bool,
     store: str | None,
     calculate_checksum: bool,
     skip_version_check: bool,
@@ -479,14 +570,30 @@ def push(
         if artifact_id:
             if not quiet:
                 click.echo(f"Updating artifact status")
-            status = "failed"
-            update_artifact_status(artifact_id, status)
+            # Best effort: the server refuses this once the row is success (a
+            # concurrent push won, or our success landed but its reply was lost).
+            try:
+                update_artifact_status(artifact_id, "failed")
+            except Exception as e:
+                click.echo(
+                    f"⚠️ Warning: could not mark artifact {artifact_id} failed: {e}. "
+                    f"Check it with `gb artifact describe {artifact_id}`.",
+                    err=True,
+                )
+
+    if retry and not quiet:
+        _warn_ignored_by_retry(
+            description=description,
+            tags=tag or tags,
+            origins=origin or origin_list,
+            certify_no_restrictions=certify_no_restrictions,
+        )
 
     try:
         total_steps = 5
 
         normalized_tags = []
-        if bool(tag) or bool(tags):
+        if not retry and (bool(tag) or bool(tags)):
 
             normalized_tags = validate_tags(
                 artifact_client.github_token,
@@ -501,11 +608,14 @@ def push(
                 sys.exit(1)  # Exit with a non-zero status
 
         normalized_origins = []
-        local_origins = origins_from_local(from_local)
+        local_origins = [] if retry else origins_from_local(from_local)
         if not quiet:
-            click.echo(f"(1/{total_steps}) Validating origins.")
+            step = "Keeping the registered origins." if retry else "Validating origins."
+            click.echo(f"(1/{total_steps}) {step}")
 
-        if bool(local_origins) or bool(origin) or bool(origin_list):
+        if retry:
+            pass  # The reused registration keeps its origins.
+        elif bool(local_origins) or bool(origin) or bool(origin_list):
             normalized_origins = artifact_client.validate_origins(
                 artifact_name=artifact_name,
                 local_origins=local_origins,
@@ -605,17 +715,26 @@ def push(
                 sys.exit(1)
 
         checksum = None
-
-        if not quiet:
-            click.echo(
-                f"({total_steps-2}/{total_steps}) Registering the artifact with status 'pending'."
-            )
-
         artifact_id = None
-        status = "pending"
 
-        response_register = (
-            artifact_client.register_artifact(
+        step = f"({total_steps-2}/{total_steps})"
+        if retry:
+            artifact_id = _claim_retry_registration(
+                artifact_client,
+                update_artifact_status,
+                step=step,
+                quiet=quiet,
+                artifact_name=artifact_name,
+                type=type,
+                label=label,
+                space=space,
+                hf_organization=hf_organization,
+            )
+        else:
+            artifact_id = _register_pending(
+                artifact_client,
+                step=step,
+                quiet=quiet,
                 artifact_name=artifact_name,
                 description=description,
                 checksum=checksum,
@@ -623,7 +742,7 @@ def push(
                 label=label,
                 revision=revision,
                 tags=normalized_tags,
-                status=status,
+                status="pending",
                 space=space,
                 origin_uris=normalized_origins,
                 hf_organization=hf_organization,
@@ -631,29 +750,6 @@ def push(
                 certified_no_restrictions=certify_no_restrictions,
                 callback=echo_callback,
             )
-            if quiet
-            else execute_with_spinner(
-                artifact_client.register_artifact,
-                artifact_name=artifact_name,
-                description=description,
-                checksum=checksum,
-                tags=normalized_tags,
-                status=status,
-                type=type,
-                label=label,
-                revision=revision,
-                space=space,
-                origin_uris=normalized_origins,
-                hf_organization=hf_organization,
-                resource_group_id=resource_group_id,
-                certified_no_restrictions=certify_no_restrictions,
-                callback=echo_callback,
-            )
-        )
-
-        artifact_id = response_register["uuid"]
-        if not quiet:
-            click.echo(f"\nArtifact registered successfully with uuid {artifact_id}")
 
         if not quiet:
             click.echo(
@@ -716,6 +812,19 @@ def push(
             )
             click.echo(dict_format)
             return dict_format
+
+    except ArtifactRetryError as e:
+        click.echo(f"\n❌ {e}", err=True)
+        ctx.exit(1)
+
+    except ArtifactRegistrationConflict as e:
+        click.echo(f"\n❌ {e}", err=True)
+        click.echo(
+            "If an earlier push of this artifact did not complete, rerun with "
+            "--retry to reuse its registration (a successful one is not reused).",
+            err=True,
+        )
+        ctx.exit(1)
 
     except ValueError as e:
         click.echo(f"\n❌ {e}", err=True)
@@ -2004,7 +2113,7 @@ def checksum(ctx, artifact_id: str, format: str, skip_version_check: bool, quiet
     type=click.Choice(
         ["pending", "success", "failed", "cancelled"], case_sensitive=False
     ),
-    help="Status of the artifact: pending, success, failed, cancelled",
+    help="Status of the artifact. Allowed changes: pending to success, failed or cancelled; failed or cancelled to pending. success is final.",
 )
 @click.option(
     "--append",

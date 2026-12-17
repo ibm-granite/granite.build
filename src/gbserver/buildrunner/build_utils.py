@@ -236,8 +236,12 @@ def _finalize_artifact_status(
                 status,
                 artifact,
             )
+            # Only while still PENDING: another writer (e.g. a manual status
+            # update) may have finished it since it was read, and SUCCESS is final.
             storage.artifact_registry.update_fields(
-                artifact.uuid, {"status": artifact.status}
+                artifact.uuid,
+                {"status": artifact.status},
+                should_update=lambda a: a.status == ArtifactRegistrationStatus.PENDING,
             )
 
 

@@ -4,7 +4,7 @@
 
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Annotated, Any, List, Optional, Tuple, cast
+from typing import Annotated, Any, List, NoReturn, Optional, Tuple, cast
 
 from fastapi import FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -620,6 +620,56 @@ def _convert_status_str(status_str: str) -> ArtifactRegistrationStatus:
         )
 
 
+# Status changes the API allows. SUCCESS is final: changing it needs backend
+# (DB) access. FAILED/CANCELLED -> PENDING is a retry re-claiming the row.
+_STATUS_TRANSITIONS: dict[
+    ArtifactRegistrationStatus, set[ArtifactRegistrationStatus]
+] = {
+    ArtifactRegistrationStatus.PENDING: {
+        ArtifactRegistrationStatus.SUCCESS,
+        ArtifactRegistrationStatus.FAILED,
+        ArtifactRegistrationStatus.CANCELLED,
+    },
+    ArtifactRegistrationStatus.FAILED: {ArtifactRegistrationStatus.PENDING},
+    ArtifactRegistrationStatus.CANCELLED: {ArtifactRegistrationStatus.PENDING},
+    ArtifactRegistrationStatus.SUCCESS: set(),
+}
+
+
+def _status_change_allowed(
+    current: ArtifactRegistrationStatus, new: ArtifactRegistrationStatus
+) -> bool:
+    """Whether the API may change an artifact's status from ``current`` to ``new``.
+
+    Args:
+        current: The stored status.
+        new: The requested status.
+
+    Returns:
+        True for a transition in ``_STATUS_TRANSITIONS``, or when ``new`` equals
+        ``current`` (a no-op).
+    """
+    return new == current or new in _STATUS_TRANSITIONS.get(current, set())
+
+
+def _raise_status_conflict(
+    current: ArtifactRegistrationStatus, new: ArtifactRegistrationStatus
+) -> NoReturn:
+    """Refuse a status change ``_status_change_allowed`` rejects.
+
+    Args:
+        current: The stored status.
+        new: The requested status.
+
+    Raises:
+        HTTPException: Always, with status 409.
+    """
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"Artifact status cannot change from {current} to {new}",
+    )
+
+
 @artifacts_api.put("/{artifact_id}/update")
 def update_artifact(
     request: Request, artifact_id: str, update: ArtifactUpdateRequest
@@ -643,8 +693,10 @@ def update_artifact(
     )
 
     updates: dict[str, Any] = {}
+    new_status = None
     if update.status:
-        updates["status"] = _convert_status_str(update.status)
+        new_status = _convert_status_str(update.status)
+        updates["status"] = new_status
     if update.description is not None:
         updates["description"] = update.description
     if update.tags:
@@ -655,9 +707,26 @@ def update_artifact(
     if len(updates) > 0:
         # Store the update
         storage = get_admin_storage().artifact_registry
-        updated = storage.update_fields(artifact.uuid, updates)
+        should_update = None
+        if new_status is not None:
+            target = new_status
+            # Checked under the row lock, so a concurrent change can't slip past.
+            should_update = lambda item: _status_change_allowed(item.status, target)
+        updated = storage.update_fields(
+            artifact.uuid, updates, should_update=should_update
+        )
         if updated is not None:
             artifact = updated
+        elif new_status is not None:
+            current = storage.get_by_uuid(artifact.uuid)
+            _raise_status_conflict(
+                (
+                    current.status
+                    if isinstance(current, ArtifactRegistration)
+                    else artifact.status
+                ),
+                new_status,
+            )
 
     resp = ArtifactUpdateResponse(artifact=artifact)
     return resp

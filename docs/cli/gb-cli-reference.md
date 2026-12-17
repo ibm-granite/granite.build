@@ -96,13 +96,13 @@ Upload, download, register, and tag artifacts produced or consumed by builds.
 
 | Subcommand | Purpose |
 |------------|---------|
-| `gb artifact push --from-local <path> --artifact-name <name> --type <type>` | Upload a local artifact to HuggingFace and register it. `--type` is one of `model`, `dataset`, `bucket` (`--hf-organization` selects the org; `--resource-group-id` applies to HF Enterprise orgs only — see [HuggingFace push](../builds/hf-push.md#enterprise-vs-non-enterprise-organizations)). |
+| `gb artifact push --from-local <path> --artifact-name <name> --type <type>` | Upload a local artifact to HuggingFace and register it. `--type` is one of `model`, `dataset`, `bucket` (`--hf-organization` selects the org; `--resource-group-id` applies to HF Enterprise orgs only — see [HuggingFace push](../builds/hf-push.md#enterprise-vs-non-enterprise-organizations)). If an earlier `gb artifact push` registered the artifact but its upload did not complete, rerun with `--retry`: it reuses that registration (status `pending`, `failed` or `cancelled`; yours, or in a space you administer) and marks it `success` once the upload completes. It never overwrites a successful artifact, refuses an archived one (unarchive it first), and refuses a build's outputs (use `gb build restart`). Don't retry while the original push may still be uploading. |
 | `gb artifact register --artifact-name <name>` | Register an existing artifact on HuggingFace without uploading. |
 | `gb artifact list` | List artifacts; filter by build, space, user, tag, or checksum. |
 | `gb artifact download <artifact-id>` | Download by UUID or URI. |
 | `gb artifact describe <artifact-id>` | Show description and tags. |
 | `gb artifact checksum <artifact-id>` | Print the checksum. |
-| `gb artifact update <artifact-id>` | Update description or tags. |
+| `gb artifact update <artifact-id>` | Update description or tags. The only status changes allowed are `pending` to `success`/`failed`/`cancelled` and `failed`/`cancelled` to `pending`; `success` is final. |
 | `gb artifact archive <artifact-id>` / `unarchive` | Toggle archived state. |
 | `gb artifact copy <artifact-id> --space-to <space>` | Copy a model to another space. |
 

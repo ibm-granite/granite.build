@@ -59,6 +59,21 @@ def _register_hf(**kwargs):
     )
 
 
+@pytest.mark.parametrize(
+    "status_code, conflict", [(409, True), (400, False), (500, False)]
+)
+def test_register_conflict_is_typed_by_status_code(http, status_code, conflict):
+    """Only a 409 is a conflict, even when other errors' text contains "409"."""
+    from gbcli.utils.gbserver_errors import GBServerHTTPError
+
+    _, request, *_ = http
+    request.side_effect = GBServerHTTPError(status_code, "uri hf:///o/r-409")
+    with patch.object(sa, "resolve_space", return_value={"name": "dflt"}):
+        with pytest.raises(ValueError) as excinfo:
+            _register_hf()
+    assert isinstance(excinfo.value, sa.ArtifactRegistrationConflict) is conflict
+
+
 def test_register_artifact_gbserver_hf(http):
     _, request, *_ = http
     request.return_value = {"registered": {"uuid": "a1", "uri": "hf:///o/r"}}
