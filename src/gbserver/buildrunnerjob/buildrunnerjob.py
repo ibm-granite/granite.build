@@ -31,6 +31,7 @@ from gbserver.types import constants
 from gbserver.types.constants import (
     BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME,
     BUILDRUNNERJOB_CONFIGMAP_NAME,
+    BUILDRUNNERJOB_DB_CA_CERT_KEY,
     BUILDRUNNERJOB_IMAGE_OVERRIDE,
     BUILDRUNNERJOB_NAMESPACE,
     BUILDRUNNERJOB_SECRET_NAME,
@@ -147,6 +148,7 @@ class BuildRunnerJob(AbstractBuildRunner):
             "configmap_name": BUILDRUNNERJOB_CONFIGMAP_NAME,
             "termination_grace_period_seconds": BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
             "image_pull_secrets": constants.DEPLOYMENT_SETTINGS.image_pull_secrets,
+            "db_ca_cert_key": BUILDRUNNERJOB_DB_CA_CERT_KEY,
             "build_runner_extra_env_vars": build_runner_extra_env_vars,
         }
         logger.info("self.build_runner_data: %s", self.build_runner_data)

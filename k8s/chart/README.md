@@ -39,9 +39,16 @@ By default the chart defines the main secret per release (`llmbuild-secret-<rele
 existing secret instead, set `secrets.mainSecretName`.
 
 The templates mount these keys of the main secret by fixed names:
-- `ibm-cloud-databases.cert`: the PostgreSQL CA certificate (`GBSERVER_SQL_SSLROOT_CERT`).
-- `ris3-kube-config`: the kubeconfig `build-watch` uses to launch build-runner jobs.
+- `runner-kube-config`: the kubeconfig `build-watch` uses to launch build-runner jobs.
 - `id_ed25519`, `id_ed25519.pub`, `ssh-config`, `known_hosts`: the SSH material for git access.
+
+### Database CA certificate
+
+For a PostgreSQL server signed by a private CA, put the CA certificate in the main secret and set
+`secrets.dbCaCertKey` to its key. Every component and build runner then mounts it as `/app/<key>`
+and connects with `sslmode=verify-full`. Unset (the default), nothing is mounted. For a RabbitMQ
+broker on a private CA, also set `GBSERVER_RABBITMQ_TLS_VERIFY: /app/<key>` in
+`deployments.restServer.env`.
 
 ### Build-runner kubeconfig
 
@@ -72,7 +79,7 @@ The service account exists only after the first install, so setting this up take
 1. Install the release.
 2. Create a token, e.g.
    `kubectl create token granite-dot-build-svc-acc-$LLMB_RELEASE_NAME --duration=8760h --namespace $LLMB_NAMESPACE`.
-3. Put the kubeconfig in the main secret under `ris3-kube-config`, then restart `build-watch`.
+3. Put the kubeconfig in the main secret under `runner-kube-config`, then restart `build-watch`.
 
 ## Persistent volume claims
 
@@ -86,4 +93,6 @@ content need not survive.
 
 The same templates serve the cluster running the server (`rest-server`, `build-watch`, build runners)
 and a cluster running only workloads. `generateResourcesForLLMBBackendCluster` in `values.yaml`
-selects which resources are generated.
+selects which resources are generated. A workload cluster can also get shared volumes,
+`gb-workload-rw` and `gb-workload-ro` (`pvcs.workloadReadWrite.enable`, `pvcs.workloadReadOnly.enable`;
+off by default).

@@ -1,19 +1,15 @@
 {{- if not .Values.generateResourcesForLLMBBackendCluster }}
 {{- if .Values.pvcs.enable }}
 {{- if .Values.pvcs.workloadReadOnly.enable }}
-{{- $readOnlyPvcName := printf "gb-afm-read-only" }}
+{{- $readOnlyPvcName := printf "gb-workload-ro" }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: '{{ $readOnlyPvcName }}'
   labels:
     'llmbuild/internal': '{{ $readOnlyPvcName }}'
-  # annotations:
-  #   volume.beta.kubernetes.io/storage-provisioner: spectrumscale.csi.ibm.com
-  #   volume.kubernetes.io/storage-provisioner: spectrumscale.csi.ibm.com
 spec:
   volumeMode: Filesystem
-  # volumeName: pvc-07d048f3-33ac-497a-87ab-fca736420529
   {{- with .Values.pvcs.workloadReadOnly.storageClassName }}
   storageClassName: '{{ . }}'
   {{- end }}
