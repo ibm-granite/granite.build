@@ -333,6 +333,28 @@ def test_the_shell_creates_the_parent_too(tmp_path, shell_path):
     assert out == f"{base}/uv_cache_granitebuild|{base}/uv_python_granitebuild"
 
 
+@pytest.mark.parametrize("umask", ["002", "022", "077"])
+def test_the_shell_creates_a_missing_parent_sticky(tmp_path, shell_path, umask):
+    # On a workdir several accounts share, every account must be able to add
+    # its own folders, and none may rename another's, whatever the umask of
+    # the account that creates `.sky_uv` first.
+    base = tmp_path / ".sky_uv"
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    out, err = _run(f"umask {umask}; {setup}", shell_path)
+    assert out == f"{base}/uv_cache_granitebuild|{base}/uv_python_granitebuild"
+    assert not err
+    assert base.stat().st_mode & 0o7777 == 0o1777
+
+
+def test_the_shell_keeps_the_mode_of_an_existing_parent(tmp_path, shell_path):
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o750)
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    _run(setup, shell_path)
+    assert base.stat().st_mode & 0o7777 == 0o750
+
+
 def test_the_shell_keeps_an_existing_python_install_dir(tmp_path, shell_path):
     # An image's `ENV UV_PYTHON_INSTALL_DIR=/python` keeps its Pythons; the
     # wheel cache still moves, as SkyPilot's own export moves it.
@@ -391,6 +413,41 @@ def test_the_shell_falls_back_when_others_can_rename_the_folders(tmp_path, shell
     base = tmp_path / "uv"
     base.mkdir()
     base.chmod(0o777)
+    _assert_falls_back(base, shell_path)
+
+
+def test_a_group_writable_parent_without_the_sticky_bit_falls_back(
+    tmp_path, shell_path
+):
+    # A `.sky_uv` created earlier with umask 002 is 775: the group can rename
+    # the folders.
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o775)
+    _assert_falls_back(base, shell_path)
+
+
+def test_the_warning_is_printed_once_per_runtime_dir(tmp_path, shell_path):
+    # SkyPilot exports SKY_RUNTIME_DIR, a folder per cluster on each node,
+    # before the runner's env setup; the marker goes in its `.sky` folder.
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o777)
+    runtime = tmp_path / "runtime"
+    (runtime / ".sky").mkdir(parents=True)
+    setup = sky_patches.uv_env_setup(str(base), "granitebuild", _FALLBACK)
+    env = {"SKY_RUNTIME_DIR": str(runtime)}
+    first = _run(setup, shell_path, env=env)
+    second = _run(setup, shell_path, env=env)
+    assert "using the node-local uv cache" in first[1]
+    assert second == ("/tmp/uv_cache_fallback|", "")
+
+
+def test_the_warning_repeats_without_a_runtime_dir(tmp_path, shell_path):
+    base = tmp_path / "uv"
+    base.mkdir()
+    base.chmod(0o777)
+    _assert_falls_back(base, shell_path)
     _assert_falls_back(base, shell_path)
 
 

@@ -375,14 +375,18 @@ def uv_env_setup(uv_cache_dir: str, account: str, fallback: str) -> str:
 
     With SkyPilot's submit user, several accounts can share ``uv_cache_dir``,
     and an account that can write another account's folder can replace the
-    CPython that account's runtime venv runs. So the shell first creates the
-    two folders (mode 700) and checks, on the node, that each is a directory,
-    not a symlink, owned by the uid the command runs as and not writable by
-    group or others, and that ``uv_cache_dir`` itself is either closed to
-    group and others or sticky (as ``/tmp`` is), so no other account can
-    rename the folders. If any check fails it prints a warning to stderr and
-    runs ``fallback``. Inside a remapped container the account's own files
-    show as uid 0, the uid the command runs as there, so the same check holds.
+    CPython that account's runtime venv runs. So the shell first creates
+    ``uv_cache_dir`` with mode 1777 when it is missing, so every account can
+    add its own folders whatever the umask, and creates the two folders (mode
+    700). It then checks, on the node, that each folder is a directory, not a
+    symlink, owned by the uid the command runs as and not writable by group or
+    others, and that ``uv_cache_dir`` itself is either closed to group and
+    others or sticky (as ``/tmp`` is), so no other account can rename the
+    folders. If any check fails it runs ``fallback``, and prints a warning to
+    stderr the first time on each node of the cluster: a marker file under
+    ``$SKY_RUNTIME_DIR/.sky``, which is per cluster and per node, records it.
+    Inside a remapped container the account's own files show as uid 0, the
+    uid the command runs as there, so the same check holds.
 
     ``UV_PYTHON_INSTALL_DIR`` keeps a value it already has, such as an image's
     ``ENV UV_PYTHON_INSTALL_DIR``, so uv still finds the Pythons baked into the
@@ -416,9 +420,13 @@ def uv_env_setup(uv_cache_dir: str, account: str, fallback: str) -> str:
     python = shlex.quote(f"{base}/uv_python_{account}")
     # Mode bits: 022 is write for group and others, 01000 the sticky bit. A
     # failed stat leaves the check failing: an empty owner, or mode "2".
+    # `mkdir -m` sets the mode exactly; `mkdir -p -m` sets it on the last
+    # folder only, so the parent is created on its own.
     return (
         f"gb_uv_base={shlex.quote(base)}; gb_uv_cache={cache}; "
         f"gb_uv_python={python}; gb_uv_ok=1; "
+        'if [ ! -e "$gb_uv_base" ]; then mkdir -p "${gb_uv_base%/*}" 2>/dev/null; '
+        'mkdir -m 1777 "$gb_uv_base" 2>/dev/null; fi; '
         'mkdir -p -m 700 "$gb_uv_cache" "$gb_uv_python" 2>/dev/null; '
         'for gb_uv_d in "$gb_uv_cache" "$gb_uv_python"; do '
         'if [ -L "$gb_uv_d" ] || [ ! -d "$gb_uv_d" ] '
@@ -430,9 +438,12 @@ def uv_env_setup(uv_cache_dir: str, account: str, fallback: str) -> str:
         "then gb_uv_ok=; fi; "
         'if [ -n "$gb_uv_ok" ]; then export UV_CACHE_DIR="$gb_uv_cache" '
         'UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$gb_uv_python}"; '
-        'else echo "gbserver: uv_cache_dir: $gb_uv_cache or $gb_uv_python is not '
+        'else gb_uv_w="${SKY_RUNTIME_DIR:-}/.sky/gb_uv_warned"; '
+        'if [ -z "${SKY_RUNTIME_DIR:-}" ] || [ ! -e "$gb_uv_w" ]; then '
+        'echo "gbserver: uv_cache_dir: $gb_uv_cache or $gb_uv_python is not '
         "a folder that only uid $(id -u) can write, or $gb_uv_base lets other "
         'accounts rename it; using the node-local uv cache" >&2; '
+        '[ -n "${SKY_RUNTIME_DIR:-}" ] && touch "$gb_uv_w" 2>/dev/null; fi; '
         f"{fallback}; fi"
     )
 

@@ -676,21 +676,26 @@ config:
   when there is one, otherwise the SSH `User`. It is fixed in the path before the command is sent:
   inside a container, commands run as uid 0 (`--container-remap-root`), so `$(id -u)` cannot tell
   accounts apart.
-- Before each export, the node creates the two folders (mode 700) if they are missing and checks
-  that each is a directory, not a symlink, owned by the account the command runs as, and not
-  writable by group or others; and that `uv_cache_dir` itself is not writable by group or others,
-  or has the sticky bit set (mode 1777, as `/tmp`). If a check fails, the command prints a warning
-  starting `gbserver: uv_cache_dir:` to stderr and uses SkyPilot's node-local `/tmp` cache. Runtime
+- Before each export, the node creates `uv_cache_dir` with mode 1777 (as `/tmp`) if it is missing,
+  whatever the umask, then the two folders (mode 700) if they are missing. It checks that each
+  folder is a directory, not a symlink, owned by the account the command runs as, and not writable
+  by group or others; and that `uv_cache_dir` itself is not writable by group or others, or has the
+  sticky bit set. If a check fails, the command uses SkyPilot's node-local `/tmp` cache and prints
+  a warning starting `gbserver: uv_cache_dir:` to stderr, once per node of each cluster. Runtime
   venvs run the CPython they find in `uv_python_<account>`, so an account that could write or
   replace another account's folder could change what that account's clusters run; the checks
   refuse such a folder.
-- With one account (no `submit_as_user`), any folder that account owns and others cannot write
-  works. With SkyPilot's `submit_as_user`, each user's jobs run as their own account, and every
-  account needs its own `uv_cache_<account>` and `uv_python_<account>`. Either an administrator
-  creates them, owned by each account, in a parent only the administrator can write, or the parent
-  is mode 1777 so each account creates its own and no other account can rename it. A folder another
-  account created first fails the ownership check, and that account's clusters use the `/tmp`
-  cache.
+- With one account, any folder that account owns and others cannot write works. Several accounts
+  share `uv_cache_dir` when people with their own SSH `User` share a `workdir`, or with SkyPilot's
+  `submit_as_user`. Each account needs its own `uv_cache_<account>` and `uv_python_<account>`.
+  Either an administrator creates them, owned by each account, in a parent only the administrator
+  can write, or the parent is mode 1777 so each account creates its own and no other account can
+  rename it. The node creates a missing `uv_cache_dir` with mode 1777, so the default works for
+  several accounts. A `uv_cache_dir` that already exists keeps its mode: one that is group-writable
+  without the sticky bit (775, from umask 002) sends every account to the `/tmp` cache, and one that
+  others cannot write (755, from umask 022) gives the cache to its owner only. Run
+  `chmod 1777 <uv_cache_dir>` to share it. A folder another account created first fails the
+  ownership check, and that account's clusters use the `/tmp` cache.
 - If a command already has `UV_PYTHON_INSTALL_DIR` set, for example from an image's
   `ENV UV_PYTHON_INSTALL_DIR=/python`, that value is kept, so uv still finds the Pythons in the
   image. `UV_CACHE_DIR` is always replaced, as SkyPilot's own export replaces it.
