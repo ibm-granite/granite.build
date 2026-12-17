@@ -105,16 +105,18 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
 # only under --with_tracking, which the step sets false and refuses in args, and
 # the step exports WANDB_MODE=disabled, whose no-op run needs no binary. An
 # accidental start fails loudly (WandbCoreNotAvailableError). aiohttp 3.13.4 fixed
-# GHSA-63hf-3vf5-4wqf (the pin is 3.14.4 now); ray's vendored aiohttp 3.13.2 (its
-# runtime-env agent's) is deleted, so the agent imports the venv's. No clearml (the
-# openinstruct-sft image installs it): this step runs without experiment tracking.
+# GHSA-63hf-3vf5-4wqf (the pin is 3.14.4 now). Ray's runtime-env agent puts its
+# thirdparty_files (aiohttp 3.13.2 and its yarl, multidict, ... ) first on sys.path;
+# all of it is deleted, so the agent imports the venv's aiohttp stack, which the
+# overrides keep consistent. Deleting only aiohttp left yarl 1.22.0 in front of
+# aiohttp 3.14.4, and the raylet died at start. No clearml (the openinstruct-sft
+# image installs it): this step runs without experiment tracking.
 COPY requirements-overrides.txt /tmp/requirements-overrides.txt
 RUN uv sync --frozen \
  && uv pip install --python .venv/bin/python --no-deps --require-hashes \
       -r /tmp/requirements-overrides.txt \
  && rm /tmp/requirements-overrides.txt \
- && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
-      .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
+ && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/* \
  && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \
  && chmod -R a+rX /opt/open-instruct /opt/uv-python
 

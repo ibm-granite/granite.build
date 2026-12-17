@@ -126,6 +126,53 @@ def test_verifiers_the_recipes_use_exist(name):
     assert f'super().__init__("{name}"' in (_OI / "ground_truth_utils.py").read_text()
 
 
+def test_rays_agent_vendors_nothing():
+    # The Dockerfile empties thirdparty_files, so the runtime-env agent imports the
+    # venv's aiohttp stack, which the overrides keep consistent.
+    try:
+        import ray
+    except ImportError:
+        pytest.skip("ray is not installed here (a checkout, not the image)")
+    vendored = (
+        pathlib.Path(ray.__file__).parent
+        / "_private"
+        / "runtime_env"
+        / "agent"
+        / "thirdparty_files"
+    )
+    assert vendored.is_dir() and not any(vendored.iterdir())
+
+
+def test_ray_starts_and_runs_a_task(tmp_path):
+    # grpo_fast starts a local Ray instance; its raylet dies when the runtime-env
+    # agent cannot import aiohttp (oi-v0.3.0-7-rc1: a vendored yarl too old for the
+    # venv's aiohttp). CPU only, so it runs wherever the image does.
+    import subprocess
+    import sys
+
+    if not pathlib.Path(sys.prefix).resolve().is_relative_to(_OI_HOME.resolve()):
+        pytest.skip(
+            f"not the image's venv (sys.prefix {sys.prefix} is outside {_OI_HOME})"
+        )
+    code = (
+        "import ray; ray.init(num_cpus=1, include_dashboard=False); "
+        "print(ray.get(ray.remote(lambda: 42).remote())); ray.shutdown()"
+    )
+    # Ray's default /tmp/ray: a pytest tmp_path would push its unix sockets past
+    # the 107-character limit.
+    env = dict(os.environ, HOME=str(tmp_path))
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert out.returncode == 0 and out.stdout.strip().endswith("42"), out.stderr[-3000:]
+
+
 def test_wandb_runs_disabled_without_its_core_binary(tmp_path):
     # The Dockerfile deletes wandb-core (README.md, "Scanning"); the step's
     # WANDB_MODE=disabled run must not need it.
