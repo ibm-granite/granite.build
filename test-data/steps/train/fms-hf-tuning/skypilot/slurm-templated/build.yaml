@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-slurm-templated-fms-hf-tuning
   # fms-hf-tuning on a SLURM site: both targets FSDP (fms-hf-tuning's
   # FSDP1 defaults) on two H200s. SUCCESS proves: hfpull steps stage inputs onto
-  # shared /proj, the image runs under Pyxis from the shared .sqsh cache, LoRA
+  # shared storage, the image runs under Pyxis from the shared .sqsh cache, LoRA
   # trains under FSDP1 on a BOUND dataset and saves a NON-EMPTY adapter (the
   # step refuses a 0-tensor one: huggingface/peft#3876), full fine-tuning trains
   # under FSDP from a data_config whose data_paths read the bound input, ClearML

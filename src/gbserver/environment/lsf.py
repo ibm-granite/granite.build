@@ -19,13 +19,11 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Self, Tuple, Union
 
 from pydantic import BaseModel
 
-from gbcommon.uri.cos import CosURI
 from gbcommon.uri.hf import HfURI
 from gbcommon.uri.space import SpaceURI
 from gbcommon.uri.uri import URI
 from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
-from gbserver.asset.cosstore import Cosstore
 from gbserver.asset.hfstore import Hfstore
 from gbserver.environment.environment import (
     BINDING_KEY,
@@ -96,7 +94,6 @@ SSH_ESTABLISH_CANCEL_POLL_S = 2.0
 # `<builtins>/steps/lsf/<name>/`.
 HFPULL_STEP_NAME = "hfpull"
 HFPUSH_STEP_NAME = "hfpush"
-COSRCLONE_STEP_NAME = "cosrclone"
 
 
 class ExistingBsubJobs(BaseModel):
@@ -1626,167 +1623,6 @@ class Lsf(Environment):
                 "lsf": lsf_dict,
                 "workload": workload_dict,
                 "hfpush_config": hfpush_config,
-            },
-        )
-
-    def _load_builtin_cos_lsf_section(self: Self, cos_metadata: dict) -> dict:
-        """Read the cosrclone builtin step YAML and return an lsf_section_dict
-        with COS credentials injected as environment secrets.
-
-        Args:
-            cos_metadata: COS asset metadata; must contain
-                'cos_secret_access_key_secret_name' and 'cos_access_key_id_secret_name'.
-        Returns:
-            lsf_dict ready to merge into BuildTargetStepConfig config.
-        Raises:
-            AssertionError: if the cosrclone step YAML is missing or required
-                secret name keys are absent from cos_metadata.
-        """
-        cosrclone_step_path = self._resolve_builtin_step_yaml(COSRCLONE_STEP_NAME)
-        assert cosrclone_step_path.is_file(), "cosrclone step is missing"
-        step_section = StepConfigSection.model_validate(
-            StepConfig.from_yaml(path=cosrclone_step_path).config
-        )
-        lsf_dict = step_section.lsf.model_dump(exclude_unset=True)
-        assert isinstance(cos_metadata, dict), f"invalid cos_metadata: {cos_metadata}"
-        assert (
-            "cos_secret_access_key_secret_name" in cos_metadata
-        ), f"cos_secret_access_key_secret_name is missing: {cos_metadata}"
-        assert (
-            "cos_access_key_id_secret_name" in cos_metadata
-        ), f"cos_access_key_id_secret_name is missing: {cos_metadata}"
-        lsf_dict["secrets"] = {
-            "secret_names_to_use_as_env_variable": [
-                {
-                    "env_name": "COS_SECRET_ACCESS_KEY",
-                    "secret_name": cos_metadata["cos_secret_access_key_secret_name"],
-                },
-                {
-                    "env_name": "COS_ACCESS_KEY_ID",
-                    "secret_name": cos_metadata["cos_access_key_id_secret_name"],
-                },
-            ]
-        }
-        return lsf_dict
-
-    async def pullasset_cosstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs: Dict,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Load data from COS bucket into the cluster filesystem.
-        """
-        assert isinstance(
-            assetstore, Cosstore
-        ), f"invalid type assetstore: {assetstore}"
-        assert storeload_config is not None, "storeload_config is None"
-        self._warn_non_default_mode(storeload_config, uri)
-
-        cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(cosuri, CosURI), f"invalid cosuri: {cosuri}"
-
-        cache_path = storeload_config.config.get("cache_path", None)
-        assert (
-            isinstance(cache_path, str) and cache_path != ""
-        ), f"invalid cache_path: {cache_path}"
-
-        binding_path = Path(cache_path) / cosuri.hash()
-        bucket_path = cosuri.get_metadata()["bucket_path"]
-        cos_metadata = Asset(uri=cosuri).get_metadata()
-        assert isinstance(cos_metadata, dict), f"invalid cos_metadata: {cos_metadata}"
-
-        cospull_config = {
-            "path": str(binding_path),
-            "uri_bucket_path": bucket_path,
-            "push": False,
-            "cos": cos_metadata,
-        }
-        cosrclone_stepuri = f"space://steps/{COSRCLONE_STEP_NAME}"
-        if (
-            storeload_config.config is not None
-            and "step_uri" in storeload_config.config
-        ):
-            cosrclone_stepuri = storeload_config.config["step_uri"]
-
-        lsf_dict = self._load_builtin_cos_lsf_section(cos_metadata)
-        binding_config = {BINDING_KEY: {"path": str(binding_path)}}
-        return binding_config, BuildTargetStepConfig(
-            step_uri=cosrclone_stepuri,
-            config={
-                "lsf": lsf_dict,
-                "cos_config": cospull_config,
-            },
-        )
-
-    async def pushasset_cosstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs: Dict,
-    ) -> BuildTargetStepConfig:
-        """
-        Copy folder/file from cluster filesystem to a COS bucket.
-        """
-        self._warn_non_default_mode(storepush_config, uri)
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-
-        cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(cosuri, CosURI), f"invalid cosuri: {cosuri}"
-
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, got {type(binding)}"
-        assert "path" in binding, f"missing 'path' in binding: {binding}"
-
-        binding_path = binding["path"]
-        binding_path_path = Path(binding_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"invalid binding path: {binding_path_path}"
-
-        volume = str(binding_path_path.parts[1])
-        logger.info("volume: %s", volume)
-        uri_bucket_path = cosuri.get_metadata()["bucket_path"]
-        uri_bucket_name = cosuri.get_metadata()["bucket_name"]
-        cos_metadata = Asset(cosuri).get_metadata()
-        assert isinstance(cos_metadata, dict), f"invalid cos_metadata: {cos_metadata}"
-        bucket_name = cos_metadata.get("cos_bucket_name") or uri_bucket_name
-        if not uri_bucket_path.startswith(f"{bucket_name}/"):
-            uri_bucket_path = (
-                f"{bucket_name}/{uri_bucket_path}" if uri_bucket_path else bucket_name
-            )
-
-        cospush_config = {
-            "path": binding_path,
-            "push": True,
-            "uri_bucket_path": uri_bucket_path,
-            "bucket_name": bucket_name,
-            "binding_id": binding_id,
-            "cos": cos_metadata,
-        }
-        cosrclone_stepuri = f"space://steps/{COSRCLONE_STEP_NAME}"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            cosrclone_stepuri = storepush_config.config["step_uri"]
-
-        lsf_dict = self._load_builtin_cos_lsf_section(cos_metadata)
-        return BuildTargetStepConfig(
-            step_uri=cosrclone_stepuri,
-            config={
-                "lsf": lsf_dict,
-                "cos_config": cospush_config,
             },
         )
 

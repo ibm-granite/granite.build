@@ -127,6 +127,32 @@ def _relative_file_path(uri: Optional[str]) -> Optional[str]:
     return path
 
 
+def _untemplated_prefix_uri(uristr: Optional[str]) -> Optional[URI]:
+    """Parse the literal part of a (possibly templated) URI, for store routing.
+
+    Output URIs are Jinja templates rendered at push time (e.g.
+    ``cos://bucket/run/{{ unique_hash }}``), and parsing one renders it
+    strictly, so an unrendered template fails to parse. Cutting it at the first
+    template tag leaves a prefix that still routes to the same store.
+
+    :param uristr: the URI string, or None.
+    :returns: the parsed prefix, or None when there is none, or it doesn't parse
+        (e.g. ``{{ ROOT }}/x``, whose scheme is itself templated).
+    """
+    if not uristr:
+        return None
+    tags = [i for i in (uristr.find("{{"), uristr.find("{%")) if i >= 0]
+    prefix = uristr[: min(tags)] if tags else uristr
+    # No scheme in the literal part: URI.get_uri would guess one (git).
+    if ":" not in prefix:
+        return None
+    try:
+        return URI.get_uri(prefix)
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.info("not routing output uri %s: no parseable literal prefix", uristr)
+        return None
+
+
 def _build_dir_candidate(path: str, build_dir: Path) -> Optional[Path]:
     """Return ``build_dir / path`` resolved, if it exists and stays inside ``build_dir``.
 
@@ -658,6 +684,53 @@ class Build(BuildEntity):
             return uri.exists()
         return environment.input_exists(uri)
 
+    def __unsupported_store_error(
+        self: Self, target_name: str, uri: URI, direction: str
+    ) -> Optional[str]:
+        """Say why the target's environment can't pull/push ``uri``, if it can't.
+
+        :param target_name: the target the input or output belongs to.
+        :param uri: the input or output URI.
+        :param direction: ``"pull"`` (an input) or ``"push"`` (an output).
+        :returns: the unsupported-store message, or None when supported, or when
+            the target has no loaded environment (it failed to load; that error
+            is reported elsewhere).
+        """
+        target = (getattr(self, "targets", None) or {}).get(target_name)
+        environment = getattr(target, "environment", None)
+        if environment is None:
+            return None
+        return environment.unsupported_store_error(uri, direction)
+
+    def __validate_target_outputs(self: Self) -> GBValidationErrors:
+        """Reject outputs whose store the target's environment can't push to.
+
+        Without this, the error surfaces only when the push runs, after the
+        target's workload has finished. Output URIs are templates rendered at
+        push time, so the store is matched on the literal prefix before the
+        first template tag (see :func:`_untemplated_prefix_uri`); an output
+        with no usable prefix (e.g. ``{{ ROOT }}/x``) is still checked when it
+        is pushed.
+
+        :returns: the validation errors.
+        """
+        errors = GBValidationErrors()
+        build_config = self.config
+        assert isinstance(build_config, BuildConfig), f"invalid: {build_config}"
+        for target_name, target in build_config.targets.items():
+            for output_name, output in (target.outputs or {}).items():
+                output_uri = _untemplated_prefix_uri(output.uri)
+                if output_uri is None:
+                    continue
+                message = self.__unsupported_store_error(
+                    target_name, output_uri, "push"
+                )
+                if message is not None:
+                    errors.add(
+                        f"Target `{target_name}` Output `{output_name}`: {message}"
+                    )
+        return errors
+
     def __validate_target_inputs(self: Self) -> GBValidationErrors:
         logger.info("validating the inputs of the build")
         errors = GBValidationErrors()
@@ -680,7 +753,14 @@ class Build(BuildEntity):
                         target_input.uri,
                         secrets=self.space.get_secrets() if self.space else None,
                     )
-
+                    # Before the existence check, which for an unsupported store
+                    # would give a misleading store/network error instead.
+                    message = self.__unsupported_store_error(
+                        target_name, target_input_uri, "pull"
+                    )
+                    if message is not None:
+                        errors.add(err=f"{err_prefix} {message}")
+                        continue
                     if not self.__input_exists(target_name, target_input_uri):
                         err = f"{err_prefix} the input URI {target_input.uri} doesn't exist"
                         errors.add(err=err, type=GBValidationErrorType.NOT_EXIST)
@@ -812,6 +892,7 @@ class Build(BuildEntity):
         errors.add(self.__validate_step_uris())
         errors.add(self.__validate_step_monitors())
         errors.add(self.__validate_target_inputs())
+        errors.add(self.__validate_target_outputs())
         errors.add(self.__validate_step_inputs_and_outputs())
         for t in self.targets.values():
             errors.add(t.val_errors)  # propagate warnings from child entities

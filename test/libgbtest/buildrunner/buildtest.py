@@ -365,7 +365,7 @@ def get_test_data_root() -> Path:
     ``.parent.parent`` levels — those break the moment a test file moves up or
     down a directory.  Top-down reads like::
 
-        get_test_data_root() / "standalone" / "buildrunner" / "bash"
+        get_test_data_root() / "buildrunner" / "bash"
 
     are stable against test-tree reorganization.
 
@@ -657,6 +657,9 @@ class AbstractBuildTest(AbstractSingletonStorageUsingPreloadedSpaceTest):
                 _src
             )
             build_yaml = str(_rendered)
+            # Fail before launch, not on the cluster, when a placeholder the test
+            # class fills (hf-push, S3, an image) was never filled in.
+            fixture_render.check_no_unfilled_placeholders(_rendered)
             space = self._check_and_setup_space(test_spec)
             logger.info(f"Creating the build")
             stored_build = StoredBuild.create(

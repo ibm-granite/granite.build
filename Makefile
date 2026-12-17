@@ -30,12 +30,26 @@ SIDECAR_IMAGE_TAG ?= $(if $(GBSERVER_SIDECAR_MONITORING_IMAGE_TAG),$(GBSERVER_SI
 SIDECAR_IMAGE_NAME_AND_TAG = ${SIDECAR_IMAGE_NAME}:${SIDECAR_IMAGE_TAG}
 
 EXTRA_BUILD_PARAM ?=
-PYTEST_NUM_TEST_PROC ?= auto
+# xdist worker count. `logical` is one worker per vCPU; xdist's `auto` counts physical
+# cores (via psutil), which starts only 2 workers on GitHub's 4-vCPU (2 cores x 2 threads)
+# ubuntu-latest runner. On machines without SMT (e.g. Apple silicon) the two are equal.
+PYTEST_NUM_TEST_PROC ?= logical
 #PYTEST_DIST_MODE ?= worksteal 	# 26 min, but faile test_build_watcher_c/gpu
 PYTEST_DIST_MODE ?= loadgroup
-# Coverage args for the .test target. Override empty (e.g. `make quick-tests PYTEST_COV=`)
+# Coverage args for the .test target. Override empty (e.g. `make extended-tests PYTEST_COV=`)
 # to run without coverage — useful to isolate the pytest-cov + xdist shutdown hang.
 PYTEST_COV ?= --cov --cov-report=xml
+# quick-tests (what PR CI runs) skips coverage, which adds ~40% to its run time, unless
+# PYTEST_COV is given on the command line or in the environment, e.g.
+# `make quick-tests PYTEST_COV="--cov --cov-report=xml"`. The nightly extended-tests run
+# (.github/workflows/nightly-tests.yml) collects coverage and enforces the gate.
+QUICK_TESTS_COV = $(if $(filter command line environment,$(origin PYTEST_COV)),$(PYTEST_COV),)
+# On Python 3.12+ .test measures coverage through sys.monitoring (COVERAGE_CORE=sysmon),
+# which costs a fraction of the default C tracer's overhead (~67% on the distill recipe
+# tests). Older Pythons keep coverage's default core. An explicit COVERAGE_CORE in the
+# environment wins.
+SET_COVERAGE_CORE = if python -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then \
+		export COVERAGE_CORE="$${COVERAGE_CORE:-sysmon}"; fi
 # The coverage gate only runs when coverage was collected; otherwise it's a no-op.
 COVERAGE_GATE = $(if $(strip $(PYTEST_COV)),coverage report --fail-under=$(MIN_COVERAGE) --sort=Cover,true)
 # Output capture flag. Default -s (no capture) streams live logs. Override empty
@@ -250,10 +264,11 @@ quick-tests-setup: ## Build the standalone venv for quick-tests
 # HF is never touched — the action has no HF_TOKEN secret on PRs and we don't want
 # CI flaking on HF rate limits. A test needing real HF opts in via @pytest.mark.live("hf").
 .PHONY: quick-tests
-quick-tests: ## Fast suite: mock mode, not templated_cluster, not extended (narrow with PYTEST_TEST_TARGETS)
+quick-tests: ## Fast suite: mock mode, not templated_cluster, not extended, no coverage unless PYTEST_COV is given (narrow with PYTEST_TEST_TARGETS)
 	$(MAKE) GBTEST_MODE=mock				\
 		PYTEST_MARKERS="not templated_cluster and not extended and not browser" \
 		PYTEST_TEST_TARGETS="$(PYTEST_TEST_TARGETS)"	\
+		PYTEST_COV="$(QUICK_TESTS_COV)"			\
 		.test
 
 .PHONY: extended-tests-setup
@@ -350,6 +365,7 @@ check_hf_token:
 		export GBTEST_MODE=${GBTEST_MODE} && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
+		{ $(SET_COVERAGE_CORE); } && \
 		args=(--durations=20 $(PYTEST_COV) --junitxml=report.xml) && \
 		args+=(--max-worker-restart=3 -n ${PYTEST_NUM_TEST_PROC} --dist=${PYTEST_DIST_MODE}) && \
 		args+=(-rs $(PYTEST_CAPTURE)) && \
@@ -360,30 +376,12 @@ check_hf_token:
 .PHONY: py-test
 py-test: ## Quick local pytest -s, not extended (ARGS=<paths and options>, default test/)
 	# - Default (all tests): make py-test
-	# - Specific test: make py-test ARGS=test/integration/standalone/api/test_artifacts.py
-	# - Multiple args: make py-test ARGS="test/integration/standalone/api -k test_artifact_get"
+	# - Specific test: make py-test ARGS=test/integration/api/test_artifacts.py
+	# - Multiple args: make py-test ARGS="test/integration/api -k test_artifact_get"
 	source $(VENVDIR)/bin/activate && \
 		export GBSERVER_IMAGE_TAG=${IMAGE_TAG} && \
 		export GBSERVER_SIDECAR_MONITORING_IMAGE_TAG=${SIDECAR_IMAGE_TAG} && \
 		pytest -s -m "$(DEFAULT_PYTEST_MARKERS) and not extended" --strict-markers $(or $(ARGS),test)
-
-# Add new g4os test files to this list
-G4OS_TEST_FILES = \
-	test/unit/api/test_auth.py \
-	test/unit/builtins/steps/test_s3pull.py \
-	test/unit/builtins/steps/test_s3push.py \
-	test/unit/commands/test_standalone_command.py \
-	test/unit/standalone/test_optional_imports.py \
-	test/unit/standalone/test_regression_smoke.py \
-	test/e2e/standalone/test_standalone_e2e.py \
-	test/e2e/standalone/test_standalone_rest_api_e2e.py
-
-.PHONY: test-g4os
-test-g4os: ## The g4os-marked tests in G4OS_TEST_FILES
-	pytest -m g4os $(G4OS_TEST_FILES)
-
-.PHONY: cicd-skypilot-pr
-cicd-skypilot-pr: test-g4os ## CI: the SkyPilot PR workflow's suite (test-g4os)
 
 # --- Local infrastructure (SLURM + Kubernetes + S3) ---
 
@@ -623,10 +621,6 @@ sky-api-stop: ## Stop a SkyPilot API server running from the venv (before rebuil
 .PHONY: venv
 venv: ## (Re)build .venv with the standalone extras, from PyPI only
 	$(MAKE) -B $(VENVDIR)
-
-# Deprecated aliases for `venv`; to be removed in a follow-up commit.
-.PHONY: standalone-venv demo-venv g4os-skypilot-venv
-standalone-venv demo-venv g4os-skypilot-venv: venv
 
 # Builds $(VENVDIR) from VENV_INSTALL_TARGET (pip extras).
 # The install steps are chained with && so any failure fails the target (pip runs

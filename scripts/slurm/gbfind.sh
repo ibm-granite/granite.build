@@ -92,9 +92,9 @@ extract_field() {
   printf '%s' "$1" | tr ';' '\n' | awk -F= -v k="$2" '$1==k { sub(/^[^=]*=/,""); print; exit }'
 }
 
-# Root of the shared build-artifact tree on /proj. Override with GB_BUILDS_ROOT
-# if the deployment moves it.
-GB_BUILDS_ROOT="${GB_BUILDS_ROOT:-/proj/data-eng/llmb-read-write/builds}"
+# Root of the shared build-artifact tree (a placeholder default). Set GB_BUILDS_ROOT
+# to your site's tree, e.g. <shared_workdir>/builds.
+GB_BUILDS_ROOT="${GB_BUILDS_ROOT:-/shared/gb/builds}"
 
 # resolve_launch_id BUILD_ID TARGET_ID STEP_ID JOB_NAME
 # Echo the full launch_id (GB_SKYPILOT_LAUNCH_ID). It is NOT in the SLURM comment,
@@ -133,7 +133,7 @@ uid_to_name() {
 }
 
 # humanize_state STATE  -- SLURM reports "CANCELLED by <uid>"; rewrite the uid to
-# the username (e.g. "CANCELLED by granitebuild"). Other states pass through.
+# the username (e.g. "CANCELLED by my-user"). Other states pass through.
 humanize_state() {
   local state="$1"
   case "$state" in

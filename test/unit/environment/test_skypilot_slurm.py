@@ -211,7 +211,7 @@ class TestSlurmEnvConfigPartition:
     @pytest.mark.asyncio
     async def test_env_config_cluster_and_zone_compose_into_infra(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -219,7 +219,7 @@ class TestSlurmEnvConfigPartition:
             launcher_config={"run": "hostname", "resources": {}},
             config={},
         )
-        assert kw["infra"] == "slurm/mycluster/gpu-mid"
+        assert kw["infra"] == "slurm/mycluster/gpu"
         assert kw["zone"] is None
 
     @pytest.mark.asyncio
@@ -237,7 +237,7 @@ class TestSlurmEnvConfigPartition:
     @pytest.mark.asyncio
     async def test_step_config_zone_overrides_env_zone(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -251,7 +251,7 @@ class TestSlurmEnvConfigPartition:
     @pytest.mark.asyncio
     async def test_resources_override_beats_config_and_env(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -286,7 +286,7 @@ class TestSlurmEnvConfigPartition:
         """An HPC zone/partition with no cluster is inexpressible in SkyPilot's
         cloud/region/zone grammar, so it must fail loud rather than silently
         mislabel the partition as the cluster (`slurm/<zone>`)."""
-        env = _make_env({"default_cloud": "slurm", "zone": "gpu-mid"})
+        env = _make_env({"default_cloud": "slurm", "zone": "gpu"})
         with pytest.raises(ValueError, match="requires a cluster"):
             await _launch_and_get_resources(
                 env,

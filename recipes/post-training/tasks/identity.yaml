@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Task layer for recipes/post-training/rl: identity RL. Pass it after the catalog
+# layer and before the smoke layer.
+#
+# The prompts ask the model who it is. The reward model scores each reply under
+# the model layer's IDENTITY_SYSTEM_PROMPT, plus a bonus for its IDENTITY_KEYWORDS.
+# No row runs code, so there is no code server. Identity training usually starts
+# from an IF-trained model (START_MODEL, an rl run's OUTPUT_ROOT/model or rung).
+#
+# A key here may not also be a recipe parameter, a site key or a model-layer key.
+
+RL_TASK: "identity"
+# The training data is the site file's RL_IDENTITY_DATA, in the row format of
+# IBM's earlier Open-Instruct fork (the openinstruct-rl step's USAGE.md, "Data").
+RL_DATASET_FORMAT: "fork"
+CODE_SERVER: "false"
+ADD_GENERAL_REWARD: "false"
+TEMPERATURE: 1.15
+# 120000 // (64 * 16) = 117 GRPO steps.
+TOTAL_EPISODES: 120000

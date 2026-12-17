@@ -683,7 +683,7 @@ if __name__ == "__main__":
         )
         configure_ray_data_context()
     else:
-        # If running on CCC, use start_local_ray_cluster. Otherwise, use ray.init()
+        # If running on the LSF fleet, use start_local_ray_cluster. Otherwise, use ray.init()
         ray_info = start_local_ray_cluster()
 
         # Otherwise, on LLM.build just use ray.init()

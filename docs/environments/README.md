@@ -174,7 +174,7 @@ type.
 > **Slugs resolve within this environment.** A slug names a step type **relative to the environment
 > this `environment.yaml` belongs to** — it is not a global identifier. The same last-path-segment
 > slug can name different step implementations in different environment families (e.g. `hfpull`
-> exists under `builtins/steps/{k8s,lsf,skypilot}/`, and step names such as `hello`/`sage-eval` recur
+> exists under `builtins/steps/{k8s,lsf,skypilot}/`, and step names such as `hello` recur
 > across families). Because `config.steps` is scoped to one environment, such reuse is unambiguous
 > here: a slug matches only the step of that type resolved for *this* environment, so a multi-backend
 > space's like-named steps in other environments are never affected by this map.
@@ -186,7 +186,7 @@ config:
   steps:
     hfpull:  { zone: io }
     hfpush:  { zone: io }
-    command: { zone: gpu-mid }
+    command: { zone: gpu }
 ```
 
 > **The default/base step's slug is `gbstep`.** A target step that omits `step_uri` (or leaves it
@@ -197,7 +197,7 @@ config:
 > ```yaml
 > config:
 >   steps:
->     gbstep: { zone: gpu-mid }   # applies to steps that omit step_uri
+>     gbstep: { zone: gpu }   # applies to steps that omit step_uri
 > ```
 >
 > A `config.steps.<slug>` key that matches **no** step type in the build is **silently ignored** (the
@@ -216,7 +216,7 @@ later layer overrides an earlier one**:
 4. `build.yaml` — wins.
 
 In the example above (`zone` is used only as a concrete key — the mechanism applies to any top-level
-`config` key), a `command` step with no `zone` of its own picks up `gpu-mid` and `hfpull`/`hfpush` pick
+`config` key), a `command` step with no `zone` of its own picks up `gpu` and `hfpull`/`hfpush` pick
 up `io` — yet a `zone` set in that step's `step.yaml` or the target's `build.yaml` still wins over all
 of them.
 

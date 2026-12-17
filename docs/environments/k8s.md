@@ -51,19 +51,15 @@ config:
                                      # Default: "0002". Quote the value.
 
 assetstores:
-  - store_uri: cos://my-bucket
-    pull:
-      - mode: cos_rclone
-        config:
-          step_uri: space://steps/cosrclone
-    push:
-      - mode: cos_rclone
   - store_uri: hf://huggingface.co/my-org/my-model
     pull:
       - mode: hf_pull
     push:
       - mode: hf_push
 ```
+
+`s3://` and `cos://` assetstores are not supported on `K8s`: a build that reads or writes one
+fails build validation with an unsupported-store error.
 
 ### Retry strategies
 
@@ -285,11 +281,6 @@ assetstores:
       - mode: hf_pull
     push:
       - mode: hf_push
-  - store_uri: cos://my-cos-bucket
-    pull:
-      - mode: cos_rclone
-    push:
-      - mode: cos_rclone
 ```
 
 ### `step.yaml`

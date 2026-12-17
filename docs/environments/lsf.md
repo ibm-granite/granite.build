@@ -10,17 +10,12 @@ over **SSH** (login nodes), staging job scripts and assets to a remote workspace
 log to emit build events. This is the *native* LSF path — gbserver builds and submits the `bsub`
 command itself.
 
-> LSF can also be reached **through SkyPilot** ([skypilot-lsf.md](skypilot-lsf.md)), where SkyPilot's
-> LSF provisioner submits the job. Use the native `Lsf` type when you want gbserver's SSH workspace
-> management and `bsub` lifecycle directly; use SkyPilot-LSF for a single environment definition that
-> shares a launcher shape with other clouds.
-
 The implementation is [`Lsf`](../../src/gbserver/environment/lsf.py).
 
 ## Templated environment
 
 > **Work in progress.** The `lsf` template, the Lsf `command` step and the native-LSF build test
-> (`test/integration/standalone/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
+> (`test/integration/buildrunner/lsf/test_1step.py`) are so far checked only by unit tests.
 > They have not yet run on an LSF cluster: that waits on a compute environment to verify the
 > build tests against (tracked in ibm-granite/granite.build#916).
 
@@ -45,13 +40,10 @@ The LSF job scripts assume these on the cluster. The template can't set them:
 - **conda on the compute nodes.** When `conda` isn't on PATH, the job wrapper
   (`llmb_lsf_wrapper.sh`) sources `/opt/share/miniconda/etc/profile.d/conda.sh`, and the job
   exits if conda still isn't available.
-- **The helm-merge conda env**, for a step that ships `values.yaml` files: the wrapper activates
-  `LLMB_LSF_HELM_MERGE_EMULATION_CONDA_ENV`, whose default is a path on the cluster it was
-  written for. Set it on another site.
 - **A shared filesystem** for `remote_dir` and the asset caches, seen by the login and compute
   nodes.
 
-Making the first two configurable is part of verifying the template on a cluster
+Making the conda location configurable is part of verifying the template on a cluster
 (ibm-granite/granite.build#916).
 
 
@@ -124,19 +116,15 @@ assetstores:
       - mode: default
         config:
           step_uri: space://steps/hfpush
-  - store_uri: cos://my-bucket
-    pull:
-      - mode: default              # Dispatch is by store type (cos) — injects the cosrclone step.
-        config:
-          cache_path: /gpfs/cache/cos   # Required. Cluster path where COS data is downloaded.
-    push:
-      - mode: default
 ```
+
+`s3://` and `cos://` assetstores are not supported on `Lsf`: a build that reads or writes one
+fails build validation with an unsupported-store error. Use a SkyPilot environment (its `s3pull`/`s3push`
+steps) for S3-compatible object storage.
 
 ## Built-in steps
 
-Besides the auto-queued asset steps (`hfpull`/`hfpush`, `lhpull`/`lhpush`, and `cosrclone` for
-s3:// and cos://), `Lsf` has the [`command`](../steps/command.md) step (`space://steps/command`):
+Besides the auto-queued asset steps (`hfpull`/`hfpush`), `Lsf` has the [`command`](../steps/command.md) step (`space://steps/command`):
 it runs `config.command_config.command` as a bsub job. The step succeeds when the command exits
 0 and fails otherwise; the exact code isn't kept. It starts in the staged step scripts
 directory under `remote_dir`, so use absolute paths. The job wrapper registers each
@@ -297,6 +285,5 @@ environment_configs:
 ## See also
 
 - [Environments overview](README.md) and the shared [event_configs schema](README.md#event_configs--log-line-parsing-rules)
-- [SkyPilot on LSF](skypilot-lsf.md) — the same cluster, fronted by SkyPilot
 - [Build retry](../builds/build-retry.md)
 - [Troubleshooting](../help/troubleshooting.md)

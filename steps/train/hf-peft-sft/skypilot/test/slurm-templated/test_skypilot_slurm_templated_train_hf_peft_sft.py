@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""hf-peft-sft end to end on a SLURM site (gpu-mid, two H200s per target).
+"""hf-peft-sft end to end on a SLURM site (GPU partition, two H200s per target).
 
 SUCCESS proves the SLURM path for the two sharded modes: LoRA under FSDP on a
 bound dataset and QLoRA under DeepSpeed ZeRO-3, ClearML offline. hfpull steps
-stage the inputs onto shared /proj, the image runs under Pyxis from the shared
+stage the inputs onto shared storage, the image runs under Pyxis from the shared
 .sqsh cache, and each `adapter` artifact plus the method/peft_version metadata
 are recorded.
 

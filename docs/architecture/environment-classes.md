@@ -39,11 +39,13 @@ Methods are discovered by prefix using `get_fns_with_prefix()`. The suffixes (e.
 | `pushasset_SUFFIX` | `pushasset(task_group, binding, uri, ...)` | Push an artifact to an asset store |
 
 > **Asset store `mode` invariant.** `pullasset_*` / `pushasset_*` dispatch is by store *type*
-> (`SUFFIX`), not by the `assetstores` entry's `mode`. `mode` is meaningful **only in k8s**
-> (`afm_mount`/`cos_mount`/`cos_pull`/`hf_pull` select mount vs. copy vs. queued step).
-> Every other environment ignores `mode` and prefers `"default"` (or unset); via
-> `Environment._warn_non_default_mode`, a non-`default` value is accepted for backwards
-> compatibility but logs a deprecation warning at pull/push time.
+> (`SUFFIX`), not by the `assetstores` entry's `mode`. No environment branches on `mode`;
+> prefer `"default"` (or unset). A non-`default` value is accepted for backwards
+> compatibility; outside k8s it logs a deprecation warning at pull/push time (via
+> `Environment._warn_non_default_mode`). A store type with no `pullasset_*` /
+> `pushasset_*` method on the class fails with an unsupported-store error: at build validation
+> (`Build.validate` → `Environment.unsupported_store_error`), and again at dispatch
+> (`Environment._asset_handler`) for an output whose templated URI couldn't be routed then.
 
 #### Lifecycle Ordering
 
@@ -235,14 +237,16 @@ themselves (URI schemes, secrets, configuration), see [Asset stores](../asset-st
 
 | Method | Store type | Mode |
 |--------|-----------|------|
-| `pullasset_cosstore` | IBM COS | `cos_pull` — injects a `cosrclone` built-in step |
-| `pushasset_cosstore` | IBM COS | Injects a `cosrclone` built-in step |
+| `pullasset_hfstore` | HuggingFace | Injects an `hfpull` built-in step |
+| `pushasset_hfstore` | HuggingFace | Injects an `hfpush` built-in step |
 
 `Lsf` also supports `env://` (`pullasset_envstore` / `pushasset_envstore`), but those are
 [inherited from the base class](#built-in-asset-stores-env-mem) rather than defined here — as they are
 for every environment.
 
-For COS stores, loading/pushing is delegated to built-in steps that run as additional LSF jobs in the pipeline.
+HF loading/pushing is delegated to built-in steps that run as additional LSF jobs in the pipeline.
+`cos://` / `s3://` stores are not supported: with no handler, dispatch fails with an
+unsupported-store error.
 
 ---
 
@@ -364,9 +368,11 @@ themselves (URI schemes, secrets, configuration), see [Asset stores](../asset-st
 
 | Method | Store type | Mode |
 |--------|-----------|------|
-| `pullasset_cosstore` | IBM COS | `cos_rclone` or custom step |
-| `pushasset_cosstore` | IBM COS | Custom rclone step |
 | `pullasset_hfstore` | HuggingFace | Downloads model/dataset into a PVC path |
+| `pushasset_hfstore` | HuggingFace | Injects an `hfpush` built-in step |
+
+`cos://` / `s3://` stores are not supported: with no handler, dispatch fails with an
+unsupported-store error.
 
 ---
 

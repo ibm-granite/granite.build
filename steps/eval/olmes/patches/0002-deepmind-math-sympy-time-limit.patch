@@ -1,0 +1,78 @@
+granite.build patch 0002: a time limit on deepmind_math's sympy answer check.
+
+sympy.parse_expr evaluates what it parses and Expr.equals simplifies without bound, so
+one pathological model answer can stall scoring indefinitely. Over 10 s the answer
+counts as a parse error (scored 0). Written for granite.build against
+allenai/olmes@5a51f502.
+
+--- a/oe_eval/tasks/oe_eval_tasks/deepmind_math.py
++++ b/oe_eval/tasks/oe_eval_tasks/deepmind_math.py
+@@ -5,9 +5,12 @@
+ """
+ 
+ import inspect
++import contextlib
+ import logging
+ import os
+ import re
++import signal
++import threading
+ from tokenize import TokenError
+ from typing import List, Union
+ 
+@@ -32,6 +35,35 @@
+ 
+ logger = logging.getLogger()
+ 
++# granite.build: a time limit on scoring one answer. sympy.parse_expr evaluates the
++# expression it parses, and Expr.equals simplifies without bound, so a model answer
++# such as a power tower of large integers can hold the scorer for hours (one item
++# then stalls the whole run). Over the limit the answer counts as a parse error,
++# scored 0. SIGALRM works only in the main thread; elsewhere no limit is applied.
++SYMPY_TIME_LIMIT_S = 10
++
++
++class _SympyTimeLimit(Exception):
++    pass
++
++
++@contextlib.contextmanager
++def _sympy_time_limit(seconds: float):
++    if threading.current_thread() is not threading.main_thread():
++        yield
++        return
++
++    def _expired(signum, frame):
++        raise _SympyTimeLimit()
++
++    previous = signal.signal(signal.SIGALRM, _expired)
++    signal.setitimer(signal.ITIMER_REAL, seconds)
++    try:
++        yield
++    finally:
++        signal.setitimer(signal.ITIMER_REAL, 0)
++        signal.signal(signal.SIGALRM, previous)
++
+ 
+ def create_deepmind_math_tasks() -> dict:
+     return {
+@@ -223,10 +255,15 @@
+             acc = int(acc_str or acc_yn)
+         else:
+             try:
+-                answer_expr = sympy.parse_expr(answer)
+-                prediction_expr = sympy.parse_expr(prediction)
+-                # acc = 1 if prediction_expr == answer_expr else 0
+-                acc = 1 if self.check_equal(answer_expr, prediction_expr) else 0
++                with _sympy_time_limit(SYMPY_TIME_LIMIT_S):
++                    answer_expr = sympy.parse_expr(answer)
++                    prediction_expr = sympy.parse_expr(prediction)
++                    # acc = 1 if prediction_expr == answer_expr else 0
++                    acc = 1 if self.check_equal(answer_expr, prediction_expr) else 0
++            except _SympyTimeLimit:
++                answer_parse_error = 1
++                logger.warning(f"Sympy scoring exceeded {SYMPY_TIME_LIMIT_S}s; scored 0: {prediction[:200]}")
++                acc = 0
+             except (TypeError, SyntaxError, TokenError):
+                 answer_parse_error = 1
+                 acc = 0

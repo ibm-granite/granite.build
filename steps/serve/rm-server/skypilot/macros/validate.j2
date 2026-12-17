@@ -1,0 +1,14 @@
+{#- rm-server's config checks. lc: the build's launcher_config. -#}
+{%- macro validate(c, lc) -%}
+{%- for key in ["port", "batch_size", "max_length", "health_timeout_seconds", "health_poll_seconds", "stop_poll_seconds"] %}
+{%- set v = c[key] | string %}
+{%- if not v.isdigit() or (v | int) <= 0 %}{{ raise_error("rm-server: rm_server_config." ~ key ~ " must be a positive whole number, got '" ~ c[key] ~ "'.") }}{% endif -%}
+{%- endfor -%}
+{%- if (c.port | int) > 65535 %}{{ raise_error("rm-server: rm_server_config.port must be 1-65535, got " ~ c.port ~ ".") }}{% endif -%}
+{%- if not (c.max_lifetime_seconds | string).isdigit() %}{{ raise_error("rm-server: rm_server_config.max_lifetime_seconds must be a whole number of seconds (0 = no cap), got '" ~ c.max_lifetime_seconds ~ "'.") }}{% endif -%}
+{%- if c.dtype not in ["bfloat16", "float16", "float32"] %}{{ raise_error("rm-server: rm_server_config.dtype must be bfloat16, float16 or float32, got '" ~ c.dtype ~ "'.") }}{% endif -%}
+{%- set td = c.token_dir | default("", true) | string | trim -%}
+{%- if td and not td.startswith("/") %}{{ raise_error("rm-server: rm_server_config.token_dir must be an absolute path on shared storage, got '" ~ td ~ "'.") }}{% endif -%}
+{%- set res = lc.get("resources") or {} -%}
+{%- if not (res.get("accelerators") or res.get("instance_type")) %}{{ raise_error("rm-server: no GPU request; set launcher_config.resources.accelerators to \"<type>:1\" (the reward model runs on one GPU).") }}{% endif -%}
+{%- endmacro %}

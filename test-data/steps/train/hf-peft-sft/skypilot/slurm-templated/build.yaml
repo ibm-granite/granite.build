@@ -1,7 +1,7 @@
 granite.build:
   name: skypilot-slurm-templated-hf-peft-sft
   # HF-PEFT SFT on a SLURM site: the two SHARDED paths, each on two
-  # H200s. SUCCESS proves: hfpull steps stage inputs onto shared /proj, the image
+  # H200s. SUCCESS proves: hfpull steps stage inputs onto shared storage, the image
   # runs under Pyxis from the shared .sqsh cache, LoRA trains under FSDP on a
   # BOUND dataset and QLoRA under DeepSpeed ZeRO-3 on HF-id data, ClearML tracks
   # in offline mode, and each `adapter` artifact is registered.

@@ -47,10 +47,9 @@ configurations/
 │       ├── skypilot-slurm/              # -> space://home/environments/skypilot-slurm
 │       │   ├── environment.yaml         # the template ($${KEY} placeholders)
 │       │   └── example-parameters.yaml  # every key, with fake values
-│       └── skypilot-lsf/                # -> space://home/environments/skypilot-lsf
+│       └── lsf/                         # -> space://home/environments/lsf (native type: Lsf)
 │           ├── environment.yaml
-│           ├── example-parameters.yaml
-│           └── steps/<name>/step.yaml   # copied beside the rendered env: its own steps
+│           └── example-parameters.yaml
 └── spaces/
     └── local/                       # user-facing local/public/standalone space
         └── space.yaml               # name: public, base_uris: [file://../../assets,
@@ -74,7 +73,7 @@ configurations/
 ## Consumers
 
 - **`gbserver standalone`** — `--space-dir` defaults to `configurations/spaces/local` ([command_standalone.py:259-267](../src/gbserver/commands/command_standalone.py#L259-L267)).
-- **Build tests** under `test/integration/standalone/buildrunner/` — each `buildtest.yaml` sets `space_uri` to a relative path resolving to `configurations/spaces/local`.
+- **Build tests** under `test/integration/buildrunner/` — each `buildtest.yaml` sets `space_uri` to a relative path resolving to `configurations/spaces/local`.
 - **Templates** — `gbserver build run-and-monitor configurations/assets/templates/<name> --space-name public` runs the reusable build templates under `configurations/assets/templates/`.
 
 ## See also

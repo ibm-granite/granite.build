@@ -4,12 +4,12 @@ version: 1.0.0
 # held-out corpus, and writes the result as an artifact. This is the read on whether
 # distillation transferred anything, and unlike a capability benchmark it needs no labels.
 #
-# WHY THIS EXISTS WHEN WE ALREADY HAVE bfcl-eval. BFCL scores tool-calling against ground
+# WHY THIS EXISTS WHEN WE ALREADY HAVE eval/bfcl. BFCL scores tool-calling against ground
 # truth — "is the student right?". It structurally cannot answer "did the student move
 # toward the TEACHER?", because that is a distance between two models' distributions on the
-# same inputs, not a property of one model's outputs. A recipe wires BOTH: bfcl-eval for
+# same inputs, not a property of one model's outputs. A recipe wires BOTH: eval/bfcl for
 # capability, this for transfer. They are not substitutes in either direction, and a recipe
-# wires space://steps/bfcl-eval directly rather than having this step wrap it.
+# wires space://steps/eval/bfcl directly; this step does not wrap it.
 #
 # CUSTOM, because measuring is not processing data, generating data, training or tuning.
 # There is no EVAL member in gbcommon's StepType enum; `type` is a free string, so it would

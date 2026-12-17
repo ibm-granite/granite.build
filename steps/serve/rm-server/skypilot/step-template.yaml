@@ -1,0 +1,128 @@
+name: rm-server
+version: 1.0.0
+# Serve a sequence-classification reward model over HTTP as a long-lived SERVICE,
+# and publish its URL so the openinstruct-rl trainer's general_rm and
+# general_identity_rm verifiers can reach it.
+#
+# The server is the openinstruct-rl image's /opt/openinstruct-rl/rm_server.py (a
+# FastAPI app on transformers' AutoModelForSequenceClassification: POST
+# /get_scores, GET /health). This step ships its lifecycle, src/service.sh (start,
+# wait for /health, publish rm_url, hold until the teardown target ends it), and
+# src/rm_server.sh, which puts the server behind a bearer token whose 0600 file the
+# step publishes as rm_token_file.
+type: SERVICE
+config:
+  rm_server_config:
+    port: 8000
+    # Chats scored per forward pass, one batch on the GPU at a time.
+    batch_size: 8
+    # Tokens per chat; a longer chat is cut from the left, so the reply is kept.
+    max_length: 4096
+    dtype: "bfloat16"
+    # How long to wait for /health: loading a 14B model from shared storage takes
+    # minutes.
+    health_timeout_seconds: 1800
+    health_poll_seconds: 10
+    # Ceiling on how long the server holds its allocation once healthy. 0 = none:
+    # hold until the teardown target downs the cluster. Set it as a backstop: a
+    # teardown target gated on the trainer's model never runs when the trainer
+    # fails, and nothing else releases the node.
+    max_lifetime_seconds: 0
+    # A file on storage the trainer also sees; when it appears, the server stops
+    # and this target fails with the file's contents. Empty = off.
+    stop_file: ""
+    stop_poll_seconds: 30
+    # Where the bearer-token file (rm-server.token, mode 0600) is written: an
+    # absolute directory on storage the trainer's node shares. Empty = this run's
+    # $GB_BUILD_WORKDIR, on the environment's shared workdir.
+    token_dir: ""
+    # The openinstruct-rl image, which carries rm_server.py: oi-v0.3.0-7 or later,
+    # whose rm_server.py takes --token-file. It need not follow the trainer's
+    # IMAGE_VERSION (test/test_skypilot_serve_rm_server_render.py checks the pin).
+    image_id: "docker:quay.io/granitebuild/steps/train/openinstruct-rl/skypilot:oi-v0.3.0-7"
+
+# I/O schema. allow_unknown stays true so a recipe can bind extra inputs purely to
+# order targets.
+inputs:
+  allow_unknown: true
+  required:
+    # The reward model: an HF directory with config.json, one label, and a chat
+    # template (the chats are formatted with the model's own).
+    model:
+      type: model
+      accept: [uri, binding]
+outputs:
+  optional:
+    # The URL, as a mem:// value (env:// would normalise http://host:port into a
+    # path). Bind it to openinstruct-rl's rm_url input.
+    rm_url:
+      type: dataset
+    # The bearer-token FILE's path (mem://; the token itself is never printed).
+    # Bind it to openinstruct-rl's rm_token_file input, next to rm_url.
+    rm_token_file:
+      type: dataset
+    # The SkyPilot cluster, for the teardown target (space://steps/skypilot-teardown).
+    cluster_name:
+      type: dataset
+
+environment_configs:
+  Skypilot:
+    single_node: true
+    subtypes:
+      - slurm
+    default_launcher: rm_server
+    launchers:
+      rm_server:
+        type: skypilot
+        monitors:
+          - skypilot_monitor
+        config:
+          image_id: '{{ config.rm_server_config.image_id if (config.rm_server_config.image_id | string).startswith("docker:") else "docker:" ~ config.rm_server_config.image_id }}'
+          # The GPU comes from the build's launcher_config.resources.accelerators.
+          resources: {}
+          file_mounts:
+            src: src
+          run: |
+            set -u
+            {#- gb-include ../../../train/shared/q.j2 -#}
+            {#- gb-include macros/validate.j2 -#}
+            {%- set c = config.rm_server_config %}
+            {%- set b = bindings if bindings is defined else {} %}
+            {{- validate(c, config.get("launcher_config") or {}) }}
+            MODEL='{{ q(b.model.binding.path if "model" in b else "") }}'
+            [ -n "$MODEL" ] || { echo "rm-server: FATAL: the model input is not bound (is the binding named model?)" >&2; exit 1; }
+            [ -f "$MODEL/config.json" ] || { echo "rm-server: FATAL: $MODEL has no config.json; it is not a Hugging Face model directory" >&2; exit 1; }
+            APP=/opt/openinstruct-rl/rm_server.py
+            [ -f "$APP" ] || { echo "rm-server: FATAL: $APP not found; image_id must be the openinstruct-rl image" >&2; exit 1; }
+            grep -q -- '"--token-file"' "$APP" || { echo "rm-server: FATAL: $APP takes no --token-file; image_id is an openinstruct-rl image older than oi-v0.3.0-7" >&2; exit 1; }
+            exec bash ./src/service.sh \
+              --name rm-server \
+              --url-id rm_url \
+              --port '{{ q(c.port) }}' \
+              --health-path /health \
+              --health-timeout '{{ q(c.health_timeout_seconds) }}' \
+              --health-poll '{{ q(c.health_poll_seconds) }}' \
+              --max-lifetime '{{ q(c.max_lifetime_seconds) }}' \
+              --stop-file '{{ q(c.stop_file | default("", true) | string | trim) }}' \
+              --stop-poll '{{ q(c.stop_poll_seconds) }}' \
+              -- bash ./src/rm_server.sh --app "$APP" \
+                --token-dir '{{ q(c.token_dir | default("", true) | string | trim) }}' \
+                -- --model "$MODEL" --host @ADDR@ --port @PORT@ \
+                --batch-size '{{ q(c.batch_size) }}' --max-length '{{ q(c.max_length) }}' --dtype '{{ q(c.dtype) }}'
+    monitors:
+      skypilot_monitor:
+        ref: space://monitors/skypilot
+        config:
+          poll_interval_seconds: "{{ config.poll_interval_seconds | default(60) }}"
+          log_retrieval:
+            # Periodic, not a startup window: a window that closes before a slow
+            # model load ends would never see the URL marker, and the trainer would
+            # never dispatch.
+            mode: "{{ config.log_retrieval_mode | default('periodic') }}"
+            interval_seconds: "{{ config.log_retrieval_interval_seconds | default(15) }}"
+          extra_event_configs:
+            - event_type: WORKLOAD_STATUS_EVENT
+              line_regex: "rm-server: healthy after .+"
+              event_fields:
+                - field_name: status
+                  field_value_template: "RUNNING"

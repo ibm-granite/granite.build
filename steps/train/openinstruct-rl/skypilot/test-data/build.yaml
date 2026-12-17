@@ -1,0 +1,60 @@
+#####
+# openinstruct-rl: single-node GRPO with upstream Open-Instruct (grpo_fast.py).
+#
+# ONE target. The step splits the node's GPUs between DeepSpeed learners and vLLM
+# engines (half each by default), trains the bound base model on the HF datasets
+# in openinstruct_rl_config.dataset_mixer_list with the verifier each row names
+# (here gsm8k: the reply's final number against the ground truth), and registers
+# the trained HF model as the `model` artifact.
+#
+# To train on your own data instead, bind a `dataset` input (a staged dataset dir)
+# and remove dataset_mixer_list. Rows scored by a reward model or by executing
+# code need an rm-server / code-server target bound to the rm_url / code_url
+# inputs; recipes/post-training/rl wires those up.
+#
+# Render/submit:
+#   gb build render -f build.yaml --param-file parameters.yaml
+#   gb build start  -f build.yaml --param-file parameters.yaml
+#####
+granite.build:
+  name: openinstruct-rl
+
+  targets:
+
+    train:
+      environment_uri: space://environments/$${ENVIRONMENT}
+      inputs:
+        base_model:
+          uri: "$${BASE_MODEL}"
+      outputs:
+        # The trained HF model; openinstruct_rl_config.output names this entry.
+        model:
+          uri: "$${MODEL_URI}"
+          type: model
+      steps:
+        - step_uri: space://steps/train/openinstruct-rl
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            launcher_config:
+              resources:
+                # GPUs are requested here; the step uses all of them.
+                accelerators: "$${ACCELERATORS}"
+            compute_config:
+              num_nodes: 1
+            openinstruct_rl_config:
+              dataset_mixer_list:
+                "$${DATASET}": $${DATASET_SAMPLES}
+              # Any grpo_fast.py flag, as --<key> <value>.
+              args:
+                total_episodes: 200000
+                num_unique_prompts_rollout: 64
+                num_samples_per_prompt_rollout: 8
+                max_prompt_token_length: 512
+                response_length: 1024
+                pack_length: 2048
+                learning_rate: 3.0e-07
+                beta: 0.01
+                temperature: 1.0
+                deepspeed_stage: 2
+                gradient_checkpointing: true
+                seed: 123

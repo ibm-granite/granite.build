@@ -343,7 +343,7 @@ exists. Run `make check-published` after any change to the template, `src/`,
 ## The site image cache
 
 The `skypilot-slurm` environment's `slurm_image_cache` (#560) imports the registry image
-once into `/proj/granite-build/g4os/enroot/<image>.sqsh` in a CPU job; later runs
+once into `<share_path>/enroot/<image>.sqsh` in a CPU job; later runs
 start from it. A new `IMAGE_VERSION` is imported on its first run.
 
 ## How ClearML is wired

@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# EXAMPLE site file for the recipes under recipes/post-training/ on SkyPilot/SLURM:
+# the values the recipes read that are properties of a CLUSTER rather than of an
+# experiment.
+#
+# EVERY VALUE HERE IS FAKE. The names are the shape of a real one, nothing more:
+# no cluster, host, path or registry named below exists.
+#
+# The cluster itself (hosts, accounts, partitions, QOS, container mounts, the SSH
+# key secret) is the templated skypilot-slurm environment, rendered once from your
+# own parameter file:
+#
+#   make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml
+#
+# The recipes run in it through the space's SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# and read its GPU_PARTITION, CPU_PARTITION and GPU_TYPE, so none of those is here.
+#
+# Keep your real copy outside this repository. Pass it first, before the model and
+# catalog layers:
+#
+#   gb build start -f recipes/post-training/sft/build.yaml \
+#     --param-file <site.yaml> \
+#     --param-file recipes/post-training/models/granite4-350m.yaml \
+#     --param-file recipes/post-training/eval-catalog.yaml \
+#     --param OUTPUT_ROOT=/shared/runs/sft-$(date +%Y%m%d-%H%M)
+#
+# A unit test holds this file's keys disjoint from every recipe parameter and
+# layer key: a key is a site fact or an experiment knob, never both.
+
+# ─── Training data (sft) ─────────────────────────────────────────────
+# Exactly one of the two, as a URI the environment can stage: env:///<path> is read
+# in place on the shared filesystem, hf:///datasets/<org>/<name> is pulled into the
+# cache first. DATASET_URI is a chat dataset open-instruct tokenizes itself;
+# TOKENIZED_DATASET_URI is one it already tokenized (a save_to_disk directory).
+DATASET_URI: "env:///shared/data/example-sft-mix"
+TOKENIZED_DATASET_URI: ""
+# A Jinja chat-template file on the training node. Empty: the model layer's
+# CHAT_TEMPLATE_NAME.
+CHAT_TEMPLATE_PATH: ""
+# The SFT image, when your nodes pull from a mirror. Empty: the step's own pin.
+SFT_IMAGE: ""
+
+# ─── RL (rl) ─────────────────────────────────────────────────────────
+# The reward model every RL task scores with: a Hub id (org/name), pulled into the
+# server's job, or an absolute directory holding a Hugging Face sequence-
+# classification checkpoint, adopted in place.
+RM_MODEL: "/shared/models/example-reward-model"
+# Each task's training data, as a URI the environment can stage (as above), in the
+# task layer's RL_DATASET_FORMAT. A directory keeps the files whose path names the
+# train split.
+RL_IF_DATA: "env:///shared/data/example-if-rl"
+RL_IDENTITY_DATA: "env:///shared/data/example-identity-rl"
+# The RL image (trainer, reward model and code server), when your nodes pull from a
+# mirror. Empty: the steps' own pin.
+RL_IMAGE: ""
+
+# ─── Evals ───────────────────────────────────────────────────────────
+# The partition of every GPU eval job, such as a preemptible eval lane. Empty: the
+# environment's GPU_PARTITION. A partition that needs its own QOS gets it from the
+# environment's per-partition sbatch options (EVAL_PARTITION / EVAL_QOS in your
+# skypilot-slurm parameter file).
+EVAL_PARTITION: "gpu-preemptible"
+# A Hugging Face cache on the shared filesystem the eval jobs read (the
+# environment's HF_CACHE_PATH). Empty: each job downloads into its own run dir.
+EVAL_HF_HOME: ""

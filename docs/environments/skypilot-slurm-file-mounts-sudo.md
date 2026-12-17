@@ -10,7 +10,7 @@ has no passwordless sudo (e.g. `dpk` and `byoc`, both `src: src`, on such a site
 ## Cause
 
 1. gbserver remaps a relative `file_mounts` destination onto the shared per-run workdir
-   (`_remap_relative_dest`), an absolute `/proj/...` path on that site.
+   (`_remap_relative_dest`), an absolute `/shared/...` path on that site.
 2. SkyPilot's `_execute_file_mounts` symlink-wraps every absolute destination not under
    `~/` or `/tmp/`, which runs `sudo mkdir -p` on the node.
 3. On SLURM every runner command is `srun`'d to the compute node. Bare, it runs as the login

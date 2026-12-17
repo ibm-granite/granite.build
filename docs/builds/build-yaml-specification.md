@@ -464,7 +464,7 @@ outputs:
   server_url:
     uri: mem://server_url             # opaque value; type and store_push are ignored
   results:
-    uri: env:///proj/shared/evals/run1  # already on the shared filesystem; nothing is pushed
+    uri: env:///shared/evals/run1  # already on the shared filesystem; nothing is pushed
 ```
 
 A step reports each output it produces by name. How it does so is described in
@@ -1007,7 +1007,7 @@ config:
   default_cloud: slurm                 # slurm | kubernetes (k8s, the default) | aws | lsf | …
   cluster: example-cluster             # SLURM: composes infra=slurm/<cluster>[/<zone>]
   zone: normal                         # partition (SLURM) / queue (LSF) / zone (cloud)
-  shared_workdir: /proj/team/builds/   # shared FS on every worker; per-run workdirs and caches live here
+  shared_workdir: /shared/team/builds/ # shared FS on every worker; per-run workdirs and caches live here
   idle_minutes_to_autostop: 10         # safety-net autostop; autodown on k8s; ignored on slurm/lsf
   sbatch_options: { time: "4:00:00" }  # SLURM-only #SBATCH defaults
   cluster_ssh_configs: { ... }         # SLURM/LSF SSH reachability
@@ -1529,7 +1529,7 @@ A downstream target could now bind to `hello.greeting` and read
 
 - [`samples/standalone/standalone-quickstart`](../../samples/standalone/standalone-quickstart):
   a single target with several environment options and a basic `compute_config`.
-- [`test-data/integration/standalone/buildrunner/bash/retry`](../../test-data/integration/standalone/buildrunner/bash/retry):
+- [`test-data/integration/buildrunner/bash/retry`](../../test-data/integration/buildrunner/bash/retry):
   a top-level `retries` block with `max_retries`.
 
 **Reference documentation**

@@ -8,7 +8,7 @@ finds its own finished output beside a record with the same retry key and input 
 and registers it (`reused_earlier_attempt` metadata) instead of refusing the existing
 output; the byoc step then succeeds, and so does the build.
 
-The same pattern as test/integration/standalone/buildrunner/bash/test_buildrunner_retry.py:
+The same pattern as test/integration/buildrunner/bash/test_buildrunner_retry.py:
 the build is driven with BuildRunner directly and FAILED is waited through as a
 transient status, since the YAML build-test runner treats a first failure as final and
 stops the build before it can retry. Gated on a reachable Docker SLURM cluster (`make

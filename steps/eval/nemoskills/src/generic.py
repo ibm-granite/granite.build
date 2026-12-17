@@ -499,10 +499,12 @@ def dataset_form(dataset: str, revision: str) -> str:
     SystemExit naming what is missing."""
     if not dataset:
         raise SystemExit(
-            "nemoskills: dataset= is required, pinning the data: a local path to ns's "
-            "prepared rows, a hub id with dataset_revision=<40-hex commit> (the dataset "
-            "ns's prepare.py reads), or an http(s) URL with dataset_revision=sha256:<hex> "
-            "(the file ns's prepare.py downloads)"
+            "nemoskills: a dataset is required, pinning the data: the step's dataset and "
+            "dataset_revision config keys (the CLI's --dataset / --dataset-revision), not "
+            "--option words. dataset is a local path to ns's prepared rows, a hub id with "
+            "dataset_revision=<40-hex commit> (the dataset ns's prepare.py reads), or an "
+            "http(s) URL with dataset_revision=sha256:<hex> (the file ns's prepare.py "
+            "downloads)"
         )
     if dataset.startswith(("http://", "https://")):
         if not SHA256.match(revision):
@@ -567,6 +569,14 @@ class Nemoskills(NemoSkillsBenchmark):
         reporting that score. ``incomplete`` parity with lm-eval: true when any
         generation failed; ns, not the bridge, scores failed rows as wrong."""
         outcome = super().run(base_url, served_model_name)
+        if self.ns_benchmark == "bigcodebench" and "value" in outcome:
+            # The env lifts BigCodeBench's library pins: how far the score can be
+            # trusted is the share of reference solutions that still pass.
+            from granite_evals.benchmarks.bigcodebench_grader import ground_truth
+
+            outcome["bigcodebench_ground_truth"] = ground_truth(
+                self.config.output_dir / "generation", self.repeats
+            )
         statuses = outcome.get("statuses") or {}
         failed, total = statuses.get("error", 0), sum(statuses.values())
         outcome["generations_failed"], outcome["generations_total"] = failed, total

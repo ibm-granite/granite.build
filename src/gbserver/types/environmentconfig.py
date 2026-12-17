@@ -64,7 +64,7 @@ class ClusterSshConfigs(Config):
         if isinstance(data, dict) and "lsf" in data:
             logger.warning(
                 "cluster_ssh_configs.lsf is ignored: it applied only to "
-                "SkyPilot-LSF, which is being removed (#741)."
+                "SkyPilot-LSF, which was removed (#741)."
             )
         return data
 
@@ -134,11 +134,10 @@ class KubeConfigEntry(Config):
 
 class StoreLoad(Config):
     # Type of the ``pull`` entries on an assetstore (the input side). ``mode``
-    # selects *how* an asset is loaded, but this is only meaningful in k8s
-    # (afm_mount/cos_mount/cos_pull/hf_pull branch there). Every other
-    # environment dispatches by store *type* and ignores ``mode``; the preferred
-    # value is ``"default"`` (or unset), and non-default values are accepted for
-    # backwards compatibility but log a deprecation warning
+    # is advisory: every environment dispatches by store *type* and ignores
+    # ``mode``. The preferred value is ``"default"`` (or unset); non-default
+    # values (e.g. legacy ``hf_pull``) are accepted for backwards compatibility,
+    # and outside k8s they log a deprecation warning
     # (see Environment._warn_non_default_mode).
     mode: Optional[str] = None
     config: Dict = Field(default_factory=dict)

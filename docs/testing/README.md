@@ -10,9 +10,7 @@ Tests are driven through the **Makefile** (which wraps `pytest`) and, for build-
 
 | Target | Use |
 |--------|-----|
-| `make venv` | Standalone venv (`[standalone,thirdparty,dev]`). Used by the quick/extended suites and the SkyPilot PR workflow (`skypilot-pr.yml`). |
-
-The old names (`standalone-venv`, `demo-venv`, `g4os-skypilot-venv`) are deprecated aliases of `make venv`.
+| `make venv` | Standalone venv (`[standalone,thirdparty,dev]`). Used by the quick and extended suites. |
 
 Then `source .venv/bin/activate`. Live tests take their secrets from the environment or a
 git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
@@ -21,13 +19,23 @@ git-ignored `.env.test` file (see [Live test secrets](#live-test-secrets)).
 
 | Command | What it runs |
 |---------|--------------|
-| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure. |
+| `make quick-tests-setup quick-tests` | Fast suite — `GBTEST_MODE=mock`, `-m "not templated_cluster and not extended"`, no infrastructure, no coverage unless `PYTEST_COV` is given. |
 | `make extended-tests-setup extended-tests` | Full suite — `GBTEST_MODE=live`, `-m "not templated_cluster"` (includes `extended`); setup also brings up [SLURM](../environments/setup/skypilot-slurm-setup.md) and kind, plus (best effort) PostgreSQL, NATS and RabbitMQ. |
 | `make test-standalone` | Open-source CI suite — `test/unit`, without the templated-cluster tests. |
 | `make test-pr` / `make test-merge` | Live suites over `test/unit` and `test/e2e` (merge adds the `extended` tests), with coverage + parallelism. They run in any venv. |
 | `make py-test ARGS="…"` | Quick local `pytest -s` with the default markers; pass extra pytest args via `ARGS`. |
 
-Under the hood these call `pytest` with coverage and `pytest-xdist` (`-n auto --dist=loadgroup`).
+The `.test`-based suites (`quick-tests`, `extended-tests`, `test-pr`, `test-merge`) call `pytest` with
+coverage and `pytest-xdist` (`-n logical --dist=loadgroup`); `test-standalone` and `py-test` run plain
+`pytest -s`, with neither. In the `.test`-based suites, on Python 3.12+, coverage is measured through
+`sys.monitoring` (`COVERAGE_CORE=sysmon`), which is much cheaper than the default tracer; set
+`COVERAGE_CORE` yourself to override.
+
+`quick-tests` is the exception among them: it skips coverage (and the coverage gate) to stay fast, unless you pass
+`PYTEST_COV` yourself, e.g. `make quick-tests PYTEST_COV="--cov --cov-report=xml"`. The PR workflow
+(`ci.yml`) runs plain `make quick-tests`; coverage and the `--fail-under=$(MIN_COVERAGE)` gate are enforced
+by the nightly `make extended-tests` run (`nightly-tests.yml`), so a coverage drop shows up there rather
+than on the PR.
 
 ### Overriding test macros
 
@@ -38,9 +46,9 @@ Pass any of these as `make VAR=value` to control a test run (they're `?=` defaul
 | `PYTEST_TEST_TARGETS` | `test` | The path(s) pytest runs (used by `.test`-based suites like `quick-tests`/`extended-tests`). |
 | `PYTEST_MARKERS` | per-suite | The `-m` marker expression (e.g. `"not templated_cluster and not extended"`). |
 | `GBTEST_MODE` | per-suite | `mock` or `live`. |
-| `PYTEST_NUM_TEST_PROC` | `auto` | xdist worker count (`-n`); use `0` or `1` to disable parallelism when debugging. |
+| `PYTEST_NUM_TEST_PROC` | `logical` | xdist worker count (`-n`): one worker per vCPU (`auto` counts physical cores only); use `0` or `1` to disable parallelism when debugging. |
 | `PYTEST_DIST_MODE` | `loadgroup` | xdist distribution (`--dist`). |
-| `PYTEST_COV` | `--cov --cov-report=xml` | Coverage flags; override empty (`PYTEST_COV=`) to skip coverage. |
+| `PYTEST_COV` | `--cov --cov-report=xml` (`quick-tests`: empty) | Coverage flags; override empty (`PYTEST_COV=`) to skip coverage and the coverage gate, or set it to turn coverage on for `quick-tests`. |
 | `PYTEST_CAPTURE` | `-s` | Output capture; override empty (`PYTEST_CAPTURE=`) to let pytest capture. |
 | `ARGS` | `test` | For `make py-test` only — passed straight to `pytest` (paths, `-k`, etc.). |
 
@@ -56,16 +64,16 @@ through the extended suite (live mode):
 make extended-tests-setup
 
 # then run just those tests (repeat as needed; the setup is reused)
-make extended-tests PYTEST_TEST_TARGETS=test/integration/standalone/buildrunner/skypilot_slurm
+make extended-tests PYTEST_TEST_TARGETS=test/integration/buildrunner/skypilot_slurm
 ```
 
 For a quick **single file or test**, `make py-test` with `ARGS` (passed straight to `pytest`) is simplest:
 
 ```bash
 # a whole standalone build-integration file
-make py-test ARGS="test/integration/standalone/buildrunner/bash/test_buildrunner_1step_local.py"
+make py-test ARGS="test/integration/buildrunner/bash/test_buildrunner_1step_local.py"
 # narrow to one test with -k
-make py-test ARGS="test/integration/standalone/buildrunner/bash -k retry"
+make py-test ARGS="test/integration/buildrunner/bash -k retry"
 ```
 
 `py-test` uses the default markers and `GBTEST_MODE=live`; add `GBTEST_MODE=mock` for mocked services.
@@ -91,7 +99,7 @@ The two you'll reach for most:
 
 - **`templated_cluster`**: runs on a cluster you configure with `make templated-envs`, which the
   repo cannot start for you. These are the integration tests under
-  `test/integration/standalone/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
+  `test/integration/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
   on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
   needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
 - **`optional_module(<module>, ...)`** — needs an optional package (e.g.
@@ -138,7 +146,7 @@ For these image tags, the Makefile prints ready-to-`source` lines (`export GBSER
 run against the image you built.
 
 > **`hf://` push tests need a write token.** Tests that push an `hf://` output (e.g. the gated
-> `test/integration/standalone/buildrunner/skypilot_aws/test_shared_fs.py`) use the `HF_TOKEN` of the
+> `test/integration/buildrunner/skypilot_aws/test_shared_fs.py`) use the `HF_TOKEN` of the
 > [live test secrets](#live-test-secrets), which must then be **write**-capable. Note that an ambient
 > `HF_TOKEN` env var also takes precedence over the token from `hf auth login`, so a read-only `HF_TOKEN`
 > in your shell will shadow a write token you logged in with.
@@ -274,10 +282,15 @@ test/
 ├── libgbtest/             # shared harness (incl. buildrunner/{buildtest,gbtest,gbtest_runner}.py)
 ├── unit/                  # unit tests
 ├── integration/
+│   ├── api/               # REST API tests (mixins; see below)
+│   ├── buildrunner/       # build tests per environment (incl. skypilot_aws: AWS, gated on credentials;
+│   │                      #   {lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   ├── buildwatcher/      # build watcher
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
+│   ├── lineage/           # OpenLineage service
 │   ├── messaging/         # NATS / RabbitMQ messaging
-│   └── standalone/        # standalone/open-source (incl. buildrunner/skypilot_aws: AWS, gated on credentials;
-│                          #   buildrunner/{lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   ├── node_health/       # node-health / node-failure handling
+│   └── utils/             # user-spaces listing (gbserver.spaces)
 └── e2e/                   # end-to-end
 ```
 
@@ -285,7 +298,7 @@ test/
 
 The API tests (artifacts, builds, lineage, spaces) are written once, as mixins:
 
-- **`test/integration/standalone/api/`** holds the bodies, as mixin classes (`ArtifactAPITests`,
+- **`test/integration/api/`** holds the bodies, as mixin classes (`ArtifactAPITests`,
   `BuildAPITests`, …), and runs them on **apikey auth** through `AbstractStandaloneAPITest`
   (`libgbtest/api/utils.py`). They need no GitHub, IBM, or WandB access, in mock or live mode:
   storage is SQLite, the `public` space is `configurations/spaces/local`, and tests needing two users
@@ -374,14 +387,14 @@ renders from their own parameter file, because the repo ships only its template 
 [Environment templates](../../configurations/templates/environments/README.md)). Today these
 are the real-cluster tests:
 
-- the integration tests under `test/integration/standalone/buildrunner/skypilot_slurm_templated/`
-- the native-LSF integration test `test/integration/standalone/buildrunner/lsf/test_1step.py`, on the
+- the integration tests under `test/integration/buildrunner/skypilot_slurm_templated/`
+- the native-LSF integration test `test/integration/buildrunner/lsf/test_1step.py`, on the
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
 
 `skypilot_slurm/` and `skypilot_slurm_templated/` sit side by side under
-`test/integration/standalone/buildrunner/` but target different clusters: `skypilot_slurm/` runs
+`test/integration/buildrunner/` but target different clusters: `skypilot_slurm/` runs
 against the local slurm-docker cluster (`make integration-test`, no site credentials), while
 `skypilot_slurm_templated/` runs against a real site through the rendered `skypilot-slurm`
 template and skips until that template is rendered.
@@ -390,7 +403,7 @@ To run them, render the environments once (and again after editing a parameter f
 template change), define the secrets the parameter files name, and then run the tests as usual:
 
 ```bash
-make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, skypilot-lsf.yaml, lsf.yaml
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, lsf.yaml
 
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
@@ -398,7 +411,7 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 # its published copy, or an integration test, by path: no make test target selects `templated_cluster`
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/steps/aux/byoc/skypilot/slurm-templated/
-GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/standalone/buildrunner/skypilot_slurm_templated/test_1step.py
+GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/buildrunner/skypilot_slurm_templated/test_1step.py
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file
@@ -424,11 +437,32 @@ test that goes through the harness's build-test runner passes — so fixtures do
 not need their own rendering and the same replacement covers pytest classes,
 published copies, step-local tests, and the `gbtest` CLI. A test that calls
 `_run_build_test_build` directly instead (for example
-`test/integration/standalone/buildrunner/bash/test_buildrunner_restart.py`)
+`test/integration/buildrunner/bash/test_buildrunner_restart.py`)
 bypasses the rendering, so a fixture with `__GBTEST_REPO_ROOT__` run that way
 keeps the literal placeholder. The only file currently mounted this way is the
 distill and hf-export SLURM-templated fixtures' `granite_4_role_generation.jinja`
 template.
+
+The SLURM-templated `dpk-tok-image` fixture names its container image with
+`__GBTEST_DPK_TOKENIZATION_IMAGE__`. Like the hf-push and S3 placeholders, and unlike
+`__GBTEST_REPO_ROOT__`, the harness doesn't fill it: its pytest class does
+(`test/integration/buildrunner/skypilot_slurm_templated/test_dpk_tok_image.py`,
+from `GBTEST_DPK_TOKENIZATION_IMAGE`; its docstring has the build commands). granite.build
+publishes no image for it: build the `Dockerfile` beside the fixture for the nodes'
+architecture (`--platform linux/amd64` on Apple Silicon), push it to a registry the cluster
+can pull from, and set the variable. The test skips when it is unset.
+
+A test class can fill its own placeholder the same way with
+`test/libgbtest/buildrunner/fixture_placeholder.py`: `build_yaml_override` runs the build from
+a rendered copy of `build.yaml`, and `replace_placeholder_in_expected_configs` fills the
+expected step configs. Before a build is created, the harness refuses a `build.yaml` whose keys
+or values still hold a `__GBTEST_<NAME>__` placeholder (`check_no_unfilled_placeholders` in
+`test/libgbtest/fixture_render.py`; comments aren't checked). So the `gbtest` CLI, which
+doesn't run the test classes, stops before launch on a fixture with a class-filled placeholder,
+rather than failing on the cluster. Handing it a filled copy with `--build-yaml` gets past the
+check, but the expected configs in `buildtest.yaml` still hold the placeholder, so the run fails
+when they are compared. A test that calls `_run_build_test_build` directly skips this check, as
+it skips the `__GBTEST_REPO_ROOT__` rendering.
 
 ## Build-level tests: `gbtest`
 

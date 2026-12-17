@@ -23,16 +23,30 @@ The only supported destination is the repo-relative one above: a single source
 of truth for all six SLURM-templated distill fixtures. No copies.
 
 A fixture that does not contain the placeholder passes through unchanged.
+
+Other ``__GBTEST_<NAME>__`` placeholders are filled by the test class that runs the
+fixture (the hf-push and S3 mixins, or
+:mod:`libgbtest.buildrunner.fixture_placeholder`), not here. A build.yaml that
+still holds one when the build is about to be created is refused by
+:func:`check_no_unfilled_placeholders`, so a run that bypassed the class (such as
+the ``gbtest`` CLI) fails before launch rather than on the cluster.
 """
 
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 ENV_VAR_GBTEST_REPO_ROOT = "GBTEST_REPO_ROOT"
 
 REPO_ROOT_PLACEHOLDER = "__GBTEST_REPO_ROOT__"
+
+GBTEST_PLACEHOLDER = re.compile(r"__GBTEST_[A-Z0-9_]+__")
+"""Any harness placeholder: ``__GBTEST_<NAME>__``."""
 
 
 def _is_repo_root(path: Path) -> bool:
@@ -150,3 +164,61 @@ def maybe_render_repo_root_build_yaml(
         tmp.cleanup()
         raise
     return rendered, tmp
+
+
+def _placeholders_in(value: Any) -> set[str]:
+    """The ``__GBTEST_<NAME>__`` placeholders in a loaded YAML value's strings.
+
+    :param value: A value from ``yaml.safe_load``; dict keys are searched too.
+    :returns: The placeholders found.
+    """
+    if isinstance(value, str):
+        return set(GBTEST_PLACEHOLDER.findall(value))
+    if isinstance(value, dict):
+        found: set[str] = set()
+        for k, v in value.items():
+            found |= _placeholders_in(k) | _placeholders_in(v)
+        return found
+    if isinstance(value, list):
+        found = set()
+        for v in value:
+            found |= _placeholders_in(v)
+        return found
+    return set()
+
+
+def unfilled_placeholders(build_yaml: Path) -> list[str]:
+    """The ``__GBTEST_<NAME>__`` placeholders left in ``build_yaml``'s keys and values.
+
+    Comments are not searched, so a fixture may mention a placeholder in one. A file
+    that doesn't exist or isn't valid YAML gives none: build creation reports those.
+
+    :param build_yaml: The build.yaml about to be run.
+    :returns: The placeholders, sorted.
+    """
+    if not build_yaml.is_file():
+        return []
+    try:
+        data = yaml.safe_load(build_yaml.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        return []
+    return sorted(_placeholders_in(data))
+
+
+def check_no_unfilled_placeholders(build_yaml: Path) -> None:
+    """Refuse a build.yaml that still holds a ``__GBTEST_<NAME>__`` placeholder.
+
+    Called by :meth:`libgbtest.buildrunner.buildtest.AbstractBuildTest._run_build_test`
+    after :func:`maybe_render_repo_root_build_yaml`, before the build is created.
+
+    :param build_yaml: The build.yaml about to be run.
+    :raises ValueError: Naming the placeholders, if any are left.
+    """
+    left = unfilled_placeholders(build_yaml)
+    if left:
+        raise ValueError(
+            f"{build_yaml} still has {', '.join(left)}: the pytest class that runs "
+            "this fixture fills it in before the build (the gbtest CLI doesn't), so "
+            "run the fixture through that class. See "
+            "docs/testing/README.md#build-test-fixture-placeholders."
+        )

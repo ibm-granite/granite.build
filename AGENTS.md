@@ -28,7 +28,7 @@ source .venv/bin/activate
 make test-pr          # live PR selection: test/unit and test/e2e, not extended (coverage + parallel)
 make test-merge       # test-pr plus the `extended` tests
 # `-setup` targets provision the venv and infra first:
-make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not templated_cluster and not extended"
+make quick-tests-setup quick-tests        # fast: GBTEST_MODE=mock, -m "not templated_cluster and not extended", no coverage (PYTEST_COV="--cov --cov-report=xml" turns it on)
 make extended-tests-setup extended-tests  # full: GBTEST_MODE=live, -m "not templated_cluster"; setup also brings up SLURM, kind and (best effort) PostgreSQL, NATS, RabbitMQ
 make kube-setup    # just the kind cluster for the skypilot/kubernetes tests (installs pinned kind + kubectl into the venv,
                    # socat + GNU netcat if missing; needs docker; leaves your current kube context as it was)
@@ -71,7 +71,7 @@ Most directory names are self-describing; these carry non-obvious behavior worth
 - **buildwatcher/** — Watches for pending builds (PRs or local dirs) and dispatches runners as k8s jobs, processes, or threads (`GBSERVER_DEFAULT_BUILDRUNNER_TYPE`).
 - **storage/** — Persistence layer; `storage_factory.py` selects the backend (`sql/` PostgreSQL, `sqlite/` local) from `GBSERVER_METADATA_STORAGE`. `singleton_storage.py` is the global access point.
 - **types/** — Pydantic models. `constants.py` is the central `GBSERVER_*` env-var registry; `gbserverenvconfig.py` handles DEV/STAGING/PROD config.
-- **builtins/** — Built-in step implementations (gbstep, hfpull, hfpush, cosrclone, s3pull, s3push).
+- **builtins/** — Built-in step implementations (gbstep, command, hfpull, hfpush, s3pull, s3push).
 - **api/** (FastAPI, routes under `/api/v1`), **spacesecretmanager/**, **github/**, **messaging/**, **resilience/**, **metrics/**, **monitoring/**, **environment/** (k8s, LSF) — self-explanatory by name.
 
 ### Test Layout (`test/`)
@@ -169,7 +169,7 @@ cd frontend && yarn dev       # proxies /api/* to gbserver at :8080 (no CORS)
 
 ### Agent Chat
 
-A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rolled agentic tool-calling loop that calls gbmcp's tools on the user's behalf, against either Claude directly or any OpenAI-compatible model API (RITS, Ollama, etc.).
+A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rolled agentic tool-calling loop that calls gbmcp's tools on the user's behalf, against either Claude directly or any OpenAI-compatible model API.
 
 - **Backend**: `src/gb_ui_backend/api/chat.py` (`/api/analytics/chat/{status,stream,stop,confirm}`) + `src/gb_ui_backend/services/chat_agents/` — `tool_loop_backend.py` (the loop itself), `providers/{anthropic_provider,openai_compat_provider}.py`, `dashboard_tools.py`, `gbmcp_policy.py`, `tool_registry.py`, `ui_actions.py`.
 - **Frontend**: `frontend/packages/ui-core/components/ChatWidget.tsx` + `.module.scss`, `frontend/packages/ui-core/api/chat.ts`, `frontend/packages/ui-core/lib/sse.ts` (SSE stream parsing for `chat.ts`'s streaming responses).
@@ -205,8 +205,10 @@ A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rol
 | `GB_UI_DATABASE_CONNECT_ARGS` | gbserver env (internal) | JSON `create_async_engine()` connect args, set by gbserver when the SQL store needs TLS (carries the cert path — `ssl.SSLContext` isn't JSON-serializable). Not hand-set. |
 | `GB_UI_GBSERVER_DB_URL` | gbserver env | gbserver's own DB for richer analytics. Auto-set to gbserver's SQLite file when unset and storage is sqlite. |
 | `GB_UI_GBSERVER_URL` | analytics env | gbserver URL for the dev-mode startup banner (default: `http://localhost:8080`) |
-| `GB_UI_LLM_BASE_URL` / `GB_UI_LLM_API_KEY` | analytics env | OpenAI-compatible endpoint + key for AI analysis |
-| `GB_UI_CHAT_LLM_BASE_URL` / `GB_UI_CHAT_LLM_API_KEY` | analytics env | Agent Chat's OpenAI-compatible endpoint + key. Falls back to `GB_UI_LLM_BASE_URL`/`GB_UI_LLM_API_KEY` if unset |
+| `GB_UI_LLM_BASE_URL` / `GB_UI_LLM_API_KEY` | analytics env | OpenAI-compatible endpoint for AI analysis (disabled if the URL is unset) + optional key (empty sends no auth header) |
+| `GB_UI_LLM_API_KEY_HEADER` | analytics env | Header carrying the key (default `Authorization`, sent as `Bearer <key>`; any other name sends the bare key) |
+| `GB_UI_LLM_URL_LAYOUT` | analytics env | `openai` (default, `<base_url>/v1/chat/completions`) or `slug-prefixed` (`<base_url>/<slug>/v1/chat/completions`) |
+| `GB_UI_CHAT_LLM_BASE_URL` / `GB_UI_CHAT_LLM_API_KEY` / `GB_UI_CHAT_LLM_API_KEY_HEADER` / `GB_UI_CHAT_LLM_URL_LAYOUT` | analytics env | Agent Chat's own OpenAI-compatible endpoint. Unset, the base URL falls back to `GB_UI_LLM_BASE_URL`; the key, header and layout fall back to their `GB_UI_LLM_*` counterparts only while `GB_UI_CHAT_LLM_BASE_URL` is unset too, else take the defaults (no key) |
 | `GB_UI_CHAT_PROVIDER` | analytics env | `openai_compatible` or `anthropic` — overrides Agent Chat's provider auto-detection |
 | `GB_UI_CHAT_MODEL` | analytics env | Model identifier passed to Agent Chat's active provider (meaning is provider-specific) |
 | `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | analytics env | Enables Agent Chat's Anthropic provider — standard Anthropic SDK vars, deliberately not `GB_UI_`-prefixed |

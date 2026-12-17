@@ -1,0 +1,28 @@
+granite.build patch 0003: grade MultiPL-E in the job.
+
+Upstream code_eval_multiple sends programs to Ai2's AWS Lambda or to an
+olmes-docker container it starts itself; a Pyxis/enroot job can do
+neither. Route it to code_execution_granite.code_eval_granite, which
+extras.sh copies in from steps/eval/olmes/harness/multiple_exec.py.
+OLMES_CODE_EXEC=upstream keeps the original behaviour.
+
+--- a/oe_eval/metrics/code_evals/code_eval_routes.py
++++ b/oe_eval/metrics/code_evals/code_eval_routes.py
+@@ -328,6 +328,17 @@
+ def code_eval_multiple(
+     batched_code_test: List[dict], timeout_sec: int = 10, n_exe_workers: Optional[int] = 1
+ ):
++    # granite.build: run the programs in the job (the image carries the
++    # toolchains); Ai2's Lambda and the olmes-docker container are unreachable
++    # from a Pyxis job. OLMES_CODE_EXEC=upstream restores the routes below.
++    if os.environ.get("OLMES_CODE_EXEC", "granite") != "upstream":
++        from .code_execution_granite import code_eval_granite
++
++        return code_eval_granite(
++            batched_code_test=batched_code_test,
++            timeout_sec=timeout_sec,
++            n_exe_workers=n_exe_workers,
++        )
+     if is_ai2_user():
+         return code_eval_lambda(
+             batched_code_test=batched_code_test,
