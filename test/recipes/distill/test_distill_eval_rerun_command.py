@@ -7,12 +7,15 @@
 The fixtures under fixtures/distill_eval_rerun/ are a distill build as the gb CLI
 reports it (`gb build status/describe --format json`, and the archive's
 parameters-applied.yaml): CKPT_LADDER 1000,2000, a screening subset on rung 1000
-and safety+math+bfcl on rung 2000, with
+and FULL_EVAL_SET safety-eval,math-eval,bfcl,olmes-gsm-symbolic on rung 2000, with
 
-    eval-olmes-gsm-symbolic-ck2000  failed on every attempt, its URI registered
-    eval-salad-bench-ck1000         failed, then succeeded on the build's retry
-    eval-bfcl-ck1000                failed
-    eval-attaq-ck2000               never dispatched
+    eval-olmes-gsm-symbolic-ck2000      failed on every attempt, its URI registered
+    eval-judged-salad-ck1000            failed, then succeeded on the build's retry
+    eval-bfcl-v3-ck1000-generate        failed, so eval-bfcl-v3-ck1000 never ran
+    eval-unitxt-attaq-ck2000            never dispatched
+
+and so no results-ck<N> or results-combined dispatched. The target list is a real
+render of recipes/distill/distill with those parameters.
 
 No gbserver is involved: the gb CLI is replaced by a reader of those files.
 """
@@ -31,6 +34,7 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 _RECIPE = _REPO / "recipes" / "distill" / "distill-eval"
 _SCRIPT = _RECIPE / "rerun_command.py"
 _SITE = _REPO / "recipes" / "distill" / "site.example.yaml"
+_CATALOG_FILE = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
 _FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures" / "distill_eval_rerun"
 _BUILD_ID = "5f0c2d1e-7a3b-4c9d-8e6f-0123456789ab"
 _ROOT = f"/shared/distill/run1/{_BUILD_ID}"
@@ -39,9 +43,7 @@ _spec = importlib.util.spec_from_file_location("distill_eval_rerun_command", _SC
 rc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rc)
 
-_CATALOG = yaml.safe_load((_RECIPE / "parameters.yaml").read_text(encoding="utf-8"))[
-    "EVAL_CATALOG"
-]
+_CATALOG = yaml.safe_load(_CATALOG_FILE.read_text(encoding="utf-8"))["EVAL_CATALOG"]
 
 
 def _status():
@@ -81,7 +83,7 @@ def _mark_all_success(status):
 
 def test_the_recorded_build_reruns_exactly_its_failed_evals():
     params, notes = rc.plan(_status(), _definition(), _CATALOG)
-    assert params["EVALS"] == "1000:bfcl;2000:olmes-gsm-symbolic,attaq"
+    assert params["EVALS"] == "1000:bfcl-v3;2000:olmes-gsm-symbolic,unitxt-attaq"
     assert params["EXPORTS"] == (
         f"1000=env://{_ROOT}/export-1000,2000=env://{_ROOT}/export-2000"
     )
@@ -96,18 +98,18 @@ def test_a_fully_measured_build_needs_nothing():
 def test_whole_rungs_reruns_every_eval_of_a_failed_rung():
     params, _ = rc.plan(_status(), _definition(), _CATALOG, whole_rungs=True)
     rungs = dict(spec.split(":") for spec in params["EVALS"].split(";"))
-    assert rungs["1000"].split(",") == ["olmes-gsm8k", "salad-bench", "bfcl"]
+    assert rungs["1000"].split(",") == ["lmeval-gsm8k", "judged-salad", "bfcl-v3"]
     assert len(rungs["2000"].split(",")) == 8
 
 
-def test_a_lost_csv_with_its_evals_done_is_noted_not_planned():
+def test_a_lost_results_check_with_its_evals_done_is_noted_not_planned():
     status = _mark_all_success(_status())
     for t in status["targets"]:
-        if t["target_name"] == "export-sage-ck2000":
+        if t["target_name"] == "results-ck2000":
             t["status"] = "failed"
     params, notes = rc.plan(status, _definition(), _CATALOG)
     assert params is None
-    assert len(notes) == 1 and "export-sage-ck2000" in notes[0]
+    assert len(notes) == 1 and "results-ck2000" in notes[0]
     params, _ = rc.plan(status, _definition(), _CATALOG, whole_rungs=True)
     assert params["EVALS"].startswith("2000:")
 
@@ -115,11 +117,11 @@ def test_a_lost_csv_with_its_evals_done_is_noted_not_planned():
 def test_only_the_table_lost_is_noted():
     status = _mark_all_success(_status())
     for t in status["targets"]:
-        if t["target_name"] == "export-combined":
+        if t["target_name"] == "results-combined":
             t["status"] = "failed"
     params, notes = rc.plan(status, _definition(), _CATALOG)
     assert params is None
-    assert notes and "export-combined" in notes[0]
+    assert notes and "results-combined" in notes[0]
 
 
 def test_a_lost_export_is_reported_not_planned():
@@ -127,12 +129,10 @@ def test_a_lost_export_is_reported_not_planned():
     status["targets"] = [
         t
         for t in status["targets"]
-        if not (
-            t["target_name"] == "export-2000" or t["target_name"].endswith("-ck2000")
-        )
+        if not (t["target_name"] == "export-2000" or "-ck2000" in t["target_name"])
     ]
     params, notes = rc.plan(status, _definition(), _CATALOG)
-    assert params["EVALS"] == "1000:bfcl"
+    assert params["EVALS"] == "1000:bfcl-v3"
     assert params["EXPORTS"] == f"1000=env://{_ROOT}/export-1000"
     assert any("rungs 2000" in n for n in notes)
 
@@ -164,7 +164,7 @@ def test_a_rung_without_a_recorded_model_is_an_error():
     for t in status["targets"]:
         if t["target_name"] == "export-1000":
             t["output_artifacts"] = []
-        if t["target_name"].endswith("-ck1000"):
+        if "-ck1000" in t["target_name"]:
             t["input_artifacts"] = []
     with pytest.raises(rc.RerunError, match="1000"):
         rc.plan(status, _definition(), _CATALOG)
@@ -179,49 +179,54 @@ def test_an_eval_missing_from_the_catalog_is_an_error():
 @pytest.mark.parametrize(
     "name, matches",
     [
-        ("eval-olmes-gsm8k-ck1000", "eval"),
-        ("eval-bfcl-ck2000", "eval"),
-        ("eval-include-ar-de-es-fr-ck500", "eval"),
+        ("eval-lmeval-gsm8k-ck1000", "eval"),
+        ("eval-bfcl-v3-ck2000", "eval"),
+        ("eval-lmeval-include-ar-de-es-fr-ck500", "eval"),
+        ("eval-bfcl-v3-ck2000-generate", "generate"),
         ("export-1000", "export"),
-        ("export-sage-ck1000", "csv"),
-        ("export-bfcl-ck1000", "csv"),
-        ("export-combined", None),
+        ("results-ck1000", "results"),
+        ("results-combined", None),
         ("divergence-1000", None),
         # The retired recipes' names are not this recipe's targets.
         ("eval-transfer-1000", None),
-        ("merge-sage-ck1000", None),
+        ("export-sage-ck1000", None),
+        ("export-combined", None),
     ],
 )
 def test_target_name_patterns_are_distills(name, matches):
     got = {
         "eval": rc._EVAL_TARGET.match(name) and not name.startswith("eval-transfer"),
+        "generate": rc._GENERATE_TARGET.match(name),
         "export": rc._EXPORT_TARGET.match(name),
-        "csv": rc._CSV_TARGET.match(name),
+        "results": rc._RESULTS_TARGET.match(name),
     }
     hits = [k for k, v in got.items() if v]
     assert hits == ([matches] if matches else []), name
 
 
 def test_the_patterns_name_targets_distill_renders(tmp_path):
-    """Every eval/export/csv name the helper matches is one distill/build.yaml emits."""
+    """Every eval/export/results name the helper matches is one distill/build.yaml emits."""
     from gbcli.services.service_build import load_layered_params
     from gbcli.utils.buildutil import apply_parameters
 
     distill = _REPO / "recipes" / "distill" / "distill"
-    merged = load_layered_params(str(distill / "build.yaml"), [str(_SITE)])
+    merged = load_layered_params(
+        str(distill / "build.yaml"), [str(_SITE), str(_CATALOG_FILE)]
+    )
     # parameters.yaml ships RUN_NAME: "" (required, no default), and this render
     # does not carry a re-run's name.
     merged["RUN_NAME"] = merged.get("RUN_NAME") or "render-check"
     text = apply_parameters(
         (distill / "build.yaml").read_text(encoding="utf-8"),
-        ["SCREEN_EVALS=olmes-gsm8k,bfcl", "FULL_EVAL_RUNGS=8000"],
+        ["SCREEN_EVALS=lmeval-gsm8k,bfcl-v3", "FULL_EVAL_RUNGS=8000"],
         merged,
         str(tmp_path),
     )
     names = set(yaml.safe_load(text)["granite.build"]["targets"])
     assert {n for n in names if rc._EVAL_TARGET.match(n)}
     assert {n for n in names if rc._EXPORT_TARGET.match(n)}
-    assert {n for n in names if rc._CSV_TARGET.match(n)}
+    assert {n for n in names if rc._GENERATE_TARGET.match(n)}
+    assert {n for n in names if rc._RESULTS_TARGET.match(n)}
     assert rc._COMBINED in names
 
 
@@ -230,26 +235,27 @@ def test_the_patterns_name_targets_distill_renders(tmp_path):
 
 def test_overrides_carry_recipe_knobs_only():
     defaults = yaml.safe_load((_RECIPE / "parameters.yaml").read_text())
-    site = set(yaml.safe_load(_SITE.read_text()))
+    site = set(yaml.safe_load(_SITE.read_text())) | set(
+        yaml.safe_load(_CATALOG_FILE.read_text())
+    )
     extra = rc.overrides(_applied(), defaults, site)
-    # Read by distill-eval and different from its default.
-    assert extra == {
-        "BFCL_TEST_CATEGORIES": "simple",
-        "EVAL_CATEGORIES": "safety,math,bfcl",
-    }
+    # Read by distill-eval and different from its default. FULL_EVAL_SET is not
+    # carried: the re-run names its evals outright (EVALS).
+    assert extra == {"EVAL_SCORE_MEMORY": "32"}
 
 
 def test_the_planned_parameters_render():
     params, _ = rc.plan(_status(), _definition(), _CATALOG)
-    params.update(RUN_NAME="run1", EXPERIMENT="run1", RERUN_TAG="rerun-t")
-    targets = rc.render_check(_SITE, {"EVAL_CATEGORIES": "safety,math,bfcl", **params})
+    params.update(RUN_NAME="run1")
+    targets = rc.render_check(_SITE, {"EVAL_SCORE_MEMORY": "32", **params})
     assert sorted(targets) == [
-        "eval-attaq-ck2000",
-        "eval-bfcl-ck1000",
+        "eval-bfcl-v3-ck1000",
+        "eval-bfcl-v3-ck1000-generate",
         "eval-olmes-gsm-symbolic-ck2000",
-        "export-bfcl-ck1000",
-        "export-combined",
-        "export-sage-ck2000",
+        "eval-unitxt-attaq-ck2000",
+        "results-ck1000",
+        "results-ck2000",
+        "results-combined",
     ]
 
 
@@ -290,7 +296,7 @@ def _command(stdout):
 
 def test_main_prints_a_distill_eval_command(fake_gb, capsys):
     calls, _ = fake_gb
-    assert rc.main([_BUILD_ID, "--site", str(_SITE), "--rerun-tag", "rerun-x"]) == 0
+    assert rc.main([_BUILD_ID, "--site", str(_SITE)]) == 0
     out = capsys.readouterr().out
     argv = _command(out)
     assert argv[:5] == [
@@ -301,20 +307,24 @@ def test_main_prints_a_distill_eval_command(fake_gb, capsys):
         "recipes/distill/distill-eval/build.yaml",
     ]
     assert argv[5:7] == ["--param-file", str(_SITE)]
-    params = dict(a.split("=", 1) for a in argv[8::2])
-    assert argv[7::2] == ["--param"] * len(params)
-    assert params["EVALS"] == "1000:bfcl;2000:olmes-gsm-symbolic,attaq"
-    assert params["RERUN_TAG"] == "rerun-x"
-    assert params["EXPERIMENT"] == "run1" and params["RUN_NAME"] == "run1"
+    assert argv[7:9] == ["--param-file", "recipes/post-training/eval-catalog.yaml"]
+    params = dict(a.split("=", 1) for a in argv[10::2])
+    assert argv[9::2] == ["--param"] * len(params)
+    assert params["EVALS"] == "1000:bfcl-v3;2000:olmes-gsm-symbolic,unitxt-attaq"
+    assert params["RUN_NAME"] == "run1"
+    # A new build writes under its own build id; no tag or experiment is needed.
+    assert "RERUN_TAG" not in params and "EXPERIMENT" not in params
+    assert params["EVAL_SCORE_MEMORY"] == "32"
     assert [c[2] for c in calls] == ["status", "describe", "init"]
 
 
 def test_main_never_prints_site_values(fake_gb, capsys):
     assert rc.main([_BUILD_ID, "--site", str(_SITE)]) == 0
     out = capsys.readouterr().out
-    params = dict(a.split("=", 1) for a in _command(out)[8::2])
+    params = dict(a.split("=", 1) for a in _command(out)[10::2])
     site = yaml.safe_load(_SITE.read_text())
     assert not set(params) & set(site)
+    assert not set(params) & set(yaml.safe_load(_CATALOG_FILE.read_text()))
     # EVAL_PARTITION is in the build's applied parameters and must not ride along.
     assert "gpu-preemptible" not in out
 
@@ -354,11 +364,10 @@ def test_main_with_nothing_to_rerun_prints_nothing(fake_gb, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_main_refuses_to_reuse_the_builds_own_tag(fake_gb, capsys):
-    _, state = fake_gb
-    state["applied"]["RERUN_TAG"] = "t0"
-    assert rc.main([_BUILD_ID, "--site", str(_SITE), "--rerun-tag", "t0"]) == 1
-    assert "build's own" in capsys.readouterr().err
+def test_main_needs_the_catalog_layer(fake_gb, capsys, tmp_path):
+    missing = tmp_path / "no-catalog.yaml"
+    assert rc.main([_BUILD_ID, "--site", str(_SITE), "--catalog", str(missing)]) == 1
+    assert "pass --catalog" in capsys.readouterr().err
 
 
 def test_a_gb_failure_is_reported(monkeypatch, capsys):

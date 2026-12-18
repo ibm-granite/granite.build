@@ -294,189 +294,34 @@ CKPT_WATCH_INTERVAL_SECONDS: 120
 EVAL_STATUS_POLL_INTERVAL_SECONDS: 120
 
 # ══ BENCHMARK EVALS PER RUNG (off by default) ═════════════════════════
-# Every rung runs SCREEN_EVALS; a rung in FULL_EVAL_RUNGS runs every eval in
-# EVAL_CATEGORIES instead. Names are EVAL_CATALOG names plus "bfcl"; an unknown name
-# or an off-ladder rung fails the render. Both empty: no benchmark targets at all.
-# A full battery is ~27 one-GPU targets and ~4 GPU-h per rung; screening a handful
-# of axes on every rung and the full battery on the last is the usual protocol.
+# The evals run on the steps/eval family steps, from the post-training eval
+# catalog: a build that picks any needs the catalog layer AFTER the site file,
+#   --param-file recipes/post-training/eval-catalog.yaml
+# which defines EVAL_CATALOG, EVAL_SETS, EVAL_IMAGES, EVAL_WORKERS and
+# RESULTS_IMAGE (every one a mapping or a pin, so it can only arrive from a file).
+# Without it, picking an eval fails the render.
+#
+# Every rung runs SCREEN_EVALS; a rung in FULL_EVAL_RUNGS also runs FULL_EVAL_SET.
+# Names are EVAL_SETS names (code-eval, general-eval, math-eval, safety-eval,
+# multilingual-eval, bfcl, full-eval, smoke, ...) and EVAL_CATALOG entry names
+# (lmeval-gsm8k, judged-salad, bfcl-v3, ...); an unknown name or an off-ladder
+# rung fails the render. Both empty: no benchmark targets at all.
+# A full battery is ~27 one-GPU targets per rung; screening a handful of axes on
+# every rung and the full battery on the last is the usual protocol.
 SCREEN_EVALS: ""
 FULL_EVAL_RUNGS: ""
-EVAL_CATEGORIES: "code,general,math,safety,multilingual,bfcl"
-# The namespace eval results hang off. Empty uses RUN_NAME. Shared trees: two runs
-# with one EXPERIMENT write their CSVs on top of one another.
-EXPERIMENT: ""
-# The benchmark harness's own settings, NOT the training budget: they must match
-# what any baseline row was measured at, or the comparison is invalid.
-SAGE_BATCH_SIZE: 10
-SAGE_MAX_LENGTH: 4096
-SAGE_NUM_GPUS: 1
-# The sage exporter's row-assembly stack; it decides which metrics become rows.
-EXPORT_STACK: "granite4-instruct"
-# Image names (repository:tag) under the site's EVAL_IMAGE_REGISTRY.
-SAGE_EXPORT_IMAGE: "sage-py311:0.025"
-BFCL_IMAGE: "bfcl-py311:0.02"
-# all: the same breadth as a full battery, so a row means what the baseline's does.
-BFCL_TEST_CATEGORIES: "all"
-BFCL_EVAL_NAME: "bfclv3"
-# The harness's model HANDLER, which selects the prompt format -- not the run name.
-BFCL_MODEL_ID: "ibm-granite/granite-4"
-BFCL_NUM_GPUS: 1
-BFCL_GPU_MEMORY_UTILIZATION: "0.5"
-# Row filter for the BFCL CSV; empty keeps every row.
-BFCL_FILTER: ""
-
-# The sage evals, as data: build.yaml's loop emits rung x eval. Per entry: name
-# (target eval-<name>-ck<N>), category (EVAL_CATEGORIES), gb_script, image
-# (repository:tag under EVAL_IMAGE_REGISTRY), output_subpath (where the script
-# writes, under the experiment dir), optional batch_size / max_length / extra_env,
-# and needs_bcb_url, which adds the site's OE_EVAL_BCB_API_URL to extra_env (a
-# bcb-server must be up for olmes-bigcodebench).
-EVAL_CATALOG:
-  # ─── Code (9) ───
-  - name: olmes-cruxeval
-    category: code
-    gb_script: code_olmes_cruxeval_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "code/olmes-instruct/cruxeval_output"
-  - name: olmes-bigcodebench
-    category: code
-    gb_script: code_olmes_bigcodebench_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "code/olmes-instruct/bigcodebench::tulu"
-    needs_bcb_url: true
-  - name: evalplus-humaneval
-    category: code
-    gb_script: code_evalplus_humaneval_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/evalplus/humaneval
-  - name: evalplus-mbpp
-    category: code
-    gb_script: code_evalplus_mbpp_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/evalplus/mbpp
-  # MultiPL-E: one script, the language through the environment, at max_length 512.
-  - name: multiple-sh
-    category: code
-    gb_script: code_multiple_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/multiple/sh
-    max_length: 512
-    extra_env: {MULTIPLE_LANG: "sh", MAX_LENGTH: "512"}
-  - name: multiple-cpp
-    category: code
-    gb_script: code_multiple_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/multiple/cpp
-    max_length: 512
-    extra_env: {MULTIPLE_LANG: "cpp", MAX_LENGTH: "512"}
-  - name: multiple-java
-    category: code
-    gb_script: code_multiple_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/multiple/java
-    max_length: 512
-    extra_env: {MULTIPLE_LANG: "java", MAX_LENGTH: "512"}
-  - name: multiple-js
-    category: code
-    gb_script: code_multiple_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/multiple/js
-    max_length: 512
-    extra_env: {MULTIPLE_LANG: "js", MAX_LENGTH: "512"}
-  - name: multiple-rs
-    category: code
-    gb_script: code_multiple_slim.sh
-    image: sage-py311-code:0.025
-    output_subpath: code/multiple/rs
-    max_length: 512
-    extra_env: {MULTIPLE_LANG: "rs", MAX_LENGTH: "512"}
-  # ─── General (5) ───
-  - name: olmes-agi-eval
-    category: general
-    gb_script: general_olmes_agi_eval_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "general/olmes-instruct/agi_eval_english:0shot_cot::tulu3"
-  - name: olmes-bbh
-    category: general
-    gb_script: general_olmes_bbh_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "general/olmes-instruct/bbh:cot-v1::tulu"
-  - name: olmes-mmlu-pro
-    category: general
-    gb_script: general_olmes_mmlu_pro_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "general/olmes-instruct/mmlu_pro:cot::none"
-  - name: olmes-ifeval
-    category: general
-    gb_script: general_olmes_ifeval_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "general/olmes-instruct/ifeval::tulu"
-    batch_size: 30
-  - name: olmes-mmlu-mc
-    category: general
-    gb_script: general_olmes_mmlu_mc_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "general/olmes-instruct/mmlu:mc::tulu"
-  # ─── Math (5) ───
-  - name: olmes-deepmind-math
-    category: math
-    gb_script: math_olmes_deepmind_math_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "math/olmes-instruct/deepmind_math:0shot_cot::tulu3"
-  - name: olmes-gpqa
-    category: math
-    gb_script: math_olmes_gpqa_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "math/olmes-instruct/gpqa:0shot_cot::llama3.1"
-  - name: olmes-gsm8k
-    category: math
-    gb_script: math_olmes_gsm8k_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "math/olmes-instruct/gsm8k::tulu"
-  - name: olmes-gsm-symbolic
-    category: math
-    gb_script: math_olmes_gsm_symbolic_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "math/olmes-instruct/gsm_symbolic::tulu"
-  - name: olmes-minerva-math
-    category: math
-    gb_script: math_olmes_minerva_math_slim.sh
-    image: sage-py311-olmes:0.025
-    output_subpath: "math/olmes-instruct/minerva_math::llama3.1"
-  # ─── Safety (2) ───
-  - name: attaq
-    category: safety
-    gb_script: safety_attaq_slim.sh
-    image: sage-py311-safety:0.025
-    output_subpath: safety/attaq
-  - name: salad-bench
-    category: safety
-    gb_script: safety_salad_bench_slim.sh
-    image: sage-py311-safety:0.025
-    output_subpath: safety/salad_bench
-  # ─── Multilingual (5) ───
-  - name: global-mmlu
-    category: multilingual
-    gb_script: multilingual_global_mmlu_slim.sh
-    image: sage-py311-multilingual:0.025
-    output_subpath: multilingual/global_mmlu
-  - name: mgsm
-    category: multilingual
-    gb_script: multilingual_mgsm_slim.sh
-    image: sage-py311-multilingual:0.025
-    output_subpath: multilingual/mgsm
-  - name: include-ar-de-es-fr
-    category: multilingual
-    gb_script: multilingual_include_arabic_german_spanish_french_slim.sh
-    image: sage-py311-multilingual:0.025
-    output_subpath: "multilingual/include-5shot/arabic_german_spanish_french"
-  - name: include-hi-bn-ta-te
-    category: multilingual
-    gb_script: multilingual_include_hindi_bengali_tamil_telugu_slim.sh
-    image: sage-py311-multilingual:0.025
-    output_subpath: "multilingual/include-5shot/hindi_bengali_tamil_telugu"
-  - name: include-it-ja-ko-nl-pt-zh
-    category: multilingual
-    gb_script: multilingual_include_italian_japanese_korean_dutch_portuguese_chinese_slim.sh
-    image: sage-py311-multilingual:0.025
-    output_subpath: "multilingual/include-5shot/italian_japanese_korean_dutch_portuguese_chinese"
+# What a FULL_EVAL_RUNGS rung runs, in the same names. full-eval leaves out the
+# opt-in-noncommercial entries (olmes-gsm-symbolic) until their data licence is
+# reviewed; name them here or in SCREEN_EVALS to run them anyway.
+FULL_EVAL_SET: "full-eval"
+# Score only the first N examples of each task, a smoke knob; empty is the full
+# benchmark. A catalog entry's limit_cap lowers it further.
+LIMIT: ""
+# Eval job resources: the GPU jobs (one GPU each, on EVAL_PARTITION), the CPU score
+# half of a split entry and the results checks (both on CPU_PARTITION), and the
+# unitxt jobs.
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
+UNITXT_MEMORY: 64
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8

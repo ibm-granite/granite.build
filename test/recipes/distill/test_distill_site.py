@@ -40,13 +40,10 @@ _LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local" / "space.yaml"
 _SPACE_VARIABLE = "SKYPILOT_SLURM_ENVIRONMENT_URI"
 _BUILDS = [_DISTILL / recipe / "build.yaml" for recipe in ("distill", "distill-eval")]
 # Site paths the containerized targets write under, so must be visible inside them.
-_OUTPUT_ROOTS = (
-    "WORKDIR_ROOT",
-    "SAGE_OUTPUT_DIR",
-    "SAGE_RESULTS_DIR",
-    "BFCL_OUTPUT_DIR",
-    "BFCL_RESULTS_DIR",
-)
+# Every output, benchmark evals and their results included, hangs off WORKDIR_ROOT.
+_OUTPUT_ROOTS = ("WORKDIR_ROOT",)
+# The eval catalog layer the benchmark evals read; its keys are not site keys.
+_CATALOG = REPO_ROOT / "recipes" / "post-training" / "eval-catalog.yaml"
 
 
 # The developer's rendered skypilot-slurm environment (make templated-envs), when
@@ -85,14 +82,8 @@ _RECIPE_KEYS = {
     "CPU_PARTITION",
     "EVAL_PARTITION",
     "EVAL_ACCELERATOR",
-    "EXPORT_PARTITION",
-    "EVAL_IMAGE_REGISTRY",
+    "EVAL_HF_HOME",
     "NCCL_IB_HCA",
-    "SAGE_OUTPUT_DIR",
-    "SAGE_RESULTS_DIR",
-    "BFCL_OUTPUT_DIR",
-    "BFCL_RESULTS_DIR",
-    "OE_EVAL_BCB_API_URL",
 }
 
 # Recipe keys that name the environment's partitions, so must equal its parameter
@@ -221,8 +212,9 @@ def _keys_the_builds_need() -> set:
         The union, over distill and distill-eval, of the keys a site file supplies.
     """
     need = set()
+    catalog = set(_load(_CATALOG))
     for build in _BUILDS:
-        defaults = set(_load(build.parent / "parameters.yaml"))
+        defaults = set(_load(build.parent / "parameters.yaml")) | catalog
         need |= {k for k in undeclared_keys(build) - defaults if k.isupper()}
     return need
 
@@ -249,10 +241,7 @@ def test_output_roots_are_visible_in_the_container():
 
 def test_example_site_uris_are_full_uris():
     for key, value in _site().items():
-        if key.endswith("_URI") and key not in (
-            "OE_EVAL_BCB_API_URL",
-            "ENVIRONMENT_URI",
-        ):
+        if key.endswith("_URI") and key != "ENVIRONMENT_URI":
             assert re.match(r"[a-z][a-z0-9+]*://", str(value)), (key, value)
 
 

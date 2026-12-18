@@ -310,6 +310,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the openinstruct `make scan-image` targets list the venv's packages with
   `steps/train/shared/venv_freeze.py`, the in-image `uv pip check` tests mount the
   Dockerfile's uv image, and the distill `make test-in-image` installs pytest on the host.
+- **The distill recipes' benchmark evals run on the `steps/eval` families (#1062)**:
+  `recipes/distill/distill` and `distill-eval` read the post-training eval catalog
+  (`--param-file recipes/post-training/eval-catalog.yaml`) instead of their own sage list,
+  so the eval and export targets no longer call the sage-eval, sage-export, bfcl-eval,
+  bfcl-export and combined-export steps #1044 removed. Each rung gets
+  `eval-<entry>-ck<N>` targets and a `results-ck<N>` check bound to that rung's evals
+  alone, and `results-combined` tabulates every rung. `SCREEN_EVALS`, `FULL_EVAL_RUNGS`
+  and `EVALS` take catalog entry and set names; `FULL_EVAL_SET` (default `full-eval`)
+  replaces `EVAL_CATEGORIES`. `distill-eval` writes under
+  `WORKDIR_ROOT/RUN_NAME/<build id>`, so `RERUN_TAG` and `EXPERIMENT` are gone, as are the
+  site keys `EVAL_IMAGE_REGISTRY`, `EXPORT_PARTITION`, `OE_EVAL_BCB_API_URL` and the sage
+  and BFCL output roots. Scores are not comparable with the earlier suite's.
 - **Helm chart: neutral names (#984)** (breaking). To upgrade a release:
   - The database CA certificate is optional: set `secrets.dbCaCertKey` to its key (was
     `ibm-cloud-databases.cert`) to keep it, and `GBSERVER_RABBITMQ_TLS_VERIFY: /app/<key>` if
