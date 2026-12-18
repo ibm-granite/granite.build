@@ -167,6 +167,9 @@ ENV_VAR_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME = (
 ENV_VAR_BUILDRUNNERJOB_CONFIGMAP_NAME = (
     ENV_VAR_PREFIX + "_BUILDRUNNERJOB_CONFIGMAP_NAME"
 )
+ENV_VAR_BUILDRUNNERJOB_DB_CA_CERT_KEY = (
+    ENV_VAR_PREFIX + "_BUILDRUNNERJOB_DB_CA_CERT_KEY"
+)
 ENV_VAR_DEFAULT_BUILDRUNNER_TYPE = ENV_VAR_PREFIX + "_DEFAULT_BUILDRUNNER_TYPE"
 
 ENV_VAR_GBSERVER_ENABLE_SSH_HOST_KEY_VERIFICATION = (
@@ -851,6 +854,8 @@ BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME = os.getenv(
 BUILDRUNNERJOB_CONFIGMAP_NAME = os.getenv(
     ENV_VAR_BUILDRUNNERJOB_CONFIGMAP_NAME, "granite-dot-build-configmap"
 )
+# Database CA certificate's key in the build-runner secret; empty: none.
+BUILDRUNNERJOB_DB_CA_CERT_KEY = os.getenv(ENV_VAR_BUILDRUNNERJOB_DB_CA_CERT_KEY, "")
 # Seconds a build-runner pod gets between SIGTERM and SIGKILL when it is deleted
 # (e.g. by `gb build cancel`). The runner records the final build status right after
 # SIGTERM; this mainly covers tearing down the workload (e.g. helm uninstall) on the

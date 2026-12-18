@@ -48,6 +48,7 @@ spec:
         {{- range $key, $value := .Values.deploymentSettings }}
         {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") }}{{- $_ := set $env $key $value }}{{- end }}
         {{- end }}
+        {{- with .Values.secrets.dbCaCertKey }}{{- $_ := set $env "GBSERVER_SQL_SSLROOT_CERT_FILE" (printf "/app/%s" .) }}{{- end }}
         {{- range $key, $value := .Values.deployments.lineageIndexer.env }}
         {{- $_ := set $env $key $value }}
         {{- end }}
@@ -76,10 +77,12 @@ spec:
         volumeMounts:
         - mountPath: /tmp
           name: lineage-indexer-tmp-volume
-        - mountPath: /app/ibm-cloud-databases.cert
+        {{- with .Values.secrets.dbCaCertKey }}
+        - mountPath: '/app/{{ . }}'
           name: secret-volume
           readOnly: true
-          subPath: ibm-cloud-databases.cert
+          subPath: {{ . | quote }}
+        {{- end }}
       imagePullSecrets:
       {{- range $v := .Values.deployments.imagePullSecrets }}
       - name: "{{ $v }}"

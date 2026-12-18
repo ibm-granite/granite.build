@@ -376,7 +376,7 @@ def oc_project(project: str) -> bool:
     result = subprocess.run(["oc", "project", project], capture_output=True, text=True)
     if result.returncode != 0:
         print(
-            f"Could not switch oc project to {project}.\nError {result.stderr}Are you logged in with oc to the G.B (RIS3) cluster?"
+            f"Could not switch oc project to {project}.\nError {result.stderr}Are you logged in with oc to the gbserver cluster?"
         )
         return False
     return True

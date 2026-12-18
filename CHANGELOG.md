@@ -310,6 +310,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the openinstruct `make scan-image` targets list the venv's packages with
   `steps/train/shared/venv_freeze.py`, the in-image `uv pip check` tests mount the
   Dockerfile's uv image, and the distill `make test-in-image` installs pytest on the host.
+- **Helm chart: neutral names (#984)** (breaking). To upgrade a release:
+  - The database CA certificate is optional: set `secrets.dbCaCertKey` to its key (was
+    `ibm-cloud-databases.cert`) to keep it, and `GBSERVER_RABBITMQ_TLS_VERIFY: /app/<key>` if
+    RabbitMQ uses that CA.
+  - Rename the secret key `ris3-kube-config` to `runner-kube-config`.
+  - Workload clusters: before upgrading, `kubectl annotate pvc gb-afm-read-write
+    gb-afm-read-only helm.sh/resource-policy=keep`, or the upgrade deletes them. To keep
+    managing the first, set `pvcs.workloadReadWrite.enable: true` and `name: gb-afm-read-write`.
 - **HF-push build tests need `GBTEST_HF_PUSH_ORG`**: build tests that push datasets to the
   Hugging Face Hub no longer default their target org to a fixed one in the repo. The
   `GBTEST_HF_PUSH_ORG` environment variable is now required to run them, and they skip with a
@@ -1118,6 +1126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads when `model` is not bound, so it stays as a real default with no warning.
 
 ### Removed
+
+- **Helm chart (#984)**: the read-only workload PVC and the build-runner's SSH-sentinel
+  anti-affinity.
 
 - **SkyPilot-LSF (part of #943, #741)**: every `recipes/granite4-350m/lsf/` recipe (the SFT,
   RL and eval recipes, `bcb-server` and `export-results`), the `skypilot-lsf` environment
