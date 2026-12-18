@@ -218,5 +218,5 @@ A floating chat widget (rendered globally by `ClientShell`) backed by a hand-rol
 - Container images built on UBI 10 minimal + Python 3.12
 - No published platform images: a deployment builds the gbserver and sidecar images and pushes them to its own registry (`make publish-image publish-sidecar-image REGISTRY=<registry>/<namespace>`), then sets `GBSERVER_IMAGE_REPOSITORY`; the sidecar image is `gb-sidecar-monitoring` beside it (see `docs/configuration/deployment.md#images`)
 - Kubernetes deployments managed via Helm charts in `k8s/chart/`
-- CI via GitHub Actions (`.github/workflows/`)
+- CI via GitHub Actions (`.github/workflows/`). Actions are locked in `.github/workflows/actions.lock`: after changing a `uses:` line, run `gh actions-lock` (see CONTRIBUTING.md)
 - Image tags derived from git commit SHA (`commit-<hash>`)
