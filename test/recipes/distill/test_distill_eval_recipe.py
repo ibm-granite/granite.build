@@ -257,6 +257,9 @@ def test_hf_and_unordered_exports(tmp_path):
         ({"EXPORTS": "0=env:///a"}, "EXPORTS"),
         ({"EXPORTS": "1000=/no/scheme"}, "EXPORTS"),
         ({"EXPORTS": "1000=env:///a,1000=env:///b"}, "EXPORTS"),
+        ({"EXPORTS": '1000=env:///a"b,2000=env:///b,3000=env:///c'}, "EXPORTS_URIs"),
+        ({"EXPORTS": "1000=env:///a;b,2000=env:///b,3000=env:///c"}, "EXPORTS_URIs"),
+        ({"RUN_NAME": "my run", "SCREEN_EVALS": "smoke"}, "RUN_NAME_must_not_hold"),
         ({"SCREEN_EVALS": "", "FULL_EVAL_RUNGS": ""}, "SCREEN_EVALS"),
         ({"SCREEN_EVALS": "no-such-eval"}, "SCREEN_EVALS"),
         # The retired sage names are not catalog names.

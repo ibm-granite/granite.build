@@ -231,8 +231,11 @@ def plan(status, definition, catalog, whole_rungs=False):
                 )
     if _COMBINED in defined and _COMBINED not in ok and not rerun and not results_noted:
         notes.append(
-            f"{_COMBINED} failed with every eval and per-rung table succeeded: "
-            "re-run the table alone"
+            f"{_COMBINED} failed with every eval and per-rung table succeeded: the "
+            "per-rung tables are on disk; rebuild the combined one by running "
+            "recipes/post-training/results.py over their manifests (cat "
+            "<run root>/results/ckpt_*/manifest.txt > m.txt; python3 results.py m.txt "
+            "<out dir>)"
         )
 
     if not rerun:

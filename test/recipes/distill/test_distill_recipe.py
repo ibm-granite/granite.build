@@ -1523,6 +1523,16 @@ def test_bad_eval_settings_fail_to_render(tmp_path, params, needle):
         _render_text(tmp_path, _CATALOG, **params)
 
 
+@pytest.mark.parametrize("run_name", ["my run", 'a"b', "a'b", "a$b", "a;b"])
+def test_an_unsafe_run_root_fails_only_when_evals_run(tmp_path, run_name):
+    # The run root is spelled into the whitespace-split manifest and shell commands.
+    with pytest.raises(jinja2.exceptions.UndefinedError, match="must_not_hold"):
+        _render_text(tmp_path, _CATALOG, RUN_NAME=run_name, SCREEN_EVALS="smoke")
+    # Without evals there is no manifest, so the name stays the user's business.
+    if run_name == "my run":
+        assert _targets(_render(tmp_path, _CATALOG, RUN_NAME=run_name))
+
+
 # ─── Corpus reuse and the SFT arm ─────────────────────────────────────────────
 
 

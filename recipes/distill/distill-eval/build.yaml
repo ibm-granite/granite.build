@@ -58,6 +58,9 @@ $${ EXPORTS_must_be_a_comma_list_of_rung_eq_uri_with_a_positive_integer_rung_and
 <%- elif n | int in RUNGS %>
 $${ EXPORTS_must_name_each_rung_once }
 <%- endif %>
+<%- for ch in uri if ch in ["\"", "'", "$", "`", "\\", "|", ";", "&"] %>
+$${ EXPORTS_URIs_must_not_hold_quotes_or_shell_characters }
+<%- endfor %>
 <%- set _ = RUNGS.append(n | int) %>
 <%- set _ = EXPORT_URI.update({n | int: uri}) %>
 <%- endfor %>
@@ -135,6 +138,12 @@ $${ EVALS_must_name_rungs_on_the_ladder }
 <%- set pins = {} %>
 <%- set secs = none %>
 <%- if SCREEN or FULL or RUNG_PICK %>
+# The run's root is spelled into shell commands and into the whitespace-separated
+# manifest results.py reads (seven fields a line), so neither part of it may hold
+# whitespace, a quote or a shell character.
+<%- for ch in (WORKDIR_ROOT | string) ~ "/" ~ (RUN_NAME | string) if ch in [" ", "\t", "\n", "\"", "'", "$", "`", "\\", "|", ";", "&"] %>
+$${ WORKDIR_ROOT_and_RUN_NAME_must_not_hold_whitespace_quotes_or_shell_characters_when_evals_run }
+<%- endfor %>
 <%- if EVAL_CATALOG is not defined or EVAL_SETS is not defined or EVAL_IMAGES is not defined or EVAL_WORKERS is not defined or RESULTS_IMAGE is not defined %>
 $${ benchmark_evals_must_have_the_catalog_layer_param_file_recipes_post_training_eval_catalog_yaml }
 <%- endif %>
