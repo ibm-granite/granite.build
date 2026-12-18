@@ -93,5 +93,10 @@ content need not survive.
 
 The same templates serve the cluster running the server (`rest-server`, `build-watch`, build runners)
 and a cluster running only workloads. `generateResourcesForLLMBBackendCluster` in `values.yaml`
-selects which resources are generated. A workload cluster can also get a shared volume,
-`gb-workload-rw` (`pvcs.workloadReadWrite.enable`, off by default).
+selects which resources are generated. A workload cluster can also get a shared volume
+(`pvcs.workloadReadWrite`: off by default, claim `gb-workload-rw` unless `name` is set). Helm
+keeps it on upgrade and uninstall.
+
+## Upgrading
+
+Breaking chart changes and their upgrade steps are in [`CHANGELOG.md`](../../CHANGELOG.md).

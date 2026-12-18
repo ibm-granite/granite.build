@@ -236,9 +236,10 @@ pvcs:
     # enable: false
     storageClassName: ""  # empty: the cluster's default storage class
     storageSize: 1000Gi
-  # Shared workload volume; workload clusters only.
+  # Shared workload volume; workload clusters only. Helm keeps it on upgrade and uninstall.
   workloadReadWrite:
     enable: false
+    name: gb-workload-rw  # the claim environments mount
     storageClassName: ""
     storageSize: 4Ti
 routes:
