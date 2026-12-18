@@ -650,7 +650,7 @@ image: check-git-status-clean ## Build the gbserver image (clean git tree)
 
 .PHONY: imagex
 imagex: check-git-status-clean ## Build the gbserver image for linux/x86_64 (e.g. on Apple silicon)
-	# Cross-platform build. Allow a build on e.g. Mac M1/M2/M3 for the RIS3 cluster
+	# Cross-platform build, e.g. on Apple silicon for a linux/x86_64 cluster
 	@echo "Using ${DOCKER} to build the cross-platform image"
 	${DOCKER} buildx build . \
 	-t ${IMAGE_NAME_AND_TAG} \

@@ -44,6 +44,7 @@ _TEMPLATE_DATA = {
     "is_metrics_auth_enabled": False,
     "termination_grace_period_seconds": BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS,
     "image_pull_secrets": [],
+    "db_ca_cert_key": "",
 }
 
 

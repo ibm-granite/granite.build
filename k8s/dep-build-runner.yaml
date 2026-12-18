@@ -11,6 +11,7 @@
 # - build_runner_annotations
 # - termination_grace_period_seconds
 # - image_pull_secrets (a list; may be empty)
+# - db_ca_cert_key (database CA certificate's secret key; may be empty)
 apiVersion: batch/v1
 kind: Job 
 metadata:
@@ -42,19 +43,6 @@ spec:
       # Time between SIGTERM and SIGKILL on pod deletion (e.g. `gb build cancel`),
       # so the runner can tear down its workload and record the final status.
       terminationGracePeriodSeconds: {{ termination_grace_period_seconds }}
-      # Stay off subnets that can't reach the cluster login nodes over SSH: a
-      # sentinel pod carrying the label below (=broken) marks its whole subnet
-      # (no-op without one). The label key belongs to that sentinel, which lives
-      # outside this repo, and changes only with it.
-      # Pod anti-affinity, since cluster admission overwrites required node affinity.
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchLabels:
-                llmbuild/bluevela-ssh: broken
-            namespaceSelector: {}
-            topologyKey: ibm-cloud.kubernetes.io/subnet-id
       containers:
       - name: gbserver-build-runner
         image: '{{ build_runner_image }}'
@@ -70,8 +58,10 @@ spec:
         {%- endfor %}
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
-        - name: GBSERVER_SQL_SSLROOT_CERT
-          value: ibm-cloud-databases.cert
+        {%- if db_ca_cert_key %}
+        - name: GBSERVER_SQL_SSLROOT_CERT_FILE
+          value: '/app/{{ db_ca_cert_key }}'
+        {%- endif %}
         - name: GBSERVER_WANDB_API_KEY
           valueFrom:
             secretKeyRef:
@@ -204,10 +194,12 @@ spec:
           name: secret-volume
           readOnly: true
           subPath: known_hosts
-        - mountPath: /app/ibm-cloud-databases.cert
+        {%- if db_ca_cert_key %}
+        - mountPath: '/app/{{ db_ca_cert_key }}'
           name: secret-volume
           readOnly: true
-          subPath: ibm-cloud-databases.cert
+          subPath: '{{ db_ca_cert_key }}'
+        {%- endif %}
       {%- if image_pull_secrets %}
       imagePullSecrets:
       {%- for x in image_pull_secrets %}

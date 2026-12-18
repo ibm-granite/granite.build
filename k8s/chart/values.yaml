@@ -68,7 +68,6 @@ deployments:
         memory: 4Gi
     env:
       GBSERVER_DEFAULT_WORKSPACE_DIR: /tmp/build-watcher-workspace
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
       GBSERVER_GIT_TRANSPORT: https
     envFromMainSecret:
     - GBSERVER_SQL_USER
@@ -125,8 +124,7 @@ deployments:
         cpu: "250m"
         ephemeral-storage: 1Gi
         memory: 512Mi
-    env:
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
+    env: {}
     envFromMainSecret:
     # Admin DB access (reconciliation reads builds/targets from admin storage).
     - GBSERVER_SQL_USER
@@ -163,8 +161,7 @@ deployments:
         cpu: "250m"
         ephemeral-storage: 1Gi
         memory: 512Mi
-    env:
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
+    env: {}
     envFromMainSecret:
     # Admin DB access (reconciliation reads builds/targets from admin storage).
     - GBSERVER_SQL_USER
@@ -193,8 +190,6 @@ deployments:
         cpu: "4"
         memory: 4Gi
     env:
-      GBSERVER_SQL_SSLROOT_CERT: ibm-cloud-databases.cert  # the cert the templates mount
-      GBSERVER_RABBITMQ_TLS_VERIFY: /app/ibm-cloud-databases.cert
       GBSERVER_EVENT_PUBLISHING_ENABLED: "true"
       RABBITMQ_TLS: "true"
       GBSERVER_REST_SERVER_WORKERS: "4"
@@ -241,16 +236,12 @@ pvcs:
     # enable: false
     storageClassName: ""  # empty: the cluster's default storage class
     storageSize: 1000Gi
+  # Shared workload volume; workload clusters only. Helm keeps it on upgrade and uninstall.
   workloadReadWrite:
-    enable: true
-    # enable: false
+    enable: false
+    name: gb-workload-rw  # the claim environments mount
     storageClassName: ""
     storageSize: 4Ti
-  workloadReadOnly:
-    enable: true
-    # enable: false
-    storageClassName: ""
-    storageSize: 2Ti
 routes:
   enable: true
   # enable: false
@@ -262,6 +253,9 @@ services:
 secrets:
   enable: true
   # enable: false
+  # Main-secret key of the database CA certificate (private CAs only), mounted
+  # as /app/<key> in every pod, build runners included. Empty: none.
+  dbCaCertKey: ""
   mainSecret:
     # Every key the deployments reference must exist; "xxxx" / "" are placeholders.
     stringData:
@@ -283,10 +277,9 @@ secrets:
       IBM_CLOUD_LOGS_API_KEY: xxxx
       id_ed25519: xxxx
       id_ed25519.pub: xxxx
-      ibm-cloud-databases.cert: xxxx
       known_hosts: xxxx
       ssh-config: xxxx
-      ris3-kube-config: xxxx # kubeconfig the build watcher uses to launch build runners
+      runner-kube-config: xxxx # kubeconfig the build watcher uses to launch build runners
       # Node Health Alerting (BuildWatcher only)
       GBSERVER_ALERT_WEBHOOK_URL: ''
       GBSERVER_ALERT_SLACK_WEBHOOK_URL: ''

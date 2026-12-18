@@ -84,7 +84,8 @@ Used when `GBSERVER_DEFAULT_BUILDRUNNER_TYPE=job`.
 | `GBSERVER_IMAGE_PULL_SECRETS` | — | Pull secrets for build-runner jobs ([deployment setting](deployment.md#deployment-settings)). |
 | `GBSERVER_BUILDRUNNERJOB_NAMESPACE` | per-environment | Namespace for build-runner jobs. |
 | `GBSERVER_BUILDRUNNERJOB_IMAGE_OVERRIDE` | (gbserver image) | Override the runner image. |
-| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | `gb-buildrunner-secret` | Pull/service-account secret. |
+| `GBSERVER_BUILDRUNNERJOB_SECRET_NAME` | `gb-buildrunner-secret` | Main secret of the build-runner pods. |
+| `GBSERVER_BUILDRUNNERJOB_DB_CA_CERT_KEY` | — | Database CA certificate's key in that secret, mounted as `/app/<key>` for `GBSERVER_SQL_SSLROOT_CERT_FILE`; empty: none. Set by the chart's `secrets.dbCaCertKey`. |
 | `GBSERVER_BUILDRUNNERJOB_BUILD_WORKSPACE_PVC_NAME` | `gb-buildws-pvc` | Workspace PVC. |
 | `GBSERVER_BUILDRUNNERJOB_CONFIGMAP_NAME` | `granite-dot-build-configmap` | ConfigMap. |
 | `GBSERVER_BUILDRUNNERJOB_TERMINATION_GRACE_SECONDS` | `60` | Seconds between SIGTERM and SIGKILL when a build-runner pod is deleted (e.g. on cancel); covers workload teardown and status finalization. |
