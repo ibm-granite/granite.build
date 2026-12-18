@@ -46,7 +46,6 @@
 $${ RUN_NAME_must_be_set_per_run_the_result_URIs_hang_off_it }
 <%- endif %>
 <%- set RUN_DIR = (WORKDIR_ROOT | string).rstrip("/") ~ "/" ~ RUN_NAME ~ "/{{ run_metadata.build_id }}" %>
-<%- set _ = none %>
 # ── EXPORTS, parsed once ───────────────────────────────────────────────────
 # The rungs play the ladder's part in the shared protocol below.
 <%- set EXPORT_URI = {} %>

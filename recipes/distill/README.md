@@ -236,6 +236,17 @@ public image per family and names the sets a build picks from.
   result. `results-combined` binds every `results-ckN` and writes the same table with one
   column per rung under `results/combined`.
 - **Where the evals write.** `<WORKDIR_ROOT>/<RUN_NAME>/<build id>/evals/ckpt_N/<family>/<run name>`.
+- **Two `full-eval` entries need care before a full rung.** A failed eval leaves its rung
+  without a `results-ckN` table, and `results-combined` never runs.
+  - `nemoskills-gpqa` (also in `math-eval`) reads a gated dataset. Its two targets read
+    the space secret `HF_TOKEN` as an environment variable, and the token's account must
+    have accepted the dataset's terms. Create the secret before a run with
+    `FULL_EVAL_RUNGS` set: `gb secret create HF_TOKEN --from-file <file holding the token>
+    --space public`. Without it, both GPQA targets fail.
+  - `unitxt-attaq` is known not to run yet (see its `todo` in the catalog).
+
+  To run a full rung without them, set `FULL_EVAL_SET` to a list of entries that leaves
+  them out.
 - **`LIMIT`** scores only the first N examples of each task, for a smoke run.
 - **The numbers are not comparable with the earlier sage and BFCL suite's.** Each family
   uses its harness's own protocol, and some benchmarks changed (GPQA Diamond, 198

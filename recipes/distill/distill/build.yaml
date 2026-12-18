@@ -58,7 +58,6 @@ $${ RUN_NAME_must_be_set_per_run_the_rollout_mem_URIs_and_every_output_path_hang
 # first to the second over the ramp window. An unknown mode references an
 # undefined name, which is how this renderer fails with a message.
 <%- set MODE = LMBDA_MODE | string | trim | lower %>
-<%- set _ = none %>
 <%- set L, SCHEDULE, ONLINE = 0.0, "constant", false %>
 <%- if MODE == "off-policy" %>
 <%- set L, SCHEDULE, ONLINE = 0.0, "constant", false %>

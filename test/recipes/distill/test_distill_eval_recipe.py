@@ -473,7 +473,12 @@ def _cli_env():
 def test_every_value_is_defined():
     source = _BUILD.read_text(encoding="utf-8")
     undeclared = meta.find_undeclared_variables(_cli_env().parse(source))
-    undeclared = {v for v in undeclared if "_must_" not in v and "_needs_" not in v}
+    # The deliberate render failures: an undefined name that says what is wrong.
+    # `_` is the throwaway in `set _ = X.append(...)`; its first set is inside a
+    # loop, so the static analysis reports it, though every render defines it.
+    undeclared = {v for v in undeclared if "_must_" not in v and "_needs_" not in v} - {
+        "_"
+    }
     defined = set(_yaml(_PARAMS)) | set(_yaml(_SITE)) | set(_yaml(_CATALOG))
     assert undeclared <= defined, sorted(undeclared - defined)
 
