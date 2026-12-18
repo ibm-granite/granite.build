@@ -20,30 +20,31 @@ Given the id of a finished recipes/distill/distill or distill-eval build, read i
 targets, find every benchmark eval that never succeeded, and print the
 recipes/distill/distill-eval command that re-runs exactly those:
 
-    failed eval-<name>-ck<N>  EVALS "<N>:<name>,...", on rung N's exported model
-    failed eval-bfcl-ck<N>    EVALS "<N>:bfcl"
-    lost export-<N>           reported, not planned: there is no model to evaluate
+    failed eval-<entry>-ck<N>  EVALS "<N>:<entry>,...", on rung N's exported model
+                               (a split entry's -generate half counts as the entry)
+    lost export-<N>            reported, not planned: there is no model to evaluate
 
-The re-run writes under a NEW experiment name, <EXPERIMENT>-<RERUN_TAG>, never into
-the original one: gbserver refuses an artifact URI another build registered (and a
-failed eval may have registered its URI), the target still reports SUCCESS, and
-everything downstream of it never dispatches. So the re-run's CSVs and combined
-table hold the re-run cells only; --whole-rungs re-runs every eval of a rung that
-had a failure, so its column is complete on its own.
+The re-run is a new distill-eval build, so it writes under its own
+WORKDIR_ROOT/RUN_NAME/<build id> and never into the original build's directories
+(gbserver refuses an artifact URI another build registered, the target still
+reports SUCCESS, and everything downstream of it never dispatches). Its per-rung
+tables and combined table therefore hold the re-run cells only; --whole-rungs
+re-runs every eval of a rung that had a failure, so its column is complete on its
+own.
 
-A per-rung CSV or the combined table that failed while every eval it gates on
-succeeded is reported, not planned: distill-eval re-runs evals, not CSVs alone, and
-its results are on disk (pass --whole-rungs to re-measure such rungs instead).
+A results-ck<N> or results-combined that failed while every eval it binds
+succeeded is reported, not planned: the results check found an eval whose
+SUCCESS has no real result on disk, or the table could not be written. Its
+summary.md names the failing evals; pass --whole-rungs to re-measure such rungs.
 
 "Failed" means no attempt of the target succeeded, which covers targets that never
-dispatched. It is the gbserver status only: a sage eval that reported SUCCESS with
-another eval's results file is not caught here. The sage-eval step anchors its
-results search at the experiment directory, but check a rung's CSV for MISSING
-cells, and the eval's own results file, before trusting a SUCCESS.
+dispatched. It is the gbserver status only; the results-ck<N> check is what
+proves a SUCCESS has its results.json.
 
 The build's own parameters come from its archive (parameters-applied.yaml). The
-command layers distill-eval's parameters.yaml and the SITE file (--site, never
-copied: no site value is put on the command line), and adds a --param for every
+command layers distill-eval's parameters.yaml, the SITE file (--site, never
+copied: no site value is put on the command line) and the eval catalog layer
+(--catalog, recipes/post-training/eval-catalog.yaml by default), and adds a --param for every
 recipe knob the build ran with a different value of. It is rendered once before it
 is printed, so a command this prints at least renders.
 
@@ -57,7 +58,6 @@ nothing to re-run, 1 on an error, 2 when the build has not finished
 """
 
 import argparse
-import datetime
 import json
 import os
 import pathlib
@@ -74,27 +74,29 @@ _REPO = _HERE.parents[2]
 _RECIPE = _HERE / "build.yaml"
 _PARAMS = _HERE / "parameters.yaml"
 _SITE_EXAMPLE = _HERE.parent / "site.example.yaml"
+_CATALOG = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
 _DEFAULT_SITE = "~/.granite.build/local-env/distill-site.yaml"
 
 # Set by plan() from the build itself, never copied from parameters-applied.yaml.
 _COMPUTED = {
     "RUN_NAME",
-    "EXPERIMENT",
-    "RERUN_TAG",
     "EXPORTS",
     "EVALS",
     "SCREEN_EVALS",
     "FULL_EVAL_RUNGS",
-    "EVAL_CATALOG",
+    "FULL_EVAL_SET",
     # distill-eval's own retry policy, sized for preemption, not the build's.
     "MAX_RETRIES",
 }
 
 # The target names of recipes/distill/distill/build.yaml's shared eval block.
+# A split entry's generate half, eval-<entry>-ck<N>-generate, is not an eval of
+# its own: the entry counts as failed when its score half never succeeded.
 _EVAL_TARGET = re.compile(r"^eval-(.+)-ck(\d+)$")
+_GENERATE_TARGET = re.compile(r"^eval-(.+)-ck(\d+)-generate$")
 _EXPORT_TARGET = re.compile(r"^export-(\d+)$")
-_CSV_TARGET = re.compile(r"^export-(sage|bfcl)-ck(\d+)$")
-_COMBINED = "export-combined"
+_RESULTS_TARGET = re.compile(r"^results-ck(\d+)$")
+_COMBINED = "results-combined"
 
 
 class RerunError(Exception):
@@ -149,8 +151,10 @@ def _rung_models(status):
     """Rung -> the URI of the model its evals read.
 
     A distill build's export-<N> output is the model; a distill-eval build has no
-    export target, and its evals' one input artifact is. Any attempt of an eval
-    counts: the input is resolved before the eval runs.
+    export target, and an eval's one input artifact is. A split entry's score half
+    also binds its generation, so only targets with a single input (an unsplit
+    eval, or a generate half) are read. Any attempt counts: the input is resolved
+    before the eval runs.
     """
     models = {}
     for t in status["targets"]:
@@ -159,7 +163,8 @@ def _rung_models(status):
             for o in t.get("output_artifacts", []):
                 models[int(m.group(1))] = o["uri"]
     for t in status["targets"]:
-        m = _EVAL_TARGET.match(t["target_name"])
+        name = t["target_name"]
+        m = _GENERATE_TARGET.match(name) or _EVAL_TARGET.match(name)
         inputs = t.get("input_artifacts", [])
         if m and len(inputs) == 1:
             models.setdefault(int(m.group(2)), inputs[0]["uri"])
@@ -170,25 +175,25 @@ def plan(status, definition, catalog, whole_rungs=False):
     """EXPORTS and EVALS for distill-eval, and the notes that go with them.
 
     `definition` is the build's target list (`gb build describe --format json`), so a
-    target that never dispatched counts as failed; `catalog` is distill-eval's
-    EVAL_CATALOG, the names EVALS may use. Returns (None, notes) when nothing is to
+    target that never dispatched counts as failed; `catalog` is the catalog
+    layer's EVAL_CATALOG, the entry names EVALS may use. Returns (None, notes) when nothing is to
     re-run.
     """
     ok = _succeeded(status)
     defined = [t["target_name"] for t in definition]
-    known = {e["name"] for e in catalog} | {"bfcl"}
+    known = set(catalog)
     notes = []
 
     evals_of = {}
     for name in defined:
-        m = _EVAL_TARGET.match(name)
+        m = None if _GENERATE_TARGET.match(name) else _EVAL_TARGET.match(name)
         if m:
             evals_of.setdefault(int(m.group(2)), []).append(m.group(1))
     unknown = sorted({e for es in evals_of.values() for e in es} - known)
     if unknown:
         raise RerunError(
-            f"evals {unknown} are not in distill-eval's EVAL_CATALOG; was the build "
-            "started from another catalog?"
+            f"evals {unknown} are not in the eval catalog's EVAL_CATALOG; was the "
+            "build started from another catalog?"
         )
 
     lost = sorted(
@@ -203,34 +208,31 @@ def plan(status, definition, catalog, whole_rungs=False):
         )
 
     rerun = {}
-    csv_noted = False
+    results_noted = False
     for n in sorted(evals_of):
         if n in lost:
             continue
         failed = [e for e in evals_of[n] if f"eval-{e}-ck{n}" not in ok]
-        csv_lost = [
-            f"export-{kind}-ck{n}"
-            for kind in ("sage", "bfcl")
-            if f"export-{kind}-ck{n}" in defined and f"export-{kind}-ck{n}" not in ok
-        ]
+        results = f"results-ck{n}"
+        results_lost = results in defined and results not in ok
         if failed and whole_rungs:
             failed = list(evals_of[n])
         if failed:
             rerun[n] = failed
-        elif csv_lost:
+        elif results_lost:
             if whole_rungs:
                 rerun[n] = list(evals_of[n])
             else:
-                csv_noted = True
+                results_noted = True
                 notes.append(
-                    f"{', '.join(csv_lost)} failed with every eval of rung {n} "
-                    "succeeded: the results are on disk; re-export them, or pass "
+                    f"{results} failed with every eval of rung {n} succeeded: its "
+                    "summary.md names the evals whose result is not on disk; pass "
                     "--whole-rungs to re-measure the rung"
                 )
-    if _COMBINED in defined and _COMBINED not in ok and not rerun and not csv_noted:
+    if _COMBINED in defined and _COMBINED not in ok and not rerun and not results_noted:
         notes.append(
-            f"{_COMBINED} failed with every eval and CSV succeeded: re-run the "
-            "table alone"
+            f"{_COMBINED} failed with every eval and per-rung table succeeded: "
+            "re-run the table alone"
         )
 
     if not rerun:
@@ -253,8 +255,9 @@ def plan(status, definition, catalog, whole_rungs=False):
 def overrides(applied, defaults, site_keys):
     """--params for recipe knobs distill-eval reads that the build ran differently.
 
-    Site keys are never carried: they come from the --site file. Nor are lists and
-    mappings (EVAL_CATALOG, the site's lists), which a --param cannot spell.
+    Site and catalog-layer keys are never carried: they come from the --site and
+    --catalog files. Nor are lists and mappings (the site's lists), which a --param
+    cannot spell.
     """
     # Names inside template markers only: the recipe's comments name parameters too.
     text = _RECIPE.read_text(encoding="utf-8")
@@ -275,14 +278,14 @@ def overrides(applied, defaults, site_keys):
     return out
 
 
-def render_check(site_path, params):
+def render_check(site_path, params, catalog_path=_CATALOG):
     """Render distill-eval as `gb build start` would; the target names it yields."""
     sys.path.insert(0, str(_REPO / "src"))
     from gbcli.services.service_build import get_params_from_file
     from gbcli.utils.buildutil import apply_parameters
 
     merged = {}
-    for layer in (_PARAMS, site_path):
+    for layer in (_PARAMS, site_path, catalog_path):
         merged.update(get_params_from_file(str(layer)))
     merged.update(params)
     with tempfile.TemporaryDirectory() as tmp:
@@ -305,9 +308,10 @@ def main(argv=None):
         "values are read for the render check, never printed",
     )
     parser.add_argument(
-        "--rerun-tag",
-        help="the re-run's RERUN_TAG (default: rerun-<now>); must differ from the "
-        "build's own",
+        "--catalog",
+        default=str(_CATALOG),
+        help="the eval catalog layer the command adds after the site file "
+        f"(default: {_display(_CATALOG)})",
     )
     parser.add_argument(
         "--whole-rungs",
@@ -323,11 +327,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     site_path = pathlib.Path(os.path.expanduser(args.site))
-    if not site_path.is_file():
-        print(
-            f"rerun_command: no site file at {site_path}; pass --site", file=sys.stderr
-        )
-        return 1
+    catalog_path = pathlib.Path(os.path.expanduser(args.catalog))
+    for path, what, flag in (
+        (site_path, "site file", "--site"),
+        (catalog_path, "eval catalog", "--catalog"),
+    ):
+        if not path.is_file():
+            print(f"rerun_command: no {what} at {path}; pass {flag}", file=sys.stderr)
+            return 1
     try:
         status, definition, applied = fetch_build(args.build_id)
         build_status = status["details"]["status"]
@@ -340,8 +347,12 @@ def main(argv=None):
             )
             return 2
         defaults = yaml.safe_load(_PARAMS.read_text(encoding="utf-8"))
+        catalog_layer = yaml.safe_load(catalog_path.read_text(encoding="utf-8"))
         params, notes = plan(
-            status, definition, defaults["EVAL_CATALOG"], whole_rungs=args.whole_rungs
+            status,
+            definition,
+            catalog_layer["EVAL_CATALOG"],
+            whole_rungs=args.whole_rungs,
         )
     except RerunError as e:
         print(f"rerun_command: {e}", file=sys.stderr)
@@ -356,41 +367,18 @@ def main(argv=None):
         )
         return 0
 
-    tag = args.rerun_tag or datetime.datetime.now().strftime("rerun-%Y%m%d_%H%M")
-    old_tag = str(applied.get("RERUN_TAG") or "").strip()
-    if tag == old_tag:
-        print(f"rerun_command: RERUN_TAG {tag!r} is the build's own", file=sys.stderr)
-        return 1
-    params = {
-        "RUN_NAME": str(applied["RUN_NAME"]),
-        "EXPERIMENT": str(applied.get("EXPERIMENT") or "").strip()
-        or str(applied["RUN_NAME"]),
-        "RERUN_TAG": tag,
-        **params,
-    }
+    params = {"RUN_NAME": str(applied["RUN_NAME"]), **params}
     site_keys = set(yaml.safe_load(_SITE_EXAMPLE.read_text(encoding="utf-8")))
     site_keys |= set(yaml.safe_load(site_path.read_text(encoding="utf-8")) or {})
+    site_keys |= set(catalog_layer)
     extra = overrides(applied, defaults, site_keys)
     try:
-        targets = render_check(site_path, {**extra, **params})
+        targets = render_check(site_path, {**extra, **params}, catalog_path)
     except Exception as e:  # pylint: disable=broad-except
         print(f"rerun_command: the command does not render: {e}", file=sys.stderr)
         return 1
-    bcb = {e["name"] for e in defaults["EVAL_CATALOG"] if e.get("needs_bcb_url")}
-    if any(
-        _EVAL_TARGET.match(t) and _EVAL_TARGET.match(t).group(1) in bcb for t in targets
-    ):
-        print(
-            "NOTE: BigCodeBench re-runs against the site's OE_EVAL_BCB_API_URL; check "
-            "that its bcb-server answers",
-            file=sys.stderr,
-        )
 
-    print(
-        f"build {args.build_id} ({build_status}), experiment "
-        f"{params['EXPERIMENT']}-{tag}:",
-        file=sys.stderr,
-    )
+    print(f"build {args.build_id} ({build_status}):", file=sys.stderr)
     print(f"  EVALS  {params['EVALS']}", file=sys.stderr)
     if extra:
         print(f"  ran with non-default {', '.join(sorted(extra))}", file=sys.stderr)
@@ -405,6 +393,7 @@ def main(argv=None):
         # ~ is never expanded, so printing the raw arg would emit a command
         # that fails. site_path is already expanduser'd.
         f"--param-file {shlex.quote(str(site_path))}",
+        f"--param-file {shlex.quote(_display(catalog_path))}",
     ]
     if args.space:
         lines.append(f"--space {shlex.quote(args.space)}")

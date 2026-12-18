@@ -36,6 +36,9 @@ _BUILD = _RECIPE / "build.yaml"
 _PARAMS = _RECIPE / "parameters.yaml"
 _SMOKE = _RECIPE / "smoke.yaml"
 _SITE = _DISTILL / "site.example.yaml"
+# The eval catalog layer the benchmark evals read: the post-training recipes' own.
+_CATALOG = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
+_RESULTS_PY = _REPO / "recipes" / "post-training" / "results.py"
 _STEPS = _REPO / "steps"
 _SKYPILOT_STEPS = (
     _REPO / "configurations" / "assets" / "environments" / "skypilot" / "steps"
@@ -65,21 +68,16 @@ _STEP_SCHEMAS = {
     / "train/distill/repetition-check/skypilot/step-template.yaml",
     "space://steps/aux/hf-export": _STEPS / "aux/hf-export/skypilot/step-template.yaml",
     "space://steps/skypilot-teardown": _SKYPILOT_STEPS / "skypilot-teardown/step.yaml",
-    "space://steps/sage-eval": _SKYPILOT_STEPS / "sage-eval/step.yaml",
-    "space://steps/bfcl-eval": _SKYPILOT_STEPS / "bfcl-eval/step.yaml",
-    "space://steps/sage-export": _SKYPILOT_STEPS / "sage-export/step.yaml",
-    "space://steps/bfcl-export": _SKYPILOT_STEPS / "bfcl-export/step.yaml",
-    "space://steps/combined-export": _SKYPILOT_STEPS / "combined-export/step.yaml",
+    "space://steps/command": _REPO
+    / "src/gbserver/builtins/steps/skypilot/command/step.yaml",
+    # The eval families the catalog layer's entries name.
+    **{
+        f"space://steps/eval/{fam}": _SKYPILOT_STEPS / f"eval/{fam}/step.yaml"
+        for fam in ("bfcl", "judged", "lmeval", "nemoskills", "olmes", "unitxt")
+    },
 }
-# Steps the benchmark-eval and export targets call that are not in this repository.
-_MISSING_STEPS = {
-    "space://steps/sage-eval",
-    "space://steps/bfcl-eval",
-    "space://steps/sage-export",
-    "space://steps/bfcl-export",
-    "space://steps/combined-export",
-}
-_MISSING_REASON = "sage and bfcl steps are not in this repository; the recipe moves to steps/eval (#664)"
+# The family step of a catalog entry, as build.yaml spells it before rendering.
+_FAMILY_URI = "space://steps/eval/$${fam}"
 
 # Top-level step config keys every SkyPilot step reads through the shared monitor or
 # the launcher, not through its own schema.
@@ -93,7 +91,7 @@ _GENERIC_CONFIG = {
     "skypilot",
 }
 
-_BENCHMARK = re.compile(r"^(eval-.+-ck\d+|export-(sage|bfcl)-ck\d+|export-combined)$")
+_BENCHMARK = re.compile(r"^(eval-.+-ck\d+(-generate)?|results-ck\d+|results-combined)$")
 
 
 # ─── Rendering ────────────────────────────────────────────────────────────────
@@ -1093,7 +1091,17 @@ def _all_renders(tmp_path):
         yield _render(tmp_path, LMBDA_MODE=mode)
         yield _render(tmp_path, _SMOKE, LMBDA_MODE=mode)
     yield _render(tmp_path, INCLUDE_SFT="true", CORPUS_DIR="/c")
-    yield _render(tmp_path, SCREEN_EVALS="olmes-gsm8k,bfcl", FULL_EVAL_RUNGS="8000")
+    yield _render(
+        tmp_path, _CATALOG, SCREEN_EVALS="lmeval-gsm8k,bfcl-v3", FULL_EVAL_RUNGS="8000"
+    )
+    yield _render(
+        tmp_path,
+        _SMOKE,
+        _CATALOG,
+        LMBDA_MODE="on-policy",
+        SCREEN_EVALS="smoke",
+        LIMIT="2",
+    )
     for tool, keys in _TRACKING_OK.items():
         yield _render(tmp_path, INCLUDE_SFT="true", TRACKING_TOOL=tool, **keys)
     yield _render(
@@ -1108,27 +1116,18 @@ def _all_renders(tmp_path):
 def test_every_step_uri_is_expected(tmp_path):
     raw = _build_text()
     uris = set(re.findall(r"step_uri:\s*\"?([^\s\"]+)", raw))
-    assert uris == set(_STEP_SCHEMAS)
+    families = {u for u in _STEP_SCHEMAS if u.startswith("space://steps/eval/")}
+    assert uris == (set(_STEP_SCHEMAS) - families) | {
+        _FAMILY_URI,
+        "space://steps/eval/unitxt",
+    }
     assert not any(u.startswith("space://steps/distill/") for u in uris)
     for rendered in _all_renders(tmp_path):
         for target in _targets(rendered):
             assert _step(rendered, target)["step_uri"] in _STEP_SCHEMAS
 
 
-@pytest.mark.parametrize(
-    "uri",
-    [
-        pytest.param(
-            uri,
-            marks=(
-                [pytest.mark.xfail(reason=_MISSING_REASON, strict=True)]
-                if uri in _MISSING_STEPS
-                else []
-            ),
-        )
-        for uri in _STEP_SCHEMAS
-    ],
-)
+@pytest.mark.parametrize("uri", list(_STEP_SCHEMAS))
 def test_every_expected_step_exists(uri):
     assert _STEP_SCHEMAS[uri].is_file(), uri
 
@@ -1318,82 +1317,210 @@ def test_a_single_file_dataset_is_used_as_is(tmp_path):
 # ─── Benchmark evals ──────────────────────────────────────────────────────────
 
 
+def _catalog():
+    return _yaml(_CATALOG)
+
+
+def _picked(targets, n):
+    """The catalog entries rung n is scored on, in target order."""
+    suffix = f"-ck{n}"
+    return [
+        t[len("eval-") : -len(suffix)]
+        for t in targets
+        if t.startswith("eval-") and t.endswith(suffix)
+    ]
+
+
+def _expand(names):
+    cat = _catalog()
+    out = set()
+    for s in names:
+        out |= set(cat["EVAL_SETS"].get(s, [s]))
+    return [e for e in cat["EVAL_CATALOG"] if e in out]
+
+
 def test_benchmark_evals_are_off_by_default(tmp_path):
-    assert not [t for t in _targets(_render(tmp_path)) if _BENCHMARK.match(t)]
+    for layers in ((), (_CATALOG,)):
+        assert not [
+            t for t in _targets(_render(tmp_path, *layers)) if _BENCHMARK.match(t)
+        ]
+
+
+def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
+    with pytest.raises(jinja2.exceptions.UndefinedError, match="catalog_layer"):
+        _render_text(tmp_path, SCREEN_EVALS="lmeval-gsm8k")
 
 
 def test_screening_and_full_battery(tmp_path):
-    params = _layered(_SITE)
-    ladder = _ladder(params)
+    ladder = _ladder(_layered(_SITE))
     last = ladder[-1]
-    screen = ["olmes-gsm8k", "salad-bench", "bfcl"]
+    screen = ["lmeval-gsm8k", "judged-salad", "bfcl-v3"]
     targets = _targets(
-        _render(tmp_path, SCREEN_EVALS=",".join(screen), FULL_EVAL_RUNGS=str(last))
-    )
-    catalog = [e["name"] for e in params["EVAL_CATALOG"]]
-    for n in ladder:
-        expected = catalog if n == last else ["olmes-gsm8k", "salad-bench"]
-        got = sorted(
-            t[5 : -len(f"-ck{n}")]
-            for t in targets
-            if t.startswith("eval-")
-            and t.endswith(f"-ck{n}")
-            and t != f"eval-bfcl-ck{n}"
+        _render(
+            tmp_path, _CATALOG, SCREEN_EVALS=",".join(screen), FULL_EVAL_RUNGS=str(last)
         )
-        assert got == sorted(expected), n
-        assert f"eval-bfcl-ck{n}" in targets
-        assert f"export-sage-ck{n}" in targets and f"export-bfcl-ck{n}" in targets
-        assert targets[f"eval-olmes-gsm8k-ck{n}"]["inputs"]["model"] == {
-            "binding": f"export-{n}.hf_model"
+    )
+    catalog = _catalog()["EVAL_CATALOG"]
+    for n in ladder:
+        expected = _expand(screen + (["full-eval"] if n == last else []))
+        assert _picked(targets, n) == expected, n
+        for e in expected:
+            name = f"eval-{e}-ck{n}"
+            split = bool(catalog[e].get("split"))
+            assert (f"{name}-generate" in targets) is split, name
+            for t in [name] + ([f"{name}-generate"] if split else []):
+                assert targets[t]["inputs"]["model"] == {
+                    "binding": f"export-{n}.hf_model"
+                }
+    # full-eval leaves the non-commercial opt-in entry out.
+    assert "olmes-gsm-symbolic" not in _picked(targets, last)
+
+
+def test_full_eval_set_names_what_a_full_rung_runs(tmp_path):
+    last = _ladder(_layered(_SITE))[-1]
+    targets = _targets(
+        _render(
+            tmp_path,
+            _CATALOG,
+            FULL_EVAL_RUNGS=str(last),
+            FULL_EVAL_SET="safety-eval,olmes-gsm-symbolic",
+        )
+    )
+    assert _picked(targets, last) == _expand(["safety-eval", "olmes-gsm-symbolic"])
+    assert [t for t in targets if t.startswith("results-ck")] == [f"results-ck{last}"]
+
+
+def test_each_rungs_results_bind_only_that_rungs_evals(tmp_path):
+    ladder = _ladder(_layered(_SITE))
+    targets = _targets(
+        _render(
+            tmp_path, _CATALOG, SCREEN_EVALS="smoke", FULL_EVAL_RUNGS=str(ladder[-1])
+        )
+    )
+    for n in ladder:
+        bound = {
+            v["binding"].split(".")[0]
+            for v in targets[f"results-ck{n}"]["inputs"].values()
         }
-    gates = targets["export-combined"]["inputs"]
-    assert len(gates) == 2 * len(ladder)
+        scored = {
+            f"eval-{e}-ck{n}"
+            for e in _picked(targets, n)
+            if not e.endswith("-generate")
+        }
+        assert bound == scored, n
+    combined = {v["binding"] for v in targets["results-combined"]["inputs"].values()}
+    assert combined == {f"results-ck{n}.results" for n in ladder}
 
 
-def test_a_rung_without_evals_gets_no_exporter(tmp_path):
+def test_the_combined_table_reads_every_rungs_manifest(tmp_path):
     ladder = _ladder(_layered(_SITE))
-    targets = _targets(_render(tmp_path, FULL_EVAL_RUNGS=str(ladder[-1])))
-    assert [t for t in targets if t.startswith("export-sage-ck")] == [
-        f"export-sage-ck{ladder[-1]}"
-    ]
+    rendered = _render(tmp_path, _CATALOG, SCREEN_EVALS="lmeval-gsm8k")
+    cmd = _config(rendered, "results-combined")["command_config"]["command"]
+    for n in ladder:
+        assert f'cat "{{{{ bindings.r_ck{n}.binding.path }}}}/manifest.txt"' in cmd
+    per_rung = _config(rendered, f"results-ck{ladder[0]}")["command_config"]["command"]
+    assert f"lmeval lm-eval ckpt_{ladder[0]} " in per_rung
 
 
-def test_eval_images_come_from_the_site_registry(tmp_path):
-    site = _yaml(_SITE)
-    rendered = _render(tmp_path, SCREEN_EVALS="olmes-gsm8k,bfcl")
-    targets = _targets(rendered)
-    images = [
-        _config(rendered, t)["sage_eval_config"]["image_id"]
-        for t in targets
-        if t.startswith("eval-olmes")
-    ]
-    images += [
-        _config(rendered, t)["launcher_config"]["image_id"]
-        for t in targets
-        if t.startswith(("eval-bfcl", "export-"))
-        and "image_id" in _config(rendered, t)["launcher_config"]
-    ]
-    assert images
-    assert all(i.startswith(f"docker:{site['EVAL_IMAGE_REGISTRY']}/") for i in images)
-
-
-def test_bcb_url_reaches_bigcodebench(tmp_path):
-    site = _yaml(_SITE)
+def test_a_rung_without_evals_gets_no_results_target(tmp_path):
     ladder = _ladder(_layered(_SITE))
-    rendered = _render(tmp_path, FULL_EVAL_RUNGS=str(ladder[-1]))
-    env = _config(rendered, f"eval-olmes-bigcodebench-ck{ladder[-1]}")[
-        "sage_eval_config"
-    ]["extra_env"]
-    assert env["OE_EVAL_BCB_API_URL"] == site["OE_EVAL_BCB_API_URL"]
+    targets = _targets(_render(tmp_path, _CATALOG, FULL_EVAL_RUNGS=str(ladder[-1])))
+    assert [t for t in targets if t.startswith("results-ck")] == [
+        f"results-ck{ladder[-1]}"
+    ]
+    assert "results-combined" in targets
+
+
+def test_eval_images_come_from_the_catalog_layer(tmp_path):
+    cat = _catalog()
+    pins = {img for fam in cat["EVAL_IMAGES"].values() for img in fam.values()}
+    rendered = _render(
+        tmp_path, _CATALOG, FULL_EVAL_RUNGS=str(_ladder(_layered(_SITE))[-1])
+    )
+    seen = set()
+    for t in _targets(rendered):
+        cfg = _config(rendered, t)
+        if t.startswith("eval-") and "image" in cfg:
+            seen.add(cfg["image"])
+        if t.startswith("results-"):
+            assert cfg["command_config"]["image"] == cat["RESULTS_IMAGE"], t
+    assert seen and seen <= pins
+
+
+def test_evals_write_under_the_builds_own_root(tmp_path):
+    site = _yaml(_SITE)
+    root = f"{site['WORKDIR_ROOT']}/test-run/{{{{ run_metadata.build_id }}}}"
+    n = _ladder(_layered(_SITE))[-1]
+    rendered = _render(tmp_path, _CATALOG, FULL_EVAL_RUNGS=str(n))
+    for t in _targets(rendered):
+        cfg = _config(rendered, t)
+        if t.startswith("eval-") and "output_root" in cfg:
+            assert cfg["output_root"].startswith(f"{root}/evals/ckpt_{n}/"), t
+        if t.startswith("eval-unitxt"):
+            assert cfg["unitxt_config"]["output_path"].startswith(
+                f"{root}/evals/ckpt_{n}/unitxt/"
+            )
+    cmd = _config(rendered, f"results-ck{n}")["command_config"]["command"]
+    assert f'OUT="{root}/results/ckpt_{n}"' in cmd
+
+
+def test_evals_run_on_the_site_partitions(tmp_path):
+    site = _yaml(_SITE)
+    rendered = _render(
+        tmp_path, _CATALOG, FULL_EVAL_RUNGS=str(_ladder(_layered(_SITE))[-1])
+    )
+    for t in _targets(rendered):
+        if not _BENCHMARK.match(t):
+            continue
+        res = _config(rendered, t)["launcher_config"]["resources"]
+        if "accelerators" in res:
+            assert res["zone"] == site["EVAL_PARTITION"], t
+            assert res["accelerators"] == f"{site['EVAL_ACCELERATOR']}:1", t
+        else:
+            assert res["zone"] == site["CPU_PARTITION"], t
+
+
+def test_limit_reaches_every_eval(tmp_path):
+    rendered = _render(tmp_path, _CATALOG, SCREEN_EVALS="smoke", LIMIT="2")
+    evals = [t for t in _targets(rendered) if t.startswith("eval-")]
+    assert evals
+    for t in evals:
+        cfg = _config(rendered, t)
+        got = cfg["unitxt_config"]["limit"] if "unitxt_config" in cfg else cfg["limit"]
+        assert str(got) == "2", t
+
+
+def test_the_inline_results_py_is_the_file(tmp_path):
+    rendered = _render(tmp_path, _CATALOG, SCREEN_EVALS="lmeval-gsm8k")
+    want = _RESULTS_PY.read_text(encoding="utf-8")
+    for t in _targets(rendered):
+        if t.startswith("results-"):
+            cmd = _config(rendered, t)["command_config"]["command"]
+            body = cmd.split("<<'GB_RESULTS_PY'\n", 1)[1].split("GB_RESULTS_PY\n", 1)[0]
+            assert body == want, t
 
 
 @pytest.mark.parametrize(
-    "params",
-    [{"SCREEN_EVALS": "no-such-eval"}, {"FULL_EVAL_RUNGS": "1234"}],
+    "params, needle",
+    [
+        ({"SCREEN_EVALS": "no-such-eval"}, "SCREEN_EVALS_must_name"),
+        # The retired sage names are not catalog names.
+        ({"SCREEN_EVALS": "olmes-gsm8k"}, "SCREEN_EVALS_must_name"),
+        ({"FULL_EVAL_RUNGS": "1234"}, "FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"),
+        (
+            {"FULL_EVAL_RUNGS": "8000", "FULL_EVAL_SET": ""},
+            "FULL_EVAL_SET_must_name_what",
+        ),
+        (
+            {"FULL_EVAL_RUNGS": "8000", "FULL_EVAL_SET": "nope"},
+            "FULL_EVAL_SET_must_name_EVAL_SETS",
+        ),
+        ({"SCREEN_EVALS": "smoke", "LIMIT": "0"}, "LIMIT_must_be_empty_or_a_positive"),
+    ],
 )
-def test_unknown_eval_names_fail_to_render(tmp_path, params):
-    with pytest.raises(jinja2.exceptions.UndefinedError):
-        _render_text(tmp_path, **params)
+def test_bad_eval_settings_fail_to_render(tmp_path, params, needle):
+    with pytest.raises(jinja2.exceptions.UndefinedError, match=needle):
+        _render_text(tmp_path, _CATALOG, **params)
 
 
 # ─── Corpus reuse and the SFT arm ─────────────────────────────────────────────
@@ -1454,7 +1581,8 @@ def _walk(obj):
 
 
 def test_launchers_are_scheduler_neutral(tmp_path):
-    allowed = {"cluster", "zone", "accelerators", "memory"}
+    # cpus: the CPU score jobs and the results checks, as in the post-training recipes.
+    allowed = {"cluster", "zone", "accelerators", "memory", "cpus"}
     for rendered in _all_renders(tmp_path):
         for target in _targets(rendered):
             launcher = _config(rendered, target).get("launcher_config", {})
@@ -1486,7 +1614,7 @@ def test_every_value_is_defined():
     undeclared = meta.find_undeclared_variables(_cli_env().parse(source))
     # The deliberate render failures: an undefined name that says what is wrong.
     undeclared = {v for v in undeclared if "_must_" not in v and "_needs_" not in v}
-    defined = set(_layered(_SITE))
+    defined = set(_layered(_SITE, _CATALOG))
     assert undeclared <= defined, sorted(undeclared - defined)
 
 
@@ -1513,8 +1641,6 @@ def test_no_site_values_in_recipe_files():
     bad = re.compile(r"(^|[\s\"'])/[a-z]|://|\b[AH]100\b|\bH200\b|\.org\b|\.com\b")
     for layer in (_PARAMS, _SMOKE):
         for key, value in _yaml(layer).items():
-            if key == "EVAL_CATALOG":
-                continue
             assert not bad.search(str(value)), (layer.name, key, value)
 
 
@@ -1529,8 +1655,6 @@ def test_config_keys_exist_in_step_schemas(tmp_path):
     for rendered in _all_renders(tmp_path):
         for target in _targets(rendered):
             step = _step(rendered, target)
-            if step["step_uri"] in _MISSING_STEPS:
-                continue  # no schema in this repository to check against
             schema = _schema(step["step_uri"])
             for key, value in step["config"].items():
                 if key in _GENERIC_CONFIG:

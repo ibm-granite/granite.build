@@ -25,9 +25,9 @@ sources ──► corpus ───────────────┐       
               ▲                   │        corpus-validate when CORPUS_DIR is set
 align ────────┴──► [train-sft] ──►├──► train ──► export-N ──┬──► divergence-N
   │                               │     │                   ├──► repetition-check (every rung)
-  │             [rollout-server] ─┘     └──► [teardown]     └──► [eval-*-ckN] ──► [export-sage-ckN,
-  │                                                                               export-bfcl-ckN]
-  └──► divergence-baseline (the aligned student, before training)                  ──► [export-combined]
+  │             [rollout-server] ─┘     └──► [teardown]     └──► [eval-*-ckN] ──► [results-ckN]
+  │                                                                                  │
+  └──► divergence-baseline (the aligned student, before training)    [results-combined] ◄┘
 ```
 
 `corpus` and `corpus-validate` read the retagged tokenizer from `align`. `rollout-server`
@@ -41,7 +41,8 @@ are conditional:
 | `train-sft` | `INCLUDE_SFT` is true |
 | `rollout-server`, `teardown` | `LMBDA_MODE` is `ramp` or `on-policy` |
 | `export-N`, `divergence-N` | one each per `CKPT_LADDER` rung |
-| `eval-<name>-ckN`, `eval-bfcl-ckN`, `export-sage-ckN`, `export-bfcl-ckN`, `export-combined` | `SCREEN_EVALS` or `FULL_EVAL_RUNGS` select an eval for rung N |
+| `eval-<entry>-ckN` (and `eval-<entry>-ckN-generate` for a split entry), `results-ckN` | `SCREEN_EVALS` or `FULL_EVAL_RUNGS` select an eval for rung N |
+| `results-combined` | any rung has an eval |
 
 Every rung's export binds a checkpoint the trainer emits mid-run, so rung N is exported and
 measured while training continues.
@@ -102,7 +103,7 @@ It holds only the recipes' own site values: the keys their build files read that
 | The cluster's partitions | `GPU_PARTITION`, `CPU_PARTITION`: the same values as in your parameter file. The cluster itself comes from the environment. |
 | Models and data | teacher, student, dataset and its splits, smoke dataset, chat template |
 | Compute | training and eval accelerator models, `NCCL_IB_HCA` |
-| Evaluation | eval and export partitions, eval image registry, sage and BFCL output roots, the BigCodeBench server URL. An eval partition with its own QOS also needs `EVAL_PARTITION` and `EVAL_QOS` in your parameter file. |
+| Evaluation | `EVAL_PARTITION`, for the GPU eval jobs; optionally `EVAL_HF_HOME`, a warm Hugging Face cache for the benchmark evals. An eval partition with its own QOS also needs `EVAL_PARTITION` and `EVAL_QOS` in your parameter file. The CPU score jobs and results checks run on `CPU_PARTITION`. |
 
 Leave `ENVIRONMENT_URI` as `{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}`: the
 space supplies the environment (`configurations/spaces/local` sets it to your templated
@@ -148,7 +149,8 @@ D=recipes/distill/distill/build.yaml
 | With ClearML tracking | add `--param TRACKING_TOOL=clearml --param TRACKING_CLEARML_PROJECT=<project>`; credentials are required (`TRACKING_SECRETS=...`, below) or the run is refused when the trainer starts |
 | ... with credentials from space secrets | add, for example, `--param TRACKING_SECRETS=WANDB_API_KEY` or `--param TRACKING_SECRETS=CLEARML_API_HOST,CLEARML_API_ACCESS_KEY,CLEARML_API_SECRET_KEY` |
 | Reusing a corpus | add `--param CORPUS_DIR=<WORKDIR_ROOT>/<RUN_NAME>/<build-id>/corpus` |
-| With benchmark evals | add `--param SCREEN_EVALS=salad-bench,attaq,olmes-gsm8k,bfcl --param FULL_EVAL_RUNGS=8000` |
+| With benchmark evals | add `--param-file recipes/post-training/eval-catalog.yaml --param SCREEN_EVALS=judged-salad,unitxt-attaq,lmeval-gsm8k,bfcl-v3 --param FULL_EVAL_RUNGS=8000` |
+| Smoke, with evals | the smoke command plus `--param-file recipes/post-training/eval-catalog.yaml --param SCREEN_EVALS=smoke --param LIMIT=8` |
 
 Notes on these:
 
@@ -158,13 +160,7 @@ Notes on these:
   `corpus_manifest.json`) and skips `sources` and `corpus`. `corpus-validate` fails before any
   GPU is held if the manifest disagrees with this build's tokenizer or prep policies. Reuse
   also keeps the held-out split identical across runs compared on it.
-- **Benchmark evals** are off by default. Every rung runs `SCREEN_EVALS`; a rung in
-  `FULL_EVAL_RUNGS` runs every eval in `EVAL_CATEGORIES`. Names are `EVAL_CATALOG` names
-  (in [`parameters.yaml`](distill/parameters.yaml)) plus `bfcl`. An unknown name, or a rung
-  off the ladder, fails the render. The full battery includes `olmes-bigcodebench`, which
-  needs a bcb-server answering at the site's `OE_EVAL_BCB_API_URL`. Results land under
-  `SAGE_RESULTS_DIR/<EXPERIMENT>/` and `BFCL_RESULTS_DIR/<EXPERIMENT>/`; `EXPERIMENT`
-  defaults to `RUN_NAME`.
+- **Benchmark evals** are off by default. See [Benchmark evals](#benchmark-evals).
 - **The smoke layer** sets `MAX_RETRIES=0`, so a smoke failure is final.
 
 **`distill-eval` on a list of exports.** `EXPORTS` is `<rung>=<uri>,...`, with full URIs;
@@ -173,38 +169,32 @@ names each rung's evals outright, in place of `SCREEN_EVALS` / `FULL_EVAL_RUNGS`
 
 ```bash
 gb build start -f recipes/distill/distill-eval/build.yaml --param-file $SITE \
+  --param-file recipes/post-training/eval-catalog.yaml \
   --param RUN_NAME=eval-$TS \
   --param EXPORTS=4000=env://<WORKDIR_ROOT>/<RUN_NAME>/<build-id>/export-4000,8000=env://<WORKDIR_ROOT>/<RUN_NAME>/<build-id>/export-8000 \
-  --param SCREEN_EVALS=salad-bench,attaq,bfcl --param FULL_EVAL_RUNGS=8000
+  --param SCREEN_EVALS=judged-salad,unitxt-attaq,bfcl-v3 --param FULL_EVAL_RUNGS=8000
 ```
 
-Set `RERUN_TAG` (letters, digits, `.`, `_`, `-`) whenever the experiment name has been
-evaluated before. gbserver refuses an artifact URI another build registered, the target
-still reports SUCCESS, and nothing downstream of it dispatches. Every rung must get at
-least one eval, or the render fails. `distill-eval` retries up to `MAX_RETRIES=5` times,
-because evals run on the site's `EVAL_PARTITION`, which may preempt them.
-
-**The benchmark-eval and export targets need steps that are not in this repository.** The
-`eval-*-ckN`, `export-sage-ckN`, `export-bfcl-ckN` and `export-combined` targets use the
-`sage-eval`, `sage-export`, `bfcl-eval`, `bfcl-export` and `combined-export` steps. Run
-`distill` with benchmark evals off: leave `SCREEN_EVALS` and `FULL_EVAL_RUNGS` empty, as
-`parameters.yaml` and `smoke.yaml` do. `distill-eval` consists of these targets only.
+Every output hangs off `WORKDIR_ROOT/<RUN_NAME>/<build id>`, as in `distill`, so a model
+set that was evaluated before needs nothing extra: each build's artifact URIs are new.
+Every rung must get at least one eval, or the render fails. `distill-eval` retries up to
+`MAX_RETRIES=5` times, because evals run on the site's `EVAL_PARTITION`, which may preempt
+them.
 
 **Re-running failed evals.** [`rerun_command.py`](distill-eval/rerun_command.py) reads a
 finished `distill` or `distill-eval` build and prints the `distill-eval` command that
-re-runs exactly its failed evals, under a new experiment name `<EXPERIMENT>-<RERUN_TAG>`.
-It needs gbserver up.
+re-runs exactly its failed evals, as a new build. It needs gbserver up.
 
 ```bash
 python recipes/distill/distill-eval/rerun_command.py <build-uuid> --site "$SITE" \
-  [--rerun-tag TAG] [--whole-rungs] [--space SPACE] [--allow-running]
+  [--catalog CATALOG] [--whole-rungs] [--space SPACE] [--allow-running]
 ```
 
 | Argument | Meaning |
 |---|---|
 | `build_id` | the full UUID of the finished build |
 | `--site` | the site file the command layers; read for a render check, never printed. Default `~/.granite.build/local-env/distill-site.yaml` |
-| `--rerun-tag` | the re-run's `RERUN_TAG`; default `rerun-<now>`; must differ from the build's own |
+| `--catalog` | the eval catalog layer the command adds after the site file. Default `recipes/post-training/eval-catalog.yaml` |
 | `--whole-rungs` | re-run every eval of a rung that had a failure, so its re-run column is complete |
 | `--space` | passed through to `gb build start` |
 | `--allow-running` | plan against a build that has not finished |
@@ -212,8 +202,46 @@ python recipes/distill/distill-eval/rerun_command.py <build-uuid> --site "$SITE"
 The command goes to stdout, notes go to stderr, and the command is render-checked before
 it is printed. Exit status: 0 with a command, 0 with nothing when there is nothing to
 re-run, 1 on an error, 2 when the build has not finished. A rung whose export failed is
-reported, not planned: there is no model to evaluate. "Failed" is gbserver's status only,
-so also check a rung's CSV for MISSING cells before trusting a SUCCESS.
+reported, not planned: there is no model to evaluate. A `results-ckN` that failed while
+every eval of its rung succeeded is reported too: its `summary.md` names the evals whose
+SUCCESS has no real result on disk.
+
+## Benchmark evals
+
+The benchmark evals run on the [`steps/eval`](../../steps/eval) family steps, from the
+post-training recipes' eval catalog,
+[`recipes/post-training/eval-catalog.yaml`](../post-training/eval-catalog.yaml). A build
+that picks an eval needs that file as a parameter layer after the site file
+(`--param-file recipes/post-training/eval-catalog.yaml`), or the render fails. It pins one
+public image per family and names the sets a build picks from.
+
+- **The protocol.** Every rung runs `SCREEN_EVALS`; a rung in `FULL_EVAL_RUNGS` also runs
+  `FULL_EVAL_SET` (default `full-eval`). `distill-eval`'s `EVALS` names each rung's evals
+  outright instead. Names are catalog entry names (`lmeval-gsm8k`, `judged-salad`,
+  `bfcl-v3`, ...) and set names (`code-eval`, `general-eval`, `math-eval`, `safety-eval`,
+  `multilingual-eval`, `bfcl`, `full-eval`, `smoke`); a set stands for its entries, and a
+  rung runs the union in catalog order. An unknown name, or a rung off the ladder, fails
+  the render. `full-eval` leaves out the opt-in non-commercial entry (`olmes-gsm-symbolic`);
+  name it to run it.
+- **The targets, per rung.** One `eval-<entry>-ckN` per picked entry, reading rung N's
+  export. A split entry adds `eval-<entry>-ckN-generate`, which holds the GPU while the
+  model generates; `eval-<entry>-ckN` then grades on a CPU node, unless the entry's grader
+  serves a judge model. GPU jobs run on `EVAL_PARTITION` with one `EVAL_ACCELERATOR`.
+- **The results, per rung.** `results-ckN` binds only rung N's evals, so it runs as soon as
+  they finish, while later rungs still train and evaluate, and a preempted eval delays only
+  its own rung. It runs [`results.py`](../post-training/results.py): each eval's registered
+  result must be a real `results.json` under that eval's own directory, naming its
+  benchmark, with `n > 0`. It writes `summary.csv` and `summary.md` under
+  `<WORKDIR_ROOT>/<RUN_NAME>/<build id>/results/ckpt_N`, and fails if any eval has no real
+  result. `results-combined` binds every `results-ckN` and writes the same table with one
+  column per rung under `results/combined`.
+- **Where the evals write.** `<WORKDIR_ROOT>/<RUN_NAME>/<build id>/evals/ckpt_N/<family>/<run name>`.
+- **`LIMIT`** scores only the first N examples of each task, for a smoke run.
+- **The numbers are not comparable with the earlier sage and BFCL suite's.** Each family
+  uses its harness's own protocol, and some benchmarks changed (GPQA Diamond, 198
+  questions, instead of GPQA main, 448). Each catalog entry's `was` names the script it
+  replaces. Measure any baseline you compare a run against, such as the student before
+  training, with the same catalog and image pins.
 
 ## λ modes
 
@@ -339,7 +367,7 @@ SFT='env://<the SFT checkpoint>'
 CORPUS='<the study corpus dir>'
 FRONT='<the front-loaded safety corpus dir>'
 SEED='<a dir holding only checkpoint-2000 of the ck2000 run>'
-SCREEN=salad-bench,attaq,olmes-gsm-symbolic,olmes-minerva-math,olmes-ifeval,olmes-mmlu-mc,global-mmlu,bfcl
+SCREEN=judged-salad,unitxt-attaq,olmes-gsm-symbolic,olmes-minerva-math,lmeval-ifeval,lmeval-mmlu,lmeval-global-mmlu,bfcl-v3
 
 STUDY="--param LMBDA_MODE=ramp --param STUDENT_MODEL_URI=$CK2000 --param CORPUS_DIR=$CORPUS
   --param GOLD_MAX_STEPS=2500 --param CKPT_LADDER=1000,1500,2000,2500 --param GOLD_SAVE_STEPS=500
@@ -350,8 +378,8 @@ A5="--param ADAM_BETA2=0.95 --param WARMUP_RATIO=0.02 $SHORT"
 FRONTP="--param CORPUS_DIR=$FRONT --param TRAIN_SAMPLING_STRATEGY=sequential"
 B="--param STUDENT_MODEL_URI=$SFT --param GOLD_DATA_SEED=42 --param WARMUP_RATIO=0.4 $FRONTP"
 arm() { A=$1; shift; N=study-$A-$TS
-  gb build start -f recipes/distill/distill/build.yaml --param-file "$SITE" $STUDY \
-    --param RUN_NAME=$N --param EXPERIMENT=$N "$@"; }
+  gb build start -f recipes/distill/distill/build.yaml --param-file "$SITE" \
+    --param-file recipes/post-training/eval-catalog.yaml $STUDY --param RUN_NAME=$N "$@"; }
 ```
 
 Later `--param`s win, so an arm's overrides replace the base's.
@@ -372,13 +400,13 @@ Later `--param`s win, so an arm's overrides replace the base's.
 | C2 | `arm C2 $W --param BETA=0.9` | none |
 | D1–D3 | not expressible | The study ramped from `LMBDA_INIT=0.25`; this recipe always ramps from 0 (`lmbda_init: 0.0`) and has no such parameter. The rest of D (`STUDENT_MODEL_URI=$CK2500`, `GOLD_DATA_SEED=44`, `WARMUP_RATIO=0.05`, `MIN_COMPLETION_LENGTH=0`, `CKPT_LADDER=500,1000,1500,2000,2500`, and D1 `LMBDA=0.5 LOSS_ARM=distillm2_like`, D2 `LMBDA=0.5 BETA=0.9`, D3 `LMBDA=1.0`) is expressible, but it ramps from 0, which is a different experiment. |
 
-The study's eval steps map onto `distill-eval`:
+The study's eval steps map onto `distill-eval` (each command also takes `--param-file recipes/post-training/eval-catalog.yaml`):
 
 | Study step | Here |
 |---|---|
-| Track 0 checks 3 and 4: SALAD and AttaQ on the off-policy step-1,000 export and on the teacher | `--param 'EXPORTS=1000=<that export>,1=<teacher URI>' --param 'EVALS=1000:salad-bench,attaq;1:salad-bench,attaq'` |
+| Track 0 checks 3 and 4: SALAD and AttaQ on the off-policy step-1,000 export and on the teacher | `--param 'EXPORTS=1000=<that export>,1=<teacher URI>' --param 'EVALS=1000:judged-salad,unitxt-attaq;1:judged-salad,unitxt-attaq'` |
 | Track 0 check 7: the screening subset on ck2000 | `--param EXPORTS=2000=$CK2000 --param SCREEN_EVALS=$SCREEN` |
-| The full battery on an arm's best rung | `--param EXPERIMENT=<arm RUN_NAME>-ck<N>-rest --param EXPORTS=<N>=env://<WORKDIR_ROOT>/<arm RUN_NAME>/<build-id>/export-<N> --param EVALS=<N>:<every EVAL_CATALOG eval not in $SCREEN>` |
+| The full battery on an arm's best rung | `--param EXPORTS=<N>=env://<WORKDIR_ROOT>/<arm RUN_NAME>/<build-id>/export-<N> --param EVALS=<N>:full-eval` (the screened entries run again: a new build writes under its own root) |
 | Re-running an arm's failed evals | `rerun_command.py <build-uuid> --site "$SITE"` |
 | Track 0 check 2: interpolated checkpoints | not supported: neither recipe interpolates models |
 | Track 0 checks 6 and 6b: the safety corpora | not ported; build them elsewhere and pass them as `CORPUS_DIR` |

@@ -5,7 +5,8 @@
 """recipes/distill/distill-eval: benchmark evals of existing exports, no training.
 
 Rendered as `gb build start` renders it, with the parameters layered: the recipe's
-parameters.yaml, then a site file (site.example.yaml), then --param overrides.
+parameters.yaml, then a site file (site.example.yaml), then the eval catalog layer
+(recipes/post-training/eval-catalog.yaml), then --param overrides.
 
 The eval targets are shared with recipes/distill/distill: the CLI's renderer has no
 template loader (an include fails with "no loader for this environment"), so the
@@ -27,6 +28,7 @@ from gbcli.utils.buildutil import apply_parameters
 _REPO = pathlib.Path(__file__).resolve().parents[3]
 _DISTILL = _REPO / "recipes" / "distill"
 _SITE = _DISTILL / "site.example.yaml"
+_CATALOG = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
 _RECIPE = _DISTILL / "distill-eval"
 _BUILD = _RECIPE / "build.yaml"
 _PARAMS = _RECIPE / "parameters.yaml"
@@ -37,14 +39,12 @@ _SKYPILOT_STEPS = (
 )
 
 _STEP_SCHEMAS = {
-    f"space://steps/{name}": _SKYPILOT_STEPS / name / "step.yaml"
-    for name in (
-        "sage-eval",
-        "bfcl-eval",
-        "sage-export",
-        "bfcl-export",
-        "combined-export",
-    )
+    "space://steps/command": _REPO
+    / "src/gbserver/builtins/steps/skypilot/command/step.yaml",
+    **{
+        f"space://steps/eval/{fam}": _SKYPILOT_STEPS / f"eval/{fam}/step.yaml"
+        for fam in ("bfcl", "judged", "lmeval", "nemoskills", "olmes", "unitxt")
+    },
 }
 _GENERIC_CONFIG = {
     "poll_interval_seconds",
@@ -52,8 +52,10 @@ _GENERIC_CONFIG = {
     "log_retrieval_mode",
     "compute_config",
     "launcher_config",
+    # Read by the SkyPilot environment itself: the declared space secrets.
+    "skypilot",
 }
-_BENCHMARK = re.compile(r"^(eval-.+-ck\d+|export-(sage|bfcl)-ck\d+|export-combined)$")
+_BENCHMARK = re.compile(r"^(eval-.+-ck\d+(-generate)?|results-ck\d+|results-combined)$")
 _SHARED = re.compile(
     r"^[ \t]*# >>> (shared eval [a-z]+) \(keep identical to [^)]+\)\n(.*?)^[ \t]*# <<< \1\n",
     re.M | re.S,
@@ -62,6 +64,7 @@ _SHARED = re.compile(
 _RUNGS = (1000, 2000, 3000)
 _EXPORTS = ",".join(f"{n}=env:///shared/run/b/export-{n}" for n in _RUNGS)
 _TWO = "1000=env:///shared/run/b/export-1000,3000=env:///shared/run/b/export-3000"
+_ROOT = "/shared/distill/test-run/{{ run_metadata.build_id }}"
 
 
 # ─── Rendering ────────────────────────────────────────────────────────────────
@@ -73,10 +76,11 @@ def _yaml(path):
 
 
 def _layered(params_file=_PARAMS):
-    """The recipe's parameters.yaml, then the site file (ibm-granite/granite.build#663's
-    layering; --param overrides are applied after this by apply_parameters)."""
+    """The recipe's parameters.yaml, then the site file, then the catalog layer
+    (ibm-granite/granite.build#663's layering; --param overrides are applied after
+    this by apply_parameters)."""
     merged = {}
-    for layer in (params_file, _SITE):
+    for layer in (params_file, _SITE, _CATALOG):
         merged.update(get_params_from_file(str(layer)))
     return merged
 
@@ -102,12 +106,33 @@ def _step(target):
     return step
 
 
+def _evals(targets, n):
+    """The catalog entries rung n is scored on, in target order."""
+    suffix = f"-ck{n}"
+    return [
+        t[len("eval-") : -len(suffix)]
+        for t in targets
+        if t.startswith("eval-") and t.endswith(suffix)
+    ]
+
+
+def _expand(names):
+    cat = _yaml(_CATALOG)
+    out = set()
+    for s in names:
+        out |= set(cat["EVAL_SETS"].get(s, [s]))
+    return [e for e in cat["EVAL_CATALOG"] if e in out]
+
+
 def _all_renders(tmp_path):
-    yield _render(tmp_path, SCREEN_EVALS="olmes-gsm8k,bfcl")
-    yield _render(tmp_path, SCREEN_EVALS="mgsm", FULL_EVAL_RUNGS="3000", RERUN_TAG="r1")
+    yield _render(tmp_path, SCREEN_EVALS="lmeval-gsm8k,bfcl-v3")
+    yield _render(tmp_path, SCREEN_EVALS="lmeval-mgsm", FULL_EVAL_RUNGS="3000")
     yield _render(
-        tmp_path, EXPORTS=_TWO, EVALS="1000:attaq,bfcl;3000:olmes-bigcodebench"
+        tmp_path,
+        EXPORTS=_TWO,
+        EVALS="1000:unitxt-attaq,bfcl-v3;3000:nemoskills-bigcodebench",
     )
+    yield _render(tmp_path, SCREEN_EVALS="smoke", LIMIT="2")
 
 
 def _walk(obj):
@@ -124,7 +149,7 @@ def _walk(obj):
 
 
 def test_renders_and_loads(tmp_path):
-    text = _render_text(tmp_path, EXPORTS=_EXPORTS, SCREEN_EVALS="olmes-gsm8k,bfcl")
+    text = _render_text(tmp_path, EXPORTS=_EXPORTS, SCREEN_EVALS="lmeval-gsm8k,bfcl-v3")
     assert "$${" not in text and "<%" not in text
     rendered = yaml.safe_load(text)
     assert rendered["granite.build"]["name"] == "distill-eval"
@@ -132,7 +157,7 @@ def test_renders_and_loads(tmp_path):
 
 
 def test_retries_reuse_what_succeeded(tmp_path):
-    retries = _render(tmp_path, SCREEN_EVALS="bfcl")["granite.build"]["retries"]
+    retries = _render(tmp_path, SCREEN_EVALS="bfcl-v3")["granite.build"]["retries"]
     assert retries["target_reuse_enabled"] is True
     # A preempted eval is retried; the default is above distill's.
     assert retries["max_retries"] == int(_yaml(_PARAMS)["MAX_RETRIES"]) >= 3
@@ -150,52 +175,62 @@ def test_no_training_targets(tmp_path):
 
 
 def test_one_eval_set_per_rung(tmp_path):
-    params = _layered()
-    catalog = [e["name"] for e in params["EVAL_CATALOG"]]
     full = ",".join(str(n) for n in _RUNGS)
     targets = _targets(_render(tmp_path, FULL_EVAL_RUNGS=full))
     for n in _RUNGS:
-        sage = sorted(
-            t[5 : -len(f"-ck{n}")]
-            for t in targets
-            if t.startswith("eval-")
-            and t.endswith(f"-ck{n}")
-            and t != f"eval-bfcl-ck{n}"
-        )
-        assert sage == sorted(catalog), n
-        assert f"eval-bfcl-ck{n}" in targets
-        assert f"export-sage-ck{n}" in targets and f"export-bfcl-ck{n}" in targets
-        for t in (f"eval-olmes-gsm8k-ck{n}", f"eval-bfcl-ck{n}"):
+        assert _evals(targets, n) == _expand(["full-eval"]), n
+        assert f"results-ck{n}" in targets
+        for t in (
+            f"eval-lmeval-gsm8k-ck{n}",
+            f"eval-bfcl-v3-ck{n}-generate",
+            f"eval-bfcl-v3-ck{n}",
+        ):
             assert targets[t]["inputs"]["model"] == {
                 "uri": f"env:///shared/run/b/export-{n}",
                 "type": "model",
             }
-    assert len(targets["export-combined"]["inputs"]) == 2 * len(_RUNGS)
+    assert {v["binding"] for v in targets["results-combined"]["inputs"].values()} == {
+        f"results-ck{n}.results" for n in _RUNGS
+    }
 
 
 def test_screening_applies_to_every_rung(tmp_path):
     targets = _targets(
-        _render(tmp_path, SCREEN_EVALS="salad-bench", FULL_EVAL_RUNGS="2000")
+        _render(tmp_path, SCREEN_EVALS="judged-salad", FULL_EVAL_RUNGS="2000")
     )
-    assert "eval-salad-bench-ck1000" in targets and "eval-salad-bench-ck3000" in targets
-    assert "eval-bfcl-ck2000" in targets and "eval-bfcl-ck1000" not in targets
-    assert "eval-attaq-ck2000" in targets and "eval-attaq-ck1000" not in targets
+    assert (
+        "eval-judged-salad-ck1000" in targets and "eval-judged-salad-ck3000" in targets
+    )
+    assert "eval-bfcl-v3-ck2000" in targets and "eval-bfcl-v3-ck1000" not in targets
+    assert "eval-unitxt-attaq-ck2000" in targets
+    assert "eval-unitxt-attaq-ck1000" not in targets
 
 
 def test_evals_pick_per_rung(tmp_path):
     targets = _targets(
-        _render(tmp_path, EXPORTS=_TWO, EVALS="1000:attaq,bfcl;3000:mgsm")
+        _render(
+            tmp_path, EXPORTS=_TWO, EVALS="1000:unitxt-attaq,bfcl-v3;3000:lmeval-mgsm"
+        )
     )
     assert sorted(t for t in targets if t.startswith("eval-")) == [
-        "eval-attaq-ck1000",
-        "eval-bfcl-ck1000",
-        "eval-mgsm-ck3000",
+        "eval-bfcl-v3-ck1000",
+        "eval-bfcl-v3-ck1000-generate",
+        "eval-lmeval-mgsm-ck3000",
+        "eval-unitxt-attaq-ck1000",
     ]
-    assert sorted(targets["export-combined"]["inputs"]) == [
-        "gate_bfcl_1000",
-        "gate_sage_1000",
-        "gate_sage_3000",
+    assert sorted(targets["results-combined"]["inputs"]) == ["r_ck1000", "r_ck3000"]
+    assert sorted(targets["results-ck1000"]["inputs"]) == [
+        "r_eval_bfcl_v3_ck1000",
+        "r_eval_unitxt_attaq_ck1000",
     ]
+
+
+def test_evals_take_sets_too(tmp_path):
+    targets = _targets(
+        _render(tmp_path, EXPORTS=_TWO, EVALS="1000:safety-eval;3000:bfcl")
+    )
+    assert _evals(targets, 1000) == _expand(["safety-eval"])
+    assert _evals(targets, 3000) == ["bfcl-v3"]
 
 
 def test_hf_and_unordered_exports(tmp_path):
@@ -203,11 +238,14 @@ def test_hf_and_unordered_exports(tmp_path):
         _render(
             tmp_path,
             EXPORTS="20=hf://org/model-b, 10=env:///m/a",
-            SCREEN_EVALS="attaq",
+            SCREEN_EVALS="unitxt-attaq",
         )
     )
-    assert targets["eval-attaq-ck20"]["inputs"]["model"]["uri"] == "hf://org/model-b"
-    assert targets["eval-attaq-ck10"]["inputs"]["model"]["uri"] == "env:///m/a"
+    assert (
+        targets["eval-unitxt-attaq-ck20"]["inputs"]["model"]["uri"]
+        == "hf://org/model-b"
+    )
+    assert targets["eval-unitxt-attaq-ck10"]["inputs"]["model"]["uri"] == "env:///m/a"
 
 
 @pytest.mark.parametrize(
@@ -221,24 +259,28 @@ def test_hf_and_unordered_exports(tmp_path):
         ({"EXPORTS": "1000=env:///a,1000=env:///b"}, "EXPORTS"),
         ({"SCREEN_EVALS": "", "FULL_EVAL_RUNGS": ""}, "SCREEN_EVALS"),
         ({"SCREEN_EVALS": "no-such-eval"}, "SCREEN_EVALS"),
+        # The retired sage names are not catalog names.
+        ({"SCREEN_EVALS": "olmes-gsm8k"}, "SCREEN_EVALS"),
         ({"FULL_EVAL_RUNGS": "1234"}, "FULL_EVAL_RUNGS"),
+        (
+            {"FULL_EVAL_RUNGS": "1000,2000,3000", "FULL_EVAL_SET": "nope"},
+            "FULL_EVAL_SET",
+        ),
         ({"EVALS": "1000:no-such-eval"}, "EVALS"),
-        ({"EVALS": "4000:attaq"}, "EVALS"),
+        ({"EVALS": "4000:unitxt-attaq"}, "EVALS"),
         ({"EVALS": "1000"}, "EVALS"),
         (
-            {"EVALS": "1000:attaq;2000:attaq;3000:attaq", "SCREEN_EVALS": "mgsm"},
-            "EVALS",
-        ),
-        (
-            {"EVALS": "1000:attaq;2000:attaq;3000:attaq", "EVAL_CATEGORIES": "code"},
+            {
+                "EVALS": "1000:unitxt-attaq;2000:unitxt-attaq;3000:unitxt-attaq",
+                "SCREEN_EVALS": "lmeval-mgsm",
+            },
             "EVALS",
         ),
         # EXPORTS names 2000, EVALS gives it nothing.
-        ({"EVALS": "1000:attaq;3000:attaq"}, "EXPORTS"),
+        ({"EVALS": "1000:unitxt-attaq;3000:unitxt-attaq"}, "EXPORTS"),
         # A rung given but never evaluated is a wasted input, and likely a typo.
         ({"FULL_EVAL_RUNGS": "1000"}, "EXPORTS"),
-        ({"SCREEN_EVALS": "attaq", "RERUN_TAG": "a/b"}, "RERUN_TAG"),
-        ({"SCREEN_EVALS": "attaq", "RERUN_TAG": "a b"}, "RERUN_TAG"),
+        ({"SCREEN_EVALS": "smoke", "LIMIT": "x"}, "LIMIT"),
     ],
 )
 def test_bad_inputs_fail_to_render(tmp_path, params, needle):
@@ -248,64 +290,61 @@ def test_bad_inputs_fail_to_render(tmp_path, params, needle):
     assert needle in str(err.value)
 
 
-# ─── RERUN_TAG keeps every output fresh ───────────────────────────────────────
-
-
-def _outputs(rendered):
-    """Every output URI, and every config value that names where results land."""
-    uris, places = [], []
-    for target in _targets(rendered).values():
-        uris += [o["uri"] for o in target.get("outputs", {}).values()]
-        for key, value in _walk(_step(target)["config"]):
-            if key in ("experiment", "output_csv"):
-                places.append(value)
-    return uris, places
-
-
-def test_every_output_carries_the_rerun_tag(tmp_path):
-    params = dict(SCREEN_EVALS="olmes-gsm8k,bfcl", FULL_EVAL_RUNGS="3000")
-    uris, places = _outputs(_render(tmp_path, RERUN_TAG="rerun-20261110", **params))
-    assert uris and places
-    for value in uris + places:
-        assert "rerun-20261110" in value, value
-    # The step appends experiment to output_dir, so the base root stays the site's.
-    site = _yaml(_SITE)
-    for target in _targets(_render(tmp_path, RERUN_TAG="t1", **params)).values():
-        cfg = _step(target)["config"]
-        for sub in ("sage_eval_config", "bfcl_config"):
-            if sub in cfg:
-                assert cfg[sub]["output_dir"] in (
-                    site["SAGE_OUTPUT_DIR"],
-                    site["BFCL_OUTPUT_DIR"],
-                )
-                assert "t1" in cfg[sub]["experiment"]
-
-
-def test_two_tags_give_disjoint_outputs(tmp_path):
-    params = dict(SCREEN_EVALS="olmes-gsm8k,bfcl", FULL_EVAL_RUNGS="3000")
-    a, _ = _outputs(_render(tmp_path, RERUN_TAG="rerun-a", **params))
-    b, _ = _outputs(_render(tmp_path, RERUN_TAG="rerun-b", **params))
-    untagged, _ = _outputs(_render(tmp_path, **params))
-    assert len(a) == len(set(a)) == len(b)
-    assert not set(a) & set(b)
-    assert not set(a) & set(untagged)
-
-
-def test_without_a_tag_the_experiment_is_run_names(tmp_path):
-    targets = _targets(_render(tmp_path, RUN_NAME="r1", SCREEN_EVALS="attaq"))
-    assert (
-        _step(targets["eval-attaq-ck1000"])["config"]["sage_eval_config"]["experiment"]
-        == "r1-ckpt_1000"
-    )
-    targets = _targets(
-        _render(
-            tmp_path, RUN_NAME="r1", EXPERIMENT="e", RERUN_TAG="t", SCREEN_EVALS="attaq"
+def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
+    merged = {}
+    for layer in (_PARAMS, _SITE):
+        merged.update(get_params_from_file(str(layer)))
+    with pytest.raises(jinja2.exceptions.UndefinedError, match="catalog_layer"):
+        apply_parameters(
+            _BUILD.read_text(encoding="utf-8"),
+            ["RUN_NAME=r", f"EXPORTS={_EXPORTS}", "SCREEN_EVALS=lmeval-gsm8k"],
+            merged,
+            str(tmp_path),
         )
-    )
-    assert (
-        _step(targets["eval-attaq-ck1000"])["config"]["sage_eval_config"]["experiment"]
-        == "e-t-ckpt_1000"
-    )
+
+
+# ─── Every build writes under its own root ────────────────────────────────────
+
+
+def _places(rendered):
+    """Every directory an eval or results target is told to write to."""
+    out = []
+    for name, target in _targets(rendered).items():
+        cfg = _step(target)["config"]
+        if "output_root" in cfg:
+            out.append(f"{cfg['output_root']}/{cfg['run_name']}")
+        if "unitxt_config" in cfg:
+            out.append(cfg["unitxt_config"]["output_path"])
+        if "command_config" in cfg:
+            m = re.search(r'^OUT="([^"]+)"$', cfg["command_config"]["command"], re.M)
+            out.append(m.group(1))
+    return out
+
+
+def test_every_output_is_under_the_builds_own_root(tmp_path):
+    for rendered in _all_renders(tmp_path):
+        places = _places(rendered)
+        assert places
+        for place in places:
+            assert place.startswith(f"{_ROOT}/"), place
+        for name, target in _targets(rendered).items():
+            for out in target.get("outputs", {}).values():
+                assert out["uri"] == "env://{{ binding.path }}", name
+
+
+def test_every_eval_writes_somewhere_of_its_own(tmp_path):
+    rendered = _render(tmp_path, FULL_EVAL_RUNGS="1000,2000,3000")
+    places = _places(rendered)
+    # A split entry's two halves share one directory, by design.
+    split = [t for t in _targets(rendered) if t.endswith("-generate")]
+    assert len(places) - len(split) == len(set(places))
+
+
+def test_no_rerun_tag_or_experiment_knob():
+    """The build id keeps outputs fresh; neither knob is needed any more."""
+    for key in ("RERUN_TAG", "EXPERIMENT"):
+        assert key not in _yaml(_PARAMS)
+        assert key not in _yaml(_TRAIN_PARAMS)
 
 
 # ─── The same targets as distill ──────────────────────────────────────────────
@@ -336,13 +375,16 @@ def test_marker_comments_name_the_other_recipe():
 @pytest.mark.parametrize(
     "protocol",
     [
-        {"SCREEN_EVALS": "olmes-gsm8k,salad-bench,bfcl", "FULL_EVAL_RUNGS": "3000"},
+        {
+            "SCREEN_EVALS": "lmeval-gsm8k,judged-salad,bfcl-v3",
+            "FULL_EVAL_RUNGS": "3000",
+        },
         {"FULL_EVAL_RUNGS": "1000,2000,3000"},
-        {"SCREEN_EVALS": "bfcl,olmes-bigcodebench", "EVAL_CATEGORIES": "code,bfcl"},
+        {"SCREEN_EVALS": "smoke", "LIMIT": "2"},
     ],
 )
 def test_rendered_eval_targets_equal_distills(tmp_path, protocol):
-    common = dict(RUN_NAME="run", EXPERIMENT="exp", **protocol)
+    common = dict(RUN_NAME="run", **protocol)
     ladder = ",".join(str(n) for n in _RUNGS)
     train = yaml.safe_load(
         _render_text(
@@ -359,12 +401,12 @@ def test_rendered_eval_targets_equal_distills(tmp_path, protocol):
     assert set(ours) == set(theirs)
     for name, target in ours.items():
         other = theirs[name]
-        if "model" in target["inputs"]:
-            n = int(name.rsplit("-ck", 1)[1])
+        if "model" in target.get("inputs", {}):
+            n = int(re.search(r"-ck(\d+)", name).group(1))
             assert other["inputs"]["model"] == {"binding": f"export-{n}.hf_model"}
             assert target["inputs"]["model"]["uri"].endswith(f"/export-{n}")
-            target = dict(target, inputs={})
-            other = dict(other, inputs={})
+            target = dict(target, inputs={**target["inputs"], "model": None})
+            other = dict(other, inputs={**other["inputs"], "model": None})
         assert target == other, name
 
 
@@ -374,7 +416,7 @@ def test_eval_knobs_agree_with_distill():
     ours, theirs = _yaml(_PARAMS), _yaml(_TRAIN_PARAMS)
     deliberate = {"RUN_NAME", "MAX_RETRIES"}
     shared = (set(ours) & set(theirs)) - deliberate
-    assert "EVAL_CATALOG" in shared and "SAGE_BATCH_SIZE" in shared
+    assert {"FULL_EVAL_SET", "LIMIT", "EVAL_SCORE_MEMORY", "RESULTS_MEMORY"} <= shared
     for key in sorted(shared):
         assert ours[key] == theirs[key], key
 
@@ -383,10 +425,10 @@ def test_every_shared_block_knob_is_ours():
     """Every recipe knob the shared blocks read is in this recipe's parameters.yaml."""
     blocks = "".join(_shared_blocks(_BUILD).values())
     used = meta.find_undeclared_variables(_cli_env().parse(blocks))
-    site = set(_yaml(_SITE))
-    knobs = {v for v in used if v.isupper() and "_must_" not in v} - site
+    outside = set(_yaml(_SITE)) | set(_yaml(_CATALOG))
+    knobs = {v for v in used if v.isupper() and "_must_" not in v} - outside
     # Set by each recipe's own preamble.
-    knobs -= {"LADDER", "EXP", "RUNG_PICK"}
+    knobs -= {"LADDER", "RUNG_PICK", "RUN_DIR"}
     assert knobs <= set(_yaml(_PARAMS)), sorted(knobs - set(_yaml(_PARAMS)))
 
 
@@ -394,24 +436,25 @@ def test_every_shared_block_knob_is_ours():
 
 
 def test_launchers_are_scheduler_neutral(tmp_path):
-    allowed = {"cluster", "zone", "accelerators", "memory"}
+    # cpus: the CPU score jobs and the results checks, as in the post-training recipes.
+    allowed = {"cluster", "zone", "accelerators", "memory", "cpus"}
     for rendered in _all_renders(tmp_path):
         for name, target in _targets(rendered).items():
             launcher = _step(target)["config"].get("launcher_config", {})
             keys = {k for k, _ in _walk(launcher)}
             assert "sbatch_options" not in keys, name
             assert "partition" not in keys, name
-            assert set(launcher) <= {"resources", "image_id"}, name
+            assert set(launcher) <= {"resources"}, name
             assert set(launcher.get("resources", {})) <= allowed, name
 
 
-def test_evals_run_on_the_site_eval_partition(tmp_path):
+def test_evals_run_on_the_site_partitions(tmp_path):
     site = _yaml(_SITE)
     for rendered in _all_renders(tmp_path):
         for name, target in _targets(rendered).items():
-            zone = _step(target)["config"]["launcher_config"]["resources"]["zone"]
-            want = "EVAL_PARTITION" if name.startswith("eval-") else "EXPORT_PARTITION"
-            assert zone == site[want], name
+            res = _step(target)["config"]["launcher_config"]["resources"]
+            want = "EVAL_PARTITION" if "accelerators" in res else "CPU_PARTITION"
+            assert res["zone"] == site[want], name
             assert target["environment_uri"] == site["ENVIRONMENT_URI"]
 
 
@@ -428,7 +471,7 @@ def test_every_value_is_defined():
     source = _BUILD.read_text(encoding="utf-8")
     undeclared = meta.find_undeclared_variables(_cli_env().parse(source))
     undeclared = {v for v in undeclared if "_must_" not in v and "_needs_" not in v}
-    defined = set(_yaml(_PARAMS)) | set(_yaml(_SITE))
+    defined = set(_yaml(_PARAMS)) | set(_yaml(_SITE)) | set(_yaml(_CATALOG))
     assert undeclared <= defined, sorted(undeclared - defined)
 
 
@@ -446,15 +489,9 @@ def test_site_and_experiment_are_separate():
 def test_no_site_values_in_parameters():
     bad = re.compile(r"(^|[\s\"'])/[a-z]|://|\b[AH]100\b|\bH200\b|\.org\b|\.com\b")
     for key, value in _yaml(_PARAMS).items():
-        if key == "EVAL_CATALOG":
-            continue
         assert not bad.search(str(value)), (key, value)
 
 
-@pytest.mark.xfail(
-    reason="sage and bfcl steps are not in this repository; the recipe moves to steps/eval (#664)",
-    strict=True,
-)
 def test_config_keys_exist_in_step_schemas(tmp_path):
     for rendered in _all_renders(tmp_path):
         for name, target in _targets(rendered).items():
