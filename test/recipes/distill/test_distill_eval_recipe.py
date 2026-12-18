@@ -312,7 +312,7 @@ def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
 def _places(rendered):
     """Every directory an eval or results target is told to write to."""
     out = []
-    for name, target in _targets(rendered).items():
+    for target in _targets(rendered).values():
         cfg = _step(target)["config"]
         if "output_root" in cfg:
             out.append(f"{cfg['output_root']}/{cfg['run_name']}")
