@@ -64,6 +64,19 @@ class TestNoSetup:
 """
 
 
+# Appended to _PYTEST_FILE: one decorated test function and one plain test.
+_PYTEST_FUNCTIONS = """
+
+@requires_templated_env("skypilot-slurm")
+def test_decorated_function():
+    pass
+
+
+def test_plain():
+    pass
+"""
+
+
 @requires_templated_env(_NAME)
 class _Decorated:
     """A test class whose setup records that it ran."""
@@ -174,20 +187,79 @@ def test_skip_message_points_at_an_old_layout_copy(empty_home: Path) -> None:
     assert str(old) in message
 
 
+def _mark_names(test: object) -> list[str]:
+    """The names of the marks pytest stored on a test class or function.
+
+    Args:
+        test: The decorated class or function.
+
+    Returns:
+        The ``pytestmark`` names, in order.
+    """
+    return [mark.name for mark in getattr(test, "pytestmark", [])]
+
+
+def test_decorator_marks_classes_and_functions_templated_cluster() -> None:
+    """The decorator applies ``templated_cluster`` to a class and to a function."""
+    assert "templated_cluster" in _mark_names(_Decorated)
+    assert "templated_cluster" in _mark_names(_NoSetup)
+    assert "templated_cluster" in _mark_names(_decorated_func)
+
+
+@pytest.fixture(name="marked_pytester")
+def fixture_marked_pytester(pytester: pytest.Pytester) -> pytest.Pytester:
+    """A pytester whose ini registers the ``templated_cluster`` mark.
+
+    The decorator applies that mark, so the inner pytest runs with
+    ``--strict-markers`` in the tests below.
+
+    Returns:
+        The pytester.
+    """
+    pytester.makeini(
+        "[pytest]\nmarkers =\n    templated_cluster: a templated-cluster test\n"
+    )
+    return pytester
+
+
+def _run_strict(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
+    """Run the inner pytest with unknown marks as errors.
+
+    Args:
+        pytester: The pytester holding the test file.
+        *args: More pytest arguments.
+
+    Returns:
+        The run's result.
+    """
+    return pytester.runpytest("-p", "no:cacheprovider", "--strict-markers", *args)
+
+
+def test_pytest_selects_decorated_tests_by_the_mark(
+    marked_pytester: pytest.Pytester, empty_home: Path
+) -> None:
+    """``-m templated_cluster`` selects every decorated test, the plain one is not."""
+    marked_pytester.makepyfile(_PYTEST_FILE + _PYTEST_FUNCTIONS)
+    selected = _run_strict(marked_pytester, "-m", "templated_cluster")
+    selected.assert_outcomes(skipped=4, deselected=1)
+    rest = _run_strict(marked_pytester, "-m", "not templated_cluster")
+    rest.assert_outcomes(passed=1, deselected=4)
+
+
 def test_pytest_runs_decorated_classes_when_rendered(
-    pytester: pytest.Pytester, rendered_home: Path
+    marked_pytester: pytest.Pytester, rendered_home: Path
 ) -> None:
     """Through pytest, each class's own setup_method gets the arguments it declares."""
-    pytester.makepyfile(_PYTEST_FILE)
-    pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(passed=3)
+    marked_pytester.makepyfile(_PYTEST_FILE)
+    _run_strict(marked_pytester).assert_outcomes(passed=3)
 
 
 def test_pytest_skips_decorated_classes_when_not_rendered(
-    pytester: pytest.Pytester, empty_home: Path
+    marked_pytester: pytest.Pytester, empty_home: Path
 ) -> None:
     """Through pytest, every decorated class skips at setup."""
-    pytester.makepyfile(_PYTEST_FILE)
-    pytester.runpytest("-p", "no:cacheprovider").assert_outcomes(skipped=3)
+    marked_pytester.makepyfile(_PYTEST_FILE)
+    _run_strict(marked_pytester).assert_outcomes(skipped=3)
 
 
 def _render_slurm(tmp_path: Path, **overrides: str) -> dict:

@@ -388,16 +388,16 @@ from libgbtest.constants import extended_testing_only
 from libgbtest.hfpush import HfPushCleanupMixin    # only when the fixture has hf:// outputs
 # + the cluster's gate import from clusters.md
 
-pytestmark = pytest.mark.skypilot_integration      # templated cluster: also pytest.mark.templated_cluster
+pytestmark = pytest.mark.skypilot_integration      # templated_cluster comes from @requires_templated_env
 
 
 @extended_testing_only
 @pytest.mark.skipif(not <gate>(), reason="<infra> not reachable (run: make test-setup)")
 # kube instead: @KUBE_XDIST_GROUP above, and
 #   @pytest.mark.skipif(not kind_cluster_reachable(), reason=kind_skip_reason())
-# slurm-templated: @requires_templated_env("skypilot-slurm") only (it also skips in SPS
-#   CI). It keeps skypilot_integration, which forbids any other xdist_group
-#   (UsageError under --dist=loadgroup).
+# slurm-templated: @requires_templated_env("skypilot-slurm") only (it applies the
+#   templated_cluster marker and also skips in SPS CI). It keeps skypilot_integration,
+#   which forbids any other xdist_group (UsageError under --dist=loadgroup).
 # HfPushCleanupMixin first: it names each hf:// output per run, checks it landed on the
 # Hub, and deletes it afterwards. Drop it when the step has no outputs.
 class Test<Env><Cluster><Name>(HfPushCleanupMixin, AbstractYamlBuildRunnerTest):
