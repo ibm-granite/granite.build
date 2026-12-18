@@ -656,3 +656,18 @@ def test_git_command_is_killed_at_git_timeout(monkeypatch):
         and seen["env"]["GIT_TERMINAL_PROMPT"] == "0"
     )
     assert "--git-timeout" in exc.value.message and "s3cr3t" not in exc.value.message
+
+
+def test_warns_when_snapshot_was_edited_in_place(env):
+    """gb environment create/remove mark the snapshot; re-snapshotting drops those edits."""
+    import datetime
+
+    from gbserver.storage.stored_space import RepoSnapshot
+
+    uri = "git+ssh://github.example.com/org/gbspace-x.git@gbspace-config"
+    edited = RepoSnapshot(modified_time=datetime.datetime(2026, 12, 1))
+    env.storage.rows["x"] = StoredSpace(name="x", git_repo_uri=uri, space=edited)
+    result = _run(env)
+    assert result.exit_code == 0, result.output
+    assert "edited in place" in result.output
+    assert env.storage.rows["x"].space.modified_time is None

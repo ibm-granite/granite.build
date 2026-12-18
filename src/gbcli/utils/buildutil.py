@@ -4,14 +4,82 @@ import functools
 import json
 import logging
 import os
+import re
+from typing import List
 
 import yaml
-from jinja2 import StrictUndefined, Template
+from jinja2 import Environment, StrictUndefined, Template
+from jinja2.exceptions import UndefinedError
 from jsonpatch import apply_patch
 
 from gbcli.utils.gbconstants import BUILD_PARAMETERS_APPLIED_FILE
 
 logger = logging.getLogger(__name__)
+
+
+def render_parameters(contents: str, params_dict: dict) -> str:
+    """Render ``$${NAME}`` parameter placeholders in a yaml template.
+
+    Uses the build.yaml parameter syntax: ``$${NAME}`` variables and ``<% %>``
+    blocks. Plain ``{{ }}`` is left untouched for gbserver's runtime templating.
+    Has no side effects. The compiled template is cached on ``contents``
+    (``_build_template``), so rendering the same text again only re-renders it.
+
+    Args:
+        contents: The template text.
+        params_dict: Parameter values; nested dicts are reachable with dots
+            (``$${a.b}``).
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        jinja2.exceptions.UndefinedError: A referenced parameter has no value.
+        jinja2.exceptions.TemplateSyntaxError: The template is malformed.
+    """
+    return _build_template(contents).render(params_dict)
+
+
+# "'NAME' is undefined": the message StrictUndefined raises for a missing
+# top-level parameter.
+_UNDEFINED_NAME = re.compile(r"^'([^']+)' is undefined$")
+
+
+def undefined_parameters(
+    contents: str, params_dict: dict, limit: int = 100
+) -> List[str]:
+    """Name the top-level parameters a template's render needs but lacks.
+
+    Renders repeatedly, giving each missing name found a placeholder, so only
+    parameters the render reaches count: one used under ``| default(...)``, in
+    a false ``<% if %>`` or after a short-circuiting ``and`` is optional.
+
+    Args:
+        contents: The template text.
+        params_dict: Parameter values available to it.
+        limit: Stop after naming this many.
+
+    Returns:
+        The missing names, in the order the render met them (empty when it
+        renders). A missing nested key (``$${a.b}`` with ``a`` set) is not
+        named; the render's own error describes it.
+
+    Raises:
+        jinja2.exceptions.TemplateSyntaxError: The template is malformed.
+    """
+    trial = dict(params_dict)
+    missing: List[str] = []
+    while len(missing) < limit:
+        try:
+            render_parameters(contents, trial)
+            break
+        except UndefinedError as e:
+            match = _UNDEFINED_NAME.match(str(e))
+            if match is None or match.group(1) in trial:
+                break
+            missing.append(match.group(1))
+            trial[match.group(1)] = ""
+    return missing
 
 
 @functools.lru_cache(maxsize=16)
@@ -29,8 +97,12 @@ def _build_template(contents: str) -> Template:
     :raises jinja2.exceptions.TemplateSyntaxError: when ``contents`` is not a valid
         template (not cached, so a fixed file compiles again).
     """
-    return Template(
-        contents,
+    return _parameters_env().from_string(contents)
+
+
+def _parameters_env() -> Environment:
+    """The Jinja environment for build/environment parameter templates."""
+    return Environment(
         undefined=StrictUndefined,
         variable_start_string="$${",
         variable_end_string="}",
@@ -45,8 +117,9 @@ def apply_parameters(contents, params, params_from_file, build_folder_path):
     The parameters are ``params_from_file`` with each ``params`` entry
     (``name=xyz``, ``name0.name1=abc``, ...) applied over it; when there are any,
     they are also written to ``BUILD_PARAMETERS_APPLIED_FILE`` in
-    ``build_folder_path``. The compiled template is cached on ``contents``
-    (``_build_template``), so rendering the same text again only re-renders it.
+    ``build_folder_path``. It renders with ``render_parameters``, whose compiled
+    template is cached on ``contents`` (``_build_template``), so rendering the same
+    text again only re-renders it.
 
     :param contents: the build file's text.
     :param params: ``key=value`` overrides; a dotted key sets a nested value.
@@ -60,19 +133,15 @@ def apply_parameters(contents, params, params_from_file, build_folder_path):
     :raises Exception: when a ``params`` entry is not ``key=value``, or a dotted key
         runs through a value that is not a mapping.
     """
-    template = _build_template(contents)
     params_dict = parse_params(params, params_from_file)
-    try:
-        params_replacement = template.render(params_dict)
-        if len(params_dict) > 0:
-            params_applied_path = os.path.join(
-                build_folder_path, BUILD_PARAMETERS_APPLIED_FILE
-            )
-            with open(params_applied_path, "w", encoding="utf-8") as f:
-                f.write(yaml.safe_dump(params_dict))
-        return params_replacement
-    except Exception as e:
-        raise e
+    params_replacement = render_parameters(contents, params_dict)
+    if len(params_dict) > 0:
+        params_applied_path = os.path.join(
+            build_folder_path, BUILD_PARAMETERS_APPLIED_FILE
+        )
+        with open(params_applied_path, "w", encoding="utf-8") as f:
+            f.write(yaml.safe_dump(params_dict))
+    return params_replacement
 
 
 def parse_params(params, params_from_file):

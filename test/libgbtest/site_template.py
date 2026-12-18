@@ -3,21 +3,16 @@
 """The shared SkyPilot-on-SLURM environment template, for the recipe site tests.
 
 configurations/templates/environments/skypilot-slurm/environment.yaml is rendered from a private
-parameter file by make templated-envs (scripts/setup-templated-envs.sh, which runs
-scripts/render-env.sh per template). example-parameters.yaml beside it has a
-fake value for every key. Each recipe that runs on it ships a site.example.yaml
-holding only the recipe's own keys, and a test that renders the template from its
-example parameters and scans the recipe for site-specific tokens. These helpers are
-what those tests share: the paths, the renderer run as render-env.sh runs
-it, the template's keys and the leak guard.
+parameter file by make templated-envs (`gb environment render-templates --local`).
+example-parameters.yaml beside it has a fake value for every key. Each recipe that
+runs on it ships a site.example.yaml holding only the recipe's own keys, and a test
+that renders the template from its example parameters and scans the recipe for
+site-specific tokens. These helpers are what those tests share: the paths, the
+renderer `gb environment` uses (in-process), the template's keys and the leak guard.
 """
 
-import os
 import pathlib
 import re
-import shutil
-import subprocess
-import sys
 from typing import List, Set
 
 import jinja2
@@ -32,7 +27,6 @@ SLURM_TEMPLATE = (
     / "skypilot-slurm"
     / "environment.yaml"
 )
-RENDER_ENV_TEMPLATE = REPO_ROOT / "scripts" / "render_env_template.py"
 # The templated environments (make templated-envs): one directory per template,
 # TEMPLATES_DIR/<name>/, holding environment.yaml, example-parameters.yaml and any
 # files copied beside the rendered environment (e.g. a steps/ directory).
@@ -62,21 +56,33 @@ _VALUE = re.compile(r"\$\$\{\s*([A-Za-z_][A-Za-z0-9_]*)")
 _LOOP_VAR = re.compile(r"<%-?\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b")
 
 
-def render(site_path, out_path, template=SLURM_TEMPLATE) -> subprocess.CompletedProcess:
-    """scripts/render_env_template.py TEMPLATE SITE OUT, as a subprocess."""
-    return subprocess.run(
-        [
-            sys.executable,
-            str(RENDER_ENV_TEMPLATE),
-            str(template),
-            str(site_path),
-            str(out_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "GBSERVER_MODE": "standalone"},
+def render(site_path, out_path, template=SLURM_TEMPLATE) -> str:
+    """Render ``template`` from ``site_path`` into ``out_path``, as `gb environment` does.
+
+    In-process, through ``gbcli.services.service_environment.environment_generate``:
+    the build.yaml parameter syntax, a missing parameter named, and the result
+    validated as an environment. Written owner-only (0600).
+
+    Args:
+        site_path: The parameter file.
+        out_path: Where to write the rendered environment.yaml.
+        template: The template file.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        gbcli.utils.generateutil.GenerateError: The template does not render
+            (e.g. a parameter has no value, which the message names).
+    """
+    from gbcli.services.service_environment import environment_generate
+    from gbcli.utils.generateutil import write_generated
+
+    text = environment_generate(str(template), [str(site_path)])
+    write_generated(
+        text, str(out_path), [str(template), str(site_path)], overwrite=True
     )
+    return text
 
 
 def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
@@ -97,22 +103,20 @@ def render_templated_env(name: str, dest: pathlib.Path) -> pathlib.Path:
     Raises:
         RuntimeError: If the template does not render.
     """
+    from gbcli.services.service_environment_templates import copy_template_extras
+    from gbcli.utils.generateutil import GenerateError
+
     src = TEMPLATES_DIR / name
     dest.mkdir(parents=True, exist_ok=True)
-    proc = render(
-        src / EXAMPLE_PARAMETERS_FILE,
-        dest / TEMPLATE_FILE,
-        template=src / TEMPLATE_FILE,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"cannot render {name}: {proc.stderr.strip()}")
-    for entry in src.iterdir():
-        if entry.name in (TEMPLATE_FILE, EXAMPLE_PARAMETERS_FILE):
-            continue
-        if entry.is_dir():
-            shutil.copytree(entry, dest / entry.name, dirs_exist_ok=True)
-        else:
-            shutil.copy2(entry, dest / entry.name)
+    try:
+        render(
+            src / EXAMPLE_PARAMETERS_FILE,
+            dest / TEMPLATE_FILE,
+            template=src / TEMPLATE_FILE,
+        )
+    except GenerateError as e:
+        raise RuntimeError(f"cannot render {name}: {e}") from e
+    copy_template_extras(src, dest)
     return dest
 
 

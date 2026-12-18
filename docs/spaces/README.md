@@ -224,6 +224,15 @@ out docs, images and other files builds don't resolve. It then:
 - records each snapshot's source repo (normalized to `https://host/org/repo`), branch, commit,
   and the `base_uris` entry it was taken for.
 
+`gb environment create` and `gb environment remove` can change a database-stored space's
+environments without git: they edit the stored space snapshot (never a `base_uris` one) and mark
+it as edited in place. Re-taking the snapshot replaces it from the repo and drops those edits;
+`gbserver space-snapshot` warns when that is about to happen. Commit an environment to the space
+repo to keep it. See
+[Creating environments](../environments/README.md#creating-environments-gb-environment); the
+same commands work on a `file://` space (`gbserver standalone --space-dir`), but not on a
+git-backed one.
+
 The snapshots are kept in the row's `json` column: `space`, and `base_uris`, a list aligned with
 `space.yaml`'s `base_uris` (`null` where an entry is not snapshotted). Each holds `archive` (a
 base64-encoded zip, like a build's `build_archive`), `source_uri`, `source_ref`, `source_commit`,

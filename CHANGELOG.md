@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gb environment` (#824, #831)**: `generate` renders an `environment.yaml` from a template
+  and parameter files; `create (--local | --remote --space <name>)` adds one to your GB home's
+  assets (no server) or to a space through gbserver; `render-templates` renders every
+  environment template with a parameter file and creates each, the same two ways; `remove`,
+  `list` and `describe` manage a space's environments. `make templated-envs` now runs
+  `gb environment render-templates --local`.
+
 - **`/licenses` in the published images (#948)**: every image published to
   `quay.io/granitebuild` (the step images, the eval bases and the autotunex CUDA base)
   carries `/licenses` with the project `LICENSE`, a `NOTICE` that collects the notice files
@@ -1118,6 +1125,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads when `model` is not bound, so it stays as a real default with no warning.
 
 ### Removed
+
+- **`scripts/setup-templated-envs.sh`, `scripts/render-env.sh`, `scripts/render_env_template.py`
+  and `scripts/set_site_key.py`**, replaced by `gb environment` (see above). `make
+  templated-envs` no longer moves a pre-#886 GB home (it warns); the AWS recipe's
+  `setup-local-space.sh` still does. A one-off environment is `gb environment generate -o`
+  then `create --local` (or `--remote --space` for a shared server); name its URI with
+  `--param ENVIRONMENT_URI=...` instead of the old write-back into the site file.
 
 - **SkyPilot-LSF (part of #943, #741)**: every `recipes/granite4-350m/lsf/` recipe (the SFT,
   RL and eval recipes, `bcb-server` and `export-results`), the `skypilot-lsf` environment

@@ -70,8 +70,7 @@ def _render_with(params: Dict[str, Any], tmp_path: Path) -> Dict[str, Any]:
     site = tmp_path / "lsf.yaml"
     site.write_text(yaml.safe_dump(params), encoding="utf-8")
     out = tmp_path / "environment.yaml"
-    proc = render(site, out, template=_TEMPLATE)
-    assert proc.returncode == 0, proc.stderr
+    render(site, out, template=_TEMPLATE)
     return yaml.safe_load(out.read_text(encoding="utf-8"))
 
 

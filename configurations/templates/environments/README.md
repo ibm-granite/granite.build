@@ -28,21 +28,53 @@ Each template directory holds:
 
    ```bash
    make templated-envs ENV_PARAMS_DIR=<dir>
+   # the same as: gb environment render-templates --local --env-params-dir <dir>
    ```
 
-   For each template with a parameter file, this writes
+   No server is involved. For each template with a parameter file, this renders it (as
+   `gb environment generate` does: a missing key is named, and the result is checked as an
+   environment) and writes
    `$GB_HOME/configurations/assets/home/environments/<name>/environment.yaml` (plus the template
    directory's other contents beside it, but not `example-parameters.yaml`). `$GB_HOME` is
    `$GB_HOME_DIR`, or `~/.granite.build`, made absolute the way gbserver does: a leading `~` is
    expanded, and a relative `GB_HOME_DIR` is taken against the current directory. A template
-   without a parameter file is skipped, and a parameter file without a template is reported. It
-   is safe to re-run, and you should, after editing a parameter file or pulling a change to a
-   template.
+   without a parameter file is skipped, and a parameter file without a template is reported. If
+   any template doesn't render, nothing is written. It is safe to re-run, and you should, after
+   editing a parameter file or pulling a change to a template. Add `--dry-run` to render and
+   check without writing.
 3. **Define the secrets** the parameter files name (for example the SSH key secret) in the space
    you run builds in. See
    [Secrets in `cluster_ssh_configs`](../../../docs/environments/skypilot-slurm.md#secrets-in-cluster_ssh_configs).
    The native `lsf` template's `SSH_KEY_SECRET` must be a secret: unlike the SkyPilot
    templates, it has no key-file option.
+
+## Shared or db-backed spaces
+
+`make templated-envs` serves **local** spaces only: the `$GB_HOME` base it writes through works
+only in a space loaded from a `file://` directory. To put the rendered environments into one
+space on a gbserver, a shared or db-backed one included, render them and create them there:
+
+```bash
+gb environment render-templates --remote --space <space> --env-params-dir <dir> [--context <ctx>]
+```
+
+Each becomes `space://environments/<name>` in that space, replacing an earlier one. The server
+is the CLI context's (`--context`, `GB_CONTEXT`, `GBSERVER_HOST`, or `current-context`), and
+creating needs space admin. A git-backed space is refused: commit the rendered environment to
+its repository instead. The command then names the space variables to point at the results,
+for example `SKYPILOT_SLURM_ENVIRONMENT_URI: space://environments/skypilot-slurm` (set them in
+the space's `space.yaml`; no API sets them). A template's other files (e.g. `steps/`) are not
+uploaded.
+
+For one environment, render it and create it yourself:
+
+```bash
+gb environment generate -f my-template.yaml --param-file <site> -o ~/my-env.yaml
+gb environment create --local -f ~/my-env.yaml --path skypilot-local/mine   # space://home/environments/skypilot-local/mine
+gb environment create --remote --space <space> -f ~/my-env.yaml --path mine  # space://environments/mine
+```
+
+A build then names it with `--param ENVIRONMENT_URI=<uri>` (or a parameter-file line).
 
 ## How builds find them
 
@@ -73,11 +105,10 @@ build.
 
 Before #886 the GB home kept the rendered environments in `$GB_HOME/local-space/overlay/` and
 the standalone space in `$GB_HOME/local-space/space.yaml`. Nothing reads that directory now.
-The setup scripts (`make templated-envs`, the granite-switch AWS `setup-local-space.sh`, and
-`scripts/render-env.sh` when it writes into the GB home, not with `--out`) move it for you
-before they render. `make templated-envs` does so only once it has a template to render. Each
-step is reported on a line starting `migrate:`, plus a `warning:` line for a shadowed
-environment:
+`make templated-envs` no longer moves it: it warns while the old directory is there. Move it
+yourself, as below. The granite-switch AWS `setup-local-space.sh` still moves it for you before
+it renders, and these steps describe what it does. Each step is reported on a line starting
+`migrate:`, plus a `warning:` line for a shadowed environment:
 
 - Each file and symlink under `overlay/` moves to the same path under
   `$GB_HOME/configurations/assets/`. Where the new layout already has that path, an identical
