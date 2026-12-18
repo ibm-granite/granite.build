@@ -246,6 +246,15 @@ def test_the_kernel_base_installs_the_python_headers_the_kernels_compile_against
     assert "python3.12-dev" in install.split()
 
 
+def test_the_kernel_base_os_upgrade_leaves_the_cuda_toolkit_alone() -> None:
+    # The NVIDIA base enables its CUDA repo, so an unpinned `apt-get upgrade` moves nvcc
+    # to the latest 13.0.x patch and the kernels compile against a different toolkit.
+    install = _instructions(_base_dockerfile())
+    pin = install.index("Pin: origin developer.download.nvidia.com\\nPin-Priority: 99")
+
+    assert pin < install.index("apt-get upgrade") < install.index("rm /etc/apt/preferences.d/")
+
+
 def test_the_kernel_base_installs_the_kernels_runtime_dependencies_from_fm_tunes_lock() -> None:
     # The kernels compile with --no-deps, so without this `import mamba_ssm` (einops,
     # transformers) and `import flash_attn` (einops) fail on the base on its own, which is
