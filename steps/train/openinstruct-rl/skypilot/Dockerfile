@@ -25,7 +25,12 @@
 # vulnerability scan before `make publish-image`. The container runs as root,
 # like the other step images, because SkyPilot's docker runtime requires it (see
 # the end of this file and README.md).
+#
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
 FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 
 FROM nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu22.04@sha256:a99a1860ba8e2916e5c3e73b72ec4c4301653a84586e05bfc9a2aa2d58027e97
 
@@ -45,8 +50,6 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl sudo libxcb1 \
  && apt-get purge -y cuda-nsight-compute-12-8 nsight-compute-2025.1.1 \
  && rm -rf /var/lib/apt/lists/*
-
-COPY --from=uv /uv /uvx /usr/local/bin/
 
 # Managed Python (open-instruct pins python-preference = only-managed) goes under
 # /opt, not root's home: the venv's interpreter is a symlink into it, and the job
@@ -80,7 +83,8 @@ COPY patches/grpo_no_abbrev.py /tmp/grpo_no_abbrev.py
 COPY patches/rm_reward.py /tmp/rm_reward.py
 COPY patches/chat_template_file.py /tmp/chat_template_file.py
 COPY patches/code_auth.py /tmp/code_auth.py
-RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruct/grpo_fast.py \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruct/grpo_fast.py \
  && uv run --no-project --python 3.12 python /tmp/rm_reward.py open_instruct/ground_truth_utils.py \
  && uv run --no-project --python 3.12 python /tmp/chat_template_file.py open_instruct/dataset_transformation.py \
  && uv run --no-project --python 3.12 python /tmp/code_auth.py open_instruct/ground_truth_utils.py \
@@ -105,16 +109,19 @@ RUN uv run --no-project --python 3.12 python /tmp/grpo_no_abbrev.py open_instruc
 # only under --with_tracking, which the step sets false and refuses in args, and
 # the step exports WANDB_MODE=disabled, whose no-op run needs no binary. An
 # accidental start fails loudly (WandbCoreNotAvailableError). aiohttp 3.13.4 fixed
-# GHSA-63hf-3vf5-4wqf (the pin is 3.14.4 now); ray's vendored aiohttp 3.13.2 (its
-# runtime-env agent's) is deleted, so the agent imports the venv's. No clearml (the
-# openinstruct-sft image installs it): this step runs without experiment tracking.
+# GHSA-63hf-3vf5-4wqf (the pin is 3.14.4 now). Ray's runtime-env agent puts its
+# thirdparty_files (aiohttp 3.13.2 and its yarl, multidict, ... ) first on sys.path;
+# all of it is deleted, so the agent imports the venv's aiohttp stack, which the
+# overrides keep consistent. Deleting only aiohttp left yarl 1.22.0 in front of
+# aiohttp 3.14.4, and the raylet died at start. No clearml (the openinstruct-sft
+# image installs it): this step runs without experiment tracking.
 COPY requirements-overrides.txt /tmp/requirements-overrides.txt
-RUN uv sync --frozen \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv sync --frozen \
  && uv pip install --python .venv/bin/python --no-deps --require-hashes \
       -r /tmp/requirements-overrides.txt \
  && rm /tmp/requirements-overrides.txt \
- && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp \
-      .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/aiohttp-*.dist-info \
+ && rm -rf .venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent/thirdparty_files/* \
  && rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core \
  && chmod -R a+rX /opt/open-instruct /opt/uv-python
 
@@ -152,6 +159,14 @@ RUN chmod -R a+rX /opt/openinstruct-rl
 ENV OPEN_INSTRUCT_HOME=/opt/open-instruct \
     OPEN_INSTRUCT_COMMIT=${OPEN_INSTRUCT_COMMIT} \
     PATH=/opt/open-instruct/.venv/bin:${PATH}
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/openinstruct-rl python-tools python-wheels tokenizers python-build-standalone cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Runs as root, like the repo's other step images. SkyPilot's docker runtime sets
 # the container up as root and saves root's environment (HOME=/root) to

@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `list` and `describe` manage a space's environments. `make templated-envs` now runs
   `gb environment render-templates --local`.
 
+- **`/licenses` in the published images (#948)**: every image published to
+  `quay.io/granitebuild` (the step images, the eval bases and the autotunex CUDA base)
+  carries `/licenses` with the project `LICENSE`, a `NOTICE` that collects the notice files
+  its packages ship, a `THIRD_PARTY_LICENSES.md` generated at build time from a Syft scan
+  (same pin as the attached SBOM) and an `EXTRA_NOTICES.md` for what the scan cannot see, and
+  sets `LABEL org.opencontainers.image.licenses="Apache-2.0"`. Each Dockerfile's last step
+  writes it (`steps/scripts/image-support/finalize-image.sh`, passed to the build as the
+  `image-support` build context); see "Licenses in images" in `steps/README.md`. Images get
+  it as they are rebuilt and republished.
 - **`recipes/post-training/` (part of #943)**: four model-agnostic SLURM recipes. `sft`
   trains with `openinstruct-sft` and can evaluate step or epoch rungs while training
   continues; `sft-eval` evaluates a Hub model, a model directory or an earlier run's rungs;
@@ -301,6 +310,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the published step images no longer contain uv (#948).** uv is bind-mounted
+  into the build steps that run it and is not copied into any image published to
+  `quay.io/granitebuild`, so `uv` (and `uvx`) in a container from a newer tag fails with
+  "command not found". A job that needs uv in the container installs it first. In the repo,
+  the openinstruct `make scan-image` targets list the venv's packages with
+  `steps/train/shared/venv_freeze.py`, the in-image `uv pip check` tests mount the
+  Dockerfile's uv image, and the distill `make test-in-image` installs pytest on the host.
 - **HF-push build tests need `GBTEST_HF_PUSH_ORG`**: build tests that push datasets to the
   Hugging Face Hub no longer default their target org to a fixed one in the repo. The
   `GBTEST_HF_PUSH_ORG` environment variable is now required to run them, and they skip with a
@@ -1080,6 +1096,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- **fm-tune `--fleet` values `ccc-a100`, `bv-h100` and `bv-h200` (#1018).** The fleets are
+  now named by hardware rather than by site: `a100-1rail` (the new default), `h100-8rail` and
+  `h200-8rail`. The old names, and the earlier `a100` and `h100`, still select the same rails
+  and GPU model and log a deprecation warning. They will be removed in the next release.
 - **`gb build --parameters-path`, in favor of `--param-file` (#663).** The option now adds a
   layer instead of naming the one parameters file, and `--param-file` pairs with `--param`.
   `--parameters-path` still works on `start`, `validate` and `describe` as an alias, and the two
@@ -1219,6 +1239,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gb build restart` feeds a reused target's output to a downstream target that re-runs
+  (#907).** A restart reuses the targets that already succeeded and runs the rest in a fresh
+  runner, so nothing pushes a reused target's output in that run. A downstream target that
+  pulled it then failed at once with a bare `KeyError` naming the output's URI, for example
+  `train` after `prepare` succeeded and `train` hit a transient failure. A reused target's
+  outputs are now marked available (`Environment.mark_asset_available`, which literal-URI inputs
+  also use), and a pull of an asset nothing produced or marked fails with a clear error instead.
+  A two-target restart test covers it (`test_buildrunner_restart_downstream.py`).
 - **The bird, ifbench and nemoskills eval images no longer ship compute-eval's problem sets
   (#947)**: nemo-skills depends on compute-eval, whose wheel force-includes its problem sets
   (`compute_eval/releases/`) under the NVIDIA Evaluation Dataset License, which bars
@@ -1611,7 +1639,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version; `make overrides` regenerates it. `litellm` moves to 1.100.4 (GHSA-g5ff-637f-6q2m,
   GHSA-7hp6-4w63-5g45, GHSA-3cv6-jpf6-8222), with `openai`, `boto3` and `pydantic-settings`
   at the versions it needs; `aiohttp` to 3.14.4 and `cryptography` to 50.0.0 (twelve and
-  three HIGH advisories); and the `opentelemetry` packages to the versions wandb 0.31.2 needs.
+  three HIGH advisories); `PyJWT` to 2.15.0 (GHSA-x33g-cr3x-6449); and the `opentelemetry`
+  packages to the versions wandb 0.31.2 needs.
   `make scan-image` also fails on a fixable HIGH outside `scan-ignore` and a reviewed
   `scan-baseline` of the existing backlog (#567). New tags `oi-v0.3.0-15` (SFT) and
   `oi-v0.3.0-7` (RL). Step images record their source commit in the

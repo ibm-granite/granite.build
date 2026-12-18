@@ -12,7 +12,8 @@ nltk==3.10.4
 # 1.100.4: the first release with GHSA-7hp6-4w63-5g45 (HIGH) fixed, which also
 # has GHSA-g5ff-637f-6q2m (HIGH) and GHSA-3cv6-jpf6-8222 (moderate) fixed.
 litellm==1.100.4
-PyJWT==2.14.0
+# 2.15.0: GHSA-x33g-cr3x-6449 (PYSEC-2026-4183 scores it HIGH) is fixed.
+PyJWT==2.15.0
 Authlib==1.9.5
 fastmcp==3.2.0
 anyio==4.14.2

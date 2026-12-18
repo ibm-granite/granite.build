@@ -10,7 +10,9 @@
 #
 # Build from autotunex/ (the build context), not from this directory:
 #
-#   docker build --platform linux/amd64 -f docker/cuda-base/Dockerfile -t <ref> .
+#   docker build --platform linux/amd64 \
+#     --build-context image-support=../steps/scripts/image-support \
+#     -f docker/cuda-base/Dockerfile -t <ref> .
 #
 # `make publish-base-image` does that and pushes it under a tag that is never
 # reused. The autotunex/Dockerfile pins the published image by digest.
@@ -27,6 +29,9 @@
 # built for CUDA 13.0, the kernels compile with its nvcc, and deepspeed JIT-compiles
 # its ops at runtime in the image built on top.
 ARG CUDA_BASE=docker.io/nvidia/cuda:13.0.0-devel-ubuntu24.04@sha256:1e8ac7a54c184a1af8ef2167f28fa98281892a835c981ebcddb1fad04bdd452d
+# Syft is bind-mounted into the last step, which writes /licenses; it is not in the
+# image.
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 FROM ${CUDA_BASE}
 
 # python3.12 specifically, to match the CPU stage of the autotunex/Dockerfile. Ubuntu
@@ -102,7 +107,7 @@ RUN pip install --no-cache-dir uv==0.13.7 \
 COPY src/fm-tune/pyproject.toml src/fm-tune/uv.lock /opt/kernel-deps/
 RUN pip install --no-cache-dir uv==0.13.7 \
     && cd /opt/kernel-deps \
-    && uv export --frozen --no-hashes --no-emit-project --extra full -o constraints.txt \
+    && uv export --frozen --no-cache --no-hashes --no-emit-project --extra full -o constraints.txt \
     && uv pip install --no-cache --python "$(command -v python)" -c constraints.txt \
         --only-binary flash-attn --only-binary mamba-ssm --only-binary causal-conv1d \
         einops packaging ninja triton transformers \
@@ -113,3 +118,12 @@ RUN pip install --no-cache-dir uv==0.13.7 \
 # base whose torch differs from fm-tune's pin (an ABI mismatch would only show up
 # as an ImportError at runtime). The image is linux/amd64 only.
 ENV AUTOTUNEX_KERNEL_BASE_TORCH=2.11.0
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed. An
+# image built FROM this base inherits /licenses, which then describes this base only.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh autotunex/cuda-base python-tools python-wheels tokenizers cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"

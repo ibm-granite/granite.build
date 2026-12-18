@@ -544,6 +544,82 @@ oras discover quay.io/granitebuild/steps/aux/hf-export:<tag>   # lists the SBOM'
 oras pull quay.io/granitebuild/steps/aux/hf-export@<sbom-digest>  # writes sbom.spdx.json
 ```
 
+### Licenses in images
+
+Every image the repo publishes carries `/licenses` (#948), written at build time:
+
+- `LICENSE`: the project's Apache-2.0 license;
+- `NOTICE`: the project header, then the NOTICE file of every package in the image that
+  ships one (Apache-2.0 section 4(d));
+- `THIRD_PARTY_LICENSES.md`: every package [syft](https://github.com/anchore/syft) finds
+  in the finished image (Debian/Ubuntu packages, Python packages and the other
+  ecosystems syft knows), with its declared license and where its license text is in
+  the image, then the packages that have no license text in the image;
+- `EXTRA_NOTICES.md`: hand-kept notes for what a package scan cannot see or name.
+
+The Dockerfile's last root step writes it with
+[`scripts/image-support/finalize-image.sh`](scripts/image-support/finalize-image.sh),
+then labels the image `org.opencontainers.image.licenses="Apache-2.0"` (the project's
+own license; `/licenses` lists the licenses of everything else in the image):
+
+```dockerfile
+FROM ghcr.io/anchore/syft:<SYFT_PIN> AS syft
+...
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh <image-name> <notices>...
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+```
+
+The script scans the image's filesystem with syft and runs
+[`make_licenses.py`](scripts/image-support/make_licenses.py) over the scan (stdlib
+Python, so the image needs a `python3` on `PATH` at that point). syft and the scripts are
+bind-mounted, so neither stays in the image. `image-support` is a named build context,
+`scripts/image-support/`, which the Makefiles pass (`--build-context
+image-support=...`); a build by hand must pass it too. Named build contexts need podman
+4.3 or later, or docker with BuildKit.
+
+- **Nothing after it.** The step scans what is installed, so no `RUN`, `COPY` or `ADD`
+  may follow it in the final stage; only metadata (`ENV`, `USER`, `WORKDIR`,
+  `ENTRYPOINT`, ...).
+- **The syft pin** is the SBOM's (`SYFT_PIN` in
+  [`scripts/publish-sbom.sh`](scripts/publish-sbom.sh)), so `/licenses` and the
+  attached SBOM agree; bump both together.
+- **Notices.** `EXTRA_NOTICES.md` is the files the step names
+  (`scripts/image-support/notices/<name>.md`, a few `##` sections each, shared between
+  images): `python-tools` (launchers and test data inside Python packages),
+  `python-wheels` (wheels with no license name, and what some wheels bundle: FFmpeg,
+  Ray's Java jar, data files), `tokenizers`, `python-build-standalone` (its CPython
+  builds), `python-official-image` (the official `python` image's CPython), `cuda` (an
+  NVIDIA CUDA base), `eval` (the granite-evals images) and `olmes` (the olmes image's
+  OLMES tree and MultiPL-E toolchains). When a new image's
+  `THIRD_PARTY_LICENSES.md` lists a package without a license text that needs
+  explaining, add a section or a file.
+- **The test.** `test/unit/asset/test_image_support.py` checks each published
+  Dockerfile's wiring. A new Dockerfile goes in its `PUBLISHED` list, or in
+  `UNPUBLISHED` with the reason it is not published.
+- **Images built on top of one.** An image built `FROM` a published image inherits its
+  `/licenses` and its license label, which then describe the base only, so a published
+  one runs the step itself. The eval family images do, on the shared eval bases
+  (`eval/images/base/`, also published): the step overwrites the base's files in place
+  rather than removing the directory, which would leave an overlay whiteout. The
+  autotunex images built on the CUDA base (`autotunex/Dockerfile`) are local only.
+
+**uv is not in the images.** Its binary bundles hundreds of Rust crates whose license
+notices it does not carry, and no step runs it at run time, so the Dockerfiles mount
+it into the steps that run it instead of copying it in:
+
+```dockerfile
+FROM ghcr.io/astral-sh/uv:<version>@sha256:<digest> AS uv
+...
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv sync --locked
+```
+
+Whoever needs uv in a container installs it
+([uv's installation guide](https://docs.astral.sh/uv/getting-started/installation/)).
+
 ### A custom image-based step's image repository
 
 Each custom image-based step has its own image repository,

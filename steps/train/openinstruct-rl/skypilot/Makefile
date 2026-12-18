@@ -26,8 +26,8 @@ include ../../../common.mk
 # per line, an expiry, and the package URLs it is accepted in).
 #   * trivy over the built image, with scan-ignore turned into trivy's YAML ignore file
 #     by steps/eval/scripts/trivy-ignore.py (which keeps each entry's package scope);
-#   * osv-scanner over the image venv's Python packages (`uv pip freeze` out of the
-#     image), gated by steps/train/distill/images/osv-gate.py with the same scan-ignore.
+#   * osv-scanner over the image venv's Python packages (listed out of the image by
+#     steps/train/shared/venv_freeze.py), gated by steps/train/distill/images/osv-gate.py with the same scan-ignore.
 # Both scanners run as pinned containers; trivy's database is cached under SCAN_CACHE.
 SCAN_IGNORE   ?= $(CURDIR)/scan-ignore
 SCAN_SEVERITY ?= CRITICAL
@@ -36,6 +36,9 @@ SCAN_SEVERITY ?= CRITICAL
 # `make scan-baseline` rewrites the file from a scan; review its diff.
 SCAN_BASELINE ?= $(CURDIR)/scan-baseline
 BASELINE_GEN  := $(CURDIR)/../../shared/scan_baseline.py
+# The venv's packages for osv-scanner, printed by the venv's python: the image has no
+# uv or pip to `pip freeze` with.
+VENV_FREEZE   := $(CURDIR)/../../shared/venv_freeze.py
 SCAN_CACHE    ?= $(HOME)/.cache/gb-image-scan
 TRIVY_TIMEOUT ?= 30m
 TRIVY_IMAGE   ?= ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
@@ -80,7 +83,7 @@ scan-image:
 	esac; \
 	echo "[scan] osv-scanner over the image venv's Python packages"; \
 	mkdir -p "$$d/src"; \
-	$(DOCKER) run --rm --entrypoint /usr/local/bin/uv $(IMAGE_REF) pip freeze --python /opt/open-instruct/.venv/bin/python \
+	$(DOCKER) run --rm -v "$(VENV_FREEZE):/tmp/venv_freeze.py:ro,Z" --entrypoint /opt/open-instruct/.venv/bin/python $(IMAGE_REF) /tmp/venv_freeze.py \
 		> "$$d/src/requirements.txt" || exit 1; \
 	echo "[scan] $$(wc -l < "$$d/src/requirements.txt") packages"; \
 	$(DOCKER) run --rm -v "$$d/src:/scan/src:ro,Z" $(OSV_IMAGE) scan source --no-resolve \
@@ -110,7 +113,7 @@ scan-baseline:
 		--ignorefile /scan/trivy-ignore.yaml --severity HIGH --ignore-unfixed \
 		--format json --output /scan/trivy.json || exit 1; \
 	mkdir -p "$$d/src"; \
-	$(DOCKER) run --rm --entrypoint /usr/local/bin/uv $(IMAGE_REF) pip freeze --python /opt/open-instruct/.venv/bin/python \
+	$(DOCKER) run --rm -v "$(VENV_FREEZE):/tmp/venv_freeze.py:ro,Z" --entrypoint /opt/open-instruct/.venv/bin/python $(IMAGE_REF) /tmp/venv_freeze.py \
 		> "$$d/src/requirements.txt" || exit 1; \
 	$(DOCKER) run --rm -v "$$d/src:/scan/src:ro,Z" $(OSV_IMAGE) scan source --no-resolve \
 		--lockfile requirements.txt:/scan/src/requirements.txt --format json > "$$d/osv.json"; rc=$$?; \

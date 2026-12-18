@@ -7,6 +7,9 @@ import errno
 import re
 from pathlib import Path
 
+import pytest
+
+from gbcommon.utils.utils import data_keys, template_label
 from gbserver.types.errors import LogMonitoringFailedException, WorkloadFailedException
 from gbserver.utils.unwrap_errors import (
     format_failure_reason,
@@ -516,3 +519,42 @@ class TestSanitizeK8sLabelValue:
     def test_none_like_falsy_handled(self):
         # buildrunnerjob passes `stored_build.username or ""`; guard "" here.
         assert sanitize_k8s_label_value("", fallback="no_username") == "no_username"
+
+
+class TestDataKeys:
+    @pytest.mark.parametrize(
+        "data, expected",
+        [
+            ({"b": {"secret": "x"}, "a": 1, 3: "y"}, ["3", "a", "b"]),
+            ({}, []),
+            (None, []),
+            (["a", "b"], []),
+        ],
+        ids=["dict", "empty", "none", "not-a-dict"],
+    )
+    def test_data_keys(self, data, expected):
+        assert data_keys(data) == expected
+
+
+class TestTemplateLabel:
+    @pytest.mark.parametrize(
+        "templ, source, expected",
+        [
+            ("lh://{{ env }}/models", None, "lh://{{ env }}/models"),
+            ("", None, ""),
+            ("a: {{ x }}\nb: 2\n", None, "<2-line template, 16 chars, not shown>"),
+            ("a: 1\n", None, "<1-line template, 5 chars, not shown>"),
+            ("a: {{ x }}\nb: 2\n", "/p/step.yaml", "<contents of /p/step.yaml>"),
+            ("one line", "/p/f.txt", "<contents of /p/f.txt>"),
+        ],
+        ids=[
+            "single-line",
+            "empty",
+            "multi-line",
+            "trailing-newline",
+            "file",
+            "file-single-line",
+        ],
+    )
+    def test_template_label(self, templ, source, expected):
+        assert template_label(templ, source) == expected

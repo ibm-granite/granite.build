@@ -71,7 +71,8 @@ make -C steps/train/distill test-in-image IMAGE=quay.io/granitebuild/steps/train
 
 It runs every GPU step's unit suites against the image's venv and its baked trainer package,
 with the tests from this checkout. `test_step_template.py` is left out; it needs the repo venv,
-and each step's `make test` runs it. Add `MOUNT_SRC=1` to test this checkout's `src/` against
+and each step's `make test` runs it. The image has no uv or pip, so the target installs pytest
+on the host with uv and mounts it. Add `MOUNT_SRC=1` to test this checkout's `src/` against
 an existing image instead of the baked copy. Run it on every image you build, before you
 publish it.
 

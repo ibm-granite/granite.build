@@ -8,6 +8,7 @@ from gbcli.services.service_artifact import (
     artifact_archive,
     artifact_list,
     download_hf_artifact,
+    find_retryable_hf_artifact,
     get_artifact,
     get_artifact_uri,
     register_artifact_gbserver_hf,
@@ -250,6 +251,23 @@ class GBClient:
                 checksum,
                 tags,
                 callback=callback,
+            )
+
+        def find_retryable_hf_artifact(
+            self,
+            artifact_name: str,
+            type: str,
+            label: Optional[str] = None,
+            space: Optional[str] = None,
+            hf_organization: Optional[str] = None,
+        ):
+            return find_retryable_hf_artifact(
+                self.github_token,
+                artifact_name=artifact_name,
+                type=type,
+                label=label,
+                space=space,
+                hf_organization=hf_organization,
             )
 
         def fetch_artifact(self, artifact_id: str, callback=None):

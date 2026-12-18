@@ -11,10 +11,16 @@ the step runs must work without it. They skip where the image's venv is absent
 (the repo venv). Run them in the image, with this step directory mounted, after a
 build:
 
+    # The image has no uv; `uv pip check` runs the Dockerfile's uv stage, mounted.
+    UV=ghcr.io/astral-sh/uv:0.13.5@sha256:\\
+32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
+    podman pull "$UV"
     podman run --rm --platform linux/amd64 --security-opt label=disable \\
       --entrypoint bash \\
+      --mount type=image,source="$UV",destination=/opt/gb-uv \\
       -v "$PWD:/step:ro" <IMAGE_REF> \\
-      -c 'python -m pytest -p no:cacheprovider /step/test/test_image_pins_in_image.py'
+      -c 'PATH=/opt/gb-uv:$PATH python -m pytest -p no:cacheprovider \\
+            /step/test/test_image_pins_in_image.py'
 
 OPEN_INSTRUCT_HOME (default /opt/open-instruct) points them at another checkout.
 """
@@ -24,8 +30,10 @@ import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -71,24 +79,90 @@ def test_pins_parsed_from_the_overrides():
         assert _PINS[pkg] == version, pkg
 
 
+_CHECK_LINE = re.compile(r"The package `([^`]+)` requires `([A-Za-z0-9_.-]+)")
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _unexplained(check_output: str, missing_ok: frozenset = frozenset()) -> list[str]:
+    """The `uv pip check` reports no deliberate choice explains.
+
+    Explained: open-instruct requiring a package requirements-overrides.in pins (the
+    image moves past upstream's own pin on purpose: litellm, wandb); a package in
+    upstream's ``override-dependencies`` (its lock already goes past the bound, as
+    transformers does vLLM's); and a ``missing_ok`` package that is not installed.
+    Any other report is a gap in the compiled overrides.
+    """
+    pins = (_STEP_DIR / "requirements-overrides.in").read_text()
+    pinned = {_canonical(n) for n in re.findall(r"^([A-Za-z0-9_.-]+)==", pins, re.M)}
+    project = tomllib.loads((_OI_HOME / "pyproject.toml").read_text())
+    overridden = {
+        _canonical(re.split(r"[<>=!~;\s\[]", spec, maxsplit=1)[0])
+        for spec in project.get("tool", {})
+        .get("uv", {})
+        .get("override-dependencies", [])
+    }
+    bad = []
+    for line in check_output.splitlines():
+        if "requires" not in line:
+            continue
+        m = _CHECK_LINE.search(line)
+        if not m:
+            bad.append(line.strip())
+            continue
+        by, dep = _canonical(m[1]), _canonical(m[2])
+        if by == "open-instruct" and dep in pinned:
+            continue
+        if dep in overridden:
+            continue
+        if dep in missing_ok and "not installed" in line:
+            continue
+        bad.append(line.strip())
+    return bad
+
+
+def _pip_check_problems(
+    returncode: int, output: str, missing_ok: frozenset = frozenset()
+) -> list[str]:
+    """What fails the venv check: a non-zero `uv pip check` with no report (uv itself
+    failing, a broken interpreter) or with a report _unexplained does not explain."""
+    if returncode == 0:
+        return []
+    if not any("requires" in line for line in output.splitlines()):
+        return [f"uv pip check exited {returncode} without a report"]
+    return _unexplained(output, missing_ok)
+
+
+def test_a_failed_check_needs_a_report():
+    assert not _pip_check_problems(0, "")
+    assert _pip_check_problems(2, "error: failed to query interpreter") == [
+        "uv pip check exited 2 without a report"
+    ]
+    report = "The package `foo` requires `bar>=2`, but `1.0` is installed"
+    assert _pip_check_problems(1, report) == [report]
+
+
 def test_the_venv_is_consistent():
-    uv = pathlib.Path("/usr/local/bin/uv")
-    if not uv.is_file():
-        pytest.skip("no uv at /usr/local/bin/uv")
+    # The image carries no uv: the docstring's podman line mounts the build's pinned
+    # uv at /opt/gb-uv and puts it on PATH.
+    uv = shutil.which("uv")
+    assert (
+        uv
+    ), "no uv on PATH: mount the Dockerfile's uv stage (see this file's docstring)"
     p = subprocess.run(
-        [str(uv), "pip", "check", "--python", sys.executable],
+        [uv, "pip", "check", "--python", sys.executable],
         capture_output=True,
         text=True,
         check=False,
     )
-    if p.returncode == 0:
-        return
     # vllm is uninstalled on purpose (test_vllm_removed), so a package requiring it
-    # is reported; any other line is a gap in the compiled overrides.
+    # is reported too.
     out = p.stdout + p.stderr
-    reports = [ln.strip() for ln in out.splitlines() if "requires" in ln]
-    assert reports, out
-    assert all("`vllm" in ln for ln in reports), out
+    assert not _pip_check_problems(
+        p.returncode, out, missing_ok=frozenset({"vllm"})
+    ), out
 
 
 @pytest.mark.parametrize("pkg", sorted(_PINS))

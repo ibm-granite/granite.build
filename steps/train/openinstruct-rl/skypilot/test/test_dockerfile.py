@@ -20,6 +20,14 @@ _SFT_DOCKERFILE = (_SFT_DIR / "Dockerfile").read_text()
 _TEMPLATE = (_STEP_DIR / "step-template.yaml").read_text()
 
 
+# The install RUN: `uv sync --frozen`, after the build-time uv mount and its PATH export
+# (the image carries no uv).
+_UV_SYNC = re.compile(
+    r"(--mount=type=bind,from=uv,\S+ \\\n\s+export PATH=/tmp/gb-uv:\$PATH && )?"
+    r"uv sync --frozen"
+)
+
+
 def _instructions(text: str, name: str) -> list[str]:
     return re.findall(rf"^{name}\s+(.+)$", text, re.M)
 
@@ -65,9 +73,7 @@ def test_security_pins_are_the_sft_images():
 
 
 def test_the_overrides_are_installed_hashed_without_a_resolver():
-    install = next(
-        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
-    )
+    install = next(r for r in _DOCKERFILE.split("\nRUN ") if _UV_SYNC.match(r))
     assert (
         "uv pip install --python .venv/bin/python --no-deps --require-hashes \\\n"
         "      -r /tmp/requirements-overrides.txt" in install
@@ -100,10 +106,18 @@ def test_the_compiled_overrides_are_for_the_pinned_commit():
 
 def test_the_wandb_core_binary_is_deleted_in_the_install_layer():
     # In the same RUN as the install, so no layer of the image holds it.
-    install = next(
-        r for r in _DOCKERFILE.split("\nRUN ") if r.startswith("uv sync --frozen")
-    )
+    install = next(r for r in _DOCKERFILE.split("\nRUN ") if _UV_SYNC.match(r))
     assert "rm .venv/lib/python3.12/site-packages/wandb/bin/wandb-core" in install
+
+
+def test_rays_vendored_agent_packages_are_all_deleted_in_the_install_layer():
+    # The runtime-env agent puts thirdparty_files first on sys.path. Deleting only
+    # its aiohttp left its yarl 1.22.0 in front of the venv's aiohttp 3.14.4, which
+    # needs yarl>=1.25.1: the agent failed to import, and the raylet died with it.
+    install = next(r for r in _DOCKERFILE.split("\nRUN ") if _UV_SYNC.match(r))
+    agent = ".venv/lib/python3.12/site-packages/ray/_private/runtime_env/agent"
+    assert f"rm -rf {agent}/thirdparty_files/*" in install
+    assert "thirdparty_files/aiohttp" not in _DOCKERFILE
 
 
 def test_every_patch_is_applied():

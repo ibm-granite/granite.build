@@ -30,7 +30,12 @@
 #   container (--container-remap-root); on the host it is the submitting user.
 # Mitigations: digest pins, a hashed lock, apt-get upgrade, no pip in the image,
 # and a vulnerability scan before `make publish-image`.
+#
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 
 # CUDA 12.8, matching torch 2.8.0's bundled runtime (nvidia-cuda-runtime-cu12
 # 12.8.90). Its NVIDIA_REQUIRE_CUDA admits the 580 (aws) and 590 (SLURM site) drivers.
@@ -41,8 +46,6 @@ RUN apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates curl git sudo \
  && rm -rf /var/lib/apt/lists/*
-
-COPY --from=uv /uv /uvx /usr/local/bin/
 
 # Managed Python under /opt, not root's home: the venv's interpreter is a symlink
 # into it, and /opt (a+rX) works whatever user and $HOME the container runtime
@@ -59,7 +62,9 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
 # removed from the managed CPython: their vendored packages were the only
 # fixable HIGH findings in hf-peft-sft's first scan.
 COPY requirements.lock /tmp/requirements.lock
-RUN uv venv --python 3.12 /opt/fms-hf-tuning/.venv \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+ && uv venv --python 3.12 /opt/fms-hf-tuning/.venv \
  && uv pip install --python /opt/fms-hf-tuning/.venv/bin/python \
       --require-hashes --no-deps -r /tmp/requirements.lock \
  && rm /tmp/requirements.lock \
@@ -86,5 +91,13 @@ RUN find /opt/fms-hf-tuning -maxdepth 2 -not -path '/opt/fms-hf-tuning/.venv*' -
 ENV FMS_HF_TUNING_HOME=/opt/fms-hf-tuning \
     PATH=/opt/fms-hf-tuning/.venv/bin:${PATH} \
     HF_HUB_DISABLE_TELEMETRY=1
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/fms-hf-tuning python-tools python-wheels tokenizers python-build-standalone cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /root

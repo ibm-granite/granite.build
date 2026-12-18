@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -408,9 +409,16 @@ def test_dockerfile_extras_run_without_project_uv_config():
         # every sync is --inexact: a family layer may only add to the base
         # (replacing or deleting a base file leaves overlay whiteouts, which
         # SLURM's unprivileged image import cannot apply).
-        assert "ARG EVAL_BASE\nFROM ${EVAL_BASE}" in text, dockerfile.name
+        # The ARG is global (before the first FROM, which may be a build-time
+        # tool stage such as uv's), so `FROM ${EVAL_BASE}` can read it.
+        first_from = re.search(r"^FROM ", text, re.M).start()
+        assert re.search(r"^ARG EVAL_BASE$", text[:first_from], re.M), dockerfile.name
+        assert re.search(
+            r"^FROM \$\{EVAL_BASE\}( AS \S+)?$", text, re.M
+        ), dockerfile.name
         assert "FROM python:" not in text and "AS sysdeps" not in text, dockerfile.name
-        syncs = [r for r in runs if r.startswith("RUN uv sync")]
+        # uv is mounted, not in the image, so a sync follows the mount's PATH export.
+        syncs = [r for r in runs if re.search(r"(^RUN |&& )uv sync", r, re.M)]
         assert syncs, dockerfile.name
         for sync in syncs:
             assert "--inexact" in sync, dockerfile.name

@@ -150,10 +150,10 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
    make test-standalone
    ```
 
-5. Commit with a clear message:
+5. Commit with a clear message, signed off (see [Sign-off (DCO)](#sign-off-dco)):
 
    ```bash
-   git commit -m "feat: add support for new environment backend"
+   git commit -s -m "feat: add support for new environment backend"
    ```
 
 6. Push to your fork and open a pull request against `main`.
@@ -168,10 +168,48 @@ Use a short imperative summary (50 characters or less), optionally followed by a
 - `test:` — adding or updating tests
 - `chore:` — maintenance (formatting, dependencies, CI)
 
+## Sign-off (DCO)
+
+Every commit must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/), which states that you have the right to submit the change under this project's license. `git commit -s` adds the trailer, using the name and email in your git config:
+
+```text
+Signed-off-by: Your Name <you@example.com>
+```
+
+The DCO check runs on every pull request. It fails if a commit has no trailer, or if the trailer's name and email don't match the commit's author.
+
+The fixes below rewrite your branch's commits, so they rebase onto this repository's `main`: that range is exactly your pull request's commits, however many there are and even if you merged `main` into your branch. Your fork's `main` may be behind, so add this repository as a remote once:
+
+```bash
+git remote add upstream https://github.com/ibm-granite/granite.build.git
+```
+
+To add missing trailers:
+
+```bash
+git commit --amend -s --no-edit      # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase --signoff upstream/main
+git push --force-with-lease
+```
+
+If the author doesn't match, set `user.name` and `user.email` to the identity you sign off with, then rewrite the author too:
+
+```bash
+git commit --amend --no-edit --reset-author -s   # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase upstream/main --exec 'git commit --amend --no-edit --reset-author -s'
+git push --force-with-lease
+```
+
+Rebasing also moves your branch onto the latest `main`, so resolve any conflicts it stops on (`git rebase --continue`).
+
 ## Reporting Issues
 
 Use the [GitHub issue tracker](../../issues). Bug reports and feature requests have templates to guide you.
 
 ## Questions?
 
-Open a [discussion](../../discussions) or file an issue.
+Open a [discussion](../../discussions) or file an issue. [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.

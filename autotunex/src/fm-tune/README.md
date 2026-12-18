@@ -281,7 +281,7 @@ bsub -q <queue> -G <user-group> -J multinode -o logs/driver.log \
          --save_history --cleanup'
 ```
 
-### Example: LSF, 2 × H100 nodes × 8 GPUs (`--fleet bv-h100`)
+### Example: LSF, 2 × H100 nodes × 8 GPUs (`--fleet h100-8rail`)
 
 ```bash
 NUM_NODES=2
@@ -290,14 +290,14 @@ bsub -q <queue> -G <user-group> -J multinode -o logs/driver.log \
      -gpu "num=8:mode=exclusive_process:gmodel=NVIDIAH10080GBHBM3" \
      -R "span[ptile=96]" -R "span[hosts=$NUM_NODES]" -R "rusage[mem=1280G]" \
      bash -lc 'source ~/.bashrc && conda activate /path/to/envs/autotune && \
-       python main.py --fleet bv-h100 \
+       python main.py --fleet h100-8rail \
          --scheduler lsf --num_nodes 2 --gpus_per_node 8 \
          --conda_env /path/to/envs/autotune \
          --config_file autotune/configs/autotune.yaml \
          --train_file data/train.jsonl --validation_file data/val.jsonl \
          --model_name_or_path ibm-granite/granite-4.0-micro \
          --tuning_algo lora --output_dir ./output \
-         --output_model_name granite-lora --run_name multinode_bv_h100 \
+         --output_model_name granite-lora --run_name multinode_h100 \
          --save_history --cleanup'
 ```
 
@@ -342,13 +342,13 @@ Save as `multinode.sbatch` and submit with `sbatch multinode.sbatch`:
 source ~/.bashrc && conda activate /path/to/envs/autotune
 cd /path/to/fm-tune
 
-python main.py --fleet bv-h200 \
+python main.py --fleet h200-8rail \
   --scheduler slurm --num_nodes "$SLURM_JOB_NUM_NODES" --gpus_per_node 8 \
   --config_file autotune/configs/autotune.yaml \
   --train_file data/train.jsonl --validation_file data/val.jsonl \
   --model_name_or_path ibm-granite/granite-4.0-micro \
   --tuning_algo lora --output_dir ./output \
-  --output_model_name granite-lora --run_name multinode_bv_h200 \
+  --output_model_name granite-lora --run_name multinode_h200 \
   --save_history --cleanup
 ```
 
@@ -358,12 +358,12 @@ Or the same thing without a script file:
 sbatch -A <account> -q normal -J multinode -N 2 --ntasks-per-node=1 \
        --gres=gpu:h200:8 --exclusive --mem=0 -t 24:00:00 -o logs/driver-%j.log \
   --wrap 'source ~/.bashrc && conda activate /path/to/envs/autotune && cd /path/to/fm-tune && \
-    python main.py --fleet bv-h200 --scheduler slurm --num_nodes 2 --gpus_per_node 8 \
+    python main.py --fleet h200-8rail --scheduler slurm --num_nodes 2 --gpus_per_node 8 \
       --config_file autotune/configs/autotune.yaml \
       --train_file data/train.jsonl --validation_file data/val.jsonl \
       --model_name_or_path ibm-granite/granite-4.0-micro \
       --tuning_algo lora --output_dir ./output \
-      --output_model_name granite-lora --run_name multinode_bv_h200 \
+      --output_model_name granite-lora --run_name multinode_h200 \
       --save_history --cleanup'
 ```
 
@@ -396,13 +396,14 @@ RDMA where the topology allows.
 
 | `--fleet` | Default `NCCL_IB_HCA` | Notes |
 |---|---|---|
-| `ccc-a100` (default) | `mlx5_0` | A100 nodes with a single usable rail. |
-| `bv-h100` | `mlx5_0,mlx5_1,...,mlx5_7` | H100 nodes (LSF) with 8 compute rails, one per GPU on the same PCIe complex; `mlx5_8`/`mlx5_9` (storage/management) are excluded. |
-| `bv-h200` | `mlx5_0,mlx5_1,...,mlx5_7` | H200 nodes (Slurm) with the same 8-rail layout. |
+| `a100-1rail` (default) | `mlx5_0` | A100 nodes with a single usable rail. |
+| `h100-8rail` | `mlx5_0,mlx5_1,...,mlx5_7` | H100 nodes (LSF) with 8 compute rails, one per GPU on the same PCIe complex; `mlx5_8`/`mlx5_9` (storage/management) are excluded. |
+| `h200-8rail` | `mlx5_0,mlx5_1,...,mlx5_7` | H200 nodes (Slurm) with the same 8-rail layout. |
 
 The presets match the clusters they were tuned on; on other hardware, pass
-`--ib_hca` with your node's compute HCAs. The pre-rename names `a100` and
-`h100` are still accepted as deprecated aliases of `ccc-a100` and `bv-h100`.
+`--ib_hca` with your node's compute HCAs. The earlier names are still
+accepted as deprecated aliases and log a warning: `a100` and `ccc-a100` map to
+`a100-1rail`, `h100` and `bv-h100` to `h100-8rail`, and `bv-h200` to `h200-8rail`.
 
 Override per run with `--ib_hca "mlx5_0,mlx5_1"`, and the NCCL bootstrap
 interface with `--ib_ifname` (unset by default so NCCL picks the routable
@@ -891,8 +892,8 @@ Cluster:
                              --scheduler slurm
   --bringup_deadline_s S     Cap on the whole cluster bring-up (default: 1200);
                              past it the run exits 3 without HPO
-  --fleet {ccc-a100,bv-h100,bv-h200}
-                             Default NCCL_IB_HCA rail set (default: ccc-a100)
+  --fleet {a100-1rail,h100-8rail,h200-8rail}
+                             Default NCCL_IB_HCA rail set (default: a100-1rail)
   --ib_hca LIST              Override NCCL_IB_HCA (e.g. mlx5_0,mlx5_1)
   --ib_ifname IFACE          Override NCCL_SOCKET_IFNAME (default: unset)
 

@@ -27,6 +27,9 @@ SKIP_SBOM ?= false
 SYFT_IMAGE ?=
 ORAS_IMAGE ?=
 SBOM_DIR ?=
+# The `image-support` build context every image's last step mounts: the /licenses
+# generator (see ../steps/scripts/image-support/finalize-image.sh).
+IMAGE_SUPPORT_DIR ?= $(abspath ../steps/scripts/image-support)
 PUBLISH_SBOM = DOCKER='$(DOCKER)' PLATFORM=linux/amd64 SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
 	sh ../steps/scripts/publish-sbom.sh
 
@@ -122,7 +125,7 @@ publish-base-image:  ## Build the CUDA kernel base, push it to CUDA_BASE_IMAGE_R
 			*) echo "ERROR: could not tell whether $(CUDA_BASE_IMAGE_REF) exists. Log in first (podman login quay.io, or export REGISTRY_USER and REGISTRY_PASSWORD)." >&2; exit 1 ;; \
 		esac; \
 	fi
-	$(DOCKER) build --platform linux/amd64 -f docker/cuda-base/Dockerfile -t $(CUDA_BASE_IMAGE_REF) .
+	$(DOCKER) build --platform linux/amd64 --build-context image-support=$(IMAGE_SUPPORT_DIR) -f docker/cuda-base/Dockerfile -t $(CUDA_BASE_IMAGE_REF) .
 	$(DOCKER) push --digestfile .cuda-base.digest $(CUDA_BASE_IMAGE_REF) 2>/dev/null \
 		|| $(DOCKER) push $(CUDA_BASE_IMAGE_REF)
 	@# Pin the REGISTRY digest (the pushed manifest), not the local image ID.

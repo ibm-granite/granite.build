@@ -36,6 +36,13 @@
 # image gate (scan-image-<family> / scan-image-cpu-<family>) refuses an image
 # with a whiteout in any layer.
 ARG EVAL_BASE
+
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
+FROM ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
+
 FROM ${EVAL_BASE}
 
 # One sync with the family's extra, in a single layer. --inexact: a package the
@@ -46,24 +53,28 @@ FROM ${EVAL_BASE}
 COPY --chmod=755 src/core/pyproject.toml src/core/uv.lock ./
 # Family-specific setup (lmeval/extras.sh: NLTK's punkt_tab, which ifeval would
 # otherwise download at run time), bind-mounted so nothing is left behind in a layer.
-RUN --mount=type=bind,source=lmeval/extras.sh,target=/tmp/extras/lmeval.sh \
-    bash -euxo pipefail /tmp/extras/lmeval.sh
-RUN uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra lmeval
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    --mount=type=bind,source=lmeval/extras.sh,target=/tmp/extras/lmeval.sh \
+    export PATH=/tmp/gb-uv:$PATH && bash -euxo pipefail /tmp/extras/lmeval.sh
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv sync --locked --inexact --no-install-project --no-dev --extra torch-stack --extra lmeval
 # ifeval's langdetect and immutabledict (lmeval/ifeval-requirements.txt, hash-locked),
 # into the harness venv. Not in the shared lock: its sha256 is the base images' label,
 # so an edit there would invalidate the published bases for every family. --no-deps:
 # their one dependency (six) and nltk are already in the venv from the lock, so
 # nothing the lock installed is replaced. UV_NO_CONFIG: the project's [tool.uv]
 # settings are for the lock, not for this install.
-RUN --mount=type=bind,source=lmeval/ifeval-requirements.txt,target=/tmp/extras/ifeval-requirements.txt \
-    UV_NO_CONFIG=1 uv pip install --python ${EVALS_HOME}/.venv/bin/python --no-deps --require-hashes \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    --mount=type=bind,source=lmeval/ifeval-requirements.txt,target=/tmp/extras/ifeval-requirements.txt \
+    export PATH=/tmp/gb-uv:$PATH && UV_NO_CONFIG=1 uv pip install --python ${EVALS_HOME}/.venv/bin/python --no-deps --require-hashes \
         -r /tmp/extras/ifeval-requirements.txt
 # The shared core first, then the family's modules merged into the same package.
 COPY --chmod=755 src/core/granite_evals ./src/granite_evals
 COPY --chmod=755 lmeval/src ./src/granite_evals/benchmarks
 COPY --chmod=755 src/core/tests ./tests
 COPY --chmod=755 lmeval/tests ./tests
-RUN uv sync --locked --inexact --no-dev --extra torch-stack --extra lmeval \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH && uv sync --locked --inexact --no-dev --extra torch-stack --extra lmeval \
     && uv run --no-sync --with pytest pytest -q -p no:cacheprovider --basetemp=/opt/granite-evals/.pytest-tmp tests \
     && granite-evals list \
     && rm -rf /opt/granite-evals/.pytest-tmp /tmp/pytest-of-root
@@ -72,5 +83,12 @@ ENV GRANITE_EVALS_SANDBOX=enroot
 # The HF cache's fixed in-container mount point; the environment bind-mounts its
 # cache here (or overrides HF_HOME).
 ENV HF_HOME=/opt/hf-cache
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/eval/lmeval/images/gpu python-official-image python-tools python-wheels eval tokenizers
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT []
 CMD ["granite-evals", "--help"]

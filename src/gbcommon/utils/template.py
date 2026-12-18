@@ -15,7 +15,11 @@ from jinja2 import BaseLoader, Undefined
 from jinja2.sandbox import SandboxedEnvironment
 from pydantic import BaseModel
 
-from gbcommon.utils.utils import short_alphanumeric_lower_hash
+from gbcommon.utils.utils import (
+    data_keys,
+    short_alphanumeric_lower_hash,
+    template_label,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,18 +65,50 @@ strict_env.filters["indent"] = indent
 
 
 def fill_template(templ: str, data: dict, strict: bool = False) -> str:
+    """Render a Jinja template string with the given data.
+
+    Logs and errors leave out the values in ``data`` and the text of a
+    multi-line template, which can hold literal credentials. A single-line
+    template is shown as is.
+
+    Args:
+        templ: The template text.
+        data: The values the template reads.
+        strict: If False, an undefined variable is left in the output as is,
+            for a later render. If True, it renders as an empty string, and
+            reading an attribute of it fails.
+
+    Returns:
+        The rendered text.
+
+    Raises:
+        ValueError: If the template is not valid Jinja.
+        RuntimeError: If rendering fails.
+    """
     template = None
     curr_env = strict_env if strict else env
+    # Not redacted: gbcommon cannot import gbserver.utils.redaction.
+    label = template_label(templ)
     try:
         template = curr_env.from_string(templ)
     except Exception as e:
-        raise ValueError(f"the template is invalid:\n{templ}") from e
+        raise ValueError(f"the template is invalid:\n{label}") from e
     try:
         return template.render(data)
     except Exception as e:
-        logger.error("failed to use the data %s to fill the template:\n%s", data, templ)
+        # Log only the exception and the top-level keys of data. The values can
+        # hold literal credentials. The exception text can hold a value too when
+        # a template builds a raise_error message from one, so templates must
+        # name config paths in those messages, never values.
+        logger.error(
+            "failed to use the data (top-level keys: %s) to fill the template "
+            "(error: %s):\n%s",
+            data_keys(data),
+            e,
+            label,
+        )
         raise RuntimeError(
-            f"failed to use the data to fill the template:\n{templ}"
+            f"failed to use the data to fill the template:\n{label}"
         ) from e
 
 

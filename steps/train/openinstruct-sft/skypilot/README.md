@@ -97,11 +97,11 @@ unrendered-binding detector). `**/*.md` is listed so the docs can show `{{ ... }
 | Part | Pin |
 |---|---|
 | Base | `nvcr.io/nvidia/cuda:12.8.1-devel-ubuntu22.04`, by digest. `devel` because DeepSpeed JIT-compiles its ops. |
-| uv | `ghcr.io/astral-sh/uv:0.13.5`, by digest (copied in as a stage). |
+| uv | `ghcr.io/astral-sh/uv:0.13.5`, by digest: bind-mounted into the build steps that run it, not in the image. |
 | Open-Instruct | allenai/open-instruct tag v0.3.0, commit `26de99604002d6a7b25a2c5f2ee880e388a21dca` (Apache-2.0), at `/opt/open-instruct`. The build fetches exactly that commit and fails if `HEAD` differs. |
 | Training stack | `uv sync --frozen` from Open-Instruct's own `uv.lock` into `/opt/open-instruct/.venv`. |
 | clearml | `clearml==2.1.12`, installed into the same venv. |
-| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it), then `requirements-overrides.txt` installed with `uv pip install --no-deps --require-hashes` (from `oi-v0.3.0-15`; earlier tags installed the pins by version only, outside any hash check). `requirements-overrides.in` lists the pins: `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` and `wandb` at fixed releases, plus `clearml`; `make overrides` (`steps/train/shared/compile_overrides.py`) resolves them against upstream's lock (its `override-dependencies` applied at the locked versions) and writes every package whose version then differs from the lock, each with its hashes, so the venv stays consistent under `--no-deps`. The `.txt` header lists each change. From `oi-v0.3.0-15`: `litellm` 1.95.0 (1.84.0 carried GHSA-g5ff-637f-6q2m, HIGH), which needs `openai` 2.20.0; and the nine `opentelemetry` packages at 1.43.0 / 0.64b0, the versions `wandb` 0.31.2 requires (`-14` shipped a mismatched set). `Authlib` is 1.9.5 (the newest when it was pinned; the first fixed one is 1.9.1) and `GitPython` 3.2.1 (3.2.0 fixes GHSA-gq48-pqfc-9p58 but carries GHSA-83vg-56qc-22m7; from `oi-v0.3.0-14`). `wandb` is 0.31.2 (0.31.0's `wandb-core` carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786), and from `oi-v0.3.0-14` its bundled `wandb-core` binary is deleted (see Scanning). `test/test_dockerfile.py` checks the `.in` and that the `.txt` is its compiled, hashed form; `test/test_image_pins_in_image.py` checks the built image's venv holds every `.txt` version and that `uv pip check` passes. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
+| Security patches | On top of the frozen lock, in the same install RUN: `vllm` uninstalled (the fixed release needs torch 2.11; SFT does not use it), then `requirements-overrides.txt` installed with `uv pip install --no-deps --require-hashes` (from `oi-v0.3.0-15`; earlier tags installed the pins by version only, outside any hash check). `requirements-overrides.in` lists the pins: `pillow`, `nltk`, `litellm`, `PyJWT`, `Authlib`, `fastmcp`, `anyio`, `GitPython`, `certifi`, `cryptography`, `aiohttp` and `wandb` at fixed releases, plus `clearml`; `make overrides` (`steps/train/shared/compile_overrides.py`) resolves them against upstream's lock (its `override-dependencies` applied at the locked versions) and writes every package whose version then differs from the lock, each with its hashes, so the venv stays consistent under `--no-deps`. The `.txt` header lists each change. From `oi-v0.3.0-15`: `litellm` 1.95.0 (1.84.0 carried GHSA-g5ff-637f-6q2m, HIGH), which needs `openai` 2.20.0; and the nine `opentelemetry` packages at 1.43.0 / 0.64b0, the versions `wandb` 0.31.2 requires (`-14` shipped a mismatched set). `Authlib` is 1.9.5 (the newest when it was pinned; the first fixed one is 1.9.1) and `GitPython` 3.2.1 (3.2.0 fixes GHSA-gq48-pqfc-9p58 but carries GHSA-83vg-56qc-22m7; from `oi-v0.3.0-14`). `wandb` is 0.31.2 (0.31.0's `wandb-core` carried CVE-2026-78661, CVE-2026-111943 and GO-2026-5932; #786), and from `oi-v0.3.0-14` its bundled `wandb-core` binary is deleted (see Scanning). `test/test_dockerfile.py` checks the `.in` and that the `.txt` is its compiled, hashed form; `test/test_image_pins_in_image.py` checks the built image's venv holds every `.txt` version and that `uv pip check` reports nothing but the deliberate departures: open-instruct's own pins the `.in` moves past (`litellm`, `wandb`), packages in upstream's `override-dependencies`, and the uninstalled `vllm`. The copy of `aiohttp` that `ray` vendors for its runtime-env agent (3.13.2, GHSA-63hf-3vf5-4wqf), which SFT never starts, is deleted, so the agent would import the venv's. The NVIDIA Nsight Compute profiler is purged from the CUDA base. |
 | Step scripts | `src/` at `/opt/openinstruct-sft/`. |
 
 Why `finetune.py`: it is deprecated upstream in favour of `olmo_core_finetune.py`,
@@ -198,6 +198,11 @@ Scan every image before `make publish-image`:
    step scripts).
 4. Record the CRITICAL and HIGH counts in the PR.
 
+CI does not run `make scan-image`: run it by hand on the built image before
+`make publish-image`. trivy and osv-scanner read their vulnerability databases at
+scan time, so the same image can fail a later scan once a new advisory is published
+or rescored; a failure with no code change is a new finding, not a regression.
+
 A fixable CRITICAL in a package that comes from upstream's lock is fixed by
 upgrading that package on top of `uv sync --frozen` in the install RUN (or removing
 it when SFT does not use it and the fix would move the training stack), then
@@ -211,8 +216,9 @@ Python packages against the OSV database, the source quay uses for Python.
 `make scan-image` is the openinstruct-rl step's gate, with this step's `scan-ignore`:
 
 - trivy 0.76.2 (pinned image) over the built image;
-- osv-scanner 2.7.1 (pinned image) over the venv's Python packages (`uv pip freeze`
-  out of the image), gated by `steps/train/distill/images/osv-gate.py`.
+- osv-scanner 2.7.1 (pinned image) over the venv's Python packages (listed out of the
+  image by `steps/train/shared/venv_freeze.py`, run with the venv's python), gated by
+  `steps/train/distill/images/osv-gate.py`.
 
 Both fail on a fixable CRITICAL that `scan-ignore` does not list for that package, and
 on a fixable advisory not yet scored (trivy's UNKNOWN), which fails closed. trivy runs
@@ -345,8 +351,10 @@ Result for `oi-v0.3.0-9`, the previous image:
 - OSV, for all 316 Python packages in the venv: none has a CRITICAL advisory.
 - quay's scan of the tag stayed `queued` (the `-8` scan ended `failed` on quay's side).
 
-Build a published image with `podman build --no-cache`. A cached build reuses an
-old `apt-get upgrade` layer: a cached `-7` build had a fixable `linux-libc-dev`
+Build a published image without the cache, from this directory: `podman build
+--no-cache --build-context image-support=../../../scripts/image-support -t <ref> .`
+(`make image` builds with the cache). A cached build reuses an old `apt-get upgrade`
+layer: a cached `-7` build had a fixable `linux-libc-dev`
 CRITICAL and 44 fixable Ubuntu HIGHs that the no-cache build does not.
 
 ### Bumping IMAGE_VERSION
