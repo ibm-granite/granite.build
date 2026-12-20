@@ -33,7 +33,7 @@ ARG JOB_BACKEND=local
 # the tag cannot move under this build. Compiling the kernels takes ~35 minutes;
 # keeping them in that base means an AutoTuneX build does not repeat it.
 # linux/amd64 only, like the base it starts from.
-ARG CUDA_KERNEL_BASE=quay.io/granitebuild/autotunex/cuda-base:cu130-torch2.11-1@sha256:fd916fffb24066b9003829d691b58c9a450e9098a158de285f848f8148089ff4
+ARG CUDA_KERNEL_BASE=quay.io/granitebuild/autotunex/cuda-base:cu130-torch2.11-2@sha256:0000000000000000000000000000000000000000000000000000000000000000
 
 # ---------------------------------------------------------------------------
 # Stage 1 — build the SvelteKit SPA
