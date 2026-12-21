@@ -1,7 +1,7 @@
 # student-sft (SkyPilot / SLURM)
 
 Plain SFT on the distillation corpus, with **no teacher**. It is a `training` step that declares SkyPilot's SLURM backend (`subtypes: [slurm]`) and runs on one GPU node, in the prebuilt
-`docker:quay.io/granitebuild/steps/train/distill/images/gpu:7c39c59a` image; SLURM is the tested path. It builds no image.
+`docker:quay.io/granitebuild/steps/train/distill/images/gpu:b5ff181f` image; SLURM is the tested path. It builds no image.
 With `precomputed_logits_dir` set, the same step becomes forward-KL distillation against a
 frozen teacher — see [Two uses](#two-uses-and-the-second-one-is-not-a-control).
 
