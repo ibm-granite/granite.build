@@ -302,6 +302,14 @@ class _SshFailure(Exception):
     """The login node couldn't run a command (as opposed to the command failing)."""
 
 
+def command_name(command: str) -> str:
+    """The program a command runs, past ``env`` and ``VAR=value`` prefixes."""
+    for token in command.split():
+        if token != "env" and "=" not in token:
+            return token
+    return command.split()[0] if command.split() else "command"
+
+
 async def _run(tunnel, environment: str, command: str) -> str:
     try:
         rc, stdout, stderr = await tunnel.run_remote(command, raise_on_error=False)
@@ -311,7 +319,7 @@ async def _run(tunnel, environment: str, command: str) -> str:
         # Never degrade to an empty list: that would read as "nothing there".
         raise _unavailable(
             environment,
-            f"{command.split()[0]} exit {rc}: {(stderr or '').strip()[:300]}",
+            f"{command_name(command)} exit {rc}: {(stderr or '').strip()[:300]}",
         )
     return stdout or ""
 
@@ -520,7 +528,8 @@ async def get_environment_queue(
     ``environments/<env_path>`` of ``space_name``. ``counts`` cover the whole
     queue; filters AND together and run on the caller's view. 404 unless the
     caller has access to the space and the asset is a Slurm environment; 503,
-    never an empty list, when the queue can't be read."""
+    never an empty list, when the queue can't be read. ``submit_time`` and
+    ``start_time`` are UTC, like ``…/history``'s times."""
     record, spaces = await authorize(request, space_name, env_path)
     tag_filters = _tag_filters(gb_env, space, username, build_id)
     wanted = {s.strip().lower() for s in state.split(",") if s.strip()}

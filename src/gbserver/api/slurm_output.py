@@ -54,9 +54,15 @@ SQUEUE_LOAD = (
 )
 
 
+# Prefix for commands whose times are parsed: epoch seconds, so they are exact
+# across daylight saving and can be returned in UTC. `env` rather than a bare
+# VAR=value prefix, which csh/tcsh login shells reject.
+TIME_FORMAT_ENV = "env SLURM_TIME_FORMAT=%s"
+
+
 def squeue_jobs_command(username: str) -> str:
     return (
-        f"squeue -h -a -t RUNNING,PENDING -u {shlex.quote(username)} "
+        f"{TIME_FORMAT_ENV} squeue -h -a -t RUNNING,PENDING -u {shlex.quote(username)} "
         f"-o '{_JOB_FORMAT}'"
     )
 
@@ -97,6 +103,7 @@ class QueueJob(BaseModel):
     qos: Optional[str] = None
     state: str
     reason: Optional[str] = None
+    # UTC ISO 8601 (squeue prints epoch seconds under TIME_FORMAT_ENV).
     submit_time: Optional[str] = None
     start_time: Optional[str] = None
     time_limit: Optional[str] = None
@@ -127,6 +134,18 @@ class QueueCounts(BaseModel):
 def _blank(value: str) -> Optional[str]:
     value = value.strip()
     return None if value in _EMPTY else value
+
+
+def _epoch(value: Optional[str]) -> Optional[int]:
+    """A time printed under ``TIME_FORMAT_ENV``; None for N/A, Unknown, None, blank."""
+    value = (value or "").strip()
+    return int(value) if value.isdigit() else None
+
+
+def _utc_iso(epoch: Optional[int]) -> Optional[str]:
+    if epoch is None:
+        return None
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds")
 
 
 def parse_gpu_gres(gres: Optional[str]) -> Tuple[Optional[int], Optional[str], bool]:
@@ -182,8 +201,8 @@ def parse_job_line(line: str) -> Optional[QueueJob]:
         qos=_blank(raw["qos"]),
         state=state,
         reason=_blank(raw["reason"]),
-        submit_time=_blank(raw["submit_time"]),
-        start_time=_blank(raw["start_time"]),
+        submit_time=_utc_iso(_epoch(raw["submit_time"])),
+        start_time=_utc_iso(_epoch(raw["start_time"])),
         time_limit=_blank(raw["time_limit"]),
         time_used=_blank(raw["time_used"]),
         nodes=int(nodes),
@@ -406,12 +425,12 @@ def sacct_history_command(username: str, days: int) -> str:
     Without ``--state``, ``-S``/``-E`` select every job that was eligible during
     the window, including ones that started long before it. ``--truncate`` clips
     each job's Start and End to the window, so GPU-hours count only time inside it.
-    ``SLURM_TIME_FORMAT=%s`` prints times as epoch seconds, so End - Start is exact
+    ``TIME_FORMAT_ENV`` prints times as epoch seconds, so End - Start is exact
     across a daylight-saving change and the times can be returned in UTC.
     """
     assert days in HISTORY_DAYS
     return (
-        f"SLURM_TIME_FORMAT=%s sacct -X -n -P --truncate -u {shlex.quote(username)} "
+        f"{TIME_FORMAT_ENV} sacct -X -n -P --truncate -u {shlex.quote(username)} "
         f"-S now-{days}days -E now --format={','.join(HISTORY_FIELDS)}"
     )
 
@@ -455,17 +474,6 @@ def parse_alloc_gpus(tres: Optional[str]) -> Tuple[Optional[int], Optional[str]]
     if total is None and by_model:
         total = by_model
     return total, model
-
-
-def _epoch(value: Optional[str]) -> Optional[int]:
-    """An sacct time under SLURM_TIME_FORMAT=%s; None for Unknown/None/blank."""
-    return int(value) if value and value.isdigit() else None
-
-
-def _utc_iso(epoch: Optional[int]) -> Optional[str]:
-    if epoch is None:
-        return None
-    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds")
 
 
 def window_seconds(start: Optional[int], end: Optional[int], elapsed: int) -> int:
