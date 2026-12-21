@@ -126,9 +126,11 @@ like `items` or `keys`, suggest another name, or read it as
   turned into an underscore (`test_skypilot_slurm_templated_text_norm.py`).
 - Every build test gets `@extended_testing_only` and a skip gate for its infrastructure.
 - Mode-1 fixtures use `space_uri: ../../space`; `publish-step` rewrites it.
-- **A test that needs a templated cluster gets `pytestmark = pytest.mark.templated_cluster`:** a
-  cluster you configure with `make templated-envs`. A fixture whose `space_uri` is a private
-  git space gets the same marker, so the default suites skip it too. A remote `space_uri` is copied through publish unchanged, and it resolves
+- **A test that needs a templated cluster gets `@requires_templated_env(...)`:** a
+  cluster you configure with `make templated-envs`. The decorator applies the
+  `templated_cluster` marker, so the default suites skip the test. A fixture whose
+  `space_uri` is a private git space, with no templated environment, sets
+  `pytestmark = pytest.mark.templated_cluster` itself, so the default suites skip it too. A remote `space_uri` is copied through publish unchanged, and it resolves
   the step **from that remote space**, not from your source. Say so in the test
   docstring. Tell the user the step must be published into the assets repo that
   space's `base_uris` chain to, before that test can pass. That publish is outside
@@ -240,7 +242,7 @@ one when the user answered `none`; if inputs were removed later, add it.
 | Asking anything beyond the two calls' seven questions (config, types, image settings, test data) before generating | Generate with placeholders; list them in the hand-off. |
 | Running `make`, tests or formatters after generating | Don't. List the commands in the hand-off. |
 | A placeholder with no `FIXME` marker | Every placeholder carries `FIXME`, or the hand-off grep misses it. |
-| Templated-cluster test without `pytest.mark.templated_cluster` | Set `pytestmark = pytest.mark.templated_cluster`. |
+| Templated-cluster test without `@requires_templated_env(...)` | Decorate the test class with `@requires_templated_env("<env>")`, which applies `templated_cluster`. A private-git-space test with no templated environment sets `pytestmark = pytest.mark.templated_cluster`. |
 | Same test filename in two cluster dirs | Make basenames unique. |
 | `build.yaml` output `env:///x` but the step writes `./output` | Set `<cfg>_config.output_path: /x`. |
 | Cross-target output in the per-run workdir | A terminal `env://` output can be any node path (`env:///tmp/<name>-out`). One that another target reads needs a path on the cluster's shared filesystem (`/shared` on local slurm and kube; a site that sets it: the environment's `shared_workdir`), because the workdir is deleted at target teardown. |

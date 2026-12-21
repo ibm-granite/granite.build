@@ -100,7 +100,10 @@ The two you'll reach for most:
 - **`templated_cluster`**: runs on a cluster you configure with `make templated-envs`, which the
   repo cannot start for you. These are the integration tests under
   `test/integration/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
-  on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
+  on those environments. `@requires_templated_env(...)` (`test/libgbtest/templated_envs.py`)
+  applies the marker. A test whose fixture `space_uri` is a private git space, with no
+  templated environment, sets `pytestmark = pytest.mark.templated_cluster` itself. The
+  default suites exclude them with `-m "not templated_cluster"`. Running them
   needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
 - **`optional_module(<module>, ...)`** — needs an optional package (e.g.
   `kubernetes_asyncio`, from the `thirdparty` extra). Without the named module the test is
@@ -290,7 +293,7 @@ test/
 ├── integration/
 │   ├── api/               # REST API tests (mixins; see below)
 │   ├── buildrunner/       # build tests per environment (incl. skypilot_aws: AWS, gated on credentials;
-│   │                      #   {lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   │                      #   {lsf,skypilot_slurm_templated}: @requires_templated_env, templated envs)
 │   ├── buildwatcher/      # build watcher
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
 │   ├── lineage/           # OpenLineage service

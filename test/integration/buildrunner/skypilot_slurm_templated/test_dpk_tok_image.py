@@ -94,8 +94,6 @@ from libgbtest.constants import extended_testing_only
 from libgbtest.templated_envs import requires_templated_env
 from libgbtest.xdist_groups import SKYPILOT_XDIST_GROUP
 
-pytestmark = pytest.mark.templated_cluster
-
 ENV_VAR_GBTEST_DPK_TOKENIZATION_IMAGE = "GBTEST_DPK_TOKENIZATION_IMAGE"
 
 IMAGE_PLACEHOLDER = "__GBTEST_DPK_TOKENIZATION_IMAGE__"
