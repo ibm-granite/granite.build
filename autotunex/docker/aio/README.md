@@ -17,7 +17,7 @@ loopback, so gbserver sees a `127.0.0.1` peer for every caller — which is what
 its standalone auth requires (see [`Caddyfile`](Caddyfile)).
 granite.build — gbserver, its dashboard and the `llmb` CLI — is built from the
 checkout the image is built from (it needs granite.build's `v*` tags), via its
-public **standalone** path (no internal Artifactory). AutoTuneX submits builds to the co-located gbserver
+public **standalone** path. AutoTuneX submits builds to the co-located gbserver
 through the `llmb` CLI (`AUTOTUNEX_JOB_BACKEND=llmb`, `GB_ENVIRONMENT=standalone`).
 
 ## Configuration

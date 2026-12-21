@@ -211,7 +211,7 @@ class TestSlurmEnvConfigPartition:
     @pytest.mark.asyncio
     async def test_env_config_cluster_and_zone_compose_into_infra(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "bluevela", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -219,25 +219,25 @@ class TestSlurmEnvConfigPartition:
             launcher_config={"run": "hostname", "resources": {}},
             config={},
         )
-        assert kw["infra"] == "slurm/bluevela/gpu-mid"
+        assert kw["infra"] == "slurm/mycluster/gpu"
         assert kw["zone"] is None
 
     @pytest.mark.asyncio
     async def test_env_config_cluster_without_zone_omits_partition(self):
-        env = _make_env({"default_cloud": "slurm", "cluster": "bluevela"})
+        env = _make_env({"default_cloud": "slurm", "cluster": "mycluster"})
         kw = await _launch_and_get_resources(
             env,
             "envcfg-2",
             launcher_config={"run": "hostname", "resources": {}},
             config={},
         )
-        assert kw["infra"] == "slurm/bluevela"
+        assert kw["infra"] == "slurm/mycluster"
         assert kw["zone"] is None
 
     @pytest.mark.asyncio
     async def test_step_config_zone_overrides_env_zone(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "bluevela", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -245,13 +245,13 @@ class TestSlurmEnvConfigPartition:
             launcher_config={"run": "hostname", "resources": {}},
             config={"zone": "big"},
         )
-        assert kw["infra"] == "slurm/bluevela/big"
+        assert kw["infra"] == "slurm/mycluster/big"
         assert kw["zone"] is None
 
     @pytest.mark.asyncio
     async def test_resources_override_beats_config_and_env(self):
         env = _make_env(
-            {"default_cloud": "slurm", "cluster": "bluevela", "zone": "gpu-mid"}
+            {"default_cloud": "slurm", "cluster": "mycluster", "zone": "gpu"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -266,27 +266,11 @@ class TestSlurmEnvConfigPartition:
         assert kw["zone"] is None
 
     @pytest.mark.asyncio
-    async def test_lsf_env_config_composes_into_infra(self):
-        """LSF is an HPC cloud, so cluster/queue (`zone`) fall back through env
-        config the same way SLURM does — the queue can be set at env level."""
-        env = _make_env(
-            {"default_cloud": "lsf", "cluster": "bluevela", "zone": "normal"}
-        )
-        kw = await _launch_and_get_resources(
-            env,
-            "envcfg-lsf",
-            launcher_config={"run": "hostname", "resources": {}},
-            config={},
-        )
-        assert kw["infra"] == "lsf/bluevela/normal"
-        assert kw["zone"] is None
-
-    @pytest.mark.asyncio
     async def test_non_hpc_ignores_env_config_zone(self):
         """A non-HPC cloud must NOT pull cluster/zone from env config — only the
         resources override is consulted (behavior unchanged for k8s/aws)."""
         env = _make_env(
-            {"default_cloud": "k8s", "cluster": "bluevela", "zone": "normal"}
+            {"default_cloud": "k8s", "cluster": "mycluster", "zone": "normal"}
         )
         kw = await _launch_and_get_resources(
             env,
@@ -302,7 +286,7 @@ class TestSlurmEnvConfigPartition:
         """An HPC zone/partition with no cluster is inexpressible in SkyPilot's
         cloud/region/zone grammar, so it must fail loud rather than silently
         mislabel the partition as the cluster (`slurm/<zone>`)."""
-        env = _make_env({"default_cloud": "slurm", "zone": "gpu-mid"})
+        env = _make_env({"default_cloud": "slurm", "zone": "gpu"})
         with pytest.raises(ValueError, match="requires a cluster"):
             await _launch_and_get_resources(
                 env,
@@ -893,7 +877,7 @@ class TestProvisionRetry:
         assert "td-1" not in slurm_env._cluster_names
 
     @staticmethod
-    def _failover_env(cloud="slurm", alias="bluevela"):
+    def _failover_env(cloud="slurm", alias="mycluster"):
         """An env whose ``alias`` cluster lists two candidate login nodes for ``cloud``."""
         return Skypilot(
             event_q=asyncio.Queue(),
@@ -922,7 +906,7 @@ class TestProvisionRetry:
         :param first_error: Exception raised by ``stream_and_get`` on attempt 1.
         :param launch_id: The launch id to run under.
         :param resources: ``resources`` block for the launcher; defaults to the
-            bluevela slurm cluster. Omit the ``cluster`` to exercise the bare-infra
+            named slurm cluster. Omit the ``cluster`` to exercise the bare-infra
             single-host failover fallback.
         :returns: ``(mock_sky, merged_hostnames)`` for assertions.
         """
@@ -961,7 +945,7 @@ class TestProvisionRetry:
                     "resources": (
                         resources
                         if resources is not None
-                        else {"cloud": "slurm", "cluster": "bluevela"}
+                        else {"cloud": "slurm", "cluster": "mycluster"}
                     ),
                 },
                 config={},

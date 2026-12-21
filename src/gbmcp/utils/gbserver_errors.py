@@ -26,12 +26,11 @@ import functools
 import httpx
 from fastmcp.exceptions import ToolError
 
-from gbcli.utils.gbconstants import GBSERVER_INSTANCE
-from gbcommon.types.gbenvconfig import is_standalone
+from gbcli.utils.context import cli_config, server_url
 
 
 class GBServerUnreachableError(ToolError):
-    """Raised when gbserver itself is unreachable at GBSERVER_INSTANCE.
+    """Raised when gbserver itself is unreachable at server_url().
 
     Subclasses ToolError so the message always reaches the client (regardless
     of FastMCP's mask_error_details setting) instead of a generic gbcli
@@ -40,21 +39,21 @@ class GBServerUnreachableError(ToolError):
 
 
 def is_gbserver_reachable(timeout: float = 2.0) -> bool:
-    """Probe whether GBSERVER_INSTANCE (the URL gbcli/GBClient calls) is up.
+    """Probe whether server_url() (the URL gbcli/GBClient calls) is up.
 
     Any HTTP response (even a 404/401) counts as reachable -- this checks
     connectivity, not application-level success. Only a transport-level
     failure (connection refused, DNS failure, timeout, ...) counts as down.
     """
     try:
-        httpx.get(GBSERVER_INSTANCE, timeout=timeout)
+        httpx.get(server_url(), timeout=timeout)
         return True
     except httpx.RequestError:
         return False
 
 
 def _actionable_message() -> str:
-    if is_standalone():
+    if cli_config().is_standalone:
         hint = (
             "gbmcp runs as a separate process from gbserver, so the backend is "
             "likely just not started — call gbserver_status, then gbserver_start "
@@ -65,7 +64,7 @@ def _actionable_message() -> str:
             "this looks like a transient backend connectivity issue -- retry "
             "shortly, or call info_gb_version to re-check."
         )
-    return f"gbserver is not reachable at {GBSERVER_INSTANCE} — {hint}"
+    return f"gbserver is not reachable at {server_url()} — {hint}"
 
 
 def actionable_gbserver_errors(func):
@@ -90,7 +89,7 @@ def actionable_gbserver_errors(func):
         except ToolError:
             raise
         except Exception as e:
-            if not is_standalone():
+            if not cli_config().is_standalone:
                 raise
             if not is_gbserver_reachable():
                 raise GBServerUnreachableError(_actionable_message()) from e

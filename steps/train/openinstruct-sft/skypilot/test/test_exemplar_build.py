@@ -17,7 +17,7 @@ _HERE = Path(__file__).resolve().parent
 _DATA = _HERE.parent / "test-data"
 _TEMPLATE = yaml.safe_load((_HERE.parent / "step-template.yaml").read_text())
 _PARAM_RE = re.compile(r"\$\$\{([A-Z0-9_]+)\}")
-_FIXTURES = ["aws/build.yaml", "slurm-bluevela/build.yaml"]
+_FIXTURES = ["aws/build.yaml", "slurm-templated/build.yaml"]
 BUILDS = ["build.yaml", *_FIXTURES]
 
 
@@ -85,12 +85,15 @@ def test_gpus_requested_by_the_build(build):
 
 
 def test_step_owned_list_is_parsed():
-    assert len(_STEP_OWNED) == 19, sorted(_STEP_OWNED)
+    assert len(_STEP_OWNED) == 22, sorted(_STEP_OWNED)
     assert {
         "model_name_or_path",
         "resume_from_checkpoint",
         "no_push_to_hub",
         "dataset_cache_mode",
+        "tokenized_data",
+        "hf_rungs",
+        "hf_rungs_dir",
     } <= _STEP_OWNED
 
 
@@ -110,8 +113,8 @@ def test_single_node(build):
     assert config.get("launcher_config", {}).get("num_nodes", 1) == 1
 
 
-def test_bluevela_fixture_asks_for_the_environments_gpu():
-    target = _target(_load("slurm-bluevela/build.yaml"))
+def test_templated_fixture_asks_for_the_environments_gpu():
+    target = _target(_load("slurm-templated/build.yaml"))
     assert target["environment_uri"] == "space://home/environments/skypilot-slurm"
     acc = _step(target)["config"]["launcher_config"]["resources"]["accelerators"]
     # The environment's own GPU model, so it runs on any site's environment.

@@ -5,7 +5,7 @@
 """
 Standalone implementation of space access control.
 
-In standalone mode there is no Lakehouse or external authorization backend.
+In standalone mode there is no external authorization backend.
 All stored spaces are accessible, and the user is treated as admin.
 """
 

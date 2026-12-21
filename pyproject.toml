@@ -62,7 +62,6 @@ dependencies = [
     "tqdm",
     "tenacity",
     "python-dotenv",
-    "xxhash",
     # Authentication
     "PyJWT[crypto]>=2.8.0",
 ]
@@ -79,9 +78,9 @@ standalone = [
     "granite.build[mcp]",
     # Chat assistant — calls gbmcp's tools on the user's behalf. Ship the
     # base extra by default alongside analytics/mcp for the same reason; this
-    # covers the OpenAI-compatible provider (RITS, Ollama, ...) out of the
-    # box. Anthropic support is opt-in — see `chat-anthropic` — not bundled
-    # here, so Claude isn't installed unless explicitly requested.
+    # covers the OpenAI-compatible provider out of the box. Anthropic support
+    # is opt-in — see `chat-anthropic` — not bundled here, so Claude isn't
+    # installed unless explicitly requested.
     "granite.build[chat]",
 ]
 # Tier 2: Third-party open-source — installable from PyPI, testable in GH Actions
@@ -90,22 +89,23 @@ thirdparty = [
     "asyncssh",	# SSH tunnel util (also in [ibm]); here so non-ibm CI can test it
     "docker>=7.0.0",
     "kubernetes<36.0.0",	# Avoids missing watch import created in kubernetes==36.0.0
+    "kubernetes_asyncio>=35.0.1",	# Async K8s client (also in [ibm]); here so non-ibm CI can test the K8s environment
     "psycopg[binary]>=3.3.6",	# PostgreSQL driver (also in [ibm]); here so the local-PostgreSQL storage tests run in non-ibm CI
     # Exact pin: gbserver/utils/sky_patches.py patches this release and refuses
     # any other. See docs/environments/skypilot-slurm.md#skypilot-patches.
     "skypilot[kubernetes,slurm,aws]==0.14.2",
     "wandb",
 ]
-# Tier 3: IBM-specific — requires IBM infrastructure (cloud, cluster, Artifactory)
+# Tier 3: IBM Cloud Secrets Manager, plus the full deployment's dependencies
+# (RabbitMQ, PostgreSQL, SkyPilot, kubernetes_asyncio, ...); see #991
 ibm = [
     "aio-pika",
     "aiormq",
     "asyncssh",
     "daft",
-    "dmf-lib==1.10.2",
     "ibm_cloud_sdk_core==3.24.1",
     "ibm_secrets_manager_sdk",
-    "kubernetes_asyncio>=35.0.1",	# Avoids missing watch import created in kubernetes==36.0.0
+    "kubernetes_asyncio>=35.0.1",
     "kubernetes<36.0.0",	# Avoids missing watch import created in kubernetes==36.0.0
     "psycopg[binary]>=3.3.6",
     # Exact pin: gbserver/utils/sky_patches.py patches this release and refuses
@@ -141,8 +141,8 @@ analytics = [
 # transitive dep of claude-agent-sdk; now used directly, which also drops the
 # implicit Node.js/Claude Code CLI subprocess requirement claude-agent-sdk
 # carried). This base extra alone is enough for the OpenAI-compatible
-# provider (RITS, Ollama, ...), which only needs `httpx` (already pulled in
-# by `mcp`/`analytics`) — see `chat-anthropic` below for Claude support.
+# provider, which only needs `httpx` (already pulled in by `mcp`/`analytics`)
+# — see `chat-anthropic` below for Claude support.
 chat = [
     "mcp>=1.0",
     # search_build_yaml also needs `regex` (a core dependency; see above).
@@ -150,7 +150,7 @@ chat = [
 # Adds Claude support on top of `chat`, via the official `anthropic` package
 # (not a CLI subprocess). Deliberately NOT bundled into `chat` or
 # `standalone` — Anthropic is an opt-in provider, not the default; installing
-# `chat` alone is enough for RITS/Ollama/any OpenAI-compatible endpoint.
+# `chat` alone is enough for any OpenAI-compatible endpoint.
 chat-anthropic = [
     "granite.build[chat]",
     "anthropic>=0.40",
@@ -247,7 +247,9 @@ known_third_party = ["huggingface_hub", "wandb"]
 # own CI (.github/workflows/autotunex-ci.yml); keep the repo-wide isort profile off
 # it (AutoTuneX import, PR #297). The granite-evals suite is vendored upstream code
 # as well: the runtime core under steps/eval/src/ and the per-family modules under
-# steps/eval/<family>/{src,tests}/ keep their upstream formatting.
+# steps/eval/<family>/{src,tests}/ keep their upstream formatting. extend_skip_glob
+# applies to directory walks only; files passed explicitly (as pre-commit does) are
+# not excluded from isort yet — a separate change will add a hook-level exclude.
 extend_skip_glob = [
     "autotunex/*",
     "steps/eval/src/*",
@@ -259,8 +261,11 @@ extend_skip_glob = [
 target-version = ["py311"]
 # See the isort note above: exclude the vendored autotunex/ and granite-evals
 # subtrees from repo-wide black so their upstream formatting is not reflowed
-# (AutoTuneX PR #297).
-extend-exclude = '''
+# (AutoTuneX PR #297). force-exclude is the single source of truth: unlike
+# isort's extend_skip_glob, black applies it both while walking directories
+# and to files named explicitly, so it needs no duplicate extend-exclude and
+# no equivalent of the pre-commit hook exclude:.
+force-exclude = '''
 /autotunex/
 |/steps/eval/src/
 |/steps/eval/[^/]+/src/
@@ -283,9 +288,12 @@ timeout = 1200
 timeout_method = "thread"
 markers = [
     "standalone: tests requiring only standalone deps (no external services)",
+    "live_deployment_config: unit test that lets gbcli fetch /deployment-config for real",
+    "browser: opens a real web browser; excluded from quick/extended/CI runs (no browser there)",
     "thirdparty: tests requiring third-party open-source deps (testable in GH Actions)",
-    "ibm: tests requiring IBM infrastructure: IBM's network, clusters or accounts (here only step build tests on BlueVela)",
-    "ibm_extra(*modules): tests needing packages from the optional `ibm` extra (e.g. kubernetes_asyncio); skipped, with the reason, when a named module is missing",
+    "templated_cluster: tests that run on a cluster you configure with `make templated-envs`; the default suites exclude them",
+    "optional_module(*modules): tests needing an optional package (e.g. kubernetes_asyncio, in the `thirdparty` and `ibm` extras); skipped, with the reason, when a named module is missing",
+    "requires_env(*names): tests needing the named environment variables (e.g. HF_TOKEN), from the environment, .env.test or a pytest_gbtest_load_test_env plugin; skipped, naming the missing ones, when any is unset",
     "secret_manager: tests requiring IBM Cloud Secret Manager",
     "nats_server: tests requiring a running NATS server",
     "docker_required: tests requiring Docker/Podman daemon",
@@ -295,9 +303,10 @@ markers = [
     "hf_integration: tests that perform real integration with HuggingFace Hub",
     "live: opt specific services into live mode (e.g. @pytest.mark.live('storage', 'github'))",
     "skypilot_integration: tests exercising a real SkyPilot environment end-to-end (e.g. the local SLURM fixture via make integration-test, or a cloud backend such as aws when credentials are present); each test gates itself on the infrastructure it needs",
+    "recipe: tests of the recipes under recipes/; auto-marked by test/recipes/conftest.py for everything under test/recipes/",
     "extended: slow / real-infra tests; run only in the extended suite (make extended-tests). The Mode-2 step build tests under test/steps/ (published-step tests copied by a step's `make publish`) are auto-marked with this by test/steps/conftest.py, so they run in extended-tests and from VSCode but stay out of the quick/PR selections.",
 ]
-testpaths = ["test/unit", "test/integration", "test/e2e"]
+testpaths = ["test/unit", "test/recipes", "test/integration", "test/e2e"]
 norecursedirs = [".venv", ".git", "dist", "__pycache__", "*.egg-info"]
 pythonpath = [
   ".", "src", "test",

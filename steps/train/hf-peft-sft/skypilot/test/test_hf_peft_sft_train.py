@@ -182,7 +182,7 @@ def test_step_line():
 
 
 def test_rewrite_base_model():
-    cfg = {"base_model_name_or_path": "/proj/cache/x", "r": 16}
+    cfg = {"base_model_name_or_path": "/shared/cache/x", "r": 16}
     assert t.rewrite_base_model(cfg, "ibm-granite/g") == {
         "base_model_name_or_path": "ibm-granite/g",
         "r": 16,
@@ -470,7 +470,7 @@ class TestSavedAdapter:
 
 
 _STEP_DIR = __import__("pathlib").Path(__file__).resolve().parents[1]
-_SHIPPED_BUILDS = ["build.yaml", "aws/build.yaml", "slurm-bluevela/build.yaml"]
+_SHIPPED_BUILDS = ["build.yaml", "aws/build.yaml", "slurm-templated/build.yaml"]
 
 
 def _args_maps(node):

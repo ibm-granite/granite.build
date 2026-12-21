@@ -28,19 +28,16 @@ Every compute endpoint gbserver can run a step on, and the page that documents i
 | RunPod GPU pods | `Runpod` | direct (RunPod API) | [runpod.md](runpod.md) |
 | **SkyPilot** (multi-cloud) | `Skypilot` | per-step `sky.launch()` | [skypilot.md](skypilot.md) |
 | &nbsp;&nbsp;↳ SLURM | `Skypilot` | `default_cloud: slurm` | [skypilot-slurm.md](skypilot-slurm.md) |
-| &nbsp;&nbsp;↳ LSF | `Skypilot` | `default_cloud: lsf` | [skypilot-lsf.md](skypilot-lsf.md) |
 | &nbsp;&nbsp;↳ Kubernetes | `Skypilot` | `default_cloud: kubernetes` | [skypilot-kubernetes.md](skypilot-kubernetes.md) |
 | &nbsp;&nbsp;↳ AWS | `Skypilot` | `default_cloud: aws` | [skypilot-aws.md](skypilot-aws.md) |
 
-Some target compute is reachable **two ways**. LSF can be driven natively ([lsf.md](lsf.md), gbserver
-submits `bsub` itself) or through SkyPilot ([skypilot-lsf.md](skypilot-lsf.md), SkyPilot's LSF
-provisioner submits the job). Kubernetes likewise runs natively via Helm/AppWrapper ([k8s.md](k8s.md))
-or through SkyPilot ([skypilot-kubernetes.md](skypilot-kubernetes.md)). Pick the native type when you
-want gbserver's first-class lifecycle (AppWrapper retries, RabbitMQ event streaming for K8s; SSH
-workspace management for LSF); pick SkyPilot when you want one environment definition that can target
-several clouds with a uniform launcher.
+Kubernetes is reachable **two ways**: natively via Helm/AppWrapper ([k8s.md](k8s.md)) or through
+SkyPilot ([skypilot-kubernetes.md](skypilot-kubernetes.md)). Pick the native type when you want
+gbserver's first-class lifecycle (AppWrapper retries, RabbitMQ event streaming); pick SkyPilot when
+you want one environment definition that can target several clouds with a uniform launcher. LSF is
+reached through the native `Lsf` type ([lsf.md](lsf.md)).
 
-SkyPilot can in principle target additional clouds (GCP, Azure, Lambda, …); only the four above are
+SkyPilot can in principle target additional clouds (GCP, Azure, Lambda, …); only the three above are
 documented in depth here.
 
 ## How environments work
@@ -62,7 +59,7 @@ Some environments are site-specific: they name a cluster's hosts, partitions, ac
 paths. Instead of committing them, the repo ships **templates** in
 [`configurations/templates/environments/`](../../configurations/templates/environments/README.md).
 Each developer renders their own environments from **parameter files they provide**, into their
-home space:
+GB home's assets (`$GB_HOME/configurations/assets`):
 
 ```bash
 make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates/environments/<name>/
@@ -71,16 +68,16 @@ make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/<name>.yaml fills templates
 | Template | URI | What it describes |
 |---|---|---|
 | [`skypilot-slurm/`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) | `space://home/environments/skypilot-slurm` | A SkyPilot-on-SLURM cluster |
-| [`skypilot-lsf/`](../../configurations/templates/environments/skypilot-lsf/environment.yaml) | `space://home/environments/skypilot-lsf` | A SkyPilot-on-LSF cluster, with its own `steps/` |
+| [`lsf/`](../../configurations/templates/environments/lsf/environment.yaml) | `space://home/environments/lsf` | A native LSF cluster (`type: Lsf`, see [lsf.md](lsf.md)); work in progress, not yet verified on a cluster (ibm-granite/granite.build#916) |
 
-The rendered environments go into `$GB_HOME/local-space/overlay/`, which the in-repo spaces reach
-through a `file://$GB_HOME/local-space/overlay` base (see
+The rendered environments go into `$GB_HOME/configurations/assets/`, which the in-repo spaces reach
+through a `file://$GB_HOME/configurations/assets` base (see
 [The `$GB_HOME` token in `base_uris`](../spaces/README.md#the-gb_home-token-in-base_uris)). Until
 an environment is rendered its URI is unresolvable, and the build tests on it skip.
 
 **How to set them up, how builds find them, and how the tests use them:** see
 [Environment templates](../../configurations/templates/environments/README.md), the one place
-this is described. Recipes that run on these environments take any remaining BlueVela values
+this is described. Recipes that run on these environments take any remaining site values
 from their `parameters.yaml`, so you can override them with `--param-file`
 (ibm-granite/granite.build#876).
 
@@ -177,7 +174,7 @@ type.
 > **Slugs resolve within this environment.** A slug names a step type **relative to the environment
 > this `environment.yaml` belongs to** — it is not a global identifier. The same last-path-segment
 > slug can name different step implementations in different environment families (e.g. `hfpull`
-> exists under `builtins/steps/{k8s,lsf,skypilot}/`, and step names such as `hello`/`sage-eval` recur
+> exists under `builtins/steps/{k8s,lsf,skypilot}/`, and step names such as `hello` recur
 > across families). Because `config.steps` is scoped to one environment, such reuse is unambiguous
 > here: a slug matches only the step of that type resolved for *this* environment, so a multi-backend
 > space's like-named steps in other environments are never affected by this map.
@@ -189,7 +186,7 @@ config:
   steps:
     hfpull:  { zone: io }
     hfpush:  { zone: io }
-    command: { zone: gpu-mid }
+    command: { zone: gpu }
 ```
 
 > **The default/base step's slug is `gbstep`.** A target step that omits `step_uri` (or leaves it
@@ -200,7 +197,7 @@ config:
 > ```yaml
 > config:
 >   steps:
->     gbstep: { zone: gpu-mid }   # applies to steps that omit step_uri
+>     gbstep: { zone: gpu }   # applies to steps that omit step_uri
 > ```
 >
 > A `config.steps.<slug>` key that matches **no** step type in the build is **silently ignored** (the
@@ -219,7 +216,7 @@ later layer overrides an earlier one**:
 4. `build.yaml` — wins.
 
 In the example above (`zone` is used only as a concrete key — the mechanism applies to any top-level
-`config` key), a `command` step with no `zone` of its own picks up `gpu-mid` and `hfpull`/`hfpush` pick
+`config` key), a `command` step with no `zone` of its own picks up `gpu` and `hfpull`/`hfpush` pick
 up `io` — yet a `zone` set in that step's `step.yaml` or the target's `build.yaml` still wins over all
 of them.
 
@@ -242,9 +239,9 @@ of them.
 Steps are resolved relative to the active environment (see
 [step-resolution.md](step-resolution.md)). A `steps/` folder next to an `environment.yaml` holds
 that environment's own steps and serves only it. Any other `steps/` folder is shared: a **single**
-`step.yaml` there — e.g. `environments/skypilot/steps/digit/step.yaml`, in a folder with no
-`environment.yaml` — serves every environment its `environment_configs` admit
-(`skypilot/kubernetes`, `skypilot/slurm/local`, …). An env's own `steps/<name>/` still overrides a
+`step.yaml` there, such as `environments/skypilot/steps/aux/hf-export/step.yaml` in a folder with no
+`environment.yaml`, serves every environment its `environment_configs` admit (for `aux/hf-export`,
+the SLURM ones such as `skypilot/slurm/local`). An env's own `steps/<name>/` still overrides a
 shared copy for that env. No configuration needed.
 
 ### Restricting a shared step by sub-type (`subtype` / `subtypes`)
@@ -254,20 +251,20 @@ endpoints are class `Skypilot`, differing only by `config.default_cloud`), the c
 say *which* of them may use a shared step. A **sub-type** provides that discriminator:
 
 - An `environment.yaml` may declare an optional `subtype` (any free-form string — no predefined
-  set; the skypilot endpoints use `kubernetes`/`slurm`/`aws`/`lsf` by convention).
+  set; the skypilot endpoints use `kubernetes`/`slurm`/`aws` by convention).
 - A step's `environment_configs.<Class>` may declare an optional `subtypes` list. **Empty (the
   default) = universal** — the step matches any environment of that class (this is how builtins
   and general shared steps keep resolving everywhere). A **non-empty** list restricts the step to
   environments whose `subtype` is one of the listed values (exact string match); an environment
   with no `subtype` does not match such a step.
 
-Example — one shared `digit` usable only by the kubernetes and slurm endpoints:
+Example: the shared `aux/hf-export` step, usable only by the slurm endpoints:
 
 ```yaml
-# environments/skypilot/steps/digit/step.yaml
+# environments/skypilot/steps/aux/hf-export/step.yaml
 environment_configs:
   Skypilot:
-    subtypes: [kubernetes, slurm]   # aws / lsf endpoints are excluded
+    subtypes: [slurm]   # kubernetes and aws endpoints are excluded
     ...
 ```
 

@@ -107,7 +107,8 @@ class TestContract:
 
     def test_io_schema(self):
         assert set(_TEMPLATE["inputs"]["required"]) == {"base_model"}
-        assert set(_TEMPLATE["inputs"]["optional"]) == {"dataset"}
+        assert set(_TEMPLATE["inputs"]["optional"]) == {"dataset", "tokenized_dataset"}
+        assert _TEMPLATE["inputs"]["optional"]["tokenized_dataset"]["type"] == "dataset"
         assert _TEMPLATE["outputs"]["optional"]["model"]["type"] == "model"
 
     def test_uses_shared_monitor(self):
@@ -166,7 +167,7 @@ class TestImage:
         [
             ("docker:quay.io/x/img:t", "docker:quay.io/x/img:t"),
             ("quay.io/x/img:t", "docker:quay.io/x/img:t"),
-            ("/proj/images/oi.sqsh", "docker:/proj/images/oi.sqsh"),
+            ("/shared/images/oi.sqsh", "docker:/shared/images/oi.sqsh"),
         ],
     )
     def test_docker_prefix_added_once(self, given, expected):
@@ -414,7 +415,16 @@ class TestGuardArgv:
     @pytest.mark.parametrize("block", ["setup", "run"])
     def test_paths_pass_verbatim(self, block):
         argv = _argv(block, _ctx(), "openinstruct_sft_guard.sh")
-        assert argv == ["--base-model", "/staged/base it's", "--dataset", ""]
+        assert argv == [
+            "--base-model",
+            "/staged/base it's",
+            "--dataset",
+            "",
+            "--tokenized-dataset",
+            "",
+            "--chat-template",
+            "",
+        ]
 
     def test_bound_dataset_reaches_guard(self):
         b = dict(_BASE, dataset={"binding": {"path": "/staged/ds"}})
@@ -514,3 +524,206 @@ class TestRunArgv:
         assert _opt(argv, "--output-path") == "/shared/m"
         assert _opt(argv, "--clearml-project") == "p q"
         assert _opt(argv, "--clearml-task") == "t"
+
+
+_TOKENIZED = dict(_BASE, tokenized_dataset={"binding": {"path": "/staged/tok ds"}})
+
+
+class TestTokenizedDataset:
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_reaches_guard(self, block):
+        argv = _argv(
+            block,
+            _ctx(bindings=_TOKENIZED, dataset_mixer_list={}),
+            "openinstruct_sft_guard.sh",
+        )
+        assert _opt(argv, "--tokenized-dataset") == "/staged/tok ds"
+
+    def test_replaces_the_mixer(self):
+        argv = _argv(
+            "run",
+            _ctx(bindings=_TOKENIZED, dataset_mixer_list={}),
+            "openinstruct_sft_run.sh",
+        )
+        tail = _tail(argv)
+        assert tail[:2] == ["--tokenized_data", "/staged/tok ds"]
+        assert "--dataset_mixer_list" not in tail
+        assert "--dataset_mixer_list_splits" not in tail
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_with_the_mixer_refused(self, block):
+        assert "more than one training data source" in _render_error(
+            block, _ctx(bindings=_TOKENIZED)
+        )
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_with_the_dataset_input_refused(self, block):
+        b = dict(_TOKENIZED, dataset={"binding": {"path": "/staged/ds"}})
+        assert "more than one training data source" in _render_error(
+            block, _ctx(bindings=b, dataset_mixer_list={})
+        )
+
+    def test_tokenized_data_arg_is_step_owned(self):
+        msg = _render_error("run", _ctx(args={"tokenized_data": "/x"}))
+        assert "tokenized_data" in msg
+
+
+class TestChatTemplatePath:
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_reaches_guard(self, block):
+        argv = _argv(
+            block,
+            _ctx(chat_template_path="/site/tmpl it's.jinja"),
+            "openinstruct_sft_guard.sh",
+        )
+        assert _opt(argv, "--chat-template") == "/site/tmpl it's.jinja"
+
+    def test_becomes_chat_template_name(self):
+        argv = _argv(
+            "run", _ctx(chat_template_path="/site/t.jinja"), "openinstruct_sft_run.sh"
+        )
+        assert _opt(_tail(argv), "--chat_template_name") == "/site/t.jinja"
+
+    def test_absent_by_default(self):
+        argv = _argv("run", _ctx(), "openinstruct_sft_run.sh")
+        assert "--chat_template_name" not in _tail(argv)
+
+    def test_relative_chat_template_refused(self):
+        # finetune.py runs from the open-instruct checkout, not the step's dir.
+        msg = _render_error("run", _ctx(chat_template_path="templates/t.jinja"))
+        assert "must be an absolute path" in msg
+
+    def test_with_args_chat_template_name_refused(self):
+        msg = _render_error(
+            "run",
+            _ctx(
+                chat_template_path="/site/t.jinja", args={"chat_template_name": "tulu"}
+            ),
+        )
+        assert "use one" in msg
+
+    def test_args_chat_template_name_alone_passes(self):
+        argv = _argv(
+            "run", _ctx(args={"chat_template_name": "tulu"}), "openinstruct_sft_run.sh"
+        )
+        assert _opt(_tail(argv), "--chat_template_name") == "tulu"
+
+
+class TestReduceLossWithLiger:
+    @pytest.mark.parametrize("liger", [True, "true", "True", 1, "1"])
+    def test_sum_with_liger_refused(self, liger):
+        msg = _render_error(
+            "run", _ctx(args={"reduce_loss": "sum", "use_liger_kernel": liger})
+        )
+        assert "use_liger_kernel" in msg
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"reduce_loss": "sum"},
+            {"reduce_loss": "sum", "use_liger_kernel": False},
+            {"reduce_loss": "mean", "use_liger_kernel": True},
+            {"use_liger_kernel": True},
+        ],
+    )
+    def test_other_combinations_pass(self, args):
+        tail = _tail(_argv("run", _ctx(args=args), "openinstruct_sft_run.sh"))
+        for key in args:
+            assert f"--{key}" in tail
+
+
+class TestAccelerateConfig:
+    def test_passed_to_the_run_script(self):
+        argv = _argv(
+            "run",
+            _ctx(accelerate_config="fsdp_full_shard.yaml", deepspeed_config=""),
+            "openinstruct_sft_run.sh",
+        )
+        assert _opt(argv, "--accelerate-config") == "fsdp_full_shard.yaml"
+        assert _opt(argv, "--deepspeed-config") == ""
+
+    def test_empty_by_default(self):
+        argv = _argv("run", _ctx(), "openinstruct_sft_run.sh")
+        assert _opt(argv, "--accelerate-config") == ""
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    def test_with_deepspeed_refused(self, block):
+        msg = _render_error(block, _ctx(accelerate_config="fsdp_full_shard.yaml"))
+        assert 'set deepspeed_config to ""' in msg
+
+    def test_must_be_a_file_name(self):
+        msg = _render_error(
+            "run", _ctx(accelerate_config="/etc/x.yaml", deepspeed_config="")
+        )
+        assert "must be a file name" in msg
+
+    def test_shipped_config_exists(self):
+        cfg = _STEP_DIR / "src" / "accelerate" / "fsdp_full_shard.yaml"
+        data = yaml.safe_load(cfg.read_text())
+        assert data["distributed_type"] == "FSDP"
+        assert data["fsdp_config"]["fsdp_state_dict_type"] == "FULL_STATE_DICT"
+
+
+class TestRungs:
+    def test_off_by_default(self):
+        argv = _argv("run", _ctx(), "openinstruct_sft_run.sh")
+        assert _opt(argv, "--hf-rungs") == ""
+        assert _opt(argv, "--rungs-path") == ""
+        assert _opt(argv, "--rung-watch-interval") == "60"
+
+    @pytest.mark.parametrize(
+        "given, passed",
+        [("epoch:1,2,4", "epoch:1,2,4"), ("step:500, 1000", "step:500,1000")],
+    )
+    def test_passed_to_the_run_script(self, given, passed):
+        argv = _argv(
+            "run",
+            _ctx(
+                hf_rungs=given,
+                rungs_path="/shared/run/rungs",
+                rung_watch_interval_seconds=30,
+            ),
+            "openinstruct_sft_run.sh",
+        )
+        assert _opt(argv, "--hf-rungs") == passed
+        assert _opt(argv, "--rungs-path") == "/shared/run/rungs"
+        assert _opt(argv, "--rung-watch-interval") == "30"
+        # The run script, not args, passes them on to finetune.py.
+        assert "--hf_rungs" not in _tail(argv)
+
+    @pytest.mark.parametrize("block", ["setup", "run"])
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "epoch",
+            "epochs:1",
+            "epoch:",
+            "epoch:0",
+            "epoch:01",
+            "step:a",
+            "epoch:1,",
+            "step:-1",
+        ],
+    )
+    def test_malformed_refused(self, block, bad):
+        msg = _render_error(block, _ctx(hf_rungs=bad))
+        assert "openinstruct_sft_config.hf_rungs" in msg
+
+    def test_a_rung_listed_twice_refused(self):
+        assert "lists a rung twice" in _render_error(
+            "run", _ctx(hf_rungs="epoch:1,2,1")
+        )
+
+    def test_rungs_path_without_rungs_refused(self):
+        assert "hf_rungs is empty" in _render_error("run", _ctx(rungs_path="/x"))
+
+    @pytest.mark.parametrize("bad", [0, -5, "soon", "1.5"])
+    def test_bad_watch_interval_refused(self, bad):
+        msg = _render_error("run", _ctx(rung_watch_interval_seconds=bad))
+        assert "rung_watch_interval_seconds" in msg
+
+    @pytest.mark.parametrize("key", ["hf_rungs", "hf_rungs_dir"])
+    def test_finetune_flags_are_step_owned(self, key):
+        assert f"args.{key} is set by the step" in _render_error(
+            "run", _ctx(args={key: "epoch:1"})
+        )

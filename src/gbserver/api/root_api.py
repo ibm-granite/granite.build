@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from gbcommon.types.deploymentconfig import DEPLOYMENT_CONFIG_PATH
 from gbserver.api import (  # noqa: F401  registers routes on builds_api
     build_files as _build_files,
 )
@@ -20,7 +21,9 @@ from gbserver.api.auth_routes import auth_api
 from gbserver.api.autotunex_proxy import AUTOTUNEX_URL
 from gbserver.api.autotunex_proxy import router as autotunex_router
 from gbserver.api.builds import builds_api
+from gbserver.api.deployment_config import current_deployment_config
 from gbserver.api.environment_files import files_api
+from gbserver.api.environment_files_resolver import has_folder_resolver
 from gbserver.api.environment_queue import queue_api
 from gbserver.api.lineage import lineage_api
 from gbserver.api.logs import logs_api
@@ -34,6 +37,7 @@ from gbserver.types.constants import (
     GBSERVER_EVENT_PUBLISHING_ENABLED,
     GBSERVER_GIT_COMMIT,
     GBSERVER_REST_SERVER_WORKERS,
+    SUPPORTED_ENV_FOR_FILES,
     analytics_backend_enabled,
     gbserver_ui_dir,
 )
@@ -63,6 +67,12 @@ def read_root():
         "message": "Welcome to the REST API!",
         "git_commit": GBSERVER_GIT_COMMIT,
     }
+
+
+@root_api.get(f"{API_BASE_PATH}/{DEPLOYMENT_CONFIG_PATH}")
+def read_deployment_config() -> dict:
+    """This deployment's public configuration (unauthenticated)."""
+    return current_deployment_config().model_dump(exclude_none=True)
 
 
 # Mount each sub-app and advertise the Bearer-token scheme on it, so its /docs
@@ -220,6 +230,10 @@ async def _spa_fallback(
 @root_api.on_event("startup")
 async def _start_background_tasks():
     """Launch background tasks that run for the lifetime of the server."""
+    if SUPPORTED_ENV_FOR_FILES:
+        # Load the /files resolvers now, so a missing one is logged at startup.
+        has_folder_resolver(SUPPORTED_ENV_FOR_FILES)
+
     if _ANALYTICS_ENABLED:
         from gb_ui_backend.main import init_analytics
 

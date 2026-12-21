@@ -79,6 +79,13 @@ class TestMainHelp:
         for removed in ["--env", "--logger_url", "--restore", "--restore_path"]:
             assert removed not in out, f"Removed flag {removed} still in --help output"
 
+    def test_help_hides_deprecated_fleet_names(self):
+        result = self._run_help()
+        out = result.stdout + result.stderr
+        assert "{a100-1rail,h100-8rail,h200-8rail}" in out
+        for old in ["ccc-a100", "bv-h100", "bv-h200"]:
+            assert old not in out, f"Deprecated fleet {old} still in --help output"
+
 
 class TestMainModuleImportable:
     def test_main_module_imports(self, monkeypatch):

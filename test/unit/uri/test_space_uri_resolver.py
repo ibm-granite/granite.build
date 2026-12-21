@@ -232,7 +232,7 @@ class TestBaseOrder:
 
     def test_sibling_env_copy_in_earlier_base_is_not_a_candidate(self, tmp_path):
         """A copy in another env's ``steps/`` dir doesn't serve the active env,
-        even from an earlier base: the BlueVela env gets its own copy, not the
+        even from an earlier base: the site env gets its own copy, not the
         aws env's copy from a base listed first."""
         space_root = tmp_path / "space"
         space_root.mkdir()
@@ -241,7 +241,7 @@ class TestBaseOrder:
         _write_step(aws / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _write_env(aws, "Skypilot", "aws")
         assets = tmp_path / "assets"
-        env_dir = assets / "environments" / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = assets / "environments" / "skypilot" / "lsf" / "mysite"
         own = _write_step(env_dir / "steps" / "bfcl-eval", env_classes=["Skypilot"])
         _set_bases(space_root, gbtest, assets)
 
@@ -430,7 +430,7 @@ class TestBaseOrder:
             ["Skypilot"],
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, repo)
 
@@ -450,7 +450,7 @@ class TestBaseOrder:
             shared / "environments" / "skypilot" / "steps" / "digit", ["Skypilot"]
         )
         gbtest = tmp_path / "gb-test"
-        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "bluevela"
+        env_dir = gbtest / "environments" / "skypilot" / "slurm" / "mycluster"
         env_dir.mkdir(parents=True)
         _set_bases(space_root, gbtest, shared)
 
@@ -712,7 +712,7 @@ class TestEnvFolderOwnership:
         base = tmp_path / "assets"
         _write_step(base / "skypilot" / "steps" / "x", ["Skypilot"])
         _write_step(base / "skypilot" / "lsf" / "steps" / "x", ["Skypilot"])
-        env_dir = base / "skypilot" / "lsf" / "ibm-bluevela"
+        env_dir = base / "skypilot" / "lsf" / "mysite"
         env_dir.mkdir(parents=True)
         _set_bases(base)
 
@@ -852,7 +852,9 @@ class TestEnvFolderOwnership:
         family = _write_step(
             assets / "environments" / "skypilot" / "steps" / "hello", ["Skypilot"]
         )
-        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "bv"
+        env_dir = (
+            tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "mycluster"
+        )
         env_dir.mkdir(parents=True)
         _set_bases(assets)
 
@@ -865,7 +867,9 @@ class TestEnvFolderOwnership:
         aws = assets / "environments" / "skypilot" / "aws"
         _write_step(aws / "steps" / "hello", ["Skypilot"])
         _write_env(aws, "Skypilot", "aws")
-        env_dir = tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "bv"
+        env_dir = (
+            tmp_path / "gb-test" / "environments" / "skypilot" / "slurm" / "mycluster"
+        )
         env_dir.mkdir(parents=True)
         _set_bases(assets)
 
@@ -1358,6 +1362,22 @@ class TestEnvClassMatch:
             assert _resolved_dir(_resolve("space://steps/command")).samefile(sky)
         with SpaceURI.with_current_env_class_name("Bash"):
             assert _resolved_dir(_resolve("space://steps/command")).samefile(bash)
+
+    @pytest.mark.parametrize("env_class", ["Lsf", "Bash", "Docker", "Skypilot"])
+    def test_shipped_builtin_command_resolves_per_class(self, env_class):
+        """The shipped builtins tree resolves ``space://steps/command`` to each
+        class's own variant, ``builtins/steps/<class>/command``, including the
+        native-LSF one (``steps/lsf/command``, bsub launcher)."""
+        import gbserver
+
+        builtins = Path(gbserver.__file__).parent / "builtins"
+        _set_bases(builtins)
+
+        with SpaceURI.with_current_env_class_name(env_class):
+            resolved = _resolve("space://steps/command")
+
+        expected = builtins / "steps" / env_class.lower() / "command"
+        assert _resolved_dir(resolved).samefile(expected)
 
     def test_subasset_uri_appends_rest_to_matched_dir(self, tmp_path):
         """`space://steps/<name>/<rest>` resolves against the matched step dir
@@ -2002,21 +2022,21 @@ class TestResolveBaseUris:
         assert out == "file:///abs/assets"
 
     def test_non_file_scheme_passes_through(self):
-        git_uri = "git://github.ibm.com/org/repo"
+        git_uri = "git://ghe.example.com/org/repo"
         assert _resolve_one_base_uri(git_uri, None, git_uri) == git_uri
 
     def test_space_dir_none_for_non_local_uri(self):
-        assert _space_dir_from_uri("git://github.ibm.com/org/repo") is None
+        assert _space_dir_from_uri("git://ghe.example.com/org/repo") is None
 
     def test_relative_base_with_nonlocal_space_raises(self):
         """The non-local ValueError path: a relative base_uri has no anchor
         when the space URI is not a local file:// URI."""
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError, match="Cannot resolve relative base_uri"):
             _resolve_base_uris(["../assets"], _space(space_uri))
 
     def test_relative_file_uri_with_nonlocal_space_raises(self):
-        space_uri = "git://github.ibm.com/org/repo"
+        space_uri = "git://ghe.example.com/org/repo"
         with pytest.raises(ValueError) as exc:
             _resolve_one_base_uri("file://rel/path", None, space_uri)
         # Error names both the offending entry and the space URI.
@@ -2032,8 +2052,8 @@ class TestResolveBaseUris:
     def test_gb_home_token_expands_to_the_gb_home_dir(self, tmp_path, monkeypatch):
         """A leading file://$GB_HOME names a directory under $GB_HOME_DIR."""
         monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "home"))
-        out = self._local(tmp_path, "file://$GB_HOME/local-space/overlay")
-        assert out == f"file://{tmp_path / 'home'}/local-space/overlay"
+        out = self._local(tmp_path, "file://$GB_HOME/configurations/assets")
+        assert out == f"file://{tmp_path / 'home'}/configurations/assets"
         assert self._local(tmp_path, "file://$GB_HOME") == f"file://{tmp_path / 'home'}"
 
     def test_gb_home_token_with_a_relative_gb_home_dir(self, tmp_path, monkeypatch):
@@ -2056,7 +2076,7 @@ class TestResolveBaseUris:
         """A git space may be read by a shared gbserver, where $GB_HOME would be the
         server's own home: refused, not expanded."""
         monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "server-home"))
-        for entry in ("file://$GB_HOME", "file://$GB_HOME/local-space/overlay"):
+        for entry in ("file://$GB_HOME", "file://$GB_HOME/configurations/assets"):
             with pytest.raises(ValueError) as exc:
                 _resolve_one_base_uri(entry, None, "git+ssh://h/r.git@gbspace-config")
             assert "only for local spaces" in str(exc.value)

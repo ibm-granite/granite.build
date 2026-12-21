@@ -22,7 +22,7 @@
 # pushes a model.
 #
 # THE EVAL AND ROLL-UP TARGETS ARE THE PRETRAINING RECIPE'S OWN TEXT, copied between
-# its markers; test/unit/recipes/test_pretrain_eval_recipe.py holds the two copies
+# its markers; test/recipes/pretrain/test_pretrain_eval_recipe.py holds the two copies
 # byte-identical, so a change to one is a failing test until it is made to both
 # (`gb build start` uploads build.yaml alone, so a recipe cannot yet ship a shared
 # include -- ibm-granite/granite.build#628). The same holds for the catalog checks.

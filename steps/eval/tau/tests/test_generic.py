@@ -55,3 +55,28 @@ def test_domains_parsed_and_set(tmp_path):
 
 def test_registry():
     assert get("tau3") is generic.Tau3Domains
+
+
+def test_generate_with_a_self_judge_on_nl_domains_is_refused_before_the_server(tmp_path, monkeypatch):
+    # #797: judge_model=self grades retail's NL assertions with the served model,
+    # and a split run's score phase serves nothing -- the generate used to hold a
+    # GPU for outputs no CPU job could grade. The CLI refuses the generate too,
+    # before vLLM starts; a domain without NL assertions still splits.
+    from granite_evals import cli
+
+    def no_server(*args, **kwargs):
+        raise AssertionError("vLLM started")
+
+    monkeypatch.setattr(cli, "VLLMServer", no_server)
+
+    def run(domains):
+        return cli.main(
+            ["run", "tau3", "--model", "m", "--output-dir", str(tmp_path / domains),
+             "--phase", "generate", "--option", f"domains={domains}",
+             "--option", "judge_model=self"]
+        )
+
+    with pytest.raises(SystemExit, match="score with the served model"):
+        run("retail")
+    with pytest.raises(AssertionError, match="vLLM started"):
+        run("airline")

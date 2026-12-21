@@ -44,7 +44,7 @@ class GbcliLogReader:
         except ImportError as exc:  # gbcli not installed in this deployment
             raise GbLogsUnavailableError() from exc
 
-        # gbcli's CLI seeds GB_CONFIG / GB_CACHE / DMF_CACHE via this bootstrap
+        # gbcli's CLI seeds GB_CONFIG / GB_CACHE via this bootstrap
         # before any gbserver call; a *library* consumer (as we are) must run it
         # too, or gbcli's credential resolution dereferences a bare
         # ``os.environ["GB_CONFIG"]`` and raises KeyError. It must precede the

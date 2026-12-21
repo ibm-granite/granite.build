@@ -8,7 +8,7 @@ STEP_NAME := hf-peft-sft
 # "A custom image-based step's image repository").
 REGISTRY ?= quay.io/granitebuild
 
-# Stable tag, not the git SHA: BlueVela caches a .sqsh per tag. Bump the suffix
+# Stable tag, not the git SHA: the site's image cache keeps a .sqsh per tag. Bump the suffix
 # when the Dockerfile, requirements.lock or src/ changes; the prefix with peft.
 IMAGE_VERSION ?= peft-v0.21.2-6
 

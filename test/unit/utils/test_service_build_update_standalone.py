@@ -15,6 +15,7 @@ import pytest
 
 from gbcli.services import service_build
 from gbcli.utils.gbconstants import USER_NOT_LOGGED_IN_ERROR_MESSAGE
+from gbcommon.types.deploymentconfig import DeploymentConfig
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def patched(monkeypatch):
 
 class TestUpdateBuildStandaloneToken:
     def test_empty_token_allowed_in_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
 
         result = service_build.update_build("", "bid", description="hi")
 
@@ -44,7 +45,12 @@ class TestUpdateBuildStandaloneToken:
         assert patched["token"] == ""
 
     def test_empty_token_rejected_outside_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
 
         with pytest.raises(Exception) as exc_info:
             service_build.update_build("", "bid", description="hi")
@@ -53,7 +59,12 @@ class TestUpdateBuildStandaloneToken:
         assert "token" not in patched  # never reached the gbserver call
 
     def test_nonempty_token_works_outside_standalone(self, monkeypatch, patched):
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
 
         result = service_build.update_build("real-token", "bid", description="hi")
 
@@ -79,7 +90,7 @@ class TestUpdateBuildGserverStandaloneGuard:
             sent["body"] = body
             return {"build": {"build_id": "bid", "tags": body.get("tags")}}
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+        monkeypatch.setenv("GBSERVER_MODE", "standalone")
         monkeypatch.setattr(gbserver, "gbserver_put", _fake_put)
 
         result = gbserver.update_build_gserver(
@@ -102,7 +113,13 @@ class TestUpdateBuildGserverStandaloneGuard:
             sent["url"] = url
             return {"build": {}}
 
-        monkeypatch.setenv("GB_ENVIRONMENT", "PROD")
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
+
+        monkeypatch.setattr(
+            DeploymentConfig, "requires_token", property(lambda self: True)
+        )
         monkeypatch.setattr(gbserver, "gbserver_put", _fake_put)
 
         result = gbserver.update_build_gserver(

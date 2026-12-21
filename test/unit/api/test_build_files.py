@@ -1551,7 +1551,7 @@ class TestOpenLsfTunnelFailover:
 
     @pytest.mark.asyncio
     async def test_slow_but_alive_node_succeeds(self):
-        """The real bluevela mode: open() is fast (connect+auth ~1s) but the first
+        """The real slow-login-node mode: open() is fast (connect+auth ~1s) but the first
         command (readlink) is slow due to server-side session setup. As long as it
         finishes under command_timeout, the tunnel must open successfully — this is
         the case whose failure got a running build cancelled."""
@@ -1651,7 +1651,7 @@ class TestOpenLsfTunnelFailover:
     @pytest.mark.asyncio
     async def test_tunnel_constructed_with_banner_login_bounds(self):
         """The file-API tunnel carries the connect/login/keepalive bounds so a
-        slow bluevela login node fails over instead of hanging open()."""
+        slow login node fails over instead of hanging open()."""
         from gbserver.api import login_tunnel
 
         resolve, fetch, write, unlink = self._patch_resolvers(["node-a"])

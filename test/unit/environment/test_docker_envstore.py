@@ -806,7 +806,7 @@ async def test_file_output_with_workspace_path_is_not_cached(docker_env, tmp_pat
     assert uristr not in env.asset_bindings
     # Docker has no file:// pull, so the consumer fails loudly, not silently.
     Environment._thread_local.asset_events[uristr].set()
-    with pytest.raises(RuntimeError, match="failed to load"):
+    with pytest.raises(ValueError, match="does not support pull"):
         await env.pullasset(task_group=None, uri=URI.get_uri(uristr))
 
 

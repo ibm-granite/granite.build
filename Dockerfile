@@ -14,9 +14,6 @@
 
 # Builder image
 FROM registry.access.redhat.com/ubi10/python-312-minimal:10.2-1789550733@sha256:0f71645815e5e9fa5cbbbba051047fd3a276a45171e591498802a76c156c3a7c AS builder
-# Artifactory creds for installing dmf library
-ARG ARTIFACTORY_USER
-ARG ARTIFACTORY_API_KEY
 USER root
 # Working directory
 WORKDIR /app
@@ -26,10 +23,6 @@ WORKDIR /app
 RUN microdnf install -y --nodocs --setopt=install_weak_deps=0 \
         git gcc gcc-c++ make python3.12-devel && \
     microdnf clean all
-# Custom artifactory for DMF library. Taking this approach as fetching from IBM GitHub in Dockerfile is an extra pain...
-RUN mkdir -p /opt/app-root/src/.pip
-RUN echo "[global]" >> /opt/app-root/src/.pip/pip.conf
-RUN echo "extra-index-url = https://${ARTIFACTORY_USER}:${ARTIFACTORY_API_KEY}@na.artifactory.swg-devops.com/artifactory/api/pypi/res-data-model-factory-team-pypi-local/simple" >> /opt/app-root/src/.pip/pip.conf
 
 # Copy only what the editable install + running server need (the runner copies /app
 # from here, so anything here ships). setuptools discovers src/, test/, and repo-root
@@ -107,14 +100,11 @@ RUN install -o ${USER} -g root -m 0775 kubectl /usr/local/bin/kubectl && rm kube
 RUN curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 # Copy installed package
 COPY --from=builder --chown=${USER}:root --chmod=775 /opt/app-root/lib/python3.12/site-packages /opt/app-root/lib/python3.12/site-packages
-# Copy our console scripts. Previously only gbserver and dmf were copied, so `gb`
-# — the CLI, useful for in-pod debugging — was absent from every runner image even
-# though pyproject declares it. Named explicitly rather than copying the whole
+# Copy our console scripts. Named explicitly rather than copying the whole
 # bin/: that directory holds ~114 scripts (every dependency's, e.g. aws/black/
 # pytest), and a directory COPY would also make bin/ itself group-writable,
 # letting the app user add entries to its own PATH.
-# Keep in sync with [project.scripts] in pyproject.toml (dmf comes from the
-# Artifactory DMF package, not pyproject).
+# Keep in sync with [project.scripts] in pyproject.toml.
 COPY --from=builder --chown=${USER}:root --chmod=775 \
     /opt/app-root/bin/gbserver \
     /opt/app-root/bin/gbcli \
@@ -125,7 +115,6 @@ COPY --from=builder --chown=${USER}:root --chmod=775 \
     /opt/app-root/bin/gbtest \
     /opt/app-root/bin/gbmcp \
     /opt/app-root/bin/gb-ui-backend \
-    /opt/app-root/bin/dmf \
     /opt/app-root/bin/
 # Copy the source code
 COPY --from=builder --chown=${USER}:root --chmod=775 /app /app

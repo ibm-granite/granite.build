@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# accelerate launch config for the openinstruct-sft step: FSDP full sharding on
+# one node, the setup the hybrid Mamba/attention models (granite-4) train with.
+# Select it with openinstruct_sft_config.accelerate_config: fsdp_full_shard.yaml
+# (and deepspeed_config: ""). The step's run script passes --mixed_precision,
+# --num_machines and --num_processes on the command line, which override the same
+# keys here.
+compute_environment: LOCAL_MACHINE
+distributed_type: FSDP
+fsdp_config:
+  # Wrap each block the model lists in _no_split_modules.
+  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  fsdp_sharding_strategy: FULL_SHARD
+  fsdp_backward_prefetch: BACKWARD_PRE
+  fsdp_forward_prefetch: true
+  fsdp_offload_params: false
+  # Gather a full state dict on save, so the saved model is a plain HF checkpoint.
+  fsdp_state_dict_type: FULL_STATE_DICT
+  # Load the weights on rank 0 only and broadcast them.
+  fsdp_cpu_ram_efficient_loading: true
+  fsdp_sync_module_states: true
+  fsdp_use_orig_params: true
+  # finetune.py's --gradient_checkpointing does the activation checkpointing.
+  fsdp_activation_checkpointing: false
+mixed_precision: bf16
+machine_rank: 0
+num_machines: 1
+num_processes: 1
+rdzv_backend: static
+same_network: true
+main_training_function: main

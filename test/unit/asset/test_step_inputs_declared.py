@@ -25,11 +25,10 @@ from gbserver.types.stepconfig import StepConfig
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 ASSETS_DIR = REPO_ROOT / "configurations" / "assets"
 # The templated environments' companion directories carry environment-owned steps
-# (e.g. skypilot-lsf/steps/), copied beside the rendered environment.yaml.
+# (a template's own steps/), copied beside the rendered environment.yaml.
 TEMPLATES_DIR = REPO_ROOT / "configurations" / "templates" / "environments"
 
 _SKY = "environments/skypilot/steps"
-_LSF = "templates/skypilot-lsf/steps"
 _AWS = "environments/skypilot/aws/steps"
 
 # step dir (relative to configurations/assets, or templates/<rel> for one under
@@ -67,9 +66,23 @@ EXPECTED = {
     # NeMo-RL training: new, so base_model is required outright; dataset is optional
     # (omit it to use the NeMo-RL config's built-in dataset).
     f"{_SKY}/train/nemo-rl": ({"base_model"}, {"dataset"}),
-    # Open-Instruct SFT: new, so base_model is required outright; dataset is optional
-    # (omit it to train on openinstruct_sft_config.dataset_mixer_list instead).
-    f"{_SKY}/train/openinstruct-sft": ({"base_model"}, {"dataset"}),
+    # Open-Instruct SFT: new, so base_model is required outright; dataset and
+    # tokenized_dataset are optional (bind one, or train on
+    # openinstruct_sft_config.dataset_mixer_list instead).
+    f"{_SKY}/train/openinstruct-sft": (
+        {"base_model"},
+        {"dataset", "tokenized_dataset"},
+    ),
+    # Open-Instruct GRPO: new, so base_model is required outright; dataset is
+    # optional (or openinstruct_rl_config.dataset_mixer_list), and the servers'
+    # rm_url / rm_token_file / code_url / code_token_file bindings are optional
+    # mem:// values.
+    f"{_SKY}/train/openinstruct-rl": (
+        {"base_model"},
+        {"dataset", "rm_url", "rm_token_file", "code_url", "code_token_file"},
+    ),
+    # The reward-model SERVICE step serves the bound model.
+    f"{_SKY}/serve/rm-server": ({"model"}, set()),
     # HF-PEFT SFT: new, so base_model is required outright; dataset is optional
     # (omit it to train on hf_peft_sft_config.dataset_name instead).
     f"{_SKY}/train/hf-peft-sft": ({"base_model"}, {"dataset"}),
@@ -92,6 +105,7 @@ EXPECTED = {
     f"{_SKY}/eval/mcpmark": (set(), set()),
     f"{_SKY}/eval/nemoskills": (set(), set()),
     f"{_SKY}/eval/officeqa": (set(), set()),
+    f"{_SKY}/eval/olmes": (set(), set()),
     f"{_SKY}/eval/swebench": (set(), set()),
     f"{_SKY}/eval/tau": (set(), set()),
     f"{_SKY}/eval/tbench": (set(), set()),
@@ -99,17 +113,10 @@ EXPECTED = {
     f"{_SKY}/eval/unitxt": ({"model"}, set()),
     # Shipped in v0.3.x: optional during the deprecation window, with the old config
     # key as a fallback.
-    f"{_SKY}/sage-eval": (set(), {"model"}),
-    f"{_SKY}/bfcl-eval": (set(), {"model"}),
-    f"{_LSF}/openinstruct-sft": (set(), {"model"}),
-    f"{_LSF}/openinstruct-rl": (set(), {"rm_url", "code_url"}),
     f"{_SKY}/data/dpk": (set(), {"docs"}),
     # data-designer: a seed dataset is optional (a sampler/LLM-only config needs none).
     f"{_SKY}/data/data-designer": (set(), {"seed"}),
     f"{_AWS}/openinstruct-sft": (set(), {"model"}),
-    f"{_SKY}/digit": (set(), {"digit_input"}),
-    "environments/skypilot-managed/kubernetes/steps/digit": (set(), {"digit_input"}),
-    "steps/k8s/digit": (set(), {"digit_input"}),
     "environments/bash/steps/inference": ({"model"}, set()),
     "environments/bash/steps/inference-lora": ({"model"}, {"adapter"}),
     "environments/bash/steps/lora-finetune": ({"model"}, {"dataset"}),
@@ -124,14 +131,7 @@ EXPECTED = {
     # Exceptions: no named inputs, by design.
     f"{_SKY}/aux/byoc": (set(), set()),  # free-form command, any number of inputs
     f"{_SKY}/skypilot-teardown": (set(), set()),  # variable-length cluster list
-    f"{_LSF}/rm-server": (set(), set()),
-    f"{_LSF}/code-server": (set(), set()),
-    f"{_LSF}/bcb-server": (set(), set()),
-    f"{_SKY}/bfcl-export": (set(), set()),  # ordering-only gate inputs
-    f"{_SKY}/sage-export": (set(), set()),
-    f"{_SKY}/combined-export": (set(), set()),
-    f"{_SKY}/sage": (set(), set()),
-    "environments/skypilot-managed/kubernetes/steps/sage": (set(), set()),
+    f"{_SKY}/serve/code-server": (set(), set()),  # the server needs nothing staged
     # AWS evals take the model as an S3 URI mounted by file_mounts.
     f"{_AWS}/sage-eval": (set(), set()),
     f"{_AWS}/sage-eval-bcb": (set(), set()),

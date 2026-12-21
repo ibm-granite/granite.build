@@ -1,0 +1,26 @@
+{{- if not .Values.generateResourcesForLLMBBackendCluster }}
+{{- if .Values.pvcs.enable }}
+{{- if .Values.pvcs.workloadReadWrite.enable }}
+{{- $readWritePvcName := .Values.pvcs.workloadReadWrite.name }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: '{{ $readWritePvcName }}'
+  labels:
+    'llmbuild/internal': '{{ $readWritePvcName }}'
+  annotations:
+    # Workload data: never deleted by an upgrade or uninstall.
+    helm.sh/resource-policy: keep
+spec:
+  volumeMode: Filesystem
+  {{- with .Values.pvcs.workloadReadWrite.storageClassName }}
+  storageClassName: '{{ . }}'
+  {{- end }}
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: '{{ .Values.pvcs.workloadReadWrite.storageSize }}'
+{{- end }}
+{{- end }}
+{{- end }}

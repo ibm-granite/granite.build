@@ -12,7 +12,6 @@ import json
 import multiprocessing
 import os
 import shlex
-import shutil
 import tempfile
 import threading
 import time
@@ -31,7 +30,6 @@ from typing import (
     Union,
 )
 
-from gbserver.resilience.strategies.aspera_failure import AsperaRetryStrategy
 from gbserver.resilience.strategies.nccl_error import NCCLErrorRetryStrategy
 from gbserver.resilience.strategies.pod_eviction import PodEvictionRetryStrategy
 from gbserver.resilience.strategies.unhealthy_insufficient_pods import (
@@ -48,15 +46,10 @@ import kubernetes_asyncio
 import yaml
 from kubernetes_asyncio import client, config, watch
 
-from gbcommon.uri.cos import CosURI
 from gbcommon.uri.hf import HfURI
-from gbcommon.uri.lh import LhURI
 from gbcommon.uri.uri import URI
-from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
-from gbserver.asset.cosstore import Cosstore
 from gbserver.asset.hfstore import Hfstore
-from gbserver.asset.lhstore import Lhstore
 from gbserver.environment.environment import (
     BINDING_KEY,
     Environment,
@@ -70,15 +63,11 @@ from gbserver.types.buildconfig import BuildTargetOutputConfig, BuildTargetStepC
 from gbserver.types.buildevent import (
     EntityRunMetadata,
 )
-from gbserver.types.constants import (
-    K8S_USE_ASPERA,
-)
 from gbserver.types.environment.k8s import (
     EnvironmentVariableConfig,
     StepK8sConfig,
 )
 from gbserver.types.environmentconfig import (
-    ENVIRONMENT_FILENAME,
     EnvironmentConfig,
     StoreLoad,
     StorePush,
@@ -195,8 +184,6 @@ class K8s(Environment):
             secrets=secrets,
             **kwargs,
         )
-        dmf = {} if self.config is None else self.config.config.get("dmf", {})
-        self.dmf_use_aspera = dmf.get("use_aspera", K8S_USE_ASPERA)
         self._seen_pods: Set[str] = set()
         self.kube_config: Optional[str] = None
         self.kube_context: Optional[str] = None
@@ -1318,7 +1305,6 @@ class K8s(Environment):
             UnhealthyInsufficientPodsRetryStrategy(object_types),
             PodEvictionRetryStrategy(object_types, False),
             NCCLErrorRetryStrategy(),
-            AsperaRetryStrategy(),
         ]
 
     def _get_retry_test_scenario(self: Self) -> Optional[str]:
@@ -2108,136 +2094,6 @@ class K8s(Environment):
 
             await asyncio.sleep(5)  # Recheck every 5 seconds
 
-    async def pullasset_cosstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Load data from COS bucket into the cluster storage or via mount.
-        """
-
-        assert isinstance(assetstore, Cosstore), f"invalid assetstore: {assetstore}"
-        assert storeload_config is not None, "storeload_config is None"
-        assert storeload_config.config is not None, "storeload_config.config is None"
-
-        if storeload_config.mode in ["afm_mount", "cos_mount"]:
-            volume = storeload_config.config.get("volume", None)
-            if volume is None:
-                raise ValueError("Missing 'volume' in storeload configuration")
-
-            binding_config = {
-                BINDING_KEY: {
-                    "path": os.path.join("/", volume, assetstore.get_relpath(uri))
-                }
-            }
-            return binding_config, None
-        elif storeload_config.mode == "cos_pull":
-            cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-            assert isinstance(cosuri, CosURI)
-            cache_path = storeload_config.config.get("cache_path", None)
-            if cache_path is None:
-                raise ValueError("Missing 'cache_path' in storeload configuration")
-            binding_path = str(Path(cache_path) / cosuri.hash())
-            bucket_path = cosuri.get_metadata()["bucket_path"]
-            cos_metadata = Asset(uri=cosuri).get_metadata()
-            cospull_config = {
-                "path": binding_path,
-                "uri": bucket_path,
-                "push": False,
-                "cos": cos_metadata,
-            }
-            cospull_stepuri = "space://steps/cosrclone"
-            if "step_uri" in storeload_config.config:
-                cospull_stepuri = storeload_config.config["step_uri"]
-            binding_config = {BINDING_KEY: {"path": str(Path(binding_path))}}
-            return binding_config, BuildTargetStepConfig(
-                step_uri=cospull_stepuri, config={"cos_config": cospull_config}
-            )
-        raise ValueError(f"No known mode of loading {uri}")
-
-    async def pushasset_cosstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs,
-    ) -> Any:
-        """
-        Allow for copying folder/file from the cluster storage to a COS bucket.
-        """
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-        cosuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(cosuri, CosURI)
-        logger.info("binding type %s value %s", type(binding), binding)
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, actual: {type(binding)} {binding}"
-        assert (
-            "path" in binding
-        ), f"expected 'path' to be in the binding, actual: {binding}"
-        binding_path = binding["path"]
-        logger.info("binding_path: %s", binding_path)
-        binding_path_path = Path(binding_path)
-        logger.info("binding_path_path: %s", binding_path_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"expected at least 2 parts to the path: {binding_path_path}"
-        volume = str(binding_path_path.parts[1])
-        logger.info("volume: %s", volume)
-        uri_bucket_path = cosuri.get_metadata()["bucket_path"]
-        uri_bucket_name = cosuri.get_metadata()["bucket_name"]
-        cos_md = Asset(cosuri).get_metadata()
-        if cos_md and cos_md.get("cos_bucket_name"):
-            bucket_name = cos_md["cos_bucket_name"]
-        else:
-            bucket_name = uri_bucket_name
-        if not uri_bucket_path.startswith(f"{bucket_name}/"):
-            uri_bucket_path = (
-                f"{bucket_name}/{uri_bucket_path}" if uri_bucket_path else bucket_name
-            )
-        use_mount = (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and storepush_config.mode in ["afm_mount", "cos_mount"]
-        )
-        mount_dst = None
-        if use_mount:
-            assert isinstance(assetstore, Cosstore), f"invalid assetstore: {assetstore}"
-            volume = storepush_config.config.get("volume")  # type: ignore[assignment, union-attr]
-            if not volume:
-                raise ValueError("Missing 'volume' in storepush configuration")
-            assert isinstance(volume, str), f"invalid volume: {volume}"
-            mount_dst = os.path.join("/", volume, assetstore.get_relpath(uri))  # type: ignore[arg-type]
-
-        cospush_config = {
-            "path": binding_path,
-            "push": True,
-            "uri": uri_bucket_path,
-            "bucket_name": bucket_name,
-            "binding_id": binding_id,
-            "cos": cos_md,
-            "use_mount": use_mount,
-            "mount_dst": mount_dst,
-        }
-        cospush_stepuri = "space://steps/cosrclone"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            cospush_stepuri = storepush_config.config["step_uri"]
-        return BuildTargetStepConfig(
-            step_uri=cospush_stepuri, config={"cos_config": cospush_config}
-        )
-
     async def pullasset_hfstore(
         self: Self,
         uri: URI,
@@ -2255,12 +2111,10 @@ class K8s(Environment):
         """
         assert isinstance(assetstore, Hfstore), f"invalid assetstore: {assetstore}"
 
-        # Note: k8s handlers deliberately do NOT call _warn_non_default_mode. That
-        # helper is for non-k8s environments (which ignore mode and warn on
-        # non-default) — k8s genuinely branches on mode for the cos/lh stores
-        # (afm_mount/cos_mount/cos_pull/dmf_pull). hf has only one behavior (pull),
-        # so mode is ignored here for backwards compatibility: legacy 'hf_pull'
-        # configs and the new 'default' convention both keep working.
+        # Note: k8s handlers deliberately do NOT call _warn_non_default_mode.
+        # hf has only one behavior (pull), so mode is ignored here for backwards
+        # compatibility: legacy 'hf_pull' configs and the new 'default'
+        # convention both keep working without a warning.
         if storeload_config is None or storeload_config.config is None:
             raise ValueError("storeload_config or storeload_config.config is None")
 
@@ -2372,448 +2226,3 @@ class K8s(Environment):
         return BuildTargetStepConfig(
             step_uri=hfpush_stepuri, config={"hfpush_config": hfpush_config}
         )
-
-    async def pullasset_lhstore(
-        self: Self,
-        uri: URI,
-        binding: Optional[Any] = None,
-        storeload_config: Optional[StoreLoad] = None,
-        assetstore: Optional[Assetstore] = None,
-        secrets: Optional[dict] = None,
-        **kwargs,
-    ) -> Tuple[Dict, Optional[BuildTargetStepConfig]]:
-        """
-        Allow for a asset from lh to be made available in k8s
-        """
-        assert isinstance(assetstore, Lhstore), f"invalid assetstore: {assetstore}"
-        assert storeload_config is not None, "storeload_config is None"
-        if storeload_config.mode == "afm_mount" or storeload_config.mode == "cos_mount":
-            assert storeload_config is not None, "storeload_config is None"
-            assert (
-                storeload_config.config is not None
-            ), "storeload_config.config is None"
-            volume = storeload_config.config.get("volume", None)
-            if volume is None:
-                raise ValueError(
-                    "Did not find either 'volume' keys in storeload configuration"
-                )
-            binding_config = {
-                BINDING_KEY: {
-                    "path": os.path.join("/", volume, assetstore.get_relpath(uri))
-                }
-            }
-            return binding_config, None
-
-        if storeload_config.mode == "dmf_pull":
-            lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-            assert isinstance(lhuri, LhURI)
-            cache_path = storeload_config.config.get("cache_path", None)
-            if cache_path is None:
-                raise ValueError(
-                    "Did not find either 'cache_path' keys in storeload configuration"
-                )
-            binding_path = str(Path(cache_path) / lhuri.hash())
-            lhuristr = URI.get_uristr(lhuri)
-            lh_metadata = Asset(uri=lhuri).get_metadata()
-            lhpull_config = {
-                "use_aspera": self.dmf_use_aspera,
-                "path": binding_path,
-                "uri": lhuristr,
-                "lh": lh_metadata,
-            }
-            lhpull_stepuri = "space://steps/lhpull"
-            if (
-                storeload_config is not None
-                and storeload_config.config is not None
-                and "step_uri" in storeload_config.config
-            ):
-                lhpull_stepuri = storeload_config.config["step_uri"]
-            binding_config = {
-                BINDING_KEY: {
-                    "path": str(Path(binding_path) / assetstore.get_subdir(uri))
-                }
-            }
-            return binding_config, BuildTargetStepConfig(
-                step_uri=lhpull_stepuri, config={"lhpull_config": lhpull_config}
-            )
-        raise ValueError(f"No known mode of loading {uri}")
-
-    async def pushasset_lhstore(
-        self: Self,
-        binding: Any,
-        binding_id: Optional[str] = "",
-        storepush_config: Optional[StorePush] = None,
-        uri: Optional[Union[str, URI]] = None,
-        assetstore: Optional[Assetstore] = None,
-        **kwargs,
-    ) -> Any:
-        """
-        Allow for a random folder/file to be copied from any mounted storage in the cluster to a lh bucket
-        """
-        if uri is None or uri == "":
-            raise ValueError(f"Empty uri received to pushasset {binding}")
-        lhuri = uri if isinstance(uri, URI) else URI.get_uri(uri)
-        assert isinstance(lhuri, LhURI)
-        logger.info("binding type %s value %s", type(binding), binding)
-        assert isinstance(
-            binding, dict
-        ), f"expected binding to be a dict, actual: {type(binding)} {binding}"
-        assert (
-            "path" in binding
-        ), f"expected 'path' to be in the binding, actual: {binding}"
-        binding_path = binding["path"]
-        logger.info("binding_path: %s", binding_path)
-        binding_path_path = Path(binding_path)
-        logger.info("binding_path_path: %s", binding_path_path)
-        assert (
-            len(binding_path_path.parts) >= 2
-        ), f"expected at least 2 parts to the path: {binding_path_path}"
-        binding_path_path_paths = binding_path_path.parts[1]
-        volume = str(binding_path_path_paths)
-        logger.info("volume: %s", volume)
-        lhuristr = URI.get_uristr(lhuri)
-        lhpush_config = {
-            "use_aspera": K8S_USE_ASPERA,
-            "path": binding_path,
-            "volume": volume,
-            "uri": lhuristr,
-            "binding_id": binding_id,
-            "lh": Asset(lhuri).get_metadata(),
-        }
-        lhpush_stepuri = "space://steps/lhpush"
-        if (
-            storepush_config is not None
-            and storepush_config.config is not None
-            and "step_uri" in storepush_config.config
-        ):
-            lhpush_stepuri = storepush_config.config["step_uri"]
-        return BuildTargetStepConfig(
-            step_uri=lhpush_stepuri, config={"lhpush_config": lhpush_config}
-        )
-
-    async def test_list_pods(self: Self, **kwargs) -> None:
-        """Try listing pods in the cluster."""
-        async with await AtomicApiClient.create_api_client(
-            kube_config_string=self.kube_config,
-            kube_context=self.kube_context,
-            ssl_verification=self.ssl_verification,
-        ) as api:
-            try:
-                v1 = client.CoreV1Api(api)
-                self_config = self.config
-                assert self_config is not None, "self_config is None"
-                pod_list = await v1.list_namespaced_pod(self_config.config["namespace"])
-                for pod in pod_list.items:
-                    logger.info(
-                        "context = %s, namespace = %s, pod = %s",
-                        self.kube_context,
-                        self.namespace,
-                        pod.metadata.name,
-                    )
-            except Exception as e:
-                logger.error("%s", traceback.format_exc())
-                logger.error("failed to fetch pods: %s", e)
-
-
-async def log_main() -> None:
-    """Main function to test K8s"""
-    launch_id: str = (
-        "gb-logging-1-10k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    launch_id_1: str = (
-        "gb-logging-1-6k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    namespace: str = (
-        "granite-build"  #  input("Enter the namespace (default: default): ") or "default"
-    )
-    log_filter: str = (
-        ""  # input("Enter a regex pattern to filter logs (leave empty for all logs): ")
-    )
-    # appwrapper_name: str = "gb-logging-1-10k" # input("Enter the Helm release name: ")
-    # namespace: str = "granite-build"  #  input("Enter the namespace (default: default): ") or "default"
-    # log_filter: str = "" # input("Enter a regex pattern to filter logs (leave empty for all logs): ")
-
-    queue = asyncio.Queue()  # type: ignore[var-annotated]
-    env_cfg_file = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            f"../../../test/gbserver_test/environments/{ENVIRONMENT_FILENAME}",
-        )
-    )
-    environment_config = EnvironmentConfig.from_yaml(Path(env_cfg_file), context=None)
-    k8s_monitor = K8s(
-        namespace=namespace, event_q=queue, environment_config=environment_config
-    )
-    k8s_monitor._get_launch_ready_event(launch_id).set()
-    k8s_monitor._launched_releases[launch_id] = launch_id
-    k8s_monitor._get_launch_ready_event(launch_id_1).set()
-    k8s_monitor._launched_releases[launch_id_1] = launch_id_1
-    event_configs: List[EventLogLineParserConfig] = []
-    data = {"event_type": "ARTIFACT_EVENT", "line_regex": "{.*}$", "event_fields": []}
-    event_config: EventLogLineParserConfig = EventLogLineParserConfig(**data)
-    event_configs.append(event_config)
-
-    tasks = [
-        asyncio.create_task(
-            k8s_monitor.monitor_log_monitor(
-                launch_id=launch_id,
-                event_q=queue,
-                entityrun_metadata=EntityRunMetadata(build_id=launch_id),
-                event_configs=event_configs,
-            )
-        ),
-        asyncio.create_task(
-            k8s_monitor.monitor_log_monitor(
-                launch_id=launch_id_1,
-                event_q=queue,
-                entityrun_metadata=EntityRunMetadata(build_id=launch_id),
-                event_configs=event_configs,
-            )
-        ),
-    ]
-    await asyncio.gather(*tasks)
-
-
-async def log_main_multiple_instances() -> None:
-    launch_id_1: str = (
-        "gb-logging-1-10k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    launch_id_2: str = (
-        "gb-logging-1-6k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    namespace_1: str = (
-        "granite-build"  #  input("Enter the namespace (default: default): ") or "default"
-    )
-    namespace_2: str = (
-        "granite-build-staging"  #  input("Enter the namespace (default: default): ") or "default"
-    )
-
-    queue_1 = asyncio.Queue()  # type: ignore[var-annotated]
-    queue_2 = asyncio.Queue()  # type: ignore[var-annotated]
-
-    env_cfg_file_1 = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            f"../../../test/gbserver_test/environments/{ENVIRONMENT_FILENAME}",
-        )
-    )
-    env_cfg_file_2 = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            "../../../test/gbserver_test/environments/environment_staging.yaml",
-        )
-    )
-
-    kube_config_1 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_config_2 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_context_1 = "granite-build/api-dmf-dipc-res-ibm-com:6443/cmadam@us.ibm.com"
-    kube_context_2 = "granite-build-staging/c100-e-us-south-containers-cloud-ibm-com:30049/IAM#cmadam@us.ibm.com"
-
-    environment_config_1 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_1), context=None
-    )
-    k8s_monitor_1 = K8s(
-        namespace=namespace_1,
-        event_q=queue_1,
-        environment_config=environment_config_1,
-        kube_config=kube_config_1,
-        kube_context=kube_context_1,
-    )
-    k8s_monitor_1._get_launch_ready_event(launch_id_1).set()
-    k8s_monitor_1._launched_releases[launch_id_1] = launch_id_1
-
-    environment_config_2 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_2), context=None
-    )
-    k8s_monitor_2 = K8s(
-        namespace=namespace_2,
-        event_q=queue_2,
-        environment_config=environment_config_2,
-        kube_config=kube_config_2,
-        kube_context=kube_context_2,
-    )
-    k8s_monitor_2._get_launch_ready_event(launch_id_2).set()
-    k8s_monitor_2._launched_releases[launch_id_2] = launch_id_2
-
-    tasks = [
-        asyncio.create_task(
-            k8s_monitor_1.test_list_pods(
-                kube_config=kube_config_1,
-                kube_context=kube_context_1,
-                namespace=namespace_1,
-            )
-        ),
-        asyncio.create_task(
-            k8s_monitor_2.test_list_pods(
-                kube_config=kube_config_2,
-                kube_context=kube_context_2,
-                namespace=namespace_2,
-            )
-        ),
-    ]
-    await asyncio.gather(*tasks)
-
-
-async def log_watch_multiple_clusters() -> None:
-    launch_id_1: str = "gb-logging-1-10k"
-    launch_id_2: str = "gb-logging-1-6k"
-    namespace_1: str = "granite-build"
-    namespace_2: str = "vela2-training"
-    kube_config_1 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_config_2 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_context_1 = input("Enter kube context for the first cluster: ")
-    kube_context_2 = input("Enter kube context for the second cluster: ")
-
-    queue_1 = asyncio.Queue()  # type: ignore[var-annotated]
-    queue_2 = asyncio.Queue()  # type: ignore[var-annotated]
-
-    env_cfg_file_1 = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            f"../../../test/gbserver_test/environments/{ENVIRONMENT_FILENAME}",
-        )
-    )
-    env_cfg_file_2 = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__),
-            "../../../test/gbserver_test/environments/environment2.yaml",
-        )
-    )
-
-    environment_config_1 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_1), context=None
-    )
-    k8s_monitor_1 = K8s(
-        namespace=namespace_1,
-        event_q=queue_1,
-        environment_config=environment_config_1,
-        kube_config=kube_config_1,
-        kube_context=kube_context_1,
-    )
-    k8s_monitor_1._get_launch_ready_event(launch_id_1).set()
-    k8s_monitor_1._launched_releases[launch_id_1] = launch_id_1
-
-    environment_config_2 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_2), context=None
-    )
-    k8s_monitor_2 = K8s(
-        namespace=namespace_2,
-        event_q=queue_2,
-        environment_config=environment_config_2,
-        kube_config=kube_config_2,
-        kube_context=kube_context_2,
-    )
-    k8s_monitor_2._get_launch_ready_event(launch_id_2).set()
-    k8s_monitor_2._launched_releases[launch_id_2] = launch_id_2
-
-    event_configs: List[EventLogLineParserConfig] = []
-    data = {"event_type": "ARTIFACT_EVENT", "line_regex": "{.*}$", "event_fields": []}
-    event_config: EventLogLineParserConfig = EventLogLineParserConfig(**data)
-    event_configs.append(event_config)
-
-    tasks = [
-        asyncio.create_task(
-            k8s_monitor_1.monitor_log_monitor(
-                launch_id=launch_id_1,
-                event_q=queue_1,
-                entityrun_metadata=EntityRunMetadata(build_id=launch_id_1),
-                event_configs=event_configs,
-            )
-        ),
-        asyncio.create_task(
-            k8s_monitor_2.monitor_log_monitor(
-                launch_id=launch_id_2,
-                event_q=queue_2,
-                entityrun_metadata=EntityRunMetadata(build_id=launch_id_2),
-                event_configs=event_configs,
-            )
-        ),
-    ]
-    await asyncio.gather(*tasks)
-
-
-async def helm_multi_cluster() -> None:
-    launch_id_1: str = (
-        "gb-logging-1-10k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    launch_id_2: str = (
-        "gb-logging-1-6k"  # "feb19-digit-aw-digit-appwrapper" # input("Enter the Helm release name: ")
-    )
-    namespace_1: str = (
-        "granite-build"  #  input("Enter the namespace (default: default): ") or "default"
-    )
-    namespace_2: str = (
-        "granite-build-staging"  #  input("Enter the namespace (default: default): ") or "default"
-    )
-
-    queue_1 = asyncio.Queue()  # type: ignore[var-annotated]
-    queue_2 = asyncio.Queue()  # type: ignore[var-annotated]
-
-    test_path = os.path.abspath(
-        os.path.join(
-            os.path.dirname(__file__), "../../../test/gbserver_test/environments"
-        )
-    )
-    env_cfg_file_1 = os.path.join(test_path, ENVIRONMENT_FILENAME)
-    env_cfg_file_2 = os.path.join(test_path, "environment_staging.yaml")
-    kube_config_1 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_config_2 = os.path.join(os.getenv("HOME"), ".kube", "config")  # type: ignore[arg-type]
-    kube_context_1 = "granite-build/api-dmf-dipc-res-ibm-com:6443/cmadam@us.ibm.com"
-    kube_context_2 = "granite-build-staging/c100-e-us-south-containers-cloud-ibm-com:30049/IAM#cmadam@us.ibm.com"
-
-    environment_config_1 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_1), context=None
-    )
-    k8s_monitor_1 = K8s(
-        namespace=namespace_1,
-        event_q=queue_1,
-        environment_config=environment_config_1,
-        kube_config=kube_config_1,
-        kube_context=kube_context_1,
-    )
-
-    environment_config_2 = EnvironmentConfig.from_yaml(
-        Path(env_cfg_file_2), context=None
-    )
-    k8s_monitor_2 = K8s(
-        namespace=namespace_2,
-        event_q=queue_2,
-        environment_config=environment_config_2,
-        kube_config=kube_config_2,
-        kube_context=kube_context_2,
-    )
-    k8s_monitor_2._get_launch_ready_event(launch_id_1)
-    k8s_monitor_2._get_launch_ready_event(launch_id_2)
-    tasks = [
-        asyncio.create_task(
-            k8s_monitor_1.launch_helm(
-                launch_id=launch_id_1,
-                targetsteprun_asset_dir=Path(test_path),
-                launcher_config={CHART_KEY: "test-vela"},
-            )
-        ),
-        asyncio.create_task(
-            k8s_monitor_2.launch_helm(
-                launch_id=launch_id_2,
-                targetsteprun_asset_dir=Path(test_path),
-                launcher_config={CHART_KEY: "test-ris3"},
-            )
-        ),
-    ]
-    await asyncio.gather(*tasks)
-
-    time.sleep(10)
-
-    tasks = [
-        asyncio.create_task(k8s_monitor_1.cleanup_helm(launch_id=launch_id_1)),
-        asyncio.create_task(k8s_monitor_2.cleanup_helm(launch_id=launch_id_2)),
-    ]
-    await asyncio.gather(*tasks)
-
-
-if __name__ == "__main__":
-    # asyncio.run(main())
-    # asyncio.run(log_main())
-    # asyncio.run(log_main_multiple_instances())
-    # asyncio.run(log_watch_multiple_clusters())
-    asyncio.run(helm_multi_cluster())

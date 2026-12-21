@@ -45,10 +45,11 @@ def _lock_entries() -> dict[str, str]:
 
 def test_every_base_is_digest_pinned():
     froms = _instructions("FROM")
-    assert len(froms) == 2
+    # uv and syft (bind-mounted at build time), then the CUDA base the image is.
+    assert len(froms) == 3
     for line in froms:
         assert re.search(r"@sha256:[0-9a-f]{64}", line), line
-    assert froms[1].startswith("nvcr.io/nvidia/cuda:12.8.2-base-ubuntu24.04@")
+    assert froms[-1].startswith("nvcr.io/nvidia/cuda:12.8.2-base-ubuntu24.04@")
 
 
 def test_direct_pins():

@@ -30,7 +30,7 @@ Build ID    : 59358a7b-a70c-440a-9687-5bf604807505
 
 
 The run failed due to exception(s):
-value error: Failed to get partitions for cluster bluevela
+value error: Failed to get partitions for cluster mycluster
 
 <details>
 

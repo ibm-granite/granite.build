@@ -10,7 +10,7 @@ import string
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Any, List, Optional
 from uuid import uuid4
 
 # from gbcommon.types.constants import (
@@ -65,6 +65,28 @@ from uuid import uuid4
 #     return re.sub(r"[-\s]+", "-", value).strip("-_")
 
 
+def data_keys(data: Any) -> list[str]:
+    """Return the sorted top-level keys of data, for logging without values."""
+    if isinstance(data, dict):
+        return sorted(str(k) for k in data)
+    return []
+
+
+def template_label(templ: str, source: Optional[str] = None) -> str:
+    """Return a description of a template for logs and error messages.
+
+    A single-line template, such as a URI from a config field, is returned as
+    is. A template read from a file is named by its source, and any other
+    multi-line template by its size. Whole documents, such as step files and
+    scripts, can hold literal credentials, so their text is not shown.
+    """
+    if source is not None:
+        return f"<contents of {source}>"
+    if "\n" not in templ:
+        return templ
+    return f"<{len(templ.splitlines())}-line template, {len(templ)} chars, not shown>"
+
+
 def short_alphanumeric_lower_hash(input_string):
     hash_object = hashlib.sha256(input_string.encode("utf-8"))
     base64_encoded = base64.b64encode(hash_object.digest()).decode("utf-8")
@@ -75,13 +97,6 @@ def short_alphanumeric_lower_hash(input_string):
 # def random_string(length: int = 8):
 #     characters = string.ascii_lowercase + string.digits
 #     return "".join(random.choice(characters) for i in range(length))
-
-
-# def get_lineage_link(build_id: str) -> str:
-#     """Get the link to the lineage given the build ID."""
-#     WEB_UI_URL = gb_environment_config()["web_ui_url"]
-#     build_lineage_url = f"{WEB_UI_URL}/builds/{build_id}/lineage"
-#     return build_lineage_url
 
 
 # def unwrap_errors(e: Exception) -> str:

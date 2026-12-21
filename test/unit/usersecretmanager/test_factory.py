@@ -44,7 +44,7 @@ def test_factory_defaults_to_local_in_standalone(tmp_path, monkeypatch):
     entered standalone mode wrongly defaulted to the ibmcloud backend.
     """
     monkeypatch.delenv("GBSERVER_USER_SECRET_MANAGER", raising=False)
-    monkeypatch.setenv("GB_ENVIRONMENT", "STANDALONE")
+    monkeypatch.setenv("GBSERVER_MODE", "standalone")
     monkeypatch.setenv("GB_HOME_DIR", str(tmp_path / "gb_home"))
     assert isinstance(get_user_secret_manager(), LocalUserSecretManager)
 

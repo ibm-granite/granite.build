@@ -26,7 +26,7 @@ description.
    make venv
    ```
 
-   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. IBM developers who need the IBM-only dependencies use `make ibm-venv` instead (requires `ARTIFACTORY_USER` / `ARTIFACTORY_API_KEY`). `make venv` needs no IBM Artifactory access, but it does download from PyPI.
+   This installs the project in editable mode with the standalone, third-party (SkyPilot, Kubernetes, Docker) and development dependencies. It downloads from PyPI only.
 
 3. Activate the virtual environment:
 
@@ -42,7 +42,7 @@ Run the standalone test suite:
 make test-standalone
 ```
 
-This runs unit tests, skipping any that require IBM-internal infrastructure, a NATS server, or Docker.
+This runs unit tests, skipping any that require a cluster you configure, a NATS server, or Docker.
 
 To run a specific test file or method directly:
 
@@ -65,7 +65,7 @@ The repository is a monorepo with several source packages:
 | gbserver | `src/gbserver/` | Build orchestration server |
 | gbcli | `src/gbcli/` | CLI client (`gb`, `gbcli`, `llmbuild`, `llmb`, `lamb`) |
 | gbcommon | `src/gbcommon/` | Shared types and utilities |
-| gb_ui_backend | `src/gb_ui_backend/` | Analytics service (charts, AI analysis, Agent Chat) backing the frontend, included directly into gbserver (`analytics`/`standalone`/`chat` extras). Also independently pip-installable via its own nested `pyproject.toml` — see `AGENTS.md`'s "Frontend (gb-ui)" section — so the IBM-internal `gb-ui` deployment can depend on it without pulling in the rest of this repo. `gbcommon` is bundled into that nested distribution rather than declared as its own dependency (see the same section for why) |
+| gb_ui_backend | `src/gb_ui_backend/` | Analytics service (charts, AI analysis, Agent Chat) backing the frontend, included directly into gbserver (`analytics`/`standalone`/`chat` extras). Also independently pip-installable via its own nested `pyproject.toml` — see `AGENTS.md`'s "Frontend (gb-ui)" section — so another deployment can depend on it without pulling in the rest of this repo. `gbcommon` is bundled into that nested distribution rather than declared as its own dependency (see the same section for why) |
 
 All packages follow the same code style rules and are linted together.
 
@@ -129,10 +129,10 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
 
 ## Pull Request Process
 
-1. Create a feature branch from `dev`:
+1. Create a feature branch from `main`:
 
    ```bash
-   git checkout -b my-feature dev
+   git checkout -b my-feature main
    ```
 
 2. Make your changes. Write tests for new functionality.
@@ -150,13 +150,13 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
    make test-standalone
    ```
 
-5. Commit with a clear message:
+5. Commit with a clear message, signed off (see [Sign-off (DCO)](#sign-off-dco)):
 
    ```bash
-   git commit -m "feat: add support for new environment backend"
+   git commit -s -m "feat: add support for new environment backend"
    ```
 
-6. Push to your fork and open a pull request against `dev`.
+6. Push to your fork and open a pull request against `main`.
 
 ## Commit Messages
 
@@ -168,10 +168,48 @@ Use a short imperative summary (50 characters or less), optionally followed by a
 - `test:` — adding or updating tests
 - `chore:` — maintenance (formatting, dependencies, CI)
 
+## Sign-off (DCO)
+
+Every commit must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/), which states that you have the right to submit the change under this project's license. `git commit -s` adds the trailer, using the name and email in your git config:
+
+```text
+Signed-off-by: Your Name <you@example.com>
+```
+
+The DCO check runs on every pull request. It fails if a commit has no trailer, or if the trailer's name and email don't match the commit's author.
+
+The fixes below rewrite your branch's commits, so they rebase onto this repository's `main`: that range is exactly your pull request's commits, however many there are and even if you merged `main` into your branch. Your fork's `main` may be behind, so add this repository as a remote once:
+
+```bash
+git remote add upstream https://github.com/ibm-granite/granite.build.git
+```
+
+To add missing trailers:
+
+```bash
+git commit --amend -s --no-edit      # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase --signoff upstream/main
+git push --force-with-lease
+```
+
+If the author doesn't match, set `user.name` and `user.email` to the identity you sign off with, then rewrite the author too:
+
+```bash
+git commit --amend --no-edit --reset-author -s   # just the last commit
+# or every commit on your branch:
+git fetch upstream
+git rebase upstream/main --exec 'git commit --amend --no-edit --reset-author -s'
+git push --force-with-lease
+```
+
+Rebasing also moves your branch onto the latest `main`, so resolve any conflicts it stops on (`git rebase --continue`).
+
 ## Reporting Issues
 
 Use the [GitHub issue tracker](../../issues). Bug reports and feature requests have templates to guide you.
 
 ## Questions?
 
-Open a [discussion](../../discussions) or file an issue.
+Open a [discussion](../../discussions) or file an issue. [SUPPORT.md](SUPPORT.md) lists where each kind of question goes.

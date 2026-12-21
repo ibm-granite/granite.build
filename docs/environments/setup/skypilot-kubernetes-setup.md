@@ -7,7 +7,7 @@ This guide covers configuring SkyPilot to work with Kubernetes (K8s) or OpenShif
 - [Prerequisites](#prerequisites)
 - [Create SkyPilot Service Account](#create-skypilot-service-account)
 - [Configure SkyPilot (Automated)](#configure-skypilot-automated)
-- [Running DiGiT Builds](#running-digit-builds)
+- [Using Managed Mode](#using-managed-mode)
 - [GPU Setup (Optional)](#gpu-setup-optional)
 - [Troubleshooting](#troubleshooting)
 - [Additional Resources](#additional-resources)
@@ -275,7 +275,6 @@ cp docs/environments/setup/skypilot-setup.env.template .env.skypilot
 
 Edit `.env.skypilot` and fill in your credentials. At minimum you need:
 - `IMAGE_PULL_SECRET_PASSWORD` — your container registry password/API key
-- `RITS_API_KEY` — your RITS inference API key
 - `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT_URL` — if using S3/COS storage
 
 For PVC-based builds, also set `PVC_ENABLED=true`.
@@ -301,52 +300,15 @@ kubectl get secrets -n skypilot
 
 > **SkyPilot API Server:** To deploy the API server for managed mode, set `SKYPILOT_MANAGED_ENABLED=true` in your `.env.skypilot` and re-run the setup script.
 
-## Running DiGiT Builds
-
-DiGiT generates synthetic training data using the RITS remote inference service. It does not require GPUs — only CPU and memory.
-
-Two build templates are available, each supporting two SkyPilot execution modes:
-
-| Template | Data Strategy | Best For | Details |
-|----------|--------------|----------|---------|
-| [DiGiT_Skypilot](../../../configurations/assets/templates/DiGiT_Skypilot/) | S3 file_mounts | Simple setup, single-step builds | Mounts S3/COS bucket directly into the pod |
-| [DiGiT_Skypilot_PVC](../../../configurations/assets/templates/DiGiT_Skypilot_PVC/) | PVC shared volume | Multi-step pipelines (download → generate → upload) | Data persists on a PVC between steps |
-
-Both templates default to **unmanaged** SkyPilot mode (`space://environments/skypilot/kubernetes`). To switch to **managed** mode, edit the template's `build.yaml` and change:
-
-```yaml
-environment_uri: space://environments/skypilot-managed/kubernetes
-```
-
-### Quick Start
-
-1. Complete [Configure SkyPilot (Automated)](#configure-skypilot-automated) above
-2. Set S3 bucket URIs in `configurations/spaces/local/space.yaml`:
-   ```yaml
-   variables:
-     S3_DIGIT_INPUT_URI: "s3://your-bucket/digit/input"
-     S3_DIGIT_OUTPUT_URI: "s3://your-bucket/digit/output"
-   ```
-3. Launch a build:
-   ```bash
-   gbserver standalone --space-dir configurations/spaces/local &
-   gbserver build run-and-monitor configurations/assets/templates/DiGiT_Skypilot \
-     --space-name public
-   ```
-
-See each template's README for full prerequisites and configuration.
-
-### Using Managed Mode
+## Using Managed Mode
 
 Managed mode submits jobs to a persistent SkyPilot API server instead of launching pods directly. To use it:
 
 1. Set `SKYPILOT_MANAGED_ENABLED=true` in your `.env.skypilot` and re-run the setup script
-2. Edit the template's `build.yaml`: change `environment_uri` to `space://environments/skypilot-managed/kubernetes`
-3. Launch the build as normal — gbserver routes it through the API server
+2. In your build's `build.yaml`, set `environment_uri: space://environments/skypilot-managed/kubernetes`
+3. Launch the build as normal. gbserver routes it through the API server.
 
 ## GPU Setup (Optional)
-
-> **Note:** DiGiT builds do not require GPUs — they use the RITS remote inference service and only need CPU + memory. Skip this section if you are only running DiGiT.
 
 ### Install NVIDIA GPU Operator
 
@@ -482,7 +444,7 @@ If automatic labeling fails or doesn't apply all labels:
 | **Memory/CPU Limits Exceeded** | Error: "Insufficient memory" or "Insufficient cpu" | Check node capacity: `kubectl describe nodes`. Adjust pod resource requests in task config. Add more nodes to cluster if needed. |
 | **SkyPilot Config Not Loaded** | Config changes not taking effect | Verify config path: `cat ~/.sky/config.yaml`. Check for syntax errors: `python -c "import yaml; yaml.safe_load(open('~/.sky/config.yaml'))"` |
 | **Cluster Context Not Set** | Error: "Unable to connect to server" | List contexts: `kubectl config get-contexts`. Switch context: `kubectl config use-context <context-name>` |
-| **Setup Script Fails** | Error during `setup-skypilot.sh` | Ensure `kubectl` is configured and cluster is reachable. Check that required env vars are set: `source .env.skypilot && env \| grep -E 'SKYPILOT\|IMAGE_PULL\|S3_\|RITS\|PVC'` |
+| **Setup Script Fails** | Error during `setup-skypilot.sh` | Ensure `kubectl` is configured and cluster is reachable. Check that required env vars are set: `source .env.skypilot && env \| grep -E 'SKYPILOT\|IMAGE_PULL\|S3_\|PVC'` |
 | **Sky Config Not Generated** | `~/.sky/config.yaml` missing after script | Check Python 3 is available: `python3 --version`. Check script output for `[ERROR]` lines. Ensure PyYAML is installed: `python3 -c "import yaml"` |
 | **S3 Input Validation Fails** | Error: "input URI ... doesn't exist" with s3:// URIs | Build validation checks each s3:// input against the store the target's environment lists for it (`Environment.input_exists` → `Cosstore.uri_exists`). The error means one of three things. The object or prefix is missing. The environment lists no S3/COS store for the URI. Or gbserver can't reach the store: check the store's credential secrets and its endpoint (`cos_gbserver_endpoint` when gbserver can't reach `cos_endpoint`) |
 | **Stale Space Registration** | Build uses wrong space directory or old config | Delete the old space from SQLite: `sqlite3 ~/.granite.build/llmb-server.db "DELETE FROM gb_spaces WHERE name='public';"` then restart `gbserver standalone` |

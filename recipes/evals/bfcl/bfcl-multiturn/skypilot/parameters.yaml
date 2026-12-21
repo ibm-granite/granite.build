@@ -1,4 +1,4 @@
-# bfcl-v4 on the multi_turn categories -- BlueVela (SkyPilot / SLURM), bfcl family image.
+# bfcl-v4 on the multi_turn categories -- SkyPilot/SLURM, bfcl family image.
 # Data: pinned inside the image (GitHub/PyPI/task data baked by the family's extras.sh), nothing to fetch.
 #
 # LIMIT is empty: the full benchmark. For a quick functional check, score only the first N
@@ -23,8 +23,8 @@ OUTPUT_ROOT: ""
 HF_HOME: ""
 
 # ─── Images (GPU generate + CPU score) ────────────────────────────────────
-IMAGE: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:947cebc2"
-IMAGE_CPU: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:947cebc2"
+IMAGE: "quay.io/granitebuild/steps/eval/bfcl/images/gpu:e0f48662"
+IMAGE_CPU: "quay.io/granitebuild/steps/eval/bfcl/images/cpu:e0f48662"
 
 # ─── Scale ────────────────────────────────────────────────────────────
 LIMIT: ""
@@ -44,9 +44,13 @@ SEARCH_MCP_URL: ""
 # (configurations/spaces/local sets space://home/environments/skypilot-slurm).
 # Override for one build with --param ENVIRONMENT_URI=<uri>.
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
-QUEUE: "gpu-mid"
+# The GPU targets' partition (GPU_PARTITION) and the CPU-only score targets'
+# (CPU_PARTITION) default to the environment's variables of the same names, and the GPU
+# model to its GPU_TYPE (docs/environments/README.md#environment-variables). Override with
+# --param GPU_PARTITION=<partition> or --param CPU_PARTITION=<partition>.
+GPU_PARTITION: "{{ environment.variables.GPU_PARTITION }}"
 GPU_MEMORY: 256
-CPU_QUEUE: "cpu"
+CPU_PARTITION: "{{ environment.variables.CPU_PARTITION }}"
 SCORE_CPUS: 8
 SCORE_MEMORY: 64
 MAX_RETRIES: 2

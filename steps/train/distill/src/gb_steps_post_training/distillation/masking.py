@@ -500,7 +500,7 @@ _STEP_REJECTED_ARMS: dict[str, str] = {
 # run as configured, so check_config does not report it. Kept equal to the dataclass by
 # test_masking_check_config.py, which reads it where trl is installed (the GPU image's
 # `make test-in-image`), and, for the fields CustomGOLDConfig itself defines, by
-# test/unit/recipes/test_distill_recipe.py, which CI runs. Read from this table, not the
+# test/recipes/distill/test_distill_recipe.py, which CI runs. Read from this table, not the
 # dataclass, so that check-config needs no trl.
 _DROPPED_KEY_DEFAULTS = {
     "use_uld_loss": False,

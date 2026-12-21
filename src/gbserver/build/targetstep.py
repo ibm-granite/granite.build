@@ -45,7 +45,7 @@ from gbserver.utils.filesystem import (
 )
 from gbserver.utils.logger import get_logger
 from gbserver.utils.redaction import redact_sensitive
-from gbserver.utils.step_image import get_step_image
+from gbserver.utils.step_image import get_sidecar_image, get_step_image
 from gbserver.utils.template import fill_template
 from gbserver.utils.utils import random_string
 from gbserver.validators.validator import GBValidator
@@ -59,6 +59,7 @@ LAUNCHER_KEY = "launchers"
 STEP_CONFIG_KEY_GB = "gb"
 STEP_CONFIG_KEY_USE_BASESTEP = "use_basestep"
 MONITORING_IMAGE_TAG = "monitoring_image_tag"
+MONITORING_SIDECAR_IMAGE = "monitoring_sidecar_image"
 GB_ENV = "gb_environment"
 STEP_IMAGE = "step_image"
 # The render-context key for the target's environment: build and step configs
@@ -281,7 +282,7 @@ def _copy_basestep_scaffold(temp_path: Path, env_type: str) -> None:
     (bash_scripts/, lsf_scripts/, helm-charts/), but only the active
     environment's backend reads its own dir at launch (Lsf -> lsf_scripts,
     K8s -> helm-charts); the others are dead files for this run. Worse,
-    lsf_scripts/ and helm-charts/ values-default.yaml embed the monitor config
+    helm-charts/ values-default.yaml embeds the monitor config
     via ``{{ monitor_config | to_yaml }}``, which carries the
     intentionally-unfilled ``{{ fields.data.path }}`` template (resolved later
     at log-parse time). When a later strict templating pass renders a dir the
@@ -472,7 +473,9 @@ class TargetStep(BuildEntity):
 
         # --- Render template ---
         raw_text = step_default_file_path.read_text()
-        rendered_text = fill_template(raw_text, full_config, strict=False)
+        rendered_text = fill_template(
+            raw_text, full_config, strict=False, source=str(step_default_file_path)
+        )
         step_cfg_base = yaml.safe_load(rendered_text) or {}
 
         self.step_default_file_path = step_default_file_path
@@ -738,6 +741,7 @@ class TargetStep(BuildEntity):
             "step": {"name": targetstep_step_config.name},
             ENVIRONMENT_CONFIG: self.environment.config.config,
             MONITORING_IMAGE_TAG: GBSERVER_SIDECAR_MONITORING_IMAGE_TAG,
+            MONITORING_SIDECAR_IMAGE: get_sidecar_image(),
             GB_ENV: GB_ENVIRONMENT,
             STEP_IMAGE: get_step_image(),
             ENVIRONMENT_KEY: {"variables": self._environment_variables()},

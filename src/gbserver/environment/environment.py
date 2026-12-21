@@ -48,7 +48,7 @@ from gbcommon.types.testing import (
     is_failure_simulated,
 )
 from gbcommon.uri.file import absolutize_file_uri
-from gbcommon.uri.uri import URI
+from gbcommon.uri.uri import URI, RemovedURIScheme
 from gbserver.asset.asset import Asset
 from gbserver.asset.assetstore import Assetstore
 from gbserver.messaging.messaging_base import MessagingBase
@@ -690,9 +690,15 @@ class Environment(ABC):
         """
         if self.config is not None and self.config.assetstores is not None:
             for storeenv in self.config.assetstores:
-                assetstore = Asset.get_assetstore_from_store_uri(
-                    store_uri=storeenv.store_uri, context=self.context
-                )
+                try:
+                    assetstore = Asset.get_assetstore_from_store_uri(
+                        store_uri=storeenv.store_uri, context=self.context
+                    )
+                except RemovedURIScheme as e:
+                    # A declared store for a removed scheme (lh://) is skipped, not
+                    # fatal, so builds that never touch it keep working.
+                    logger.warning("Skipping asset store %s: %s", storeenv.store_uri, e)
+                    continue
                 self.supported_assetstores[assetstore] = storeenv
         else:
             logger.warning("No asset stores found!")
@@ -1549,6 +1555,38 @@ class Environment(ABC):
         """
         return asset_uri_exists(self.supported_assetstores, uri)
 
+    def unsupported_store_error(self: Self, uri: URI, direction: str) -> Optional[str]:
+        """Say why this environment can't pull/push ``uri``, if its store has no handler.
+
+        Lets build validation reject an unsupported store (e.g. ``cos://`` on
+        K8s/LSF) when the build is submitted, rather than when the target starts
+        (pull) or after its workload finishes (push). Resolves the store as
+        dispatch does (:meth:`_get_storeconfig`) and reuses the dispatch error
+        (:meth:`_asset_handler`), so the two can't drift apart.
+
+        :param uri: the input or output URI.
+        :param direction: ``"pull"`` (an input) or ``"push"`` (an output).
+        :returns: the unsupported-store message, or None when the store has a
+            handler or no declared store matches ``uri`` (left to dispatch).
+        :raises ValueError: if ``direction`` is neither ``"pull"`` nor ``"push"``.
+        """
+        handlers = {"pull": self.pullasset_types, "push": self.pushasset_types}
+        if direction not in handlers:
+            raise ValueError(f"direction must be 'pull' or 'push', not {direction!r}")
+        assetstore, _ = self._get_storeconfig(uri)
+        if assetstore is None:
+            return None
+        try:
+            Environment._asset_handler(
+                handlers[direction],
+                assetstore.type.lower(),
+                direction,
+                type(self).__name__,
+            )
+        except ValueError as e:
+            return str(e)
+        return None
+
     @classmethod
     def load_declared_assetstores(
         cls: Type[Self], environment_uri: str, context: Optional[str] = None
@@ -1566,12 +1604,17 @@ class Environment(ABC):
         :returns: store -> its environment.yaml entry.
         """
         config, _ = cls.load_environment_config(environment_uri, context=context)
-        return {
-            Asset.get_assetstore_from_store_uri(
-                store_uri=s.store_uri, context=context
-            ): s
-            for s in (config.assetstores or [])
-        }
+        stores: Dict[Assetstore, AssetStoreEnvironmentConfig] = {}
+        for s in config.assetstores or []:
+            try:
+                store = Asset.get_assetstore_from_store_uri(
+                    store_uri=s.store_uri, context=context
+                )
+            except RemovedURIScheme as e:
+                logger.warning("Skipping asset store %s: %s", s.store_uri, e)
+                continue
+            stores[store] = s
+        return stores
 
     def _get_storeconfig(
         self: Self, uri: URI, raise_exceptions: bool = False
@@ -1594,9 +1637,9 @@ class Environment(ABC):
         by store *type*, not ``mode``, so any value behaves identically. The
         preferred value is ``"default"`` (or unset); anything else is accepted for
         backwards compatibility with existing space configs (which may still carry
-        legacy values like ``hf_pull``/``dmf_pull``/``cos_pull``) but logs a
-        deprecation warning recommending ``"default"``. Mode-specific behavior only
-        exists in k8s.
+        legacy values like ``hf_pull``/``cos_pull``) but logs a
+        deprecation warning recommending ``"default"``. K8s handlers skip this
+        warning to keep legacy k8s configs quiet.
 
         :param store_config: the StoreLoad/StorePush entry (or None).
         :param uri: the asset uri, for the warning message.
@@ -1610,6 +1653,25 @@ class Environment(ABC):
                 store_config.mode,
                 type(self).__name__,
             )
+
+    @classmethod
+    def mark_asset_available(cls, uristr: str) -> None:
+        """Record that the asset at ``uristr`` exists, so a pull of it need not wait.
+
+        A pull waits for the URI's event in this thread's ``asset_events``, which a
+        push creates and sets. An asset no push in this run will produce (a literal
+        input URI, or the output of a target reused from an earlier run) gets an
+        already-set event here instead. An event the URI already has is set rather
+        than replaced, so a pull already waiting on it is released, not orphaned.
+
+        Args:
+            uristr: The normalised URI (``URI.get_uristr``).
+        """
+        events = cls._thread_local.__dict__.setdefault("asset_events", {})
+        event = events.get(uristr)
+        if event is None:
+            event = events[uristr] = asyncio.Event()
+        event.set()
 
     @staticmethod
     def _is_cached_uri(uristr: str) -> bool:
@@ -1674,13 +1736,29 @@ class Environment(ABC):
             uristr = URI.get_uristr(uri)
             if self._caches_pulled_binding(uristr) and uristr in self.asset_bindings:
                 return self.asset_bindings[uristr], None
-            await Environment._thread_local.asset_events[uristr].wait()
+            asset_event = getattr(Environment._thread_local, "asset_events", {}).get(
+                uristr
+            )
+            if asset_event is None:
+                # Nothing in this run pushed the asset or marked it available
+                # (mark_asset_available): a bare KeyError here named only the URI.
+                raise RuntimeError(
+                    f"cannot pull {uristr}: no target in this run produced it and it "
+                    "was not marked available (an upstream output reused from an "
+                    "earlier run must be)"
+                )
+            await asset_event.wait()
             assetstore, assetstoreenv_config = self._get_storeconfig(
                 uri, raise_exceptions=True
             )
             assert assetstore is not None
             assert assetstoreenv_config is not None
             assetstore_type = assetstore.type.lower()
+            # Outside the try: an unsupported store is a config error whose own
+            # message says what to fix, so it is not re-wrapped below.
+            pull_fn = Environment._asset_handler(
+                self.pullasset_types, assetstore_type, "pull", type(self).__name__
+            )
             try:
                 storeload_config = (
                     assetstoreenv_config.pull[0]
@@ -1690,15 +1768,7 @@ class Environment(ABC):
                     )
                     else None
                 )
-                if assetstore_type not in self.pullasset_types:
-                    la_types = self.pullasset_types.keys()
-                    raise ValueError(
-                        f"the assetstore type '{assetstore_type}' is not supported"
-                        + f", supported ones are '{la_types}'"
-                    )
-                local_binding, targetrun_config = await self.pullasset_types[
-                    assetstore_type
-                ](
+                local_binding, targetrun_config = await pull_fn(
                     self,
                     uri=uri,
                     binding=binding,
@@ -1750,7 +1820,7 @@ class Environment(ABC):
         uristr = URI.get_uristr(uri)
         assert run_metadata is not None, "run_metadata is None"
         # The artifact type from the output's build.yaml config. The BuildRunner
-        # prefers the type implied by the URI scheme (e.g. hf/lh) and only falls
+        # prefers the type implied by the URI scheme (e.g. hf) and only falls
         # back to this when the scheme implies nothing (e.g. env_local), so a
         # `type` set on a typed-store output is ignored, not conflicting.
         artifact_type = (
@@ -1776,7 +1846,10 @@ class Environment(ABC):
                 )
                 else None
             )
-            result = await self.pushasset_types[assetstore_type](
+            push_fn = Environment._asset_handler(
+                self.pushasset_types, assetstore_type, "push", type(self).__name__
+            )
+            result = await push_fn(
                 self,
                 binding=binding,
                 binding_id=binding_id,
@@ -1812,6 +1885,37 @@ class Environment(ABC):
 
         asyncio_runner = task_group if task_group is not None else asyncio
         return asyncio_runner.create_task(pushasset_as_uri())
+
+    @staticmethod
+    def _asset_handler(
+        handlers: Dict[str, Callable],
+        assetstore_type: str,
+        direction: str,
+        environment_name: str,
+    ) -> Callable:
+        """Return the ``pullasset_*`` / ``pushasset_*`` handler for a store type.
+
+        A static method so callers that drive :meth:`pullasset` /
+        :meth:`pushasset` on a stand-in ``self`` still work.
+
+        :param handlers: ``pullasset_types`` or ``pushasset_types``.
+        :param assetstore_type: the lowercased store type, e.g. ``cosstore``.
+        :param direction: ``"pull"`` or ``"push"``, for the error message.
+        :param environment_name: the environment class name, for the message.
+        :returns: the unbound handler (pass ``self`` explicitly).
+        :raises ValueError: when this environment has no handler for the type,
+            naming the environment, the direction and the supported types.
+        """
+        handler = handlers.get(assetstore_type)
+        if handler is None:
+            raise ValueError(
+                f"the {environment_name} environment does not support {direction} "
+                f"for the assetstore type '{assetstore_type}'; supported types: "
+                f"{sorted(handlers)}. Remove that assetstore from the "
+                f"environment's {ENVIRONMENT_FILENAME}, or use an environment "
+                "that supports it."
+            )
+        return handler
 
     def _get_fns_with_prefix(self: Self, prefix: str) -> dict[str, Callable]:
         """

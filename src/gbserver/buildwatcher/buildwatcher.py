@@ -125,9 +125,9 @@ class BuildWatcher:
     # Do NOT lock while holding the _builds_lock, since we lock the build_lock inside this lock.
     _wait_lock: threading.Lock
 
-    # Lakehouse storage
+    # Admin storage
     storage: SingletonAdminStorage
-    # thread that monitor Lakehouse, start/manage builds, etc.
+    # thread that monitors pending builds, starts/manages builds, etc.
     worker_thread: Optional[threading.Thread] = None
 
     # Event to stop all threads
@@ -200,12 +200,12 @@ class BuildWatcher:
 
     def __start_worker_thread(self: Self) -> None:
         """
-        Start a thread to monitor Lakehouse for pending builds
+        Start a thread to watch for pending builds
         and threads to run those builds.
         """
         logger.debug("BuildWatcher.start start")
         if self.worker_thread is not None:
-            logger.error("lakehouse monitoring thread is already running")
+            logger.error("build monitoring thread is already running")
             return
         # daemon=True so a watcher that is never explicitly stopped (e.g. a test or
         # embedded server that forgets to call stop()) can't keep the process alive

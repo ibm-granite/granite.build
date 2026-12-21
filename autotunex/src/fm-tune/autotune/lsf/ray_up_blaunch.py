@@ -114,40 +114,44 @@ def _ray_init_with_timeout(address: str, timeout_s: float) -> bool:
 # Per-fleet default for ``NCCL_IB_HCA``. Resolved via ``_default_ib_hca(fleet)``
 # so callers can pick the right rail set without hardcoding hostnames.
 #
-# CCC: only ``mlx5_0`` is reliably Active across the fleet (``mlx5_1`` is
+# a100-1rail: only ``mlx5_0`` is reliably Active across the fleet (``mlx5_1`` is
 # Down on several boxes we have evidence for).
 #
-# BlueVela H100: each node has 10 × 400 Gb/s NDR HCAs (per ``ibstat``); 8 are
+# h100-8rail (H100): each node has 10 × 400 Gb/s NDR HCAs (per ``ibstat``); 8 are
 # the per-GPU compute rails (one HCA per GPU on the same PCIe complex), and
-# ``mlx5_8``/``mlx5_9`` are storage/management. BlueVela H200 (the Slurm
-# partitions) uses the same 8-rails-per-node layout. Listing all 8 compute rails
+# ``mlx5_8``/``mlx5_9`` are storage/management. h200-8rail (H200, the
+# Slurm partitions) uses the same 8-rails-per-node layout. Listing all 8 compute rails
 # lets NCCL spread an all-reduce / all-gather across them — single-rail use
 # leaves ~7× of the inter-node bandwidth on the floor for collectives big
 # enough to be link-bound.
 _DEFAULT_IB_HCA_BY_FLEET: Dict[str, str] = {
-    "ccc-a100": "mlx5_0",
-    "bv-h100": "mlx5_0,mlx5_1,mlx5_2,mlx5_3,mlx5_4,mlx5_5,mlx5_6,mlx5_7",
-    "bv-h200": "mlx5_0,mlx5_1,mlx5_2,mlx5_3,mlx5_4,mlx5_5,mlx5_6,mlx5_7",
+    "a100-1rail": "mlx5_0",
+    "h100-8rail": "mlx5_0,mlx5_1,mlx5_2,mlx5_3,mlx5_4,mlx5_5,mlx5_6,mlx5_7",
+    "h200-8rail": "mlx5_0,mlx5_1,mlx5_2,mlx5_3,mlx5_4,mlx5_5,mlx5_6,mlx5_7",
 }
-DEFAULT_FLEET = "ccc-a100"
+DEFAULT_FLEET = "a100-1rail"
 
 # Fleet → NVIDIA GPU model string. Purely informational (used only in the
 # bring-up log line); the real GPU resource request lives in the outer bsub
 # ``-gpu gmodel=...``. The fleet implies the GPU type, so this replaces the old
 # standalone --gpu_type CLI arg.
 _GPU_MODEL_BY_FLEET: Dict[str, str] = {
-    "ccc-a100": "NVIDIAA100_SXM4_80GB",
-    "bv-h100": "NVIDIAH10080GBHBM3",
-    "bv-h200": "NVIDIAH200",
+    "a100-1rail": "NVIDIAA100_SXM4_80GB",
+    "h100-8rail": "NVIDIAH10080GBHBM3",
+    "h200-8rail": "NVIDIAH200",
 }
 
 
-# Fleet names before the per-site rename. Still accepted (with a warning) so
-# existing bsub scripts and programmatic callers keep their rails: without this
-# an old "h100" would hit the unknown-fleet fallback and run on one rail.
+# Earlier fleet names. Still accepted (with a warning) so existing bsub scripts
+# and programmatic callers keep their rails: without this an old "h100" would
+# hit the unknown-fleet fallback and run on one rail. Each maps straight to a
+# current name, because resolve_fleet follows one hop only.
 _DEPRECATED_FLEET_ALIASES: Dict[str, str] = {
-    "a100": "ccc-a100",
-    "h100": "bv-h100",
+    "a100": "a100-1rail",
+    "h100": "h100-8rail",
+    "ccc-a100": "a100-1rail",
+    "bv-h100": "h100-8rail",
+    "bv-h200": "h200-8rail",
 }
 
 
@@ -164,7 +168,7 @@ def _default_ib_hca(fleet: str) -> str:
     """Return the per-fleet default for ``NCCL_IB_HCA``.
 
     Deprecated names resolve through :func:`resolve_fleet`. Unknown fleet names
-    fall back to ``DEFAULT_FLEET`` (CCC, single rail) and log a warning so the
+    fall back to ``DEFAULT_FLEET`` (single rail) and log a warning so the
     operator notices a typo before blaming NCCL.
     """
     fleet = resolve_fleet(fleet)
@@ -199,8 +203,8 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
     """Return the NCCL/RDMA env-var set required for inter-node GDR over IB.
 
     Notes:
-        * ``NCCL_IB_HCA`` is fleet-dependent. CCC = single rail (``mlx5_0``);
-          BlueVela H100 = 8 compute rails (``mlx5_0..mlx5_7``); see
+        * ``NCCL_IB_HCA`` is fleet-dependent. a100-1rail = single rail (``mlx5_0``);
+          h100-8rail = 8 compute rails (``mlx5_0..mlx5_7``); see
           ``_DEFAULT_IB_HCA_BY_FLEET``. Override per-call via the ``ib_hca``
           arg (``main.py`` exposes ``--ib_hca`` and ``--fleet``).
         * ``NCCL_SOCKET_IFNAME`` is **not** set by default. NCCL's bootstrap
@@ -216,7 +220,7 @@ def _rdma_env(ib_hca: str = "mlx5_0", ib_ifname: Optional[str] = None) -> Dict[s
           ``NCCL_IB_SPLIT_DATA_ON_QPS=1``, ``NCCL_BUFFSIZE=8388608``,
           ``NCCL_MIN_NCHANNELS=4``) were specifically chosen to be safe on
           single-rail and beneficial once multi-rail RDMA is in use, so they
-          are correct for both CCC and BlueVela without modification.
+          are correct for every fleet without modification.
     """
     env = {
         "NCCL_NET_GDR_LEVEL": "PXB",
@@ -706,8 +710,8 @@ def start_multinode_ray_cluster_blaunch(
         cores_per_worker: cores reserved by each Ray worker (default 32).
             Note: on the head host, the Ray head process itself competes
             for cores with the colocated worker; size accordingly.
-        fleet: name of the deployment fleet (e.g. ``"ccc-a100"``,
-            ``"bv-h100"``). Selects the default ``NCCL_IB_HCA`` rail list via
+        fleet: name of the deployment fleet (e.g. ``"a100-1rail"``,
+            ``"h100-8rail"``). Selects the default ``NCCL_IB_HCA`` rail list via
             ``_default_ib_hca(fleet)`` and the GPU model string (logged only)
             via ``_gpu_model_for_fleet(fleet)``. Default ``DEFAULT_FLEET``.
         ib_hca: explicit override for ``NCCL_IB_HCA`` (e.g. ``"mlx5_0,mlx5_1"``).

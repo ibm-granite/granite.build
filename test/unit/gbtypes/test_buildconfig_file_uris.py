@@ -57,7 +57,7 @@ def _file_uri_errors(cfg: BuildConfig) -> list[str]:
 
 @pytest.fixture
 def hosted():
-    with patch.object(buildconfig_module, "is_standalone", return_value=False):
+    with patch.object(buildconfig_module, "is_standalone_server", return_value=False):
         yield
 
 
@@ -116,7 +116,7 @@ class TestHostedRejectsFileUris:
 
 
 def test_standalone_allows_file_uris():
-    with patch.object(buildconfig_module, "is_standalone", return_value=True):
+    with patch.object(buildconfig_module, "is_standalone_server", return_value=True):
         cfg = _config(
             environment_uri="file:samples/environments/local",
             step_uri="file:///abs/steps/mystep",
@@ -152,7 +152,9 @@ class TestParentSegmentsRejected:
         ],
     )
     def test_step_and_environment_uri(self, standalone, uri):
-        with patch.object(buildconfig_module, "is_standalone", return_value=standalone):
+        with patch.object(
+            buildconfig_module, "is_standalone_server", return_value=standalone
+        ):
             step_errors = _parent_segment_errors(_config(step_uri=uri))
             env_errors = _parent_segment_errors(_config(environment_uri=uri))
         assert len(step_errors) == 1 and "Step `0`" in step_errors[0]
@@ -163,12 +165,12 @@ class TestParentSegmentsRejected:
     "uri", ["space://steps/a..b", "space://steps/..hidden", "file:///abs/x../y"]
 )
 def test_dots_inside_a_segment_are_allowed(uri):
-    with patch.object(buildconfig_module, "is_standalone", return_value=True):
+    with patch.object(buildconfig_module, "is_standalone_server", return_value=True):
         assert _parent_segment_errors(_config(step_uri=uri)) == []
 
 
 def test_parent_segments_not_checked_on_inputs_outputs():
-    with patch.object(buildconfig_module, "is_standalone", return_value=True):
+    with patch.object(buildconfig_module, "is_standalone_server", return_value=True):
         cfg = _config(input_uri="env:///a/../b", output_uri="env:///c/../d/")
         assert _parent_segment_errors(cfg) == []
 
@@ -208,7 +210,7 @@ def test_reject_host_file_uri_allows_space_uris():
 
 
 def test_reject_host_file_uri_allows_file_in_standalone():
-    with patch.object(buildconfig_module, "is_standalone", return_value=True):
+    with patch.object(buildconfig_module, "is_standalone_server", return_value=True):
         buildconfig_module.reject_host_file_uri("file:///x", "monitor ref")
 
 

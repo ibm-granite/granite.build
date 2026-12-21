@@ -10,6 +10,9 @@ docs/environments/README.md#environment-variables), never a literal:
 - ``zone`` is ``{{ environment.variables.CPU_PARTITION }}`` (or another variable). A GPU
   target sets none: the environment's ``config.zone`` is its GPU partition.
 - ``accelerators`` is ``{{ environment.variables.GPU_TYPE }}:<count>``.
+- No ``sbatch_options.constraint``: the template puts the site's GPU constraint on its GPU
+  partition only, so a CPU target has nothing to clear (``constraint: null``), and a GPU
+  target gets it from the environment.
 
 Only YAML values are checked: comments may still describe where a test was calibrated.
 """
@@ -27,13 +30,13 @@ _GPU_TYPE = "{{ environment.variables.GPU_TYPE }}:"
 
 def _build_test_files() -> List[pathlib.Path]:
     """Every build.yaml of a SLURM build test on the templated environment: the step
-    sources (slurm-bluevela*, nemo-rl's slurm-sft), their published copies, the
+    sources (slurm-templated*, nemo-rl's slurm-sft), their published copies, the
     integration fixtures and the autotunex smoke test."""
     patterns = (
-        "steps/**/test-data/slurm-bluevela*/build*.yaml",
-        "test-data/steps/**/slurm-bluevela*/build*.yaml",
-        "test-data/integration/**/slurm_bluevela/**/build*.yaml",
-        "autotunex/docker/buildtest/slurm-bluevela/build*.yaml",
+        "steps/**/test-data/slurm-templated*/build*.yaml",
+        "test-data/steps/**/slurm-templated*/build*.yaml",
+        "test-data/integration/**/skypilot_slurm_templated/**/build*.yaml",
+        "autotunex/docker/buildtest/slurm-templated/build*.yaml",
         "steps/train/nemo-rl/skypilot/test-data/slurm-sft/build*.yaml",
         "test-data/steps/train/nemo-rl/skypilot/slurm-sft/build*.yaml",
     )
@@ -60,7 +63,8 @@ def _keyed_values(obj: Any, key: str = "") -> Iterator[Tuple[str, Any]]:
 
 
 def _site_values(path: pathlib.Path) -> List[str]:
-    """``key: value`` for each zone or accelerators value that isn't a variable."""
+    """``key: value`` for each site value: a zone or accelerators value that isn't a
+    variable, or any ``constraint``."""
     with open(path, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     hits = []
@@ -69,6 +73,8 @@ def _site_values(path: pathlib.Path) -> List[str]:
             hits.append(f"zone: {value}")
         if key == "accelerators" and not str(value).startswith(_GPU_TYPE):
             hits.append(f"accelerators: {value}")
+        if key == "constraint":
+            hits.append(f"constraint: {value}")
     return hits
 
 
@@ -86,5 +92,6 @@ def test_partitions_and_gpus_come_from_the_environment(path):
     assert not hits, (
         f"{path.relative_to(REPO_ROOT)} names site values {hits}: use "
         "{{ environment.variables.CPU_PARTITION }} for a CPU zone (a GPU target needs "
-        "none) and {{ environment.variables.GPU_TYPE }}:<count> for accelerators"
+        "none) and {{ environment.variables.GPU_TYPE }}:<count> for accelerators, and "
+        "set no sbatch_options.constraint (the environment's GPU partition carries it)"
     )

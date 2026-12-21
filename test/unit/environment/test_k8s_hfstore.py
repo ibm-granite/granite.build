@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 
 # gbserver.environment.k8s imports kubernetes_asyncio (via its retry strategies),
-# which lives in the optional 'ibm' extra and is absent from the lightweight
+# which lives in the optional 'thirdparty' extra and is absent from the lightweight
 # quick-test CI venv. Only the pullasset tests import it; the template checks
 # below read files and need no skip.
 from libgbtest.constants import requires_k8s

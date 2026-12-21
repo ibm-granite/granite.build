@@ -29,7 +29,12 @@
 # dependency. torch is pulled from PyPI's dedicated CPU-only wheel index
 # (see pyproject.toml's [tool.uv.sources]), not the default index's cu12x
 # wheels, since this image has no CUDA toolkit to match them against.
+#
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
 FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
 FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -52,10 +57,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_NO_CACHE=1
-COPY --from=uv /uv /usr/local/bin/uv
 # pip is removed from the uv-managed interpreter: nothing runs it (uv builds and owns the
 # venv), and its vendored copies (msgpack, setuptools, urllib3) carry advisories of their own.
-RUN uv python install ${UV_PYTHON} \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv python install ${UV_PYTHON} \
     && uv python pin ${UV_PYTHON} --no-workspace \
     && "$(uv python find ${UV_PYTHON})" -m pip uninstall -y --break-system-packages --root-user-action=ignore pip
 
@@ -67,13 +73,14 @@ COPY src/gb_steps_post_training ${DISTILL_HOME}/src/gb_steps_post_training
 ENV PYTHONPATH=${DISTILL_HOME}/src
 
 # Let uv own the venv's location/activation -- same convention as the GPU
-# image: /stage/.venv, the path the CPU steps' templates set as VIRTUAL_ENV
-# (and that the opaque kd-sandbox-distill image these images replace used).
+# image: /stage/.venv, the path the CPU steps' templates set as VIRTUAL_ENV.
 COPY images/cpu/pyproject.toml images/cpu/uv.lock /opt/distill-cpu-src/
 WORKDIR /opt/distill-cpu-src
 ENV UV_PROJECT_ENVIRONMENT=/stage/.venv
 ENV VIRTUAL_ENV=/stage/.venv
-RUN uv sync --locked
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv sync --locked
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 COPY data-validate/skypilot/src ${DISTILL_HOME}/steps/data-validate
@@ -83,6 +90,14 @@ COPY tokenizer-align/skypilot/src ${DISTILL_HOME}/steps/tokenizer-align
 
 # The HF cache's fixed in-container mount point (see the GPU image).
 ENV HF_HOME=/opt/hf-cache
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/distill/images/cpu python-tools python-wheels tokenizers python-build-standalone
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Non-root is opt-in: the SLURM/enroot flow runs these images against
 # group-shared filesystems and a shared HF cache whose group membership a fixed

@@ -4,7 +4,7 @@
 AI analysis daemon — analyzes builds with an LLM and writes results to gbd_meta.
 
 Ported from gb_dashboard/services/ai_daemon.py.
-RITS-specific client replaced with gb_ui_backend.services.llm_client (OpenAI-compatible).
+Its LLM client was replaced with gb_ui_backend.services.llm_client (OpenAI-compatible).
 Multi-phase analysis (Phase 1 failure/health, Phase 2 knowledge base search) retained.
 Progress analysis (Phase 3) and consensus refinement (Phase 5) are simplified/omitted
 in this initial port — the core failure/health analysis is the primary value.
@@ -41,6 +41,10 @@ from gb_ui_backend.services.ai_prompts import (
     get_system_prompt,
 )
 from gb_ui_backend.services.db_schema import GbdBuild, GbdMeta
+from gb_ui_backend.services.llm_client import (
+    DEFAULT_API_KEY_HEADER,
+    DEFAULT_URL_LAYOUT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +149,8 @@ async def _analyze_build_async(
     llm_timeout: int = 60,
     temperature: float = 0.1,
     max_tokens: int = 4096,
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> AnalysisResult:
     """Async LLM analysis — runs directly in the event loop via asyncio.gather."""
     from gb_ui_backend.services.llm_client import LLMClient
@@ -199,6 +205,8 @@ async def _analyze_build_async(
             api_key=llm_api_key,
             models=llm_models,
             timeout=llm_timeout,
+            api_key_header=llm_api_key_header,
+            url_layout=llm_url_layout,
         )
 
         t0 = time.monotonic()
@@ -306,6 +314,8 @@ class AIDaemon:
         llm_timeout: int = 60,
         poll_interval: int = 30,
         reanalyze_active_interval: int = 300,
+        llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+        llm_url_layout: str = DEFAULT_URL_LAYOUT,
     ):
         self.session_factory = session_factory
         self.data_collector = data_collector
@@ -313,6 +323,8 @@ class AIDaemon:
         self.llm_api_key = llm_api_key
         self.llm_models = llm_models
         self.llm_timeout = llm_timeout
+        self.llm_api_key_header = llm_api_key_header
+        self.llm_url_layout = llm_url_layout
         self.poll_interval = poll_interval
         self.reanalyze_active_interval = reanalyze_active_interval
         self._running = False
@@ -494,13 +506,15 @@ class AIDaemon:
         results = await asyncio.gather(
             *[
                 _analyze_build_async(
-                    bd,
-                    self.llm_base_url,
-                    self.llm_api_key,
-                    self.llm_models,
-                    self.llm_timeout,
-                    0.1,
-                    4096,
+                    build_data=bd,
+                    llm_base_url=self.llm_base_url,
+                    llm_api_key=self.llm_api_key,
+                    llm_models=self.llm_models,
+                    llm_timeout=self.llm_timeout,
+                    temperature=0.1,
+                    max_tokens=4096,
+                    llm_api_key_header=self.llm_api_key_header,
+                    llm_url_layout=self.llm_url_layout,
                 )
                 for bd in build_data_list
             ],
@@ -592,13 +606,15 @@ class AIDaemon:
         results = await asyncio.gather(
             *[
                 _analyze_build_async(
-                    bd,
-                    self.llm_base_url,
-                    self.llm_api_key,
-                    self.llm_models,
-                    self.llm_timeout,
-                    0.1,
-                    4096,
+                    build_data=bd,
+                    llm_base_url=self.llm_base_url,
+                    llm_api_key=self.llm_api_key,
+                    llm_models=self.llm_models,
+                    llm_timeout=self.llm_timeout,
+                    temperature=0.1,
+                    max_tokens=4096,
+                    llm_api_key_header=self.llm_api_key_header,
+                    llm_url_layout=self.llm_url_layout,
                 )
                 for bd in build_data_list
             ],
@@ -710,6 +726,8 @@ class AIDaemon:
                         api_key=self.llm_api_key,
                         models=self.llm_models,
                         timeout=self.llm_timeout,
+                        api_key_header=self.llm_api_key_header,
+                        url_layout=self.llm_url_layout,
                     )
                     raw = await client.chat_completion(
                         messages=[
@@ -776,6 +794,8 @@ async def run_custom_categorization(
     categories: List[str],
     days_back: int = 90,
     llm_timeout: int = 60,
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> int:
     """Classify failed builds into user-provided categories.
 
@@ -821,6 +841,8 @@ async def run_custom_categorization(
         api_key=llm_api_key,
         models=llm_models,
         timeout=llm_timeout,
+        api_key_header=llm_api_key_header,
+        url_layout=llm_url_layout,
     )
 
     async def classify_one(
@@ -901,6 +923,8 @@ async def create_ai_daemon(  # noqa: PLR0913
     gbserver_db_url: str = "",
     gbserver_db_schema: str = "public",
     poll_interval: int = 30,
+    llm_api_key_header: str = DEFAULT_API_KEY_HEADER,
+    llm_url_layout: str = DEFAULT_URL_LAYOUT,
 ) -> AIDaemon:
     """Create and return a ready-to-run AIDaemon."""
     engine = create_async_engine(database_url, echo=False, pool_size=5, max_overflow=10)
@@ -920,5 +944,7 @@ async def create_ai_daemon(  # noqa: PLR0913
         llm_models=llm_models,
         llm_timeout=llm_timeout,
         poll_interval=poll_interval,
+        llm_api_key_header=llm_api_key_header,
+        llm_url_layout=llm_url_layout,
     )
     return _daemon_instance

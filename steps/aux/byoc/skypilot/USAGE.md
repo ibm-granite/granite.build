@@ -84,7 +84,7 @@ target's output). The byoc `command` references each one by name via Jinja, whic
 rendered into `config.byoc_config.command` **before** `run` (inputs are resolved by the
 environment first, so they are concrete paths/values at launch time):
 
-- filesystem-backed inputs (`env://`, `hf://`, `file://`, `lh://`, …):
+- filesystem-backed inputs (`env://`, `hf://`, `file://`, …):
   `{{ bindings.<name>.binding.path }}`
 - `mem://` state inputs: `{{ bindings.<name>.binding.state }}`
 

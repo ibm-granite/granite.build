@@ -51,19 +51,15 @@ config:
                                      # Default: "0002". Quote the value.
 
 assetstores:
-  - store_uri: cos://my-bucket
-    pull:
-      - mode: cos_rclone
-        config:
-          step_uri: space://steps/cosrclone
-    push:
-      - mode: cos_rclone
   - store_uri: hf://huggingface.co/my-org/my-model
     pull:
       - mode: hf_pull
     push:
       - mode: hf_push
 ```
+
+`s3://` and `cos://` assetstores are not supported on `K8s`: a build that reads or writes one
+fails build validation with an unsupported-store error.
 
 ### Retry strategies
 
@@ -74,7 +70,6 @@ The K8s environment ships Kubernetes-aware retry strategies, applied when `retry
 | `UnhealthyInsufficientPods` | Pods that never become healthy / insufficient scheduled pods. |
 | `PodEviction` | Pod evictions (preemption, node pressure). |
 | `NCCLError` | NCCL / distributed-training communication failures. |
-| `Aspera` | Aspera asset-transfer failures (when `dmf.use_aspera` is enabled). |
 
 See [builds/build-retry.md](../builds/build-retry.md) and
 [builds/step-retry-configuration.md](../builds/step-retry-configuration.md) for how retry is
@@ -164,7 +159,7 @@ The block lives in one place — the `gbstepbase.normalizeOutputPermissions` def
 - `g+rwX` (capital `X`) adds group-execute only to directories and files that are *already*
   executable, never to data files.
 - It is a no-op when `OUTPUT_PATH` is unset or absent, which is the case for the built-in steps
-  (`hfpush`, `hfpull`, `lhpush`, …) — they consume artifacts rather than produce them.
+  (`hfpush`, `hfpull`, …) — they consume artifacts rather than produce them.
 
 **This is a guard, not a gate.** The artifact is often already readable, and some environments
 forbid `chmod` outright — a read-only or root-squashed mount, or files owned by another UID — so a
@@ -244,7 +239,7 @@ config:
 ```
 
 The implicit input-pull and output-push steps a target injects (e.g. `hfpull`, `hfpush`,
-`lhpull`, `s3push`) are synthesized by the server and do not carry a step `config`, so they
+`hfpull`, `s3push`) are synthesized by the server and do not carry a step `config`, so they
 do not read `priority_class_name` directly. Instead they inherit the target's *effective*
 priority: the minimum across the target's explicit steps, where `default-priority` (also the
 value when a step leaves it unset) ranks below `high-priority`. So a pull/push pod is given
@@ -286,11 +281,6 @@ assetstores:
       - mode: hf_pull
     push:
       - mode: hf_push
-  - store_uri: cos://my-cos-bucket
-    pull:
-      - mode: cos_rclone
-    push:
-      - mode: cos_rclone
 ```
 
 ### `step.yaml`

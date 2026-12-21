@@ -21,13 +21,9 @@
 # logit-distill and teacher-logits (the only two steps with
 # resolved locks) pin IDENTICAL torch 2.8.0 / transformers 5.8.0 /
 # accelerate 1.12.0 / tokenizers 0.22.2, and every other GPU step's declared
-# range (e.g. transformers>=5.8.0,<6) is satisfied by that same set. The 11
-# distillation steps (then named gold, sft, ...) already ran on one opaque
-# shared image (kd-sandbox-distill:0.1.0-uv) with no reported incompatibility; splitting
-# into one image per step (tried, then reverted) would only have turned
-# into a full-time job keeping N sets of pins mutually compatible for no
-# real isolation benefit. This image replaces that opaque one with a known,
-# source-controlled build -- same one-shared-image shape, not a new one.
+# range (e.g. transformers>=5.8.0,<6) is satisfied by that same set. One
+# image per step would mean keeping N sets of pins mutually compatible for no
+# isolation benefit.
 #
 # Dependency manifest below (pyproject.toml + uv.lock, next to this
 # Dockerfile) started as upstream distill-gold-train's own at the pinned
@@ -36,6 +32,12 @@
 # set (trl, vllm, deepspeed, kernels) of any step, and every other GPU step's
 # looser range already resolves inside it.
 #
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it; whoever needs uv in a container installs it).
+FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
+
 # Pinned to CUDA 13.0.3 to match the uv.lock's torch 2.14.0 wheels, which are
 # the default PyPI (CUDA 13) build: torch requires cuda-toolkit==13.0.3
 # (nvidia-cublas==13.1.1.3, nvidia-cuda-runtime==13.0.96 etc.). CUDA 13, not
@@ -48,7 +50,6 @@
 # to match what torch's own runtime libs expect.
 # Tag AND digest: the tag says which toolkit, the digest makes a rebuild
 # reproduce the published image instead of whatever the tag points at today.
-FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
 FROM nvcr.io/nvidia/cuda:13.0.3-devel-ubuntu22.04@sha256:3869b846a8cc495ce11c172d87cfc0da8874b910d14a9810bec6b6182e9ee9f8
 
 ARG DEBIAN_FRONTEND=noninteractive
@@ -74,10 +75,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # UV_NO_CACHE: keep uv's download cache out of the image layers.
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_NO_CACHE=1
-COPY --from=uv /uv /usr/local/bin/uv
 # pip is removed from the uv-managed interpreter: nothing runs it (uv builds and owns the
 # venv), and its vendored copies (msgpack, setuptools, urllib3) carry advisories of their own.
-RUN uv python install ${UV_PYTHON} \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv python install ${UV_PYTHON} \
     && uv python pin ${UV_PYTHON} --no-workspace \
     && "$(uv python find ${UV_PYTHON})" -m pip uninstall -y --break-system-packages --root-user-action=ignore pip
 
@@ -104,12 +106,14 @@ ENV PYTHONPATH=${DISTILL_HOME}/src
 # here beyond what `uv python install/pin` above already did.
 COPY images/gpu/pyproject.toml images/gpu/uv.lock /opt/gold-train-src/
 WORKDIR /opt/gold-train-src
-# VIRTUAL_ENV makes `uv python find` (what the step launchers use) resolve to this
-# venv's interpreter; UV_PROJECT_ENVIRONMENT makes `uv sync` build it here.
+# VIRTUAL_ENV makes `uv python find` resolve to this venv's interpreter (uv is not in
+# the image); UV_PROJECT_ENVIRONMENT makes `uv sync` build it here.
 ENV UV_PROJECT_ENVIRONMENT=/stage/.venv
 ENV VIRTUAL_ENV=/stage/.venv
 # --no-dev: the dev group is for developing the package, not for the image.
-RUN uv sync --locked --no-dev
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv sync --locked --no-dev
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # Kept at its historical relative path: recipes pass ds_config relative to DISTILL_HOME.
@@ -125,6 +129,14 @@ COPY preflight-check/skypilot/src ${DISTILL_HOME}/steps/preflight-check
 # The HF cache's fixed in-container mount point. The environment bind-mounts its
 # cache here (or overrides HF_HOME); the steps never set it themselves.
 ENV HF_HOME=/opt/hf-cache
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image
+# (steps/scripts/image-support). Last, so the scan sees everything installed.
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/distill/images/gpu python-tools python-wheels tokenizers python-build-standalone cuda
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Non-root is opt-in: the SLURM/enroot flow runs these images against
 # group-shared filesystems and a shared HF cache whose group membership a fixed

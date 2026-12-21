@@ -1,0 +1,796 @@
+######
+# sft -- supervised fine-tuning with open-instruct, then the eval catalog.
+#
+#   gb build start -f recipes/post-training/sft/build.yaml \
+#     --param-file <site.yaml> \
+#     --param-file recipes/post-training/models/granite4-350m.yaml \
+#     --param-file recipes/post-training/eval-catalog.yaml \
+#     --param OUTPUT_ROOT=/shared/runs/sft-$(date +%Y%m%d-%H%M) \
+#     --param EVAL_RUNGS=epoch:1,2,3 --param EVAL_SET=full-eval
+#
+# One train target (space://steps/train/openinstruct-sft, one node) writes the
+# final model to OUTPUT_ROOT/model. Evals are optional: EVAL_SET picks them from
+# the catalog layer, and empty trains only.
+#
+# WHAT IS EVALUATED. With EVAL_RUNGS empty, the final model. With EVAL_RUNGS set
+# ("epoch:1,2,3" or "step:500,1000"), each rung instead: the step saves a servable
+# Hugging Face model at every rung into OUTPUT_ROOT/rungs/<unit>_<N> and registers
+# it mid-run, so the evals of epoch 1 run while epoch 2 trains. The results table
+# then has one column per rung: the evidence for where training should stop. Name
+# the last epoch (or step) as a rung to score the final model too.
+#
+# The graph:
+#
+#   train --> <entry>[-<unit><N>] --> eval-results
+#   (GPUs)     (GPU, or GPU then CPU)     (CPU)
+#
+# THE CATALOG AND EVAL BLOCKS ARE SHARED WITH sft-eval, rl and rl-eval, copied
+# between their markers; test/recipes/post-training/test_post_training_eval_block.py holds
+# the copies byte-identical.
+#
+# Two templating layers meet in this file: the CLI resolves the dollar-dollar-brace
+# values and the less-than-percent blocks before submission, gbserver the
+# double-brace templates per step.
+######
+# ─── catalog (shared by sft, sft-eval, rl and rl-eval) ───
+# ── The run's root ───────────────────────────────────────────────────────
+# OUTPUT_ROOT (required, --param): an absolute directory on the cluster's shared
+# filesystem, unique per run. Everything the run writes is under it: the model and
+# its rungs, one directory per eval family, and results/. It must be absolute: a
+# generate target and its score target share one output directory, and a relative
+# one resolves against each target run's own workdir. It must be NEW per run: two
+# builds that register one artifact URI leave the second build's consumers waiting
+# forever while its targets report SUCCESS.
+<%- set ROOT = (OUTPUT_ROOT | default("") | string | trim).rstrip("/") %>
+<%- if not ROOT %>
+$${ OUTPUT_ROOT_must_be_set_per_run_to_an_absolute_shared_directory }
+<%- elif not ROOT.startswith("/") %>
+$${ OUTPUT_ROOT_must_be_an_absolute_path_on_the_shared_filesystem }
+<%- endif %>
+# The root is spelled into shell commands and a whitespace-separated manifest.
+<%- for ch in ROOT if ch in [" ", "\t", "\n", "\"", "'", "$", "`", "\\", "|", ";", "&"] %>
+$${ OUTPUT_ROOT_must_not_hold_whitespace_quotes_or_shell_characters }
+<%- endfor %>
+# ── The rungs ────────────────────────────────────────────────────────────
+# EVAL_RUNGS: "epoch:1,2,3" or "step:500,1000", the rungs to score; empty scores
+# one model. The unit and the numbers name the rung directories, <unit>_<N>, as
+# the openinstruct-sft step's hf_rungs writes them.
+<%- set RS = (EVAL_RUNGS | default("") | string | replace(" ", "")) %>
+<%- set RUNG_UNIT = RS.partition(":")[0] %>
+<%- set RUNG_NS = [] %>
+<%- if RS %>
+<%- if RUNG_UNIT not in ["epoch", "step"] or ":" not in RS %>
+$${ EVAL_RUNGS_must_be_epoch_or_step_then_a_colon_and_a_comma_list }
+<%- endif %>
+<%- for n in RS.partition(":")[2].split(",") %>
+<%- if not n.isdigit() or n.startswith("0") %>
+$${ EVAL_RUNGS_must_list_positive_integers }
+<%- elif (n | int) in RUNG_NS %>
+$${ EVAL_RUNGS_must_not_repeat_a_rung }
+<%- endif %>
+<%- set _ = RUNG_NS.append(n | int) %>
+<%- endfor %>
+<%- endif %>
+# ── What to evaluate ─────────────────────────────────────────────────────
+# EVAL_SET: a comma list of EVAL_SETS names and EVAL_CATALOG entry names; their
+# union runs, in catalog order. Empty evaluates nothing. Everything it reads comes
+# from the catalog layer, recipes/post-training/eval-catalog.yaml.
+<%- set PICK = [] %>
+<%- for s in (EVAL_SET | default("") | string | replace(" ", "")).split(",") if s %>
+<%- set _ = PICK.append(s) %>
+<%- endfor %>
+<%- set SELECTED = [] %>
+<%- if PICK %>
+<%- if EVAL_CATALOG is not defined or EVAL_SETS is not defined or EVAL_IMAGES is not defined or EVAL_WORKERS is not defined or RESULTS_IMAGE is not defined %>
+$${ EVAL_SET_needs_the_catalog_layer_param_file_recipes_post_training_eval_catalog_yaml }
+<%- endif %>
+<%- for m in [EVAL_CATALOG, EVAL_SETS, EVAL_IMAGES, EVAL_WORKERS] if m is not mapping %>
+$${ EVAL_CATALOG_EVAL_SETS_EVAL_IMAGES_and_EVAL_WORKERS_must_be_mappings }
+<%- endfor %>
+# The step families an entry may name. unitxt has its own config contract
+# (unitxt_config); the rest share the granite-evals one. SCORED_IN_GENERATION are
+# the families with no CPU image, which cannot split generate from score.
+<%- set EVAL_FAMILIES = ["bfcl", "bird", "ifbench", "judged", "lmeval", "mcpmark", "nemoskills", "officeqa", "olmes", "swebench", "tau", "tbench", "unitxt"] %>
+<%- set SCORED_IN_GENERATION = ["lmeval", "mcpmark", "olmes", "tbench", "unitxt"] %>
+<%- set NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-" %>
+<%- set ENV_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" %>
+# Every entry is checked, not only the picked ones: a set added to EVAL_SET later
+# must not be what discovers a broken entry.
+<%- set fam = "" %>
+<%- set pins = {} %>
+<%- set secs = none %>
+<%- for nm, e in EVAL_CATALOG.items() %>
+<%- set pins = {} %>
+<%- if e is not mapping %>
+$${ EVAL_CATALOG_entries_must_be_mappings }
+<%- endif %>
+<%- if not nm or nm[0] == "-" or nm[-1] == "-" or (nm | reject("in", NAME_CHARS) | list) %>
+$${ EVAL_CATALOG_names_must_be_lowercase_letters_digits_or_dashes }
+<%- endif %>
+<%- if nm.endswith("-generate") or nm in ["train", "eval-results", "rm-server", "code-server", "teardown"] or nm.startswith("adopt-") %>
+$${ EVAL_CATALOG_names_must_not_end_in_generate_or_take_a_recipe_target_name }
+<%- endif %>
+<%- if nm in EVAL_SETS %>
+$${ EVAL_CATALOG_names_and_EVAL_SETS_names_must_differ }
+<%- endif %>
+<%- set fam = (e.get("family") or "") | string | trim %>
+<%- if fam not in EVAL_FAMILIES %>
+$${ EVAL_CATALOG_family_must_be_a_steps_eval_family }
+<%- endif %>
+<%- for k in ["split", "sandbox", "score_gpu"] if e.get(k) is not none and e.get(k) is not boolean %>
+$${ EVAL_CATALOG_split_sandbox_and_score_gpu_must_be_true_or_false }
+<%- endfor %>
+<%- if fam == "unitxt" %>
+<%- if e.get("unitxt_config") is not mapping or not e.get("unitxt_config").get("tasks") %>
+$${ EVAL_CATALOG_unitxt_entries_need_a_unitxt_config_with_tasks }
+<%- endif %>
+<%- for k in ["limit", "output_path"] if k in e.get("unitxt_config") %>
+$${ EVAL_CATALOG_unitxt_config_limit_and_output_path_are_set_by_the_recipe }
+<%- endfor %>
+<%- else %>
+<%- if not ((e.get("benchmark") or "") | string | trim) %>
+$${ EVAL_CATALOG_entries_must_name_a_benchmark }
+<%- endif %>
+<%- if EVAL_IMAGES.get(fam) is not mapping or not EVAL_IMAGES.get(fam).get("gpu") %>
+$${ EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses }
+<%- endif %>
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- endif %>
+<%- if e.get("split") and fam in SCORED_IN_GENERATION %>
+$${ EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_generation }
+<%- endif %>
+<%- if e.get("score_gpu") and not e.get("split") %>
+$${ EVAL_CATALOG_score_gpu_needs_split }
+<%- endif %>
+<%- if e.get("split") and not e.get("score_gpu") and not pins.get("cpu") %>
+$${ EVAL_CATALOG_split_entries_scored_on_a_cpu_need_a_cpu_image }
+<%- endif %>
+<%- if e.get("limit_cap") is not none and (e.get("limit_cap") is not number or e.get("limit_cap") is boolean or e.get("limit_cap") | int != e.get("limit_cap") or e.get("limit_cap") < 1) %>
+$${ EVAL_CATALOG_limit_cap_must_be_a_positive_integer }
+<%- endif %>
+<%- set secs = e.get("secrets") %>
+<%- if secs is not none and (secs is string or secs is mapping or secs is not sequence) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endif %>
+<%- for sec in (secs or []) if sec is not string or not sec or sec[0] in "0123456789" or (sec | reject("in", ENV_CHARS) | list) %>
+$${ EVAL_CATALOG_secrets_must_be_a_list_of_env_names }
+<%- endfor %>
+<%- endfor %>
+<%- for sn, members in EVAL_SETS.items() %>
+<%- if members is string or members is not sequence %>
+$${ EVAL_SETS_must_map_each_set_to_a_list_of_entry_names }
+<%- endif %>
+<%- for x in members if x not in EVAL_CATALOG %>
+$${ EVAL_SETS_must_name_entries_of_EVAL_CATALOG }
+<%- endfor %>
+<%- endfor %>
+<%- set WANT = [] %>
+<%- for s in PICK %>
+<%- if s in EVAL_SETS %>
+<%- for x in EVAL_SETS[s] %>
+<%- set _ = WANT.append(x) %>
+<%- endfor %>
+<%- elif s in EVAL_CATALOG %>
+<%- set _ = WANT.append(s) %>
+<%- else %>
+$${ EVAL_SET_must_name_sets_of_EVAL_SETS_or_entries_of_EVAL_CATALOG }
+<%- endif %>
+<%- endfor %>
+<%- for nm, e in EVAL_CATALOG.items() if nm in WANT %>
+<%- set _ = SELECTED.append([nm, e]) %>
+<%- endfor %>
+<%- endif %>
+# LIMIT: score only the first N examples of each task (a smoke knob). Empty is
+# the full benchmark.
+<%- set LIM = (LIMIT | default("") | string | trim) %>
+<%- if LIM and (not LIM.isdigit() or LIM.startswith("0")) %>
+$${ LIMIT_must_be_empty_or_a_positive_integer }
+<%- endif %>
+# EVAL_PARTITION (optional site key): the partition of every GPU eval job, such
+# as a preemptible eval lane. Empty keeps the environment's GPU_PARTITION. The CPU
+# score jobs stay on its CPU_PARTITION.
+<%- set EVAL_ZONE = (EVAL_PARTITION | default("") | string | trim) or "{{ environment.variables.GPU_PARTITION }}" %>
+# EVAL_HF_HOME (optional site key): the Hugging Face cache the eval jobs read.
+# Empty: hf-cache, relative, so each job downloads into its own run directory.
+<%- set HF_HOME = (EVAL_HF_HOME | default("") | string | trim) or "hf-cache" %>
+# ─── end catalog ───
+# ── The training run, checked ────────────────────────────────────────────
+# A rung past the end of training would never be written; the step refuses it at
+# run time, after the node is allocated, so it is refused here first.
+<%- set STEPS = (MAX_TRAIN_STEPS | default("") | string | trim) %>
+<%- set SAMPLES = (MAX_TRAIN_SAMPLES | default("") | string | trim) %>
+<%- for v in [STEPS, SAMPLES] if v and (not v.isdigit() or v.startswith("0")) %>
+$${ MAX_TRAIN_STEPS_and_MAX_TRAIN_SAMPLES_must_be_empty_or_positive_integers }
+<%- endfor %>
+<%- if not (NUM_EPOCHS | string).isdigit() or (NUM_EPOCHS | int) < 1 %>
+$${ NUM_EPOCHS_must_be_a_positive_integer }
+<%- endif %>
+<%- for n in RUNG_NS %>
+<%- if RUNG_UNIT == "epoch" and n > (NUM_EPOCHS | int) %>
+$${ EVAL_RUNGS_epoch_rungs_must_not_pass_NUM_EPOCHS }
+<%- elif RUNG_UNIT == "step" and STEPS and n > (STEPS | int) %>
+$${ EVAL_RUNGS_step_rungs_must_not_pass_MAX_TRAIN_STEPS }
+<%- endif %>
+<%- endfor %>
+# Exactly one training data source, from the site file.
+<%- set DATA = (DATASET_URI | default("") | string | trim) %>
+<%- set TDATA = (TOKENIZED_DATASET_URI | default("") | string | trim) %>
+<%- if (DATA and TDATA) or not (DATA or TDATA) %>
+$${ the_site_must_set_exactly_one_of_DATASET_URI_and_TOKENIZED_DATASET_URI }
+<%- endif %>
+<%- set BASE = (BASE_MODEL | default("") | string | trim) %>
+<%- if not BASE %>
+$${ BASE_MODEL_must_come_from_a_model_layer_such_as_recipes_post_training_models_granite4_350m_yaml }
+<%- endif %>
+<%- set TEMPLATE_FILE = (CHAT_TEMPLATE_PATH | default("") | string | trim) %>
+<%- set IMAGE = (SFT_IMAGE | default("") | string | trim) %>
+<%- if SFT_EXTRA_ARGS is not mapping %>
+$${ SFT_EXTRA_ARGS_must_be_a_mapping_from_a_param_file }
+<%- endif %>
+# The args this recipe sets from its own parameters: an extra arg of the same name
+# would be a duplicate YAML key, which the parser resolves silently.
+<%- set RECIPE_ARGS = ["chat_template_name", "num_train_epochs", "max_train_steps", "max_train_samples", "per_device_train_batch_size", "gradient_accumulation_steps", "learning_rate", "lr_scheduler_type", "warmup_ratio", "weight_decay", "clip_grad_norm", "max_seq_length", "reduce_loss", "packing", "seed", "logging_steps"] %>
+<%- for k in SFT_EXTRA_ARGS if k in RECIPE_ARGS %>
+$${ SFT_EXTRA_ARGS_must_not_repeat_an_arg_the_recipe_sets_change_its_parameter_instead }
+<%- endfor %>
+# ── The models the evals score ───────────────────────────────────────────
+# See the evals block for the fields. The final model, or one entry per rung.
+<%- set MODELS = [] %>
+<%- for n in RUNG_NS %>
+<%- set _ = MODELS.append({"suffix": "-" ~ RUNG_UNIT ~ n, "dir": "/" ~ RUNG_UNIT ~ "_" ~ n, "label": RUNG_UNIT ~ "_" ~ n, "hub": "", "binding": "train.model_" ~ RUNG_UNIT ~ "_" ~ n}) %>
+<%- endfor %>
+<%- if not RUNG_NS %>
+<%- set _ = MODELS.append({"suffix": "", "dir": "", "label": "model", "hub": "", "binding": "train.model"}) %>
+<%- endif %>
+granite.build:
+  name: sft
+  # A retry re-runs only the FAILED targets. A failed train re-runs from scratch
+  # (the step never resumes); a preempted eval re-runs its own benchmark.
+  retries:
+    max_retries: $${MAX_RETRIES}
+    target_reuse_enabled: true
+
+  targets:
+    train:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        base_model:
+          uri: "$${ BASE if '://' in BASE else 'hf:///' ~ BASE }"
+          type: model
+<%- if DATA %>
+        dataset:
+          uri: "$${DATA}"
+          type: dataset
+<%- else %>
+        tokenized_dataset:
+          uri: "$${TDATA}"
+          type: dataset
+<%- endif %>
+      outputs:
+        # On the shared filesystem, so the evals read it in place.
+        model:
+          uri: "env://$${ROOT}/model"
+          type: model
+<%- for n in RUNG_NS %>
+        # Rung $${n}: registered mid-run from OUTPUT_ROOT/rungs/$${RUNG_UNIT}_$${n}.
+        model_$${RUNG_UNIT}_$${n}:
+          uri: "env://{{ binding.path }}"
+          type: model
+<%- endfor %>
+      steps:
+        - step_uri: space://steps/train/openinstruct-sft
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            launcher_config:
+              resources:
+                # The environment's GPU model; the step runs one process per GPU.
+                accelerators: "{{ environment.variables.GPU_TYPE }}:$${SFT_GPUS}"
+                memory: "$${SFT_MEMORY}"
+            openinstruct_sft_config:
+              output: model
+              output_path: "$${ROOT}/model"
+<%- if RS %>
+              hf_rungs: "$${RS}"
+              rungs_path: "$${ROOT}/rungs"
+<%- endif %>
+              deepspeed_config: "$${DEEPSPEED_CONFIG}"
+              accelerate_config: "$${ACCELERATE_CONFIG}"
+<%- if TEMPLATE_FILE %>
+              chat_template_path: "$${TEMPLATE_FILE}"
+<%- endif %>
+              mixed_precision: "$${MIXED_PRECISION}"
+<%- if IMAGE %>
+              image_id: "docker:$${IMAGE}"
+<%- endif %>
+              clearml_enabled: "$${CLEARML_ENABLED}"
+              args:
+<%- if not TEMPLATE_FILE %>
+                chat_template_name: "$${CHAT_TEMPLATE_NAME}"
+<%- endif %>
+                num_train_epochs: $${NUM_EPOCHS}
+<%- if STEPS %>
+                max_train_steps: $${STEPS}
+<%- endif %>
+<%- if SAMPLES %>
+                max_train_samples: $${SAMPLES}
+<%- endif %>
+                per_device_train_batch_size: $${PER_DEVICE_BATCH_SIZE}
+                gradient_accumulation_steps: $${GRADIENT_ACCUMULATION_STEPS}
+                learning_rate: $${LEARNING_RATE}
+                lr_scheduler_type: "$${LR_SCHEDULER_TYPE}"
+                warmup_ratio: $${WARMUP_RATIO}
+                weight_decay: $${WEIGHT_DECAY}
+                clip_grad_norm: $${CLIP_GRAD_NORM}
+                max_seq_length: $${MAX_SEQ_LENGTH}
+                reduce_loss: "$${REDUCE_LOSS}"
+                packing: $${ (PACKING | string | lower) in ["true", "1", "yes"] }
+                seed: $${SEED}
+                logging_steps: $${LOGGING_STEPS}
+<%- for k, v in SFT_EXTRA_ARGS.items() %>
+                $${k}: $${ v | tojson }
+<%- endfor %>
+
+    # ─── evals (shared by sft, sft-eval, rl and rl-eval) ───
+    # One target per (model in MODELS, entry picked by EVAL_SET): <entry><suffix>,
+    # through the entry's family step (space://steps/eval/<family>) and its
+    # EVAL_IMAGES pin. A model that arrives through a binding makes each of its
+    # evals wait for THAT model alone, so an eval of a rung dispatches as soon as
+    # the rung is written, mid-run, while training continues.
+    #
+    # A split entry is two targets on one output directory: <entry><suffix>-generate
+    # holds a GPU only while the model generates (phase generate), and
+    # <entry><suffix> grades that output (phase score), on a CPU node unless the
+    # entry's score_gpu says the grader serves a judge model.
+    #
+    # Each eval writes under OUTPUT_ROOT[/<rung>]/<family>/<run_name>, so a path is
+    # unique per (run, model, entry): two targets that register one URI leave the
+    # second's consumers waiting forever while it reports SUCCESS.
+    #
+    # The config every eval target shares, split halves included: the score phase
+    # refuses a generation recorded with another model, limit or dataset, so each
+    # key is spelled once for all three. Optional knobs are emitted only when the
+    # entry sets them, so an unset one keeps the step's default.
+<%- macro eval_common(m, fam, rn, lim, e) %>
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            benchmark: "$${ (e.get('benchmark') or '') | string | trim }"
+<%- if m.hub %>
+            model_path: "$${ m.hub }"
+<%- else %>
+            # Resolved by gbserver from the model binding.
+            model_path: "{{ bindings.model.binding.path }}"
+<%- endif %>
+            served_model_name: ""
+            output_root: "$${ROOT}$${ m.dir }/$${fam}"
+            run_name: "$${rn}"
+            limit: "$${lim}"
+            repeats: ""
+            workers: "$${ e.get('workers') or EVAL_WORKERS.get(fam) or '' }"
+            tensor_parallel_size: "1"
+            hf_home: "$${HF_HOME}"
+<%- if e.get("dataset") is not none %>
+            dataset: "$${ e.get('dataset') | string }"
+<%- endif %>
+<%- if e.get("dataset_revision") is not none %>
+            dataset_revision: "$${ e.get('dataset_revision') | string }"
+<%- endif %>
+<%- if e.get("sandbox") %>
+            # Relative: it resolves against the target run's own workdir.
+            sandbox_cache: "enroot-cache"
+<%- endif %>
+<%- if e.get("secrets") %>
+            skypilot:
+              secrets:
+                secret_names_to_use_as_env_variable:
+<%- for sec in e.get("secrets") %>
+                  - env_name: "$${ sec | string | trim }"
+<%- endfor %>
+<%- endif %>
+<%- endmacro %>
+<%- macro eval_inputs(m, gen) %>
+<%- if m.binding or gen %>
+      inputs:
+<%- endif %>
+<%- if m.binding %>
+        model:
+          binding: $${ m.binding }
+<%- endif %>
+<%- if gen %>
+        # Grade only once the generation is written.
+        generation:
+          binding: $${gen}.granite_generation
+<%- endif %>
+<%- endmacro %>
+<%- macro eval_gpu(memory) %>
+            launcher_config:
+              resources:
+                accelerators: "{{ environment.variables.GPU_TYPE }}:1"
+                zone: "$${EVAL_ZONE}"
+                memory: $${memory}
+<%- endmacro %>
+<%- set RESULTS = [] %>
+<%- set TARGET_NAMES = [] %>
+<%- for m in MODELS %>
+<%- for nm, e in SELECTED %>
+<%- set fam = e.get("family") | string | trim %>
+<%- set pins = EVAL_IMAGES.get(fam) or {} %>
+<%- set rn = (e.get("run_name") or (nm[fam | length + 1:] if nm.startswith(fam ~ "-") else nm)) | string | trim %>
+<%- set lim = ([LIM | int, e.get("limit_cap")] | min | string) if (LIM and e.get("limit_cap")) else LIM %>
+<%- set opts = [(e.get("options") or "") | string | trim, ((e.get("smoke_options") or "") | string | trim) if LIM else ""] | select | join(" ") %>
+<%- set tn = nm ~ m.suffix %>
+<%- for t in ([tn, tn ~ "-generate"] if e.get("split") else [tn]) %>
+<%- if t in TARGET_NAMES %>
+$${ EVAL_target_names_collide_rename_a_catalog_entry }
+<%- endif %>
+<%- set _ = TARGET_NAMES.append(t) %>
+<%- endfor %>
+<%- if fam == "unitxt" %>
+<%- set _ = RESULTS.append([tn, nm, fam, "unitxt", m.label, ROOT ~ m.dir ~ "/unitxt/" ~ rn, "results"]) %>
+
+    $${tn}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+        model:
+<%- if m.hub %>
+          uri: "hf:///$${ m.hub }"
+          type: model
+<%- else %>
+          binding: $${ m.binding }
+<%- endif %>
+      outputs:
+        results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/unitxt
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            log_retrieval_interval_seconds: $${LOG_RETRIEVAL_INTERVAL_SECONDS}
+            unitxt_config:
+<%- for k, v in e.get("unitxt_config").items() %>
+              $${k}: $${ v | tojson }
+<%- endfor %>
+              # 0 is every instance.
+              limit: $${ lim or 0 }
+              # Absolute, so the results outlive the target's run directory.
+              output_path: "$${ROOT}$${ m.dir }/unitxt/$${rn}"
+$${ eval_gpu(UNITXT_MEMORY) }
+<%- elif e.get("split") %>
+<%- set _ = RESULTS.append([tn, nm, fam, (e.get("benchmark") | string | trim), m.label, ROOT ~ m.dir ~ "/" ~ fam ~ "/" ~ rn, "granite_results"]) %>
+
+    $${tn}-generate:
+      environment_uri: "$${ENVIRONMENT_URI}"
+$${ eval_inputs(m, "") }
+      outputs:
+        granite_generation:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(m, fam, rn, lim, e) }
+            image: "$${ pins.get('gpu') }"
+            options: "$${opts}"
+            phase: "generate"
+$${ eval_gpu(EVAL_MEMORY) }
+
+    $${tn}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+$${ eval_inputs(m, tn ~ "-generate") }
+      outputs:
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(m, fam, rn, lim, e) }
+            options: "$${ [opts, (e.get('score_options') or '') | string | trim] | select | join(' ') }"
+            phase: "score"
+<%- if e.get("score_gpu") %>
+            image: "$${ pins.get('gpu') }"
+$${ eval_gpu(EVAL_MEMORY) }
+<%- else %>
+            image: "$${ pins.get('cpu') }"
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                memory: $${EVAL_SCORE_MEMORY}
+                cpus: "$${EVAL_SCORE_CPUS}"
+<%- endif %>
+<%- else %>
+<%- set _ = RESULTS.append([tn, nm, fam, (e.get("benchmark") | string | trim), m.label, ROOT ~ m.dir ~ "/" ~ fam ~ "/" ~ rn, "granite_results"]) %>
+
+    $${tn}:
+      environment_uri: "$${ENVIRONMENT_URI}"
+$${ eval_inputs(m, "") }
+      outputs:
+        granite_results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/eval/$${fam}
+          config:
+$${ eval_common(m, fam, rn, lim, e) }
+            image: "$${ pins.get('gpu') }"
+            options: "$${opts}"
+            # Unsplit: generate and score in one GPU job.
+            phase: "all"
+$${ eval_gpu(EVAL_MEMORY) }
+<%- endif %>
+<%- endfor %>
+<%- endfor %>
+<%- if RESULTS %>
+    #
+    # ── The results check ──────────────────────────────────────────────────
+    # eval-results binds EVERY eval's result, so it runs once the last eval is
+    # scored. It checks each registered result is real (under that eval's own
+    # directory, naming its benchmark, n > 0) and writes summary.csv and
+    # summary.md under OUTPUT_ROOT/results: one row per eval, one column per
+    # model, so rungs compare side by side. A run is green only when this target
+    # is: an eval can report SUCCESS with no result on disk.
+    #
+    # results.py is shipped INLINE, in a quoted heredoc: `gb build start` uploads
+    # build.yaml alone (ibm-granite/granite.build#628). The block below is
+    # recipes/post-training/results.py verbatim; a unit test holds the two equal.
+
+    eval-results:
+      environment_uri: "$${ENVIRONMENT_URI}"
+      inputs:
+<%- for tn, nm, fam, bm, label, expected, out in RESULTS %>
+        r_$${ tn | replace("-", "_") }:
+          binding: $${tn}.$${out}
+<%- endfor %>
+      outputs:
+        results:
+          uri: "env://$${ROOT}/results"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: $${POLL_INTERVAL_SECONDS}
+            command_config:
+              image: "$${RESULTS_IMAGE}"
+              command: |
+                set -euo pipefail
+                OUT="$${ROOT}/results"
+                mkdir -p "$OUT"
+                cat > "$OUT/manifest.txt" <<'GB_MANIFEST'
+<%- for tn, nm, fam, bm, label, expected, out in RESULTS %>
+                $${tn} $${nm} $${fam} $${bm} $${label} $${expected} {{ bindings.r_$${ tn | replace("-", "_") }.binding.path }}
+<%- endfor %>
+                GB_MANIFEST
+                cat > results.py <<'GB_RESULTS_PY'
+                # SPDX-License-Identifier: Apache-2.0
+
+                """Check and tabulate the eval results of one post-training run.
+
+                Usage:
+
+                    results.py MANIFEST OUTDIR
+
+                MANIFEST has one line per eval target, seven whitespace-separated fields:
+
+                    TARGET EVAL FAMILY BENCHMARK MODEL EXPECTED PATH
+
+                TARGET is the eval's target name, EVAL its catalog entry, MODEL the model it
+                scored (a rung such as step_500, or the model's own name), EXPECTED the directory the eval was told to
+                write under, and PATH the artifact the target registered: the results.json for a
+                granite-evals family, the output directory for unitxt.
+
+                A run is green only when every eval wrote a real result, so each line is checked:
+
+                * PATH lies under EXPECTED. A target can report SUCCESS while registering another
+                  eval's file; the location catches that.
+                * granite-evals: PATH is a results.json, it names BENCHMARK, its n is a positive
+                  integer and its value is a number.
+                * unitxt: PATH is a directory holding at least one non-empty .json file.
+
+                Writes OUTDIR/summary.csv (one row per eval, long form) and OUTDIR/summary.md (one
+                row per eval, one column per model, so rungs compare side by side, then every
+                failure). Exits 1 if any line failed, after writing both.
+
+                Standard library only, so a bare python image runs it.
+                """
+
+                import csv
+                import json
+                import math
+                import os
+                import sys
+
+                FIELDS = [
+                    "target",
+                    "family",
+                    "benchmark",
+                    "model",
+                    "eval",
+                    "metric",
+                    "value",
+                    "n",
+                    "status",
+                    "path",
+                ]
+
+
+                def _under(path, root):
+                    """PATH is ROOT itself (a unitxt output dir) or lies below it.
+
+                    Both sides are resolved, so a registered symlink under ROOT that points
+                    elsewhere is not under it."""
+                    path = os.path.realpath(path)
+                    root = os.path.realpath(root)
+                    return path == root or path.startswith(root + os.sep)
+
+
+                def _is_number(value):
+                    return (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                    )
+
+
+                def check_granite(row):
+                    """Fill metric, value, n and status from a granite-evals results.json."""
+                    path = row["path"]
+                    if os.path.basename(path) != "results.json" or not os.path.isfile(path):
+                        return "no results.json at the registered path"
+                    try:
+                        with open(path, encoding="utf-8") as f:
+                            record = json.load(f)
+                    except (OSError, ValueError) as exc:
+                        return f"unreadable results.json ({exc.__class__.__name__})"
+                    if not isinstance(record, dict):
+                        return "results.json is not an object"
+                    row["metric"] = str(record.get("metric") or "")
+                    n = record.get("n")
+                    value = record.get("value")
+                    row["n"] = "" if n is None else str(n)
+                    row["value"] = "" if value is None else str(value)
+                    if record.get("benchmark") != row["benchmark"]:
+                        return (
+                            f"results.json is for {record.get('benchmark')!r}, not {row['benchmark']!r}"
+                        )
+                    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+                        return "n is not a positive integer"
+                    if not _is_number(value):
+                        return "value is not a number"
+                    return ""
+
+
+                def check_unitxt(row):
+                    """A unitxt output dir counts when it holds a non-empty .json file."""
+                    path = row["path"]
+                    if not os.path.isdir(path):
+                        return "no output directory at the registered path"
+                    for base, _dirs, files in os.walk(path):
+                        for name in files:
+                            if name.endswith(".json") and os.path.getsize(os.path.join(base, name)) > 0:
+                                return ""
+                    return "no .json result in the output directory"
+
+
+                def read_manifest(path):
+                    rows = []
+                    with open(path, encoding="utf-8") as f:
+                        for number, line in enumerate(f, 1):
+                            parts = line.split()
+                            if not parts:
+                                continue
+                            if len(parts) != 7:
+                                raise SystemExit(
+                                    f"results.py: {path}:{number}: expected 7 fields, got {len(parts)}"
+                                )
+                            target, eval_name, family, benchmark, model, expected, result = parts
+                            rows.append(
+                                {
+                                    "target": target,
+                                    "family": family,
+                                    "benchmark": benchmark,
+                                    "model": model,
+                                    "eval": eval_name,
+                                    "expected": expected,
+                                    "metric": "",
+                                    "value": "",
+                                    "n": "",
+                                    "status": "",
+                                    "path": result,
+                                }
+                            )
+                    return rows
+
+
+                def check(rows):
+                    for row in rows:
+                        if not _under(row["path"], row["expected"]):
+                            problem = f"registered path is not under {row['expected']}"
+                        elif row["family"] == "unitxt":
+                            problem = check_unitxt(row)
+                        else:
+                            problem = check_granite(row)
+                        row["status"] = problem or "ok"
+                    return [row for row in rows if row["status"] != "ok"]
+
+
+                def write_csv(rows, path):
+                    with open(path, "w", encoding="utf-8", newline="") as f:
+                        writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+                        writer.writeheader()
+                        writer.writerows(rows)
+
+
+                def _cell(row):
+                    if row["status"] != "ok":
+                        return "FAILED"
+                    if row["family"] == "unitxt":
+                        return "ok"
+                    value = float(row["value"])
+                    return f"{value:.4f} (n={row['n']})"
+
+
+                def write_md(rows, failed, path):
+                    models = []
+                    evals = []
+                    for row in rows:
+                        if row["model"] not in models:
+                            models.append(row["model"])
+                        if row["eval"] not in evals:
+                            evals.append(row["eval"])
+                    cells = {(row["eval"], row["model"]): row for row in rows}
+                    metric = {}
+                    for row in rows:
+                        # The first non-empty one: a row whose results.json was unreadable has none.
+                        if row["metric"] and not metric.get(row["eval"]):
+                            metric[row["eval"]] = row["metric"]
+                    lines = ["# Eval results", ""]
+                    lines.append(
+                        f"{len(rows) - len(failed)} of {len(rows)} evals passed the results check."
+                    )
+                    lines.append("")
+                    lines.append("| eval | metric | " + " | ".join(models) + " |")
+                    lines.append("|---|---|" + "---|" * len(models))
+                    for name in evals:
+                        row_cells = []
+                        for model in models:
+                            row = cells.get((name, model))
+                            row_cells.append(_cell(row) if row else "")
+                        lines.append(
+                            f"| {name} | {metric.get(name) or ''} | " + " | ".join(row_cells) + " |"
+                        )
+                    if failed:
+                        lines += ["", "## Failed", ""]
+                        for row in failed:
+                            lines.append(f"- {row['target']}: {row['status']} ({row['path']})")
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write("\n".join(lines) + "\n")
+
+
+                def main(argv):
+                    if len(argv) != 3:
+                        raise SystemExit("usage: results.py MANIFEST OUTDIR")
+                    rows = read_manifest(argv[1])
+                    if not rows:
+                        raise SystemExit("results.py: the manifest lists no evals")
+                    failed = check(rows)
+                    os.makedirs(argv[2], exist_ok=True)
+                    write_csv(rows, os.path.join(argv[2], "summary.csv"))
+                    write_md(rows, failed, os.path.join(argv[2], "summary.md"))
+                    with open(os.path.join(argv[2], "summary.md"), encoding="utf-8") as f:
+                        sys.stdout.write(f.read())
+                    return 1 if failed else 0
+
+
+                if __name__ == "__main__":
+                    sys.exit(main(sys.argv))
+                GB_RESULTS_PY
+                python3 results.py "$OUT/manifest.txt" "$OUT"
+                echo "GB_ARTIFACT_ID:results GB_ARTIFACT_PATH:$OUT"
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                cpus: "$${RESULTS_CPUS}"
+                memory: $${RESULTS_MEMORY}
+<%- endif %>
+    # ─── end evals ───

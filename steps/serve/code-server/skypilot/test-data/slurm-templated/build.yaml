@@ -1,0 +1,118 @@
+granite.build:
+  name: skypilot-slurm-templated-code-server
+  # The code-server SERVICE on a SLURM site, with a consumer and a
+  # teardown. SUCCESS proves the whole lifecycle: Open-Instruct's code-execution API
+  # runs from the openinstruct-rl image on a CPU node under Pyxis, the step publishes
+  # code_url (mem://) only after /health answers, together with code_token_file, the
+  # path of the 0600 bearer-token file in the server's shared workdir. A CPU
+  # consumer in ANOTHER allocation checks a request without the token is refused,
+  # then, with the token read from that file, runs a passing and a failing program
+  # through /test_program and a stdio program through /test_program_stdio, and
+  # checks the job's environment does not reach the programs. The teardown target
+  # downs the server's cluster once the consumer is done.
+  targets:
+    code-server:
+      environment_uri: space://home/environments/skypilot-slurm
+      outputs:
+        # mem://: env:// would normalise http://host:port into a path.
+        code_url:
+          uri: "mem://code-server-test-url"
+        code_token_file:
+          uri: "mem://code-server-test-token-file"
+        cluster_name:
+          uri: "mem://code-server-test-cluster"
+      steps:
+        - step_uri: space://steps/serve/code-server
+          config:
+            poll_interval_seconds: 30
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                cpus: 4
+                memory: "16"
+            code_server_config:
+              workers: 4
+              # A backstop: if the consumer or the teardown fails, the node is
+              # released after an hour anyway.
+              max_lifetime_seconds: 3600
+
+    probe:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        code:
+          binding: code-server.code_url
+        code_token_file:
+          binding: code-server.code_token_file
+      outputs:
+        results:
+          uri: "env://{{ binding.path }}"
+          type: dataset
+      steps:
+        - step_uri: space://steps/command
+          config:
+            poll_interval_seconds: 30
+            command_config:
+              image: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+              command: |
+                set -euo pipefail
+                OUT="$PWD/results.json"
+                python3 - "{{ bindings.code.binding.state | trim }}" "$OUT" "{{ bindings.code_token_file.binding.state | trim }}" <<'PROBE'
+                import json, sys, urllib.error, urllib.request
+                url, out, token_file = sys.argv[1], sys.argv[2], sys.argv[3]
+                token = open(token_file).read().strip()
+                def post(path, body, auth=True):
+                    headers = {"Content-Type": "application/json"}
+                    if auth:
+                        headers["Authorization"] = "Bearer " + token
+                    req = urllib.request.Request(url + path, json.dumps(body).encode(), headers)
+                    with urllib.request.urlopen(req, timeout=120) as r:
+                        return json.load(r)["results"]
+                with urllib.request.urlopen(url + "/health", timeout=30) as r:
+                    print("code-server-probe: health", r.status, r.read().decode())
+                try:
+                    post("/test_program", {"program": "x = 1", "tests": ["assert x == 1"]}, auth=False)
+                    raise SystemExit("code-server-probe: a request without the token was served")
+                except urllib.error.HTTPError as e:
+                    assert e.code == 401, f"expected 401 without the token, got {e.code}"
+                print("code-server-probe: refused without the token")
+                add = {"program": "def add(a, b):\n    return a + b", "max_execution_time": 2.0}
+                got = {
+                    "pass": post("/test_program", dict(add, tests=["assert add(1, 2) == 3", "assert add(-1, 1) == 0"])),
+                    "fail": post("/test_program", dict(add, tests=["assert add(1, 2) == 4"])),
+                    "stdio": post("/test_program_stdio", {
+                        "program": "import sys\nfor l in sys.stdin.read().split():\n    print(int(l) + 1)",
+                        "tests": [{"input": "1\n", "output": "2\n"}, {"input": "5\n", "output": "7\n"}],
+                        "max_execution_time": 2.0}),
+                    # The server's blocklist is a substring match, so this runs; the
+                    # job's environment must not reach it.
+                    "env": post("/test_program", {
+                        "program": 'env = __import__("o" + "s").environ',
+                        "tests": ['assert not any(k.startswith(("HF_", "AWS_", "SKYPILOT")) for k in env)'],
+                        "max_execution_time": 2.0}),
+                }
+                print("code-server-probe: results", got)
+                want = {"pass": [1, 1], "fail": [0], "stdio": [1, 0], "env": [1]}
+                assert got == want, f"expected {want}, got {got}"
+                json.dump(got, open(out, "w"))
+                PROBE
+                echo "GB_ARTIFACT_ID:results GB_ARTIFACT_PATH:$OUT"
+            launcher_config:
+              resources:
+                zone: "{{ environment.variables.CPU_PARTITION }}"
+                cpus: 1
+
+    teardown:
+      environment_uri: space://home/environments/skypilot-slurm
+      inputs:
+        # Gates the teardown on the consumer, as a recipe gates it on the trainer.
+        results:
+          binding: probe.results
+        code_cluster:
+          binding: code-server.cluster_name
+      steps:
+        - step_uri: space://steps/skypilot-teardown
+          config:
+            teardown_config:
+              # A LIST, even with one entry.
+              cluster_names:
+                - "{{ bindings.code_cluster.binding.state }}"

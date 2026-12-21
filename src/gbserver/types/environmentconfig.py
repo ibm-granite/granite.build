@@ -24,8 +24,8 @@ class ClusterSshConfigs(Config):
     """Inline cluster SSH configs keyed by cloud.
 
     Each cloud holds a list of ``Host`` entries rendered verbatim into
-    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm/lsf provisioners
-    read). Each entry is a mapping whose keys are the **exact OpenSSH directive
+    ``~/.<cloud>/config`` (the OpenSSH file SkyPilot's slurm provisioner
+    reads). Each entry is a mapping whose keys are the **exact OpenSSH directive
     names** from that file — ``Host``, ``HostName``, ``User``, ``Port``,
     ``IdentityFile``, ``IdentitiesOnly``, etc. — so the environment.yaml mirrors
     the config file 1:1 with no key translation.
@@ -53,11 +53,20 @@ class ClusterSshConfigs(Config):
 
     Attributes:
         slurm: Host entries rendered into ``~/.slurm/config``.
-        lsf: Host entries rendered into ``~/.lsf/config``.
     """
 
     slurm: Optional[List[Dict[str, Any]]] = None
-    lsf: Optional[List[Dict[str, Any]]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _warn_ignored_lsf(cls, data: Any) -> Any:
+        """Warn that an ``lsf`` section is ignored."""
+        if isinstance(data, dict) and "lsf" in data:
+            logger.warning(
+                "cluster_ssh_configs.lsf is ignored: it applied only to "
+                "SkyPilot-LSF, which was removed (#741)."
+            )
+        return data
 
     @model_validator(mode="after")
     def _validate_identity_step_cert_bool(self) -> "ClusterSshConfigs":
@@ -69,17 +78,16 @@ class ClusterSshConfigs(Config):
         anything that is not a boolean or unset, the same treatment
         ``slurm_gpu_sbatch_directives`` gets on ``EnvironmentConfig``.
         """
-        for cloud in ("slurm", "lsf"):
-            for host in getattr(self, cloud) or []:
-                value = host.get("IdentityStepCert")
-                if value is None or isinstance(value, bool):
-                    continue
-                raise ValueError(
-                    f"cluster_ssh_configs.{cloud} host {host.get('Host')!r}: "
-                    "IdentityStepCert must be a YAML boolean (true/false, "
-                    f"unquoted), got {value!r}; a quoted 'no' is a truthy "
-                    "string and would enable the check instead of disabling it"
-                )
+        for host in self.slurm or []:
+            value = host.get("IdentityStepCert")
+            if value is None or isinstance(value, bool):
+                continue
+            raise ValueError(
+                f"cluster_ssh_configs.slurm host {host.get('Host')!r}: "
+                "IdentityStepCert must be a YAML boolean (true/false, "
+                f"unquoted), got {value!r}; a quoted 'no' is a truthy "
+                "string and would enable the check instead of disabling it"
+            )
         return self
 
 
@@ -126,11 +134,10 @@ class KubeConfigEntry(Config):
 
 class StoreLoad(Config):
     # Type of the ``pull`` entries on an assetstore (the input side). ``mode``
-    # selects *how* an asset is loaded, but this is only meaningful in k8s
-    # (afm_mount/cos_mount/cos_pull/dmf_pull/hf_pull branch there). Every other
-    # environment dispatches by store *type* and ignores ``mode``; the preferred
-    # value is ``"default"`` (or unset), and non-default values are accepted for
-    # backwards compatibility but log a deprecation warning
+    # is advisory: every environment dispatches by store *type* and ignores
+    # ``mode``. The preferred value is ``"default"`` (or unset); non-default
+    # values (e.g. legacy ``hf_pull``) are accepted for backwards compatibility,
+    # and outside k8s they log a deprecation warning
     # (see Environment._warn_non_default_mode).
     mode: Optional[str] = None
     config: Dict = Field(default_factory=dict)

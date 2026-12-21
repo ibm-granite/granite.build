@@ -10,7 +10,7 @@
 # by 1/m_width through configs/param-groups/mup.yml. Every model knob below is a knob
 # of render_config.DEFAULT_KNOBS in the lm-engine-pretrain step, upper-cased; the
 # recipe passes them straight back as config.lme, and
-# test/unit/recipes/test_pretrain_recipe.py holds the two key sets equal.
+# test/recipes/pretrain/test_pretrain_recipe.py holds the two key sets equal.
 #
 # Values arrive from --param as STRINGS (the CLI does no YAML parsing of them), so
 # build.yaml tests flags against their string forms, not by truthiness.

@@ -7,6 +7,9 @@ import errno
 import re
 from pathlib import Path
 
+import pytest
+
+from gbcommon.utils.utils import data_keys, template_label
 from gbserver.types.errors import LogMonitoringFailedException, WorkloadFailedException
 from gbserver.utils.unwrap_errors import (
     format_failure_reason,
@@ -316,11 +319,11 @@ assert 0 > 0
     def test_oserror_reason_names_errno_and_path(self):
         # An EROFS OSError must render errno, strerror, and the path so the
         # PR-facing reason names which mount was read-only.
-        e = OSError(errno.EROFS, "Read-only file system", "/proj/data-eng/builds")
+        e = OSError(errno.EROFS, "Read-only file system", "/shared/gb/builds")
         for out in (format_oserror(e), unwrap_errors(e)):
             assert "Errno 30" in out
             assert "Read-only file system" in out
-            assert "/proj/data-eng/builds" in out
+            assert "/shared/gb/builds" in out
 
     def test_oserror_without_errno_or_path_falls_back(self):
         # OSError subclasses with no diagnostic info (e.g. TimeoutError) should
@@ -330,7 +333,7 @@ assert 0 > 0
         assert unwrap_errors(e) == "operation timed out"
 
     def test_oserror_from_remote_server_has_no_path_to_report(self):
-        # Regression guard for the real bluevela/SLURM failure: SkyPilot's API
+        # Regression guard for the real SLURM-site failure: SkyPilot's API
         # server raises OSError(errno, strerror) with no filename, so
         # format_oserror has nothing beyond str(e) to add. The path must come
         # from the server-side traceback instead (see remote_stacktrace).
@@ -378,7 +381,7 @@ assert 0 > 0
 
     def test_readable_message_without_remote_traceback_unchanged(self):
         # Locally-raised exceptions must not gain the remote-traceback section.
-        e = OSError(errno.EROFS, "Read-only file system", "/proj/builds")
+        e = OSError(errno.EROFS, "Read-only file system", "/shared/builds")
         body = get_readable_error_message(e=e, err_stack="Traceback...\nOSError: x")
         assert "Traceback from the remote API server" not in body
 
@@ -516,3 +519,42 @@ class TestSanitizeK8sLabelValue:
     def test_none_like_falsy_handled(self):
         # buildrunnerjob passes `stored_build.username or ""`; guard "" here.
         assert sanitize_k8s_label_value("", fallback="no_username") == "no_username"
+
+
+class TestDataKeys:
+    @pytest.mark.parametrize(
+        "data, expected",
+        [
+            ({"b": {"secret": "x"}, "a": 1, 3: "y"}, ["3", "a", "b"]),
+            ({}, []),
+            (None, []),
+            (["a", "b"], []),
+        ],
+        ids=["dict", "empty", "none", "not-a-dict"],
+    )
+    def test_data_keys(self, data, expected):
+        assert data_keys(data) == expected
+
+
+class TestTemplateLabel:
+    @pytest.mark.parametrize(
+        "templ, source, expected",
+        [
+            ("lh://{{ env }}/models", None, "lh://{{ env }}/models"),
+            ("", None, ""),
+            ("a: {{ x }}\nb: 2\n", None, "<2-line template, 16 chars, not shown>"),
+            ("a: 1\n", None, "<1-line template, 5 chars, not shown>"),
+            ("a: {{ x }}\nb: 2\n", "/p/step.yaml", "<contents of /p/step.yaml>"),
+            ("one line", "/p/f.txt", "<contents of /p/f.txt>"),
+        ],
+        ids=[
+            "single-line",
+            "empty",
+            "multi-line",
+            "trailing-newline",
+            "file",
+            "file-single-line",
+        ],
+    )
+    def test_template_label(self, templ, source, expected):
+        assert template_label(templ, source) == expected

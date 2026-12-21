@@ -1,0 +1,12 @@
+RUN_NAME: "run1"
+LMBDA_MODE: "on-policy"
+GOLD_MAX_STEPS: 2000
+GOLD_SAVE_STEPS: 1000
+CKPT_LADDER: "1000,2000"
+SCREEN_EVALS: "lmeval-gsm8k,judged-salad,bfcl-v3"
+FULL_EVAL_RUNGS: "2000"
+FULL_EVAL_SET: "safety-eval,math-eval,bfcl,olmes-gsm-symbolic"
+EVAL_SCORE_MEMORY: 32
+MAX_RETRIES: 3
+WORKDIR_ROOT: "/shared/distill"
+EVAL_PARTITION: "gpu-preemptible"

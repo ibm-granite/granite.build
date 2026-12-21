@@ -28,11 +28,15 @@ set -u
 #
 # The loop body runs in the CURRENT shell (the redirect is on `done`, not a pipe),
 # so `files` survives afterwards.
+#
+# The base branch is `main`; set BASE_BRANCH to format against another one
+# (e.g. BASE_BRANCH=upstream/main).
+base="${BASE_BRANCH:-main}"
 difflist="$(mktemp)"
 trap 'rm -f "${difflist}"' EXIT
-if ! git diff main...HEAD --name-only -z --format= > "${difflist}"; then
-    echo "ERROR: 'git diff main...HEAD' failed — cannot determine changed files." >&2
-    echo "       (a shallow clone or a missing 'main' ref will do this)" >&2
+if ! git diff "${base}...HEAD" --name-only -z --format= > "${difflist}"; then
+    echo "ERROR: 'git diff ${base}...HEAD' failed — cannot determine changed files." >&2
+    echo "       (a shallow clone or a missing '${base}' ref will do this)" >&2
     exit 1
 fi
 
@@ -40,10 +44,9 @@ files=()
 while IFS= read -r -d '' x; do
     files+=("${x}")
 done < "${difflist}"
-# To format against `dev` instead, change `main...HEAD` above.
 
 if [[ "${#files[@]}" -eq 0 ]]; then
-    echo "no changed files vs main; nothing to format"
+    echo "no changed files vs ${base}; nothing to format"
     echo "${MY_LINE_BREAK}"
     echo 'format end'
     exit 0

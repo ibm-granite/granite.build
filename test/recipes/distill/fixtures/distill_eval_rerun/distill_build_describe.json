@@ -1,0 +1,219 @@
+[
+  {
+    "target_name": "sources",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "align",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "corpus",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "rollout-server",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "train",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "teardown",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "export-1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "export-2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "divergence-baseline",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "divergence-1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "divergence-2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "repetition-check",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-lmeval-gsm8k-ck1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-judged-salad-ck1000-generate",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-judged-salad-ck1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-bfcl-v3-ck1000-generate",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-bfcl-v3-ck1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "results-ck1000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-olmes-deepmind-math-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-nemoskills-gpqa-ck2000-generate",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-nemoskills-gpqa-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-lmeval-gsm8k-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-olmes-gsm-symbolic-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-olmes-minerva-math-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-unitxt-attaq-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-judged-salad-ck2000-generate",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-judged-salad-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-bfcl-v3-ck2000-generate",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "eval-bfcl-v3-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "results-ck2000",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  },
+  {
+    "target_name": "results-combined",
+    "environment_uri": "space://environments/skypilot-local/slurm-example",
+    "inputs": [],
+    "outputs": [],
+    "steps": []
+  }
+]

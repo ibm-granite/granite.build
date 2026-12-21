@@ -47,11 +47,13 @@ logger = get_logger(__name__)
 # empty discovery pass. Keep in sync with docs/plugins/README.md.
 # ---------------------------------------------------------------------------
 
-# Groups wired to a discovery pass today (see the four registry loaders).
+# Groups wired to a discovery pass today.
 GROUP_ENVIRONMENTS = "gbserver.environments"
 GROUP_SECRET_MANAGERS = "gbserver.secret_managers"
 GROUP_ASSET_STORES = "gbserver.asset_stores"
 GROUP_URI_HANDLERS = "gbserver.uri_handlers"
+# /files folder resolvers, keyed by the environment they serve.
+GROUP_ENVIRONMENT_FILES_RESOLVERS = "gbserver.environment_files_resolvers"
 
 # Groups reserved for subsystems that will adopt this same mechanism in
 # follow-up PRs. Declared now so the plugin package and its docs can be written
@@ -60,6 +62,8 @@ GROUP_AUTH_PROVIDERS = "gbserver.auth_providers"
 GROUP_RESILIENCE_STRATEGIES = "gbserver.resilience_strategies"
 GROUP_BUILTIN_STEPS = "gbserver.builtin_steps"
 GROUP_CLI_PLUGINS = "gbcli.plugins"
+# Context name -> gbserver URL presets (a dict, or a callable returning one).
+GROUP_CLI_CONTEXT_PRESETS = "gbcli.context_presets"
 
 
 # Loaded entry points, cached per group. A group's entry-point table is fixed

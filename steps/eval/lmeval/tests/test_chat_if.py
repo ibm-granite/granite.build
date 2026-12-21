@@ -188,8 +188,8 @@ def test_stop_option_rejects_empty_and_too_many(tmp_path, spec):
         _kw(tmp_path, stop=spec)
 
 
-def test_bv_smoke_options_carry_a_stop_list_unchanged():
-    """bv-smoke splits OPTIONS on spaces and re-parses them in ``bash -c``:
+def test_space_split_options_carry_a_stop_list_unchanged():
+    """A launcher that splits OPTIONS on spaces and re-parses them in ``bash -c``:
     a percent-encoded stop list has nothing either would touch."""
     import shlex
 

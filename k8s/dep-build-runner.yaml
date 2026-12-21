@@ -7,10 +7,11 @@
 # - main_secret_name
 # - build_workspace_pvc_name
 # - configmap_name
-# - dev_staging_prod_env
 # - build_runner_labels
 # - build_runner_annotations
 # - termination_grace_period_seconds
+# - image_pull_secrets (a list; may be empty)
+# - db_ca_cert_key (database CA certificate's secret key; may be empty)
 apiVersion: batch/v1
 kind: Job 
 metadata:
@@ -42,17 +43,6 @@ spec:
       # Time between SIGTERM and SIGKILL on pod deletion (e.g. `gb build cancel`),
       # so the runner can tear down its workload and record the final status.
       terminationGracePeriodSeconds: {{ termination_grace_period_seconds }}
-      # Stay off subnets that can't reach BlueVela SSH: a sentinel pod labelled
-      # llmbuild/bluevela-ssh=broken marks its whole subnet (no-op without one).
-      # Pod anti-affinity, since cluster admission overwrites required node affinity.
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-          - labelSelector:
-              matchLabels:
-                llmbuild/bluevela-ssh: broken
-            namespaceSelector: {}
-            topologyKey: ibm-cloud.kubernetes.io/subnet-id
       containers:
       - name: gbserver-build-runner
         image: '{{ build_runner_image }}'
@@ -66,30 +56,24 @@ spec:
         - name: '{{ k }}'
           value: '{{ v }}'
         {%- endfor %}
-        - name: GB_ENVIRONMENT
-          value: '{{ dev_staging_prod_env }}'
         - name: GBSERVER_BUILTIN_STEP_IMAGE
           value: '{{ build_runner_image }}'
-        - name: DMF_CACHE
-          value: /tmp/dmf_cache
-        - name: GBSERVER_SQL_SSLROOT_CERT
-          value: ibm-cloud-databases.cert
-        - name: GBSERVER_LINEAGE_PROVIDER
-          value: wandb
-        - name: GBSERVER_WANDB_BASE_URL
-          value: https://ibm.wandb.io
+        {%- if db_ca_cert_key %}
+        - name: GBSERVER_SQL_SSLROOT_CERT_FILE
+          value: '/app/{{ db_ca_cert_key }}'
+        {%- endif %}
         - name: GBSERVER_WANDB_API_KEY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_API_KEY
               name: '{{ main_secret_name }}'
-        - name: GBSERVER_WANDB_PROJECT
-          value: lineage-tracking
+              optional: true
         - name: GBSERVER_WANDB_ENTITY
           valueFrom:
             secretKeyRef:
               key: GBSERVER_WANDB_ENTITY
               name: '{{ main_secret_name }}'
+              optional: true
         - name: IBM_CLOUD_LOGS_API_KEY
           valueFrom:
             secretKeyRef:
@@ -109,16 +93,6 @@ spec:
           valueFrom:
             secretKeyRef:
               key: IBM_CLOUD_SECRETS_MANAGER_SERVICE_URL
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_TOKEN
-              name: '{{ main_secret_name }}'
-        - name: LAKEHOUSE_ENVIRONMENT
-          valueFrom:
-            secretKeyRef:
-              key: LAKEHOUSE_ENVIRONMENT
               name: '{{ main_secret_name }}'
         - name: GBSERVER_GITHUB_TOKEN
           valueFrom:
@@ -220,12 +194,18 @@ spec:
           name: secret-volume
           readOnly: true
           subPath: known_hosts
-        - mountPath: /app/ibm-cloud-databases.cert
+        {%- if db_ca_cert_key %}
+        - mountPath: '/app/{{ db_ca_cert_key }}'
           name: secret-volume
           readOnly: true
-          subPath: ibm-cloud-databases.cert
+          subPath: '{{ db_ca_cert_key }}'
+        {%- endif %}
+      {%- if image_pull_secrets %}
       imagePullSecrets:
-      - name: all-icr-io-cil15-2
+      {%- for x in image_pull_secrets %}
+      - name: '{{ x }}'
+      {%- endfor %}
+      {%- endif %}
       restartPolicy: Never
       schedulerName: default-scheduler
       volumes:

@@ -211,7 +211,7 @@ Every step mounts an EFS at `/mnt/gb-shared`. The repo ships one environment
 template, [`../environment-template.yaml`](../environment-template.yaml), with
 placeholders for the EFS id and region; it is in no space.
 [Setup steps 2 and 4](../README.md#2-create-the-efs-once-per-region) create the
-EFS and write your copy into your own space. `ENVIRONMENT_URI` defaults to the
+EFS and write your copy into your GB home's assets. `ENVIRONMENT_URI` defaults to the
 name that copy gets for us-east-1,
 `space://environments/skypilot-local/aws-gb-shared`; for us-west-2 it is
 `...-usw2`, and `setup-local-space.sh` records the right one in your params

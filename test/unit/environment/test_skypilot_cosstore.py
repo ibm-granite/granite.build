@@ -181,19 +181,18 @@ class TestRequiredEndpoint:
             self._bare().get_check_target(URI.get_uri("s3://bare/k"))
 
     def test_unset_region_is_not_filled_in(self):
-        """get_metadata's IBM 'us-east' default never reaches AWS."""
+        """An unset cos_region stays unset everywhere it is read."""
         store = _store("s3://", cos_endpoint="s3.amazonaws.com")
         uri = URI.get_uri("s3://b/k")
         assert resolve_cos_store_settings(uri, store).region == ""
         assert store.get_check_target(uri).region == ""
-        assert store.get_metadata(uri)["config"]["cos_region"] == "us-east"
+        assert store.get_metadata(uri)["config"]["cos_region"] == ""
 
-    def test_k8s_lsf_metadata_defaults_unchanged(self):
-        """get_metadata still fills the IBM defaults the cosrclone steps rely on."""
+    def test_metadata_fills_no_endpoint_or_region(self):
+        """get_metadata no longer defaults to an IBM COS endpoint or region."""
         config = self._bare().get_metadata(URI.get_uri("s3://bare/k"))["config"]
-        assert (
-            config["cos_endpoint"] == "s3.us-east.cloud-object-storage.appdomain.cloud"
-        )
+        assert config["cos_endpoint"] == ""
+        assert config["cos_region"] == ""
 
     @pytest.mark.asyncio
     async def test_pull_without_cos_endpoint_fails_clearly(self, skypilot_env):
