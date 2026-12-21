@@ -1671,7 +1671,24 @@ class Environment(ABC):
         event = events.get(uristr)
         if event is None:
             event = events[uristr] = asyncio.Event()
+        cls._thread_local.__dict__.setdefault("asset_push_errors", {}).pop(uristr, None)
         event.set()
+
+    @classmethod
+    def raise_if_asset_push_failed(cls, uristr: str) -> None:
+        """Raise if the push that set ``uristr``'s event failed.
+
+        A failed push sets its event so waiters are released; this turns that
+        wake-up into an error instead of a pull of a missing asset.
+
+        Args:
+            uristr: The normalised URI (``URI.get_uristr``).
+        """
+        error = getattr(cls._thread_local, "asset_push_errors", {}).get(uristr)
+        if error is not None:
+            raise RuntimeError(
+                f"push of asset {uristr} failed; not pulling a missing asset"
+            ) from error
 
     @staticmethod
     def _is_cached_uri(uristr: str) -> bool:
@@ -1748,6 +1765,7 @@ class Environment(ABC):
                     "earlier run must be)"
                 )
             await asset_event.wait()
+            Environment.raise_if_asset_push_failed(uristr)
             assetstore, assetstoreenv_config = self._get_storeconfig(
                 uri, raise_exceptions=True
             )
@@ -1829,6 +1847,9 @@ class Environment(ABC):
             else ArtifactType.UNDEFINED
         )
         Environment._thread_local.asset_events[uristr] = Event()
+        Environment._thread_local.__dict__.setdefault("asset_push_errors", {}).pop(
+            uristr, None
+        )
         event = BuildEvent(
             run_metadata=run_metadata,
             type=BuildEventType.ARTIFACT_EVENT,
@@ -1838,34 +1859,47 @@ class Environment(ABC):
         )
 
         async def pushasset_as_uri() -> URI:
-            storepush_config = (
-                assetstoreenv_config.push[0]
-                if (
-                    assetstoreenv_config.push is not None
-                    and len(assetstoreenv_config.push) > 0
+            try:
+                storepush_config = (
+                    assetstoreenv_config.push[0]
+                    if (
+                        assetstoreenv_config.push is not None
+                        and len(assetstoreenv_config.push) > 0
+                    )
+                    else None
                 )
-                else None
-            )
-            push_fn = Environment._asset_handler(
-                self.pushasset_types, assetstore_type, "push", type(self).__name__
-            )
-            result = await push_fn(
-                self,
-                binding=binding,
-                binding_id=binding_id,
-                storepush_config=storepush_config,
-                uri=uri,
-                assetstore=assetstore,
-                secrets=assetstore.get_secrets(),
-                run_metadata=run_metadata,
-                output_config=output_config,
-            )
-            if isinstance(result, BuildTargetStepConfig):
-                assert (
-                    additional_targetsteps_queue is not None
-                ), "additional_targetsteps_queue is None"
-                await additional_targetsteps_queue.put(result)
-            else:
+                push_fn = Environment._asset_handler(
+                    self.pushasset_types, assetstore_type, "push", type(self).__name__
+                )
+                result = await push_fn(
+                    self,
+                    binding=binding,
+                    binding_id=binding_id,
+                    storepush_config=storepush_config,
+                    uri=uri,
+                    assetstore=assetstore,
+                    secrets=assetstore.get_secrets(),
+                    run_metadata=run_metadata,
+                    output_config=output_config,
+                )
+                if isinstance(result, BuildTargetStepConfig):
+                    assert (
+                        additional_targetsteps_queue is not None
+                    ), "additional_targetsteps_queue is None"
+                    await additional_targetsteps_queue.put(result)
+            except Exception as error:
+                # Release waiters on this URI and record why, so a pull that
+                # wakes raises instead of pulling a missing asset or hanging
+                # until an outer cancellation reaches it.
+                errors = Environment._thread_local.__dict__.setdefault(
+                    "asset_push_errors", {}
+                )
+                errors[uristr] = error
+                asset_event = Environment._thread_local.asset_events.get(uristr)
+                if asset_event is not None:
+                    asset_event.set()
+                raise
+            if not isinstance(result, BuildTargetStepConfig):
                 Environment._thread_local.asset_events[uristr].set()
             await self.event_q.put(event)
             if self._caches_pushed_binding(uristr, binding):
