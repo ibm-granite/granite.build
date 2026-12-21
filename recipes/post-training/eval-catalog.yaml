@@ -397,6 +397,25 @@ EVAL_CATALOG:
     status: ready
     was: multilingual_include_italian_japanese_korean_dutch_portuguese_chinese_slim.sh
 
+  # --- Base models (1) -----------------------------------------------------
+  # For checkpoints with no chat template, such as a pretraining run's rungs
+  # (recipes/pretrain): likelihood scoring only, so no prompt is chat-templated.
+  # Outside full-eval; base-eval names it.
+  lmeval-base-core:
+    family: lmeval
+    benchmark: lm-eval
+    # metric=acc: the headline is the mean of each task's metric, and
+    # lambada_openai's own is perplexity, which would swamp the accuracies.
+    options: >-
+      tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai
+      mode=base metric=acc
+    category: base
+    status: ready
+    notes: >-
+      Ran and scored on a SLURM cluster against from-scratch pretrain smoke
+      exports, from both pretrain and pretrain-eval.
+    was: the pretrain recipe's own base-core entry
+
   # --- BFCL (1) ------------------------------------------------------------
   bfcl-v3:
     family: bfcl
@@ -413,9 +432,11 @@ EVAL_CATALOG:
 
 # ─── Sets ────────────────────────────────────────────────────────────
 # EVAL_SET is a comma list of these names and of entry names; the union runs, in
-# catalog order. full-eval is every benchmark (26) but the opt_in ones; smoke is one
-# cheap entry per family the smoke run must prove, including the judge's
-# self-check. An opt_in entry is only in the opt-in-* sets, or named.
+# catalog order. full-eval is every benchmark (26) but the opt_in ones and the
+# base-model ones; smoke is one cheap entry per family the smoke run must prove,
+# including the judge's self-check. base-eval is the screen for a base model (a
+# pretraining rung): likelihood-scored tasks only. An opt_in entry is only in the
+# opt-in-* sets, or named.
 EVAL_SETS:
   code-eval: [olmes-cruxeval, nemoskills-bigcodebench, nemoskills-human-eval, nemoskills-mbpp,
               olmes-multiple-sh, olmes-multiple-cpp, olmes-multiple-java, olmes-multiple-js,
@@ -434,5 +455,6 @@ EVAL_SETS:
               lmeval-global-mmlu, lmeval-mgsm, lmeval-include-ar-de-es-fr,
               lmeval-include-hi-bn-ta-te, lmeval-include-it-ja-ko-nl-pt-zh, bfcl-v3]
   smoke: [lmeval-gsm8k, olmes-minerva-math, nemoskills-human-eval, judged-salad-refusal, bfcl-v3]
+  base-eval: [lmeval-base-core, lmeval-mmlu]
   # Opt-in only: evals whose data licence keeps them out of every other set.
   opt-in-noncommercial: [olmes-gsm-symbolic]

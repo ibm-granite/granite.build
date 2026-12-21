@@ -1,6 +1,6 @@
 ## CPython from python-build-standalone (cpython-*-linux-x86_64-gnu)
 
-The interpreters under /opt/uv-python or /opt/uv/python: builds of CPython from
+The interpreters under /opt/uv-python, /opt/uv/python or /app/python: builds of CPython from
 python-build-standalone, https://github.com/astral-sh/python-build-standalone.
 CPython is under the PSF License Agreement (`PSF-2.0`); its text, with the licenses
 of the code CPython includes, is in `lib/python3.*/LICENSE.txt` under each

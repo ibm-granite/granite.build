@@ -1,0 +1,186 @@
+From 9875cc4f60b075aadc87d1759348d85b48e4b5d8 Mon Sep 17 00:00:00 2001
+From: karve <karve@us.ibm.com>
+Date: Fri, 4 Dec 2026 21:53:48 +0000
+Subject: [PATCH 5/6] Stream hf_parquet shards from COS with a fetch-use-evict
+ cache
+
+COSParquetHandler (a ParquetHandler) fetches each shard from object
+storage on open() into a node-local cache, and evicts the least
+recently opened shards beyond `keep`. It is opt-in: the FSDPDataset
+class_args set cos_stream, cos_bucket, cos_root, cos_cache_dir and
+cos_keep, and the job sets LME_COS_STREAM=1 and the AWS_* credentials.
+Under LME_COS_STREAM=1, StreamingDocDataset.setup() takes shard names,
+sizes and document counts from <dataset_path>/meta/counts.csv, so setup
+downloads nothing and the shared filesystem holds only that manifest.
+
+The handler uses pyarrow.fs.S3FileSystem only. The same change makes
+the CheckpointDataset interval divide by max(1, num_workers), so
+num_workers=0 no longer raises ZeroDivisionError, and gives each
+DataLoader worker its own cache subtree and temporary file, so workers
+never evict or replace each other's shards.
+
+Carried from thinkahead/dolomite-engine, squashed:
+  529a62b ibm.py: COSParquetHandler
+  1399f05 ibm.py: setup() reads shard names from meta/counts.csv
+  e160148 ibm.py: num_workers + per-worker cache isolation
+Its base, 5cf867a, has an ibm.py byte-identical to 0001-0004 applied
+here, so the diff is carried unchanged.
+---
+ lm_engine/training/data/ibm.py | 113 ++++++++++++++++++++++++++++++---
+ 1 file changed, 104 insertions(+), 9 deletions(-)
+
+diff --git a/lm_engine/training/data/ibm.py b/lm_engine/training/data/ibm.py
+index e6849f77..1f610794 100644
+--- a/lm_engine/training/data/ibm.py
++++ b/lm_engine/training/data/ibm.py
+@@ -10,6 +10,8 @@ from typing import Any, Callable, List, Optional, Set, Union
+ 
+ import pyarrow as pa
+ import pyarrow.parquet as pq
++import pyarrow.fs as pafs
++import shutil
+ import torch
+ from torch.utils.data import IterableDataset, get_worker_info
+ 
+@@ -410,6 +412,72 @@ class ParquetHandler(_ShardFileHandler):
+         return doc[index : index + n_pull]
+ 
+ 
++class COSParquetHandler(ParquetHandler):
++    """
++    COS-streaming ParquetHandler: fetches each shard from object storage on open(), caches it on
++    node-local disk, and evicts old shards (LRU, `keep` deep). Enumeration/sizes/doc-counts come from a
++    precomputed meta/counts.csv + zero-byte placeholder tree (scripts/cos_build_manifest.py), so setup()
++    downloads nothing; only the shards a worker actually reads are pulled, then deleted -> the PVC never
++    holds the full dataset. Config is threaded via the FSDPDataset class_args (cfg.cos_*).
++
++    Mapping:  local placeholder  <local_root>/<rel>  <->  COS object  s3://<bucket>/<cos_root>/<rel>
++    """
++
++    def __init__(self, tokenizer, col_name="contents", *, bucket, cos_root, local_root, cache_dir, keep=2):
++        super().__init__(tokenizer, col_name)
++        self.bucket = bucket
++        self.cos_root = cos_root.strip("/")
++        self.local_root = local_root.rstrip("/")
++        self.cache_dir = os.path.join(cache_dir, str(os.getpid()))
++        self.keep = max(1, int(keep))
++        self._fs = None
++        self._lru = []
++        os.makedirs(self.cache_dir, exist_ok=True)
++
++    def _s3(self):
++        if self._fs is None:
++            ep = os.environ["AWS_ENDPOINT_URL"].replace("https://", "").replace("http://", "")
++            self._fs = pafs.S3FileSystem(
++                endpoint_override=ep,
++                access_key=os.environ["AWS_ACCESS_KEY_ID"],
++                secret_key=os.environ["AWS_SECRET_ACCESS_KEY"],
++                region=os.environ.get("AWS_REGION", "us-east"),
++                scheme="https",
++            )
++        return self._fs
++
++    def _cos_key(self, path):
++        rel = os.path.relpath(path, self.local_root)
++        return rel, f"{self.cos_root}/{rel}"
++
++    def _fetch(self, path):
++        rel, key = self._cos_key(path)
++        local = os.path.join(self.cache_dir, str(os.getpid()), rel)
++        if not (os.path.exists(local) and os.path.getsize(local) > 0):
++            os.makedirs(os.path.dirname(local), exist_ok=True)
++            tmp = local + "." + str(os.getpid()) + ".tmp"
++            with self._s3().open_input_file(f"{self.bucket}/{key}") as s, open(tmp, "wb") as d:
++                shutil.copyfileobj(s, d, 16 * 1024 * 1024)
++            os.replace(tmp, local)
++        if local in self._lru:
++            self._lru.remove(local)
++        self._lru.append(local)
++        while len(self._lru) > self.keep:
++            old = self._lru.pop(0)
++            try:
++                os.remove(old)
++            except OSError:
++                pass
++        return local
++
++    def open(self, path):
++        return super().open(self._fetch(path))
++
++    def length(self, path):
++        _, key = self._cos_key(path)
++        return pq.read_metadata(self._s3().open_input_file(f"{self.bucket}/{key}")).num_rows
++
++
+ class PreprocessDataset(_WrapperDataset):
+     """
+     Wrapper for a _StatefulDataset that applies a specified preprocessing
+@@ -863,13 +931,29 @@ class StreamingDocDataset(_StatefulDataset):
+ 
+             # Assemble document set owned by this worker:
+             # listdir, assemble shardfraglist (ind -> shard, frag)
+-            shards = [
+-                os.path.join(root, name)[len(datapath) + 1 :]
+-                for root, dirs, files in os.walk(datapath, topdown=False)
+-                for name in files
+-                if self.filehandler.is_legal(os.path.join(root, name))
+-            ]
+-            shards.sort()  # Ensure consistent sharding across machines
++            if os.environ.get("LME_COS_STREAM", "") == "1":
++                # COS streaming: shard names come from meta/counts.csv (no os.walk / placeholder
++                # tree). sizes + doc_counts below already read from the same CSV, so setup touches
++                # no shard file; only the shards a worker reads are later pulled by COSParquetHandler.
++                _meta = os.path.join(pardir, "meta")
++                _cf = [x for x in os.listdir(_meta) if "counts" in x and "csv" in x] if os.path.exists(_meta) else []
++                assert _cf, f"LME_COS_STREAM=1 requires {_meta}/counts*.csv"
++                shards = []
++                with open(os.path.join(_meta, _cf[0])) as _f:
++                    for _row in csv.DictReader(_f):
++                        _fp = _row["dataset/filename"]
++                        _p = _fp.rfind("/" + dataset + "/")
++                        if _p >= 0:
++                            shards.append(_fp[_p + len(dataset) + 2 :])
++                shards = sorted(set(shards))
++            else:
++                shards = [
++                    os.path.join(root, name)[len(datapath) + 1 :]
++                    for root, dirs, files in os.walk(datapath, topdown=False)
++                    for name in files
++                    if self.filehandler.is_legal(os.path.join(root, name))
++                ]
++                shards.sort()  # Ensure consistent sharding across machines
+             # print(shards)
+ 
+             # Find metadata file
+@@ -1402,7 +1486,18 @@ def build_experimental_data_loader(cfg, tokenizer: TOKENIZER_TYPE):
+     assert cfg.file_type in _handler_map, f"File type {cfg.file_type} is not recognized ({list(_handler_map.keys())})"
+     if cfg.file_type == "hf_parquet":
+         assert tokenizer is not None, "You must provide a tokenizer path for hf_parquet raw text file shards."
+-        filehandler = ParquetHandler(tokenizer, cfg.col_name)
++        if getattr(cfg, "cos_stream", False):
++            filehandler = COSParquetHandler(
++                tokenizer,
++                cfg.col_name,
++                bucket=cfg.cos_bucket,
++                cos_root=cfg.cos_root,
++                local_root=cfg.dataset_path,
++                cache_dir=cfg.cos_cache_dir,
++                keep=getattr(cfg, "cos_keep", 2),
++            )
++        else:
++            filehandler = ParquetHandler(tokenizer, cfg.col_name)
+     else:
+         filehandler = _handler_map[cfg.file_type](cfg.col_name)
+ 
+@@ -1448,7 +1543,7 @@ def build_experimental_data_loader(cfg, tokenizer: TOKENIZER_TYPE):
+             data,
+             cfg.checkpoint_folder,
+             cfg.checkpoint_interval,
+-            cfg.batch_size * cfg.gradient_accumulation_steps / cfg.num_workers,  # cfg.batch_size,
++            cfg.batch_size * cfg.gradient_accumulation_steps / max(1, cfg.num_workers),  # cfg.batch_size,
+         )
+ 
+     return iter(torch.utils.data.DataLoader(data, num_workers=cfg.num_workers, batch_size=cfg.batch_size))
+-- 
+2.56.1
+

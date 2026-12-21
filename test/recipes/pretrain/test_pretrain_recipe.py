@@ -1,0 +1,1851 @@
+#!/usr/bin/env python3
+
+# SPDX-License-Identifier: Apache-2.0
+
+"""recipes/pretrain/pretrain: pretrain an lm-engine model from scratch.
+
+The recipe is rendered the way ``gb build start`` renders it, through
+gbcli.utils.buildutil.apply_parameters, with its parameters layered: the recipe's
+parameters.yaml, then a site file, then the shared eval catalog
+(recipes/post-training/eval-catalog.yaml), then --param overrides
+(ibm-granite/granite.build#665).
+
+The site file is NOT in this repository -- it carries the cluster, its partitions,
+the image refs and the dataset and tokenizer paths. parameters.yaml holds the
+experiment and nothing else, so the tests supply a placeholder site layer built from
+``_SITE_KEYS`` and assert that the two key sets stay disjoint.
+
+The benchmark evals are the distill recipes' protocol, carried as the same text
+between marker comments; the tests below hold the text and the rendered targets equal.
+
+What is asserted is agreement between values a person would otherwise keep in step by
+hand: the 88 lm-engine knobs against ``render_config.DEFAULT_KNOBS``, the rung outputs
+against the rung parameters, and the rendered config keys against the steps' schemas.
+"""
+
+import importlib.util
+import pathlib
+import re
+
+import jinja2
+import pytest
+import yaml
+from jinja2 import meta
+from libgbtest.site_template import LEAK
+
+from gbcli.services.service_build import get_params_from_file
+from gbcli.utils.buildutil import apply_parameters
+
+_REPO = pathlib.Path(__file__).resolve().parents[3]
+_PRETRAIN = _REPO / "recipes" / "pretrain"
+_RECIPE = _PRETRAIN / "pretrain"
+_BUILD = _RECIPE / "build.yaml"
+_PARAMS = _RECIPE / "parameters.yaml"
+_CATALOG = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
+_STEPS = _REPO / "steps"
+_RENDER_CONFIG = _STEPS / "train/lm-engine/pretrain/skypilot/src/render_config.py"
+
+# step_uri -> the file whose `config` is that step's schema.
+# test_every_step_uri_is_expected holds the set to exactly these.
+_SKYPILOT_STEPS = (
+    _REPO / "configurations" / "assets" / "environments" / "skypilot" / "steps"
+)
+_STEP_SCHEMAS = {
+    "space://steps/train/lm-engine/pretrain": _STEPS
+    / "train/lm-engine/pretrain/skypilot/step-template.yaml",
+    "space://steps/train/lm-engine/export": _STEPS
+    / "train/lm-engine/export/skypilot/step-template.yaml",
+    # The eval families the shared catalog's entries name.
+    **{
+        f"space://steps/eval/{fam}": _SKYPILOT_STEPS / f"eval/{fam}/step.yaml"
+        for fam in ("bfcl", "judged", "lmeval", "nemoskills", "olmes", "unitxt")
+    },
+    # The pushes and the results checks run the built-in command step.
+    "space://steps/command": _REPO
+    / "src/gbserver/builtins/steps/skypilot/command/step.yaml",
+}
+
+# Top-level step config keys every SkyPilot step reads through the shared monitor or
+# the launcher, not through its own schema.
+_GENERIC_CONFIG = {
+    "poll_interval_seconds",
+    "log_retrieval_interval_seconds",
+    "log_retrieval_mode",
+    "compute_config",
+    "launcher_config",
+    # Read by the SkyPilot environment itself: the declared space secrets.
+    "skypilot",
+}
+
+# Free-form mappings: the schema spells them `{}` on purpose, so the key-by-key
+# comparison test_every_recipe_config_key_is_in_step_schema makes for nested
+# mappings cannot apply to them. `lme` has its own, stricter test below.
+_FREE_FORM_CONFIG = {"lme", "nccl_env", "expected"}
+
+# Everything the site file supplies, with placeholder values. Deliberately NOT in
+# parameters.yaml: a cluster identifier, a shared-filesystem path, a registry ref or
+# a dataset path in this repository is a leak, and a key defined in both layers hides
+# the site's value behind the recipe's default.
+_SITE_KEYS = {
+    "WORKDIR_ROOT": "/shared/pretrain",
+    "LME_IMAGE": "registry.example.org/my-team/lm-engine:0.1.0",
+    "DATASET_URI": "env:///shared/data/nemotron-full",
+    "TOKENIZER_URI": "env:///shared/tokenizers/granite-4",
+    # The corpus's format belongs to the dataset DATASET_URI names.
+    "FILE_TYPE": "hf_parquet",
+    "COL_NAME": "contents",
+    "COS_BUCKET": "example-bucket",
+    "COS_ROOT": "tables/example",
+    "COS_CACHE_DIR": "/cos-cache",
+    # Empty, as a site that never streams leaves it: COS_STREAM true then fails
+    # the render, so the tests that stream set it (_COS_ON).
+    "COS_ENDPOINT": "",
+    "COS_REGION": "example-region",
+    "GPU_ACCELERATOR": "H100",
+    "NCCL_ENV": {"NCCL_IB_HCA": "example_hca0,example_hca1"},
+    # The evals' site facts, as the distill site file spells them: the HF cache the
+    # eval jobs share (empty: each job's own) and the GPU model one eval asks for.
+    # The image pins are the catalog layer's.
+    "EVAL_HF_HOME": "",
+    "EVAL_ACCELERATOR": "H100",
+    # SLURM placement: the cluster layer's partitions. CPU targets run on
+    # CPU_PARTITION, the per-rung evals on EVAL_PARTITION; train takes the
+    # environment's default (GPU) partition.
+    # Distinctive values, so a partition hardcoded in build.yaml cannot pass.
+    "CPU_PARTITION": "cpu-partition-x",
+    "EVAL_PARTITION": "eval-partition-x",
+    # The Hugging Face org the exports and the roll-up are pushed to. Empty pushes
+    # nothing, which is what every test that does not name one renders.
+    "HF_PUSH_ORG": "",
+    # The Enterprise resource group the repos are created in. Empty pins none.
+    "HF_RESOURCE_GROUP_ID": "",
+}
+
+# The knobs the site file sets, so parameters.yaml carries no path at all.
+_SITE_KNOBS = {
+    "dataset_path",
+    "tokenizer_name",
+    "file_type",
+    "col_name",
+    "cos_bucket",
+    "cos_root",
+    "cos_cache_dir",
+}
+
+# Site keys the recipe has retired. build.yaml names them only to refuse them
+# ("... is defined"), so they are undeclared on purpose.
+_RETIRED_SITE_KEYS = {"DATASET_PATH", "TOKENIZER_NAME"}
+
+
+# ─── Rendering ────────────────────────────────────────────────────────────────
+
+
+def _render_config():
+    """render_config.py, imported by path: it is a step's source, not an installed module."""
+    spec = importlib.util.spec_from_file_location(
+        "_pretrain_render_config", _RENDER_CONFIG
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _site(tmp_path):
+    path = tmp_path / "site.yaml"
+    path.write_text(yaml.safe_dump(_SITE_KEYS), encoding="utf-8")
+    return path
+
+
+def _layer(tmp_path, name, mapping):
+    """An extra --param-file layer.
+
+    The only way to set a list or a mapping: the CLI hands --param values through as
+    strings, so EVAL_CATALOG -- a list of dicts -- can only arrive in a file."""
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(yaml.safe_dump(mapping), encoding="utf-8")
+    return path
+
+
+def _layered(tmp_path, *layers, catalog=True):
+    """Merge parameter files in order, later layers replacing a key whole.
+
+    Mirrors the layered --param-file of ibm-granite/granite.build#665: the recipe's
+    parameters.yaml, the site file, the eval catalog, then each further layer;
+    --param overrides are applied after this by apply_parameters.
+    """
+    merged = {}
+    base = (_PARAMS, _site(tmp_path)) + ((_CATALOG,) if catalog else ())
+    for layer in (*base, *layers):
+        merged.update(get_params_from_file(str(layer)))
+    return merged
+
+
+def _render_text(tmp_path, *layers, catalog=True, **params):
+    """Render with the site and catalog layers; params arrive as strings, exactly
+    as `--param KEY=VALUE` delivers them.
+
+    RUN_NAME is required, so it defaults here; an EVAL_RUNGS run that picks no eval
+    is refused, so one that names none screens on base-eval."""
+    params.setdefault("RUN_NAME", "test-run")
+    if params.get("EVAL_RUNGS"):
+        params.setdefault("SCREEN_EVALS", "base-eval")
+    cli = [f"{k}={v}" for k, v in params.items()]
+    return apply_parameters(
+        _BUILD.read_text(encoding="utf-8"),
+        cli,
+        _layered(tmp_path, *layers, catalog=catalog),
+        str(tmp_path),
+    )
+
+
+def _render(tmp_path, *layers, **params):
+    return yaml.safe_load(_render_text(tmp_path, *layers, **params))
+
+
+def _targets(rendered):
+    return rendered["granite.build"]["targets"]
+
+
+def _step(rendered, target):
+    (step,) = _targets(rendered)[target]["steps"]
+    return step
+
+
+def _config(rendered, target):
+    return _step(rendered, target)["config"]
+
+
+def _yaml(path):
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _schema(uri):
+    return _yaml(_STEP_SCHEMAS[uri]).get("config", {})
+
+
+def _norm(value):
+    """None and "" both mean "unset" to render_config._is_set; a YAML round trip
+    through a recipe parameter turns one into the other."""
+    return "" if value is None else value
+
+
+# ─── The train-only slice renders ─────────────────────────────────────────────
+
+
+def test_train_only_renders(tmp_path):
+    text = _render_text(tmp_path, RUN_NAME="t")
+    assert "$${" not in text and "<%" not in text
+    rendered = yaml.safe_load(text)
+    assert set(_targets(rendered)) == {"data-check", "train"}
+
+
+def test_data_check_runs_the_pretrain_step_on_cpu(tmp_path):
+    rendered = _render(tmp_path)
+    step = _step(rendered, "data-check")
+    assert step["step_uri"] == "space://steps/train/lm-engine/pretrain"
+    config = step["config"]
+    assert config["phase"] == "data-check"
+    # A CPU job: no accelerators anywhere in the launcher or the compute floor.
+    assert "num_gpus_per_node" not in config["compute_config"]
+    assert "accelerators" not in config["launcher_config"]["resources"]
+
+
+def test_train_is_a_multi_node_gpu_target(tmp_path):
+    params = _layered(tmp_path)
+    config = _config(_render(tmp_path), "train")
+    assert config["phase"] == "train"
+    assert config["compute_config"]["num_nodes"] == int(params["NUM_NODES"])
+    assert config["compute_config"]["num_gpus_per_node"] == int(params["GPUS_PER_NODE"])
+    assert config["launcher_config"]["resources"]["accelerators"] == (
+        f"{_SITE_KEYS['GPU_ACCELERATOR']}:{params['GPUS_PER_NODE']}"
+    )
+
+
+def test_train_is_ordered_after_data_check(tmp_path):
+    """Ordering only: no artifact flows, but a bad corpus must not cost an allocation."""
+    train = _targets(_render(tmp_path))["train"]
+    bindings = {
+        name: spec["binding"]
+        for name, spec in train["inputs"].items()
+        if "binding" in spec
+    }
+    assert any(b.startswith("data-check.") for b in bindings.values()), bindings
+
+
+# ─── NCCL: site fabric facts, and the recipe's run knobs as step config ──────
+# nccl_env reaches the job only when num_nodes > 1; the run knobs are their own
+# step config keys, which the step exports on every run, one node included.
+
+
+def test_nccl_run_knobs_are_parameters_and_reach_the_job(tmp_path):
+    params = _yaml(_PARAMS)
+    assert {"NCCL_TIMEOUT", "NCCL_DEBUG_SUBSYS"} <= set(params)
+    config = _config(_render(tmp_path), "train")
+    assert config["nccl_timeout"] == str(params["NCCL_TIMEOUT"])
+    # nccl_env is the site's fabric facts and nothing else.
+    assert config["nccl_env"] == _SITE_KEYS["NCCL_ENV"]
+
+
+def test_an_empty_nccl_debug_subsys_renders_empty(tmp_path):
+    assert _yaml(_PARAMS)["NCCL_DEBUG_SUBSYS"] == ""
+    config = _config(_render(tmp_path), "train")
+    assert config["nccl_debug_subsys"] == ""
+    assert "NCCL_DEBUG_SUBSYS" not in config["nccl_env"]
+
+
+def test_a_null_nccl_debug_subsys_renders_empty_not_none(tmp_path):
+    layer = _layer(tmp_path, "null-subsys", {"NCCL_DEBUG_SUBSYS": None})
+    assert _config(_render(tmp_path, layer), "train")["nccl_debug_subsys"] == ""
+
+
+def test_a_set_nccl_debug_subsys_reaches_the_job(tmp_path):
+    config = _config(_render(tmp_path, NCCL_DEBUG_SUBSYS="INIT,ENV"), "train")
+    assert config["nccl_debug_subsys"] == "INIT,ENV"
+    assert config["nccl_env"] == _SITE_KEYS["NCCL_ENV"]
+
+
+def test_an_nccl_timeout_override_reaches_the_job(tmp_path):
+    config = _config(_render(tmp_path, NCCL_TIMEOUT="600000"), "train")
+    assert config["nccl_timeout"] == "600000"
+    assert "NCCL_TIMEOUT" not in config["nccl_env"]
+
+
+def test_a_non_mapping_nccl_env_fails_the_render(tmp_path):
+    layer = _layer(tmp_path, "bad-nccl", {"NCCL_ENV": "NCCL_IB_HCA=example_hca0"})
+    with pytest.raises(Exception, match="NCCL_ENV_must_be_a_mapping"):
+        _render_text(tmp_path, layer)
+
+
+# ─── COS streaming ───────────────────────────────────────────────────────────
+# Only data-check and train read the corpus, so only they get the endpoint and
+# the HMAC keys; the keys arrive as declared space secrets, never as config.
+
+_COS_ON = dict(COS_STREAM="true", COS_ENDPOINT="https://s3.example.invalid")
+_LME_TARGETS = ("data-check", "train")
+# Rungs, evals and pushes, so every kind of target the recipe has is rendered.
+_EVERY_TARGET = dict(
+    EXPORT_RUNGS="10000",
+    EVAL_RUNGS="20000",
+    FULL_EVAL_RUNGS="20000",
+    HF_PUSH_ORG="example-org",
+)
+_COS_SECRETS = [
+    {"env_name": "AWS_ACCESS_KEY_ID", "secret_name": "COS_ACCESS_KEY_ID"},
+    {"env_name": "AWS_SECRET_ACCESS_KEY", "secret_name": "COS_SECRET_ACCESS_KEY"},
+]
+
+
+def _secrets(rendered, target):
+    return (
+        _config(rendered, target)
+        .get("skypilot", {})
+        .get("secrets", {})
+        .get("secret_names_to_use_as_env_variable")
+    )
+
+
+def test_cos_streaming_is_off_by_default(tmp_path):
+    for target in _LME_TARGETS:
+        assert _config(_render(tmp_path), target)["lme"]["cos_stream"] is False
+
+
+def test_no_secret_is_declared_when_cos_is_off(tmp_path):
+    """A declared secret the space does not hold fails the target, so none by default
+    -- beyond what a catalog entry declares for itself (HF_TOKEN, on a gated set)."""
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    for target in _targets(rendered):
+        config = _config(rendered, target)
+        if not target.startswith("eval-"):
+            assert "skypilot" not in config, target
+        assert "cos_endpoint" not in config, target
+
+
+def test_cos_secrets_reach_only_the_lme_targets(tmp_path):
+    rendered = _render(tmp_path, **_COS_ON, **_EVERY_TARGET)
+    assert {"export-10000", "results-combined", "push-10000", "push-evals"} <= set(
+        _targets(rendered)
+    )
+    for target in _targets(rendered):
+        if target in _LME_TARGETS:
+            assert _secrets(rendered, target) == _COS_SECRETS, target
+        else:
+            config = _config(rendered, target)
+            # An eval entry may declare its own secrets (HF_TOKEN); never the COS keys.
+            declared = config.get("skypilot", {}).get("secrets", [])
+            assert not [s for s in declared if s in _COS_SECRETS], target
+            assert "cos_endpoint" not in config, target
+
+
+def test_the_cos_secret_names_are_parameters(tmp_path):
+    params = _yaml(_PARAMS)
+    assert params["COS_ACCESS_KEY_SECRET"] == "COS_ACCESS_KEY_ID"
+    assert params["COS_SECRET_KEY_SECRET"] == "COS_SECRET_ACCESS_KEY"
+    rendered = _render(
+        tmp_path,
+        **_COS_ON,
+        COS_ACCESS_KEY_SECRET="MY_KEY_ID",
+        COS_SECRET_KEY_SECRET="MY_SECRET",
+    )
+    for target in _LME_TARGETS:
+        assert _secrets(rendered, target) == [
+            {"env_name": "AWS_ACCESS_KEY_ID", "secret_name": "MY_KEY_ID"},
+            {"env_name": "AWS_SECRET_ACCESS_KEY", "secret_name": "MY_SECRET"},
+        ], target
+
+
+def test_cos_endpoint_and_region_come_from_the_site(tmp_path):
+    rendered = _render(tmp_path, **_COS_ON)
+    for target in _LME_TARGETS:
+        config = _config(rendered, target)
+        assert config["cos_endpoint"] == _COS_ON["COS_ENDPOINT"], target
+        assert config["cos_region"] == _SITE_KEYS["COS_REGION"], target
+
+
+@pytest.mark.parametrize("value", ["true", "True", "yes", "1"])
+def test_cos_stream_turns_the_knob_on(tmp_path, value):
+    rendered = _render(tmp_path, **dict(_COS_ON, COS_STREAM=value))
+    for target in _LME_TARGETS:
+        lme = _config(rendered, target)["lme"]
+        assert lme["cos_stream"] is True, target
+        assert lme["cos_bucket"] == _SITE_KEYS["COS_BUCKET"], target
+        assert lme["cos_root"] == _SITE_KEYS["COS_ROOT"], target
+        assert lme["cos_cache_dir"] == _SITE_KEYS["COS_CACHE_DIR"], target
+
+
+def test_cos_streaming_needs_hf_parquet(tmp_path):
+    """COSParquetHandler streams parquet only; an arrow corpus would fail at the
+    first shard fetch, with the GPUs held."""
+    with pytest.raises(
+        Exception, match="FILE_TYPE_must_be_hf_parquet_when_COS_STREAM_is_true"
+    ):
+        _render_text(tmp_path, **_COS_ON, FILE_TYPE="arrow", COL_NAME="tokens")
+
+
+@pytest.mark.parametrize(
+    "key", ["COS_BUCKET", "COS_ROOT", "COS_ENDPOINT", "COS_CACHE_DIR"]
+)
+def test_cos_streaming_needs_every_site_part(tmp_path, key):
+    with pytest.raises(Exception, match=f"{key}_must_be_set_when_COS_STREAM_is_true"):
+        _render_text(tmp_path, **dict(_COS_ON, **{key: ""}))
+
+
+def _render_text_with_site(tmp_path, site, **params):
+    """Render with ``site`` as the site layer instead of _SITE_KEYS, so a test can
+    leave a key out of the site file altogether (not just empty)."""
+    merged = get_params_from_file(str(_PARAMS))
+    merged.update(get_params_from_file(str(_layer(tmp_path, "partial-site", site))))
+    params.setdefault("RUN_NAME", "test-run")
+    return apply_parameters(
+        _BUILD.read_text(encoding="utf-8"),
+        [f"{k}={v}" for k, v in params.items()],
+        merged,
+        str(tmp_path),
+    )
+
+
+def _site_without(*keys):
+    return {k: v for k, v in _SITE_KEYS.items() if k not in keys}
+
+
+@pytest.mark.parametrize(
+    "key, error",
+    [
+        ("COS_ENDPOINT", "COS_ENDPOINT_must_be_set_when_COS_STREAM_is_true"),
+        ("COS_REGION", "COS_REGION_must_be_set_in_the_site_when_COS_STREAM_is_true"),
+    ],
+)
+def test_a_cos_key_missing_from_the_site_is_named(tmp_path, key, error):
+    """A key the site file omits must fail with its own message, not with a bare
+    UndefinedError."""
+    site = dict(_SITE_KEYS, COS_ENDPOINT="https://s3.example.invalid")
+    del site[key]
+    with pytest.raises(Exception, match=error):
+        _render_text_with_site(tmp_path, site, COS_STREAM="true")
+
+
+def test_a_site_without_the_cos_endpoint_and_region_renders_with_cos_off(tmp_path):
+    rendered = yaml.safe_load(
+        _render_text_with_site(tmp_path, _site_without("COS_ENDPOINT", "COS_REGION"))
+    )
+    for target in _LME_TARGETS:
+        config = _config(rendered, target)
+        assert config["lme"]["cos_stream"] is False, target
+        assert "cos_endpoint" not in config and "cos_region" not in config, target
+
+
+@pytest.mark.parametrize("key", ["COS_ACCESS_KEY_SECRET", "COS_SECRET_KEY_SECRET"])
+@pytest.mark.parametrize("value", ["", "  ", "null"])
+def test_an_empty_cos_secret_name_is_refused(tmp_path, key, value):
+    """gbserver reads an empty secret_name as the env_name (AWS_ACCESS_KEY_ID), a
+    space secret that most likely does not exist."""
+    with pytest.raises(
+        Exception, match=f"{key}_must_name_a_space_secret_when_COS_STREAM_is_true"
+    ):
+        _render_text(tmp_path, **dict(_COS_ON, **{key: value}))
+
+
+def test_empty_cos_secret_names_are_fine_with_cos_off(tmp_path):
+    _render_text(tmp_path, COS_ACCESS_KEY_SECRET="", COS_SECRET_KEY_SECRET="")
+
+
+@pytest.mark.parametrize("value", ["", "0", "-1", "two"])
+def test_cos_keep_must_be_a_positive_integer(tmp_path, value):
+    """An empty COS_KEEP would render a YAML null the step refuses only once the
+    job is up."""
+    with pytest.raises(Exception, match="COS_KEEP_must_be_a_positive_integer"):
+        _render_text(tmp_path, **_COS_ON, COS_KEEP=value)
+
+
+def test_a_null_cos_keep_fails_the_render(tmp_path):
+    layer = _layer(tmp_path, "null-keep", {"COS_KEEP": None})
+    with pytest.raises(Exception, match="COS_KEEP_must_be_a_positive_integer"):
+        _render_text(tmp_path, layer, **_COS_ON)
+
+
+def test_the_cos_checks_are_skipped_when_cos_is_off(tmp_path):
+    """A site that never streams may leave every COS key empty."""
+    _render_text(tmp_path, COS_BUCKET="", COS_ROOT="", COS_CACHE_DIR="", COS_KEEP="")
+
+
+def test_render_config_validate_passes_with_cos_on(tmp_path):
+    module = _render_config()
+    params = _layered(tmp_path)
+    lme = _config(_render(tmp_path, **_COS_ON), "train")["lme"]
+    errors = module.validate(
+        lme,
+        num_nodes=int(params["NUM_NODES"]),
+        gpus_per_node=int(params["GPUS_PER_NODE"]),
+    )
+    assert errors == []
+
+
+def test_cos_streaming_from_a_file_layer_renders(tmp_path):
+    layer = _layer(
+        tmp_path,
+        "cos",
+        {
+            "COS_STREAM": True,
+            "COS_ENDPOINT": "https://s3.example.invalid",
+            "COS_KEEP": 3,
+        },
+    )
+    rendered = _render(tmp_path, layer)
+    for target in _LME_TARGETS:
+        assert _config(rendered, target)["lme"]["cos_stream"] is True, target
+        assert _config(rendered, target)["lme"]["cos_keep"] == 3, target
+        assert _secrets(rendered, target) == _COS_SECRETS, target
+
+
+# ─── The corpus and the tokenizer are lineage inputs ─────────────────────────
+# Declared on every target that reads them, so gbserver records what a checkpoint
+# was trained on and which tokenizer an export carries. The steps read the
+# RESOLVED binding path, never the URI, so any scheme the environment pulls works.
+
+_CORPUS_PATH = "{{ bindings.corpus.binding.path }}"
+_TOKENIZER_PATH = "{{ bindings.tokenizer.binding.path }}"
+
+
+@pytest.mark.parametrize("target", ["data-check", "train"])
+def test_corpus_and_tokenizer_are_inputs_of_the_lme_targets(tmp_path, target):
+    inputs = _targets(_render(tmp_path))[target]["inputs"]
+    assert inputs["corpus"] == {"uri": _SITE_KEYS["DATASET_URI"]}
+    assert inputs["tokenizer"] == {"uri": _SITE_KEYS["TOKENIZER_URI"]}
+
+
+@pytest.mark.parametrize("target", ["data-check", "train"])
+def test_the_lme_targets_read_the_resolved_paths(tmp_path, target):
+    lme = _config(_render(tmp_path), target)["lme"]
+    assert lme["dataset_path"] == _CORPUS_PATH
+    assert lme["tokenizer_name"] == _TOKENIZER_PATH
+
+
+def test_train_keeps_its_data_check_ordering_binding(tmp_path):
+    inputs = _targets(_render(tmp_path))["train"]["inputs"]
+    assert inputs["data_check"] == {"binding": "data-check.data_check"}
+
+
+def test_every_export_declares_and_reads_the_tokenizer(tmp_path):
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    exports = _exports(rendered)
+    assert exports
+    for name in exports:
+        target = _targets(rendered)[name]
+        assert target["inputs"]["tokenizer"] == {"uri": _SITE_KEYS["TOKENIZER_URI"]}
+        assert "corpus" not in target["inputs"]
+        assert _config(rendered, name)["tokenizer_path"] == _TOKENIZER_PATH
+
+
+def test_no_step_config_carries_the_raw_corpus_or_tokenizer(tmp_path):
+    """A raw path in a step config next to the input would let the lineage
+    record one artifact while the job reads another."""
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    raw = {_SITE_KEYS["DATASET_URI"], _SITE_KEYS["TOKENIZER_URI"]}
+    raw |= {uri.removeprefix("env://") for uri in raw}
+    for name, target in _targets(rendered).items():
+        dumped = yaml.safe_dump([s["config"] for s in target["steps"]])
+        assert not [r for r in raw if r in dumped], name
+
+
+def test_a_trailing_slash_is_stripped_from_both_uris(tmp_path):
+    """Lineage deduplicates by URI: two spellings would register two artifacts."""
+    rendered = _render(
+        tmp_path,
+        DATASET_URI="env:///shared/data/x/",
+        TOKENIZER_URI="env:///shared/tok/",
+    )
+    inputs = _targets(rendered)["train"]["inputs"]
+    assert inputs["corpus"] == {"uri": "env:///shared/data/x"}
+    assert inputs["tokenizer"] == {"uri": "env:///shared/tok"}
+
+
+@pytest.mark.parametrize(
+    "key, new", [("DATASET_PATH", "DATASET_URI"), ("TOKENIZER_NAME", "TOKENIZER_URI")]
+)
+def test_a_retired_site_key_fails_the_render(tmp_path, key, new):
+    layer = _layer(tmp_path, "old-site", {key: "/shared/whatever"})
+    with pytest.raises(
+        Exception, match=f"{key}_was_renamed_so_the_site_must_set_{new}"
+    ):
+        _render_text(tmp_path, layer)
+
+
+@pytest.mark.parametrize("key", ["DATASET_URI", "TOKENIZER_URI"])
+@pytest.mark.parametrize("value", ["/shared/data/bare-path", "env:///"])
+def test_a_uri_without_a_scheme_fails_the_render(tmp_path, key, value):
+    """A bare "env:///" strips to "env:", which names no path at all."""
+    with pytest.raises(Exception, match=f"{key}_must_be_a_URI_such_as_env"):
+        _render_text(tmp_path, **{key: value})
+
+
+# ─── The rungs ────────────────────────────────────────────────────────────────
+
+
+def test_train_has_no_rung_outputs_when_no_rungs(tmp_path):
+    params = _layered(tmp_path)
+    assert str(params["EXPORT_RUNGS"]).strip() == ""
+    assert str(params["EVAL_RUNGS"]).strip() == ""
+    targets = _targets(_render(tmp_path))
+    assert set(targets["train"]["outputs"]) == {"checkpoint"}
+    config = _config(_render(tmp_path), "train")
+    assert config["emit_checkpoint_artifacts"] is False
+    assert str(config["ckpt_rungs"]) == ""
+
+
+def test_rung_outputs_are_the_union_of_export_and_eval_rungs(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="20000,10000", EVAL_RUNGS="30000,10000")
+    targets = _targets(rendered)
+    assert set(targets["train"]["outputs"]) == {
+        "checkpoint",
+        "checkpoint_10000",
+        "checkpoint_20000",
+        "checkpoint_30000",
+    }
+    config = _config(rendered, "train")
+    assert config["emit_checkpoint_artifacts"] is True
+    # Ascending and de-duplicated: the watcher walks the list in order.
+    assert str(config["ckpt_rungs"]) == "10000,20000,30000"
+    for name, spec in targets["train"]["outputs"].items():
+        assert spec["type"] == "model", name
+
+
+def test_eval_rungs_alone_still_emit_checkpoints(tmp_path):
+    config = _config(_render(tmp_path, EVAL_RUNGS="10000"), "train")
+    assert config["emit_checkpoint_artifacts"] is True
+    assert str(config["ckpt_rungs"]) == "10000"
+
+
+# ─── Render-time validation (the $${ } trick tasks 15/16 build on) ────────────
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        # A rung the trainer never writes is not a late error but a target that
+        # never dispatches.
+        {"EXPORT_RUNGS": "10001"},
+        {"EVAL_RUNGS": "10000", "SAVE_INTERVAL": "3000"},
+        # Past the end of the run.
+        {"EXPORT_RUNGS": "130000"},
+        {"EXPORT_RUNGS": "0"},
+        # A full-eval rung that is not evaluated at all is a typo.
+        {"EVAL_RUNGS": "10000", "FULL_EVAL_RUNGS": "20000"},
+        {"FULL_EVAL_RUNGS": "10000"},
+    ],
+)
+def test_a_bad_rung_fails_the_render(tmp_path, params):
+    with pytest.raises(Exception):
+        _render_text(tmp_path, **params)
+
+
+def test_good_rungs_render(tmp_path):
+    _render_text(
+        tmp_path,
+        EXPORT_RUNGS="10000,120000",
+        EVAL_RUNGS="120000",
+        FULL_EVAL_RUNGS="120000",
+    )
+
+
+# `every` expands to each multiple of SAVE_INTERVAL up to NUM_TRAINING_STEPS:
+# exactly the rungs the grid check accepts.
+_EVERY_RUN = dict(NUM_TRAINING_STEPS="30000", SAVE_INTERVAL="10000")
+_EVERY_STEPS = (10000, 20000, 30000)
+
+
+def test_every_evaluates_each_saved_checkpoint(tmp_path):
+    targets = _targets(_render(tmp_path, EVAL_RUNGS="every", **_EVERY_RUN))
+    for n in _EVERY_STEPS:
+        assert f"eval-lmeval-base-core-ck{n}" in targets
+        assert f"export-{n}" in targets
+
+
+def test_every_stops_at_the_last_grid_point(tmp_path):
+    params = dict(_EVERY_RUN, NUM_TRAINING_STEPS="35000")
+    targets = _targets(_render(tmp_path, EVAL_RUNGS="every", **params))
+    exports = {t for t in targets if t.startswith("export-")}
+    assert exports == {f"export-{n}" for n in _EVERY_STEPS}
+    for n in _EVERY_STEPS:
+        assert f"eval-lmeval-base-core-ck{n}" in targets
+
+
+def test_every_also_works_for_exports(tmp_path):
+    targets = _targets(
+        _render(tmp_path, EXPORT_RUNGS="every", EVAL_RUNGS="", **_EVERY_RUN)
+    )
+    exports = {t for t in targets if t.startswith("export-")}
+    assert exports == {f"export-{n}" for n in _EVERY_STEPS}
+    assert not [t for t in targets if t.startswith("eval-")]
+
+
+@pytest.mark.parametrize("key", ["EVAL_RUNGS", "EXPORT_RUNGS"])
+def test_every_must_stand_alone(tmp_path, key):
+    with pytest.raises(Exception, match=f"{key}_every_must_stand_alone"):
+        _render_text(tmp_path, **{key: "every,10000"}, **_EVERY_RUN)
+
+
+@pytest.mark.parametrize("key", ["EVAL_RUNGS", "EXPORT_RUNGS"])
+def test_every_must_expand_to_a_rung(tmp_path, key):
+    """A save interval past the end of the run leaves `every` empty: a build with
+    no export and no eval that would report SUCCESS having evaluated nothing."""
+    params = dict(NUM_TRAINING_STEPS="5000", SAVE_INTERVAL="10000")
+    with pytest.raises(
+        Exception,
+        match="every_must_expand_to_at_least_one_rung_SAVE_INTERVAL_is_past_NUM_TRAI",
+    ):
+        _render_text(tmp_path, **{key: "every"}, **params)
+
+
+def test_full_rungs_must_be_inside_the_expansion(tmp_path):
+    with pytest.raises(Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"):
+        _render_text(
+            tmp_path, EVAL_RUNGS="every", FULL_EVAL_RUNGS="15000", **_EVERY_RUN
+        )
+
+
+# ─── The 88 lm-engine knobs ───────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("target", ["data-check", "train"])
+def test_lme_keys_are_exactly_default_knobs(tmp_path, target):
+    """The knob table is the contract. This is the test that keeps it honest from
+    either side: a knob added to render_config.DEFAULT_KNOBS and not to the recipe
+    silently trains on the step's default, and a key the recipe invents is dropped."""
+    knobs = _render_config().DEFAULT_KNOBS
+    lme = _config(_render(tmp_path), target)["lme"]
+    assert set(lme) == set(knobs), {
+        "missing": sorted(set(knobs) - set(lme)),
+        "extra": sorted(set(lme) - set(knobs)),
+    }
+    assert len(knobs) == 88
+
+
+def test_knobs_reach_step(tmp_path):
+    params = _layered(tmp_path)
+    lme = _config(_render(tmp_path), "train")["lme"]
+    assert lme["m_width"] == params["M_WIDTH"]
+    assert lme["hidden_size"] == params["HIDDEN_SIZE"]
+    assert lme["sequence_length"] == params["SEQ_LEN"]
+    assert lme["gradient_accumulation_steps"] == params["GRAD_ACCUM"]
+    assert lme["num_training_steps"] == params["NUM_TRAINING_STEPS"]
+    assert lme["experiment"] == params["EXP"]
+    assert lme["seed"] == params["SEED"]
+    assert lme["dataset_path"] == _CORPUS_PATH
+    assert lme["tokenizer_name"] == _TOKENIZER_PATH
+
+
+def test_knob_defaults_are_the_350m_mup_values(tmp_path):
+    """Every knob the site file does not own renders at its DEFAULT_KNOBS value, so
+    the recipe's defaults are the 350M muP model and not a re-typed copy of it."""
+    knobs = _render_config().DEFAULT_KNOBS
+    lme = _config(_render(tmp_path), "train")["lme"]
+    differ = {
+        key: (_norm(knobs[key]), _norm(lme[key]))
+        for key in knobs
+        if key not in _SITE_KNOBS and _norm(knobs[key]) != _norm(lme[key])
+    }
+    assert not differ, differ
+
+
+def test_render_config_validate_passes_on_the_defaults(tmp_path):
+    """A bad default is caught here, not on a cluster an hour into a queue."""
+    module = _render_config()
+    params = _layered(tmp_path)
+    lme = _config(_render(tmp_path), "train")["lme"]
+    errors = module.validate(
+        lme,
+        num_nodes=int(params["NUM_NODES"]),
+        gpus_per_node=int(params["GPUS_PER_NODE"]),
+    )
+    assert errors == []
+
+
+# ─── The shipped layers (smoke, 165M SP) ──────────────────────────────────────
+
+_SMOKE = _RECIPE / "smoke.yaml"
+_MODEL_165M = _RECIPE / "models" / "165m-sp-768x17.yaml"
+
+
+def _validate(tmp_path, *layers, target="train"):
+    """What the step itself would check, before any allocation is requested."""
+    module = _render_config()
+    params = _layered(tmp_path, *layers)
+    lme = _config(_render(tmp_path, *layers), target)["lme"]
+    return module.validate(
+        lme,
+        num_nodes=int(params["NUM_NODES"]),
+        gpus_per_node=int(params["GPUS_PER_NODE"]),
+    )
+
+
+def test_the_smoke_layer_renders_and_validates(tmp_path):
+    """The layer exists to be run on a new cluster: a rung off the save grid or a
+    shard count the dataloader cannot deal would fail the render, not the run."""
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    assert _validate(tmp_path, _SMOKE) == []
+    assert set(_targets(rendered)) == {
+        "data-check",
+        "train",
+        "export-2",
+        "export-4",
+    }
+
+
+def test_the_smoke_layer_stops_at_export(tmp_path):
+    """No eval target by default: the smoke run proves the training plumbing, and
+    the evals are opt-in (EVAL_RUNGS=2,4 SCREEN_EVALS=lmeval-base-core LIMIT=8)."""
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    assert not [t for t in _targets(rendered) if _BENCHMARK.match(t)]
+
+
+def test_the_smoke_layer_keeps_both_rungs_on_the_grid(tmp_path):
+    """Rung 4 is the last step of the run: the final checkpoint is a rung like any
+    other, and the watcher has to emit it before the job exits."""
+    rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
+    lme = _config(rendered, "train")["lme"]
+    assert lme["num_training_steps"] == 4
+    assert lme["save_interval"] == 2
+    assert set(_targets(rendered)["train"]["outputs"]) >= {
+        "checkpoint_2",
+        "checkpoint_4",
+    }
+
+
+def test_the_165m_layer_renders_and_validates(tmp_path):
+    rendered = _render(tmp_path, _MODEL_165M, RUN_NAME="m1", EXPORT_RUNGS="10000")
+    assert _validate(tmp_path, _MODEL_165M) == []
+    lme = _config(rendered, "train")["lme"]
+    assert (lme["hidden_size"], lme["num_layers"]) == (768, 17)
+    assert (lme["num_heads"], lme["num_kv_heads"]) == (12, 4)
+
+
+def test_the_165m_layer_is_standard_parametrization(tmp_path):
+    """The muP knobs and the param groups are two halves of one decision; the
+    renderer refuses either half alone, so this layer must carry both."""
+    rendered = _render(tmp_path, _MODEL_165M, RUN_NAME="m1")
+    lme = _config(rendered, "train")["lme"]
+    assert lme["param_groups"].endswith("normal.yml")
+    for key in ("m_width", "m_emb", "m_residual", "attention_multiplier"):
+        assert _norm(lme[key]) == "", key
+
+
+def test_the_165m_layer_exports_as_llama(tmp_path):
+    """EXPORT_MODEL_TYPE auto resolves on the knobs the run trains with: no muP
+    multiplier and no MoE is a llama, and the export step refuses a muP model under
+    that architecture rather than writing a plausible 1."""
+    rendered = _render(tmp_path, _MODEL_165M, RUN_NAME="m1", EXPORT_RUNGS="10000")
+    assert _config(rendered, "export-10000")["model_type"] == "llama"
+
+
+def test_the_two_layers_compose(tmp_path):
+    """The documented combination: the 165M architecture on the smoke schedule.
+    smoke.yaml comes last, so its schedule wins over anything the model layer says.
+    """
+    rendered = _render(tmp_path, _MODEL_165M, _SMOKE, RUN_NAME="s1")
+    assert _validate(tmp_path, _MODEL_165M, _SMOKE) == []
+    lme = _config(rendered, "train")["lme"]
+    assert (lme["hidden_size"], lme["num_training_steps"]) == (768, 4)
+    assert _config(rendered, "export-4")["model_type"] == "llama"
+
+
+def test_the_smoke_layer_names_no_run(tmp_path):
+    """Two builds sharing one RUN_NAME collide on every artifact URI: the second
+    target reports SUCCESS with an empty output list and its consumers never
+    dispatch. The layer must therefore not pin RUN_NAME."""
+    assert "RUN_NAME" not in yaml.safe_load(_SMOKE.read_text(encoding="utf-8"))
+
+
+# ─── Step schemas ─────────────────────────────────────────────────────────────
+
+
+def test_every_expected_step_exists():
+    for uri, schema in _STEP_SCHEMAS.items():
+        assert schema.is_file(), uri
+
+
+def test_every_step_uri_is_expected(tmp_path):
+    raw = _BUILD.read_text(encoding="utf-8")
+    uris = set(re.findall(r"step_uri:\s*\"?([^\s\"]+)", raw))
+    # The eval targets' step is templated on the entry's family.
+    templated = "space://steps/eval/$${fam}"
+    assert templated in uris
+    uris.discard(templated)
+    families = {e["family"] for e in _yaml(_CATALOG)["EVAL_CATALOG"].values()}
+    uris |= {f"space://steps/eval/{fam}" for fam in families}
+    # Equality: every step this recipe runs has its schema listed above, and a step
+    # listed above with no target left using it is dead weight.
+    assert uris == set(_STEP_SCHEMAS), sorted(uris ^ set(_STEP_SCHEMAS))
+    for target in _targets(_render(tmp_path)):
+        assert _step(_render(tmp_path), target)["step_uri"] in _STEP_SCHEMAS
+
+
+def test_every_recipe_config_key_is_in_step_schema(tmp_path):
+    for layers, params in (
+        ((), {}),
+        ((), {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"}),
+        (
+            (),
+            {
+                "EXPORT_RUNGS": "10000",
+                "EVAL_RUNGS": "120000",
+                "HF_PUSH_ORG": "example-org",
+            },
+        ),
+        ((), dict(_COS_ON, **_EVERY_TARGET)),
+        # Every family the catalog has, split entries included.
+        ((), {"EVAL_RUNGS": "120000", "SCREEN_EVALS": "full-eval,base-eval"}),
+        ((), {"EVAL_RUNGS": "120000", "SCREEN_EVALS": "smoke", "LIMIT": "2"}),
+    ):
+        rendered = _render(tmp_path, *layers, **params)
+        for target in _targets(rendered):
+            step = _step(rendered, target)
+            schema = _schema(step["step_uri"])
+            for key, value in step["config"].items():
+                if key in _GENERIC_CONFIG:
+                    continue
+                assert key in schema, (target, key)
+                if (
+                    key not in _FREE_FORM_CONFIG
+                    and isinstance(value, dict)
+                    and isinstance(schema[key], dict)
+                ):
+                    extra = set(value) - set(schema[key])
+                    assert not extra, (target, key, sorted(extra))
+
+
+# ─── parameters.yaml and build.yaml agree ─────────────────────────────────────
+
+
+def _template_names():
+    source = _BUILD.read_text(encoding="utf-8")
+    env = jinja2.Environment(
+        variable_start_string="$${",
+        variable_end_string="}",
+        block_start_string="<%",
+        block_end_string="%>",
+    )
+    return meta.find_undeclared_variables(env.parse(source))
+
+
+def test_every_template_name_resolves(tmp_path):
+    """No accidentally undefined name: apply_parameters renders with StrictUndefined,
+    so one would fail the build at submission -- but only on the branch that uses it.
+
+    The exception is deliberate: a render-time check reports itself by referencing a
+    name that cannot exist, which is how the renderer fails with a message. Those are
+    spelled `..._must_...` and are the only undefined names allowed."""
+    known = set(_layered(tmp_path)) | {"run_metadata", "binding", "unique_hash"}
+    # `_` is the throwaway in `set _ = X.append(...)`; its first set is inside a loop,
+    # so the static analysis reports it, though every render defines it.
+    undefined = _template_names() - known - _RETIRED_SITE_KEYS - {"_"}
+    assert all("_must_" in name or "_needs_" in name for name in undefined), sorted(
+        undefined
+    )
+    # ... and every one of them is reachable, i.e. the trick works at all.
+    assert undefined
+
+
+def test_every_parameter_is_referenced_by_build_yaml():
+    """An unused parameter is a lie to the user."""
+    raw = _BUILD.read_text(encoding="utf-8")
+    unused = [
+        key
+        for key in _yaml(_PARAMS)
+        if not re.search(rf"(?<![A-Z_]){re.escape(key)}(?![A-Z_])", raw)
+    ]
+    assert not unused, unused
+
+
+def test_run_dir_keeps_builds_apart():
+    """A cross-build URI collision drops artifacts silently: the producing target
+    still reports SUCCESS and nothing downstream dispatches."""
+    (run_dir,) = re.findall(
+        r"set RUN_DIR = (.+)$", _BUILD.read_text(encoding="utf-8"), re.M
+    )
+    assert "WORKDIR_ROOT" in run_dir
+    assert "RUN_NAME" in run_dir
+    assert "run_metadata.build_id" in run_dir
+    # As in the distill recipes: EXP names the lm-engine experiment, not a directory.
+    assert "EXP" not in run_dir
+
+
+def test_every_target_uses_the_environment_uri_parameter():
+    uris = re.findall(
+        r"^\s*environment_uri:\s*(.+?)\s*$", _BUILD.read_text(encoding="utf-8"), re.M
+    )
+    assert uris
+    assert set(uris) == {'"$${ENVIRONMENT_URI}"'}
+
+
+# ─── No site value in the recipe ──────────────────────────────────────────────
+
+
+def test_parameters_yaml_defines_no_site_key():
+    """A key in both layers hides the site's value behind the recipe's default.
+    Task 19's site.example.yaml inherits this check."""
+    assert not set(_yaml(_PARAMS)) & set(_SITE_KEYS)
+
+
+def test_parameters_yaml_leaks_no_site_value():
+    """Absolute paths, URIs, registries, hostnames and accelerator models all name a
+    site. parameters.yaml is the experiment; the site file is the site."""
+    bad = re.compile(
+        r"(^|[\s\"'])/[a-z]" r"|://" r"|\b[AH]100\b|\bH200\b|\.org\b|\.com\b",
+        re.I,
+    )
+    for key, value in _yaml(_PARAMS).items():
+        assert not bad.search(str(value)), (key, value)
+        assert not LEAK.search(str(value)), (key, value)
+
+
+# ─── The export fan-out ───────────────────────────────────────────────────────
+
+# Standard parametrization: the four muP knobs null together, and param_groups with
+# them (render_config.validate refuses either half alone).
+_SP = {
+    "M_WIDTH": "",
+    "M_EMB": "",
+    "M_RESIDUAL": "",
+    "ATTENTION_MULTIPLIER": "",
+    "PARAM_GROUPS": "configs/param-groups/normal.yml",
+}
+
+# A mixture of experts, keyed off MLP_TYPE -- the only knob render_config._mlp_block
+# consults to build a MoE block.
+_MOE = {
+    "MLP_TYPE": "MoE",
+    "MOE_NUM_EXPERTS": "32",
+    "MOE_NUM_EXPERTS_PER_TOK": "4",
+    "MOE_SHARED_INTERMEDIATE_SIZE": "512",
+}
+
+_MUP_EXPECTED = {"m_emb", "m_residual", "m_width", "attention_multiplier"}
+
+_PLAIN_EXPECTED = {
+    "model_type",
+    "rope_theta",
+    "vocab_size",
+    "tie_word_embeddings",
+    "bos_token_id",
+    "eos_token_id",
+    "pad_token_id",
+    "sequence_length",
+}
+
+
+def _exports(rendered):
+    return {
+        name: target
+        for name, target in _targets(rendered).items()
+        if name.startswith("export-")
+    }
+
+
+def test_no_export_target_without_rungs(tmp_path):
+    """The train-only slice has no export at all, not an export of nothing."""
+    assert _exports(_render(tmp_path)) == {}
+
+
+def test_one_export_target_per_rung_and_no_more(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="20000,10000", EVAL_RUNGS="30000,10000")
+    assert set(_exports(rendered)) == {
+        "export-10000",
+        "export-20000",
+        "export-30000",
+    }
+
+
+def test_each_export_exports_its_own_rung(tmp_path):
+    """The pairing, not just the count: an off-by-one here exports the wrong
+    checkpoint and every number downstream is attributed to the wrong step."""
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000,20000,120000")
+    exports = _exports(rendered)
+    assert len(exports) == 3
+    for name, target in exports.items():
+        rung = name.split("-", 1)[1]
+        # The tokenizer is a uri input; the rung is the one and only binding.
+        inputs = target["inputs"].values()
+        bindings = [spec["binding"] for spec in inputs if "binding" in spec]
+        assert bindings == [f"train.checkpoint_{rung}"], name
+        config = _config(rendered, name)
+        assert str(config["iteration"]) == rung, name
+        # train_dir is the run's ONE training directory; the rung is `iteration`.
+        assert config["train_dir"] == _config(rendered, "train")["train_dir"], name
+        assert config["output_dir"].endswith(f"/export/ckpt_{rung}/hf"), name
+        hf_model = target["outputs"]["hf_model"]
+        assert hf_model["type"] == "model", name
+        assert hf_model["uri"] == f"env://{config['output_dir']}", name
+
+
+def test_export_output_uris_are_unique(tmp_path):
+    """A URI two targets share is registered once: the second target still reports
+    SUCCESS with an empty output list and its consumers wait forever."""
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000,20000", EVAL_RUNGS="30000")
+    uris = [t["outputs"]["hf_model"]["uri"] for t in _exports(rendered).values()]
+    dirs = [_config(rendered, name)["output_dir"] for name in _exports(rendered)]
+    assert len(set(uris)) == len(uris) == 3, uris
+    assert len(set(dirs)) == len(dirs) == 3, dirs
+    assert _targets(rendered)["train"]["outputs"]["checkpoint"]["uri"] not in uris
+
+
+def test_export_runs_the_export_step_on_one_cpu_pod(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000")
+    step = _step(rendered, "export-10000")
+    assert step["step_uri"] == "space://steps/train/lm-engine/export"
+    config = step["config"]
+    assert config["image"] == _SITE_KEYS["LME_IMAGE"]
+    assert config["tokenizer_path"] == _TOKENIZER_PATH
+    assert config["compute_config"]["num_nodes"] == 1
+    assert "num_gpus_per_node" not in config["compute_config"]
+    assert "accelerators" not in config["launcher_config"]["resources"]
+
+
+def test_export_keeps_the_steps_parity_tolerance(tmp_path):
+    """The measured max |dlogits| is ~7e-07; the step's default 0.05 is deliberate
+    headroom, and a tighter invented value fails faithful exports."""
+    config = _config(_render(tmp_path, EXPORT_RUNGS="10000"), "export-10000")
+    schema = _schema("space://steps/train/lm-engine/export")
+    assert float(config["parity_tolerance"]) == float(schema["parity_tolerance"])
+
+
+# ─── `expected`: what the exported config.json must still say ─────────────────
+
+
+def test_expected_keys_are_exactly_intended_for_mup(tmp_path):
+    """`expected` is checked key by key and ONLY for the keys it carries, so an
+    empty or thinned block silently disables the config check that caught a
+    dropped rope_theta."""
+    config = _config(_render(tmp_path, EXPORT_RUNGS="10000"), "export-10000")
+    assert set(config["expected"]) == _PLAIN_EXPECTED | _MUP_EXPECTED
+
+
+def test_expected_omits_the_mup_fields_for_llama(tmp_path):
+    """_export_llama_config writes no multiplier at all (it asserts they are None),
+    so pinning them would fail every standard-parametrization export."""
+    config = _config(_render(tmp_path, EXPORT_RUNGS="10000", **_SP), "export-10000")
+    assert set(config["expected"]) == _PLAIN_EXPECTED
+
+
+def test_expected_carries_the_mup_fields_for_granitemoehybrid(tmp_path):
+    config = _config(_render(tmp_path, EXPORT_RUNGS="10000", **_MOE), "export-10000")
+    assert set(config["expected"]) == _PLAIN_EXPECTED | _MUP_EXPECTED
+
+
+@pytest.mark.parametrize(
+    "params", [dict(_MOE, **_SP), {"EXPORT_MODEL_TYPE": "granite"}]
+)
+def test_expected_pins_no_multiplier_for_a_standard_parametrization_run(
+    tmp_path, params
+):
+    """A Granite config of an SP run says `1` BECAUSE nothing was trained -- the
+    exporters substitute 1 for a null multiplier -- so pinning the null would fail
+    a faithful export. What is pinned is what training set, never a placeholder."""
+    config = _config(
+        _render(tmp_path, EXPORT_RUNGS="10000", **dict(_SP, **params)), "export-10000"
+    )
+    assert set(config["expected"]) == _PLAIN_EXPECTED
+    assert not set(config["expected"]) & _MUP_EXPECTED
+
+
+def test_expected_values_are_the_knobs_that_were_trained(tmp_path):
+    """Keyed by the pretrain step's knob names, which is what export_checks reads:
+    `sequence_length` is the one rename, onto the config's
+    max_position_embeddings."""
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000")
+    lme = _config(rendered, "train")["lme"]
+    expected = _config(rendered, "export-10000")["expected"]
+    for knob in sorted(set(expected) - {"model_type"}):
+        assert expected[knob] == lme[knob], knob
+    assert expected["sequence_length"] == _layered(tmp_path)["SEQ_LEN"]
+    assert expected["rope_theta"] == _layered(tmp_path)["ROPE_THETA"]
+    assert expected["tie_word_embeddings"] is True
+
+
+def test_expected_is_keyed_the_way_export_checks_reads_it(tmp_path):
+    """The authority is the step's own module, not this recipe: `expected` is keyed
+    by TRAINING knob names and export_checks owns the rename, so a recipe that keyed
+    it by the Hugging Face field name would pin nothing at all."""
+    source = (
+        _STEPS / "train/lm-engine/export/skypilot/src/export_checks.py"
+    ).read_text(encoding="utf-8")
+    assert '"sequence_length": "max_position_embeddings"' in source
+    expected = _config(_render(tmp_path, EXPORT_RUNGS="10000"), "export-10000")[
+        "expected"
+    ]
+    assert "max_position_embeddings" not in expected
+    knobs = set(_render_config().DEFAULT_KNOBS)
+    assert set(expected) - {"model_type"} <= knobs, sorted(set(expected) - knobs)
+
+
+# ─── EXPORT_MODEL_TYPE ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "params,model_type",
+    [
+        # Dense muP: a Granite config, the only dense one carrying the multipliers.
+        ({}, "granite"),
+        # Standard parametrization: llama, because a Granite config with
+        # attention_multiplier null is refused upstream.
+        (_SP, "llama"),
+        # MoE, and the hybrid, both of which are granitemoehybrid.
+        (_MOE, "granitemoehybrid"),
+        ({"MAMBA_HYBRID": "true"}, "granitemoehybrid"),
+        (dict(_MOE, **_SP), "granitemoehybrid"),
+        # An explicit value wins over the resolution.
+        ({"EXPORT_MODEL_TYPE": "llama"}, "llama"),
+        ({"EXPORT_MODEL_TYPE": "granitemoehybrid"}, "granitemoehybrid"),
+    ],
+)
+def test_export_model_type_auto_resolves_from_the_knobs(tmp_path, params, model_type):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", **params)
+    config = _config(rendered, "export-10000")
+    assert config["model_type"] == model_type
+    # ... and it is pinned in `expected`, which is what catches a muP model that
+    # came out as `llama` and so skipped every multiplier check.
+    assert config["expected"]["model_type"] == model_type
+
+
+def test_an_unknown_export_model_type_fails_the_render(tmp_path):
+    with pytest.raises(
+        Exception,
+        match="EXPORT_MODEL_TYPE_must_be_auto_granite_granitemoehybrid_or_llama",
+    ):
+        _render_text(tmp_path, EXPORT_RUNGS="10000", EXPORT_MODEL_TYPE="gpt_bigcode")
+
+
+def test_an_unknown_export_model_type_fails_even_train_only(tmp_path):
+    """The check is in the prelude, so a typo is caught before a rung is added."""
+    with pytest.raises(
+        Exception,
+        match="EXPORT_MODEL_TYPE_must_be_auto_granite_granitemoehybrid_or_llama",
+    ):
+        _render_text(tmp_path, EXPORT_MODEL_TYPE="granite4")
+
+
+def test_sliding_window_with_rungs_fails_the_render(tmp_path):
+    """There is no faithful Hugging Face target for per-layer sliding window, so a
+    run that wants exports may not use it."""
+    with pytest.raises(
+        Exception,
+        match="SLIDING_WINDOW_must_not_be_set_when_a_run_has_export_or_eval_rungs",
+    ):
+        _render_text(tmp_path, EXPORT_RUNGS="10000", SLIDING_WINDOW="4096")
+
+
+def test_sliding_window_with_eval_rungs_fails_the_render(tmp_path):
+    with pytest.raises(
+        Exception,
+        match="SLIDING_WINDOW_must_not_be_set_when_a_run_has_export_or_eval_rungs",
+    ):
+        _render_text(tmp_path, EVAL_RUNGS="10000", SLIDING_WINDOW="4096")
+
+
+def test_sliding_window_is_fine_for_a_train_only_run(tmp_path):
+    rendered = _render(tmp_path, SLIDING_WINDOW="4096")
+    assert _exports(rendered) == {}
+    assert _config(rendered, "train")["lme"]["sliding_window"] == "4096"
+
+
+# ─── The benchmark evals: the distill recipes' shared protocol ────────────────
+#
+# The eval protocol and the eval and results targets are distill's, text for text
+# (the CLI's renderer has no template loader, so the recipes carry the same text
+# between marker comments). These tests hold the text and the rendered targets equal,
+# and check what pretrain adds around them: the evaluated rungs are EVAL_RUNGS, each
+# eval reads its rung's export, and an EVAL_RUNGS rung must pick an eval.
+
+_DISTILL = _REPO / "recipes" / "distill" / "distill"
+_SHARED = re.compile(
+    r"^[ \t]*# >>> (shared eval [a-z]+) \(keep identical to [^)]+\)\n(.*?)^[ \t]*# <<< \1\n",
+    re.M | re.S,
+)
+_BENCHMARK = re.compile(r"^(eval-.+-ck\d+(-generate)?|results-ck\d+|results-combined)$")
+
+
+def _shared_blocks(path):
+    return {
+        m.group(1): m.group(2)
+        for m in _SHARED.finditer(path.read_text(encoding="utf-8"))
+    }
+
+
+def _evals(targets, n):
+    """The catalog entries rung n is scored on, in target order."""
+    suffix = f"-ck{n}"
+    return [
+        t[len("eval-") : -len(suffix)]
+        for t in targets
+        if t.startswith("eval-") and t.endswith(suffix)
+    ]
+
+
+def _expand(*names):
+    cat = _yaml(_CATALOG)
+    out = set()
+    for s in names:
+        out |= set(cat["EVAL_SETS"].get(s, [s]))
+    return [e for e in cat["EVAL_CATALOG"] if e in out]
+
+
+def test_the_shared_blocks_are_distills_text_for_text():
+    ours, theirs = _shared_blocks(_BUILD), _shared_blocks(_DISTILL / "build.yaml")
+    assert set(ours) == {"shared eval protocol", "shared eval targets"}
+    assert set(theirs) == set(ours)
+    for name, text in ours.items():
+        assert text == theirs[name], name
+
+
+def test_the_markers_name_distill():
+    raw = _BUILD.read_text(encoding="utf-8")
+    assert raw.count("keep identical to recipes/distill/distill/build.yaml") == 2
+
+
+def test_base_eval_is_the_catalogs_screen_for_a_base_model():
+    """base-eval holds likelihood-scored lm-eval entries only: a from-scratch
+    checkpoint has no chat template for anything else."""
+    cat = _yaml(_CATALOG)
+    members = cat["EVAL_SETS"]["base-eval"]
+    assert "lmeval-base-core" in members
+    for name in members:
+        assert cat["EVAL_CATALOG"][name]["family"] == "lmeval", name
+    assert "lmeval-base-core" not in cat["EVAL_SETS"]["full-eval"]
+    options = cat["EVAL_CATALOG"]["lmeval-base-core"]["options"].split()
+    # lambada_openai's own metric is perplexity, which would swamp the accuracies.
+    assert "mode=base" in options and "metric=acc" in options
+
+
+def test_no_eval_target_without_eval_rungs(tmp_path):
+    targets = _targets(
+        _render(tmp_path, EXPORT_RUNGS="10000", SCREEN_EVALS="base-eval")
+    )
+    assert not [t for t in targets if _BENCHMARK.match(t)]
+
+
+def test_a_train_only_run_needs_no_catalog_layer(tmp_path):
+    _render_text(tmp_path, catalog=False)
+    _render_text(tmp_path, catalog=False, EXPORT_RUNGS="10000")
+
+
+def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
+    with pytest.raises(Exception, match="must_have_the_catalog_layer"):
+        _render_text(
+            tmp_path, catalog=False, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval"
+        )
+
+
+def test_an_eval_rung_must_pick_an_eval(tmp_path):
+    """An evaluated rung that scores nothing would be exported and left unmeasured
+    while the build reports SUCCESS."""
+    with pytest.raises(Exception, match="EVAL_RUNGS_must_pick_an_eval"):
+        _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="")
+
+
+def test_screen_evals_run_every_eval_rung_and_full_eval_set_only_the_full_ones(
+    tmp_path,
+):
+    targets = _targets(
+        _render(
+            tmp_path,
+            EXPORT_RUNGS="10000",
+            EVAL_RUNGS="20000,40000",
+            SCREEN_EVALS="base-eval",
+            FULL_EVAL_RUNGS="40000",
+            FULL_EVAL_SET="general-eval",
+        )
+    )
+    assert _evals(targets, 10000) == []
+    assert _evals(targets, 20000) == _expand("base-eval")
+    assert _evals(targets, 40000) == _expand("base-eval", "general-eval")
+
+
+def test_full_eval_rungs_must_be_eval_rungs(tmp_path):
+    with pytest.raises(Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"):
+        _render_text(
+            tmp_path,
+            EVAL_RUNGS="10000",
+            SCREEN_EVALS="base-eval",
+            FULL_EVAL_RUNGS="20000",
+        )
+
+
+def test_an_unknown_eval_name_fails_the_render(tmp_path):
+    with pytest.raises(
+        Exception, match="SCREEN_EVALS_must_name_EVAL_SETS_or_EVAL_CATALOG"
+    ):
+        _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-core")
+
+
+def test_each_eval_reads_its_own_rungs_export(tmp_path):
+    rendered = _render(
+        tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval,nemoskills-mmlu-pro"
+    )
+    for name, target in _targets(rendered).items():
+        m = re.match(r"^eval-.+-ck(\d+)(-generate)?$", name)
+        if not m:
+            continue
+        assert target["inputs"]["model"] == {"binding": f"export-{m.group(1)}.hf_model"}
+
+
+def test_results_ck_n_binds_exactly_its_rungs_evals(tmp_path):
+    targets = _targets(
+        _render(tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval")
+    )
+    for n in (10000, 20000):
+        bound = {
+            spec["binding"].split(".")[0]
+            for spec in targets[f"results-ck{n}"]["inputs"].values()
+        }
+        assert bound == {f"eval-{e}-ck{n}" for e in _expand("base-eval")}
+    combined = {s["binding"] for s in targets["results-combined"]["inputs"].values()}
+    assert combined == {"results-ck10000.results", "results-ck20000.results"}
+
+
+def test_every_output_is_under_the_builds_own_root(tmp_path):
+    """RUN_DIR carries the build id, so no two builds can register one URI."""
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    root = f"{_SITE_KEYS['WORKDIR_ROOT']}/test-run/{{{{ run_metadata.build_id }}}}"
+    text = yaml.safe_dump(rendered)
+    assert root in text
+    for name, target in _targets(rendered).items():
+        config = _config(rendered, name)
+        for key in ("output_root", "output_path", "train_dir", "output_dir"):
+            if key in config:
+                assert str(config[key]).startswith(root + "/"), (name, key)
+
+
+# The render's knobs that set an eval target's text, given the same values in both
+# recipes; the rest of the comparison is the shared blocks' own output.
+_SAME_EVAL_SETTINGS = dict(
+    RUN_NAME="run",
+    WORKDIR_ROOT="/shared/root",
+    ENVIRONMENT_URI="space://home/environments/x",
+    CPU_PARTITION="cpu-x",
+    EVAL_PARTITION="eval-x",
+    EVAL_ACCELERATOR="H100",
+    EVAL_HF_HOME="",
+    POLL_INTERVAL_SECONDS="30",
+    LOG_RETRIEVAL_INTERVAL_SECONDS="120",
+)
+
+
+@pytest.mark.parametrize(
+    "protocol",
+    [
+        {"SCREEN_EVALS": "base-eval,judged-salad,bfcl-v3", "FULL_EVAL_RUNGS": "3000"},
+        {"SCREEN_EVALS": "smoke", "LIMIT": "2"},
+    ],
+)
+def test_the_rendered_eval_targets_are_distills(tmp_path, protocol):
+    common = dict(_SAME_EVAL_SETTINGS, **protocol)
+    distill_layers = {}
+    for layer in (
+        _DISTILL / "parameters.yaml",
+        _REPO / "recipes" / "distill" / "site.example.yaml",
+        _CATALOG,
+    ):
+        distill_layers.update(get_params_from_file(str(layer)))
+    theirs = yaml.safe_load(
+        apply_parameters(
+            (_DISTILL / "build.yaml").read_text(encoding="utf-8"),
+            [
+                f"{k}={v}"
+                for k, v in dict(
+                    common, CKPT_LADDER="1000,2000,3000", GOLD_MAX_STEPS="3000"
+                ).items()
+            ],
+            distill_layers,
+            str(tmp_path),
+        )
+    )
+    ours = _render(
+        tmp_path,
+        NUM_TRAINING_STEPS="3000",
+        SAVE_INTERVAL="1000",
+        EVAL_RUNGS="1000,2000,3000",
+        **common,
+    )
+    mine = {k: v for k, v in _targets(ours).items() if _BENCHMARK.match(k)}
+    other = {k: v for k, v in _targets(theirs).items() if _BENCHMARK.match(k)}
+    assert mine and set(mine) == set(other)
+    for name, target in mine.items():
+        assert target == other[name], name
+
+
+def test_the_eval_knobs_are_distills():
+    """The eval settings both parameters.yaml carry have the same defaults, so a rung
+    evaluated in either recipe is configured identically."""
+    ours, theirs = _yaml(_PARAMS), _yaml(_DISTILL / "parameters.yaml")
+    knobs = {
+        "SCREEN_EVALS",
+        "FULL_EVAL_RUNGS",
+        "FULL_EVAL_SET",
+        "LIMIT",
+        "EVAL_MEMORY",
+        "EVAL_SCORE_CPUS",
+        "EVAL_SCORE_MEMORY",
+        "UNITXT_MEMORY",
+        "RESULTS_CPUS",
+        "RESULTS_MEMORY",
+        "EVAL_STATUS_POLL_INTERVAL_SECONDS",
+    }
+    for key in sorted(knobs):
+        assert ours[key] == theirs[key], key
+
+
+def test_every_shared_block_knob_is_a_parameter():
+    env = jinja2.Environment(
+        variable_start_string="$${",
+        variable_end_string="}",
+        block_start_string="<%",
+        block_end_string="%>",
+    )
+    used = meta.find_undeclared_variables(
+        env.parse("".join(_shared_blocks(_BUILD).values()))
+    )
+    outside = set(_SITE_KEYS) | set(_yaml(_CATALOG))
+    knobs = {v for v in used if v.isupper() and "_must_" not in v} - outside
+    # Set by the recipe's own preamble.
+    knobs -= {"LADDER", "RUNG_PICK", "RUN_DIR"}
+    assert knobs <= set(_yaml(_PARAMS)), sorted(knobs - set(_yaml(_PARAMS)))
+
+
+# ─── SLURM placement ──────────────────────────────────────────────────────────
+#
+# As in the distill recipes: a target's partition is launcher_config.resources.zone,
+# CPU_PARTITION for every CPU target and EVAL_PARTITION for every GPU eval; train
+# alone takes the environment's default (GPU) partition. No target passes sbatch
+# options: the environment scopes its GPU constraint to the GPU partition itself.
+
+
+def _walk(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield k, v
+            yield from _walk(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk(v)
+
+
+def test_launchers_are_scheduler_neutral(tmp_path):
+    allowed = {"cluster", "zone", "accelerators", "memory", "cpus", "disk_size"}
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    for name in _targets(rendered):
+        config = _config(rendered, name)
+        assert "zone" not in config, name
+        launcher = config.get("launcher_config", {})
+        keys = {k for k, _ in _walk(launcher)}
+        assert "sbatch_options" not in keys, name
+        assert "partition" not in keys, name
+
+
+def test_every_target_but_train_is_placed_on_a_site_partition(tmp_path):
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    names = set(_targets(rendered))
+    assert {"data-check", "export-10000", "push-10000", "push-evals"} <= names
+    assert {"results-ck20000", "results-combined"} <= names
+    for name in names:
+        resources = _config(rendered, name)["launcher_config"].get("resources", {})
+        if name == "train":
+            assert "zone" not in resources
+            continue
+        want = "EVAL_PARTITION" if "accelerators" in resources else "CPU_PARTITION"
+        assert resources["zone"] == _SITE_KEYS[want], name
+
+
+def test_the_cpu_targets_ask_for_no_gpu(tmp_path):
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    for name in _targets(rendered):
+        if name.startswith(("data-check", "export-", "push-", "results-")):
+            resources = _config(rendered, name)["launcher_config"]["resources"]
+            assert "accelerators" not in resources, name
+
+
+# ─── Publishing to Hugging Face (push-N, push-evals) ──────────────────────────
+
+_ORG = "example-org"
+# A path may hold gbserver's `{{ run_metadata.build_id }}`, spaces and all.
+_MARKER = re.compile(
+    r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:((?:\{\{[^}]*\}\}|[^\"\s])+)"
+)
+
+
+def _pushes(rendered):
+    return {
+        name: target
+        for name, target in _targets(rendered).items()
+        if name.startswith("push-")
+    }
+
+
+def _marker(rendered, target):
+    """(artifact id, path) of the one GB_ARTIFACT line a push target prints."""
+    command = _config(rendered, target)["command_config"]["command"]
+    (marker,) = _MARKER.findall(command)
+    return marker
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"EXPORT_RUNGS": "10000,20000"},
+        {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "20000", "FULL_EVAL_RUNGS": "20000"},
+    ],
+)
+def test_no_push_target_without_an_org(tmp_path, params):
+    """HF_PUSH_ORG empty is the default and renders the graph as it was."""
+    assert _SITE_KEYS["HF_PUSH_ORG"] == ""
+    assert _pushes(_render(tmp_path, **params)) == {}
+
+
+def test_one_push_per_exported_rung(tmp_path):
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="20000,10000", EVAL_RUNGS="30000,10000", HF_PUSH_ORG=_ORG
+    )
+    assert set(_pushes(rendered)) == {
+        "push-10000",
+        "push-20000",
+        "push-30000",
+        "push-evals",
+    }
+    rungs = {n.split("-", 1)[1] for n in _exports(rendered)}
+    assert {n.split("-", 1)[1] for n in _pushes(rendered)} - {"evals"} == rungs
+
+
+def test_each_push_publishes_its_own_rung(tmp_path):
+    """The pairing: push-N binds export-N, names ckpt_N in the repo, and hands
+    hfpush export-N's own directory -- an absolute path, because hfpush is a
+    separate job on another node and resolves a relative one against its own CWD."""
+    params = _layered(tmp_path)
+    rendered = _render(
+        tmp_path, RUN_NAME="r1", EXPORT_RUNGS="10000,20000", HF_PUSH_ORG=_ORG
+    )
+    for rung in ("10000", "20000"):
+        name = f"push-{rung}"
+        target = _targets(rendered)[name]
+        bindings = [spec["binding"] for spec in target["inputs"].values()]
+        assert bindings == [f"export-{rung}.hf_model"], name
+        out = target["outputs"]["hub_model"]
+        assert out["type"] == "model", name
+        assert out["uri"] == (
+            f"hf://huggingface.co/{_ORG}/{params['EXP']}-r1/main/ckpt_{rung}"
+        ), name
+        export_uri = _targets(rendered)[f"export-{rung}"]["outputs"]["hf_model"]["uri"]
+        artifact, path = _marker(rendered, name)
+        assert artifact == "hub_model", name
+        assert path == export_uri[len("env://") :], name
+        assert path.startswith("/"), name
+        assert path == _config(rendered, f"export-{rung}")["output_dir"], name
+
+
+def test_push_refuses_an_incomplete_export(tmp_path):
+    """A config and no weights is what a crashed export leaves behind; pushing it
+    would publish a model that does not load."""
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    step = _step(rendered, "push-10000")
+    assert step["step_uri"] == "space://steps/command"
+    command = step["config"]["command_config"]["command"]
+    assert command.lstrip().startswith("set -euo pipefail")
+    assert "config.json" in command
+    assert ".safetensors" in command
+    assert step["config"]["command_config"]["image"] == _yaml(_PARAMS)["PUSH_IMAGE"]
+
+
+def test_hf_push_repo_overrides_the_repo_name(tmp_path):
+    rendered = _render(
+        tmp_path,
+        EXPORT_RUNGS="10000",
+        EVAL_RUNGS="10000",
+        HF_PUSH_ORG=_ORG,
+        HF_PUSH_REPO="my-model",
+    )
+    targets = _targets(rendered)
+    assert targets["push-10000"]["outputs"]["hub_model"]["uri"] == (
+        f"hf://huggingface.co/{_ORG}/my-model/main/ckpt_10000"
+    )
+    assert targets["push-evals"]["outputs"]["hub_results"]["uri"] == (
+        f"hf://huggingface.co/datasets/{_ORG}/my-model-evals/main"
+    )
+
+
+def test_push_evals_publishes_the_combined_results(tmp_path):
+    params = _layered(tmp_path)
+    rendered = _render(tmp_path, RUN_NAME="r1", EVAL_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    target = _targets(rendered)["push-evals"]
+    bindings = [spec["binding"] for spec in target["inputs"].values()]
+    assert bindings == ["results-combined.results"]
+    out = target["outputs"]["hub_results"]
+    assert out["type"] == "dataset"
+    assert out["uri"] == (
+        f"hf://huggingface.co/datasets/{_ORG}/{params['EXP']}-r1-evals/main"
+    )
+    artifact, path = _marker(rendered, "push-evals")
+    assert (artifact, path) == ("hub_results", "$OUT")
+    command = _config(rendered, "push-evals")["command_config"]["command"]
+    root = f"{_SITE_KEYS['WORKDIR_ROOT']}/r1/{{{{ run_metadata.build_id }}}}"
+    assert f'OUT="{root}/results/combined"' in command
+    assert "summary.csv" in command
+
+
+def test_no_push_evals_without_evals(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG)
+    assert set(_pushes(rendered)) == {"push-10000"}
+
+
+def test_push_evals_sits_outside_the_shared_blocks():
+    """The shared blocks are distill's text; the hub push is pretrain's own."""
+    for text in _shared_blocks(_BUILD).values():
+        assert "push-evals:" not in text
+        assert "push-$${N}:" not in text
+
+
+@pytest.mark.parametrize(
+    "params,message",
+    [
+        ({"HF_PUSH_ORG": "example org"}, "HF_PUSH_ORG_must_be_"),
+        ({"HF_PUSH_ORG": "example/org"}, "HF_PUSH_ORG_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "my/model"}, "HF_PUSH_REPO_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "my+model"}, "HF_PUSH_REPO_must_be_"),
+        # The default repo name is EXP-RUN_NAME, so a RUN_NAME the Hub refuses is
+        # caught here, not by hfpush after the first rung has been exported.
+        ({"HF_PUSH_ORG": _ORG, "RUN_NAME": "run:1"}, "HF_PUSH_REPO_must_be_"),
+        ({"HF_PUSH_ORG": _ORG, "HF_PUSH_REPO": "x" * 91}, "HF_PUSH_REPO_must_be_"),
+    ],
+)
+def test_a_bad_hub_name_fails_the_render(tmp_path, params, message):
+    with pytest.raises(Exception, match=message):
+        _render_text(tmp_path, EXPORT_RUNGS="10000", **params)
+
+
+_RG = "0123456789abcdef01234567"
+
+
+def _hub_outputs(rendered):
+    return {
+        name: out
+        for name, target in _pushes(rendered).items()
+        for out in target["outputs"].values()
+    }
+
+
+def test_no_resource_group_is_pinned_by_default(tmp_path):
+    """Empty leaves the group to gbserver: no push output carries store_push."""
+    rendered = _render(
+        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="10000", HF_PUSH_ORG=_ORG
+    )
+    outs = _hub_outputs(rendered)
+    assert set(outs) == {"push-10000", "push-evals"}
+    assert all("store_push" not in out for out in outs.values())
+
+
+def test_every_push_is_pinned_to_the_resource_group(tmp_path):
+    """An Enterprise org gates repo creation on the group, so a push left unpinned
+    would be refused: both the model pushes and the roll-up carry it."""
+    rendered = _render(
+        tmp_path,
+        EXPORT_RUNGS="10000,20000",
+        EVAL_RUNGS="10000",
+        HF_PUSH_ORG=_ORG,
+        HF_RESOURCE_GROUP_ID=_RG,
+    )
+    outs = _hub_outputs(rendered)
+    assert set(outs) == {"push-10000", "push-20000", "push-evals"}
+    for name, out in outs.items():
+        assert out["store_push"] == {"config": {"hf": {"resource_group_id": _RG}}}, name
+
+
+@pytest.mark.parametrize("value", ["gbspace-example", "0123 4567", "rg/1"])
+def test_a_resource_group_name_fails_the_render(tmp_path, value):
+    """The pin is the group's id; a name (or a typo) would fail in hfpush instead."""
+    with pytest.raises(Exception, match="HF_RESOURCE_GROUP_ID_must_be_"):
+        _render_text(
+            tmp_path, EXPORT_RUNGS="10000", HF_PUSH_ORG=_ORG, HF_RESOURCE_GROUP_ID=value
+        )
+
+
+def test_a_resource_group_is_ignored_when_nothing_is_pushed(tmp_path):
+    rendered = _render(tmp_path, EXPORT_RUNGS="10000", HF_RESOURCE_GROUP_ID="not-an-id")
+    assert _pushes(rendered) == {}
+
+
+def test_a_bad_repo_name_is_fine_when_nothing_is_pushed(tmp_path):
+    """The checks guard a push; with HF_PUSH_ORG empty the names are never used."""
+    _render_text(tmp_path, EXPORT_RUNGS="10000", RUN_NAME="run:1")
+
+
+def test_hf_push_org_is_a_site_key_and_hf_push_repo_a_parameter():
+    params = _yaml(_PARAMS)
+    assert "HF_PUSH_ORG" not in params
+    assert params["HF_PUSH_REPO"] == ""
+    site = _yaml(_PRETRAIN / "site.example.yaml")
+    assert site["HF_PUSH_ORG"] == ""
+    assert "HF_RESOURCE_GROUP_ID" not in params
+    assert site["HF_RESOURCE_GROUP_ID"] == ""
+
+
+# ─── Output registration ──────────────────────────────────────────────────────
+
+
+def _unregistered_outputs(rendered):
+    """(target, output) pairs a command target declares but never prints.
+
+    The SkyPilot monitor registers an output only from a
+    GB_ARTIFACT_ID:<name> GB_ARTIFACT_PATH:<path> line in the job's log. A command
+    target without it still reports SUCCESS, with no output, and every target bound
+    to that output is silently never dispatched."""
+    missing = []
+    for name, target in rendered["granite.build"]["targets"].items():
+        for step in target["steps"]:
+            if not step["step_uri"].endswith("/command"):
+                continue
+            command = step["config"]["command_config"]["command"]
+            for output in target.get("outputs") or {}:
+                if f"GB_ARTIFACT_ID:{output} GB_ARTIFACT_PATH:" not in command:
+                    missing.append((name, output))
+    return missing
+
+
+def test_every_command_output_is_registered(tmp_path):
+    assert _unregistered_outputs(_render(tmp_path, **_EVERY_TARGET)) == []

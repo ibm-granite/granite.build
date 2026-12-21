@@ -27,7 +27,7 @@ from libgbtest.site_template import REPO_ROOT
 CATALOG = REPO_ROOT / "recipes" / "post-training" / "eval-catalog.yaml"
 EVAL_STEPS = REPO_ROOT / "steps" / "eval"
 CORE_BENCHMARKS = EVAL_STEPS / "src" / "core" / "granite_evals" / "benchmarks"
-CATEGORIES = {"code", "general", "math", "safety", "multilingual", "bfcl"}
+CATEGORIES = {"code", "general", "math", "safety", "multilingual", "bfcl", "base"}
 # The catalog entry fields that are step config keys, passed as such.
 STEP_CONFIG_FIELDS = ("dataset", "dataset_revision")
 # A bridge option that shares its name with a step config key: the generic

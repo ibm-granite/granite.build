@@ -1,0 +1,92 @@
+# pretrain-eval — the knobs of an eval-only build, and nothing about the site.
+#
+# The eval half of ../pretrain, pointed at exports that already exist. Every path,
+# partition and accelerator model comes from the site file
+# (recipes/pretrain/site.example.yaml lists every key); a key here may not also be
+# defined there. The eval settings below are ../pretrain's, value for value (the
+# tests hold them equal), so a rung scored here is configured as one scored inside a
+# pretrain build.
+#
+# Values arrive from --param as STRINGS (the CLI does no YAML parsing of them).
+
+# ─── Environment ──────────────────────────────────────────────────────
+# The space's SkyPilot SLURM environment: its SKYPILOT_SLURM_ENVIRONMENT_URI variable
+# (configurations/spaces/local sets space://home/environments/skypilot-slurm, which
+# `make templated-envs` renders from your own parameter file). The environment, not
+# the recipe, names the cluster. Override for one build with --param ENVIRONMENT_URI=<uri>.
+ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
+
+# ─── Run identification ───────────────────────────────────────────────
+# REQUIRED, set per run: the results hang off WORKDIR_ROOT/RUN_NAME/<build id>.
+RUN_NAME: ""
+# The experiment the scored run belongs to; it names the default Hugging Face repo
+# (EXP-RUN_NAME, see HF_PUSH_REPO) and no directory.
+EXP: "nemotron-g4-350m-fused-500B"
+
+# ─── The models ───────────────────────────────────────────────────────
+# REQUIRED: "<rung>=<uri>,<rung>=<uri>". The rung is the model's numeric column in
+# the tables (ckpt_<rung>), normally the optimizer step it was exported at; the URI
+# is a full one. A pretrain build writes rung N's export to
+# env://<WORKDIR_ROOT>/<RUN_NAME>/<build id>/export/ckpt_<N>/hf; an hf:// URI
+# (hf:///org/name) names a Hub model. Empty fails the render.
+EXPORTS: ""
+
+# ─── Which evals ──────────────────────────────────────────────────────
+# Each rung's evals named outright: "<rung>:<eval>,<eval>;<rung>:<eval>", names as
+# in SCREEN_EVALS (catalog entries and sets). Replaces SCREEN_EVALS / FULL_EVAL_RUNGS
+# (setting both fails the render); a rung it does not name gets nothing, which also
+# fails. This is how a re-run of failed evals is spelled.
+EVALS: ""
+
+# ─── Retries ──────────────────────────────────────────────────────────
+# Above ../pretrain's 2: evals run on the site's EVAL_PARTITION, which may preempt
+# them, and a preempted eval is simply run again. Targets that succeeded are reused,
+# not re-run.
+MAX_RETRIES: 5
+
+# ─── Monitoring ───────────────────────────────────────────────────────
+POLL_INTERVAL_SECONDS: 60
+LOG_RETRIEVAL_INTERVAL_SECONDS: 60
+EVAL_STATUS_POLL_INTERVAL_SECONDS: 120
+
+# ─── The evals ────────────────────────────────────────────────────────
+# The evals run on the steps/eval family steps, from the post-training eval
+# catalog: a build needs the catalog layer AFTER the site file,
+#   --param-file recipes/post-training/eval-catalog.yaml
+# which defines EVAL_CATALOG, EVAL_SETS, EVAL_IMAGES, EVAL_WORKERS and RESULTS_IMAGE.
+#
+# Every rung runs SCREEN_EVALS; a rung in FULL_EVAL_RUNGS also runs FULL_EVAL_SET.
+# Names are EVAL_SETS names and EVAL_CATALOG entry names; an unknown name or an
+# off-ladder rung fails the render. base-eval is the screen for a from-scratch
+# checkpoint; see ../pretrain/parameters.yaml for why the chat sets are not.
+SCREEN_EVALS: ""
+FULL_EVAL_RUNGS: ""
+# What a FULL_EVAL_RUNGS rung runs, in the same names. full-eval leaves out the
+# opt-in-noncommercial entries (olmes-gsm-symbolic) until their data licence is
+# reviewed, and the base-model entries; name them to run them.
+FULL_EVAL_SET: "full-eval"
+# Score only the first N examples of each task, a smoke knob; empty is the full
+# benchmark. A catalog entry's limit_cap lowers it further.
+LIMIT: ""
+# Eval job resources: the GPU jobs (one GPU each, on EVAL_PARTITION), the CPU score
+# half of a split entry and the results checks (both on CPU_PARTITION), and the
+# unitxt jobs.
+EVAL_MEMORY: 256
+EVAL_SCORE_CPUS: 8
+EVAL_SCORE_MEMORY: 64
+UNITXT_MEMORY: 64
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8
+
+# ─── Publishing to Hugging Face ───────────────────────────────────────
+# Pushes happen only when the site's HF_PUSH_ORG is set (the space's HF_TOKEN must
+# be able to write there). push-evals publishes the combined results table to the
+# dataset repo <repo>-evals, where <repo> is HF_PUSH_REPO, or EXP-RUN_NAME when that
+# is empty: name the training run's repo to put a re-score beside its run. Letters,
+# digits, ".", "_" and "-", at most 90 characters; the render refuses anything else.
+HF_PUSH_REPO: ""
+# The push target only checks the results table and prints its path; gbserver's
+# hfpush step uploads it. A bare CPU container, pinned by digest.
+PUSH_IMAGE: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+PUSH_CPUS: 1
+PUSH_MEMORY: 8
