@@ -835,7 +835,7 @@ def test_the_smoke_layer_renders_and_validates(tmp_path):
 
 def test_the_smoke_layer_stops_at_export(tmp_path):
     """No eval target by default: the smoke run proves the training plumbing, and
-    the evals are opt-in (EVAL_RUNGS=2,4 SCREEN_EVALS=base-eval LIMIT=8)."""
+    the evals are opt-in (EVAL_RUNGS=2,4 SCREEN_EVALS=lmeval-base-core LIMIT=8)."""
     rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
     assert not [t for t in _targets(rendered) if _BENCHMARK.match(t)]
 

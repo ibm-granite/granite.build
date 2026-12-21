@@ -15,7 +15,8 @@
 #
 # It stops at export: a 4-step model's scores mean nothing. To exercise the evals
 # and the results checks too, add the catalog layer and
-#   --param EVAL_RUNGS=2,4 --param SCREEN_EVALS=base-eval --param LIMIT=8
+#   --param EVAL_RUNGS=2,4 --param SCREEN_EVALS=lmeval-base-core --param LIMIT=8
+# (not base-eval: lmeval-mmlu's 5-shot prompts exceed the smoke's 1024-token context)
 # or score the exports afterwards with recipes/pretrain/pretrain-eval.
 #
 # LAYER OVER parameters.yaml AND THE TWO SITE LAYERS, in that order: this file overrides

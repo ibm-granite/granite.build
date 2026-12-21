@@ -116,7 +116,9 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
 ```
 
 Add the evals to it with `--param-file recipes/post-training/eval-catalog.yaml
---param EVAL_RUNGS=2,4 --param SCREEN_EVALS=base-eval --param LIMIT=8`.
+--param EVAL_RUNGS=2,4 --param SCREEN_EVALS=lmeval-base-core --param LIMIT=8`. Not
+`base-eval`: the smoke trains at `SEQ_LEN` 1024, which the export records as the model's
+context length, and `lmeval-mmlu`'s 5-shot prompts do not fit in it.
 
 **A full run with a ladder.** Rungs every 10,000 steps, the base-model screen on
 each eval rung, the whole catalog on the last:
@@ -185,8 +187,9 @@ which a build that picks an eval takes as a parameter layer after the site file.
   catalog order. `LIMIT` scores only the first N examples of each task.
 - **`base-eval` is the screen for a base model.** It holds the likelihood-scored
   lm-eval entries: `lmeval-base-core` (hellaswag, arc, piqa, winogrande,
-  lambada, scored on `acc`) and `lmeval-mmlu` (5-shot). `lmeval-base-core` is in
-  the catalog's `base` category, which `full-eval` leaves out.
+  lambada, scored on `acc`) and `lmeval-mmlu` (5-shot, whose prompts need more
+  than 1024 tokens of context). `lmeval-base-core` is in the catalog's `base`
+  category, which `full-eval` leaves out.
 - **Keep chat and agentic entries off a base model's screen.** Most of
   `full-eval` prompts in chat or calls tools, which a from-scratch checkpoint has
   no template for: such entries score near zero, and look like a result. Put
