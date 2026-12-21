@@ -18,6 +18,7 @@ import pytest
 from gbcommon.uri.uri import URI
 from gbserver.environment.bash import Bash
 from gbserver.environment.environment import Environment
+from gbserver.types.buildevent import EntityRunMetadata
 
 # Bash refuses to run outside STANDALONE; these tests construct it directly.
 pytestmark = pytest.mark.usefixtures("allow_bash_environment")
@@ -84,4 +85,74 @@ async def test_mark_sets_existing_event_and_releases_waiter(bash_env):
 
     assert Environment._thread_local.asset_events[uristr] is pending
     binding_config, _ = await pull
+    assert binding_config["binding"]["state"] == "value"
+
+
+@pytest.mark.asyncio
+async def test_failed_push_releases_waiters_and_pull_raises(bash_env):
+    """A push handler that raises sets the event; a pull then fails fast."""
+
+    async def failing_push(self, **kwargs):
+        raise RuntimeError("push exploded")
+
+    bash_env.pushasset_types = {"memstore": failing_push}
+    push = bash_env.pushasset(
+        task_group=None,
+        binding="value",
+        uristr=_URI,
+        binding_id="out",
+        run_metadata=EntityRunMetadata(targetsteprun_id="tsr1"),
+    )
+    uristr = URI.get_uristr(URI.get_uri(_URI))
+    event = Environment._thread_local.asset_events[uristr]
+    with pytest.raises(RuntimeError, match="push exploded"):
+        await asyncio.wait_for(push, timeout=5)
+    assert event.is_set()
+    with pytest.raises(RuntimeError, match="push.*failed"):
+        await _pull(bash_env)
+
+
+@pytest.mark.asyncio
+async def test_unsupported_push_store_releases_waiters(bash_env):
+    """Handler lookup failure also sets the event instead of hanging waiters."""
+    bash_env.pushasset_types = {}
+    push = bash_env.pushasset(
+        task_group=None,
+        binding="value",
+        uristr=_URI,
+        binding_id="out",
+        run_metadata=EntityRunMetadata(targetsteprun_id="tsr1"),
+    )
+    uristr = URI.get_uristr(URI.get_uri(_URI))
+    event = Environment._thread_local.asset_events[uristr]
+    with pytest.raises(ValueError, match="does not support push"):
+        await asyncio.wait_for(push, timeout=5)
+    assert event.is_set()
+
+
+@pytest.mark.asyncio
+async def test_successful_retry_after_failed_push_clears_error(bash_env):
+    """A later successful push of the same URI makes it pullable again."""
+
+    async def failing_push(self, **kwargs):
+        raise RuntimeError("push exploded")
+
+    bash_env.pushasset_types = {"memstore": failing_push}
+    with pytest.raises(RuntimeError, match="push exploded"):
+        await bash_env.pushasset(
+            task_group=None,
+            binding="value",
+            uristr=_URI,
+            binding_id="out",
+            run_metadata=EntityRunMetadata(targetsteprun_id="tsr1"),
+        )
+    bash_env.pushasset_types = bash_env._get_fns_with_prefix(prefix="pushasset_")
+    await bash_env.pushasset(
+        task_group=None,
+        binding={"state": "value"},
+        uristr=_URI,
+        binding_id="out",
+        run_metadata=EntityRunMetadata(targetsteprun_id="tsr2"),
+    )
+    binding_config, _ = await _pull(bash_env)
     assert binding_config["binding"]["state"] == "value"

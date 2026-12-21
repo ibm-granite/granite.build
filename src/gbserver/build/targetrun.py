@@ -123,6 +123,7 @@ class TargetRun(Run):
                         else:
                             logger.info("Waiting for asset push of %s", uristr)
                             await Environment._thread_local.asset_events[uristr].wait()
+                            Environment.raise_if_asset_push_failed(uristr)
                             logger.info("Asset push of %s done. Proceeding.", uristr)
                 pending = self_entity.pull_assets(list(self.inputs_status), tg)
                 targetstepruntasks = []

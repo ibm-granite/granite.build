@@ -564,6 +564,9 @@ class BuildRun(Run):
             assert event_payload.uri is not None, "event_payload.uri is None"
             uristr = URI.get_uristr(event_payload.uri)
             if uristr in Environment._thread_local.asset_events:
+                Environment._thread_local.__dict__.setdefault(
+                    "asset_push_errors", {}
+                ).pop(uristr, None)
                 Environment._thread_local.asset_events[uristr].set()
             else:
                 logger.error("Unable to find asset_event for %s", uristr)
