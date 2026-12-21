@@ -158,6 +158,20 @@ python scripts/check_license_headers.py --fix FILE...    # just these files
 
 6. Push to your fork and open a pull request against `main`.
 
+### Changing a GitHub Actions workflow
+
+Workflows name actions by release tag, and `.github/workflows/actions.lock` records the commit each
+tag resolves to. After adding or changing a `uses:` line, regenerate the lock with the
+[`gh actions-lock`](https://github.com/github/gh-actions-lock) extension and commit both files:
+
+```bash
+gh extension install github/gh-actions-lock   # once
+gh actions-lock
+```
+
+`gh actions-lock --verify` checks the lock without changing it. To move a tag to its latest
+commit, run `gh actions-lock --relock`.
+
 ## Commit Messages
 
 Use a short imperative summary (50 characters or less), optionally followed by a blank line and longer description. Common prefixes:
