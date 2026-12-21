@@ -410,10 +410,10 @@ EVAL_CATALOG:
       tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai
       mode=base metric=acc
     category: base
-    status: verify
-    todo: >-
-      Rendered by the pretrain recipes; no pretrain eval target has run on a
-      cluster yet.
+    status: ready
+    notes: >-
+      Ran and scored on a SLURM cluster against from-scratch pretrain smoke
+      exports, from both pretrain and pretrain-eval.
     was: the pretrain recipe's own base-core entry
 
   # --- BFCL (1) ------------------------------------------------------------

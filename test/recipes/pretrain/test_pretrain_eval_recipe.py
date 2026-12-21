@@ -192,7 +192,9 @@ def test_no_training_or_export_targets(tmp_path):
 
 def test_one_eval_set_per_rung(tmp_path):
     full = ",".join(str(n) for n in _RUNGS)
-    targets = _targets(_render(tmp_path, FULL_EVAL_RUNGS=full, FULL_EVAL_SET="base-eval"))
+    targets = _targets(
+        _render(tmp_path, FULL_EVAL_RUNGS=full, FULL_EVAL_SET="base-eval")
+    )
     for n in _RUNGS:
         assert _evals(targets, n) == _expand(["base-eval"]), n
         assert f"results-ck{n}" in targets
@@ -220,9 +222,7 @@ def test_screening_applies_to_every_rung(tmp_path):
 
 def test_evals_pick_per_rung(tmp_path):
     targets = _targets(
-        _render(
-            tmp_path, EXPORTS=_TWO, EVALS="10000:base-eval;30000:lmeval-base-core"
-        )
+        _render(tmp_path, EXPORTS=_TWO, EVALS="10000:base-eval;30000:lmeval-base-core")
     )
     assert _evals(targets, 10000) == _expand(["base-eval"])
     assert _evals(targets, 30000) == ["lmeval-base-core"]
@@ -241,7 +241,9 @@ def test_hf_and_unordered_exports(tmp_path):
         targets["eval-lmeval-base-core-ck20"]["inputs"]["model"]["uri"]
         == "hf://org/model-b"
     )
-    assert targets["eval-lmeval-base-core-ck10"]["inputs"]["model"]["uri"] == "env:///m/a"
+    assert (
+        targets["eval-lmeval-base-core-ck10"]["inputs"]["model"]["uri"] == "env:///m/a"
+    )
 
 
 @pytest.mark.parametrize(
@@ -259,10 +261,19 @@ def test_hf_and_unordered_exports(tmp_path):
         ({"SCREEN_EVALS": "", "FULL_EVAL_RUNGS": ""}, "SCREEN_EVALS"),
         ({"SCREEN_EVALS": "base-core"}, "SCREEN_EVALS"),
         ({"FULL_EVAL_RUNGS": "1234"}, "FULL_EVAL_RUNGS"),
-        ({"FULL_EVAL_RUNGS": "10000,20000,30000", "FULL_EVAL_SET": "nope"}, "FULL_EVAL_SET"),
+        (
+            {"FULL_EVAL_RUNGS": "10000,20000,30000", "FULL_EVAL_SET": "nope"},
+            "FULL_EVAL_SET",
+        ),
         ({"EVALS": "10000:no-such-eval"}, "EVALS"),
         ({"EVALS": "40000:base-eval"}, "EVALS"),
-        ({"EVALS": "10000:base-eval;20000:base-eval;30000:base-eval", "SCREEN_EVALS": "base-eval"}, "EVALS"),
+        (
+            {
+                "EVALS": "10000:base-eval;20000:base-eval;30000:base-eval",
+                "SCREEN_EVALS": "base-eval",
+            },
+            "EVALS",
+        ),
         # EXPORTS names 20000, EVALS gives it nothing.
         ({"EVALS": "10000:base-eval;30000:base-eval"}, "EXPORTS"),
         ({"FULL_EVAL_RUNGS": "10000"}, "EXPORTS"),
@@ -278,7 +289,9 @@ def test_bad_inputs_fail_to_render(tmp_path, params, needle):
 
 def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
     with pytest.raises(jinja2.exceptions.UndefinedError, match="catalog_layer"):
-        _render_text(tmp_path, catalog=False, EXPORTS=_EXPORTS, SCREEN_EVALS="base-eval")
+        _render_text(
+            tmp_path, catalog=False, EXPORTS=_EXPORTS, SCREEN_EVALS="base-eval"
+        )
 
 
 # ─── Every build writes under its own root ────────────────────────────────────
@@ -309,7 +322,9 @@ def test_every_output_is_under_the_builds_own_root(tmp_path):
 def test_every_eval_writes_somewhere_of_its_own(tmp_path):
     rendered = _render(tmp_path, FULL_EVAL_RUNGS="10000,20000,30000")
     places = [
-        p for n, p in zip(_targets(rendered), _places(rendered)) if n.startswith("eval-")
+        p
+        for n, p in zip(_targets(rendered), _places(rendered))
+        if n.startswith("eval-")
     ]
     split = [t for t in _targets(rendered) if t.endswith("-generate")]
     assert len(places) - len(split) == len(set(places))
@@ -319,7 +334,14 @@ def test_no_retired_knob():
     """RUNGS / EXPORT_DIR / LAST_RUNG gave way to EXPORTS; the build id keeps the
     outputs of two builds apart, so no re-run tag is needed."""
     params = _yaml(_PARAMS)
-    for key in ("RUNGS", "EXPORT_DIR", "SAVE_INTERVAL", "LAST_RUNG", "RERUN_TAG", "EVAL_ROOT"):
+    for key in (
+        "RUNGS",
+        "EXPORT_DIR",
+        "SAVE_INTERVAL",
+        "LAST_RUNG",
+        "RERUN_TAG",
+        "EVAL_ROOT",
+    ):
         assert key not in params, key
 
 
@@ -396,7 +418,9 @@ def test_rendered_eval_targets_equal_the_pretraining_recipes(tmp_path, protocol)
         )
     )
     ours = {
-        k: v for k, v in _targets(_render(tmp_path, **common)).items() if _BENCHMARK.match(k)
+        k: v
+        for k, v in _targets(_render(tmp_path, **common)).items()
+        if _BENCHMARK.match(k)
     }
     theirs = {k: v for k, v in _targets(train).items() if _BENCHMARK.match(k)}
     assert ours and set(ours) == set(theirs)
@@ -423,7 +447,13 @@ def test_eval_knobs_agree_with_the_pretraining_recipe():
         "LOG_RETRIEVAL_INTERVAL_SECONDS",
     }
     shared = (set(ours) & set(theirs)) - deliberate
-    assert {"FULL_EVAL_SET", "LIMIT", "EVAL_SCORE_MEMORY", "RESULTS_MEMORY", "EXP"} <= shared
+    assert {
+        "FULL_EVAL_SET",
+        "LIMIT",
+        "EVAL_SCORE_MEMORY",
+        "RESULTS_MEMORY",
+        "EXP",
+    } <= shared
     for key in sorted(shared):
         assert ours[key] == theirs[key], key
 

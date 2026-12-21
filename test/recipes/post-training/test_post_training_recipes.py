@@ -467,7 +467,10 @@ def test_the_catalog_sets_partition_it_as_documented():
     assert len(sets["full-eval"]) == 26
     base = {n for n, e in entries.items() if e["category"] == "base"}
     assert base == {"lmeval-base-core"}
-    assert set(entries) - set(sets["full-eval"]) == {"judged-salad-refusal"} | opt_in | base
+    assert (
+        set(entries) - set(sets["full-eval"])
+        == {"judged-salad-refusal"} | opt_in | base
+    )
     # base-eval is the pretrain recipes' screen: the base entries plus the
     # likelihood-scored ones of full-eval, so it is not a themed set.
     assert base <= set(sets["base-eval"])

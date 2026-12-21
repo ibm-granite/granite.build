@@ -737,9 +737,7 @@ def test_every_must_expand_to_a_rung(tmp_path, key):
 
 
 def test_full_rungs_must_be_inside_the_expansion(tmp_path):
-    with pytest.raises(
-        Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"
-    ):
+    with pytest.raises(Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"):
         _render_text(
             tmp_path, EVAL_RUNGS="every", FULL_EVAL_RUNGS="15000", **_EVERY_RUN
         )
@@ -980,9 +978,9 @@ def test_every_template_name_resolves(tmp_path):
     # `_` is the throwaway in `set _ = X.append(...)`; its first set is inside a loop,
     # so the static analysis reports it, though every render defines it.
     undefined = _template_names() - known - _RETIRED_SITE_KEYS - {"_"}
-    assert all(
-        "_must_" in name or "_needs_" in name for name in undefined
-    ), sorted(undefined)
+    assert all("_must_" in name or "_needs_" in name for name in undefined), sorted(
+        undefined
+    )
     # ... and every one of them is reachable, i.e. the trick works at all.
     assert undefined
 
@@ -1358,7 +1356,9 @@ def test_base_eval_is_the_catalogs_screen_for_a_base_model():
 
 
 def test_no_eval_target_without_eval_rungs(tmp_path):
-    targets = _targets(_render(tmp_path, EXPORT_RUNGS="10000", SCREEN_EVALS="base-eval"))
+    targets = _targets(
+        _render(tmp_path, EXPORT_RUNGS="10000", SCREEN_EVALS="base-eval")
+    )
     assert not [t for t in targets if _BENCHMARK.match(t)]
 
 
@@ -1369,7 +1369,9 @@ def test_a_train_only_run_needs_no_catalog_layer(tmp_path):
 
 def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
     with pytest.raises(Exception, match="must_have_the_catalog_layer"):
-        _render_text(tmp_path, catalog=False, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval")
+        _render_text(
+            tmp_path, catalog=False, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval"
+        )
 
 
 def test_an_eval_rung_must_pick_an_eval(tmp_path):
@@ -1379,7 +1381,9 @@ def test_an_eval_rung_must_pick_an_eval(tmp_path):
         _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="")
 
 
-def test_screen_evals_run_every_eval_rung_and_full_eval_set_only_the_full_ones(tmp_path):
+def test_screen_evals_run_every_eval_rung_and_full_eval_set_only_the_full_ones(
+    tmp_path,
+):
     targets = _targets(
         _render(
             tmp_path,
@@ -1398,12 +1402,17 @@ def test_screen_evals_run_every_eval_rung_and_full_eval_set_only_the_full_ones(t
 def test_full_eval_rungs_must_be_eval_rungs(tmp_path):
     with pytest.raises(Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"):
         _render_text(
-            tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval", FULL_EVAL_RUNGS="20000"
+            tmp_path,
+            EVAL_RUNGS="10000",
+            SCREEN_EVALS="base-eval",
+            FULL_EVAL_RUNGS="20000",
         )
 
 
 def test_an_unknown_eval_name_fails_the_render(tmp_path):
-    with pytest.raises(Exception, match="SCREEN_EVALS_must_name_EVAL_SETS_or_EVAL_CATALOG"):
+    with pytest.raises(
+        Exception, match="SCREEN_EVALS_must_name_EVAL_SETS_or_EVAL_CATALOG"
+    ):
         _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-core")
 
 
@@ -1419,7 +1428,9 @@ def test_each_eval_reads_its_own_rungs_export(tmp_path):
 
 
 def test_results_ck_n_binds_exactly_its_rungs_evals(tmp_path):
-    targets = _targets(_render(tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval"))
+    targets = _targets(
+        _render(tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval")
+    )
     for n in (10000, 20000):
         bound = {
             spec["binding"].split(".")[0]
@@ -1529,7 +1540,9 @@ def test_every_shared_block_knob_is_a_parameter():
         block_start_string="<%",
         block_end_string="%>",
     )
-    used = meta.find_undeclared_variables(env.parse("".join(_shared_blocks(_BUILD).values())))
+    used = meta.find_undeclared_variables(
+        env.parse("".join(_shared_blocks(_BUILD).values()))
+    )
     outside = set(_SITE_KEYS) | set(_yaml(_CATALOG))
     knobs = {v for v in used if v.isupper() and "_must_" not in v} - outside
     # Set by the recipe's own preamble.
@@ -1593,7 +1606,9 @@ def test_the_cpu_targets_ask_for_no_gpu(tmp_path):
 
 _ORG = "example-org"
 # A path may hold gbserver's `{{ run_metadata.build_id }}`, spaces and all.
-_MARKER = re.compile(r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:((?:\{\{[^}]*\}\}|[^\"\s])+)")
+_MARKER = re.compile(
+    r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:((?:\{\{[^}]*\}\}|[^\"\s])+)"
+)
 
 
 def _pushes(rendered):

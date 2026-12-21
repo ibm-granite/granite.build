@@ -57,7 +57,9 @@ def test_uv_and_python_pinned_to_exact_versions():
     # uv is a build stage, bind-mounted into the RUNs that use it, never copied in
     assert "FROM ghcr.io/astral-sh/uv:${UV_VERSION}@${UV_DIGEST} AS uv" in _DOCKERFILE
     first_from = _DOCKERFILE.index("\nFROM ")
-    assert "ARG UV_VERSION=" in _DOCKERFILE[:first_from], "a FROM reads only global ARGs"
+    assert (
+        "ARG UV_VERSION=" in _DOCKERFILE[:first_from]
+    ), "a FROM reads only global ARGs"
     assert "ARG UV_DIGEST=" in _DOCKERFILE[:first_from], "a FROM reads only global ARGs"
 
 

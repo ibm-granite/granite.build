@@ -416,11 +416,14 @@ the lm-engine config against a golden fixture captured from the Ansible role
 this recipe replaces, and the export step's parity check. On a SLURM cluster, the
 single-node smoke (`smoke.yaml`) has run the data check, training, the exports
 and the Hugging Face pushes, reading both a local Arrow corpus and a COS-streamed
-one. Not yet run there:
+one. With the evals added, it has run `lmeval-base-core` on both rungs, and
+`pretrain-eval` has rescored those exports through `results-ckN`,
+`results-combined` and `push-evals`. Not yet run there:
 
-- **The eval targets.** No eval target of this recipe has run on a cluster yet;
-  they are distill's targets, which have, but `lmeval-base-core` (`mode=base`
-  against a from-scratch export) has not (its catalog `status` is `verify`).
+- **The other catalog entries** on a pretrain export. They are distill's
+  targets, which have run, but only `lmeval-base-core` has scored a
+  from-scratch model; `lmeval-mmlu` needs a model trained past 1024 tokens of
+  context.
 - The first multi-node run is the test of whether NCCL goes over InfiniBand
   or falls back to sockets: run with `NCCL_DEBUG=INFO` and check that it
   reports `NET/IB` rather than `NET/Socket`.
