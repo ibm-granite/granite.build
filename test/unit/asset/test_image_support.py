@@ -600,6 +600,7 @@ PUBLISHED = sorted(
         "steps/eval/images/base/gpu/Dockerfile",
         "steps/train/distill/images/cpu/Dockerfile",
         "steps/train/distill/images/gpu/Dockerfile",
+        "steps/train/lm-engine/Dockerfile.gpu",
         "steps/train/fms-hf-tuning/skypilot/Dockerfile",
         "steps/train/hf-peft-sft/skypilot/Dockerfile",
         "steps/train/openinstruct-sft/skypilot/Dockerfile",
@@ -655,7 +656,7 @@ def test_image_support_license_is_the_repo_license():
 
 
 def test_every_published_image_writes_licenses():
-    assert len(PUBLISHED) == 30
+    assert len(PUBLISHED) == 31
     assert sorted(str(p.relative_to(REPO_ROOT)) for p in _dockerfiles()) == PUBLISHED
 
 
@@ -821,6 +822,7 @@ _BUILDS = [
             "steps/train/distill/images/cpu/Dockerfile",
         ],
     ),
+    ("steps/train/lm-engine", ["image"], ["steps/train/lm-engine/Dockerfile.gpu"]),
     ("autotunex", ["publish-base-image"], ["autotunex/docker/cuda-base/Dockerfile"]),
 ]
 

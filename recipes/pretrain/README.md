@@ -8,25 +8,25 @@ other parametrization.
 
 | Path | What it is |
 |---|---|
-| [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the evals, the roll-up and the optional Hugging Face pushes. |
+| [`pretrain/build.yaml`](pretrain/build.yaml) | The recipe: corpus check, training, the checkpoint ladder, the exports, the benchmark evals with their results checks, and the optional Hugging Face pushes. |
 | [`pretrain/parameters.yaml`](pretrain/parameters.yaml) | The experiment's knobs — 113 of them, in 19 groups. Every model knob is an upper-cased knob of the training step's `render_config.DEFAULT_KNOBS`. |
 | [`pretrain/smoke.yaml`](pretrain/smoke.yaml) | A layer that shortens a run to 4 optimizer steps on one 2-GPU node. |
 | [`pretrain/models/165m-sp-768x17.yaml`](pretrain/models/165m-sp-768x17.yaml) | A layer: a 165M standard-parametrization model (768 x 17), instead of the 350M muP default. |
-| [`pretrain-eval/`](pretrain-eval/) | The eval half alone, pointed at exports a previous run wrote. |
+| [`pretrain-eval/`](pretrain-eval/) | The evals alone, pointed at exports a previous run wrote (`EXPORTS=<rung>=<uri>,...`). |
 | [`cos-manifest/`](cos-manifest/) | One CPU job that builds the manifest a COS-streaming run reads as its corpus (see [Streaming from COS](#streaming-from-cos)). |
-| [`site.example.yaml`](site.example.yaml) | The recipes' own site keys (partitions, images, roots, the corpus, the tokenizer), all with fake values. The cluster itself is the space's templated `skypilot-slurm` environment. |
-| [`report.py`](report.py) | The roll-up: one results table per rung. The `eval-combined` target ships this file inline. |
+| [`site.example.yaml`](site.example.yaml) | The recipes' own site keys (partitions, the training image, the output root, the corpus, the tokenizer), all with fake values. The cluster itself is the space's templated `skypilot-slurm` environment. |
 
 The steps the recipe runs live in [`steps/train/lm-engine/`](../../steps/train/lm-engine/)
 (the image, the pretraining step and the export step) and
-[`steps/eval/<family>/`](../../steps/eval/) (the benchmarks: one step per
-granite-evals family, `lmeval` by default; see [Choosing the evals](#choosing-the-evals)).
+[`steps/eval/<family>/`](../../steps/eval/) (the benchmarks). The evals are the
+distill recipes' protocol, from the post-training recipes' eval catalog; see
+[Benchmark evals](#benchmark-evals).
 
 ## The graph
 
 ```
-data-check ──▶ train ──▶ export-N ──▶ eval-<entry>-ckN ──▶ eval-combined ──▶ push-evals
-   (CPU)    (multi-node    (CPU)           (1 GPU)             (CPU)            (CPU)
+data-check ──▶ train ──▶ export-N ──▶ eval-<entry>-ckN ──▶ results-ckN ──▶ results-combined ──▶ push-evals
+   (CPU)    (multi-node    (CPU)           (1 GPU)            (CPU)            (CPU)              (CPU)
                 GPU)          │
                               └──▶ push-N
                                     (CPU)
@@ -52,11 +52,10 @@ gbserver dispatches work on rung N while training continues.
 | `data-check` | always |
 | `train` | always |
 | `export-N` | N is in `EXPORT_RUNGS` **or** `EVAL_RUNGS` |
-| `eval-<entry>-ckN` | N is in `EVAL_RUNGS`, and `<entry>` is in `SCREEN_EVALS` — or N is in `FULL_EVAL_RUNGS`, which runs the whole `EVAL_CATALOG` |
-| `gen-<entry>-ckN` | as `eval-<entry>-ckN`, for an entry with `split: true`: the GPU half, which `eval-<entry>-ckN` then scores on a CPU |
-| `eval-combined` | any `eval-` target exists |
+| `eval-<entry>-ckN` (and `eval-<entry>-ckN-generate` for a split entry), `results-ckN` | N is in `EVAL_RUNGS`, and `SCREEN_EVALS` — or, for N in `FULL_EVAL_RUNGS`, `FULL_EVAL_SET` — names `<entry>` |
+| `results-combined` | any `results-ckN` exists |
 | `push-N` | `export-N` exists and `HF_PUSH_ORG` is set |
-| `push-evals` | `eval-combined` exists and `HF_PUSH_ORG` is set |
+| `push-evals` | `results-combined` exists and `HF_PUSH_ORG` is set |
 
 The two rung lists are a **union**, not a subset: an eval rung implies an export
 rung, because an eval scores a Hugging Face directory. Naming a rung in both
@@ -84,57 +83,52 @@ Once per cluster:
    (`$GB_HOME/local-space`), and every recipe's `parameters.yaml` defaults
    `ENVIRONMENT_URI` to the space's `SKYPILOT_SLURM_ENVIRONMENT_URI` variable,
    which points there. The environment names the cluster; the recipe never does.
-   Add `HF_ENTERPRISE_ORGS=<org>` to push to an Enterprise org (see
-   [Publishing to Hugging Face](#publishing-to-hugging-face)). Start gbserver on
-   that space: `gbserver standalone --space-dir ~/.granite.build/local-space`. Its
-   `space.yaml` lists the overlay first, then the checkout that rendered it, so the
-   overlay's hf store wins; plain `gbserver standalone` uses
-   `configurations/spaces/local`, which lists the overlay last, so an Enterprise
-   org marked there does not apply. The script writes `space.yaml` only when there
-   is none, and warns when an existing one names another checkout or lacks
-   `SKYPILOT_SLURM_ENVIRONMENT_URI`: move it aside and render again.
 2. Fill in the recipes' own site values. Copy
    [`site.example.yaml`](site.example.yaml) to a private place and fill in your
-   own values: the partitions and the cache the targets name (the same values as
-   in your parameter file), the GPU models, `NCCL_ENV`, the images, the roots,
-   the corpus with its format, and the tokenizer. You may split it into layers
+   own values: the partitions the targets name (`CPU_PARTITION` the same value as
+   in your parameter file), the GPU models, `NCCL_ENV`, the training image, the
+   output root, the corpus with its format, and the tokenizer. You may split it into layers
    (for example the cluster's facts, then a corpus layer), passed in order; the
    layers must not share a key. Keep them out of this repository.
 3. Build the images and push them to a registry the cluster can pull from.
    The training image: `make -C steps/train/lm-engine image check-image
-   publish-image REGISTRY=...`, pinned as `LME_IMAGE`. The eval images are one
-   per granite-evals family the catalog uses, pinned under `EVAL_IMAGES` (see
-   [Choosing the evals](#choosing-the-evals)); the published ones are on
-   `quay.io/granitebuild`, and `make -C steps/eval image-lmeval
-   publish-image-lmeval REGISTRY=...` builds the lmeval one yourself. Pin every
-   image by tag or digest, never `latest`.
+   publish-image REGISTRY=...`, pinned as `LME_IMAGE` by tag or digest, never
+   `latest`. The eval images are the catalog's public pins (`EVAL_IMAGES` in
+   [`eval-catalog.yaml`](../post-training/eval-catalog.yaml)); there is nothing to
+   build for them.
 
 ## Running it
 
-The site file (or its layers, in order) always comes first among the `--param-file`s.
-Give every run its own
-`RUN_NAME`, with a timestamp: `RUN_DIR` is `WORKDIR_ROOT/EXP/RUN_NAME`, and two
-builds may not register one artifact URI — the second target reports SUCCESS
-with an empty output list, and everything downstream of it waits forever.
+The site file (or its layers, in order) always comes first among the
+`--param-file`s, and the eval catalog after it whenever a rung is evaluated.
+`RUN_NAME` is required: every output lives under
+`RUN_DIR = WORKDIR_ROOT/RUN_NAME/<build id>`, so a re-run never collides with an
+earlier build's artifact URIs. `EXP` is the lm-engine experiment name only; it
+names no directory.
 
-**Smoke: the whole graph in GPU-minutes.** Run this first on a new cluster.
+**Smoke: the training graph in GPU-minutes.** Run this first on a new cluster.
 
 ```bash
 gb build start -f recipes/pretrain/pretrain/build.yaml \
   --param-file <site.yaml> \
   --param-file recipes/pretrain/pretrain/smoke.yaml \
-  --param RUN_NAME=smoke-$(date +%Y%m%d-%H%M)
+  --param RUN_NAME=smoke
 ```
 
-**A full run with a ladder.** Rungs every 10,000 steps, the screening evals on
-each, the whole catalog on the last:
+Add the evals to it with `--param-file recipes/post-training/eval-catalog.yaml
+--param EVAL_RUNGS=2,4 --param SCREEN_EVALS=base-eval --param LIMIT=8`.
+
+**A full run with a ladder.** Rungs every 10,000 steps, the base-model screen on
+each eval rung, the whole catalog on the last:
 
 ```bash
 gb build start -f recipes/pretrain/pretrain/build.yaml \
   --param-file <site.yaml> \
-  --param RUN_NAME=run-$(date +%Y%m%d-%H%M) \
+  --param-file recipes/post-training/eval-catalog.yaml \
+  --param RUN_NAME=run1 \
   --param EXPORT_RUNGS=10000,20000,40000,80000,120000 \
   --param EVAL_RUNGS=20000,40000,80000,120000 \
+  --param SCREEN_EVALS=base-eval \
   --param FULL_EVAL_RUNGS=120000
 ```
 
@@ -143,32 +137,23 @@ the cost: it launches rungs x screened entries eval jobs (a split entry is two),
 which at the defaults is twelve rungs' worth. A `SAVE_INTERVAL` past
 `NUM_TRAINING_STEPS` leaves `every` with no rung, and fails the render
 (`every_must_expand_to_at_least_one_rung_SAVE_INTERVAL_is_past_NUM_TRAINING_STEPS`)
-rather than training a run that evaluates nothing.
+rather than training a run that evaluates nothing. An `EVAL_RUNGS` rung that
+picks no eval fails it too (`EVAL_RUNGS_must_pick_an_eval_with_SCREEN_EVALS_or_FULL_EVAL_RUNGS`).
 
-**Score exports that already exist.** No training, no export; one CPU job per
-rung adopts the existing directory, then the same evals and the same roll-up
-run. Use a new `RUN_NAME`: the results of a re-score are new artifacts.
+**Score exports that already exist.** No training, no export: `pretrain-eval`
+is `distill-eval`'s front end on the same eval targets. `EXPORTS` maps each rung
+to its exported model (`env:///<path>` or `hf://...`); `SCREEN_EVALS` and
+`FULL_EVAL_RUNGS` pick as above, or `EVALS=<rung>:<names>;...` names each rung's
+evals outright.
 
 ```bash
 gb build start -f recipes/pretrain/pretrain-eval/build.yaml \
   --param-file <site.yaml> \
-  --param EXP=<the run's EXP> \
-  --param EXPORT_DIR=<WORKDIR_ROOT>/<EXP>/<run>/export \
-  --param RUNGS=20000,40000 \
-  --param RUN_NAME=rescore-$(date +%Y%m%d-%H%M)
+  --param-file recipes/post-training/eval-catalog.yaml \
+  --param RUN_NAME=rescore1 \
+  --param EXPORTS=20000=env://<run dir>/export/ckpt_20000/hf,40000=env://<run dir>/export/ckpt_40000/hf \
+  --param SCREEN_EVALS=base-eval
 ```
-
-`RUNGS=every` scores the whole ladder, but it needs `--param SAVE_INTERVAL=...`
-and `--param LAST_RUNG=...` too: the render runs on your machine and cannot list
-`EXPORT_DIR` on the cluster, so the series is `SAVE_INTERVAL`, 2 x
-`SAVE_INTERVAL`, ..., `LAST_RUNG`, and `LAST_RUNG` must be a multiple of
-`SAVE_INTERVAL`. A rung of the series that was never exported fails its own
-`export-N` adopt target, which names it. The render refuses a rung that is not a
-positive number of optimizer steps (`RUNGS_must_be_positive_optimizer_steps`),
-and, for `every`, a `SAVE_INTERVAL` or `LAST_RUNG` that is not a positive
-integer (`SAVE_INTERVAL_must_be_a_positive_integer`,
-`LAST_RUNG_must_be_a_positive_integer`) or a `LAST_RUNG` off the grid
-(`LAST_RUNG_must_be_a_positive_multiple_of_SAVE_INTERVAL`).
 
 **A different architecture.** Layer a model file, and put `smoke.yaml` last if
 you want both:
@@ -178,133 +163,48 @@ gb build start -f recipes/pretrain/pretrain/build.yaml \
   --param-file <site.yaml> \
   --param-file recipes/pretrain/pretrain/models/165m-sp-768x17.yaml \
   --param-file recipes/pretrain/pretrain/smoke.yaml \
-  --param RUN_NAME=sp165m-$(date +%Y%m%d-%H%M)
+  --param RUN_NAME=sp165m
 ```
 
-A list or a mapping — `EVAL_CATALOG`, `KERNELS`, `NCCL_ENV` —
-can only arrive in a `--param-file`. `--param KEY=VALUE` hands every value
-through as a string, so a list passed that way renders as the text of a list.
+A list or a mapping — `KERNELS`, `NCCL_ENV` — can only arrive in a
+`--param-file`. `--param KEY=VALUE` hands every value through as a string, so a
+list passed that way renders as the text of a list.
 
-## Choosing the evals
+## Benchmark evals
 
-`EVAL_CATALOG` is the one statement of what a rung is scored on, and the two
-recipes hold it equal. Each entry runs through one granite-evals family's step,
-`space://steps/eval/<family>`; `SCREEN_EVALS` names the entries every evaluated
-rung gets, and a `FULL_EVAL_RUNGS` rung gets the whole catalog. An entry is a
-mapping:
+The evals are the distill recipes' protocol, carried here as the same text (see
+the distill README's
+[Benchmark evals](../distill/README.md#benchmark-evals) for the full account):
+the entries, the sets and the image pins are the post-training recipes' eval
+catalog, [`recipes/post-training/eval-catalog.yaml`](../post-training/eval-catalog.yaml),
+which a build that picks an eval takes as a parameter layer after the site file.
 
-| Key | Default | What it sets |
-|---|---|---|
-| `name` | required | The target names (`eval-<name>-ckN`) and the results directory. Lower-case letters, digits and `-`; unique. |
-| `benchmark` | required | The benchmark id the family's step runs. |
-| `options` | `""` | The benchmark's own space-separated `key=value` options, verbatim. Only an `lm-eval` entry requires any: it must set `tasks=` and `mode=`, and may not use `mode=auto`. |
-| `family` | `lmeval` | The step, and the `EVAL_IMAGES` pins: one of `bfcl`, `bird`, `ifbench`, `judged`, `lmeval`, `mcpmark`, `nemoskills`, `officeqa`, `swebench`, `tau`, `tbench`. |
-| `split` | `false` | `true` generates on a GPU (`gen-<name>-ckN`) and scores on `CPU_PARTITION` (`eval-<name>-ckN`, sized by `EVAL_SCORE_CPUS` and `EVAL_SCORE_MEMORY`). Needs a `cpu` image; refused for `lmeval`, `mcpmark` and `tbench`, which have none and score inside generation. A YAML boolean, not a string. |
-| `image`, `image_cpu` | the family's pins | This entry's own GPU and CPU images. |
-| `dataset`, `dataset_revision` | the step's | The dataset the benchmark reads, and its pinned revision. |
-| `workers` | the step's | The benchmark's concurrency. |
-| `tool_call_parser` | the step's | vLLM's tool-call parser. |
-| `sandbox` | `false` | `true` gives the job an enroot cache under the run's eval directory, for benchmarks that run each task in a container. A YAML boolean, not a string. |
-| `secrets` | none | A list of space secret names (`[A-Z_][A-Z0-9_]*`), each handed to every target of the entry as an environment variable of the same name. |
+- **The protocol.** Every `EVAL_RUNGS` rung runs `SCREEN_EVALS`; a rung in
+  `FULL_EVAL_RUNGS` (which must be eval rungs) also runs `FULL_EVAL_SET` (default
+  `full-eval`). Names are catalog entries or sets; a rung runs the union, in
+  catalog order. `LIMIT` scores only the first N examples of each task.
+- **`base-eval` is the screen for a base model.** It holds the likelihood-scored
+  lm-eval entries: `lmeval-base-core` (hellaswag, arc, piqa, winogrande,
+  lambada, scored on `acc`) and `lmeval-mmlu` (5-shot). `lmeval-base-core` is in
+  the catalog's `base` category, which `full-eval` leaves out.
+- **Keep chat and agentic entries off a base model's screen.** Most of
+  `full-eval` prompts in chat or calls tools, which a from-scratch checkpoint has
+  no template for: such entries score near zero, and look like a result. Put
+  them on a final checkpoint, through `FULL_EVAL_RUNGS` or `pretrain-eval`.
+- **Green means results.** `results-ckN` binds only rung N's evals and runs
+  [`results.py`](../post-training/results.py) over them: each must have left a
+  real `results.json` under its own directory, naming its benchmark, with
+  `n > 0`. It writes `summary.csv` and `summary.md` under
+  `RUN_DIR/results/ckpt_N` and fails if any eval has no real result.
+  `results-combined` binds every `results-ckN` and writes one column per rung
+  under `RUN_DIR/results/combined`. A failed eval leaves its rung without a
+  table, and `results-combined` (and `push-evals`) never run.
+- **Where the evals write.** `RUN_DIR/evals/ckpt_N/<family>/<run name>`.
 
-A knob left out leaves the family step's default alone; the recipe emits only
-the keys an entry sets. A key that is set is emitted even when its value is
-`0` or `""`, so `workers: 0` and `tool_call_parser: ""` reach the step.
-
-The render cannot run the benchmark, so `options` are passed on unchecked.
-Options that make the score phase need a live model (`judge_model=self`, for
-one) fail only at score time, after generation has run -- and a split entry's
-score half has no model to serve.
-
-The families differ in what they need:
-
-| Family | `split` | Secrets | `sandbox` | `tool_call_parser` |
-|---|---|---|---|---|
-| `lmeval`, `mcpmark` | refused: no CPU image | | | |
-| `tbench` | refused: no CPU image | | yes | |
-| `bird`, `ifbench` | yes | | | |
-| `nemoskills` | yes | some benchmarks: `HF_TOKEN` (gated datasets: `gpqa`, `hle`, `flores200`, ...), `EVAL_JUDGE_API_KEY` (judge-graded: `arena-hard-v2`, `browsecomp`, ...), `ARTIFICIAL_ANALYSIS_API_KEY` (`critpt`) | some benchmarks: the code, tool and long-context ones (`human-eval*`, `mbpp*`, `livecodebench-v6`, `scicode`, `*-tools`, `browsecomp*`, `ruler-*`) | |
-| `officeqa` | yes | some benchmarks: `HF_TOKEN` (`officeqa-full`, `officeqa-pro`) | | |
-| `bfcl` | yes | | | yes |
-| `judged` | yes | `EVAL_JUDGE_API_KEY`, and `judge_base_url=` in `options` | some benchmarks: `gdpval`, `mcpatlas`, `profbench` | |
-| `tau` | yes | `EVAL_USER_API_KEY` (and `EVAL_JUDGE_API_KEY`), with `user_base_url=` and `judge_base_url=` in `options` | | yes |
-| `swebench` | yes | | yes | |
-
-The table is a guide to the families, not to any one benchmark: what a
-benchmark needs is in its standalone recipe. For the benchmark you add, copy
-its knobs -- `options`, `dataset`, `workers`, `sandbox` (where that recipe sets
-`sandbox_cache`) and `secrets` (its `env_name:` entries) -- from
-`recipes/evals/<family>/<benchmark>/skypilot/build.yaml`
-([`recipes/evals/`](../../recipes/evals/)). The judge and user-simulator
-endpoints are paid APIs: those secrets must exist in the space before the run.
-Four worked entries:
-
-```yaml
-EVAL_CATALOG:
-  # lm-eval, unsplit: likelihood scoring on one GPU.
-  - name: base-core
-    benchmark: lm-eval
-    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base metric=acc"
-  # nemoskills, split: the GPU generates, a CPU grades.
-  - name: math-500
-    family: nemoskills
-    benchmark: math-500
-    options: ""
-    split: true
-  # judged: a paid judge grades the answers.
-  - name: multi-challenge
-    family: judged
-    benchmark: multi-challenge
-    options: "judge_base_url=https://judge.example.invalid/v1"
-    split: true
-    secrets: [EVAL_JUDGE_API_KEY]
-  # swebench: each task runs in an enroot sandbox.
-  - name: swebench-verified
-    family: swebench
-    benchmark: swebench-verified
-    options: ""
-    split: true
-    sandbox: true
-    workers: 8
-```
-
-Every family the catalog names needs a `gpu` pin in the site's `EVAL_IMAGES`,
-and a `cpu` pin too if any of its entries split:
-
-```yaml
-EVAL_IMAGES:
-  lmeval:
-    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
-  nemoskills:
-    gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
-    cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
-```
-
-The render checks the whole catalog, not only the screened entries, so a rung
-added to `FULL_EVAL_RUNGS` later cannot be what discovers a gap. It fails on:
-
-- a family outside the list
-  (`EVAL_CATALOG_family_must_be_a_granite_evals_family`);
-- an `EVAL_IMAGES` that is not a mapping of family to `{gpu, cpu}` pins
-  (`EVAL_IMAGES_must_map_each_family_to_its_gpu_and_cpu_pins`);
-- a family with no `gpu` pin and no `image`
-  (`EVAL_IMAGES_must_pin_a_gpu_image_for_every_family_the_catalog_uses`);
-- a `split` or `sandbox` that is not `true` or `false`
-  (`EVAL_CATALOG_split_and_sandbox_must_be_true_or_false`);
-- `split` on `lmeval`, `mcpmark` or `tbench`
-  (`EVAL_CATALOG_split_must_not_be_set_for_a_family_that_scores_in_generation`);
-- a split entry with no `cpu` pin and no `image_cpu`
-  (`EVAL_CATALOG_split_entries_must_have_a_cpu_image`);
-- a `secrets` that is not a list of environment variable names
-  (`EVAL_CATALOG_secrets_must_be_a_list_of_env_names`).
-
-**Keep chat and agentic families off a base model's screen.** `bfcl`, `tau`,
-`mcpmark`, `swebench`, `tbench`, `officeqa`, `judged` and most `nemoskills`
-benchmarks prompt in chat or call tools, which a from-scratch checkpoint has no
-template for: they score near zero, and look like a result. Their prompts are
-also long, and can exceed a short `SEQ_LEN`. Keep them out of `SCREEN_EVALS`
-and put them on the rungs of an instruction-tuned continuation, or on a final
-checkpoint, through `FULL_EVAL_RUNGS` or `pretrain-eval`.
+The shared text sits between `# >>> shared eval protocol` / `# >>> shared eval
+targets` markers in all four builds (`pretrain`, `pretrain-eval`, `distill`,
+`distill-eval`); the tests hold the copies equal and the rendered targets equal
+to distill's. Change one, then copy it to the other three.
 
 ## Publishing to Hugging Face
 
@@ -315,8 +215,8 @@ secret that can write there. With it set, each run publishes to private repos:
 - **One model repo per run**, `<HF_PUSH_ORG>/<repo>`, with each exported rung
   under `ckpt_<N>/` on `main`. `<repo>` is `HF_PUSH_REPO`, or `<EXP>-<RUN_NAME>`
   when that is empty.
-- **One dataset repo for the eval roll-up**, `<HF_PUSH_ORG>/<repo>-evals`,
-  holding `summary.csv`, `per_task.csv` and `summary.md`. `pretrain-eval` pushes
+- **One dataset repo for the results**, `<HF_PUSH_ORG>/<repo>-evals`, holding
+  `results-combined`'s `summary.csv` and `summary.md`. `pretrain-eval` pushes
   this one too, under its own `RUN_NAME` unless `HF_PUSH_REPO` names the
   training run's repo.
 
@@ -326,14 +226,11 @@ a resource group, so the repos have to be created in it. Two settings do that:
 - `HF_RESOURCE_GROUP_ID` in the site file: the group's id, not its name (the
   Hub has no lookup by name for a non-admin token). Every push output then
   carries it as `store_push.config.hf.resource_group_id`.
-- The org in the space's hf store `enterprise_organizations`, or gbserver
-  refuses the pin. To mark it in your space alone, without naming it in the
-  public `store.yaml`, render the environments with
-  `make templated-envs ENV_PARAMS_DIR=<dir> HF_ENTERPRISE_ORGS=<org>` (several orgs
-  space-separated). That writes an extended copy of the store to the home space's
-  overlay, and it stays there until removed by hand. Run gbserver with
-  `--space-dir ~/.granite.build/local-space` (see [Setup](#setup)): the default
-  space lists the overlay after the checkout's assets, so the public store wins there.
+- The org in the hf store's `enterprise_organizations`, or gbserver refuses
+  the pin. The store the space resolves is the checkout's
+  `configurations/assets` copy: the GB-home assets are listed after it, so a
+  per-user store there does not override it. Until there is a per-space way to
+  mark an org, add it to the store gbserver runs with.
 
 To check a token before a run, `https://huggingface.co/api/whoami-v2` shows its
 role (`write`, or fine-grained scopes). The org role it lists can stay `read`,
@@ -371,38 +268,9 @@ gb build restart <build-id>
 ```
 
 To continue a run in a **new** build, point `RESUME_FROM_CHECKPOINT_DIR` at the
-old run's `train` directory. The recipe seeds the new run from it and then
+old run's `train` directory (`WORKDIR_ROOT/<RUN_NAME>/<old build id>/train`). The recipe seeds the new run from it and then
 ignores it, so once the new run has written a checkpoint of its own it resumes
 from that instead.
-
-## Reading the results
-
-Each eval target writes one `results.json` under
-`EVAL_ROOT/EXP/RUN_NAME/ckpt_<N>/<entry>/`. `eval-combined` joins them into
-`report/`:
-
-- `summary.csv` — one row per rung, one column per entry, the cell being that
-  run's headline value.
-- `per_task.csv` — long form: rung, entry, task, metric, value, n. An lm-eval
-  task is one row, in the metric it was scored on.
-- `summary.md` — the same headline table, the metric each entry is measured in,
-  and a Notes section listing every gap and oddity. A cell marked `(?)` has a
-  note: the `results.json` names a benchmark other than the one its entry runs
-  (a crashed eval can leave a sibling's file behind), or the headline averages
-  tasks scored on different metrics -- give the entry one `metric=` or split it.
-
-Nothing in the roll-up fails on missing data: a missing or unreadable
-`results.json` is an empty cell and a note. That matters because a failed eval
-target leaves the rest of the ladder worth reading. To run the roll-up by hand
-over a tree of results, use [`report.py`](report.py) directly:
-
-```bash
-python report.py <EVAL_ROOT>/<EXP>/<RUN_NAME> --benchmark base-core=lm-eval
-```
-
-`--benchmark ENTRY=BENCHMARK` (repeatable) names what an entry runs when that is
-not the entry's own name; `eval-combined` passes one per catalog entry. Without
-it, a `results.json` is checked against its directory's name.
 
 ## What the cluster owns
 
@@ -412,9 +280,10 @@ disjoint, and a second scans every file here for a real cluster's names. The
 templated environment supplies the SLURM side: the cluster, account and QOS, the
 GPU constraint, the shared workdir, the container mounts, the image cache, the
 Hugging Face cache and the login hosts. The site file supplies what the targets
-name (`CPU_PARTITION`, `EVAL_PARTITION`, `HF_CACHE_PATH`, the same values as the
-environment's parameter file), the GPU models, the fabric, the images, the two
-roots (`WORKDIR_ROOT`, `EVAL_ROOT`), the corpus and the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
+name (`CPU_PARTITION`, the same value as the environment's parameter file, and
+`EVAL_PARTITION`), the GPU models (`GPU_ACCELERATOR`, `EVAL_ACCELERATOR`), an
+optional warm Hugging Face cache for the evals (`EVAL_HF_HOME`), the fabric, the
+training image, the output root (`WORKDIR_ROOT`), the corpus and the tokenizer. The corpus and the tokenizer are URIs, `DATASET_URI` and
 `TOKENIZER_URI` (`env:///<path>` on the shared filesystem), because they are
 target inputs: `data-check` and `train` declare both, and every `export-N`
 declares the tokenizer, so a build's lineage records what each checkpoint was
@@ -426,27 +295,25 @@ The old keys `DATASET_PATH` and `TOKENIZER_NAME` fail the render.
 The `COS_*` keys are for streaming the corpus from object storage instead; see
 [Streaming from COS](#streaming-from-cos).
 
-Each target lands on its own partition:
+Each target lands on its own partition, named as `launcher_config.resources.zone`
+as in the distill recipes; no target passes sbatch options:
 
-| Target | Partition | Environment-wide GPU constraint |
-|---|---|---|
-| `data-check`, `export-N`, `eval-combined`, `push-N`, `push-evals` (and `pretrain-eval`'s adopt targets, roll-up and push, and `cos-manifest`'s `manifest`) | `CPU_PARTITION` | no |
-| `train` | the environment's default (GPU) partition | yes |
-| `eval-<entry>-ckN` of an unsplit entry, `gen-<entry>-ckN` | `EVAL_PARTITION` | yes |
-| `eval-<entry>-ckN` of a `split` entry (the scoring half) | `CPU_PARTITION` | no |
+| Target | Partition |
+|---|---|
+| `data-check`, `export-N`, `push-N`, `results-ckN`, `results-combined`, `push-evals` (and `cos-manifest`'s `manifest`) | `CPU_PARTITION` |
+| `train` | the environment's default (GPU) partition |
+| `eval-<entry>-ckN` of an unsplit entry, `eval-<entry>-ckN-generate` | `EVAL_PARTITION`, with one `EVAL_ACCELERATOR` |
+| `eval-<entry>-ckN` of a `split` entry (the scoring half) | `CPU_PARTITION`, unless the entry's grader serves a judge model |
 
-`EVAL_PARTITION` may be preemptable: the build retries a preempted eval, and
-each entry writes to its own `output_dir`. The evals keep the environment-wide
-GPU constraint (`GPU_CONSTRAINT` in its parameter file), so `EVAL_PARTITION` must
-have nodes with that feature, and `EVAL_ACCELERATORS` must be the GPU model the
-constraint pins. To give the eval lane its own QOS, set `EVAL_PARTITION` and
-`EVAL_QOS` in the parameter file too.
+The environment scopes its GPU constraint to its GPU partition, so the CPU
+targets need no override. `EVAL_PARTITION` may be preemptable: the build retries
+a preempted eval, and each entry writes to its own directory.
 
 Steps run in containers (Pyxis) and see only the environment's `CONTAINER_MOUNTS`
-and `CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_ROOT`, `HF_CACHE_PATH`,
-the paths of an `env://` `DATASET_URI` and `TOKENIZER_URI` — must sit under
-one of them. `NCCL_ENV` holds only the fabric's facts (HCAs, interfaces);
-`NCCL_DEBUG`, `NCCL_DEBUG_SUBSYS` and `NCCL_TIMEOUT` are recipe parameters.
+and `CLUSTER_WORKDIR`, so every path — `WORKDIR_ROOT`, `EVAL_HF_HOME`, the paths
+of an `env://` `DATASET_URI` and `TOKENIZER_URI` — must sit under one of them.
+`NCCL_ENV` holds only the fabric's facts (HCAs, interfaces); `NCCL_DEBUG`,
+`NCCL_DEBUG_SUBSYS` and `NCCL_TIMEOUT` are recipe parameters.
 
 ### Streaming from COS
 
@@ -541,23 +408,16 @@ Nothing sweeps those yet; remove them by hand.
 
 ## Not yet verified on a cluster
 
-Everything here is covered by unit tests — the renders, the two shared blocks,
+Everything here is covered by unit tests — the renders, the shared blocks,
 the lm-engine config against a golden fixture captured from the Ansible role
 this recipe replaces, and the export step's parity check. On a SLURM cluster, the
 single-node smoke (`smoke.yaml`) has run the data check, training, the exports
 and the Hugging Face pushes, reading both a local Arrow corpus and a COS-streamed
 one. Not yet run there:
 
-- **The eval targets.** The lmeval image they need, carrying the generic `lm-eval`
-  bridge ([`steps/eval/lmeval/src/generic.py`](../../steps/eval/lmeval/src/generic.py)),
-  is published (`quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b`, the
-  tag `recipes/evals/lmeval/hellaswag` runs), but no eval target of this recipe
-  has run on a cluster yet.
-- **Families other than `lmeval`** render, and a unit test checks every config
-  key the recipe emits for each family (one entry per family, every optional
-  knob set, split wherever the family has a CPU image) against that family
-  step's schema. That checks key names only, not values: none has run inside
-  this recipe, split or unsplit.
+- **The eval targets.** No eval target of this recipe has run on a cluster yet;
+  they are distill's targets, which have, but `lmeval-base-core` (`mode=base`
+  against a from-scratch export) has not (its catalog `status` is `verify`).
 - The first multi-node run is the test of whether NCCL goes over InfiniBand
   or falls back to sockets: run with `NCCL_DEBUG=INFO` and check that it
   reports `NET/IB` rather than `NET/Socket`.

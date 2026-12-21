@@ -27,6 +27,10 @@
 #   gb build start -f recipes/pretrain/pretrain/build.yaml \
 #     --param-file <site.yaml> --param RUN_NAME=run-$(date +%Y%m%d-%H%M)
 #
+# A build that evaluates a rung also takes the eval catalog layer after this file
+# (--param-file recipes/post-training/eval-catalog.yaml): the eval images are pinned
+# there, not here.
+#
 # Two rules this file exists to keep:
 #   * No path, image or cluster name in the recipes' parameters.yaml. A parameter
 #     is an experiment knob; a path is a site fact. A unit test holds the two sets
@@ -41,16 +45,17 @@
 # options (QOS) for them. Training runs on the environment's default zone, its
 # GPU_PARTITION, so that key is not needed here.
 # The CPU-only partition: this recipe's CPU-only targets (data check, manifest,
-# export, roll-up).
+# export, the CPU score halves, the results checks, the pushes).
 CPU_PARTITION: "cpu"
 # Partition for the per-rung eval targets (short, idempotent, retryable: a
 # preemptible one suits, the build retries a preempted eval). Give it its own QOS
 # with EVAL_PARTITION and EVAL_QOS in the parameter file. The evals keep the
 # environment's GPU constraint, so this partition must have nodes with that feature.
 EVAL_PARTITION: "gpu-preemptible"
-# The environment's Hugging Face cache (HF_CACHE_PATH in the parameter file): the
-# eval jobs read hf:// models from it.
-HF_CACHE_PATH: "/shared/gb/hfcache/"
+# Optional: a warm Hugging Face cache the eval jobs read benchmark datasets from,
+# under one of the environment's container mounts. Empty: each eval job downloads
+# into its own run directory.
+EVAL_HF_HOME: ""
 # The training nodes' GPU model as SkyPilot names it (with a GPU constraint, the
 # one it pins). The recipe appends ":<count>" (its GPUS_PER_NODE).
 GPU_ACCELERATOR: "A100"
@@ -66,30 +71,20 @@ NCCL_ENV:
 # ─── Recipe: accelerators ────────────────────────────────────────────
 # The GPU model one eval job asks for, as SkyPilot names it (the recipe appends ":1").
 # The evals keep the environment's GPU constraint, so this must be the model it pins.
-EVAL_ACCELERATORS: "A100"
+EVAL_ACCELERATOR: "A100"
 
 # ─── Recipe: images ──────────────────────────────────────────────────
 # The lm-engine pretraining image (steps/train/lm-engine/Dockerfile.gpu, built and
-# pushed to a registry this cluster can pull from) and the granite-evals images the
-# eval fan-out runs. Pin every image by tag or digest, never `latest`: a build that
-# resumes weeks later must run the same code.
+# pushed to a registry this cluster can pull from). Pin it by tag or digest, never
+# `latest`: a build that resumes weeks later must run the same code. The eval images
+# are the catalog layer's, one public pin per family.
 LME_IMAGE: "registry.example.org/example/lm-engine:0.1.0"
-# One pin per granite-evals family the catalog uses: `gpu` for every family, plus
-# `cpu` for a family whose entries split generate and score. A map, so it can only
-# come from a --param-file. The public pins live on quay.io/granitebuild; see each
-# recipes/evals/<family>/*/skypilot/parameters.yaml.
-EVAL_IMAGES:
-  lmeval:
-    gpu: "quay.io/granitebuild/steps/eval/lmeval/images/gpu:5c33354b"
-  # A catalog entry with `family: nemoskills` (and `split: true`) would need:
-  # nemoskills:
-  #   gpu: "quay.io/granitebuild/steps/eval/nemoskills/images/gpu:a3e62a3b"
-  #   cpu: "quay.io/granitebuild/steps/eval/nemoskills/images/cpu:a3e62a3b"
 
 # ─── Recipe: paths on the shared filesystem ──────────────────────────
-# Where runs are written, and where evals are written.
+# The shared root of every output: a build writes under
+# WORKDIR_ROOT/RUN_NAME/<build id> (train, exports, evals, results). It must sit
+# under one of the environment's container mounts.
 WORKDIR_ROOT: "/shared/pretrain"
-EVAL_ROOT: "/shared/pretrain-evals"
 
 # ─── Recipe: the corpus ──────────────────────────────────────────────
 # The tokenized corpus and the tokenizer that produced it. Both are site facts:

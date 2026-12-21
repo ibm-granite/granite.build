@@ -53,7 +53,12 @@ def test_uv_and_python_pinned_to_exact_versions():
     # not just "3.12": the flash-attn wheel is cp312-only and the patch release must
     # not float between builds
     assert re.fullmatch(r"3\.12\.\d+", _arg("PYTHON_VERSION"))
-    assert "COPY --from=ghcr.io/astral-sh/uv:${UV_VERSION}" in _DOCKERFILE
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", _arg("UV_DIGEST"))
+    # uv is a build stage, bind-mounted into the RUNs that use it, never copied in
+    assert "FROM ghcr.io/astral-sh/uv:${UV_VERSION}@${UV_DIGEST} AS uv" in _DOCKERFILE
+    first_from = _DOCKERFILE.index("\nFROM ")
+    assert "ARG UV_VERSION=" in _DOCKERFILE[:first_from], "a FROM reads only global ARGs"
+    assert "ARG UV_DIGEST=" in _DOCKERFILE[:first_from], "a FROM reads only global ARGs"
 
 
 def test_lm_engine_is_not_pip_installed():

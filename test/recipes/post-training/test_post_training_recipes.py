@@ -465,11 +465,16 @@ def test_the_catalog_sets_partition_it_as_documented():
     opt_in = {n for n, e in entries.items() if e.get("opt_in")}
     assert opt_in == {"olmes-gsm-symbolic"}
     assert len(sets["full-eval"]) == 26
-    assert set(entries) - set(sets["full-eval"]) == {"judged-salad-refusal"} | opt_in
+    base = {n for n, e in entries.items() if e["category"] == "base"}
+    assert base == {"lmeval-base-core"}
+    assert set(entries) - set(sets["full-eval"]) == {"judged-salad-refusal"} | opt_in | base
+    # base-eval is the pretrain recipes' screen: the base entries plus the
+    # likelihood-scored ones of full-eval, so it is not a themed set.
+    assert base <= set(sets["base-eval"])
     themed = [
         n
         for s, m in sets.items()
-        if s not in ("full-eval", "smoke") and not s.startswith("opt-in-")
+        if s not in ("full-eval", "smoke", "base-eval") and not s.startswith("opt-in-")
         for n in m
     ]
     assert sorted(themed) == sorted(sets["full-eval"])

@@ -275,20 +275,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   volume or a tokenizer that disagrees with the model knobs fails in seconds rather than after
   the accelerators are held. Defaults are the granite-4 350M muP model; `pretrain/smoke.yaml`
   runs the whole graph in GPU-minutes on one 2-GPU node, and `pretrain-eval/` scores exports a
-  previous run wrote. With `HF_PUSH_ORG` set, each export and the eval roll-up are also pushed to
-  private Hugging Face repos as they finish (in the `HF_RESOURCE_GROUP_ID` resource group, for an
-  Enterprise org that `make templated-envs HF_ENTERPRISE_ORGS=<org>` marks in the home space;
-  `setup-templated-envs.sh` and `setup-local-space.sh` take `--hf-enterprise-org`). The recipes
+  previous run wrote (`EXPORTS=<rung>=<uri>,...`, as `distill-eval`). The benchmark evals are
+  the distill recipes' protocol and targets, carried as the same text (`SCREEN_EVALS`,
+  `FULL_EVAL_RUNGS`, `FULL_EVAL_SET`, `results-ckN`, `results-combined`), with entries from
+  `recipes/post-training/eval-catalog.yaml`, which gains a `base` category and a `base-eval`
+  set (`lmeval-base-core`, `lmeval-mmlu`) kept out of `full-eval`. `RUN_NAME` is required and
+  every output lives under `WORKDIR_ROOT/RUN_NAME/<build id>`. With `HF_PUSH_ORG` set, each
+  export and the combined results are also pushed to private Hugging Face repos as they finish
+  (in the `HF_RESOURCE_GROUP_ID` resource group, for an Enterprise org). The recipes
   run in the space's templated `skypilot-slurm` environment (their `parameters.yaml` default
   `ENVIRONMENT_URI` to `SKYPILOT_SLURM_ENVIRONMENT_URI`), and a private site file holds only
   their own keys (`site.example.yaml` lists them, with fake values); a test holds the site keys
   and the recipe parameters disjoint.
   `make scan-lock` (osv-scanner over the vendored lock, no build needed) and `make scan-image`
   (trivy) gate `publish-image`. The corpus and the tokenizer are target inputs (`DATASET_URI`,
-  `TOKENIZER_URI`), so the lineage records them. An `EVAL_CATALOG` entry may name any
-  granite-evals `family`, pinned per family in the site's `EVAL_IMAGES` (which replaces
-  `LMEVAL_IMAGE`), split into a GPU generate and a CPU score target with `split: true`, and
-  `EVAL_RUNGS=every` (`RUNGS=every` in `pretrain-eval`) scores each saved checkpoint.
+  `TOKENIZER_URI`), so the lineage records them. `EVAL_RUNGS=every` evaluates each saved
+  checkpoint. The lm-engine image is published like the other step images, with `/licenses`
+  and an attached SBOM, and does not ship uv.
 
 - **`lm-eval` generic benchmark bridge (#745)** — `benchmark: lm-eval` in the `lmeval` family
   runs any task or group the pinned lm-evaluation-harness knows, chosen by the recipe's

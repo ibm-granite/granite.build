@@ -14,7 +14,8 @@
 #   make image                                  build $(IMAGE_REF)
 #   make check-image                            run scripts/check-image.sh inside it
 #   make scan-image                             trivy the built image (run before publishing)
-#   make publish-image                          scan, then push (refuses to replace a tag)
+#   make publish-image                          scan, push (refuses to replace a tag), attach the SBOM
+#   make sbom-image                             attach the SBOM to an already pushed $(IMAGE_REF)
 #   make image IMAGE_VERSION=lme-a9c6e2b8-1     a release tag instead of the git SHA
 #   make test                                   the pin + patch tests (tests/)
 #   make print-image                            just print the ref
@@ -48,7 +49,7 @@
 #
 # SCANNING. scan-image catches before the push most of what quay.io's own scan reports,
 # so an image is not rejected at quay and then rebuilt. It runs trivy on the built image
-# (OS packages from the base and apt, the Python venv, the uv binary), saved to a tar so
+# (OS packages from the base and apt, the Python venv), saved to a tar so
 # no registry or daemon socket is needed. It prints the fixable HIGH and above findings
 # as a report and FAILS on a fixable one at SCAN_SEVERITY (default CRITICAL). Unfixable
 # findings never fail it. Accepted exceptions live in scan-ignore beside this file, one
@@ -60,6 +61,15 @@
 # publish-image runs scan-image first and pushes only if it passes, so an image is never
 # pushed unscanned. SKIP_SCAN=true (exactly `true`) skips it, e.g. to push an image you
 # scanned in this shell a minute ago.
+#
+# LICENSES AND SBOM (#948/#949). The image's last build step writes /licenses (the
+# project LICENSE, a NOTICE, the third-party license list and the extra notices) from a
+# Syft scan of the finished filesystem; the build mounts steps/scripts/image-support as
+# the `image-support` build context for it. After the push, publish-image attaches the
+# image's SPDX 2.3 SBOM to its registry digest with ../../scripts/publish-sbom.sh, as
+# steps/train/distill/Makefile does. A failure there fails the publish with the image
+# already pushed; `make sbom-image` retries just the SBOM. SKIP_SBOM=true (exactly
+# `true`) pushes without one.
 #
 # NO scan-lock/fix-locks HERE, unlike steps/train/distill. Those scan and constrain a
 # REPO-CONTROLLED images/<x>/uv.lock; this image has none -- it runs `uv sync --locked`
@@ -80,6 +90,9 @@ BUILD_ARGS    ?=
 
 HERE      := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 REPO_ROOT := $(abspath $(HERE)../../..)
+# The `image-support` build context the image's last step mounts: the /licenses
+# generator (see steps/scripts/image-support/finalize-image.sh).
+IMAGE_SUPPORT_DIR ?= $(REPO_ROOT)/steps/scripts/image-support
 VENV_DIR  ?= $(REPO_ROOT)/.venv
 # present / absent / unknown for an image ref (exit 0 / 1 / 2), shared with steps/common.mk.
 TAG_STATUS := sh $(REPO_ROOT)/steps/scripts/registry-tag-status.sh
@@ -108,6 +121,14 @@ OSV_IMAGE     ?= ghcr.io/google/osv-scanner:v2.7.1
 # and the uv image is distroless. Same digest as the recipes' REPORT_IMAGE.
 PYTHON_IMAGE  ?= docker.io/library/python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 SKIP_SCAN     ?= false
+# SBOM attachment after the push. SYFT_IMAGE, ORAS_IMAGE and SBOM_DIR are empty here so
+# publish-sbom.sh's own pins and default apply; set them to override.
+SKIP_SBOM     ?= false
+SYFT_IMAGE    ?=
+ORAS_IMAGE    ?=
+SBOM_DIR      ?=
+PUBLISH_SBOM   = DOCKER='$(DOCKER)' PLATFORM='$(PLATFORM)' SYFT_IMAGE='$(SYFT_IMAGE)' ORAS_IMAGE='$(ORAS_IMAGE)' SBOM_DIR='$(SBOM_DIR)' \
+	SCAN_CACHE='$(SCAN_CACHE)' sh $(REPO_ROOT)/steps/scripts/publish-sbom.sh
 # The uv that `scan-lock` exports the lock with, read out of Dockerfile.gpu so the two
 # cannot drift: a different uv can resolve a lock differently, and then the set that is
 # scanned is not the set that is installed.
@@ -118,17 +139,17 @@ LOCK_EXTRAS   ?= cuda
 
 PYTEST_ARGS ?=
 
-.PHONY: help image check-image scan-lock scan-image relock publish-image test check-patches print-image
+.PHONY: help image check-image scan-lock scan-image relock publish-image sbom-image test check-patches print-image
 
 help:
-	@echo "Targets: image, check-image, scan-lock, scan-image, relock, publish-image, test, check-patches, print-image"
+	@echo "Targets: image, check-image, scan-lock, scan-image, relock, publish-image, sbom-image, test, check-patches, print-image"
 	@echo "IMAGE_REF = $(IMAGE_REF)"
 
 print-image:
 	@echo "$(IMAGE_REF)"
 
 image:
-	$(DOCKER) build --platform $(PLATFORM) $(BUILD_ARGS) -f $(HERE)Dockerfile.gpu $(HERE) -t $(IMAGE_REF)
+	$(DOCKER) build --platform $(PLATFORM) $(BUILD_ARGS) --build-context image-support=$(IMAGE_SUPPORT_DIR) -f $(HERE)Dockerfile.gpu $(HERE) -t $(IMAGE_REF)
 
 # CPU-safe: imports, versions, and that the binaries the steps shell out to are there.
 check-image:
@@ -268,6 +289,16 @@ publish-image: $(if $(filter true,$(SKIP_SCAN)),,scan-image)
 		esac; \
 	fi
 	$(DOCKER) push $(IMAGE_REF)
+	@if [ "$(SKIP_SBOM)" = "true" ]; then \
+		echo "[lm-engine] SKIP_SBOM=true: $(IMAGE_REF) is published WITHOUT an SBOM; attach one later with 'make sbom-image'."; \
+	else \
+		$(PUBLISH_SBOM) '$(IMAGE_REF)' || { echo "[lm-engine] ERROR: $(IMAGE_REF) is pushed, but its SBOM was not attached (see above); retry with 'make sbom-image REGISTRY=$(REGISTRY) IMAGE_VERSION=$(IMAGE_VERSION)'." >&2; exit 1; }; \
+	fi
+
+# Attach the SBOM of an already published $(IMAGE_REF) to its digest, as publish-image
+# does after its push (a retry of that step).
+sbom-image:
+	@$(PUBLISH_SBOM) '$(IMAGE_REF)'
 
 # The pin tests are offline; test_patches.py clones lm-engine and skips without network.
 test:

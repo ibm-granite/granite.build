@@ -6,13 +6,17 @@
 
 The recipe is rendered the way ``gb build start`` renders it, through
 gbcli.utils.buildutil.apply_parameters, with its parameters layered: the recipe's
-parameters.yaml, then a site file, then --param overrides (ibm-granite/granite.build#665).
+parameters.yaml, then a site file, then the shared eval catalog
+(recipes/post-training/eval-catalog.yaml), then --param overrides
+(ibm-granite/granite.build#665).
 
 The site file is NOT in this repository -- it carries the cluster, its partitions,
 the image refs and the dataset and tokenizer paths. parameters.yaml holds the
 experiment and nothing else, so the tests supply a placeholder site layer built from
-``_SITE_KEYS`` and assert that the two key sets stay disjoint. Task 19 of the plan
-replaces the placeholder with ``recipes/pretrain/site.example.yaml``.
+``_SITE_KEYS`` and assert that the two key sets stay disjoint.
+
+The benchmark evals are the distill recipes' protocol, carried as the same text
+between marker comments; the tests below hold the text and the rendered targets equal.
 
 What is asserted is agreement between values a person would otherwise keep in step by
 hand: the 88 lm-engine knobs against ``render_config.DEFAULT_KNOBS``, the rung outputs
@@ -37,39 +41,38 @@ _PRETRAIN = _REPO / "recipes" / "pretrain"
 _RECIPE = _PRETRAIN / "pretrain"
 _BUILD = _RECIPE / "build.yaml"
 _PARAMS = _RECIPE / "parameters.yaml"
+_CATALOG = _REPO / "recipes" / "post-training" / "eval-catalog.yaml"
 _STEPS = _REPO / "steps"
 _RENDER_CONFIG = _STEPS / "train/lm-engine/pretrain/skypilot/src/render_config.py"
 
-# step_uri -> the file whose `config` is that step's schema. All are in use (the
-# eval step is space://steps/eval/<family>, one per family);
+# step_uri -> the file whose `config` is that step's schema.
 # test_every_step_uri_is_expected holds the set to exactly these.
+_SKYPILOT_STEPS = (
+    _REPO / "configurations" / "assets" / "environments" / "skypilot" / "steps"
+)
 _STEP_SCHEMAS = {
     "space://steps/train/lm-engine/pretrain": _STEPS
     / "train/lm-engine/pretrain/skypilot/step-template.yaml",
     "space://steps/train/lm-engine/export": _STEPS
     / "train/lm-engine/export/skypilot/step-template.yaml",
-    # The eval families an EVAL_CATALOG entry can name (its `family`): the steps/eval
-    # steps that share the granite-evals config contract.
+    # The eval families the shared catalog's entries name.
     **{
-        f"space://steps/eval/{t.parts[-3]}": t
-        for t in sorted((_STEPS / "eval").glob("*/skypilot/step-template.yaml"))
-        if "output_dir.j2" in t.read_text(encoding="utf-8")
+        f"space://steps/eval/{fam}": _SKYPILOT_STEPS / f"eval/{fam}/step.yaml"
+        for fam in ("bfcl", "judged", "lmeval", "nemoskills", "olmes", "unitxt")
     },
-    # The roll-up runs the built-in command step, whose schema is gbserver's own.
+    # The pushes and the results checks run the built-in command step.
     "space://steps/command": _REPO
     / "src/gbserver/builtins/steps/skypilot/command/step.yaml",
 }
 
 # Top-level step config keys every SkyPilot step reads through the shared monitor or
-# the launcher, not through its own schema. `zone` is the SLURM partition the
-# launcher falls back to when launcher_config.resources names none.
+# the launcher, not through its own schema.
 _GENERIC_CONFIG = {
     "poll_interval_seconds",
     "log_retrieval_interval_seconds",
     "log_retrieval_mode",
     "compute_config",
     "launcher_config",
-    "zone",
     # Read by the SkyPilot environment itself: the declared space secrets.
     "skypilot",
 }
@@ -100,15 +103,11 @@ _SITE_KEYS = {
     "COS_REGION": "example-region",
     "GPU_ACCELERATOR": "H100",
     "NCCL_ENV": {"NCCL_IB_HCA": "example_hca0,example_hca1"},
-    # The eval fan-out's site facts: one image pin per eval family, two filesystem
-    # roots and the accelerator model one eval GPU is asked for. None of them is an
-    # experiment knob, so none of them may sit in parameters.yaml.
-    "EVAL_IMAGES": {
-        "lmeval": {"gpu": "registry.example.org/my-team/granite-evals-lmeval:0.1.0"},
-    },
-    "EVAL_ROOT": "/shared/evals",
-    "HF_CACHE_PATH": "/shared/hf-cache",
-    "EVAL_ACCELERATORS": "H100",
+    # The evals' site facts, as the distill site file spells them: the HF cache the
+    # eval jobs share (empty: each job's own) and the GPU model one eval asks for.
+    # The image pins are the catalog layer's.
+    "EVAL_HF_HOME": "",
+    "EVAL_ACCELERATOR": "H100",
     # SLURM placement: the cluster layer's partitions. CPU targets run on
     # CPU_PARTITION, the per-rung evals on EVAL_PARTITION; train takes the
     # environment's default (GPU) partition.
@@ -167,27 +166,34 @@ def _layer(tmp_path, name, mapping):
     return path
 
 
-def _layered(tmp_path, *layers):
+def _layered(tmp_path, *layers, catalog=True):
     """Merge parameter files in order, later layers replacing a key whole.
 
-    Mirrors the layered --param-file of ibm-granite/granite.build#665 (the recipe's
-    parameters.yaml first, then each --param-file in order); --param overrides are
-    applied after this by apply_parameters.
+    Mirrors the layered --param-file of ibm-granite/granite.build#665: the recipe's
+    parameters.yaml, the site file, the eval catalog, then each further layer;
+    --param overrides are applied after this by apply_parameters.
     """
     merged = {}
-    for layer in (_PARAMS, _site(tmp_path), *layers):
+    base = (_PARAMS, _site(tmp_path)) + ((_CATALOG,) if catalog else ())
+    for layer in (*base, *layers):
         merged.update(get_params_from_file(str(layer)))
     return merged
 
 
-def _render_text(tmp_path, *layers, **params):
-    """Render with the site layer; params arrive as strings, exactly as
-    `--param KEY=VALUE` delivers them."""
+def _render_text(tmp_path, *layers, catalog=True, **params):
+    """Render with the site and catalog layers; params arrive as strings, exactly
+    as `--param KEY=VALUE` delivers them.
+
+    RUN_NAME is required, so it defaults here; an EVAL_RUNGS run that picks no eval
+    is refused, so one that names none screens on base-eval."""
+    params.setdefault("RUN_NAME", "test-run")
+    if params.get("EVAL_RUNGS"):
+        params.setdefault("SCREEN_EVALS", "base-eval")
     cli = [f"{k}={v}" for k, v in params.items()]
     return apply_parameters(
         _BUILD.read_text(encoding="utf-8"),
         cli,
-        _layered(tmp_path, *layers),
+        _layered(tmp_path, *layers, catalog=catalog),
         str(tmp_path),
     )
 
@@ -345,17 +351,19 @@ def test_cos_streaming_is_off_by_default(tmp_path):
 
 
 def test_no_secret_is_declared_when_cos_is_off(tmp_path):
-    """A declared secret the space does not hold fails the target, so none by default."""
+    """A declared secret the space does not hold fails the target, so none by default
+    -- beyond what a catalog entry declares for itself (HF_TOKEN, on a gated set)."""
     rendered = _render(tmp_path, **_EVERY_TARGET)
     for target in _targets(rendered):
         config = _config(rendered, target)
-        assert "skypilot" not in config, target
+        if not target.startswith("eval-"):
+            assert "skypilot" not in config, target
         assert "cos_endpoint" not in config, target
 
 
 def test_cos_secrets_reach_only_the_lme_targets(tmp_path):
     rendered = _render(tmp_path, **_COS_ON, **_EVERY_TARGET)
-    assert {"export-10000", "eval-combined", "push-10000", "push-evals"} <= set(
+    assert {"export-10000", "results-combined", "push-10000", "push-evals"} <= set(
         _targets(rendered)
     )
     for target in _targets(rendered):
@@ -363,7 +371,9 @@ def test_cos_secrets_reach_only_the_lme_targets(tmp_path):
             assert _secrets(rendered, target) == _COS_SECRETS, target
         else:
             config = _config(rendered, target)
-            assert "skypilot" not in config, target
+            # An eval entry may declare its own secrets (HF_TOKEN); never the COS keys.
+            declared = config.get("skypilot", {}).get("secrets", [])
+            assert not [s for s in declared if s in _COS_SECRETS], target
             assert "cos_endpoint" not in config, target
 
 
@@ -425,6 +435,7 @@ def _render_text_with_site(tmp_path, site, **params):
     leave a key out of the site file altogether (not just empty)."""
     merged = get_params_from_file(str(_PARAMS))
     merged.update(get_params_from_file(str(_layer(tmp_path, "partial-site", site))))
+    params.setdefault("RUN_NAME", "test-run")
     return apply_parameters(
         _BUILD.read_text(encoding="utf-8"),
         [f"{k}={v}" for k, v in params.items()],
@@ -685,7 +696,7 @@ _EVERY_STEPS = (10000, 20000, 30000)
 def test_every_evaluates_each_saved_checkpoint(tmp_path):
     targets = _targets(_render(tmp_path, EVAL_RUNGS="every", **_EVERY_RUN))
     for n in _EVERY_STEPS:
-        assert f"eval-base-core-ck{n}" in targets
+        assert f"eval-lmeval-base-core-ck{n}" in targets
         assert f"export-{n}" in targets
 
 
@@ -695,7 +706,7 @@ def test_every_stops_at_the_last_grid_point(tmp_path):
     exports = {t for t in targets if t.startswith("export-")}
     assert exports == {f"export-{n}" for n in _EVERY_STEPS}
     for n in _EVERY_STEPS:
-        assert f"eval-base-core-ck{n}" in targets
+        assert f"eval-lmeval-base-core-ck{n}" in targets
 
 
 def test_every_also_works_for_exports(tmp_path):
@@ -727,7 +738,7 @@ def test_every_must_expand_to_a_rung(tmp_path, key):
 
 def test_full_rungs_must_be_inside_the_expansion(tmp_path):
     with pytest.raises(
-        Exception, match="FULL_EVAL_RUNGS_must_be_a_subset_of_EVAL_RUNGS"
+        Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"
     ):
         _render_text(
             tmp_path, EVAL_RUNGS="every", FULL_EVAL_RUNGS="15000", **_EVERY_RUN
@@ -823,12 +834,10 @@ def test_the_smoke_layer_renders_and_validates(tmp_path):
 
 
 def test_the_smoke_layer_stops_at_export(tmp_path):
-    """No eval target, and so no roll-up: no published lmeval image carries the
-    generic lm-eval bridge yet, and a 4-step base model scored in chat mode would
-    be plumbing dressed as a number."""
+    """No eval target by default: the smoke run proves the training plumbing, and
+    the evals are opt-in (EVAL_RUNGS=2,4 SCREEN_EVALS=base-eval LIMIT=8)."""
     rendered = _render(tmp_path, _SMOKE, RUN_NAME="s1")
-    assert _evals(rendered) == {}
-    assert "eval-combined" not in _targets(rendered)
+    assert not [t for t in _targets(rendered) if _BENCHMARK.match(t)]
 
 
 def test_the_smoke_layer_keeps_both_rungs_on_the_grid(tmp_path):
@@ -903,7 +912,8 @@ def test_every_step_uri_is_expected(tmp_path):
     templated = "space://steps/eval/$${fam}"
     assert templated in uris
     uris.discard(templated)
-    uris |= {u for u in _STEP_SCHEMAS if u.startswith("space://steps/eval/")}
+    families = {e["family"] for e in _yaml(_CATALOG)["EVAL_CATALOG"].values()}
+    uris |= {f"space://steps/eval/{fam}" for fam in families}
     # Equality: every step this recipe runs has its schema listed above, and a step
     # listed above with no target left using it is dead weight.
     assert uris == set(_STEP_SCHEMAS), sorted(uris ^ set(_STEP_SCHEMAS))
@@ -911,62 +921,7 @@ def test_every_step_uri_is_expected(tmp_path):
         assert _step(_render(tmp_path), target)["step_uri"] in _STEP_SCHEMAS
 
 
-_EVAL_FAMILY_NAMES = sorted(
-    u.rsplit("/", 1)[1] for u in _STEP_SCHEMAS if u.startswith("space://steps/eval/")
-)
-
-
-def _every_family_layer(tmp_path):
-    """One catalog entry per eval family, with every optional knob set, split
-    wherever the family has a CPU image: each family's eval (and gen) targets then
-    render every key the evals block can emit, against that family's schema."""
-    entries = []
-    images = {}
-    for fam in _EVAL_FAMILY_NAMES:
-        split = (_STEPS / "eval" / fam / "Dockerfile.cpu").exists()
-        images[fam] = {"gpu": f"reg/{fam}-gpu:1"}
-        if split:
-            images[fam]["cpu"] = f"reg/{fam}-cpu:1"
-        entries.append(
-            {
-                "name": f"x-{fam}",
-                "family": fam,
-                "benchmark": "lm-eval" if fam == "lmeval" else "b",
-                "options": "tasks=hellaswag mode=base",
-                "split": split,
-                "dataset": "/d",
-                "dataset_revision": "r",
-                "workers": 4,
-                "tool_call_parser": "hermes",
-                "sandbox": True,
-                "secrets": ["HF_TOKEN"],
-            }
-        )
-    return _layer(
-        tmp_path,
-        "every-family",
-        {
-            "EVAL_CATALOG": entries,
-            "SCREEN_EVALS": ",".join(e["name"] for e in entries),
-            "EVAL_IMAGES": images,
-        },
-    )
-
-
-def test_the_every_family_layer_renders_each_familys_targets(tmp_path):
-    rendered = _render(tmp_path, _every_family_layer(tmp_path), EVAL_RUNGS="120000")
-    uris = {
-        _step(rendered, t)["step_uri"]
-        for t in _targets(rendered)
-        if t.startswith(("eval-x-", "gen-x-"))
-    }
-    assert uris == {f"space://steps/eval/{f}" for f in _EVAL_FAMILY_NAMES}
-    gens = {t for t in _targets(rendered) if t.startswith("gen-")}
-    assert gens, "no family split: the score-phase keys go unchecked"
-
-
 def test_every_recipe_config_key_is_in_step_schema(tmp_path):
-    every_family = _every_family_layer(tmp_path)
     for layers, params in (
         ((), {}),
         ((), {"EXPORT_RUNGS": "10000", "EVAL_RUNGS": "120000"}),
@@ -979,7 +934,9 @@ def test_every_recipe_config_key_is_in_step_schema(tmp_path):
             },
         ),
         ((), dict(_COS_ON, **_EVERY_TARGET)),
-        ((every_family,), {"EVAL_RUNGS": "120000"}),
+        # Every family the catalog has, split entries included.
+        ((), {"EVAL_RUNGS": "120000", "SCREEN_EVALS": "full-eval,base-eval"}),
+        ((), {"EVAL_RUNGS": "120000", "SCREEN_EVALS": "smoke", "LIMIT": "2"}),
     ):
         rendered = _render(tmp_path, *layers, **params)
         for target in _targets(rendered):
@@ -1020,8 +977,12 @@ def test_every_template_name_resolves(tmp_path):
     name that cannot exist, which is how the renderer fails with a message. Those are
     spelled `..._must_...` and are the only undefined names allowed."""
     known = set(_layered(tmp_path)) | {"run_metadata", "binding", "unique_hash"}
-    undefined = _template_names() - known - _RETIRED_SITE_KEYS
-    assert all("_must_" in name for name in undefined), sorted(undefined)
+    # `_` is the throwaway in `set _ = X.append(...)`; its first set is inside a loop,
+    # so the static analysis reports it, though every render defines it.
+    undefined = _template_names() - known - _RETIRED_SITE_KEYS - {"_"}
+    assert all(
+        "_must_" in name or "_needs_" in name for name in undefined
+    ), sorted(undefined)
     # ... and every one of them is reachable, i.e. the trick works at all.
     assert undefined
 
@@ -1044,8 +1005,10 @@ def test_run_dir_keeps_builds_apart():
         r"set RUN_DIR = (.+)$", _BUILD.read_text(encoding="utf-8"), re.M
     )
     assert "WORKDIR_ROOT" in run_dir
-    assert "EXP" in run_dir
     assert "RUN_NAME" in run_dir
+    assert "run_metadata.build_id" in run_dir
+    # As in the distill recipes: EXP names the lm-engine experiment, not a directory.
+    assert "EXP" not in run_dir
 
 
 def test_every_target_uses_the_environment_uri_parameter():
@@ -1326,566 +1289,311 @@ def test_sliding_window_is_fine_for_a_train_only_run(tmp_path):
     assert _config(rendered, "train")["lme"]["sliding_window"] == "4096"
 
 
-# ─── The eval fan-out (the lmeval bridge) ─────────────────────────────────────
+# ─── The benchmark evals: the distill recipes' shared protocol ────────────────
+#
+# The eval protocol and the eval and results targets are distill's, text for text
+# (the CLI's renderer has no template loader, so the recipes carry the same text
+# between marker comments). These tests hold the text and the rendered targets equal,
+# and check what pretrain adds around them: the evaluated rungs are EVAL_RUNGS, each
+# eval reads its rung's export, and an EVAL_RUNGS rung must pick an eval.
 
-_LMEVAL = "space://steps/eval/lmeval"
+_DISTILL = _REPO / "recipes" / "distill" / "distill"
+_SHARED = re.compile(
+    r"^[ \t]*# >>> (shared eval [a-z]+) \(keep identical to [^)]+\)\n(.*?)^[ \t]*# <<< \1\n",
+    re.M | re.S,
+)
+_BENCHMARK = re.compile(r"^(eval-.+-ck\d+(-generate)?|results-ck\d+|results-combined)$")
 
 
-def _evals(rendered):
-    """The per-rung eval targets only: eval-combined is the roll-up OVER them, and
-    counting it as one would make every target-set assertion below read as if a
-    catalog entry had appeared."""
+def _shared_blocks(path):
     return {
-        name: target
-        for name, target in _targets(rendered).items()
-        if name.startswith("eval-") and name != "eval-combined"
+        m.group(1): m.group(2)
+        for m in _SHARED.finditer(path.read_text(encoding="utf-8"))
     }
 
 
-def _catalog():
-    """The recipe's own default catalog: the tests assert against what a user gets,
-    not against a copy of it."""
-    return {e["name"]: e for e in _yaml(_PARAMS)["EVAL_CATALOG"]}
+def _evals(targets, n):
+    """The catalog entries rung n is scored on, in target order."""
+    suffix = f"-ck{n}"
+    return [
+        t[len("eval-") : -len(suffix)]
+        for t in targets
+        if t.startswith("eval-") and t.endswith(suffix)
+    ]
 
 
-def _screen():
-    return str(_yaml(_PARAMS)["SCREEN_EVALS"]).replace(" ", "").split(",")
+def _expand(*names):
+    cat = _yaml(_CATALOG)
+    out = set()
+    for s in names:
+        out |= set(cat["EVAL_SETS"].get(s, [s]))
+    return [e for e in cat["EVAL_CATALOG"] if e in out]
+
+
+def test_the_shared_blocks_are_distills_text_for_text():
+    ours, theirs = _shared_blocks(_BUILD), _shared_blocks(_DISTILL / "build.yaml")
+    assert set(ours) == {"shared eval protocol", "shared eval targets"}
+    assert set(theirs) == set(ours)
+    for name, text in ours.items():
+        assert text == theirs[name], name
+
+
+def test_the_markers_name_distill():
+    raw = _BUILD.read_text(encoding="utf-8")
+    assert raw.count("keep identical to recipes/distill/distill/build.yaml") == 2
+
+
+def test_base_eval_is_the_catalogs_screen_for_a_base_model():
+    """base-eval holds likelihood-scored lm-eval entries only: a from-scratch
+    checkpoint has no chat template for anything else."""
+    cat = _yaml(_CATALOG)
+    members = cat["EVAL_SETS"]["base-eval"]
+    assert "lmeval-base-core" in members
+    for name in members:
+        assert cat["EVAL_CATALOG"][name]["family"] == "lmeval", name
+    assert "lmeval-base-core" not in cat["EVAL_SETS"]["full-eval"]
+    options = cat["EVAL_CATALOG"]["lmeval-base-core"]["options"].split()
+    # lambada_openai's own metric is perplexity, which would swamp the accuracies.
+    assert "mode=base" in options and "metric=acc" in options
 
 
 def test_no_eval_target_without_eval_rungs(tmp_path):
-    """Train + export is a mode, not a half-configured eval ladder: EXPORT_RUNGS
-    alone exports every rung and scores none of them."""
-    rendered = _render(tmp_path, EXPORT_RUNGS="10000,20000")
-    assert _evals(rendered) == {}
-    assert set(_exports(rendered)) == {"export-10000", "export-20000"}
+    targets = _targets(_render(tmp_path, EXPORT_RUNGS="10000", SCREEN_EVALS="base-eval"))
+    assert not [t for t in targets if _BENCHMARK.match(t)]
 
 
-def test_screen_evals_run_every_rung_and_the_catalog_only_the_full_ones(tmp_path):
-    """The exact target set of a three-rung ladder with one full rung. A non-screen
-    entry on a non-full rung would quietly multiply the GPU cost of a ladder by the
-    size of the catalog."""
-    rendered = _render(
-        tmp_path, EVAL_RUNGS="10000,20000,30000", FULL_EVAL_RUNGS="30000"
+def test_a_train_only_run_needs_no_catalog_layer(tmp_path):
+    _render_text(tmp_path, catalog=False)
+    _render_text(tmp_path, catalog=False, EXPORT_RUNGS="10000")
+
+
+def test_picking_an_eval_needs_the_catalog_layer(tmp_path):
+    with pytest.raises(Exception, match="must_have_the_catalog_layer"):
+        _render_text(tmp_path, catalog=False, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval")
+
+
+def test_an_eval_rung_must_pick_an_eval(tmp_path):
+    """An evaluated rung that scores nothing would be exported and left unmeasured
+    while the build reports SUCCESS."""
+    with pytest.raises(Exception, match="EVAL_RUNGS_must_pick_an_eval"):
+        _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="")
+
+
+def test_screen_evals_run_every_eval_rung_and_full_eval_set_only_the_full_ones(tmp_path):
+    targets = _targets(
+        _render(
+            tmp_path,
+            EXPORT_RUNGS="10000",
+            EVAL_RUNGS="20000,40000",
+            SCREEN_EVALS="base-eval",
+            FULL_EVAL_RUNGS="40000",
+            FULL_EVAL_SET="general-eval",
+        )
     )
-    assert set(_targets(rendered)) == {
-        "data-check",
-        "train",
-        # EXPORT_RUNGS is empty: the exports exist because an eval rung needs one.
-        "export-10000",
-        "export-20000",
-        "export-30000",
-        # The screening subset, on every evaluated rung.
-        "eval-base-core-ck10000",
-        "eval-base-core-ck20000",
-        "eval-base-core-ck30000",
-        # The rest of the catalog, on the full rung ONLY.
-        "eval-mmlu-ck30000",
-        "eval-mmlu-prox-lite-ck30000",
-        # One roll-up over all of them.
-        "eval-combined",
-    }
+    assert _evals(targets, 10000) == []
+    assert _evals(targets, 20000) == _expand("base-eval")
+    assert _evals(targets, 40000) == _expand("base-eval", "general-eval")
 
 
-def test_the_full_rung_runs_the_whole_catalog(tmp_path):
-    rendered = _render(tmp_path, EVAL_RUNGS="10000", FULL_EVAL_RUNGS="10000")
-    assert set(_evals(rendered)) == {f"eval-{name}-ck10000" for name in _catalog()}
+def test_full_eval_rungs_must_be_eval_rungs(tmp_path):
+    with pytest.raises(Exception, match="FULL_EVAL_RUNGS_must_be_rungs_on_the_ladder"):
+        _render_text(
+            tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-eval", FULL_EVAL_RUNGS="20000"
+        )
 
 
-def test_a_screen_only_rung_runs_only_the_screen_entries(tmp_path):
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    assert set(_evals(rendered)) == {f"eval-{name}-ck10000" for name in _screen()}
-    assert len(_screen()) < len(_catalog())
+def test_an_unknown_eval_name_fails_the_render(tmp_path):
+    with pytest.raises(Exception, match="SCREEN_EVALS_must_name_EVAL_SETS_or_EVAL_CATALOG"):
+        _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-core")
 
 
-def test_each_eval_scores_its_own_rung(tmp_path):
-    """The pairing, not the count: an off-by-one scores the wrong checkpoint and
-    every number is attributed to the wrong step of the ladder."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000,20000", FULL_EVAL_RUNGS="20000")
-    evals = _evals(rendered)
-    assert len(evals) == 1 + len(_catalog())
-    for name, target in evals.items():
-        rung = name.rsplit("-ck", 1)[1]
-        bindings = [spec["binding"] for spec in target["inputs"].values()]
-        assert bindings == [f"export-{rung}.hf_model"], name
+def test_each_eval_reads_its_own_rungs_export(tmp_path):
+    rendered = _render(
+        tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval,nemoskills-mmlu-pro"
+    )
+    for name, target in _targets(rendered).items():
+        m = re.match(r"^eval-.+-ck(\d+)(-generate)?$", name)
+        if not m:
+            continue
+        assert target["inputs"]["model"] == {"binding": f"export-{m.group(1)}.hf_model"}
+
+
+def test_results_ck_n_binds_exactly_its_rungs_evals(tmp_path):
+    targets = _targets(_render(tmp_path, EVAL_RUNGS="10000,20000", SCREEN_EVALS="base-eval"))
+    for n in (10000, 20000):
+        bound = {
+            spec["binding"].split(".")[0]
+            for spec in targets[f"results-ck{n}"]["inputs"].values()
+        }
+        assert bound == {f"eval-{e}-ck{n}" for e in _expand("base-eval")}
+    combined = {s["binding"] for s in targets["results-combined"]["inputs"].values()}
+    assert combined == {"results-ck10000.results", "results-ck20000.results"}
+
+
+def test_every_output_is_under_the_builds_own_root(tmp_path):
+    """RUN_DIR carries the build id, so no two builds can register one URI."""
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    root = f"{_SITE_KEYS['WORKDIR_ROOT']}/test-run/{{{{ run_metadata.build_id }}}}"
+    text = yaml.safe_dump(rendered)
+    assert root in text
+    for name, target in _targets(rendered).items():
         config = _config(rendered, name)
-        assert f"/ckpt_{rung}/" in config["output_dir"], name
-        assert config["served_model_name"].endswith(f"-ckpt_{rung}"), name
+        for key in ("output_root", "output_path", "train_dir", "output_dir"):
+            if key in config:
+                assert str(config[key]).startswith(root + "/"), (name, key)
 
 
-def test_model_path_is_the_export_binding(tmp_path):
-    """The exported Hugging Face directory, resolved by gbserver from the binding --
-    not a path this recipe spells a second time, and not the sharded checkpoint."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    target = _targets(rendered)["eval-base-core-ck10000"]
-    (key,) = [
-        k
-        for k, spec in target["inputs"].items()
-        if spec.get("binding") == "export-10000.hf_model"
-    ]
-    config = _config(rendered, "eval-base-core-ck10000")
-    assert config["model_path"] == "{{ bindings.%s.binding.path }}" % key
-    hf_model = _targets(rendered)["export-10000"]["outputs"]["hf_model"]
-    assert hf_model["uri"].endswith("/export/ckpt_10000/hf")
-
-
-def test_eval_output_dirs_are_unique_and_run_scoped(tmp_path):
-    """The step's own default composes one path per benchmark, which every bridge
-    run of every rung would share. A URI two targets claim is registered once: the
-    second still reports SUCCESS with an empty output list and its consumers wait
-    forever, so the directory must be unique per (run, rung, catalog entry)."""
-    rendered = _render(
-        tmp_path, RUN_NAME="r1", EVAL_RUNGS="10000,20000,30000", FULL_EVAL_RUNGS="30000"
-    )
-    dirs = [_config(rendered, name)["output_dir"] for name in _evals(rendered)]
-    assert len(dirs) == 5
-    assert len(set(dirs)) == len(dirs), dirs
-    # RUN_NAME-scoped, so a re-run of the same experiment writes elsewhere.
-    for path in dirs:
-        assert "/r1/" in path, path
-    other = _render(
-        tmp_path, RUN_NAME="r2", EVAL_RUNGS="10000,20000,30000", FULL_EVAL_RUNGS="30000"
-    )
-    assert not set(dirs) & {
-        _config(other, name)["output_dir"] for name in _evals(other)
-    }
-    # ... and unique against every other output_dir in the build, exports included.
-    every = [
-        _config(rendered, name)["output_dir"]
-        for name in _targets(rendered)
-        if "output_dir" in _config(rendered, name)
-    ]
-    assert len(set(every)) == len(every), every
-
-
-def test_eval_output_dir_is_under_the_site_eval_root(tmp_path):
-    config = _config(_render(tmp_path, EVAL_RUNGS="10000"), "eval-base-core-ck10000")
-    params = _layered(tmp_path)
-    assert config["output_dir"] == (
-        f"{_SITE_KEYS['EVAL_ROOT']}/{params['EXP']}/{params['RUN_NAME']}"
-        f"/ckpt_10000/base-core"
-    )
-    # output_root/run_name would have the step compose it instead; both set is a
-    # contradiction waiting to be resolved in the wrong direction.
-    assert "output_root" not in config
-    assert "run_name" not in config
-
-
-def test_each_eval_target_carries_its_catalog_entry(tmp_path):
-    """`benchmark` and `options` are what the entry says, verbatim: the catalog is
-    the recipe's only statement about what is scored."""
-    catalog = _catalog()
-    rendered = _render(tmp_path, EVAL_RUNGS="10000", FULL_EVAL_RUNGS="10000")
-    for name in _evals(rendered):
-        entry = catalog[name[len("eval-") : -len("-ck10000")]]
-        step = _step(rendered, name)
-        assert step["step_uri"] == _LMEVAL
-        config = step["config"]
-        assert config["benchmark"] == entry["benchmark"]
-        assert str(config["options"]) == str(entry.get("options") or "")
-        assert config["output_dir"].endswith(f"/ckpt_10000/{entry['name']}")
-
-
-def test_eval_serves_one_gpu_with_the_runs_own_context_length(tmp_path):
-    """max_model_len below SEQ_LEN truncates the prompts of a model that was trained
-    to read them; the served name is what results.json records the model as."""
-    params = _layered(tmp_path)
-    config = _config(_render(tmp_path, EVAL_RUNGS="10000"), "eval-base-core-ck10000")
-    assert config["served_model_name"] == f"{params['EXP']}-ckpt_10000"
-    assert int(config["max_model_len"]) == int(params["SEQ_LEN"])
-    assert config["image"] == _SITE_KEYS["EVAL_IMAGES"]["lmeval"]["gpu"]
-    assert config["hf_home"] == _SITE_KEYS["HF_CACHE_PATH"]
-    assert str(config["limit"]) == str(params["EVAL_LIMIT"])
-    assert config["phase"] == "all"
-    assert int(config["tensor_parallel_size"]) == 1
-    assert config["compute_config"] == {"num_nodes": 1, "num_gpus_per_node": 1}
-    resources = config["launcher_config"]["resources"]
-    assert resources["accelerators"] == f"{_SITE_KEYS['EVAL_ACCELERATORS']}:1"
-    assert int(resources["memory"]) == int(params["EVAL_MEMORY"])
-
-
-def test_lmeval_image_is_retired():
-    """EVAL_IMAGES pins one image per eval family; the single-family LMEVAL_IMAGE
-    is dropped, not kept as an alias, so no recipe or example site names it."""
-    for path in (
-        _BUILD,
-        _PRETRAIN / "pretrain-eval" / "build.yaml",
-        _PRETRAIN / "site.example.yaml",
-    ):
-        assert "LMEVAL_IMAGE" not in path.read_text(encoding="utf-8"), path
-
-
-def test_each_eval_declares_the_results_output(tmp_path):
-    rendered = _render(tmp_path, EVAL_RUNGS="10000", FULL_EVAL_RUNGS="10000")
-    optional = _yaml(_STEP_SCHEMAS[_LMEVAL])["outputs"]["optional"]
-    for name, target in _evals(rendered).items():
-        assert set(target["outputs"]) == {"granite_results"}, name
-        assert target["outputs"]["granite_results"]["type"] == "dataset", name
-        assert "granite_results" in optional, name
-
-
-def test_the_eval_block_is_self_contained_between_its_markers(tmp_path):
-    """Task 20 shares this block verbatim with recipes/pretrain/pretrain-eval, whose
-    inputs are an export directory and the rungs rather than a train target: the
-    block must therefore name no train target and compose its paths from EVAL_ROOT,
-    never from RUN_DIR."""
-    raw = _BUILD.read_text(encoding="utf-8")
-    block = raw.split("─── evals (shared with pretrain-eval) ───", 1)[1].split(
-        "─── end evals ───", 1
-    )[0]
-    assert "space://steps/eval/$${fam}" in block
-    assert "train." not in block
-    assert "RUN_DIR" not in block
-    assert "EVAL_ROOT" in block
-
-
-# ─── The roll-up (eval-combined) ──────────────────────────────────────────────
-
-
-def _combined(rendered):
-    return _targets(rendered)["eval-combined"]
-
-
-def test_no_roll_up_without_evals(tmp_path):
-    """A roll-up with no inputs would dispatch at once and write an empty table."""
-    rendered = _render(tmp_path, EXPORT_RUNGS="10000")
-    assert "eval-combined" not in _targets(rendered)
-
-
-def test_the_roll_up_waits_for_every_eval(tmp_path):
-    """Equality, not containment: a missing binding makes the roll-up race the eval
-    it did not wait for and silently leave that rung's column empty."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000,20000", FULL_EVAL_RUNGS="20000")
-    bound = {spec["binding"] for spec in _combined(rendered)["inputs"].values()}
-    assert bound == {f"{name}.granite_results" for name in _evals(rendered)}
-
-
-def test_the_roll_up_writes_under_the_runs_own_eval_root(tmp_path):
-    """The tables land beside the results they summarise, and the URI carries
-    RUN_NAME (EVAL_DIR does), so two runs cannot claim one URI -- a claimed URI is
-    registered once and the second target reports SUCCESS with nothing on disk."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000", RUN_NAME="r1")
-    out = _combined(rendered)["outputs"]["report"]
-    assert out["type"] == "dataset"
-    assert out["uri"].startswith("env://")
-    assert out["uri"].endswith("/r1/report")
-    eval_dir = _config(rendered, "eval-base-core-ck10000")["output_dir"]
-    assert out["uri"] == f"env://{eval_dir.rsplit('/ckpt_', 1)[0]}/report"
-
-
-def test_the_roll_up_runs_the_command_step_on_a_pinned_cpu_image(tmp_path):
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    step = _step(rendered, "eval-combined")
-    assert step["step_uri"] == "space://steps/command"
-    config = step["config"]
-    # A digest, not a tag: the roll-up is the recipe's only unpinned-by-default
-    # image risk, and a floating python:3.12-slim changes the interpreter under a
-    # script shipped inline.
-    assert "@sha256:" in config["command_config"]["image"]
-    assert config["compute_config"] == {
-        "num_nodes": 1,
-        "num_cpus_per_node": _yaml(_PARAMS)["REPORT_CPUS"],
-    }
-    assert "accelerators" not in config["launcher_config"]["resources"]
-
-
-def test_the_inlined_report_script_is_the_file(tmp_path):
-    """recipes/pretrain/report.py is the single source: the heredoc body must be it
-    verbatim, or the build runs a stale copy of a script that is unit-tested here."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    command = _config(rendered, "eval-combined")["command_config"]["command"]
-    body = command.split("<<'GB_REPORT_PY'\n", 1)[1].split("\nGB_REPORT_PY\n", 1)[0]
-    assert body + "\n" == (_PRETRAIN / "report.py").read_text(encoding="utf-8")
-
-
-def test_the_roll_up_names_the_benchmark_each_entry_runs(tmp_path):
-    """An entry name need not be a benchmark id (base-core runs lm-eval), so the
-    roll-up is told each entry's benchmark, once per entry that ran, and checks
-    a results.json against that rather than flagging every bridge entry."""
-    rendered = _render(tmp_path, EVAL_RUNGS="10000,20000", FULL_EVAL_RUNGS="20000")
-    command = _config(rendered, "eval-combined")["command_config"]["command"]
-    (line,) = [
-        ln for ln in command.splitlines() if ln.startswith("python -I report.py")
-    ]
-    expected = 'python -I report.py "$ROOT" --out "$OUT"' + "".join(
-        f" --benchmark '{name}={entry['benchmark']}'"
-        for name, entry in _catalog().items()
-    )
-    assert line == expected
-
-
-def test_base_core_is_scored_on_accuracy_alone(tmp_path):
-    """The bridge's headline is a macro mean of each task's primary metric, and
-    lambada_openai's primary metric is perplexity: mixed in, the headline means
-    nothing. metric=acc scores every base-core task, lambada_openai included, on
-    accuracy."""
-    options = _catalog()["base-core"]["options"].split()
-    assert "metric=acc" in options
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    benchmark = _config(rendered, "eval-base-core-ck10000")
-    assert "metric=acc" in yaml.safe_dump(benchmark)
-
-
-def test_the_roll_up_is_inside_the_shared_eval_block(tmp_path):
-    """Task 20's pretrain-eval reuses the block between the markers; the roll-up
-    belongs to it, so an existing-exports run gets the same tables."""
-    raw = _BUILD.read_text(encoding="utf-8")
-    block = raw.split("─── evals (shared with pretrain-eval) ───", 1)[1].split(
-        "─── end evals ───", 1
-    )[0]
-    assert "eval-combined:" in block
-
-
-# ─── The catalog's own checks ─────────────────────────────────────────────────
-
-_OK_ENTRY = {
-    "name": "base-core",
-    "benchmark": "lm-eval",
-    "options": "tasks=hellaswag mode=base",
-}
+# The render's knobs that set an eval target's text, given the same values in both
+# recipes; the rest of the comparison is the shared blocks' own output.
+_SAME_EVAL_SETTINGS = dict(
+    RUN_NAME="run",
+    WORKDIR_ROOT="/shared/root",
+    ENVIRONMENT_URI="space://home/environments/x",
+    CPU_PARTITION="cpu-x",
+    EVAL_PARTITION="eval-x",
+    EVAL_ACCELERATOR="H100",
+    EVAL_HF_HOME="",
+    POLL_INTERVAL_SECONDS="30",
+    LOG_RETRIEVAL_INTERVAL_SECONDS="120",
+)
 
 
 @pytest.mark.parametrize(
-    "catalog,message",
+    "protocol",
     [
-        # Two entries of one name are two targets of one name: YAML keeps the last
-        # and the other benchmark simply never runs.
-        (
-            [_OK_ENTRY, dict(_OK_ENTRY, options="tasks=mmlu mode=base")],
-            "EVAL_CATALOG_names_must_be_unique",
-        ),
-        # A name is half a target name and half a directory name, so the characters
-        # legal in both are the only ones allowed. Refused, not sanitized: two names
-        # that sanitize alike collide silently.
-        ([dict(_OK_ENTRY, name="base core")], "EVAL_CATALOG_names_must_be"),
-        ([dict(_OK_ENTRY, name="base/core")], "EVAL_CATALOG_names_must_be"),
-        ([dict(_OK_ENTRY, name="Base-Core")], "EVAL_CATALOG_names_must_be"),
-        ([dict(_OK_ENTRY, name="")], "EVAL_CATALOG_names_must_be"),
-        # The step refuses an empty benchmark at launch, an hour into a queue.
-        (
-            [{"name": "base-core", "options": "tasks=hellaswag mode=base"}],
-            "EVAL_CATALOG_entries_must_name_a_benchmark",
-        ),
-        # lm-eval: without tasks= the bridge has nothing to run, and without mode=
-        # it picks one. `auto` on a base model means chat mode on a model with no
-        # chat template -- numbers that look valid and mean nothing.
-        (
-            [dict(_OK_ENTRY, options="mode=base")],
-            "EVAL_CATALOG_lm_eval_entries_must_set_tasks_and_mode",
-        ),
-        (
-            [dict(_OK_ENTRY, options="tasks=hellaswag")],
-            "EVAL_CATALOG_lm_eval_entries_must_set_tasks_and_mode",
-        ),
-        (
-            [dict(_OK_ENTRY, options="")],
-            "EVAL_CATALOG_lm_eval_entries_must_set_tasks_and_mode",
-        ),
-        (
-            [dict(_OK_ENTRY, options="tasks=hellaswag mode=auto")],
-            "EVAL_CATALOG_lm_eval_entries_must_not_score_a_base_model_in_mode_auto",
-        ),
+        {"SCREEN_EVALS": "base-eval,judged-salad,bfcl-v3", "FULL_EVAL_RUNGS": "3000"},
+        {"SCREEN_EVALS": "smoke", "LIMIT": "2"},
     ],
 )
-def test_a_bad_catalog_entry_fails_the_render(tmp_path, catalog, message):
-    layer = _layer(tmp_path, "catalog", {"EVAL_CATALOG": catalog})
-    with pytest.raises(Exception, match=message):
-        _render_text(tmp_path, layer, EVAL_RUNGS="10000", SCREEN_EVALS="base-core")
-
-
-def test_a_bad_catalog_fails_even_a_train_only_run(tmp_path):
-    """The catalog is checked in the prelude, so a typo is caught before any rung is
-    added -- the same way EXPORT_MODEL_TYPE is."""
-    layer = _layer(
-        tmp_path, "catalog", {"EVAL_CATALOG": [dict(_OK_ENTRY, options="mode=auto")]}
-    )
-    with pytest.raises(Exception, match="EVAL_CATALOG_lm_eval_entries_must_"):
-        _render_text(tmp_path, layer, SCREEN_EVALS="base-core")
-
-
-def test_screen_evals_must_name_catalog_entries(tmp_path):
-    """A misspelled screening name is not an error at the step: it is a rung that
-    scores nothing at all while the build reports SUCCESS."""
-    with pytest.raises(
-        Exception, match="SCREEN_EVALS_must_name_entries_of_EVAL_CATALOG"
+def test_the_rendered_eval_targets_are_distills(tmp_path, protocol):
+    common = dict(_SAME_EVAL_SETTINGS, **protocol)
+    distill_layers = {}
+    for layer in (
+        _DISTILL / "parameters.yaml",
+        _REPO / "recipes" / "distill" / "site.example.yaml",
+        _CATALOG,
     ):
-        _render_text(tmp_path, EVAL_RUNGS="10000", SCREEN_EVALS="base-core,mmlu-pro")
-
-
-def test_a_non_lm_eval_benchmark_needs_no_tasks_option(tmp_path):
-    """The tasks=/mode= check is lm-eval's contract, not every benchmark's: the
-    bridge's own benchmarks take their configuration from their id."""
-    layer = _layer(
-        tmp_path,
-        "catalog",
-        {
-            "EVAL_CATALOG": [
-                {"name": "prox", "benchmark": "mmlu-prox-lite", "options": ""}
-            ]
-        },
+        distill_layers.update(get_params_from_file(str(layer)))
+    theirs = yaml.safe_load(
+        apply_parameters(
+            (_DISTILL / "build.yaml").read_text(encoding="utf-8"),
+            [
+                f"{k}={v}"
+                for k, v in dict(
+                    common, CKPT_LADDER="1000,2000,3000", GOLD_MAX_STEPS="3000"
+                ).items()
+            ],
+            distill_layers,
+            str(tmp_path),
+        )
     )
-    rendered = _render(tmp_path, layer, EVAL_RUNGS="10000", SCREEN_EVALS="prox")
-    assert set(_evals(rendered)) == {"eval-prox-ck10000"}
+    ours = _render(
+        tmp_path,
+        NUM_TRAINING_STEPS="3000",
+        SAVE_INTERVAL="1000",
+        EVAL_RUNGS="1000,2000,3000",
+        **common,
+    )
+    mine = {k: v for k, v in _targets(ours).items() if _BENCHMARK.match(k)}
+    other = {k: v for k, v in _targets(theirs).items() if _BENCHMARK.match(k)}
+    assert mine and set(mine) == set(other)
+    for name, target in mine.items():
+        assert target == other[name], name
 
 
-def test_the_default_catalog_is_the_designed_one(tmp_path):
-    """Base-model screening first: the cheap multiple-choice battery on every rung,
-    the rest only where the whole battery is wanted."""
-    catalog = _catalog()
-    assert set(catalog) == {"base-core", "mmlu", "mmlu-prox-lite"}
-    assert _screen() == ["base-core"]
-    for name in ("base-core", "mmlu"):
-        options = catalog[name]["options"]
-        assert "tasks=" in options
-        assert "mode=base" in options
+def test_the_eval_knobs_are_distills():
+    """The eval settings both parameters.yaml carry have the same defaults, so a rung
+    evaluated in either recipe is configured identically."""
+    ours, theirs = _yaml(_PARAMS), _yaml(_DISTILL / "parameters.yaml")
+    knobs = {
+        "SCREEN_EVALS",
+        "FULL_EVAL_RUNGS",
+        "FULL_EVAL_SET",
+        "LIMIT",
+        "EVAL_MEMORY",
+        "EVAL_SCORE_CPUS",
+        "EVAL_SCORE_MEMORY",
+        "UNITXT_MEMORY",
+        "RESULTS_CPUS",
+        "RESULTS_MEMORY",
+        "EVAL_STATUS_POLL_INTERVAL_SECONDS",
+    }
+    for key in sorted(knobs):
+        assert ours[key] == theirs[key], key
+
+
+def test_every_shared_block_knob_is_a_parameter():
+    env = jinja2.Environment(
+        variable_start_string="$${",
+        variable_end_string="}",
+        block_start_string="<%",
+        block_end_string="%>",
+    )
+    used = meta.find_undeclared_variables(env.parse("".join(_shared_blocks(_BUILD).values())))
+    outside = set(_SITE_KEYS) | set(_yaml(_CATALOG))
+    knobs = {v for v in used if v.isupper() and "_must_" not in v} - outside
+    # Set by the recipe's own preamble.
+    knobs -= {"LADDER", "RUNG_PICK", "RUN_DIR"}
+    assert knobs <= set(_yaml(_PARAMS)), sorted(knobs - set(_yaml(_PARAMS)))
 
 
 # ─── SLURM placement ──────────────────────────────────────────────────────────
+#
+# As in the distill recipes: a target's partition is launcher_config.resources.zone,
+# CPU_PARTITION for every CPU target and EVAL_PARTITION for every GPU eval; train
+# alone takes the environment's default (GPU) partition. No target passes sbatch
+# options: the environment scopes its GPU constraint to the GPU partition itself.
 
 
-def _is_cpu_target(name, config=None):
-    """By name, or -- for the score half of a split eval entry, an eval-* target
-    like any other -- by its phase."""
-    if config is not None and config.get("phase") == "score":
-        return True
-    return (
-        name == "data-check"
-        or name.startswith(("export-", "push-"))
-        or name == "eval-combined"
-    )
+def _walk(obj):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield k, v
+            yield from _walk(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk(v)
 
 
-def test_cpu_targets_run_on_the_cpu_partition_without_the_gpu_constraint(tmp_path):
-    rendered = _render(
-        tmp_path, EXPORT_RUNGS="", EVAL_RUNGS="10000", HF_PUSH_ORG="example-org"
-    )
-    cpu = [n for n in _targets(rendered) if _is_cpu_target(n)]
-    assert {
-        "data-check",
-        "export-10000",
-        "eval-combined",
-        "push-10000",
-        "push-evals",
-    } <= set(cpu)
-    for name in cpu:
-        config = _config(rendered, name)
-        assert config["zone"] == _SITE_KEYS["CPU_PARTITION"], name
-        assert config["launcher_config"]["sbatch_options"] == {"constraint": None}, name
-
-
-def test_train_takes_the_environments_partition(tmp_path):
-    config = _config(_render(tmp_path), "train")
-    assert "zone" not in config
-    assert "sbatch_options" not in config["launcher_config"]
-
-
-def test_evals_run_on_the_eval_partition(tmp_path):
-    rendered = _render(tmp_path, EVAL_RUNGS="10000")
-    evals = [
-        n for n in _targets(rendered) if n.startswith("eval-") and n != "eval-combined"
-    ]
-    assert evals
-    for name in evals:
-        config = _config(rendered, name)
-        assert config["zone"] == _SITE_KEYS["EVAL_PARTITION"], name
-        assert "sbatch_options" not in config["launcher_config"], name
-
-
-def _placement(config, cpu, eval_):
-    """Which of the three placements one target's config is, or None for none."""
-    zone = config.get("zone")
-    constraint = (
-        config["launcher_config"].get("sbatch_options", {}).get("constraint", "unset")
-    )
-    if zone == cpu and constraint is None:
-        return "cpu"
-    if zone == eval_ and zone != cpu:
-        return "eval"
-    if "zone" not in config:
-        return "train"
-    return None
-
-
-def test_every_target_has_exactly_one_placement(tmp_path):
-    rendered = _render(
-        tmp_path,
-        EXPORT_RUNGS="10000",
-        EVAL_RUNGS="20000",
-        FULL_EVAL_RUNGS="20000",
-        HF_PUSH_ORG="example-org",
-    )
-    assert {"push-10000", "push-20000", "push-evals"} <= set(_targets(rendered))
-    _assert_one_placement_each(rendered)
-
-
-def _assert_one_placement_each(rendered):
-    seen = {}
+def test_launchers_are_scheduler_neutral(tmp_path):
+    allowed = {"cluster", "zone", "accelerators", "memory", "cpus", "disk_size"}
+    rendered = _render(tmp_path, **_EVERY_TARGET)
     for name in _targets(rendered):
         config = _config(rendered, name)
-        kind = _placement(
-            config, _SITE_KEYS["CPU_PARTITION"], _SITE_KEYS["EVAL_PARTITION"]
-        )
-        assert kind is not None, f"{name} matches no placement"
-        expected = (
-            "cpu"
-            if _is_cpu_target(name, config)
-            else ("train" if name == "train" else "eval")
-        )
-        assert kind == expected, name
-        seen.setdefault(kind, []).append(name)
-    assert set(seen) == {"cpu", "train", "eval"}, seen
+        assert "zone" not in config, name
+        launcher = config.get("launcher_config", {})
+        keys = {k for k, _ in _walk(launcher)}
+        assert "sbatch_options" not in keys, name
+        assert "partition" not in keys, name
 
 
-def test_a_split_eval_entry_is_placed_by_phase(tmp_path):
-    """A split entry's GPU generate half runs on the eval partition; its CPU score
-    half, though named eval-*, on the CPU partition."""
-    entries = [
-        {
-            "name": "base-core",
-            "benchmark": "lm-eval",
-            "options": "tasks=hellaswag mode=base",
-        },
-        {
-            "name": "ns",
-            "family": "nemoskills",
-            "benchmark": "nemoskills",
-            "options": "benchmark=math-500",
-            "split": True,
-        },
-    ]
-    layer = tmp_path / "split.yaml"
-    layer.write_text(
-        yaml.safe_dump(
-            {
-                "EVAL_CATALOG": entries,
-                "SCREEN_EVALS": "base-core,ns",
-                "EVAL_IMAGES": {
-                    "lmeval": {"gpu": "reg/lmeval-gpu:1"},
-                    "nemoskills": {"gpu": "reg/ns-gpu:1", "cpu": "reg/ns-cpu:1"},
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    rendered = _render(tmp_path, layer, EXPORT_RUNGS="", EVAL_RUNGS="20000")
-    assert {"gen-ns-ck20000", "eval-ns-ck20000"} <= set(_targets(rendered))
-    assert _config(rendered, "eval-ns-ck20000")["phase"] == "score"
-    _assert_one_placement_each(rendered)
+def test_every_target_but_train_is_placed_on_a_site_partition(tmp_path):
+    rendered = _render(tmp_path, **_EVERY_TARGET)
+    names = set(_targets(rendered))
+    assert {"data-check", "export-10000", "push-10000", "push-evals"} <= names
+    assert {"results-ck20000", "results-combined"} <= names
+    for name in names:
+        resources = _config(rendered, name)["launcher_config"].get("resources", {})
+        if name == "train":
+            assert "zone" not in resources
+            continue
+        want = "EVAL_PARTITION" if "accelerators" in resources else "CPU_PARTITION"
+        assert resources["zone"] == _SITE_KEYS[want], name
 
 
-def test_no_target_names_a_launcher_zone(tmp_path):
-    """launcher_config.resources.zone would override config.zone."""
-    rendered = _render(
-        tmp_path, EXPORT_RUNGS="10000", EVAL_RUNGS="20000", FULL_EVAL_RUNGS="20000"
-    )
+def test_the_cpu_targets_ask_for_no_gpu(tmp_path):
+    rendered = _render(tmp_path, **_EVERY_TARGET)
     for name in _targets(rendered):
-        resources = _config(rendered, name)["launcher_config"].get("resources") or {}
-        assert "zone" not in resources, name
+        if name.startswith(("data-check", "export-", "push-", "results-")):
+            resources = _config(rendered, name)["launcher_config"]["resources"]
+            assert "accelerators" not in resources, name
 
 
 # ─── Publishing to Hugging Face (push-N, push-evals) ──────────────────────────
 
 _ORG = "example-org"
-_MARKER = re.compile(r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:([^\"\s]+)")
+# A path may hold gbserver's `{{ run_metadata.build_id }}`, spaces and all.
+_MARKER = re.compile(r"GB_ARTIFACT_ID:(\S+) GB_ARTIFACT_PATH:((?:\{\{[^}]*\}\}|[^\"\s])+)")
 
 
 def _pushes(rendered):
@@ -1967,7 +1675,7 @@ def test_push_refuses_an_incomplete_export(tmp_path):
     assert command.lstrip().startswith("set -euo pipefail")
     assert "config.json" in command
     assert ".safetensors" in command
-    assert step["config"]["command_config"]["image"] == _yaml(_PARAMS)["REPORT_IMAGE"]
+    assert step["config"]["command_config"]["image"] == _yaml(_PARAMS)["PUSH_IMAGE"]
 
 
 def test_hf_push_repo_overrides_the_repo_name(tmp_path):
@@ -1987,23 +1695,22 @@ def test_hf_push_repo_overrides_the_repo_name(tmp_path):
     )
 
 
-def test_push_evals_publishes_the_roll_up(tmp_path):
+def test_push_evals_publishes_the_combined_results(tmp_path):
     params = _layered(tmp_path)
     rendered = _render(tmp_path, RUN_NAME="r1", EVAL_RUNGS="10000", HF_PUSH_ORG=_ORG)
     target = _targets(rendered)["push-evals"]
     bindings = [spec["binding"] for spec in target["inputs"].values()]
-    assert bindings == ["eval-combined.report"]
+    assert bindings == ["results-combined.results"]
     out = target["outputs"]["hub_results"]
     assert out["type"] == "dataset"
     assert out["uri"] == (
         f"hf://huggingface.co/datasets/{_ORG}/{params['EXP']}-r1-evals/main"
     )
     artifact, path = _marker(rendered, "push-evals")
-    assert artifact == "hub_results"
-    report = _targets(rendered)["eval-combined"]["outputs"]["report"]["uri"]
-    assert path == report[len("env://") :]
-    assert path.startswith("/")
+    assert (artifact, path) == ("hub_results", "$OUT")
     command = _config(rendered, "push-evals")["command_config"]["command"]
+    root = f"{_SITE_KEYS['WORKDIR_ROOT']}/r1/{{{{ run_metadata.build_id }}}}"
+    assert f'OUT="{root}/results/combined"' in command
     assert "summary.csv" in command
 
 
@@ -2012,13 +1719,11 @@ def test_no_push_evals_without_evals(tmp_path):
     assert set(_pushes(rendered)) == {"push-10000"}
 
 
-def test_push_evals_is_inside_the_shared_eval_block():
-    raw = _BUILD.read_text(encoding="utf-8")
-    block = raw.split("─── evals (shared with pretrain-eval) ───", 1)[1].split(
-        "─── end evals ───", 1
-    )[0]
-    assert "push-evals:" in block
-    assert "push-$${N}:" not in block
+def test_push_evals_sits_outside_the_shared_blocks():
+    """The shared blocks are distill's text; the hub push is pretrain's own."""
+    for text in _shared_blocks(_BUILD).values():
+        assert "push-evals:" not in text
+        assert "push-$${N}:" not in text
 
 
 @pytest.mark.parametrize(

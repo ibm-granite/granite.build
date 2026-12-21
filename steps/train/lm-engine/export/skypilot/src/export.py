@@ -5,7 +5,7 @@
 ``recipes/pretrain`` runs this once per rung, on a CPU pod, on the shared lm-engine
 image::
 
-    train --> export-N --> eval-<name>-ckN --> [eval-combined]
+    train --> export-N --> eval-<entry>-ckN --> results-ckN
 
 The exported directory is then served by vLLM and scored by the eval bridge, so it is
 the one artifact in the recipe that every downstream number depends on.

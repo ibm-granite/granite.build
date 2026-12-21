@@ -90,12 +90,15 @@ def test_one_cpu_target_running_the_manifest_phase(tmp_path):
     config = step["config"]
     assert config["phase"] == "manifest"
     assert config["image"] == site["LME_IMAGE"]
-    assert config["zone"] == site["CPU_PARTITION"]
-    assert config["launcher_config"]["sbatch_options"] == {"constraint": None}
+    # As in the distill recipes: the partition is the launcher's zone, and no sbatch
+    # option -- the environment scopes its GPU constraint to the GPU partition.
+    assert "zone" not in config
+    assert "sbatch_options" not in config["launcher_config"]
     params = get_params_from_file(str(_PARAMS))
     assert config["launcher_config"]["resources"] == {
         "cpus": params["MANIFEST_CPUS"],
         "memory": params["MANIFEST_MEMORY"],
+        "zone": site["CPU_PARTITION"],
     }
     assert config["compute_config"] == {
         "num_nodes": 1,
@@ -181,7 +184,6 @@ def test_every_config_key_is_in_the_step_schema(tmp_path):
         "log_retrieval_interval_seconds",
         "compute_config",
         "launcher_config",
-        "zone",
         "skypilot",
     }
     config = _config(_render(tmp_path))

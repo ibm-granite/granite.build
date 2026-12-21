@@ -130,15 +130,11 @@ granite.build:
                 secret_names_to_use_as_env_variable:
                   - { env_name: AWS_ACCESS_KEY_ID, secret_name: "$${COS_ACCESS_KEY_SECRET}" }
                   - { env_name: AWS_SECRET_ACCESS_KEY, secret_name: "$${COS_SECRET_KEY_SECRET}" }
-            # SLURM: the CPU partition, without the environment-wide GPU
-            # constraint (as the environment does for hfpull/hfpush).
-            zone: "$${CPU_PARTITION}"
             compute_config:
               num_nodes: 1
               num_cpus_per_node: $${MANIFEST_CPUS}
             launcher_config:
               resources:
+                zone: "$${CPU_PARTITION}"
                 cpus: $${MANIFEST_CPUS}
                 memory: $${MANIFEST_MEMORY}
-              sbatch_options:
-                constraint: null

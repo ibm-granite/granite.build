@@ -41,27 +41,28 @@ _EVAL_PARAMS = _PRETRAIN / "pretrain-eval" / "parameters.yaml"
 _MANIFEST_BUILD = _PRETRAIN / "cos-manifest" / "build.yaml"
 _MANIFEST_PARAMS = _PRETRAIN / "cos-manifest" / "parameters.yaml"
 _SITE = _PRETRAIN / "site.example.yaml"
+_CATALOG = REPO_ROOT / "recipes" / "post-training" / "eval-catalog.yaml"
 _ENV_EXAMPLE = SLURM_TEMPLATE.parent / EXAMPLE_PARAMETERS_FILE
 _LOCAL_SPACE = REPO_ROOT / "configurations" / "spaces" / "local" / "space.yaml"
 _SPACE_VARIABLE = "SKYPILOT_SLURM_ENVIRONMENT_URI"
 _BUILDS = [_BUILD, _EVAL_BUILD, _MANIFEST_BUILD]
 
 # Site keys the recipes read that the environment's parameter file also sets: the
-# partitions their targets name and the cache the evals read. They must agree with
-# it, so the example's must equal the template's example parameters.
+# partition their CPU targets name. It must agree with it, so the example's must
+# equal the template's example parameters.
 # EVAL_PARTITION is not among them: the environment only reads it (with an
 # EVAL_QOS) to give the eval lane its own sbatch QOS, and its example parameter
 # file deliberately leaves that optional lane commented out. The site still names
 # the partition — the eval targets' zone — but as a key only the recipes read.
-_SHARED_KEYS = {"CPU_PARTITION", "HF_CACHE_PATH"}
+_SHARED_KEYS = {"CPU_PARTITION"}
 
 # Per-run parameters each build needs to render, as --param would give them.
 _RUN_PARAMS = {
     _BUILD: ["RUN_NAME=r1"],
     _EVAL_BUILD: [
         "RUN_NAME=e1",
-        "EXPORT_DIR=/shared/pretrain/exp/run1/export",
-        "RUNGS=10000,20000",
+        "EXPORTS=10000=env:///shared/pretrain/r1/b/export/ckpt_10000/hf",
+        "SCREEN_EVALS=base-eval",
     ],
     # The example site streams nothing, so its COS keys are empty: a COS corpus
     # layer supplies them, as --param here.
@@ -83,6 +84,14 @@ _RETIRED_SITE_KEYS = {"DATASET_PATH", "TOKENIZER_NAME"}
 def _load(path):
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def _layers(build):
+    """The --param-file layers a build is given: the site file, and for the two
+    recipes that run evals the shared eval catalog."""
+    if build == _MANIFEST_BUILD:
+        return [str(_SITE)]
+    return [str(_SITE), str(_CATALOG)]
 
 
 def _site():
@@ -144,9 +153,11 @@ def test_every_recipe_gets_every_key_from_site_and_parameters(build):
     except its render guards: undefined names spelled `..._must_...` that fail
     the render with their own text (test_pretrain_recipe.py holds that rule), and
     the retired site keys those guards refuse ("... is defined")."""
-    reads = {k for k in undeclared_keys(build) if "_must_" not in k}
+    # Only all-uppercase names: the guards are mixed case, and `_` is the shared
+    # blocks' throwaway.
+    reads = {k for k in undeclared_keys(build) if k.isupper() and "_must_" not in k}
     reads -= _RETIRED_SITE_KEYS
-    given = set(load_layered_params(str(build), [str(_SITE)]))
+    given = set(load_layered_params(str(build), _layers(build)))
     assert reads <= given, sorted(reads - given)
 
 
@@ -165,12 +176,13 @@ def test_example_paths_are_visible_in_the_container():
     """Training, export and eval run in containers, which see only the mounts
     and the cluster workdir of the environment: the example's paths are under one
     of the example environment's. An env:// input is read in place, so its path
-    counts; another scheme downloads into the cache (HF_CACHE_PATH or the shared
-    workdir), which is checked already."""
+    counts; another scheme downloads under the build's own run directory."""
     site, env = _site(), _env_params()
     roots = [m["container_path"] for m in env["CONTAINER_MOUNTS"]]
     roots.append(env["CLUSTER_WORKDIR"])
-    paths = {key: site[key] for key in ("WORKDIR_ROOT", "EVAL_ROOT", "HF_CACHE_PATH")}
+    paths = {"WORKDIR_ROOT": site["WORKDIR_ROOT"]}
+    if site["EVAL_HF_HOME"]:
+        paths["EVAL_HF_HOME"] = site["EVAL_HF_HOME"]
     for key in ("DATASET_URI", "TOKENIZER_URI"):
         if site[key].startswith("env://"):
             paths[key] = site[key].removeprefix("env://")
@@ -215,7 +227,7 @@ def test_every_target_runs_in_the_spaces_environment(tmp_path):
         text = apply_parameters(
             build.read_text(encoding="utf-8"),
             cli,
-            load_layered_params(str(build), [str(_SITE)]),
+            load_layered_params(str(build), _layers(build)),
             str(tmp_path),
         )
         targets = yaml.safe_load(text)["granite.build"]["targets"]

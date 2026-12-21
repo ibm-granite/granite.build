@@ -13,18 +13,26 @@
 # is present (reproducible `uv sync --locked`) and so is .git, which lm-engine's
 # train.py reads for run metadata.
 #
+# uv 0.13.8 == the version in the internal reference image, whose environment this
+# image reproduces. Pinned by DIGEST as well as tag, like the eval families do: a tag
+# is mutable, so a tag-only pin means a rebuild -- or a pre-build scan of this layer --
+# cannot say what it actually got. The digest is the multi-arch index's, so platform
+# selection still works. Declared before the first FROM so the `uv` stage can read
+# them; the Makefile's scan-lock/relock read the same two lines.
+ARG UV_VERSION=0.13.8
+ARG UV_DIGEST=sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85
+
+# uv and Syft are bind-mounted into the steps that run them, so neither is in the
+# image (uv's binary bundles crates whose license notices it does not carry, and
+# nothing in the image runs it at job time: the steps call the venv's python).
+FROM ghcr.io/astral-sh/uv:${UV_VERSION}@${UV_DIGEST} AS uv
+FROM ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a AS syft
+
 # CUDA comes entirely from the torch wheel -- the base is plain ubuntu, there is no
 # nvcc and no CUDA toolkit. Keep it that way: the flash-attn wheel below is built
 # against the same torch.
 FROM ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
 
-# uv 0.13.8 == the version in the internal reference image, whose environment this
-# image reproduces. Pinned by DIGEST as well as tag, like the eval families do: a tag
-# is mutable, so a tag-only pin means a rebuild -- or a pre-build scan of this layer --
-# cannot say what it actually got. The digest is the multi-arch index's, so platform
-# selection still works.
-ARG UV_VERSION=0.13.8
-ARG UV_DIGEST=sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85
 # lm-engine's own .python-version says "3.12" -- a minor-version pin, which would
 # float the patch release at build time. Pin it exactly, at the reference image's
 # interpreter: the flash-attn wheel below is cp312-only.
@@ -80,11 +88,11 @@ RUN apt-get update \
       build-essential rdma-core ibverbs-providers ibverbs-utils \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:${UV_VERSION}@${UV_DIGEST} /uv /uvx /bin/
-
 # Keep the managed interpreter under /app, not /root (mode 700): SkyPilot k8s pods may
 # run this image as a non-root user, who must still be able to read it.
-ENV UV_PYTHON_INSTALL_DIR=/app/python UV_LINK_MODE=copy
+# UV_NO_CACHE: keep uv's download cache out of the image layers.
+ENV UV_PYTHON_INSTALL_DIR=/app/python UV_LINK_MODE=copy \
+    UV_NO_CACHE=1
 
 WORKDIR /app
 # The source of truth for the sha is UPSTREAM, which also documents every patch; keep
@@ -95,7 +103,9 @@ RUN want="$(awk '/^sha:/{print $2}' /app/UPSTREAM)" \
          echo "LME_SHA=$LME_SHA does not match UPSTREAM sha=$want" >&2; exit 1; \
        fi
 
-RUN uv python install "$PYTHON_VERSION"
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && uv python install "$PYTHON_VERSION"
 RUN git clone "$LME_REPO" src && git -C src checkout "$LME_SHA"
 COPY patches/ /tmp/patches/
 # `set -e` first, and it is load-bearing: a `for` loop's exit status is the status of
@@ -124,16 +134,20 @@ RUN set -e; cd src; for p in /tmp/patches/*.patch; do git apply --check "$p"; gi
 COPY lock/pyproject.toml lock/uv.lock /app/src/
 
 # deps only (code is on PYTHONPATH, so .git and tools/ stay available)
-RUN cd src && UV_PROJECT_ENVIRONMENT=/app/venv UV_CACHE_DIR=/tmp/uvc \
-      uv sync --locked --python "$PYTHON_VERSION" --extra cuda --no-install-project && rm -rf /tmp/uvc
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && cd src && UV_PROJECT_ENVIRONMENT=/app/venv \
+      uv sync --locked --python "$PYTHON_VERSION" --extra cuda --no-install-project
 # The wheel keeps its own file name, with %2B decoded back to the `+` of its local
 # version: uv (like pip) parses the name to learn what it is installing and rejects a
 # renamed file ("the wheel filename `fa.whl` is invalid: Must have a version"). Letting
 # curl, not pip, do the fetch is what keeps the `+` from being re-encoded.
-RUN whl="/tmp/$(basename "$FLASH_ATTN_WHL" | sed 's/%2B/+/g')" \
+RUN --mount=type=bind,from=uv,source=/,target=/tmp/gb-uv \
+    export PATH=/tmp/gb-uv:$PATH \
+    && whl="/tmp/$(basename "$FLASH_ATTN_WHL" | sed 's/%2B/+/g')" \
     && curl -fsSL -o "$whl" "$FLASH_ATTN_WHL" \
     && echo "$FLASH_ATTN_SHA256  $whl" | sha256sum -c - \
-    && /bin/uv pip install --python /app/venv/bin/python "einops==$EINOPS_VERSION" "$whl" \
+    && uv pip install --python /app/venv/bin/python "einops==$EINOPS_VERSION" "$whl" \
     && rm -f "$whl"
 
 COPY scripts/check-image.sh /app/check-image.sh
@@ -144,4 +158,17 @@ RUN chmod -R a+rX /app
 
 ENV PATH="/app/venv/bin:$PATH" PYTHONPATH=/app/src \
     PYTORCH_ALLOC_CONF=expandable_segments:True
+
+# /licenses: the project LICENSE, a NOTICE, the third-party license list and the
+# extra notices, from a scan of the finished image (steps/scripts/image-support).
+# Last, so the scan sees everything installed; only metadata may follow. The base has
+# no python3, so PYTHON names the venv's interpreter. No `cuda` notice: that one is
+# for the nvidia/cuda base, and this base is plain ubuntu (the CUDA libraries are the
+# torch wheel's nvidia-* dependencies, which python-wheels covers).
+RUN --mount=type=bind,from=syft,source=/syft,target=/tmp/gb-syft \
+    --mount=type=bind,from=image-support,target=/tmp/gb-image-support \
+    PYTHON=/app/venv/bin/python \
+    sh /tmp/gb-image-support/finalize-image.sh steps/train/lm-engine python-tools python-wheels tokenizers python-build-standalone
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+
 WORKDIR /app/src

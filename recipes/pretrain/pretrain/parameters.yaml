@@ -23,14 +23,14 @@
 ENVIRONMENT_URI: "{{ space.variables.SKYPILOT_SLURM_ENVIRONMENT_URI }}"
 
 # ─── Run identification ───────────────────────────────────────────────
-# Set per run, with a timestamp: RUN_DIR is WORKDIR_ROOT/EXP/RUN_NAME and every
-# output path hangs off it. Two builds may not register one artifact URI — the
-# second target still reports SUCCESS with an EMPTY output list and every consumer
-# of it waits forever.
-RUN_NAME: "pretrain"
-# The experiment: lm-engine's own `experiment` name (it labels the run and the W&B
-# group) AND the directory above RUN_NAME, so every run of one experiment shares a
-# parent and runs of different experiments cannot collide.
+# REQUIRED, set per run with a timestamp: every output path hangs off
+# RUN_DIR = WORKDIR_ROOT/RUN_NAME/<build id>, as in the distill recipes, so an empty
+# name fails the render. The build id keeps every artifact URI new per build: two
+# builds may not register one URI (the second target still reports SUCCESS with an
+# EMPTY output list and every consumer of it waits forever).
+RUN_NAME: ""
+# The experiment: lm-engine's own `experiment` name, which labels the run and the
+# W&B group. It names no directory.
 EXP: "nemotron-g4-350m-fused-500B"
 # Seeds the model init and the dataloader's shard assignment.
 SEED: 42
@@ -198,9 +198,9 @@ GRADIENT_CHECKPOINTING_NUM_BLOCKS: ""
 
 # ─── The rungs ────────────────────────────────────────────────────────
 # Comma-separated optimizer steps. Each one must be a multiple of SAVE_INTERVAL and
-# at most NUM_TRAINING_STEPS. EXPORT_RUNGS gets a Hugging Face export;  EVAL_RUNGS
-# gets an export and the benchmarks; FULL_EVAL_RUNGS, a subset of EVAL_RUNGS, gets
-# the whole battery instead of the screening subset.
+# at most NUM_TRAINING_STEPS. EXPORT_RUNGS gets a Hugging Face export; EVAL_RUNGS
+# gets an export and the benchmark evals (SCREEN_EVALS, and FULL_EVAL_SET on a
+# FULL_EVAL_RUNGS rung; see "The evals" below).
 #
 # `every`, on its own, stands for each multiple of SAVE_INTERVAL up to and including
 # NUM_TRAINING_STEPS (the final step only when it is on the grid); EXPORT_RUNGS and
@@ -208,26 +208,12 @@ GRADIENT_CHECKPOINTING_NUM_BLOCKS: ""
 # rungs x screened catalog entries eval jobs (a split entry is two jobs), which at
 # 120000 steps and SAVE_INTERVAL 10000 is twelve rungs' worth.
 #
-# FULL_EVAL_RUNGS RUNS THE WHOLE CATALOG, INCLUDING ITS CHAT-PROTOCOL ENTRIES. On a
-# from-scratch pretraining run that means mmlu-prox-lite -- 5-shot CoT in chat mode --
-# is scored against a base model with no chat template, which produces numbers that look
-# valid and mean nothing. It is the same failure the render refuses `mode=auto` to
-# prevent, but it cannot be caught the same way: a non-lm-eval entry carries its protocol
-# inside the benchmark rather than in `options`, and the catalog is held equal to
-# pretrain-eval's (where a tuned export makes that entry meaningful), so neither the
-# check nor the catalog can fix it here.
-#
-# For a pure pretraining run, leave FULL_EVAL_RUNGS EMPTY and widen SCREEN_EVALS instead
-# -- naming base-mode entries there gets the extra coverage with none of the nonsense.
-# Use FULL_EVAL_RUNGS when the checkpoints being scored are instruction-tuned.
-#
 # EMPTY BY DEFAULT, which makes this a train-only recipe: `train` then declares only
 # its final `checkpoint` output and runs without the rank-0 checkpoint watcher. The
 # union of EXPORT_RUNGS and EVAL_RUNGS is what the trainer emits MID-RUN, so a rung
 # listed here is an export dispatched while training continues.
 EXPORT_RUNGS: ""
 EVAL_RUNGS: ""
-FULL_EVAL_RUNGS: ""
 
 # ─── The export ────────────────────────────────────────────────
 # The Hugging Face architecture each rung is exported as. `auto` reads the knobs this
@@ -252,78 +238,64 @@ EXPORT_CPUS: 8
 EXPORT_MEMORY: 64
 
 # ─── The evals ────────────────────────────────────────────────────────
-# The catalog is the recipe's ONE statement about what a rung is scored on. Every
-# entry becomes one target per rung it runs on, through its granite-evals family's
-# step: `benchmark` is the id the step passes to `granite-evals run` and `options`
-# is that benchmark's own space-separated key=value options, verbatim.
+# The protocol, the targets and these knobs are the distill recipes' (the tests hold
+# the shared ones equal). The evals run on the steps/eval family steps, from the
+# post-training eval catalog: a build that picks any needs the catalog layer AFTER
+# the site file,
+#   --param-file recipes/post-training/eval-catalog.yaml
+# which defines EVAL_CATALOG, EVAL_SETS, EVAL_IMAGES, EVAL_WORKERS and RESULTS_IMAGE.
+# Without it, picking an eval fails the render.
 #
-# Optional per entry: `family` (default lmeval), `split` (generate on a GPU, score on
-# a CPU), `image`/`image_cpu`, `dataset`/`dataset_revision`, `workers`,
-# `tool_call_parser`, `sandbox` and `secrets`. Unset knobs keep the step's defaults;
-# each family needs an EVAL_IMAGES pin in the site file. ../README.md ("Choosing the
-# evals") has the table, the families and worked entries.
+# Every EVAL_RUNGS rung runs SCREEN_EVALS; a rung in FULL_EVAL_RUNGS (which must be
+# in EVAL_RUNGS) also runs FULL_EVAL_SET. Names are EVAL_SETS names and EVAL_CATALOG
+# entry names; an unknown name, an EVAL_RUNGS rung that picks nothing, or a
+# FULL_EVAL_RUNGS rung outside EVAL_RUNGS fails the render.
 #
-# A LIST OF MAPPINGS, so it can only be replaced through a --param-file (--param
-# hands values through as strings and never parses YAML). A site file or an
-# experiment overlay may replace it whole; --param EVAL_CATALOG=... cannot.
-#
-# `mode` is spelled out on every lm-eval entry because a BASE model is being scored:
-# `mode=auto` would hand a model with no chat template to the chat protocol and
-# produce numbers that look valid and mean nothing. The render refuses an lm-eval
-# entry without tasks= and mode=, and refuses mode=auto.
-EVAL_CATALOG:
-  # The cheap multiple-choice screen: likelihood scoring, no generation, minutes.
-  # metric=acc: the headline is the mean of each task's metric, and lambada_openai's
-  # own is perplexity, which would swamp the accuracies; it reports acc as well.
-  - name: base-core
-    benchmark: lm-eval
-    options: "tasks=hellaswag,arc_easy,arc_challenge,piqa,winogrande,lambada_openai mode=base metric=acc"
-  - name: mmlu
-    benchmark: lm-eval
-    options: "tasks=mmlu mode=base num_fewshot=5"
-  # Opt-in, and NOT part of the screen: MMLU-ProX lite is 5-shot CoT in CHAT mode,
-  # which a from-scratch base model has no template for. It is in the catalog so a
-  # full rung of an instruction-tuned continuation can ask for it.
-  - name: mmlu-prox-lite
-    benchmark: mmlu-prox-lite
-    options: ""
-# The screening subset, by name: these run on EVERY rung in EVAL_RUNGS, while a rung
-# named by FULL_EVAL_RUNGS runs the whole catalog. A name outside EVAL_CATALOG fails
-# the render -- it would otherwise be a rung that scores nothing while the build
-# reports SUCCESS.
-SCREEN_EVALS: "base-core"
-# Smoke knob: score only the first N examples. Empty is the full benchmark. A handful
-# proves the plumbing of a new ladder for a few GPU-minutes.
-EVAL_LIMIT: ""
+# base-eval is the screen for a from-scratch checkpoint: likelihood-scored tasks
+# only (lmeval-base-core, lmeval-mmlu), so nothing is chat-templated. The other sets
+# -- full-eval included -- prompt in chat or call tools, which a base model has no
+# template for: they score near zero and look like a result. Put them on an
+# instruction-tuned continuation, or on a final checkpoint through pretrain-eval.
+SCREEN_EVALS: ""
+FULL_EVAL_RUNGS: ""
+# What a FULL_EVAL_RUNGS rung runs, in the same names. full-eval leaves out the
+# opt-in-noncommercial entries (olmes-gsm-symbolic) until their data licence is
+# reviewed, and the base-model entries; name them to run them.
+FULL_EVAL_SET: "full-eval"
+# Score only the first N examples of each task, a smoke knob; empty is the full
+# benchmark. A catalog entry's limit_cap lowers it further.
+LIMIT: ""
 # One eval GPU, so host memory per job is the only scale knob here; the accelerator
-# model itself is the site's (EVAL_ACCELERATORS). vLLM's weight load plus the
+# model itself is the site's (EVAL_ACCELERATOR). vLLM's weight load plus the
 # harness's request fan-out, not the model, is what this has to hold.
 EVAL_MEMORY: 256
-# The CPU scoring half of a split catalog entry (phase score, no GPU): its CPUs and
-# memory in GB, as the standalone eval recipes' SCORE_CPUS and SCORE_MEMORY.
+# The CPU score half of a split entry and the results checks (both on
+# CPU_PARTITION), and the unitxt jobs.
 EVAL_SCORE_CPUS: 8
 EVAL_SCORE_MEMORY: 64
-# The roll-up target (eval-combined) joins every eval's results.json into
-# summary.csv, per_task.csv and summary.md. It is present whenever any eval target
-# is, waits for all of them, and runs the recipe's report.py in a bare CPU
-# container -- the script is standard library only and is shipped inline, so no
-# image has to carry it. Pinned by digest, like every other image here; a site
-# behind a mirror overrides it.
-REPORT_IMAGE: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
-# One CPU and a modest heap: the join reads a few hundred small JSON files.
-REPORT_CPUS: 1
-REPORT_MEMORY: 8
+UNITXT_MEMORY: 64
+RESULTS_CPUS: 1
+RESULTS_MEMORY: 8
+# Bounds how soon each eval's completion, and so its rung's results table, is seen.
+EVAL_STATUS_POLL_INTERVAL_SECONDS: 120
 
 # ─── Publishing to Hugging Face ───────────────────────────────────────
 # Pushes happen only when the site's HF_PUSH_ORG is set (the space's HF_TOKEN must
 # be able to write there); this names the private repo they go to. Empty: EXP-RUN_NAME,
-# one repo per run. The model repo holds each rung as ckpt_<N>/ on main, the eval
-# roll-up goes to the dataset repo <repo>-evals. Letters, digits, ".", "_" and "-",
-# at most 90 characters; the render refuses anything else.
+# one repo per run. The model repo holds each rung as ckpt_<N>/ on main, the
+# combined results table goes to the dataset repo <repo>-evals. Letters, digits, ".",
+# "_" and "-", at most 90 characters; the render refuses anything else.
 HF_PUSH_REPO: ""
+# The push targets only check the export (or the results table) and print its path;
+# gbserver's hfpush step uploads it. A bare CPU container, pinned by digest; a site
+# behind a mirror overrides it.
+PUSH_IMAGE: "python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b"
+PUSH_CPUS: 1
+PUSH_MEMORY: 8
 
 # ─── Resuming ─────────────────────────────────────────────────────────
-# Empty: a fresh run, and a retry resumes from whatever RUN_DIR/train already holds.
+# Empty: a fresh run, and a retry resumes from whatever RUN_DIR/train already holds
+# (a retry keeps the build id, so RUN_DIR is the same).
 # Set to another run's train directory to continue it in a new build; it is ignored
 # once this run's own train directory holds a checkpoint.
 RESUME_FROM_CHECKPOINT_DIR: ""

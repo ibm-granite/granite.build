@@ -13,7 +13,7 @@ use them.
 
 ```
 make -C steps/train/lm-engine image check-image    # build, then smoke-check it
-make -C steps/train/lm-engine publish-image        # push (needs a quay login)
+make -C steps/train/lm-engine publish-image        # scan, push, attach the SBOM (needs a quay login)
 make -C steps/train/lm-engine test                 # the pin + patch tests, no build
 ```
 
@@ -22,13 +22,22 @@ make -C steps/train/lm-engine test                 # the pin + patch tests, no b
 replace a tag that already exists, because a tag has to keep pointing at one image — SLURM's image
 cache keys its `.sqsh` by tag, so a re-pushed tag never reaches it.
 
+Like every image published to `quay.io/granitebuild`, it carries `/licenses` (the project
+`LICENSE`, a `NOTICE`, the third-party license list and the extra notices), written by its last
+build step from a Syft scan of the finished image (`steps/scripts/image-support/finalize-image.sh`,
+mounted as the `image-support` build context, which `make image` passes). After the push,
+`publish-image` attaches the image's SPDX SBOM to its registry digest
+(`steps/scripts/publish-sbom.sh`); `make sbom-image` retries just that, and `SKIP_SBOM=true`
+pushes without one. uv is a build stage bind-mounted into the RUNs that use it, so it is not in
+the image.
+
 ## What is pinned, and why that matters
 
 | Input | Pin |
 | --- | --- |
 | base image | `ubuntu:22.04@sha256:9abcaffc…` (plain ubuntu — **no** CUDA base, no nvcc) |
 | CPython | `3.12.16`, installed by uv |
-| uv | `0.13.8`, copied from `ghcr.io/astral-sh/uv` |
+| uv | `0.13.8` from `ghcr.io/astral-sh/uv`, by tag and digest; build-time only, not shipped |
 | lm-engine | the `UPSTREAM` sha, cloned and checked out |
 | its dependencies | lm-engine's **own committed `uv.lock`**, via `uv sync --locked --extra cuda` |
 | flash-attn | an upstream release wheel, by URL **and sha256** |
@@ -103,7 +112,7 @@ be installed locally.
 | | what it reads | needs a build? |
 | --- | --- | --- |
 | `make scan-lock` | `lock/` — the Python set this image installs, via OSV | **no** |
-| `make scan-image` | the built image: base + apt packages, the venv, the uv binary, via trivy | yes |
+| `make scan-image` | the built image: base + apt packages, the CPython install, the venv, via trivy | yes |
 
 `scan-image` depends on `scan-lock`, and `publish-image` depends on `scan-image`, so an
 image is never pushed unscanned and a lock that will fail the gate fails it before the
