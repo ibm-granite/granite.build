@@ -65,7 +65,7 @@ class ServerError(RuntimeError):
 
 def default_port() -> int:
     """``$GBSERVER_PORT``, else 8080: where an untracked local server would be."""
-    return int(os.environ.get("GBSERVER_PORT", DEFAULT_PORT))
+    return int(os.environ.get("GBSERVER_PORT") or DEFAULT_PORT)
 
 
 def _connect_host(host: str) -> str:

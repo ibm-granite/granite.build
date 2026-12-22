@@ -367,3 +367,26 @@ class TestLocalFindsTheTrackedServer:
         save_context("a", SERVER_A)
         set_current_context("a")
         assert _select().server == SERVER_A
+
+
+def test_follow_local_server_drops_a_moved_local(monkeypatch, tmp_path):
+    """gbmcp's per-call refresh: re-resolve `local` only when its server moved."""
+    from gbcommon.utils import server_service as ss
+
+    monkeypatch.delenv("GBSERVER_PORT", raising=False)
+    monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+    ctxmod.reset_cache()
+    first = active_context()
+    assert first.server == "http://127.0.0.1:8080"
+    ctxmod.follow_local_server()
+    assert active_context() is first  # unchanged: kept
+
+    paths = ss.ServicePaths.resolve()
+    lock = ss.acquire_server_lock(paths)
+    try:
+        ss.record_started(paths, url="http://127.0.0.1:8093")
+        assert active_context() is first  # cached until told to follow
+        ctxmod.follow_local_server()
+        assert active_context().server == "http://127.0.0.1:8093"
+    finally:
+        lock.release()

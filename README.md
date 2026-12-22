@@ -415,11 +415,11 @@ make venv PYTHON=python3.13     # installs gbmcp + gbserver
 # server, then ask it to "list my builds" or "run the quickstart build"
 ```
 
-You don't start gbserver by hand: the agent calls `gbserver_start` (which launches `gbserver standalone` and waits until it's ready) the first time it needs the backend. No auth is needed — gbmcp talks to an unauthenticated localhost gbserver.
+You don't start gbserver by hand: the agent calls `gbserver_start` (which launches `gbserver standalone` in the background and waits until it's ready) the first time it needs the backend. It's the same tracked server as [`gb server start`](docs/cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background), so you can also start, inspect, or stop it from a terminal. No auth is needed — gbmcp talks to an unauthenticated localhost gbserver.
 
 The server exposes 18 tools: **gbserver** (`gbserver_status`, `gbserver_start`, `gbserver_stop`), **Builds** (`build_start`, `build_list`, `build_status`, `build_describe`, `build_log`, `build_job_log`, `build_cancel`), **Secrets** (`secret_list/get/create/update/delete` — values never flow through the agent), and **Info** (health and versions).
 
-> **Non-default port:** `export GBSERVER_PORT=<p>` before launching the editor and both the build tools and `gbserver_start` retarget to it. Under the hood, gbmcp treats `GBSERVER_PORT` as the single source of truth (deriving `GBSERVER_HOST` from it) and defaults to `8080`; Claude Code passes it through `.mcp.json`'s `${GBSERVER_PORT:-8080}` expansion, while OpenCode's spawned process inherits it directly (no `environment` block needed).
+> **Ports:** by default the server gets the first free port from 8080, and the build tools follow it (they find the tracked server, as `gb` does). To pin a port instead, `export GBSERVER_PORT=<p>` before launching the editor: both the build tools and `gbserver_start` then use exactly that port. Claude Code passes it through `.mcp.json`'s `${GBSERVER_PORT:-}` expansion (empty when unset), while OpenCode's spawned process inherits it directly (no `environment` block needed).
 
 See [`src/gbmcp/README.md`](src/gbmcp/README.md) for the full toolset, backend management, and the stdio handshake test.
 

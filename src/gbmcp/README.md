@@ -7,7 +7,7 @@
 gbmcp runs as a **stdio** server: the MCP client (Claude Code, via a project `.mcp.json`) spawns `gbmcp` as a subprocess and speaks JSON-RPC over stdio. There is **no port and no HTTP endpoint** in the normal flow — the client owns the process, so the tools are available as soon as the session starts, whether or not the backend is running.
 
 - Entry point: `gbmcp = "gbmcp.server:main"` (`pyproject.toml`) runs `mcp.run(transport="stdio")` — stdio is the only transport.
-- Backend: the build and secret tools call a **separate `gbserver standalone`** over REST at `GBSERVER_HOST` (set in `.mcp.json` `env`). gbmcp's launch does *not* start gbserver — bring it up with the `gbserver_start` tool (below). `build_job_log` reads the local `job.log` directly, so it needs no REST.
+- Backend: the build and secret tools call a **separate `gbserver standalone`** over REST, through the CLI's `local` context: `$GBSERVER_PORT` if set, else the server `gb server` / `gbserver_start` tracks (on whatever port it got), else 8080; `GBSERVER_HOST` retargets them elsewhere. Each tool call re-checks where `local` points, so a restart onto another port is followed. gbmcp's launch does *not* start gbserver — bring it up with the `gbserver_start` tool (below). `build_job_log` reads the local `job.log` directly, so it needs no REST.
 - Auth: **none.** gbmcp is built with no auth verifier and talks to an unauthenticated localhost gbserver (`get_github_token()` returns `None`).
 - stdout is reserved for the JSON-RPC stream; all logs/banner go to stderr (`show_banner=False`).
 
@@ -15,9 +15,13 @@ gbmcp runs as a **stdio** server: the MCP client (Claude Code, via a project `.m
 
 Because gbmcp is a separate process, its tools respond even when gbserver is down — manage the backend through tools:
 
-- `gbserver_status()` — is it running **and** reachable?
-- `gbserver_start()` — launch `gbserver standalone` and wait until ready (idempotent). It finds the `gbserver` executable next to the running interpreter (same distribution), so the one-time install (`pip install 'granite.build[standalone]'`, or a checkout's `make venv`) is the only prerequisite.
+- `gbserver_status()` — is it running **and** reachable, at which `url`, and is it tracked?
+- `gbserver_start()` — launch `gbserver standalone` and wait until ready (idempotent); returns the `url`. It runs the gbserver of the same install (`python -m gbserver`), so the one-time install (`pip install 'granite.build[standalone]'`, or a checkout's `make venv`) is the only prerequisite. `GBSERVER_SPACE_DIR` sets its `--space-dir`.
 - `gbserver_stop()` — stop it.
+
+These are the same mechanism as the [`gb server`](../../docs/cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background) CLI: one server tracked in `~/.granite.build/server` (`$GB_SERVER_DIR`), with its pid lock, start record and log (`logs/gbserver.log`). The port is the first free one from 8080 unless `GBSERVER_PORT` pins it. A gbserver started by hand isn't tracked: the tools use it if it answers, but `gbserver_stop` won't stop it and `gbserver_start` won't start a second one beside it.
+
+Under Agent Chat, gbserver spawns gbmcp with `GBSERVER_PORT` set to its own port, so there the tools always target the server hosting the chat.
 
 ### Lifecycle — a long-lived dev service
 
@@ -25,7 +29,7 @@ Because gbmcp is a separate process, its tools respond even when gbserver is dow
 
 - The agent **starts it on demand** (`gbserver_start`) and **leaves it running** after a build — so you can view results in the dashboard between runs, and the next build reuses the warm server.
 - The agent **stops it only when you ask** (`gbserver_stop`); it never stops it unprompted (that would tear down a dashboard you may be viewing). When it wraps up, it tells you the server is still running (with the dashboard URL) and lets you say when to stop it.
-- `gbserver_start` launches the server **detached** (`start_new_session`), so it **persists after the Claude Code session ends**, until `gbserver_stop` or a reboot. That's intentional (a dev service stays up); stop it for a clean slate.
+- `gbserver_start` launches the server **detached** (its own session), so it **persists after the Claude Code session ends**, until `gbserver_stop` / `gb server stop` or a reboot. That's intentional (a dev service stays up); stop it for a clean slate.
 
 ## Monitoring a build
 
@@ -56,9 +60,9 @@ In a repo checkout the root [`.mcp.json`](../../.mcp.json) registers `gbmcp` (st
 
 To register manually elsewhere:
 ```bash
-claude mcp add gbmcp --env GBSERVER_PORT=8080 -- gbmcp
+claude mcp add gbmcp -- gbmcp
 ```
-gbmcp pins the CLI's `local` context, so the tools drive the local gbserver on `GBSERVER_PORT`; set `GBSERVER_HOST` to drive another one.
+gbmcp pins the CLI's `local` context, so the tools drive the local gbserver (add `--env GBSERVER_PORT=<p>` to pin its port); set `GBSERVER_HOST` to drive another one.
 
 ## Test
 

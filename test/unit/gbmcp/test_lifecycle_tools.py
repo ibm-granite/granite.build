@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""gbmcp's gbserver_* tools drive the same tracked server as `gb server`."""
+
+import json
+
+import pytest
+from libgbtest.fake_gbserver import (
+    FakeReadyServer,
+    install_fake,
+    kill_tracked,
+    occupy,
+)
+
+from gbcli.services import service_server as svc
+from gbcli.utils import context as ctxmod
+from gbcommon.utils import server_service as ss
+
+lifecycle = pytest.importorskip("gbmcp.tools.gbserver.lifecycle")
+
+
+@pytest.fixture
+def paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+    return ss.ServicePaths.resolve()
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch, paths):
+    fake = install_fake(monkeypatch, tmp_path, svc)
+    # `local`'s fallback port follows the fake's free base, not a real 8080.
+    monkeypatch.setattr(ctxmod, "DEFAULT_LOCAL_PORT", svc.DEFAULT_PORT)
+    yield fake
+    kill_tracked(paths)
+
+
+def _call(tool):
+    return json.loads(tool())
+
+
+def test_start_status_stop_share_the_tracked_server(fake, paths):
+    assert _call(lifecycle.gbserver_status)["ready"] is False
+
+    started = _call(lifecycle.gbserver_start)
+    assert started["started"] and started["ready"]
+    assert started["url"] == f"http://127.0.0.1:{svc.DEFAULT_PORT}"
+    # The same server `gb server status` sees.
+    assert svc.status(paths).pid == started["pid"]
+
+    st = _call(lifecycle.gbserver_status)
+    assert st["ready"] and st["tracked"] and st["pid"] == started["pid"]
+    assert st["url"] == started["url"]
+
+    again = _call(lifecycle.gbserver_start)
+    assert again["already_running"] and again["tracked"]
+
+    stopped = _call(lifecycle.gbserver_stop)
+    assert stopped["stopped"] and stopped["pid"] == started["pid"]
+    assert svc.status(paths).state == "stopped"
+    assert _call(lifecycle.gbserver_stop)["was_running"] is False
+
+
+def test_tools_find_a_picked_port(fake, paths):
+    # Something (not a gbserver) holds the first port: the server lands on the next.
+    with occupy(svc.DEFAULT_PORT):
+        started = svc.start(paths=paths, timeout=20).status  # as `gb server start`
+        st = _call(lifecycle.gbserver_status)
+    assert st["url"] == started.url == f"http://127.0.0.1:{svc.DEFAULT_PORT + 1}"
+    assert st["tracked"] and st["ready"]
+
+
+def test_untracked_server_is_reported_not_stopped(fake, paths, monkeypatch):
+    other = FakeReadyServer(svc.DEFAULT_PORT)
+    try:
+        st = _call(lifecycle.gbserver_status)
+        assert st["ready"] and not st["tracked"] and "isn't tracked" in st["note"]
+        stop = _call(lifecycle.gbserver_stop)
+        assert stop["stopped"] is False and "isn't tracked" in stop["error"]
+        start = _call(lifecycle.gbserver_start)
+        assert start["already_running"] and not start["tracked"]
+    finally:
+        other.close()
+
+
+def test_pinned_port_ignores_a_tracked_server_elsewhere(fake, paths, monkeypatch):
+    started = _call(lifecycle.gbserver_start)
+    pinned = svc.DEFAULT_PORT + 2
+    monkeypatch.setenv("GBSERVER_PORT", str(pinned))
+    st = _call(lifecycle.gbserver_status)
+    assert st["url"] == f"http://127.0.0.1:{pinned}" and not st["ready"]
+    assert "pins this MCP server" in st["note"]
+    assert "pins this MCP server" in _call(lifecycle.gbserver_start)["error"]
+    stop = _call(lifecycle.gbserver_stop)
+    assert stop["was_running"] is False and "left running" in stop["note"]
+    assert svc.status(paths).pid == started["pid"]
+
+
+def test_startup_failure_returns_the_log_tail(fake, paths):
+    fake.mode = "fail"
+    result = _call(lifecycle.gbserver_start)
+    assert result["started"] is False and "exit code 1" in result["error"]
+    assert "boom: startup failed" in result["log_tail"]

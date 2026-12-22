@@ -8,11 +8,14 @@ load_dotenv()
 
 # gbmcp is standalone-only: pin the local context so a user's current-context
 # never routes MCP traffic to a shared server. An explicit
-# GBSERVER_HOST still retargets the build tools. GBSERVER_PORT is the port of
-# the local gbserver, for both the build tools and the server we launch.
+# GBSERVER_HOST still retargets the build tools. A set GBSERVER_PORT pins the
+# local server's port (Agent Chat passes its own server's); unset, `local`
+# follows the server `gb server` / gbserver_start runs, on whatever port.
 import os
 
-os.environ.setdefault("GBSERVER_PORT", "8080")
+# MCP configs pass "${GBSERVER_PORT:-}", which is empty when the user set none.
+if not os.environ.get("GBSERVER_PORT"):
+    os.environ.pop("GBSERVER_PORT", None)
 if os.environ.get("GBSERVER_HOST"):
     os.environ.pop("GB_CONTEXT", None)
 else:
@@ -26,7 +29,7 @@ from fastmcp.server.providers import FileSystemProvider
 from fastmcp.utilities.logging import get_logger
 
 from gbcli.utils.cli_config import configureGBWorkingEnv
-from gbcli.utils.context import reset_cli_context
+from gbcli.utils.context import follow_local_server, reset_cli_context
 
 logger = get_logger(__name__)
 
@@ -41,10 +44,11 @@ Use build_list to find builds and build_describe to inspect a build's definition
 ## Tools
 
 ### gbserver backend (standalone process management)
-- gbserver_status: is the local gbserver process up AND reachable — call before build tools if unsure
+- gbserver_status: is the local gbserver up AND reachable, and at which url — call before build tools if unsure
 - gbserver_start: start gbserver standalone if not running; waits until ready (idempotent)
-- gbserver_stop: stop the local gbserver for this port (idempotent)
-Lifecycle: gbserver standalone also serves the web dashboard + REST API, so treat it as a long-lived dev service — start it when needed and LEAVE IT RUNNING (the dashboard stays viewable at http://127.0.0.1:<port> and builds reuse the warm server). gbserver_stop only when the user asks; never stop it unprompted.
+- gbserver_stop: stop the local gbserver (idempotent)
+These manage the same background server as the `gb server start|stop|status` CLI (tracked in ~/.granite.build/server), so a server the user started there is the one you see, and vice versa. The port is picked at start (8080 unless busy) unless GBSERVER_PORT was set when this MCP server launched; the build tools follow it. Always take the url from gbserver_status / gbserver_start; never assume 8080.
+Lifecycle: gbserver standalone also serves the web dashboard + REST API, so treat it as a long-lived dev service — start it when needed and LEAVE IT RUNNING (the dashboard stays viewable at its url and builds reuse the warm server). gbserver_stop only when the user asks; never stop it unprompted.
 
 ### Builds
 - build_start(file_content, space, params): submit a build.yaml (as text) to run; returns a build_id
@@ -79,17 +83,19 @@ Strategy: wc=True first, then grep/tail to fetch only the relevant portion.
 - A build step runs with a clean env (no PATH/HOME); step scripts set PATH from $LLMB_BASH_PYTHON_DIR and build their own venv.
 - HF auth: for hf:// model/dataset inputs, set HF_TOKEN in the gbserver environment — validate/download hit the HF Hub API and can rate-limit (HTTP 429) without a token. (hf:// -> https:// for browsing; models also drop the 'models/' segment.)
 - space is an optional project/namespace scope; omit it to use the default space.
-- if a build tool fails or times out, call gbserver_status; if the backend isn't running, gbserver_start it. Leave it running afterward (it also serves the dashboard); when you finish, tell the user it's still running (dashboard at http://127.0.0.1:<port>) and to say when they want it stopped — gbserver_stop only if they ask.
+- if a build tool fails or times out, call gbserver_status; if the backend isn't running, gbserver_start it. Leave it running afterward (it also serves the dashboard); when you finish, tell the user it's still running (dashboard at the url gbserver_status reports) and to say when they want it stopped — gbserver_stop only if they ask.
 """
 
 configureGBWorkingEnv()
 
 
 class _PerCallContext(Middleware):
-    """Start each tool call like a gb command, so it sees a server started since."""
+    """Start each tool call like a gb command, so it sees a server started since
+    (or restarted onto another port)."""
 
     async def on_call_tool(self, context, call_next):
         reset_cli_context()
+        follow_local_server()
         return await call_next(context)
 
 

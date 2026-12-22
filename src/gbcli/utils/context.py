@@ -54,6 +54,9 @@ class ContextError(Exception):
     """A context can't be selected or used; the message says what to run."""
 
 
+DEFAULT_LOCAL_PORT = 8080
+
+
 def local_server_url() -> str:
     """Where the built-in ``local`` context points.
 
@@ -63,7 +66,7 @@ def local_server_url() -> str:
     port = os.environ.get("GBSERVER_PORT")
     if port:
         return f"http://127.0.0.1:{port}"
-    return _tracked_server_url() or "http://127.0.0.1:8080"
+    return _tracked_server_url() or f"http://127.0.0.1:{DEFAULT_LOCAL_PORT}"
 
 
 def _tracked_server_url() -> Optional[str]:
@@ -427,6 +430,19 @@ def reset_context_object(token) -> None:
 def reset_cache() -> None:
     """Forget resolved contexts (tests; after config changes)."""
     _cache.clear()
+
+
+def follow_local_server() -> None:
+    """Forget resolved contexts if the built-in ``local`` has moved.
+
+    For a long-lived process (gbmcp): a resolved context keeps its server URL
+    and config, so a ``gb server restart`` onto another port would leave it
+    calling the old one. Costs a lock check and a small file read; the config
+    is refetched only when the URL changed.
+    """
+    url = local_server_url()
+    if any(c.origin == _BUILTIN and c.server != url for c in _cache.values()):
+        reset_cache()
 
 
 def _warn_gb_environment(message: str) -> None:

@@ -240,10 +240,11 @@ track is always refused, since a second server would probably share its
 database. `restart` asks for an asked-for port again, and retries a picked one
 first before picking another.
 
-`flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. A
-`gbserver standalone` you start yourself, or through gbmcp's `gbserver_start`,
-isn't tracked; `gb server status` notes one answering on the default port, and
-`gb server start` refuses a port it holds.
+`flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. gbmcp's
+`gbserver_start` / `gbserver_stop` / `gbserver_status` tools drive this same
+tracked server, so the CLI and an agent share one. A `gbserver standalone` you
+start yourself isn't tracked: `gb server status` notes one answering on the
+default port, and `gb server start` refuses a port it holds.
 
 ### `tag` — list tags
 

@@ -1,62 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Lifecycle tests for ``gb server`` against a fake server.
-
-The fake keeps the real ``gbserver standalone --service-dir`` contract (takes the
-pid lock, records its state, stamps ``stopped_at`` on SIGTERM, answers the ready
-probe) without booting gbserver, so start/stop/restart/crash run in seconds.
-"""
+"""Lifecycle tests for ``gb server`` against a fake server (see libgbtest)."""
 
 import os
 import signal
 import socket
-import sys
-import textwrap
 import threading
 import time
 
 import pytest
+from libgbtest.fake_gbserver import FakeReadyServer as _Gbserver
+from libgbtest.fake_gbserver import free_port as _free_port
+from libgbtest.fake_gbserver import install_fake, kill_tracked
+from libgbtest.fake_gbserver import occupy as _occupy
 
 from gbcli.services import service_server as svc
 from gbcommon.utils import server_service as ss
-
-FAKE_SERVER = textwrap.dedent("""
-    import http.server, os, signal, sys
-    from gbcommon.utils import server_service as ss
-
-    port, root, mode = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-    if mode == "fail":
-        print("boom: startup failed", flush=True)
-        sys.exit(1)
-    paths = ss.ServicePaths.resolve(root)
-    lock = ss.acquire_server_lock(paths)
-    ss.record_started(paths, port=port, host="127.0.0.1",
-                      url=f"http://127.0.0.1:{port}", cwd=os.getcwd())
-
-    class Ready(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200 if self.path == "/api/v1/deployment-config" else 404)
-            self.end_headers()
-        def log_message(self, *a):
-            pass
-
-    def on_term(*_):
-        if mode == "ignore-term":
-            return
-        ss.mark_stopped(paths, os.getpid())
-        lock.release()
-        os._exit(0)
-
-    signal.signal(signal.SIGTERM, on_term)
-    print("fake server up", flush=True)
-    http.server.HTTPServer(("127.0.0.1", port), Ready).serve_forever()
-    """)
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture
@@ -67,32 +26,8 @@ def paths(tmp_path):
 @pytest.fixture
 def fake(tmp_path, monkeypatch, paths):
     """Make ``start`` launch the fake; ``fake.mode`` picks its behavior."""
-    script = tmp_path / "fake_server.py"
-    script.write_text(FAKE_SERVER)
-
-    class Fake:
-        mode = "ok"
-
-    def command(port, host, space_dir, service_paths):
-        return [
-            sys.executable,
-            str(script),
-            str(port),
-            str(service_paths.root),
-            Fake.mode,
-        ]
-
-    monkeypatch.setattr(svc, "_command", command)
-    # A set GBSERVER_PORT would count as an asked-for port.
-    monkeypatch.delenv("GBSERVER_PORT", raising=False)
-    # Pick ports from a free base (not 8080, where a developer's server may run);
-    # nothing answers there, so `status` reports no untracked server either.
-    monkeypatch.setattr(svc, "DEFAULT_PORT", _free_port())
-    monkeypatch.setattr(svc, "AUTO_PORT_TRIES", 3)
-    yield Fake
-    pid = ss.running_pid(paths)
-    if pid:
-        os.killpg(pid, signal.SIGKILL)
+    yield install_fake(monkeypatch, tmp_path, svc)
+    kill_tracked(paths)
 
 
 def test_start_status_stop(fake, paths):
@@ -179,37 +114,6 @@ def test_listener_on_all_interfaces_is_refused(fake, paths):
         s.listen()
         with pytest.raises(svc.ServerError, match="in use"):
             svc.start(port=s.getsockname()[1], paths=paths, timeout=20)
-
-
-class _Gbserver:
-    """Something answering the ready probe, like an untracked gbserver."""
-
-    def __init__(self, port):
-        import http.server
-
-        class Ready(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.end_headers()
-
-            def log_message(self, *a):
-                pass
-
-        self.server = http.server.HTTPServer(("127.0.0.1", port), Ready)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-
-
-def _occupy(port):
-    s = socket.socket()
-    # The port may be in TIME_WAIT from a server the test just stopped.
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(("127.0.0.1", port))
-    s.listen()
-    return s
 
 
 def test_no_port_picks_the_next_free_one(fake, paths):

@@ -201,9 +201,7 @@ def _build_augmented_message(
 def _resolve_gbmcp_bin() -> str:
     """Resolve the sibling gbmcp console script — no external checkout path
     needed. gb_ui_backend and gbmcp are packages of the same granite.build
-    distribution, installed into the same venv (mirrors the same pattern
-    gbmcp/utils/gbserver_process.py::resolve_bin() already uses to find
-    gbserver's own binary)."""
+    distribution, installed into the same venv."""
     candidate = Path(sys.executable).parent / "gbmcp"
     if candidate.exists():
         return str(candidate)
