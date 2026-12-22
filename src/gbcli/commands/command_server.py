@@ -1,11 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""`gb server`: start, stop, restart and inspect a local standalone gbserver.
-
-The server runs in the background as your own user, tracked in ``GB_SERVER_DIR``
-(default ``~/.granite.build/server``): its pid lock, how it was started, and its
-logs. One server per directory.
-"""
+"""`gb server`: manage a background standalone gbserver (see service_server)."""
 
 import json
 import os
@@ -16,8 +11,7 @@ import click
 
 
 def _service():
-    # Imported here: it needs fcntl, so on a platform without it only
-    # `gb server` fails, not `gb --help`.
+    # Lazy: it needs fcntl, so without it only `gb server` fails, not `gb --help`.
     try:
         from gbcli.services import service_server
     except ImportError as e:
@@ -86,10 +80,9 @@ def _start_options(f):
 def cli():
     """Run a local standalone gbserver in the background.
 
-    The server is a gbserver standalone process owned by you, tracked in
-    GB_SERVER_DIR (default: ~/.granite.build/server) -- its pid lock, how it was
-    started, and its logs under logs/. One server per directory; it keeps
-    running after this command exits, until `gb server stop` or a reboot.
+    A gbserver standalone owned by you, tracked in GB_SERVER_DIR (default:
+    ~/.granite.build/server) with its logs under logs/. One per directory; it
+    runs until `gb server stop` or a reboot.
     """
 
 
@@ -118,11 +111,10 @@ def cli():
 def start(port, host, space_dir, wait, timeout):
     """Start the server unless it is already running.
 
-    It runs in this directory, with this environment (GBSERVER_*, HF_TOKEN, ...),
-    so it behaves like `gbserver standalone` run here. The log is appended to,
-    and rolled over to gbserver.log.1 once it passes GB_SERVER_LOG_ROLLOVER_MB
-    (default 50), keeping GB_SERVER_LOG_BACKUPS rolled files (default 5; 0 never
-    rolls over).
+    It runs in this directory and environment (GBSERVER_*, HF_TOKEN, ...), like
+    `gbserver standalone` run here. The log is appended; a start rolls it to
+    gbserver.log.1 once over GB_SERVER_LOG_ROLLOVER_MB (default 50), keeping
+    GB_SERVER_LOG_BACKUPS files (default 5; 0 never rolls).
     """
     svc = _service()
     try:
@@ -186,10 +178,9 @@ def stop(timeout):
 def restart(port, host, space_dir, stop_timeout, wait, timeout):
     """Stop the server if running, then start it as it was last started.
 
-    It restarts with the last start's host, space directory and working
-    directory, but this shell's environment. A port the last start was given is
-    required again; a port it picked is tried first, else another is picked.
-    Starts it if it never ran.
+    Reuses the last start's host, space directory and working directory, with
+    this shell's environment. An asked-for port is required again; a picked one
+    is retried, then re-picked. Starts it if it never ran.
     """
     svc = _service()
     try:

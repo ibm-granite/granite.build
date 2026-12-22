@@ -58,11 +58,7 @@ DEFAULT_LOCAL_PORT = 8080
 
 
 def local_server_url() -> str:
-    """Where the built-in ``local`` context points.
-
-    ``$GBSERVER_PORT`` if set; else the server ``gb server start`` runs, on
-    whatever port it got; else port 8080.
-    """
+    """``local``'s URL: ``$GBSERVER_PORT``, else the tracked ``gb server``, else 8080."""
     port = os.environ.get("GBSERVER_PORT")
     if port:
         return f"http://127.0.0.1:{port}"
@@ -71,7 +67,7 @@ def local_server_url() -> str:
 
 def _tracked_server_url() -> Optional[str]:
     try:
-        # Needs fcntl, which only POSIX has; elsewhere there's no `gb server`.
+        # Needs fcntl (POSIX only); elsewhere there's no `gb server`.
         from gbcommon.utils.server_service import tracked_server_url
     except ImportError:
         return None
@@ -433,12 +429,9 @@ def reset_cache() -> None:
 
 
 def follow_local_server() -> None:
-    """Forget resolved contexts if the built-in ``local`` has moved.
+    """Forget resolved contexts if ``local`` moved (e.g. a restart onto a new port).
 
-    For a long-lived process (gbmcp): a resolved context keeps its server URL
-    and config, so a ``gb server restart`` onto another port would leave it
-    calling the old one. Costs a lock check and a small file read; the config
-    is refetched only when the URL changed.
+    For long-lived processes (gbmcp); costs a lock check and a small file read.
     """
     url = local_server_url()
     if any(c.origin == _BUILTIN and c.server != url for c in _cache.values()):

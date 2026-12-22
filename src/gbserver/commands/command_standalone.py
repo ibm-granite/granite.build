@@ -225,8 +225,8 @@ def _run_standalone(
 
         server.startup = _startup_with_callback  # type: ignore[assignment]
 
-    # uvicorn shuts down gracefully on SIGTERM, then re-raises it under the handler
-    # it found; the default one would kill the process before the cleanup below.
+    # uvicorn re-raises SIGTERM after its graceful shutdown; under the default
+    # handler that kills the process before the cleanup below.
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, _exit_on_signal)
 
@@ -267,10 +267,8 @@ def _run_standalone(
     "--service-dir",
     default=None,
     type=click.Path(file_okay=False, dir_okay=True),
-    help="Track this server as the `gb server` service in this directory: it "
-    "holds the directory's pid lock while it runs and records how it was started, "
-    "so `gb server status/stop` find it. Fails if another server holds the lock. "
-    "`gb server start` sets this.",
+    help="Run as the `gb server` service tracked in this directory (pid lock and "
+    "state); fails if another server holds it. Set by `gb server start`.",
 )
 @pass_environment
 def cli(
@@ -290,7 +288,7 @@ def cli(
         _serve(port, host, space_dir)
         return
 
-    # Imported here: it needs fcntl, which only POSIX has.
+    # Lazy: needs fcntl (POSIX only).
     from gbcommon.utils import server_service
 
     paths = server_service.ServicePaths.resolve(service_dir)
@@ -305,7 +303,7 @@ def cli(
             host=host,
             url=f"http://{_browse_host(host)}:{port}",
             space_dir=space_dir,
-            # What was asked for (None: the packaged default); restart reuses it.
+            # As asked (None: packaged default), for restart.
             space_dir_option=space_dir_option,
             cwd=os.getcwd(),
             version=_version(),
@@ -330,8 +328,7 @@ def _version() -> Optional[str]:
 
 
 def _serve(port: int, host: str, space_dir: str) -> None:
-    # Settings that name this server's port (web_ui_url) read GBSERVER_PORT;
-    # make it the port actually served, not whatever the shell had.
+    # web_ui_url reads GBSERVER_PORT: make it the port actually served.
     os.environ["GBSERVER_PORT"] = str(port)
 
     def _log_ready():

@@ -1,31 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""On-disk contract for the ``gb server`` service: one tracked ``gbserver standalone``.
+"""On-disk contract for ``gb server``: one tracked ``gbserver standalone`` per dir.
 
-Layout under the service dir (``GB_SERVER_DIR``, default ``$GB_HOME_DIR/server``)::
+Files under ``GB_SERVER_DIR`` (default ``$GB_HOME_DIR/server``)::
 
-    gbserver.pid        pid of the running server, which holds an exclusive
-                        flock on this file for its whole lifetime
-    gbserver.json       what the running (or last) server runs with, as the
-                        server itself recorded it
-    launch.json         what the last ``gb server start`` asked for (e.g.
-                        whether it picked the port); ``restart`` repeats it
-    start.lock          serializes concurrent ``gb server start`` calls
-    logs/gbserver.log   the server's stdout/stderr, appended across starts
-                        and rolled to ``.1``, ``.2``, ... at a start once large
-                        (GB_SERVER_LOG_ROLLOVER_MB, GB_SERVER_LOG_BACKUPS)
+    gbserver.pid       server pid; the server flocks it while it runs
+    gbserver.json      what the running (or last) server runs with
+    launch.json        what the last ``gb server start`` asked for
+    start.lock         serializes ``gb server start``
+    logs/gbserver.log  server stdout/stderr, appended; rolled at start when large
 
-Liveness is the flock, not the pid: the kernel drops it when the process dies, so
-a crash never leaves a stale "running" server and a recycled pid is never taken
-for it. The pid file is truncated, never unlinked, on exit: unlinking a locked
-file would let the next server lock a fresh inode under the same name while a
-reader still holds the old one.
-
-flock is advisory and node-local; keep the service dir on a local filesystem.
-
-``gbserver standalone --service-dir`` uses the server half (``acquire_server_lock``,
-``record_started``, ``mark_stopped``); ``gb server`` and the CLI's ``local``
-context (``tracked_server_url``) use the rest.
+Liveness is the flock, not the pid: the kernel drops it on exit, so neither a
+crash nor a recycled pid looks alive. The pid file is truncated, never unlinked,
+so a new server can't lock a fresh inode under the same name. flock is
+node-local: keep the dir on a local filesystem.
 """
 
 import fcntl
@@ -48,9 +36,7 @@ START_LOCK_FILE = "start.lock"
 LOG_DIR = "logs"
 LOG_FILE = "gbserver.log"
 
-# How long the server retries the lock before concluding another one holds it.
-# A `gb server status` probe takes the lock for microseconds; retrying keeps that
-# probe from failing a concurrent start.
+# Retry window, so a status probe briefly holding the lock can't fail a start.
 ACQUIRE_WAIT_S = 3.0
 _POLL_S = 0.05
 
@@ -122,11 +108,7 @@ def _read_pid(path: Path) -> Optional[int]:
 
 
 def running_pid(paths: ServicePaths) -> Optional[int]:
-    """The running server's pid, or None if no server holds the lock.
-
-    Returns 0 when the lock is held but the pid isn't readable (a server that
-    hasn't finished writing it).
-    """
+    """The lock holder's pid, None if unlocked, 0 if locked but pid unreadable."""
     try:
         fd = os.open(paths.pid_file, os.O_RDONLY)
     except FileNotFoundError:
@@ -141,7 +123,7 @@ def running_pid(paths: ServicePaths) -> Optional[int]:
             return None
     finally:
         os.close(fd)
-    # Held: the holder writes its pid right after locking, so give it a moment.
+    # The holder writes its pid right after locking.
     deadline = time.monotonic() + 1.0
     while True:
         pid = _read_pid(paths.pid_file)
@@ -176,7 +158,7 @@ def acquire_server_lock(
         AlreadyRunning: another process holds the lock.
     """
     paths.ensure()
-    # os.open fds are non-inheritable, so build subprocesses don't keep the lock.
+    # Non-inheritable fd: build subprocesses don't keep the lock.
     fd = os.open(paths.pid_file, os.O_RDWR | os.O_CREAT, 0o600)
     deadline = time.monotonic() + wait
     while True:
@@ -243,11 +225,7 @@ def record_started(paths: ServicePaths, **fields: Any) -> None:
 
 
 def mark_stopped(paths: ServicePaths, pid: int, **fields: Any) -> None:
-    """Stamp ``stopped_at`` on the state, if it still describes ``pid``.
-
-    A state without ``stopped_at`` whose lock is free is a server that died
-    without stopping (see ``gb server status``).
-    """
+    """Stamp ``stopped_at`` if the state is ``pid``'s; its absence marks a crash."""
     state = read_state(paths)
     if not state or state.get("pid") != pid or state.get("stopped_at"):
         return

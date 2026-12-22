@@ -1,15 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""MCP tools to manage the local gbserver backend that the build tools call.
+"""MCP tools for the local gbserver the build tools call.
 
-gbmcp runs as its own stdio process, so its tools are available even when
-gbserver is down. Call ``gbserver_status`` before build tools if unsure, and
-``gbserver_start`` to bring the backend up.
-
-They drive the same tracked background server as ``gb server`` (see
-``gbcli.services.service_server``), so the CLI and the agent see one server.
-The server they target is the ``local`` context's: ``$GBSERVER_PORT`` if set
-(Agent Chat sets its own server's), else the tracked server, else port 8080.
+They drive the same tracked server as ``gb server``, at the ``local`` context's
+URL: ``$GBSERVER_PORT`` (Agent Chat sets its own), else the tracked server, else 8080.
 """
 
 import json
@@ -84,10 +78,7 @@ def gbserver_status() -> str:
 
 @tool(description="Start the local gbserver backend if not running; waits until ready.")
 def gbserver_start() -> str:
-    """Idempotently start the tracked ``gbserver standalone`` and wait until ready.
-
-    Returns JSON with the url to use; on failure, the error and the end of the log.
-    """
+    """Idempotently start the tracked server; JSON with its url, or error + log tail."""
     svc = _svc()
     url = local_server_url()
     if svc.is_ready(url):
@@ -103,7 +94,7 @@ def gbserver_start() -> str:
             result["note"] = _untracked_note(url)
         return _dump(result)
     try:
-        # With GBSERVER_PORT set, start asks for exactly that port; else it picks.
+        # GBSERVER_PORT, if set, is asked for exactly; else a port is picked.
         started = svc.start(
             space_dir=os.environ.get("GBSERVER_SPACE_DIR") or None,
             timeout=START_TIMEOUT_S,

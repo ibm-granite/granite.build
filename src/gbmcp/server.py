@@ -7,13 +7,12 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # gbmcp is standalone-only: pin the local context so a user's current-context
-# never routes MCP traffic to a shared server. An explicit
-# GBSERVER_HOST still retargets the build tools. A set GBSERVER_PORT pins the
-# local server's port (Agent Chat passes its own server's); unset, `local`
-# follows the server `gb server` / gbserver_start runs, on whatever port.
+# never routes MCP traffic to a shared server; GBSERVER_HOST still retargets the
+# build tools. A set GBSERVER_PORT pins the port (Agent Chat passes its own);
+# unset, `local` follows the tracked server.
 import os
 
-# MCP configs pass "${GBSERVER_PORT:-}", which is empty when the user set none.
+# MCP configs pass "${GBSERVER_PORT:-}": empty means unset.
 if not os.environ.get("GBSERVER_PORT"):
     os.environ.pop("GBSERVER_PORT", None)
 if os.environ.get("GBSERVER_HOST"):
@@ -90,8 +89,7 @@ configureGBWorkingEnv()
 
 
 class _PerCallContext(Middleware):
-    """Start each tool call like a gb command, so it sees a server started since
-    (or restarted onto another port)."""
+    """Start each tool call like a gb command, so it sees a server (re)started since."""
 
     async def on_call_tool(self, context, call_next):
         reset_cli_context()

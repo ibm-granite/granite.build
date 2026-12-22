@@ -2,9 +2,8 @@
 
 """A fake ``gbserver standalone --service-dir`` for ``gb server`` / gbmcp tests.
 
-The fake keeps the real server's contract (takes the pid lock, records its
-state, stamps ``stopped_at`` on SIGTERM, answers the ready probe) without
-booting gbserver, so start/stop/restart/crash run in seconds.
+Keeps the server's lock/state/SIGTERM/ready-probe contract without booting
+gbserver, so lifecycle tests run in seconds.
 """
 
 import os
@@ -87,12 +86,11 @@ def occupy(port):
 
 
 def install_fake(monkeypatch, tmp_path, svc):
-    """Make ``svc.start`` launch the fake; set ``.mode`` on the result to pick its
-    behavior ("ok", "fail", "ignore-term").
+    """Make ``svc.start`` launch the fake; ``.mode`` on the result picks "ok",
+    "fail" or "ignore-term".
 
-    Also clears GBSERVER_PORT (it would count as an asked-for port) and moves the
-    picked-port range to a free base, away from 8080 where a developer's server
-    may run, so nothing answers there and no untracked server is reported.
+    Clears GBSERVER_PORT (an asked-for port) and moves picked ports off 8080,
+    where a developer's server may run.
     """
     script = tmp_path / "fake_server.py"
     script.write_text(FAKE_SERVER)

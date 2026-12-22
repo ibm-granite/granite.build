@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""``gb server``: run ``gbserver standalone`` as a per-user background service.
+"""``gb server``: ``gbserver standalone`` as a per-user background service.
 
-The server is a plain user process, detached into its own session, so it
-outlives the ``gb`` that started it. It tracks itself in the service dir (see
-``gbcommon.utils.server_service``): ``start`` launches it with ``--service-dir``
-and waits for it to take the pid lock and answer HTTP; ``stop`` signals the lock
-holder. Only the lock holder is ever signalled, so a stale pid is never killed.
+The server is a user process in its own session, tracked via
+``gbcommon.utils.server_service``. Only the lock holder is ever signalled, so a
+stale pid is never killed.
 """
 
 import fcntl
@@ -30,16 +28,14 @@ from gbcommon.utils.server_service import (
 )
 
 DEFAULT_PORT = 8080
-# With no port asked for, `start` takes the first free one from DEFAULT_PORT on.
+# Unasked, `start` takes the first free port from DEFAULT_PORT.
 AUTO_PORT_TRIES = 20
 DEFAULT_HOST = "127.0.0.1"
 START_TIMEOUT_S = 60.0
 STOP_TIMEOUT_S = 30.0
 KILL_WAIT_S = 5.0
 PROBE_TIMEOUT_S = 2.0
-# The log is appended across starts; a start rolls it over once it's this big,
-# keeping this many rolled files (.1 is the newest). 0 backups: never roll over.
-# Only a start checks the size: a running server's log can grow past it.
+# Checked only at start (a running server's log can outgrow it); 0 backups: never roll.
 ENV_VAR_LOG_ROLLOVER_MB = "GB_SERVER_LOG_ROLLOVER_MB"
 ENV_VAR_LOG_BACKUPS = "GB_SERVER_LOG_BACKUPS"
 LOG_ROTATE_BYTES = 50 * 1024 * 1024
@@ -95,7 +91,7 @@ class Status:
     pid: Optional[int] = None
     info: Dict[str, Any] = field(default_factory=dict)
     ready: bool = False
-    # A gbserver answering on the default port that this service doesn't track.
+    # An untracked gbserver answering on the default port.
     unmanaged_url: Optional[str] = None
 
     @property
@@ -127,7 +123,7 @@ def status(paths: Optional[ServicePaths] = None, probe: bool = True) -> Status:
     pid = running_pid(paths)
     info = read_state(paths) or {}
     if pid is not None:
-        # A server between locking and writing its state still shows the old one.
+        # Locked but state not written yet: don't show the previous server's.
         if info.get("pid") != pid:
             info = {}
         st = Status("running", paths, pid=pid or None, info=info)
@@ -190,11 +186,7 @@ def log_size(paths: ServicePaths) -> Optional[int]:
 
 
 def log_size_warning(paths: ServicePaths) -> Optional[str]:
-    """Why the log needs attention, if it does.
-
-    The rollover threshold only applies at a start, so a long-running server's
-    log grows past it; say so, and how to deal with it.
-    """
+    """A warning when the log has outgrown the at-start rollover threshold."""
     try:
         max_bytes, backups = log_limits()
     except ServerError as e:
@@ -239,11 +231,10 @@ def log_limits() -> Tuple[int, int]:
 
 
 def _rotate_logs(paths: ServicePaths, max_bytes: int, backups: int) -> None:
-    """Roll the log to ``.1`` (``.1`` to ``.2``, ...) if it's over ``max_bytes``.
+    """Roll the log to ``.1`` (``.1`` to ``.2``, ...) if over ``max_bytes``.
 
-    Only at a start, while no server writes it, so a plain rename is safe on
-    any OS. Below the size it's left alone, so frequent restarts keep history.
-    Rolled files past ``backups`` (left by a larger earlier setting) are removed.
+    Runs at start, when nothing writes the log, so a rename is safe on any OS.
+    Rolled files past ``backups`` (from a larger earlier setting) are removed.
     """
     log = paths.log_file
     if backups == 0:
@@ -273,11 +264,9 @@ def _untracked_gbserver(port: int) -> "ServerError":
 
 
 def _pick_port(host: str, port: Optional[int], prefer: Optional[int] = None) -> int:
-    """The port to start on.
+    """An asked-for ``port`` or refusal; else ``prefer``, else the first free one.
 
-    An asked-for ``port`` is used or refused, never swapped. Without one, take
-    ``prefer`` (the last start's), else the first free port from DEFAULT_PORT.
-    A busy port held by an untracked gbserver is always refused.
+    A port held by an untracked gbserver is always refused.
     """
     if port is not None:
         if _port_free(host, port):
@@ -352,10 +341,9 @@ def start(
 ) -> StartResult:
     """Launch the server unless it already runs.
 
-    ``port`` (else ``$GBSERVER_PORT``) is used as asked or refused if busy; with
-    neither, a free port is picked, ``prefer_port`` first. Returns once the
-    server holds the lock and, with ``wait``, answers HTTP. A server still
-    starting after ``timeout`` is left running.
+    ``port`` (else ``$GBSERVER_PORT``) is used or refused; with neither, one is
+    picked, ``prefer_port`` first. Returns once the server holds the lock and,
+    with ``wait``, answers HTTP; one still starting at ``timeout`` is left running.
 
     Raises:
         ServerError: no usable port, or the server exited during startup.
@@ -387,12 +375,11 @@ def start(
         cmd = _command(chosen, host, space_dir, paths)
         log_fd = os.open(paths.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(log_fd, "ab") as log:
-            # Appended, so earlier runs stay; this line marks where this one starts.
+            # Marks where this run starts in the appended log.
             log.write(f"=== {datetime.now().isoformat()} {' '.join(cmd)}\n".encode())
             log.flush()
-            # A new session detaches the server from this terminal (no SIGHUP or
-            # Ctrl-C reaches it) and makes it a process-group leader, so `stop`
-            # can reach its children too. The child keeps its own log fd.
+            # Own session: no SIGHUP/Ctrl-C from this terminal, and a process
+            # group `stop` can kill.
             proc = subprocess.Popen(  # pylint: disable=consider-using-with
                 cmd,
                 stdin=subprocess.DEVNULL,
@@ -403,8 +390,7 @@ def start(
                 close_fds=True,
             )
         deadline = time.monotonic() + timeout
-        # Hold the start lock until the server holds its own, so a racing start
-        # sees it running.
+        # Keep the start lock until the server holds its own, so a racing start sees it.
         while running_pid(paths) != proc.pid:
             _check_alive(proc, paths)
             if time.monotonic() >= deadline:
@@ -487,8 +473,7 @@ def stop(
 
 def _kill(pid: int) -> None:
     try:
-        # `start` makes the server its group's leader; kill its children with it.
-        # A server started by hand with --service-dir shares its shell's group.
+        # Kill the group `start` created; a hand-run server shares its shell's.
         if os.getpgid(pid) == pid:
             os.killpg(pid, signal.SIGKILL)
         else:
@@ -506,17 +491,14 @@ def restart(
     stop_timeout: float = STOP_TIMEOUT_S,
     paths: Optional[ServicePaths] = None,
 ) -> StartResult:
-    """Stop the server if running, then start it as the last start asked.
+    """Stop if running, then start as the last start asked; options override.
 
-    A port the last start was given is asked for again; a port it picked is
-    tried first, else another is picked. Options given here override; with no
-    last start this is ``start``.
+    An asked-for port is required again; a picked one is retried, then re-picked.
     """
     paths = paths or ServicePaths.resolve()
-    # launch.json is what `gb server start` asked; gbserver.json covers a server
-    # started by hand with --service-dir.
+    # gbserver.json covers a server started by hand with --service-dir.
     last = read_launch(paths) or read_state(paths) or {}
-    # gbserver.json's space_dir is resolved; space_dir_option is what was asked.
+    # space_dir_option is what was asked; space_dir is resolved.
     last_space_dir = last.get("space_dir_option", last.get("space_dir"))
     prefer = None
     if port is None and last.get("port") is not None:
@@ -532,8 +514,7 @@ def restart(
         and current.state == "running"
         and not (current.url or "").endswith(f":{port}")
     ):
-        # A port other than the running server's: refuse it busy before stopping,
-        # so a bad --port doesn't leave nothing running.
+        # Refuse a busy new port before stopping, so restart can't leave nothing up.
         _pick_port(new_host, port)
     stop(timeout=stop_timeout, paths=paths)
     return start(
@@ -549,11 +530,7 @@ def restart(
 
 
 def follow(path: os.PathLike, lines: int, interval: float = 0.5) -> Iterator[str]:
-    """Yield the last ``lines`` lines of ``path``, then lines as they're appended.
-
-    Like ``tail -F``: waits for the file to appear, reopens it if it is replaced,
-    and starts over if it is truncated (e.g. by an external ``copytruncate``).
-    """
+    """Like ``tail -n lines -F``: survives the file appearing, rotating or truncating."""
 
     def _open() -> Optional[IO[bytes]]:
         try:
