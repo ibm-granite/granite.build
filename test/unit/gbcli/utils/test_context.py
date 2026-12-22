@@ -333,3 +333,37 @@ class TestCapabilities:
     def test_github_domain_alone_means_github(self):
         self._use(auth={"providers": ["sso"], "github_domain": "github.example.com"})
         assert ctxmod.cli_config().has_github
+
+
+class TestLocalFindsTheTrackedServer:
+    """The built-in `local` follows `gb server`, whatever port it got."""
+
+    @pytest.fixture
+    def tracked(self, monkeypatch, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        monkeypatch.delenv("GBSERVER_PORT", raising=False)
+        monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+        paths = ss.ServicePaths.resolve()
+        lock = ss.acquire_server_lock(paths)
+        ss.record_started(paths, url="http://127.0.0.1:8093")
+        yield
+        lock.release()
+
+    def test_default_is_8080(self, monkeypatch, tmp_path):
+        monkeypatch.delenv("GBSERVER_PORT", raising=False)
+        monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "none"))
+        assert _select().server == "http://127.0.0.1:8080"
+
+    def test_uses_the_running_tracked_server(self, tracked):
+        ctx = _select()
+        assert (ctx.name, ctx.server) == ("local", "http://127.0.0.1:8093")
+
+    def test_gbserver_port_wins(self, tracked, monkeypatch):
+        monkeypatch.setenv("GBSERVER_PORT", "9001")
+        assert _select().server == "http://127.0.0.1:9001"
+
+    def test_saved_contexts_are_unaffected(self, tracked):
+        save_context("a", SERVER_A)
+        set_current_context("a")
+        assert _select().server == SERVER_A

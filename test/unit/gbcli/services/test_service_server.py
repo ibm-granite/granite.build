@@ -83,8 +83,12 @@ def fake(tmp_path, monkeypatch, paths):
         ]
 
     monkeypatch.setattr(svc, "_command", command)
-    # Nothing answers on the default port, so `status` reports no unmanaged server.
-    monkeypatch.setenv("GBSERVER_PORT", str(_free_port()))
+    # A set GBSERVER_PORT would count as an asked-for port.
+    monkeypatch.delenv("GBSERVER_PORT", raising=False)
+    # Pick ports from a free base (not 8080, where a developer's server may run);
+    # nothing answers there, so `status` reports no untracked server either.
+    monkeypatch.setattr(svc, "DEFAULT_PORT", _free_port())
+    monkeypatch.setattr(svc, "AUTO_PORT_TRIES", 3)
     yield Fake
     pid = ss.running_pid(paths)
     if pid:
@@ -177,6 +181,102 @@ def test_listener_on_all_interfaces_is_refused(fake, paths):
             svc.start(port=s.getsockname()[1], paths=paths, timeout=20)
 
 
+class _Gbserver:
+    """Something answering the ready probe, like an untracked gbserver."""
+
+    def __init__(self, port):
+        import http.server
+
+        class Ready(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", port), Ready)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _occupy(port):
+    s = socket.socket()
+    # The port may be in TIME_WAIT from a server the test just stopped.
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", port))
+    s.listen()
+    return s
+
+
+def test_no_port_picks_the_next_free_one(fake, paths):
+    with _occupy(svc.DEFAULT_PORT):
+        st = svc.start(paths=paths, timeout=20).status
+    assert st.url == f"http://127.0.0.1:{svc.DEFAULT_PORT + 1}" and st.ready
+    launch = ss.read_launch(paths)
+    assert launch["port"] == svc.DEFAULT_PORT + 1 and launch["port_auto"] is True
+
+
+def test_gbserver_port_env_counts_as_asked_for(fake, paths, monkeypatch):
+    monkeypatch.setenv("GBSERVER_PORT", str(svc.DEFAULT_PORT))
+    with _occupy(svc.DEFAULT_PORT):
+        with pytest.raises(svc.ServerError, match="in use by another process"):
+            svc.start(paths=paths, timeout=20)
+
+
+def test_all_candidate_ports_busy(fake, paths):
+    socks = [_occupy(svc.DEFAULT_PORT + i) for i in range(svc.AUTO_PORT_TRIES)]
+    try:
+        with pytest.raises(svc.ServerError, match="all in use"):
+            svc.start(paths=paths, timeout=20)
+    finally:
+        for s in socks:
+            s.close()
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_untracked_gbserver_on_the_port_is_refused(fake, paths, asked):
+    other = _Gbserver(svc.DEFAULT_PORT)
+    try:
+        with pytest.raises(svc.ServerError, match="doesn't track"):
+            svc.start(port=svc.DEFAULT_PORT if asked else None, paths=paths, timeout=20)
+    finally:
+        other.close()
+
+
+def test_restart_retries_a_picked_port_then_picks_again(fake, paths):
+    first = svc.start(paths=paths, timeout=20).status
+    assert first.url.endswith(f":{svc.DEFAULT_PORT}")
+    again = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
+    assert again.url == first.url
+    svc.stop(paths=paths, timeout=10)
+    with _occupy(svc.DEFAULT_PORT):
+        moved = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
+    assert moved.url.endswith(f":{svc.DEFAULT_PORT + 1}")
+
+
+def test_restart_requires_an_asked_for_port_again(fake, paths):
+    port = _free_port()
+    svc.start(port=port, paths=paths, timeout=20)
+    svc.stop(paths=paths, timeout=10)
+    assert ss.read_launch(paths)["port_auto"] is False
+    with _occupy(port):
+        with pytest.raises(svc.ServerError, match="in use"):
+            svc.restart(paths=paths, start_timeout=20, stop_timeout=10)
+
+
+def test_restart_to_a_busy_port_keeps_the_server_running(fake, paths):
+    st = svc.start(port=_free_port(), paths=paths, timeout=20).status
+    with _occupy(svc.DEFAULT_PORT):
+        with pytest.raises(svc.ServerError, match="in use"):
+            svc.restart(port=svc.DEFAULT_PORT, paths=paths, start_timeout=20)
+    after = svc.status(paths)
+    assert after.state == "running" and after.pid == st.pid
+
+
 def test_concurrent_starts_launch_one_server(fake, paths):
     port = _free_port()
     results = []
@@ -193,22 +293,36 @@ def test_concurrent_starts_launch_one_server(fake, paths):
     assert sum(not r.already_running for r in results) == 1
 
 
-def test_each_start_rotates_the_log(fake, paths):
+def test_each_start_appends_to_the_log(fake, paths):
     for _ in range(3):
         svc.start(port=_free_port(), paths=paths, timeout=20)
         svc.stop(paths=paths, timeout=10)
-    log = paths.log_file
-    assert log.exists()
-    assert log.with_name(log.name + ".1").exists()
-    assert log.with_name(log.name + ".2").exists()
-    assert oct(log.stat().st_mode & 0o777) == oct(0o600)
+    text = paths.log_file.read_text()
+    assert text.count("fake server up") == 3
+    assert text.count("=== ") == 3
+    assert [p.name for p in paths.log_dir.iterdir()] == ["gbserver.log"]
+    assert oct(paths.log_file.stat().st_mode & 0o777) == oct(0o600)
+
+
+def test_log_rolls_over_at_start_only_when_large(fake, paths, monkeypatch):
+    svc.start(port=_free_port(), paths=paths, timeout=20)
+    svc.stop(paths=paths, timeout=10)
+    monkeypatch.setattr(svc, "LOG_ROTATE_BYTES", paths.log_file.stat().st_size + 1)
+    svc.start(port=_free_port(), paths=paths, timeout=20)  # still under: appended
+    svc.stop(paths=paths, timeout=10)
+    assert paths.log_file.read_text().count("fake server up") == 2
+    svc.start(port=_free_port(), paths=paths, timeout=20)  # over: rolled first
+    svc.stop(paths=paths, timeout=10)
+    assert paths.log_file.read_text().count("fake server up") == 1
+    rolled = paths.log_file.with_name("gbserver.log.1")
+    assert rolled.read_text().count("fake server up") == 2
 
 
 def test_rotation_keeps_a_bounded_number_of_backups(paths):
     paths.ensure()
     for i in range(svc.LOG_BACKUPS + 3):
         paths.log_file.write_text(f"run {i}\n")
-        svc._rotate_logs(paths)
+        svc._rotate_logs(paths, max_bytes=1)
     backups = sorted(p.name for p in paths.log_dir.iterdir())
     assert len(backups) == svc.LOG_BACKUPS
     assert (
@@ -235,4 +349,16 @@ def test_follow_continues_across_rotation(tmp_path):
     os.replace(log, tmp_path / "x.log.1")
     log.write_text("fresh 1\n")
     assert next(lines) == "fresh 1\n"
+    lines.close()
+
+
+def test_follow_starts_over_after_truncation(tmp_path):
+    log = tmp_path / "x.log"
+    log.write_text("old 1\nold 2\n")
+    lines = svc.follow(log, 1, interval=0.01)
+    assert next(lines) == "old 2\n"
+    with open(log, "r+") as f:
+        f.truncate(0)
+        f.write("after\n")
+    assert next(lines) == "after\n"
     lines.close()

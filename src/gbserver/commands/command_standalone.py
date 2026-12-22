@@ -330,6 +330,10 @@ def _version() -> Optional[str]:
 
 
 def _serve(port: int, host: str, space_dir: str) -> None:
+    # Settings that name this server's port (web_ui_url) read GBSERVER_PORT;
+    # make it the port actually served, not whatever the shell had.
+    os.environ["GBSERVER_PORT"] = str(port)
+
     def _log_ready():
         # Bold just the URL, matching Uvicorn's own "Uvicorn running on <bold-url>"
         # startup banner so this line carries the same visual weight.

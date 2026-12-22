@@ -55,7 +55,28 @@ class ContextError(Exception):
 
 
 def local_server_url() -> str:
-    return f"http://127.0.0.1:{os.environ.get('GBSERVER_PORT', '8080')}"
+    """Where the built-in ``local`` context points.
+
+    ``$GBSERVER_PORT`` if set; else the server ``gb server start`` runs, on
+    whatever port it got; else port 8080.
+    """
+    port = os.environ.get("GBSERVER_PORT")
+    if port:
+        return f"http://127.0.0.1:{port}"
+    return _tracked_server_url() or "http://127.0.0.1:8080"
+
+
+def _tracked_server_url() -> Optional[str]:
+    try:
+        # Needs fcntl, which only POSIX has; elsewhere there's no `gb server`.
+        from gbcommon.utils.server_service import tracked_server_url
+    except ImportError:
+        return None
+    try:
+        return tracked_server_url()
+    except OSError as e:
+        logger.debug("Can't read the gb server state: %s", e)
+        return None
 
 
 def validate_context_name(name: str) -> str:
@@ -552,6 +573,8 @@ def active_context() -> Context:
         os.environ.get("GB_ENVIRONMENT"),
         os.environ.get("GB_CONFIG"),
         os.environ.get("GBSERVER_PORT"),
+        os.environ.get("GB_SERVER_DIR"),
+        os.environ.get("GB_HOME_DIR"),
     )
     ctx = _cache.get(key)
     if ctx is None:

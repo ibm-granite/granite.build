@@ -34,18 +34,21 @@ def _fail(message: str, log_tail: str = "") -> None:
     sys.exit(1)
 
 
-def _context_hint(svc, url: Optional[str]) -> None:
-    """Say how to reach a server off the port the `local` context uses."""
-    if not url or url.endswith(f":{svc.default_port()}"):
+def _context_line(url: Optional[str]) -> None:
+    """Say whether the `local` context reaches this server."""
+    if not url:
         return
-    port = url.rsplit(":", 1)[-1]
-    click.echo(
-        f"   gb commands use port {svc.default_port()}; "
-        f"set GBSERVER_PORT={port} to use this server."
-    )
+    env_port = os.environ.get("GBSERVER_PORT")
+    if env_port and not url.endswith(f":{env_port}"):
+        click.echo(
+            f"   Note: GBSERVER_PORT={env_port} points the `local` context at port "
+            f"{env_port}, not this server; unset it to use this one."
+        )
+    else:
+        click.echo("   Context: `local` uses this server")
 
 
-def _report_started(svc, result, wait: bool) -> None:
+def _report_started(result, wait: bool) -> None:
     st = result.status
     if result.already_running:
         click.echo(f"gbserver is already running (pid {st.pid}) at {st.url}")
@@ -59,7 +62,7 @@ def _report_started(svc, result, wait: bool) -> None:
     else:
         click.echo(f"gbserver starting (pid {st.pid}) at {st.url}")
     click.echo(f"   Logs: {st.paths.log_file}")
-    _context_hint(svc, st.url)
+    _context_line(st.url)
 
 
 def _start_options(f):
@@ -95,7 +98,9 @@ def cli():
     "--port",
     type=int,
     default=None,
-    help="Port for the REST API and dashboard (default: $GBSERVER_PORT, else 8080).",
+    help="Port for the REST API and dashboard; refused if busy. Default: "
+    "$GBSERVER_PORT, else the first free port from 8080 (the `local` context "
+    "finds it either way).",
 )
 @click.option(
     "--host",
@@ -114,7 +119,8 @@ def start(port, host, space_dir, wait, timeout):
     """Start the server unless it is already running.
 
     It runs in this directory, with this environment (GBSERVER_*, HF_TOKEN, ...),
-    so it behaves like `gbserver standalone` run here.
+    so it behaves like `gbserver standalone` run here. The log is appended to,
+    and rolled over to gbserver.log.1 (keeping 5) once it passes 50 MiB.
     """
     svc = _service()
     try:
@@ -123,7 +129,7 @@ def start(port, host, space_dir, wait, timeout):
         )
     except svc.ServerError as e:
         _fail(str(e), e.log_tail)
-    _report_started(svc, result, wait)
+    _report_started(result, wait)
 
 
 @cli.command("stop")
@@ -178,8 +184,10 @@ def stop(timeout):
 def restart(port, host, space_dir, stop_timeout, wait, timeout):
     """Stop the server if running, then start it as it was last started.
 
-    It restarts with the last start's port, host, space directory and working
-    directory, but this shell's environment. Starts it if it never ran.
+    It restarts with the last start's host, space directory and working
+    directory, but this shell's environment. A port the last start was given is
+    required again; a port it picked is tried first, else another is picked.
+    Starts it if it never ran.
     """
     svc = _service()
     try:
@@ -193,7 +201,7 @@ def restart(port, host, space_dir, stop_timeout, wait, timeout):
         )
     except svc.ServerError as e:
         _fail(str(e), e.log_tail)
-    _report_started(svc, result, wait)
+    _report_started(result, wait)
 
 
 @cli.command("status")
@@ -234,7 +242,7 @@ def status(fmt):
     click.echo(f"   Dir:     {st.paths.root}")
     click.echo(f"   Log:     {st.paths.log_file}")
     if st.state == "running":
-        _context_hint(svc, st.url)
+        _context_line(st.url)
     if st.state == "dead":
         log_tail = svc.tail(st.paths.log_file, 10)
         if log_tail:
@@ -253,10 +261,13 @@ def status(fmt):
     "--lines", "-n", default=50, show_default=True, help="Lines to show from the end."
 )
 @click.option(
-    "--follow", "-f", is_flag=True, help="Keep printing lines as they're written."
+    "--follow",
+    "-f",
+    is_flag=True,
+    help="Keep printing lines as they're written, across restarts.",
 )
 def logs(lines, follow):
-    """Show the server log (the current or last run's)."""
+    """Show the end of the server log (all runs, appended)."""
     svc = _service()
     log_file = svc.ServicePaths.resolve().log_file
     if not follow:

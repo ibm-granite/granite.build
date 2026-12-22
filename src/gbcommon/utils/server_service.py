@@ -6,9 +6,13 @@ Layout under the service dir (``GB_SERVER_DIR``, default ``$GB_HOME_DIR/server``
 
     gbserver.pid        pid of the running server, which holds an exclusive
                         flock on this file for its whole lifetime
-    gbserver.json       what the running (or last) server was started with
+    gbserver.json       what the running (or last) server runs with, as the
+                        server itself recorded it
+    launch.json         what the last ``gb server start`` asked for (e.g.
+                        whether it picked the port); ``restart`` repeats it
     start.lock          serializes concurrent ``gb server start`` calls
-    logs/gbserver.log   the server's stdout/stderr, rotated on each start
+    logs/gbserver.log   the server's stdout/stderr, appended across starts
+                        and rolled to ``.1`` .. ``.5`` at a start once large
 
 Liveness is the flock, not the pid: the kernel drops it when the process dies, so
 a crash never leaves a stale "running" server and a recycled pid is never taken
@@ -19,7 +23,8 @@ reader still holds the old one.
 flock is advisory and node-local; keep the service dir on a local filesystem.
 
 ``gbserver standalone --service-dir`` uses the server half (``acquire_server_lock``,
-``write_state``, ``mark_stopped``); ``gb server`` uses the rest.
+``record_started``, ``mark_stopped``); ``gb server`` and the CLI's ``local``
+context (``tracked_server_url``) use the rest.
 """
 
 import fcntl
@@ -37,6 +42,7 @@ ENV_VAR_GB_SERVER_DIR = "GB_SERVER_DIR"
 
 PID_FILE = "gbserver.pid"
 STATE_FILE = "gbserver.json"
+LAUNCH_FILE = "launch.json"
 START_LOCK_FILE = "start.lock"
 LOG_DIR = "logs"
 LOG_FILE = "gbserver.log"
@@ -71,6 +77,10 @@ class ServicePaths:
     @property
     def state_file(self) -> Path:
         return self.root / STATE_FILE
+
+    @property
+    def launch_file(self) -> Path:
+        return self.root / LAUNCH_FILE
 
     @property
     def start_lock(self) -> Path:
@@ -175,7 +185,7 @@ def acquire_server_lock(
         except BlockingIOError:
             if time.monotonic() >= deadline:
                 os.close(fd)
-                raise AlreadyRunning(_read_pid(paths.pid_file))
+                raise AlreadyRunning(_read_pid(paths.pid_file)) from None
             time.sleep(_POLL_S)
     os.ftruncate(fd, 0)
     os.write(fd, f"{os.getpid()}\n".encode())
@@ -183,21 +193,47 @@ def acquire_server_lock(
     return ServerLock(paths, fd)
 
 
-def read_state(paths: ServicePaths) -> Optional[Dict[str, Any]]:
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
     try:
-        return json.loads(paths.state_file.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
 
-def write_state(paths: ServicePaths, state: Dict[str, Any]) -> None:
-    """Replace the state file atomically, so a reader never sees half of it."""
+def _write_json(paths: ServicePaths, path: Path, data: Dict[str, Any]) -> None:
+    """Replace ``path`` atomically, so a reader never sees half of it."""
     paths.ensure()
-    tmp = paths.state_file.with_name(f".{STATE_FILE}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(state, indent=2) + "\n")
-    os.replace(tmp, paths.state_file)
+        f.write(json.dumps(data, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def read_state(paths: ServicePaths) -> Optional[Dict[str, Any]]:
+    return _read_json(paths.state_file)
+
+
+def write_state(paths: ServicePaths, state: Dict[str, Any]) -> None:
+    _write_json(paths, paths.state_file, state)
+
+
+def read_launch(paths: ServicePaths) -> Optional[Dict[str, Any]]:
+    return _read_json(paths.launch_file)
+
+
+def write_launch(paths: ServicePaths, launch: Dict[str, Any]) -> None:
+    _write_json(paths, paths.launch_file, launch)
+
+
+def tracked_server_url(paths: Optional[ServicePaths] = None) -> Optional[str]:
+    """The URL of the tracked server, if one is running; no network call."""
+    paths = paths or ServicePaths.resolve()
+    pid = running_pid(paths)
+    if not pid:
+        return None
+    state = read_state(paths) or {}
+    return state.get("url") if state.get("pid") == pid else None
 
 
 def record_started(paths: ServicePaths, **fields: Any) -> None:

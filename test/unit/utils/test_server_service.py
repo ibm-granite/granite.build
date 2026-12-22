@@ -101,3 +101,25 @@ def test_unreadable_state_reads_as_none(paths):
     paths.ensure()
     paths.state_file.write_text("{not json")
     assert ss.read_state(paths) is None
+
+
+def test_tracked_server_url_only_while_the_lock_is_held(paths):
+    assert ss.tracked_server_url(paths) is None
+    lock = ss.acquire_server_lock(paths)
+    try:
+        ss.record_started(paths, url="http://127.0.0.1:8093")
+        assert ss.tracked_server_url(paths) == "http://127.0.0.1:8093"
+        # A state left by another pid isn't this server's.
+        ss.write_state(paths, {"pid": os.getpid() + 1, "url": "http://x:1"})
+        assert ss.tracked_server_url(paths) is None
+    finally:
+        lock.release()
+    ss.record_started(paths, url="http://127.0.0.1:8093")
+    assert ss.tracked_server_url(paths) is None
+
+
+def test_launch_round_trip(paths):
+    assert ss.read_launch(paths) is None
+    ss.write_launch(paths, {"port": 8081, "port_auto": True})
+    assert ss.read_launch(paths) == {"port": 8081, "port_auto": True}
+    assert oct(paths.launch_file.stat().st_mode & 0o777) == oct(0o600)

@@ -193,3 +193,18 @@ def test_sigterm_exits_through_cleanup():
     with pytest.raises(SystemExit) as e:
         _exit_on_signal(15, None)
     assert e.value.code == 143
+
+
+def test_serve_exports_the_served_port(monkeypatch):
+    """web_ui_url and friends read GBSERVER_PORT; it must be the served port."""
+    from gbserver.commands import command_standalone
+
+    monkeypatch.setenv("GBSERVER_PORT", "8080")  # restored after the test
+    seen = {}
+    monkeypatch.setattr(
+        command_standalone,
+        "_run_standalone",
+        lambda **kw: seen.update(port=os.environ["GBSERVER_PORT"]),
+    )
+    command_standalone._serve(18093, "127.0.0.1", "/nowhere")
+    assert seen["port"] == "18093"

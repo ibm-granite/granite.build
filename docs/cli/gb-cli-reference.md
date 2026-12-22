@@ -26,9 +26,11 @@ active [context](#contexts). See [Authentication](#auth--authentication) and the
 A **context** is a named gbserver plus the identity you use there, as in kubectl.
 Contexts live in `~/.gbcli/config` (`[contexts.<name>]`, plus `current-context`)
 and their credentials in `~/.gbcli/credentials`. With no configuration, the CLI
-uses the implicit `local` context: a standalone server at
-`http://127.0.0.1:$GBSERVER_PORT` (default 8080). The name `local` is reserved for a server on
-this machine.
+uses the implicit `local` context: a standalone server on this machine, at
+`http://127.0.0.1:$GBSERVER_PORT` if that is set, else the server
+[`gb server start`](#server--run-a-local-standalone-gbserver-in-the-background)
+runs (on whatever port it got), else `http://127.0.0.1:8080`. The name `local` is
+reserved for a server on this machine.
 
 | Command | Purpose |
 |---------|---------|
@@ -209,15 +211,16 @@ Runs `gbserver standalone` as a background service owned by you: the same
 process you'd get by running it yourself, detached from the terminal so it keeps
 running after `gb` exits (until `gb server stop` or a reboot). It inherits the
 starting shell's working directory and environment (`GBSERVER_*`, `HF_TOKEN`, …).
-The `local` context finds it on `$GBSERVER_PORT` (default 8080).
+The built-in `local` context finds it on whatever port it runs on, unless
+`GBSERVER_PORT` is set (then `local` uses that port).
 
 | Subcommand | Purpose |
 |------------|---------|
-| `gb server start [--port N] [--host H] [--space-dir DIR] [--no-wait] [--timeout S]` | Start the server unless it's already running, and wait until it answers. Fails, with the end of its log, if it exits during startup. |
+| `gb server start [--port N] [--host H] [--space-dir DIR] [--no-wait] [--timeout S]` | Start the server unless it's already running, and wait until it answers. Fails, with the end of its log, if it exits during startup. See [ports](#ports) below. |
 | `gb server stop [--timeout S]` | SIGTERM, then SIGKILL its process group if it's still up after `--timeout` (default 30s). A no-op if not running. |
-| `gb server restart [--port N] [--host H] [--space-dir DIR]` | Stop, then start with the last start's port, host, space dir and working directory (options override them). Starts it if it never ran. |
+| `gb server restart [--port N] [--host H] [--space-dir DIR]` | Stop, then start as the last start asked: same host, space dir, working directory and port (see [ports](#ports)); options override them. Starts it if it never ran. |
 | `gb server status [--format json]` | State, pid, URL and readiness. Exits 0 running, 1 died without being stopped, 3 stopped. |
-| `gb server logs [-n N] [-f]` | The server log's last lines; `-f` follows it across restarts. |
+| `gb server logs [-n N] [-f]` | The server log's last lines; `-f` follows it across restarts and truncation. |
 
 One server per service dir, `GB_SERVER_DIR` (default `$GB_HOME_DIR/server`,
 i.e. `~/.granite.build/server`):
@@ -225,9 +228,17 @@ i.e. `~/.granite.build/server`):
 | File | Holds |
 |------|-------|
 | `gbserver.pid` | The running server's pid. The server holds an exclusive `flock` on it while it runs, so a crash never leaves it looking alive and a reused pid is never signalled. |
-| `gbserver.json` | How the running (or last) server was started; `restart` reads it. |
+| `gbserver.json` | What the running (or last) server runs with (pid, URL, space dir, version, start/stop times), recorded by the server. The `local` context reads its URL. |
+| `launch.json` | What the last `gb server start` asked for, including whether it picked the port; `restart` repeats it. |
 | `start.lock` | Serializes concurrent `gb server start` calls. |
-| `logs/gbserver.log` | The server's stdout/stderr. Each start rotates it, keeping 5 (`gbserver.log.1` is the previous run). |
+| `logs/gbserver.log` | The server's stdout/stderr, appended across starts; a `=== <time> <command>` line marks each start. A start rolls it to `gbserver.log.1` (`.1` to `.2`, and so on, keeping 5) once it's over 50 MiB. It is never rotated while the server runs. |
+
+<a id="ports"></a>**Ports.** A port you ask for, with `--port` or `GBSERVER_PORT`, is
+used or refused, never swapped for another. With neither, `start` takes the first
+free port from 8080 to 8099. A port held by a gbserver that `gb server` doesn't
+track is always refused, since a second server would probably share its
+database. `restart` asks for an asked-for port again, and retries a picked one
+first before picking another.
 
 `flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. A
 `gbserver standalone` you start yourself, or through gbmcp's `gbserver_start`,
