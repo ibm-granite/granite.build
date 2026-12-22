@@ -127,3 +127,69 @@ class TestStandaloneCommand(AbstractIsolatedSqliteStorageTest):
                 assert (
                     not thread.is_alive()
                 ), "standalone server thread did not stop within 15s"
+
+
+class TestStandaloneServiceDir:
+    """``--service-dir``: the server holds the `gb server` lock while it serves."""
+
+    def _invoke(self, tmp_path, serve):
+        from click.testing import CliRunner
+
+        from gbserver.commands import command_standalone
+
+        with patch.object(command_standalone, "_serve", serve):
+            return CliRunner().invoke(
+                command_standalone.cli,
+                [
+                    "--port",
+                    "1234",
+                    "--space-dir",
+                    str(STANDALONE_SPACE_DIR),
+                    "--service-dir",
+                    str(tmp_path / "server"),
+                ],
+            )
+
+    def test_holds_lock_while_serving_and_records_stop(self, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        paths = ss.ServicePaths.resolve(tmp_path / "server")
+        seen = {}
+
+        def serve(port, host, space_dir):
+            seen["pid"] = ss.running_pid(paths)
+            seen["state"] = ss.read_state(paths)
+
+        result = self._invoke(tmp_path, serve)
+        assert result.exit_code == 0, result.output
+        assert seen["pid"] == os.getpid()
+        state = seen["state"]
+        assert state["port"] == 1234 and state["url"] == "http://127.0.0.1:1234"
+        assert state["space_dir"] == str(STANDALONE_SPACE_DIR)
+        assert "stopped_at" not in state
+        # Exiting releases the lock and stamps the stop.
+        assert ss.running_pid(paths) is None
+        assert ss.read_state(paths)["stopped_at"]
+
+    def test_refuses_when_another_server_holds_the_lock(self, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        paths = ss.ServicePaths.resolve(tmp_path / "server")
+
+        def serve(*_):
+            pytest.fail("must not serve while another server holds the lock")
+
+        with patch.object(ss, "acquire_server_lock", side_effect=ss.AlreadyRunning(42)):
+            result = self._invoke(tmp_path, serve)
+        assert result.exit_code != 0
+        assert "already running" in result.output and "42" in result.output
+        assert ss.read_state(paths) is None
+
+
+def test_sigterm_exits_through_cleanup():
+    """uvicorn re-raises SIGTERM after shutdown; it must unwind, not kill."""
+    from gbserver.commands.command_standalone import _exit_on_signal
+
+    with pytest.raises(SystemExit) as e:
+        _exit_on_signal(15, None)
+    assert e.value.code == 143

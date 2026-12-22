@@ -6,6 +6,7 @@
 
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -110,6 +111,10 @@ def _stop_nats_server(proc: "subprocess.Popen | None") -> None:
             proc.kill()
             proc.wait(timeout=2)
     logger.info("Embedded nats-server stopped")
+
+
+def _exit_on_signal(signum: int, _frame) -> None:
+    raise SystemExit(128 + signum)
 
 
 def _run_standalone(
@@ -220,6 +225,11 @@ def _run_standalone(
 
         server.startup = _startup_with_callback  # type: ignore[assignment]
 
+    # uvicorn shuts down gracefully on SIGTERM, then re-raises it under the handler
+    # it found; the default one would kill the process before the cleanup below.
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _exit_on_signal)
+
     try:
         logger.info("Starting REST server")
         server.run()
@@ -253,18 +263,77 @@ def _run_standalone(
     "GBSERVER_CONFIGURATIONS_DIR to point discovery at a different "
     "configurations/ tree.",
 )
+@click.option(
+    "--service-dir",
+    default=None,
+    type=click.Path(file_okay=False, dir_okay=True),
+    help="Track this server as the `gb server` service in this directory: it "
+    "holds the directory's pid lock while it runs and records how it was started, "
+    "so `gb server status/stop` find it. Fails if another server holds the lock. "
+    "`gb server start` sets this.",
+)
 @pass_environment
-def cli(ctx: CliEnvironment, port: int, host: str, space_dir: Optional[str]):
+def cli(
+    ctx: CliEnvironment,
+    port: int,
+    host: str,
+    space_dir: Optional[str],
+    service_dir: Optional[str],
+):
     """Run gbserver standalone -- REST API + BuildWatcher in one process."""
+    space_dir_option = space_dir
     if space_dir is None:
         space_dir = _default_space_dir()
     logger.info("Using space directory: %s", space_dir)
 
+    if service_dir is None:
+        _serve(port, host, space_dir)
+        return
+
+    # Imported here: it needs fcntl, which only POSIX has.
+    from gbcommon.utils import server_service
+
+    paths = server_service.ServicePaths.resolve(service_dir)
+    try:
+        lock = server_service.acquire_server_lock(paths)
+    except server_service.AlreadyRunning as e:
+        raise click.ClickException(str(e))
+    try:
+        server_service.record_started(
+            paths,
+            port=port,
+            host=host,
+            url=f"http://{_browse_host(host)}:{port}",
+            space_dir=space_dir,
+            # What was asked for (None: the packaged default); restart reuses it.
+            space_dir_option=space_dir_option,
+            cwd=os.getcwd(),
+            version=_version(),
+        )
+        _serve(port, host, space_dir)
+    finally:
+        server_service.mark_stopped(paths, os.getpid())
+        lock.release()
+
+
+def _browse_host(host: str) -> str:
+    return "127.0.0.1" if host == "0.0.0.0" else host
+
+
+def _version() -> Optional[str]:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("granite.build")
+    except PackageNotFoundError:
+        return None
+
+
+def _serve(port: int, host: str, space_dir: str) -> None:
     def _log_ready():
-        browse_host = "127.0.0.1" if host == "0.0.0.0" else host
         # Bold just the URL, matching Uvicorn's own "Uvicorn running on <bold-url>"
         # startup banner so this line carries the same visual weight.
-        url = f"http://{browse_host}:{port}"
+        url = f"http://{_browse_host(host)}:{port}"
         logger.info("Frontend + API available at \x1b[1m%s\x1b[0m", url)
 
     _run_standalone(port=port, host=host, space_dir=space_dir, on_started=_log_ready)

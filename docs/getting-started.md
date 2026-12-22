@@ -37,6 +37,10 @@ gbserver standalone --space-dir configurations/spaces/local
 The server listens on port 8080. It uses SQLite for metadata and runs builds in
 threads, so no Kubernetes or PostgreSQL is required.
 
+To run it in the background instead, use `gb server start --space-dir
+configurations/spaces/local` (then `gb server status`, `gb server logs -f`,
+`gb server stop`); see [`gb server`](cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background).
+
 The `--space-dir` flag points at a space directory whose `space.yaml` chains
 (via `base_uris`) into the shared *environments*, *steps*, and *asset stores*
 under [`configurations/assets/`](../configurations/assets/). The

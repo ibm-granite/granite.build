@@ -203,6 +203,37 @@ Per-space or per-user secrets pulled by builds at runtime. See also
 | `gb template list [--space \| --template-repo]` | List templates. |
 | `gb template describe <name>` | Show template contents. Supports `--format simple\|full\|json`. |
 
+### `server` — run a local standalone gbserver in the background
+
+Runs `gbserver standalone` as a background service owned by you: the same
+process you'd get by running it yourself, detached from the terminal so it keeps
+running after `gb` exits (until `gb server stop` or a reboot). It inherits the
+starting shell's working directory and environment (`GBSERVER_*`, `HF_TOKEN`, …).
+The `local` context finds it on `$GBSERVER_PORT` (default 8080).
+
+| Subcommand | Purpose |
+|------------|---------|
+| `gb server start [--port N] [--host H] [--space-dir DIR] [--no-wait] [--timeout S]` | Start the server unless it's already running, and wait until it answers. Fails, with the end of its log, if it exits during startup. |
+| `gb server stop [--timeout S]` | SIGTERM, then SIGKILL its process group if it's still up after `--timeout` (default 30s). A no-op if not running. |
+| `gb server restart [--port N] [--host H] [--space-dir DIR]` | Stop, then start with the last start's port, host, space dir and working directory (options override them). Starts it if it never ran. |
+| `gb server status [--format json]` | State, pid, URL and readiness. Exits 0 running, 1 died without being stopped, 3 stopped. |
+| `gb server logs [-n N] [-f]` | The server log's last lines; `-f` follows it across restarts. |
+
+One server per service dir, `GB_SERVER_DIR` (default `$GB_HOME_DIR/server`,
+i.e. `~/.granite.build/server`):
+
+| File | Holds |
+|------|-------|
+| `gbserver.pid` | The running server's pid. The server holds an exclusive `flock` on it while it runs, so a crash never leaves it looking alive and a reused pid is never signalled. |
+| `gbserver.json` | How the running (or last) server was started; `restart` reads it. |
+| `start.lock` | Serializes concurrent `gb server start` calls. |
+| `logs/gbserver.log` | The server's stdout/stderr. Each start rotates it, keeping 5 (`gbserver.log.1` is the previous run). |
+
+`flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. A
+`gbserver standalone` you start yourself, or through gbmcp's `gbserver_start`,
+isn't tracked; `gb server status` notes one answering on the default port, and
+`gb server start` refuses a port it holds.
+
 ### `tag` — list tags
 
 | Subcommand | Purpose |
@@ -254,6 +285,7 @@ src/gbcli/
 │   ├── command_cleanup.py
 │   ├── command_dataset.py
 │   ├── command_secret.py
+│   ├── command_server.py
 │   ├── command_space.py
 │   ├── command_step.py
 │   ├── command_tag.py
