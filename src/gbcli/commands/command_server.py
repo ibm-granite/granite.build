@@ -120,7 +120,9 @@ def start(port, host, space_dir, wait, timeout):
 
     It runs in this directory, with this environment (GBSERVER_*, HF_TOKEN, ...),
     so it behaves like `gbserver standalone` run here. The log is appended to,
-    and rolled over to gbserver.log.1 (keeping 5) once it passes 50 MiB.
+    and rolled over to gbserver.log.1 once it passes GB_SERVER_LOG_ROLLOVER_MB
+    (default 50), keeping GB_SERVER_LOG_BACKUPS rolled files (default 5; 0 never
+    rolls over).
     """
     svc = _service()
     try:
@@ -241,6 +243,9 @@ def status(fmt):
         click.echo(f"   Version: {info['version']}")
     click.echo(f"   Dir:     {st.paths.root}")
     click.echo(f"   Log:     {st.paths.log_file}")
+    warning = svc.log_size_warning(st.paths)
+    if warning:
+        click.echo(f"   ⚠️  Log: {warning}")
     if st.state == "running":
         _context_line(st.url)
     if st.state == "dead":

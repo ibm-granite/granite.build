@@ -18,7 +18,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import IO, Any, Dict, Iterator, List, Optional
+from typing import IO, Any, Dict, Iterator, List, Optional, Tuple
 
 from gbcommon.utils.server_service import (
     ServicePaths,
@@ -37,7 +37,11 @@ START_TIMEOUT_S = 60.0
 STOP_TIMEOUT_S = 30.0
 KILL_WAIT_S = 5.0
 PROBE_TIMEOUT_S = 2.0
-# The log is appended across starts; a start rolls it over once it's this big.
+# The log is appended across starts; a start rolls it over once it's this big,
+# keeping this many rolled files (.1 is the newest). 0 backups: never roll over.
+# Only a start checks the size: a running server's log can grow past it.
+ENV_VAR_LOG_ROLLOVER_MB = "GB_SERVER_LOG_ROLLOVER_MB"
+ENV_VAR_LOG_BACKUPS = "GB_SERVER_LOG_BACKUPS"
 LOG_ROTATE_BYTES = 50 * 1024 * 1024
 LOG_BACKUPS = 5
 _POLL_S = 0.2
@@ -112,6 +116,7 @@ class Status:
             "url": self.url if self.state == "running" else None,
             "service_dir": str(self.paths.root),
             "log_file": str(self.paths.log_file),
+            "log_bytes": log_size(self.paths),
             "unmanaged_url": self.unmanaged_url,
             "last": self.info or None,
         }
@@ -177,24 +182,81 @@ def _port_free(host: str, port: int) -> bool:
         return s.connect_ex((_connect_host(host), port)) != 0
 
 
-def _rotate_logs(
-    paths: ServicePaths,
-    max_bytes: Optional[int] = None,
-    backups: Optional[int] = None,
-) -> None:
+def log_size(paths: ServicePaths) -> Optional[int]:
+    try:
+        return paths.log_file.stat().st_size
+    except FileNotFoundError:
+        return None
+
+
+def log_size_warning(paths: ServicePaths) -> Optional[str]:
+    """Why the log needs attention, if it does.
+
+    The rollover threshold only applies at a start, so a long-running server's
+    log grows past it; say so, and how to deal with it.
+    """
+    try:
+        max_bytes, backups = log_limits()
+    except ServerError as e:
+        return str(e)
+    size = log_size(paths)
+    if not backups or size is None or size < max_bytes:
+        return None
+    mib = 1024 * 1024
+    return (
+        f"the log is {size / mib:.0f} MiB, over {ENV_VAR_LOG_ROLLOVER_MB} "
+        f"({max_bytes / mib:g} MiB), which applies only at a start: `gb server "
+        "restart` rolls it over, or truncate it (safe while the server runs)."
+    )
+
+
+def log_limits() -> Tuple[int, int]:
+    """``(max_bytes, backups)`` from the environment, else the defaults.
+
+    Raises:
+        ServerError: a set value isn't a positive size or a count >= 0.
+    """
+    max_bytes, backups = LOG_ROTATE_BYTES, LOG_BACKUPS
+    raw = os.environ.get(ENV_VAR_LOG_ROLLOVER_MB)
+    if raw:
+        try:
+            max_bytes = int(float(raw) * 1024 * 1024)
+        except ValueError:
+            max_bytes = 0
+        if max_bytes <= 0:
+            raise ServerError(
+                f"{ENV_VAR_LOG_ROLLOVER_MB}={raw!r}: expected a size in MiB > 0"
+            )
+    raw = os.environ.get(ENV_VAR_LOG_BACKUPS)
+    if raw:
+        try:
+            backups = int(raw)
+        except ValueError:
+            backups = -1
+        if backups < 0:
+            raise ServerError(f"{ENV_VAR_LOG_BACKUPS}={raw!r}: expected a count >= 0")
+    return max_bytes, backups
+
+
+def _rotate_logs(paths: ServicePaths, max_bytes: int, backups: int) -> None:
     """Roll the log to ``.1`` (``.1`` to ``.2``, ...) if it's over ``max_bytes``.
 
     Only at a start, while no server writes it, so a plain rename is safe on
     any OS. Below the size it's left alone, so frequent restarts keep history.
+    Rolled files past ``backups`` (left by a larger earlier setting) are removed.
     """
-    max_bytes = LOG_ROTATE_BYTES if max_bytes is None else max_bytes
-    backups = LOG_BACKUPS if backups is None else backups
     log = paths.log_file
+    if backups == 0:
+        return
     try:
         if log.stat().st_size < max_bytes:
             return
     except FileNotFoundError:
         return
+    for older in log.parent.glob(f"{log.name}.*"):
+        suffix = older.name[len(log.name) + 1 :]
+        if suffix.isdigit() and int(suffix) >= backups:
+            older.unlink()
     for i in range(backups - 1, 0, -1):
         older = log.with_name(f"{log.name}.{i}")
         if older.exists():
@@ -304,6 +366,7 @@ def start(
     if space_dir:
         space_dir = os.path.abspath(space_dir)
     cwd = os.path.abspath(cwd or os.getcwd())
+    log_limits()  # a bad setting fails before anything is touched
     with _StartLock(paths, timeout=timeout):
         current = status(paths, probe=False)
         if current.state == "running":
@@ -320,7 +383,7 @@ def start(
                 "cwd": cwd,
             },
         )
-        _rotate_logs(paths)
+        _rotate_logs(paths, *log_limits())
         cmd = _command(chosen, host, space_dir, paths)
         log_fd = os.open(paths.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(log_fd, "ab") as log:

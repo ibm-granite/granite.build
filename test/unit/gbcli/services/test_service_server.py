@@ -307,7 +307,8 @@ def test_each_start_appends_to_the_log(fake, paths):
 def test_log_rolls_over_at_start_only_when_large(fake, paths, monkeypatch):
     svc.start(port=_free_port(), paths=paths, timeout=20)
     svc.stop(paths=paths, timeout=10)
-    monkeypatch.setattr(svc, "LOG_ROTATE_BYTES", paths.log_file.stat().st_size + 1)
+    size_mb = (paths.log_file.stat().st_size + 1) / (1024 * 1024)
+    monkeypatch.setenv(svc.ENV_VAR_LOG_ROLLOVER_MB, str(size_mb))
     svc.start(port=_free_port(), paths=paths, timeout=20)  # still under: appended
     svc.stop(paths=paths, timeout=10)
     assert paths.log_file.read_text().count("fake server up") == 2
@@ -322,12 +323,75 @@ def test_rotation_keeps_a_bounded_number_of_backups(paths):
     paths.ensure()
     for i in range(svc.LOG_BACKUPS + 3):
         paths.log_file.write_text(f"run {i}\n")
-        svc._rotate_logs(paths, max_bytes=1)
+        svc._rotate_logs(paths, max_bytes=1, backups=svc.LOG_BACKUPS)
     backups = sorted(p.name for p in paths.log_dir.iterdir())
     assert len(backups) == svc.LOG_BACKUPS
     assert (
         paths.log_dir / "gbserver.log.1"
     ).read_text() == f"run {svc.LOG_BACKUPS + 2}\n"
+
+
+def test_lowering_backups_drops_the_extra_rolled_files(paths):
+    paths.ensure()
+    for i in range(5):
+        paths.log_file.write_text(f"run {i}\n")
+        svc._rotate_logs(paths, max_bytes=1, backups=5)
+    paths.log_file.write_text("run 5\n")
+    svc._rotate_logs(paths, max_bytes=1, backups=2)
+    names = sorted(p.name for p in paths.log_dir.iterdir())
+    assert names == ["gbserver.log.1", "gbserver.log.2"]
+    assert (paths.log_dir / "gbserver.log.1").read_text() == "run 5\n"
+
+
+def test_zero_backups_never_rolls_over(paths):
+    paths.ensure()
+    paths.log_file.write_text("x" * 100)
+    svc._rotate_logs(paths, max_bytes=1, backups=0)
+    assert [p.name for p in paths.log_dir.iterdir()] == ["gbserver.log"]
+
+
+def test_log_limits_from_env(monkeypatch):
+    monkeypatch.delenv(svc.ENV_VAR_LOG_ROLLOVER_MB, raising=False)
+    monkeypatch.delenv(svc.ENV_VAR_LOG_BACKUPS, raising=False)
+    assert svc.log_limits() == (50 * 1024 * 1024, 5)
+    monkeypatch.setenv(svc.ENV_VAR_LOG_ROLLOVER_MB, "0.5")
+    monkeypatch.setenv(svc.ENV_VAR_LOG_BACKUPS, "2")
+    assert svc.log_limits() == (512 * 1024, 2)
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("GB_SERVER_LOG_ROLLOVER_MB", "0"),
+        ("GB_SERVER_LOG_ROLLOVER_MB", "big"),
+        ("GB_SERVER_LOG_BACKUPS", "-1"),
+        ("GB_SERVER_LOG_BACKUPS", "many"),
+    ],
+)
+def test_bad_log_limits_fail_the_start_before_launch(
+    fake, paths, monkeypatch, name, value
+):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(svc.ServerError, match=name):
+        svc.start(port=_free_port(), paths=paths, timeout=20)
+    assert not paths.log_file.exists()
+
+
+def test_log_size_warning(paths, monkeypatch):
+    monkeypatch.delenv(svc.ENV_VAR_LOG_BACKUPS, raising=False)
+    monkeypatch.setenv(svc.ENV_VAR_LOG_ROLLOVER_MB, "0.001")  # ~1 KiB
+    assert svc.log_size_warning(paths) is None  # no log yet
+    paths.ensure()
+    paths.log_file.write_text("x" * 100)
+    assert svc.log_size_warning(paths) is None
+    paths.log_file.write_text("x" * 4096)
+    warning = svc.log_size_warning(paths)
+    assert "GB_SERVER_LOG_ROLLOVER_MB" in warning and "restart" in warning
+    assert svc.status(paths, probe=False).to_dict()["log_bytes"] == 4096
+    monkeypatch.setenv(svc.ENV_VAR_LOG_BACKUPS, "0")  # never rolls over: no nag
+    assert svc.log_size_warning(paths) is None
+    monkeypatch.setenv(svc.ENV_VAR_LOG_BACKUPS, "many")
+    assert "GB_SERVER_LOG_BACKUPS" in svc.log_size_warning(paths)
 
 
 def test_tail_reads_the_last_lines(tmp_path):

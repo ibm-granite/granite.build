@@ -12,7 +12,8 @@ Layout under the service dir (``GB_SERVER_DIR``, default ``$GB_HOME_DIR/server``
                         whether it picked the port); ``restart`` repeats it
     start.lock          serializes concurrent ``gb server start`` calls
     logs/gbserver.log   the server's stdout/stderr, appended across starts
-                        and rolled to ``.1`` .. ``.5`` at a start once large
+                        and rolled to ``.1``, ``.2``, ... at a start once large
+                        (GB_SERVER_LOG_ROLLOVER_MB, GB_SERVER_LOG_BACKUPS)
 
 Liveness is the flock, not the pid: the kernel drops it when the process dies, so
 a crash never leaves a stale "running" server and a recycled pid is never taken

@@ -231,7 +231,7 @@ i.e. `~/.granite.build/server`):
 | `gbserver.json` | What the running (or last) server runs with (pid, URL, space dir, version, start/stop times), recorded by the server. The `local` context reads its URL. |
 | `launch.json` | What the last `gb server start` asked for, including whether it picked the port; `restart` repeats it. |
 | `start.lock` | Serializes concurrent `gb server start` calls. |
-| `logs/gbserver.log` | The server's stdout/stderr, appended across starts; a `=== <time> <command>` line marks each start. A start rolls it to `gbserver.log.1` (`.1` to `.2`, and so on, keeping 5) once it's over 50 MiB. It is never rotated while the server runs. |
+| `logs/gbserver.log` | The server's stdout/stderr, appended across starts; a `=== <time> <command>` line marks each start. A start rolls it to `gbserver.log.1` (`.1` to `.2`, and so on) once it's over `GB_SERVER_LOG_ROLLOVER_MB` (default 50), keeping `GB_SERVER_LOG_BACKUPS` rolled files (default 5, i.e. `.1`–`.5`; `0` never rolls over). The size is only checked at a start, so a long-running server's log can grow past it; `gb server status` warns when it has, and truncating it is safe while the server runs. |
 
 <a id="ports"></a>**Ports.** A port you ask for, with `--port` or `GBSERVER_PORT`, is
 used or refused, never swapped for another. With neither, `start` takes the first
