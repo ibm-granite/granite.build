@@ -235,10 +235,11 @@ i.e. `~/.granite.build/server`):
 
 <a id="ports"></a>**Ports.** A port you ask for, with `--port` or `GBSERVER_PORT`, is
 used or refused, never swapped for another. With neither, `start` takes the first
-free port from 8080 to 8099. A port held by a gbserver that `gb server` doesn't
-track is always refused, since a second server would probably share its
-database. `restart` asks for an asked-for port again, and retries a picked one
-first before picking another.
+free port from 8080 to 8099. If a gbserver that `gb server` doesn't track
+answers on the asked-for port or anywhere in 8080–8099, `start` refuses, since a
+second server would probably share its database. `restart` asks for a `--port`
+port again, re-reads `GBSERVER_PORT`, and otherwise retries the last port before
+picking another. `--host` takes IPv4 addresses and hostnames.
 
 `flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. gbmcp's
 `gbserver_start` / `gbserver_stop` / `gbserver_status` tools drive this same

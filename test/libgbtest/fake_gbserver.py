@@ -13,7 +13,12 @@ import sys
 import textwrap
 import threading
 
+import pytest
+
 from gbcommon.utils import server_service as ss
+
+# Fakes from parallel workers could land in each other's scanned port ranges.
+GB_SERVER_XDIST_GROUP = pytest.mark.xdist_group(name="gb_server_fake")
 
 FAKE_SERVER = textwrap.dedent("""
     import http.server, os, signal, sys
@@ -25,6 +30,9 @@ FAKE_SERVER = textwrap.dedent("""
         sys.exit(1)
     paths = ss.ServicePaths.resolve(root)
     lock = ss.acquire_server_lock(paths)
+    if mode == "slow-state":  # widen the lock-then-state window
+        import time
+        time.sleep(1)
     ss.record_started(paths, port=port, host="127.0.0.1",
                       url=f"http://127.0.0.1:{port}", cwd=os.getcwd())
 
@@ -87,7 +95,7 @@ def occupy(port):
 
 def install_fake(monkeypatch, tmp_path, svc):
     """Make ``svc.start`` launch the fake; ``.mode`` on the result picks "ok",
-    "fail" or "ignore-term".
+    "fail", "ignore-term" or "slow-state".
 
     Clears GBSERVER_PORT (an asked-for port) and moves picked ports off 8080,
     where a developer's server may run.

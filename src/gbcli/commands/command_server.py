@@ -139,11 +139,11 @@ def stop(timeout):
     svc = _service()
     try:
         result = svc.stop(timeout=timeout)
+        unmanaged = None if result.was_running else svc.status().unmanaged_url
     except svc.ServerError as e:
         _fail(str(e))
     if not result.was_running:
         click.echo("gbserver is not running.")
-        unmanaged = svc.status().unmanaged_url
         if unmanaged:
             click.echo(
                 f"   A gbserver that `gb server` doesn't track answers at {unmanaged}; "
@@ -211,7 +211,10 @@ def status(fmt):
     Exits 0 if running, 1 if it died without being stopped, 3 if stopped.
     """
     svc = _service()
-    st = svc.status()
+    try:
+        st = svc.status()
+    except svc.ServerError as e:
+        _fail(str(e))
     if fmt == "json":
         click.echo(json.dumps(st.to_dict(), indent=2))
         sys.exit(st.exit_code)

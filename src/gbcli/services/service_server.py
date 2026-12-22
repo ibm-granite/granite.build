@@ -60,8 +60,17 @@ class ServerError(RuntimeError):
 
 
 def default_port() -> int:
-    """``$GBSERVER_PORT``, else 8080: where an untracked local server would be."""
-    return int(os.environ.get("GBSERVER_PORT") or DEFAULT_PORT)
+    """``$GBSERVER_PORT``, else 8080.
+
+    Raises:
+        ServerError: GBSERVER_PORT isn't a port number.
+    """
+    raw = os.environ.get("GBSERVER_PORT")
+    if not raw:
+        return DEFAULT_PORT
+    if not raw.isdigit() or not 0 < int(raw) < 65536:
+        raise ServerError(f"GBSERVER_PORT={raw!r}: expected a port number")
+    return int(raw)
 
 
 def _connect_host(host: str) -> str:
@@ -213,7 +222,7 @@ def log_limits() -> Tuple[int, int]:
     if raw:
         try:
             max_bytes = int(float(raw) * 1024 * 1024)
-        except ValueError:
+        except (ValueError, OverflowError):  # nan, inf
             max_bytes = 0
         if max_bytes <= 0:
             raise ServerError(
@@ -237,17 +246,15 @@ def _rotate_logs(paths: ServicePaths, max_bytes: int, backups: int) -> None:
     Rolled files past ``backups`` (from a larger earlier setting) are removed.
     """
     log = paths.log_file
-    if backups == 0:
-        return
+    for older in log.parent.glob(f"{log.name}.*"):
+        suffix = older.name[len(log.name) + 1 :]
+        if suffix.isdigit() and int(suffix) > backups:
+            older.unlink()
     try:
-        if log.stat().st_size < max_bytes:
+        if backups == 0 or log.stat().st_size < max_bytes:
             return
     except FileNotFoundError:
         return
-    for older in log.parent.glob(f"{log.name}.*"):
-        suffix = older.name[len(log.name) + 1 :]
-        if suffix.isdigit() and int(suffix) >= backups:
-            older.unlink()
     for i in range(backups - 1, 0, -1):
         older = log.with_name(f"{log.name}.{i}")
         if older.exists():
@@ -263,28 +270,39 @@ def _untracked_gbserver(port: int) -> "ServerError":
     )
 
 
-def _pick_port(host: str, port: Optional[int], prefer: Optional[int] = None) -> int:
+def _pick_port(
+    host: str,
+    port: Optional[int],
+    prefer: Optional[int] = None,
+    scan: bool = True,
+) -> int:
     """An asked-for ``port`` or refusal; else ``prefer``, else the first free one.
 
-    A port held by an untracked gbserver is always refused.
+    With ``scan``, an untracked gbserver answering on the asked-for or picked
+    range refuses the start: a second server would probably share its database.
     """
+    candidates = list(range(DEFAULT_PORT, DEFAULT_PORT + AUTO_PORT_TRIES))
+    if prefer is not None:
+        candidates = [prefer] + [p for p in candidates if p != prefer]
     if port is not None:
-        if _port_free(host, port):
+        candidates = [port] + ([p for p in candidates if p != port] if scan else [])
+    free = []
+    for p in candidates:
+        if _port_free(host, p):
+            free.append(p)
+        elif scan and is_ready(url_for(host, p)):
+            raise _untracked_gbserver(p)
+    if port is not None:
+        if port in free:
             return port
-        if is_ready(url_for(host, port)):
+        if not scan and is_ready(url_for(host, port)):
             raise _untracked_gbserver(port)
         raise ServerError(
             f"port {port} is in use by another process; pass another --port, "
             "or leave it out to have one picked"
         )
-    candidates = list(range(DEFAULT_PORT, DEFAULT_PORT + AUTO_PORT_TRIES))
-    if prefer is not None:
-        candidates = [prefer] + [p for p in candidates if p != prefer]
-    for p in candidates:
-        if _port_free(host, p):
-            return p
-        if is_ready(url_for(host, p)):
-            raise _untracked_gbserver(p)
+    if free:
+        return free[0]
     raise ServerError(
         f"ports {DEFAULT_PORT}-{DEFAULT_PORT + AUTO_PORT_TRIES - 1} are all in use; "
         "pass --port"
@@ -349,7 +367,10 @@ def start(
         ServerError: no usable port, or the server exited during startup.
     """
     paths = paths or ServicePaths.resolve()
-    if port is None and os.environ.get("GBSERVER_PORT"):
+    if ":" in host:
+        raise ServerError(f"--host {host}: only IPv4 addresses and hostnames work")
+    port_env = port is None and bool(os.environ.get("GBSERVER_PORT"))
+    if port_env:
         port = default_port()
     if space_dir:
         space_dir = os.path.abspath(space_dir)
@@ -366,6 +387,8 @@ def start(
             {
                 "port": chosen,
                 "port_auto": port is None,
+                # From GBSERVER_PORT: restart re-reads the environment.
+                "port_env": port_env,
                 "host": host,
                 "space_dir": space_dir,
                 "cwd": cwd,
@@ -390,8 +413,9 @@ def start(
                 close_fds=True,
             )
         deadline = time.monotonic() + timeout
-        # Keep the start lock until the server holds its own, so a racing start sees it.
-        while running_pid(paths) != proc.pid:
+        # Keep the start lock until the server holds its lock and has written its
+        # state, so a racing start, and the status below, see this server.
+        while not _owns(paths, proc.pid):
             _check_alive(proc, paths)
             if time.monotonic() >= deadline:
                 raise ServerError(
@@ -407,6 +431,10 @@ def start(
         time.sleep(_POLL_S * 2.5)
     st.ready = bool(st.url and is_ready(st.url))
     return StartResult(st)
+
+
+def _owns(paths: ServicePaths, pid: int) -> bool:
+    return running_pid(paths) == pid and (read_state(paths) or {}).get("pid") == pid
 
 
 def _check_alive(proc: subprocess.Popen, paths: ServicePaths) -> None:
@@ -502,7 +530,8 @@ def restart(
     last_space_dir = last.get("space_dir_option", last.get("space_dir"))
     prefer = None
     if port is None and last.get("port") is not None:
-        if last.get("port_auto"):
+        if last.get("port_auto") or last.get("port_env"):
+            # A GBSERVER_PORT now set is asked for by start; else re-pick.
             prefer = last["port"]
         else:
             port = last["port"]
@@ -515,7 +544,7 @@ def restart(
         and not (current.url or "").endswith(f":{port}")
     ):
         # Refuse a busy new port before stopping, so restart can't leave nothing up.
-        _pick_port(new_host, port)
+        _pick_port(new_host, port, scan=False)
     stop(timeout=stop_timeout, paths=paths)
     return start(
         port=port,

@@ -9,6 +9,7 @@ import threading
 import time
 
 import pytest
+from libgbtest.fake_gbserver import GB_SERVER_XDIST_GROUP
 from libgbtest.fake_gbserver import FakeReadyServer as _Gbserver
 from libgbtest.fake_gbserver import free_port as _free_port
 from libgbtest.fake_gbserver import install_fake, kill_tracked
@@ -16,6 +17,8 @@ from libgbtest.fake_gbserver import occupy as _occupy
 
 from gbcli.services import service_server as svc
 from gbcommon.utils import server_service as ss
+
+pytestmark = GB_SERVER_XDIST_GROUP
 
 
 @pytest.fixture
@@ -268,6 +271,9 @@ def test_log_limits_from_env(monkeypatch):
     [
         ("GB_SERVER_LOG_ROLLOVER_MB", "0"),
         ("GB_SERVER_LOG_ROLLOVER_MB", "big"),
+        ("GB_SERVER_LOG_ROLLOVER_MB", "inf"),
+        ("GB_SERVER_LOG_ROLLOVER_MB", "nan"),
+        ("GB_SERVER_LOG_ROLLOVER_MB", "1e400"),
         ("GB_SERVER_LOG_BACKUPS", "-1"),
         ("GB_SERVER_LOG_BACKUPS", "many"),
     ],
@@ -296,6 +302,73 @@ def test_log_size_warning(paths, monkeypatch):
     assert svc.log_size_warning(paths) is None
     monkeypatch.setenv(svc.ENV_VAR_LOG_BACKUPS, "many")
     assert "GB_SERVER_LOG_BACKUPS" in svc.log_size_warning(paths)
+
+
+def test_start_waits_for_the_state_not_just_the_lock(fake, paths):
+    fake.mode = "slow-state"
+    st = svc.start(port=_free_port(), paths=paths, timeout=20).status
+    assert st.url and st.ready
+
+
+def test_small_log_still_drops_extra_rolled_files(paths):
+    paths.ensure()
+    for i in range(1, 6):
+        (paths.log_dir / f"gbserver.log.{i}").write_text(f"old {i}\n")
+    paths.log_file.write_text("small\n")
+    svc._rotate_logs(paths, max_bytes=10**6, backups=2)
+    names = sorted(p.name for p in paths.log_dir.iterdir())
+    assert names == ["gbserver.log", "gbserver.log.1", "gbserver.log.2"]
+    svc._rotate_logs(paths, max_bytes=10**6, backups=0)
+    assert [p.name for p in paths.log_dir.iterdir()] == ["gbserver.log"]
+
+
+@pytest.mark.parametrize("asked", [True, False])
+def test_untracked_gbserver_anywhere_in_range_is_refused(fake, paths, asked):
+    # The first port is free; a hand-run gbserver sits on the next.
+    other = _Gbserver(svc.DEFAULT_PORT + 1)
+    try:
+        with pytest.raises(svc.ServerError, match="doesn't track"):
+            svc.start(port=_free_port() if asked else None, paths=paths, timeout=20)
+    finally:
+        other.close()
+
+
+def test_restart_rereads_gbserver_port(fake, paths, monkeypatch):
+    first, second = svc.DEFAULT_PORT + 1, svc.DEFAULT_PORT + 2
+    monkeypatch.setenv("GBSERVER_PORT", str(first))
+    assert svc.start(paths=paths, timeout=20).status.url.endswith(f":{first}")
+    assert ss.read_launch(paths)["port_env"] is True
+    monkeypatch.setenv("GBSERVER_PORT", str(second))
+    st = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
+    assert st.url.endswith(f":{second}")
+    monkeypatch.delenv("GBSERVER_PORT")
+    st = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
+    assert st.url.endswith(f":{second}")  # unset: re-picked, last port first
+
+
+@pytest.mark.parametrize("value", ["auto", "0", "70000"])
+def test_bad_gbserver_port_is_a_clear_error(monkeypatch, value):
+    monkeypatch.setenv("GBSERVER_PORT", value)
+    with pytest.raises(svc.ServerError, match="GBSERVER_PORT"):
+        svc.default_port()
+
+
+def test_ipv6_host_is_refused(fake, paths):
+    with pytest.raises(svc.ServerError, match="IPv4"):
+        svc.start(host="::", paths=paths, timeout=20)
+
+
+def test_status_command_reports_a_bad_gbserver_port(monkeypatch, tmp_path):
+    from click.testing import CliRunner
+
+    from gbcli.commands.command_server import cli
+
+    monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+    monkeypatch.setenv("GBSERVER_PORT", "auto")
+    result = CliRunner().invoke(cli, ["status"])
+    assert result.exit_code == 1
+    assert "GBSERVER_PORT='auto'" in result.output
+    assert "Traceback" not in result.output
 
 
 def test_tail_reads_the_last_lines(tmp_path):

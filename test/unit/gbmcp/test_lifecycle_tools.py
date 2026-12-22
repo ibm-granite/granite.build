@@ -6,6 +6,7 @@ import json
 
 import pytest
 from libgbtest.fake_gbserver import (
+    GB_SERVER_XDIST_GROUP,
     FakeReadyServer,
     install_fake,
     kill_tracked,
@@ -17,6 +18,9 @@ from gbcli.utils import context as ctxmod
 from gbcommon.utils import server_service as ss
 
 lifecycle = pytest.importorskip("gbmcp.tools.gbserver.lifecycle")
+
+
+pytestmark = GB_SERVER_XDIST_GROUP
 
 
 @pytest.fixture
@@ -100,3 +104,39 @@ def test_startup_failure_returns_the_log_tail(fake, paths):
     result = _call(lifecycle.gbserver_start)
     assert result["started"] is False and "exit code 1" in result["error"]
     assert "boom: startup failed" in result["log_tail"]
+
+
+def test_slow_state_write_is_not_a_false_pin_error(fake, paths, monkeypatch):
+    fake.mode = "slow-state"
+    monkeypatch.setenv("GBSERVER_PORT", str(svc.DEFAULT_PORT))
+    result = _call(lifecycle.gbserver_start)
+    assert result["ready"] and "error" not in result
+
+
+@pytest.mark.parametrize("tool", ["gbserver_status", "gbserver_start", "gbserver_stop"])
+def test_bad_gbserver_port_returns_error_json(fake, monkeypatch, tool):
+    monkeypatch.setenv("GBSERVER_PORT", "auto")
+    result = _call(getattr(lifecycle, tool))
+    assert "GBSERVER_PORT='auto'" in result["error"]
+
+
+def test_unwritable_server_dir_returns_error_json(fake, tmp_path, monkeypatch):
+    locked = tmp_path / "ro"
+    locked.mkdir(mode=0o500)
+    monkeypatch.setenv("GB_SERVER_DIR", str(locked / "server"))
+    try:
+        result = _call(lifecycle.gbserver_start)
+    finally:
+        locked.chmod(0o700)
+    assert result["ready"] is False and "error" in result
+
+
+def test_tracked_match_is_by_port():
+    from types import SimpleNamespace
+
+    st = SimpleNamespace(state="running", url="http://localhost:9000")
+    assert lifecycle._tracked_here(st, "http://127.0.0.1:9000")
+    assert not lifecycle._tracked_here(st, "http://127.0.0.1:9001")
+    assert not lifecycle._tracked_here(
+        SimpleNamespace(state="stopped", url=st.url), "http://127.0.0.1:9000"
+    )

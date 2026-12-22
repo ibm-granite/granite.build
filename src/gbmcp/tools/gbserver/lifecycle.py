@@ -6,9 +6,11 @@ They drive the same tracked server as ``gb server``, at the ``local`` context's
 URL: ``$GBSERVER_PORT`` (Agent Chat sets its own), else the tracked server, else 8080.
 """
 
+import functools
 import json
 import os
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Optional
+from urllib.parse import urlparse
 
 from fastmcp.tools import tool
 
@@ -24,8 +26,26 @@ def _svc():
     return service_server
 
 
-def _port(url: str) -> int:
-    return int(url.rsplit(":", 1)[-1])
+def _port(url: Optional[str]) -> Optional[int]:
+    return urlparse(url).port if url else None
+
+
+def _tracked_here(st, url: str) -> bool:
+    # By port: `local` always says 127.0.0.1, a tracked server may record its host.
+    return st.state == "running" and _port(st.url) == _port(url)
+
+
+def _json_errors(fn: Callable[[], str]) -> Callable[[], str]:
+    """Return a bad setting or OS failure as error JSON, not a raw tool error."""
+
+    @functools.wraps(fn)
+    def wrapper() -> str:
+        try:
+            return fn()
+        except (_svc().ServerError, OSError) as e:
+            return _dump({"ready": False, "error": str(e)})
+
+    return wrapper
 
 
 def _pinned() -> bool:
@@ -45,12 +65,14 @@ def _untracked_note(url: str) -> str:
 
 
 @tool(description="Check whether the local gbserver backend is running and reachable.")
+@_json_errors
 def gbserver_status() -> str:
     """Report the target server's url, readiness and tracking as JSON."""
     svc = _svc()
+    svc.default_port()  # a bad GBSERVER_PORT fails here, clearly
     url = local_server_url()
     st = svc.status()
-    tracked = st.state == "running" and st.url == url
+    tracked = _tracked_here(st, url)
     ready = st.ready if tracked else svc.is_ready(url)
     result: Dict[str, Any] = {
         "url": url,
@@ -77,13 +99,15 @@ def gbserver_status() -> str:
 
 
 @tool(description="Start the local gbserver backend if not running; waits until ready.")
+@_json_errors
 def gbserver_start() -> str:
     """Idempotently start the tracked server; JSON with its url, or error + log tail."""
     svc = _svc()
+    svc.default_port()  # a bad GBSERVER_PORT fails here, clearly
     url = local_server_url()
     if svc.is_ready(url):
         st = svc.status(probe=False)
-        tracked = st.state == "running" and st.url == url
+        tracked = _tracked_here(st, url)
         result: Dict[str, Any] = {
             "already_running": True,
             "ready": True,
@@ -113,7 +137,7 @@ def gbserver_start() -> str:
         "pid": st.pid,
         "log_file": str(st.paths.log_file),
     }
-    if _pinned() and st.url != url:
+    if _pinned() and _port(st.url) != _port(url):
         result["error"] = (
             f"A tracked gbserver already runs at {st.url}, but GBSERVER_PORT pins this "
             f"MCP server to {url}; relaunch the MCP server without GBSERVER_PORT to "
@@ -126,12 +150,14 @@ def gbserver_start() -> str:
 
 
 @tool(description="Stop the local gbserver backend (idempotent).")
+@_json_errors
 def gbserver_stop() -> str:
     """Stop the tracked server this MCP server targets. Returns JSON."""
     svc = _svc()
+    svc.default_port()  # a bad GBSERVER_PORT fails here, clearly
     url = local_server_url()
     st = svc.status(probe=False)
-    if st.state == "running" and st.url == url:
+    if _tracked_here(st, url):
         try:
             stopped = svc.stop()
         except svc.ServerError as e:

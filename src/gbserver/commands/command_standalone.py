@@ -292,9 +292,12 @@ def cli(
     from gbcommon.utils import server_service
 
     paths = server_service.ServicePaths.resolve(service_dir)
+    # From the start, so a stop during startup still records stopped_at.
+    previous = signal.signal(signal.SIGTERM, _exit_on_signal)
     try:
         lock = server_service.acquire_server_lock(paths)
     except server_service.AlreadyRunning as e:
+        signal.signal(signal.SIGTERM, previous)
         raise click.ClickException(str(e))
     try:
         server_service.record_started(
@@ -312,6 +315,7 @@ def cli(
     finally:
         server_service.mark_stopped(paths, os.getpid())
         lock.release()
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _browse_host(host: str) -> str:
