@@ -156,6 +156,8 @@ Tool selection guidance:
   and `search_build_errors` yourself — there is no separate "investigate" tool.
 - `search_docs` answers "how do I..." / "what is..." questions about granite.build itself
   (build.yaml syntax, CLI usage, spaces, secrets, environments) — prefer it over guessing.
+  A long page comes back as its outline plus its opening: call it again with `section` to
+  read the part you need rather than answering from the opening alone.
 
 Available pages in the dashboard. Call `{NAVIGATION_TOOL_NAME}` to propose one of these
 whenever the user's request clearly implies wanting to see a page — including when they
