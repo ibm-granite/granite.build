@@ -1248,6 +1248,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gb build list --all-spaces` prints the user and the space under the right headers
+  (#1070).** With a user column (`--all` or `--username`), the `SPACE_NAME` header sat over
+  the user and `USER` over the space. The headers and the row values now come from one
+  list of columns.
 - **`gb build restart` feeds a reused target's output to a downstream target that re-runs
   (#907).** A restart reuses the targets that already succeeded and runs the rest in a fresh
   runner, so nothing pushes a reused target's output in that run. A downstream target that

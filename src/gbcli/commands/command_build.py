@@ -27,7 +27,6 @@ from gbcli.utils.gbconstants import (
     BUILD_DESCRIBE_STEPS_HEADERS,
     BUILD_LINEAGE_DEFAULT_HEADERS,
     BUILD_LINEAGE_FULL_HEADERS,
-    BUILD_LIST_HEADERS,
     BUILD_LOG_DEFAULT_QUERY_RANGE,
     BUILD_LOG_MAX_LOG_LIFESPAN,
     BUILD_LOG_MAX_QUERY_RANGE,
@@ -1653,14 +1652,7 @@ def list(
                     count = builds_data["count"]
 
         if builds:
-            headers = BUILD_LIST_HEADERS[:]
-
-            if not (all or username):
-                headers.remove("USER")
-
             if all_spaces:
-                headers.insert(2, "SPACE_NAME")
-
                 # need to filter by user spaces (will be in gbserver eventually)
                 spaces = [
                     s["name"]
@@ -1669,20 +1661,21 @@ def list(
                     )
                 ]
                 builds = [b for b in builds if b["space_name"] in spaces]
+
+            # One list of (header, build key) pairs, so each header sits over its
+            # own values whichever optional columns are shown.
+            columns = [("BUILD_ID", "build_id"), ("NAME", "name")]
             if wide:
-                name_index = headers.index("NAME")
-                headers.insert(name_index + 1, "DESCRIPTION")
+                columns.append(("DESCRIPTION", "description"))
+            if all or username:
+                columns.append(("USER", "user"))
+            if all_spaces:
+                columns.append(("SPACE_NAME", "space_name"))
+            columns += [("TAGS", "tags"), ("STATUS", "status")]
+            headers = [header for header, _ in columns] + ["START_TIME"]
 
             prs_table = [
-                [p["build_id"], p["name"]]
-                + ([p["description"]] if (wide) else [])
-                + ([p["user"]] if (all or username) else [])
-                + ([p["space_name"]] if (all_spaces) else [])
-                + ([p["tags"]])
-                + [
-                    p["status"],
-                    humanize_iso_date(p["start_time"]),
-                ]
+                [p[key] for _, key in columns] + [humanize_iso_date(p["start_time"])]
                 for p in builds
             ]
 
