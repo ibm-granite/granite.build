@@ -333,3 +333,80 @@ class TestCapabilities:
     def test_github_domain_alone_means_github(self):
         self._use(auth={"providers": ["sso"], "github_domain": "github.example.com"})
         assert ctxmod.cli_config().has_github
+
+
+class TestLocalFindsTheTrackedServer:
+    """The built-in `local` follows `gb server`, whatever port it got."""
+
+    @pytest.fixture
+    def tracked(self, monkeypatch, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        monkeypatch.delenv("GBSERVER_PORT", raising=False)
+        monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+        paths = ss.ServicePaths.resolve()
+        lock = ss.acquire_server_lock(paths)
+        ss.record_started(paths, port=8093)
+        yield
+        lock.release()
+
+    def test_default_is_8080(self, monkeypatch, tmp_path):
+        monkeypatch.delenv("GBSERVER_PORT", raising=False)
+        monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "none"))
+        assert _select().server == "http://127.0.0.1:8080"
+
+    def test_uses_the_running_tracked_server(self, tracked):
+        ctx = _select()
+        assert (ctx.name, ctx.server) == ("local", "http://127.0.0.1:8093")
+
+    def test_gbserver_port_wins(self, tracked, monkeypatch):
+        monkeypatch.setenv("GBSERVER_PORT", "9001")
+        assert _select().server == "http://127.0.0.1:9001"
+
+    def test_login_saves_local_without_pinning_its_url(self, tracked, env):
+        from gbcommon.utils import server_service as ss
+
+        target = ctxmod.login_target()
+        assert target.pending and target.follows_local
+        ctxmod.save_pending(target)
+        entry = toml.load(env / "config")["contexts"]["local"]
+        assert "server" not in entry and entry[ctxmod.FOLLOW_LOCAL_KEY] is True
+        ctx = _select()
+        assert ctx.is_saved and ctx.follows_local
+        assert ctx.server == "http://127.0.0.1:8093"
+        assert credential_sections(ctx).apikey == "contexts.local.gbserver"
+        # It keeps following: a restart onto another port is picked up.
+        paths = ss.ServicePaths.resolve()
+        ss.record_started(paths, port=8094)
+        ctxmod.follow_local_server()
+        assert active_context().server == "http://127.0.0.1:8094"
+        with pytest.raises(ContextError, match="can't be renamed"):
+            ctxmod.rename_context("local", "other")
+
+    def test_saved_contexts_are_unaffected(self, tracked):
+        save_context("a", SERVER_A)
+        set_current_context("a")
+        assert _select().server == SERVER_A
+
+
+def test_follow_local_server_drops_a_moved_local(monkeypatch, tmp_path):
+    """gbmcp's per-call refresh: re-resolve `local` only when its server moved."""
+    from gbcommon.utils import server_service as ss
+
+    monkeypatch.delenv("GBSERVER_PORT", raising=False)
+    monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
+    ctxmod.reset_cache()
+    first = active_context()
+    assert first.server == "http://127.0.0.1:8080"
+    ctxmod.follow_local_server()
+    assert active_context() is first  # unchanged: kept
+
+    paths = ss.ServicePaths.resolve()
+    lock = ss.acquire_server_lock(paths)
+    try:
+        ss.record_started(paths, port=8093)
+        assert active_context() is first  # cached until told to follow
+        ctxmod.follow_local_server()
+        assert active_context().server == "http://127.0.0.1:8093"
+    finally:
+        lock.release()

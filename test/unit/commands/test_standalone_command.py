@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import click
 import httpx
 import pytest
 from libgbtest.utils import AbstractIsolatedSqliteStorageTest
@@ -127,3 +128,102 @@ class TestStandaloneCommand(AbstractIsolatedSqliteStorageTest):
                 assert (
                     not thread.is_alive()
                 ), "standalone server thread did not stop within 15s"
+
+
+class TestStandaloneServiceDir:
+    """``--service-dir``: the server holds the `gb server` lock while it serves."""
+
+    def _invoke(self, tmp_path, serve):
+        # main(), not CliRunner: under pytest's capture CliRunner's streams can be
+        # closed before it reads them.
+        from gbserver.commands import command_standalone
+
+        with patch.object(command_standalone, "_serve", serve):
+            return command_standalone.cli.main(
+                [
+                    "--port",
+                    "1234",
+                    "--space-dir",
+                    str(STANDALONE_SPACE_DIR),
+                    "--service-dir",
+                    str(tmp_path / "server"),
+                ],
+                prog_name="standalone",
+                standalone_mode=False,
+            )
+
+    def test_holds_lock_while_serving_and_records_stop(self, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        paths = ss.ServicePaths.resolve(tmp_path / "server")
+        seen = {}
+
+        def serve(port, host, space_dir):
+            seen["pid"] = ss.running_pid(paths)
+            seen["state"] = ss.read_state(paths)
+
+        self._invoke(tmp_path, serve)
+        assert seen["pid"] == os.getpid()
+        state = seen["state"]
+        assert state["port"] == 1234 and state["url"] == "http://127.0.0.1:1234"
+        assert state["space_dir"] == str(STANDALONE_SPACE_DIR)
+        assert "stopped_at" not in state
+        # Exiting releases the lock and stamps the stop.
+        assert ss.running_pid(paths) is None
+        assert ss.read_state(paths)["stopped_at"]
+
+    def test_sigterm_handler_covers_startup_and_is_restored(self, tmp_path):
+        import signal
+
+        from gbcommon.utils import server_service as ss
+        from gbserver.commands.command_standalone import _exit_on_signal
+
+        before = signal.getsignal(signal.SIGTERM)
+        real_acquire = ss.acquire_server_lock
+        seen = {}
+
+        def acquire(paths):
+            seen["handler"] = signal.getsignal(signal.SIGTERM)
+            return real_acquire(paths)
+
+        with patch.object(ss, "acquire_server_lock", acquire):
+            self._invoke(tmp_path, lambda *a: None)
+        assert seen["handler"] is _exit_on_signal
+        assert signal.getsignal(signal.SIGTERM) is before
+
+    def test_refuses_when_another_server_holds_the_lock(self, tmp_path):
+        from gbcommon.utils import server_service as ss
+
+        paths = ss.ServicePaths.resolve(tmp_path / "server")
+
+        def serve(*_):
+            pytest.fail("must not serve while another server holds the lock")
+
+        with patch.object(ss, "acquire_server_lock", side_effect=ss.AlreadyRunning(42)):
+            with pytest.raises(click.ClickException, match="already running.*42"):
+                self._invoke(tmp_path, serve)
+        assert ss.read_state(paths) is None
+
+
+def test_sigterm_exits_through_cleanup():
+    """uvicorn re-raises SIGTERM after shutdown; it must unwind, not kill."""
+    from gbserver.commands.command_standalone import _exit_on_signal
+
+    with pytest.raises(SystemExit) as e:
+        _exit_on_signal(15, None)
+    assert e.value.code == 143
+
+
+def test_serve_exports_the_served_port(monkeypatch):
+    """web_ui_url and friends read GBSERVER_PORT; it must be the served port."""
+    from gbserver.commands import command_standalone
+
+    monkeypatch.setenv("GBSERVER_PORT", "8080")  # restored after the test
+    seen = {}
+    monkeypatch.setattr(
+        command_standalone,
+        "_run_standalone",
+        lambda **kw: seen.update(port=os.environ["GBSERVER_PORT"]),
+    )
+    command_standalone._serve(18093, "127.0.0.1", "/nowhere")
+    assert seen["port"] == "18093"

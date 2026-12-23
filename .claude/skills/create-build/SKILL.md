@@ -200,7 +200,7 @@ build_describe(...)                              # inspect a build's structure/r
 Run it with **`run_in_background: true`**; it exits at the first terminal state and notifies you once:
 
 ```bash
-ID="<build-id>"; URL="http://127.0.0.1:${GBSERVER_PORT:-8080}/api/v1/builds/$ID/status"
+ID="<build-id>"; URL="<url from gbserver_status>/api/v1/builds/$ID/status"
 until curl -s "$URL" | jq -r '.status.build.status' | grep -qE '^(success|failed|invalid|cancelled)$'; do
   sleep 15
 done

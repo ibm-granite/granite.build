@@ -56,8 +56,9 @@ cat > "$TARGET/.claude-plugin/plugin.json" <<'JSON'
 JSON
 
 # 4. .mcp.json — stdio launch of the pip-installed gbmcp (auto-loaded from root).
-#    gbmcp pins the local context itself; GBSERVER_PORT is the port of the
-#    gbserver it starts and its tools call.
+#    gbmcp pins the local context itself. GBSERVER_PORT passes through a port
+#    the user set; empty (the default), gbmcp follows the `gb server`-tracked
+#    server on whatever port it got.
 cat > "$TARGET/.mcp.json" <<'JSON'
 {
   "mcpServers": {
@@ -65,7 +66,7 @@ cat > "$TARGET/.mcp.json" <<'JSON'
       "type": "stdio",
       "command": "gbmcp",
       "env": {
-        "GBSERVER_PORT": "${GBSERVER_PORT:-8080}"
+        "GBSERVER_PORT": "${GBSERVER_PORT:-}"
       }
     }
   }

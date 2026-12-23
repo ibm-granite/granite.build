@@ -24,9 +24,16 @@ Behaviour is driven largely by environment variables (see [below](#key-environme
 
 ## Running the server
 
+To run a local standalone server, prefer
+[`gb server start`](gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background):
+it runs `gbserver standalone` in the background, tracked, so `gb server
+status|logs|stop|restart` and the `gb` commands find it. `gbserver standalone`
+itself runs a bare standalone server in the foreground (logs on stdout, Ctrl-C
+to stop), e.g. under a process supervisor or in a container.
+
 | Command | Purpose |
 |---------|---------|
-| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces standalone mode (`GBSERVER_MODE=standalone`) and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. |
+| `gbserver standalone [--host 0.0.0.0] [--port 8080] [--space-dir <dir>]` | All-in-one local server: REST API + BuildWatcher in one process. Forces standalone mode (`GBSERVER_MODE=standalone`) and applies standalone-friendly defaults (SQLite storage, thread build runner, API-key auth, embedded NATS). `--space-dir` defaults to the in-repo `configurations/spaces/local`. `--service-dir <dir>` makes it the [`gb server`](gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background) service in that dir (`gb server start` sets it). |
 | `gbserver rest-server [--port 8080]` | Start just the REST API server (`/api/v1`). Like the other server components below, it needs an explicit [mode](../configuration/deployment.md#server-mode-gbserver_mode) (`GBSERVER_MODE`). |
 | `gbserver build-watch [--gh-token <t>] [--config <f>] [--watch/--no-watch]` | Watch for pending builds (from PRs or a config) and dispatch build runners. |
 | `gbserver build-runner (--build-id <id> \| --build-dir <dir>) [...]` | Execute a single build — either a `PENDING` build from storage (`--build-id`) or one loaded from a directory (`--build-dir`). `--build-id` and `--build-dir` are mutually exclusive. |

@@ -26,9 +26,11 @@ active [context](#contexts). See [Authentication](#auth--authentication) and the
 A **context** is a named gbserver plus the identity you use there, as in kubectl.
 Contexts live in `~/.gbcli/config` (`[contexts.<name>]`, plus `current-context`)
 and their credentials in `~/.gbcli/credentials`. With no configuration, the CLI
-uses the implicit `local` context: a standalone server at
-`http://127.0.0.1:$GBSERVER_PORT` (default 8080). The name `local` is reserved for a server on
-this machine.
+uses the implicit `local` context: a standalone server on this machine, at
+`http://127.0.0.1:$GBSERVER_PORT` if that is set, else the server
+[`gb server start`](#server--run-a-local-standalone-gbserver-in-the-background)
+runs (on whatever port it got), else `http://127.0.0.1:8080`. The name `local` is
+reserved for a server on this machine.
 
 | Command | Purpose |
 |---------|---------|
@@ -203,6 +205,55 @@ Per-space or per-user secrets pulled by builds at runtime. See also
 | `gb template list [--space \| --template-repo]` | List templates. |
 | `gb template describe <name>` | Show template contents. Supports `--format simple\|full\|json`. |
 
+### `server` — run a local standalone gbserver in the background
+
+Runs `gbserver standalone` as a background service owned by you: the same
+process you'd get by running it yourself, detached from the terminal so it keeps
+running after `gb` exits (until `gb server stop` or a reboot). It inherits the
+starting shell's working directory and environment (`GBSERVER_*`, `HF_TOKEN`, …).
+The built-in `local` context finds it on whatever port it runs on, unless
+`GBSERVER_PORT` is set (then `local` uses that port).
+
+| Subcommand | Purpose |
+|------------|---------|
+| `gb server start [--port N] [--host H] [--space-dir DIR] [--no-wait] [--timeout S]` | Start the server unless it's already running, and wait until it answers. Fails, with the end of its log, if it exits during startup. See [ports](#ports) below. |
+| `gb server stop [--timeout S]` | SIGTERM, then SIGKILL its process group if it's still up after `--timeout` (default 30s). A no-op if not running. |
+| `gb server restart [--port N] [--host H] [--space-dir DIR]` | Stop, then start as the last start asked: same host, space dir, working directory and port (see [ports](#ports)); options override them. Starts it if it never ran. |
+| `gb server status [--format json]` | State, pid, URL and readiness. Exits 0 running, 1 died without being stopped, 3 stopped. |
+| `gb server logs [-n N] [-f]` | The server log's last lines; `-f` follows it across restarts and truncation. |
+
+One server per service dir, `GB_SERVER_DIR` (default `$GB_HOME_DIR/server`,
+i.e. `~/.granite.build/server`):
+
+| File | Holds |
+|------|-------|
+| `gbserver.pid` | The running server's pid. The server holds an exclusive `flock` on it while it runs, so a crash never leaves it looking alive and a reused pid is never signalled. |
+| `gbserver.json` | What the running (or last) server runs with (pid, port, space dir, version, start/stop times), recorded by the server. The `local` context reads its port. |
+| `launch.json` | What the last `gb server start` asked for, including whether it picked the port; `restart` repeats it. |
+| `start.lock` | Serializes concurrent `gb server start` calls. |
+| `logs/gbserver.log` | The server's stdout/stderr, appended across starts; a `=== <time> <command>` line marks each start. A start rolls it to `gbserver.log.1` (`.1` to `.2`, and so on) once it's over `GB_SERVER_LOG_ROLLOVER_MB` (default 50), keeping `GB_SERVER_LOG_BACKUPS` rolled files (default 5, i.e. `.1`–`.5`; `0` never rolls over). The size is only checked at a start, so a long-running server's log can grow past it; `gb server status` warns when it has, and truncating it is safe while the server runs. |
+
+<a id="ports"></a>**Ports and host.** A port you ask for, with `--port` or
+`GBSERVER_PORT`, is used if it's free and refused if not, never swapped. With
+neither, the OS picks a free port. Only availability counts: on a shared machine
+a busy port may be another user's server. `restart` asks for a `--port` port
+again, re-reads `GBSERVER_PORT`, and otherwise retries the last port before
+getting a new one, so the URL usually survives restarts. For a stable URL (a
+bookmark, an SSH tunnel), pass `--port`.
+
+`--host` is only the bind address, as in uvicorn: `127.0.0.1` (default) accepts
+connections from this machine only, `0.0.0.0` from other machines too. On this
+machine, `gb`, gbmcp and `gb server status` always use `http://127.0.0.1:<port>`;
+a server bound to one specific other address isn't reachable there. IPv6
+addresses aren't supported.
+
+`flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. gbmcp's
+`gbserver_start` / `gbserver_stop` / `gbserver_status` tools drive this same
+tracked server, so the CLI and an agent share one. A `gbserver standalone` you
+start yourself isn't tracked (`gb server status` notes one answering on port
+8080); keeping two servers off one database is the lock's job, and a hand-run
+`gbserver standalone` doesn't take it yet.
+
 ### `tag` — list tags
 
 | Subcommand | Purpose |
@@ -254,6 +305,7 @@ src/gbcli/
 │   ├── command_cleanup.py
 │   ├── command_dataset.py
 │   ├── command_secret.py
+│   ├── command_server.py
 │   ├── command_space.py
 │   ├── command_step.py
 │   ├── command_tag.py

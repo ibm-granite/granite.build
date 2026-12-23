@@ -31,37 +31,37 @@ have HTTPS credentials configured for github.com).
 ## Run the server
 
 ```bash
-gbserver standalone --space-dir configurations/spaces/local
+gb server start
 ```
 
-The server listens on port 8080. It uses SQLite for metadata and runs builds in
-threads, so no Kubernetes or PostgreSQL is required.
+The server runs in the background and keeps running until you stop it. It
+prints its URL (also the web dashboard's); `gb` commands find it on whatever port
+it got. It uses SQLite for metadata and runs builds in threads, so no Kubernetes
+or PostgreSQL is required. Manage it with `gb server status`, `gb server logs -f`
+and `gb server stop`; see [`gb server`](cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background).
 
-The `--space-dir` flag points at a space directory whose `space.yaml` chains
-(via `base_uris`) into the shared *environments*, *steps*, and *asset stores*
-under [`configurations/assets/`](../configurations/assets/). The
-[`configurations/spaces/local/`](../configurations/spaces/local/) space is the
-in-repo canonical example — read its `space.yaml` to see how a space is laid out,
-or see [Spaces and `space.yaml`](spaces/README.md) for the full schema.
+The server serves the in-repo
+[`configurations/spaces/local/`](../configurations/spaces/local/) space, whose
+`space.yaml` chains (via `base_uris`) into the shared *environments*, *steps*,
+and *asset stores* under [`configurations/assets/`](../configurations/assets/).
+Read it to see how a space is laid out, or see
+[Spaces and `space.yaml`](spaces/README.md) for the full schema.
 The build you submit below lives in
 [`samples/standalone/standalone-quickstart/`](../samples/standalone/standalone-quickstart/).
 
 > **Auth note (skip for localhost):** `gbserver` allows unauthenticated access
 > from `127.0.0.1` / `::1` when `GBSERVER_API_KEY` is unset, so this localhost
 > walkthrough just works. If you're running `gbserver` on a remote box, or
-> the client and server are on different hosts, set a shared secret in both
-> terminals before starting the server and submitting the build:
+> the client and server are on different hosts, set a shared secret where you
+> start the server and where you submit the build:
 >
 > ```bash
-> export GBSERVER_API_KEY="my-secret-key"   # same value in both terminals
+> export GBSERVER_API_KEY="my-secret-key"   # same value on both sides
 > ```
 
 ## Submit a build
 
-In a second terminal:
-
 ```bash
-source .venv/bin/activate
 gb build start -f samples/standalone/standalone-quickstart/build.yaml
 ```
 
