@@ -107,14 +107,15 @@ def test_tracked_server_url_only_while_the_lock_is_held(paths):
     assert ss.tracked_server_url(paths) is None
     lock = ss.acquire_server_lock(paths)
     try:
-        ss.record_started(paths, url="http://127.0.0.1:8093")
+        # --host only binds: clients here use 127.0.0.1 and the port.
+        ss.record_started(paths, port=8093, url="http://myhost.lan:8093")
         assert ss.tracked_server_url(paths) == "http://127.0.0.1:8093"
         # A state left by another pid isn't this server's.
-        ss.write_state(paths, {"pid": os.getpid() + 1, "url": "http://x:1"})
+        ss.write_state(paths, {"pid": os.getpid() + 1, "port": 1})
         assert ss.tracked_server_url(paths) is None
     finally:
         lock.release()
-    ss.record_started(paths, url="http://127.0.0.1:8093")
+    ss.record_started(paths, port=8093)
     assert ss.tracked_server_url(paths) is None
 
 

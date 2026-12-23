@@ -228,24 +228,31 @@ i.e. `~/.granite.build/server`):
 | File | Holds |
 |------|-------|
 | `gbserver.pid` | The running server's pid. The server holds an exclusive `flock` on it while it runs, so a crash never leaves it looking alive and a reused pid is never signalled. |
-| `gbserver.json` | What the running (or last) server runs with (pid, URL, space dir, version, start/stop times), recorded by the server. The `local` context reads its URL. |
+| `gbserver.json` | What the running (or last) server runs with (pid, port, space dir, version, start/stop times), recorded by the server. The `local` context reads its port. |
 | `launch.json` | What the last `gb server start` asked for, including whether it picked the port; `restart` repeats it. |
 | `start.lock` | Serializes concurrent `gb server start` calls. |
 | `logs/gbserver.log` | The server's stdout/stderr, appended across starts; a `=== <time> <command>` line marks each start. A start rolls it to `gbserver.log.1` (`.1` to `.2`, and so on) once it's over `GB_SERVER_LOG_ROLLOVER_MB` (default 50), keeping `GB_SERVER_LOG_BACKUPS` rolled files (default 5, i.e. `.1`–`.5`; `0` never rolls over). The size is only checked at a start, so a long-running server's log can grow past it; `gb server status` warns when it has, and truncating it is safe while the server runs. |
 
-<a id="ports"></a>**Ports.** A port you ask for, with `--port` or `GBSERVER_PORT`, is
-used or refused, never swapped for another. With neither, `start` takes the first
-free port from 8080 to 8099. If a gbserver that `gb server` doesn't track
-answers on the asked-for port or anywhere in 8080–8099, `start` refuses, since a
-second server would probably share its database. `restart` asks for a `--port`
-port again, re-reads `GBSERVER_PORT`, and otherwise retries the last port before
-picking another. `--host` takes IPv4 addresses and hostnames.
+<a id="ports"></a>**Ports and host.** A port you ask for, with `--port` or
+`GBSERVER_PORT`, is used if it's free and refused if not, never swapped. With
+neither, the OS picks a free port. Only availability counts: on a shared machine
+a busy port may be another user's server. `restart` asks for a `--port` port
+again, re-reads `GBSERVER_PORT`, and otherwise retries the last port before
+getting a new one, so the URL usually survives restarts. For a stable URL (a
+bookmark, an SSH tunnel), pass `--port`.
+
+`--host` is only the bind address, as in uvicorn: `127.0.0.1` (default) accepts
+connections from this machine only, `0.0.0.0` from other machines too. On this
+machine, `gb`, gbmcp and `gb server status` always use `http://127.0.0.1:<port>`;
+a server bound to one specific other address isn't reachable there. IPv6
+addresses aren't supported.
 
 `flock` is node-local, so keep `GB_SERVER_DIR` on a local filesystem. gbmcp's
 `gbserver_start` / `gbserver_stop` / `gbserver_status` tools drive this same
 tracked server, so the CLI and an agent share one. A `gbserver standalone` you
-start yourself isn't tracked: `gb server status` notes one answering on the
-default port, and `gb server start` refuses a port it holds.
+start yourself isn't tracked (`gb server status` notes one answering on port
+8080); keeping two servers off one database is the lock's job, and a hand-run
+`gbserver standalone` doesn't take it yet.
 
 ### `tag` — list tags
 

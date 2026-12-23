@@ -92,14 +92,15 @@ def cli():
     type=int,
     default=None,
     help="Port for the REST API and dashboard; refused if busy. Default: "
-    "$GBSERVER_PORT, else the first free port from 8080 (the `local` context "
-    "finds it either way).",
+    "$GBSERVER_PORT, else the last start's if free, else one the OS picks (the "
+    "`local` context finds it either way).",
 )
 @click.option(
     "--host",
     default="127.0.0.1",
     show_default=True,
-    help="Bind address (0.0.0.0 for all interfaces).",
+    help="Bind address: 127.0.0.1 for this machine only, 0.0.0.0 for other "
+    "machines too. Local clients always use 127.0.0.1.",
 )
 @click.option(
     "--space-dir",
@@ -146,8 +147,8 @@ def stop(timeout):
         click.echo("gbserver is not running.")
         if unmanaged:
             click.echo(
-                f"   A gbserver that `gb server` doesn't track answers at {unmanaged}; "
-                "stop it where it was started."
+                f"   A gbserver not tracked here (started by hand, or another user's) "
+                f"answers at {unmanaged}."
             )
     elif result.killed:
         click.echo(
@@ -249,8 +250,8 @@ def status(fmt):
             click.echo(log_tail.rstrip("\n"))
     if st.unmanaged_url:
         click.echo(
-            f"   Note: a gbserver that `gb server` doesn't track answers at "
-            f"{st.unmanaged_url}."
+            "   Note: a gbserver not tracked here (started by hand, or another "
+            f"user's) answers at {st.unmanaged_url}."
         )
     sys.exit(st.exit_code)
 

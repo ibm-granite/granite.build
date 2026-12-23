@@ -419,7 +419,7 @@ You don't start gbserver by hand: the agent calls `gbserver_start` (which launch
 
 The server exposes 18 tools: **gbserver** (`gbserver_status`, `gbserver_start`, `gbserver_stop`), **Builds** (`build_start`, `build_list`, `build_status`, `build_describe`, `build_log`, `build_job_log`, `build_cancel`), **Secrets** (`secret_list/get/create/update/delete` — values never flow through the agent), and **Info** (health and versions).
 
-> **Ports:** by default the server gets the first free port from 8080, and the build tools follow it (they find the tracked server, as `gb` does). To pin a port instead, `export GBSERVER_PORT=<p>` before launching the editor: both the build tools and `gbserver_start` then use exactly that port. Claude Code passes it through `.mcp.json`'s `${GBSERVER_PORT:-}` expansion (empty when unset), while OpenCode's spawned process inherits it directly (no `environment` block needed).
+> **Ports:** by default the OS picks the server's port (restarts reuse it while it's free), and the build tools follow it (they find the tracked server, as `gb` does). To pin a port instead, `export GBSERVER_PORT=<p>` before launching the editor: both the build tools and `gbserver_start` then use exactly that port. Claude Code passes it through `.mcp.json`'s `${GBSERVER_PORT:-}` expansion (empty when unset), while OpenCode's spawned process inherits it directly (no `environment` block needed).
 
 See [`src/gbmcp/README.md`](src/gbmcp/README.md) for the full toolset, backend management, and the stdio handshake test.
 

@@ -46,7 +46,7 @@ Use build_list to find builds and build_describe to inspect a build's definition
 - gbserver_status: is the local gbserver up AND reachable, and at which url — call before build tools if unsure
 - gbserver_start: start gbserver standalone if not running; waits until ready (idempotent)
 - gbserver_stop: stop the local gbserver (idempotent)
-These manage the same background server as the `gb server start|stop|status` CLI (tracked in ~/.granite.build/server), so a server the user started there is the one you see, and vice versa. The port is picked at start (8080 unless busy) unless GBSERVER_PORT was set when this MCP server launched; the build tools follow it. Always take the url from gbserver_status / gbserver_start; never assume 8080.
+These manage the same background server as the `gb server start|stop|status` CLI (tracked in ~/.granite.build/server), so a server the user started there is the one you see, and vice versa. The OS picks the port at start unless GBSERVER_PORT was set when this MCP server launched; the build tools follow it. Always take the url from gbserver_status / gbserver_start; never assume 8080.
 Lifecycle: gbserver standalone also serves the web dashboard + REST API, so treat it as a long-lived dev service — start it when needed and LEAVE IT RUNNING (the dashboard stays viewable at its url and builds reuse the warm server). gbserver_stop only when the user asks; never stop it unprompted.
 
 ### Builds

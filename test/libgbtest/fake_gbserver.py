@@ -29,6 +29,9 @@ FAKE_SERVER = textwrap.dedent("""
         print("boom: startup failed", flush=True)
         sys.exit(1)
     paths = ss.ServicePaths.resolve(root)
+    if mode == "no-lock":  # never takes the lock
+        import time
+        time.sleep(60)
     lock = ss.acquire_server_lock(paths)
     if mode == "slow-state":  # widen the lock-then-state window
         import time
@@ -95,10 +98,10 @@ def occupy(port):
 
 def install_fake(monkeypatch, tmp_path, svc):
     """Make ``svc.start`` launch the fake; ``.mode`` on the result picks "ok",
-    "fail", "ignore-term" or "slow-state".
+    "fail", "ignore-term", "slow-state" or "no-lock".
 
-    Clears GBSERVER_PORT (an asked-for port) and moves picked ports off 8080,
-    where a developer's server may run.
+    Clears GBSERVER_PORT (an asked-for port) and moves DEFAULT_PORT (the
+    untracked-server probe) off 8080, where a developer's server may run.
     """
     script = tmp_path / "fake_server.py"
     script.write_text(FAKE_SERVER)
@@ -118,7 +121,6 @@ def install_fake(monkeypatch, tmp_path, svc):
     monkeypatch.setattr(svc, "_command", command)
     monkeypatch.delenv("GBSERVER_PORT", raising=False)
     monkeypatch.setattr(svc, "DEFAULT_PORT", free_port())
-    monkeypatch.setattr(svc, "AUTO_PORT_TRIES", 3)
     return Fake
 
 

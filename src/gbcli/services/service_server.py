@@ -20,6 +20,7 @@ from typing import IO, Any, Dict, Iterator, List, Optional, Tuple
 
 from gbcommon.utils.server_service import (
     ServicePaths,
+    local_url,
     mark_stopped,
     read_launch,
     read_state,
@@ -27,9 +28,8 @@ from gbcommon.utils.server_service import (
     write_launch,
 )
 
+# A hand-run `gbserver standalone`'s default port, where an untracked one would be.
 DEFAULT_PORT = 8080
-# Unasked, `start` takes the first free port from DEFAULT_PORT.
-AUTO_PORT_TRIES = 20
 DEFAULT_HOST = "127.0.0.1"
 START_TIMEOUT_S = 60.0
 STOP_TIMEOUT_S = 30.0
@@ -77,10 +77,6 @@ def _connect_host(host: str) -> str:
     return "127.0.0.1" if host == "0.0.0.0" else host
 
 
-def url_for(host: str, port: int) -> str:
-    return f"http://{_connect_host(host)}:{port}"
-
-
 def is_ready(url: str, timeout: float = PROBE_TIMEOUT_S) -> bool:
     """True if a gbserver answers at ``url``."""
     import requests
@@ -100,12 +96,13 @@ class Status:
     pid: Optional[int] = None
     info: Dict[str, Any] = field(default_factory=dict)
     ready: bool = False
-    # An untracked gbserver answering on the default port.
+    # A gbserver not tracked here (hand-run, or another user's) on the default port.
     unmanaged_url: Optional[str] = None
 
     @property
     def url(self) -> Optional[str]:
-        return self.info.get("url")
+        port = self.info.get("port")
+        return local_url(port) if port else None
 
     @property
     def exit_code(self) -> int:
@@ -141,7 +138,7 @@ def status(paths: Optional[ServicePaths] = None, probe: bool = True) -> Status:
     st = Status("dead" if info and not info.get("stopped_at") else "stopped", paths)
     st.info = info
     if probe:
-        url = url_for(DEFAULT_HOST, default_port())
+        url = local_url(default_port())
         if is_ready(url):
             st.unmanaged_url = url
     return st
@@ -246,12 +243,14 @@ def _rotate_logs(paths: ServicePaths, max_bytes: int, backups: int) -> None:
     Rolled files past ``backups`` (from a larger earlier setting) are removed.
     """
     log = paths.log_file
+    if backups == 0:  # never rolls: leave existing rolled files alone
+        return
     for older in log.parent.glob(f"{log.name}.*"):
         suffix = older.name[len(log.name) + 1 :]
         if suffix.isdigit() and int(suffix) > backups:
             older.unlink()
     try:
-        if backups == 0 or log.stat().st_size < max_bytes:
+        if log.stat().st_size < max_bytes:
             return
     except FileNotFoundError:
         return
@@ -262,51 +261,35 @@ def _rotate_logs(paths: ServicePaths, max_bytes: int, backups: int) -> None:
     os.replace(log, log.with_name(f"{log.name}.1"))
 
 
-def _untracked_gbserver(port: int) -> "ServerError":
-    return ServerError(
-        f"port {port} is held by a gbserver that `gb server` doesn't track "
-        "(started by hand or by gbmcp). Stop it there first: a second server would "
-        "probably share its database."
-    )
+def _os_port(host: str) -> int:
+    """A free port the OS picks (there's a small window before the server binds)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((host, 0))
+        return s.getsockname()[1]
 
 
 def _pick_port(
     host: str,
     port: Optional[int],
     prefer: Optional[int] = None,
-    scan: bool = True,
+    port_env: bool = False,
 ) -> int:
-    """An asked-for ``port`` or refusal; else ``prefer``, else the first free one.
+    """An asked-for ``port`` if free; else ``prefer`` if free; else one the OS picks.
 
-    With ``scan``, an untracked gbserver answering on the asked-for or picked
-    range refuses the start: a second server would probably share its database.
+    Only availability counts: a busy port may be another user's server.
     """
-    candidates = list(range(DEFAULT_PORT, DEFAULT_PORT + AUTO_PORT_TRIES))
-    if prefer is not None:
-        candidates = [prefer] + [p for p in candidates if p != prefer]
     if port is not None:
-        candidates = [port] + ([p for p in candidates if p != port] if scan else [])
-    free = []
-    for p in candidates:
-        if _port_free(host, p):
-            free.append(p)
-        elif scan and is_ready(url_for(host, p)):
-            raise _untracked_gbserver(p)
-    if port is not None:
-        if port in free:
+        if _port_free(host, port):
             return port
-        if not scan and is_ready(url_for(host, port)):
-            raise _untracked_gbserver(port)
-        raise ServerError(
-            f"port {port} is in use by another process; pass another --port, "
-            "or leave it out to have one picked"
+        fix = (
+            "set GBSERVER_PORT to another port, or unset it to have one picked"
+            if port_env
+            else "pass another --port, or leave it out to have one picked"
         )
-    if free:
-        return free[0]
-    raise ServerError(
-        f"ports {DEFAULT_PORT}-{DEFAULT_PORT + AUTO_PORT_TRIES - 1} are all in use; "
-        "pass --port"
-    )
+        raise ServerError(f"port {port} is in use; {fix}")
+    if prefer is not None and _port_free(host, prefer):
+        return prefer
+    return _os_port(host)
 
 
 def _last_lines(f: IO[bytes], lines: int) -> List[bytes]:
@@ -381,7 +364,7 @@ def start(
         if current.state == "running":
             current.ready = bool(current.url and is_ready(current.url))
             return StartResult(current, already_running=True)
-        chosen = _pick_port(host, port, prefer_port)
+        chosen = _pick_port(host, port, prefer_port, port_env=port_env)
         write_launch(
             paths,
             {
@@ -418,11 +401,18 @@ def start(
         while not _owns(paths, proc.pid):
             _check_alive(proc, paths)
             if time.monotonic() >= deadline:
+                _kill(proc.pid)  # not tracked yet: don't leave it behind
+                try:
+                    proc.wait(timeout=KILL_WAIT_S)
+                except subprocess.TimeoutExpired:
+                    pass
                 raise ServerError(
                     f"gbserver (pid {proc.pid}) did not start within {timeout:.0f}s",
                     tail(paths.log_file, 40),
                 )
             time.sleep(_POLL_S)
+        # Ties this launch record to the server it started (see restart).
+        write_launch(paths, {**(read_launch(paths) or {}), "pid": proc.pid})
     st = status(paths, probe=False)
     while wait and st.url and not is_ready(st.url):
         _check_alive(proc, paths)
@@ -490,6 +480,10 @@ def stop(
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        raise ServerError(
+            f"gbserver (pid {pid}) belongs to another user; it can't be stopped here"
+        ) from None
     if _wait_released(paths, pid, timeout):
         return StopResult(was_running=True, pid=pid)
     _kill(pid)
@@ -524,8 +518,10 @@ def restart(
     An asked-for port is required again; a picked one is retried, then re-picked.
     """
     paths = paths or ServicePaths.resolve()
-    # gbserver.json covers a server started by hand with --service-dir.
-    last = read_launch(paths) or read_state(paths) or {}
+    launch, state = read_launch(paths), read_state(paths)
+    # launch.json unless a server it didn't start (hand-run --service-dir) ran since.
+    use_launch = launch and (not state or launch.get("pid") in (None, state.get("pid")))
+    last = (launch if use_launch else state) or {}
     # space_dir_option is what was asked; space_dir is resolved.
     last_space_dir = last.get("space_dir_option", last.get("space_dir"))
     prefer = None
@@ -537,14 +533,10 @@ def restart(
             port = last["port"]
     last_cwd = last.get("cwd")
     new_host = host or last.get("host") or DEFAULT_HOST
-    current = status(paths, probe=False)
-    if (
-        port is not None
-        and current.state == "running"
-        and not (current.url or "").endswith(f":{port}")
-    ):
+    running_port = (state or {}).get("port") or (launch or {}).get("port")
+    if port is not None and port != running_port and running_pid(paths) is not None:
         # Refuse a busy new port before stopping, so restart can't leave nothing up.
-        _pick_port(new_host, port, scan=False)
+        _pick_port(new_host, port)
     stop(timeout=stop_timeout, paths=paths)
     return start(
         port=port,

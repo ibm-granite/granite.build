@@ -346,7 +346,7 @@ class TestLocalFindsTheTrackedServer:
         monkeypatch.setenv("GB_SERVER_DIR", str(tmp_path / "server"))
         paths = ss.ServicePaths.resolve()
         lock = ss.acquire_server_lock(paths)
-        ss.record_started(paths, url="http://127.0.0.1:8093")
+        ss.record_started(paths, port=8093)
         yield
         lock.release()
 
@@ -362,6 +362,26 @@ class TestLocalFindsTheTrackedServer:
     def test_gbserver_port_wins(self, tracked, monkeypatch):
         monkeypatch.setenv("GBSERVER_PORT", "9001")
         assert _select().server == "http://127.0.0.1:9001"
+
+    def test_login_saves_local_without_pinning_its_url(self, tracked, env):
+        from gbcommon.utils import server_service as ss
+
+        target = ctxmod.login_target()
+        assert target.pending and target.follows_local
+        ctxmod.save_pending(target)
+        entry = toml.load(env / "config")["contexts"]["local"]
+        assert "server" not in entry and entry[ctxmod.FOLLOW_LOCAL_KEY] is True
+        ctx = _select()
+        assert ctx.is_saved and ctx.follows_local
+        assert ctx.server == "http://127.0.0.1:8093"
+        assert credential_sections(ctx).apikey == "contexts.local.gbserver"
+        # It keeps following: a restart onto another port is picked up.
+        paths = ss.ServicePaths.resolve()
+        ss.record_started(paths, port=8094)
+        ctxmod.follow_local_server()
+        assert active_context().server == "http://127.0.0.1:8094"
+        with pytest.raises(ContextError, match="can't be renamed"):
+            ctxmod.rename_context("local", "other")
 
     def test_saved_contexts_are_unaffected(self, tracked):
         save_context("a", SERVER_A)
@@ -384,7 +404,7 @@ def test_follow_local_server_drops_a_moved_local(monkeypatch, tmp_path):
     paths = ss.ServicePaths.resolve()
     lock = ss.acquire_server_lock(paths)
     try:
-        ss.record_started(paths, url="http://127.0.0.1:8093")
+        ss.record_started(paths, port=8093)
         assert active_context() is first  # cached until told to follow
         ctxmod.follow_local_server()
         assert active_context().server == "http://127.0.0.1:8093"

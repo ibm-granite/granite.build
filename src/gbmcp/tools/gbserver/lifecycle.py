@@ -9,6 +9,7 @@ URL: ``$GBSERVER_PORT`` (Agent Chat sets its own), else the tracked server, else
 import functools
 import json
 import os
+import sys
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlparse
 
@@ -31,7 +32,6 @@ def _port(url: Optional[str]) -> Optional[int]:
 
 
 def _tracked_here(st, url: str) -> bool:
-    # By port: `local` always says 127.0.0.1, a tracked server may record its host.
     return st.state == "running" and _port(st.url) == _port(url)
 
 
@@ -42,7 +42,12 @@ def _json_errors(fn: Callable[[], str]) -> Callable[[], str]:
     def wrapper() -> str:
         try:
             return fn()
-        except (_svc().ServerError, OSError) as e:
+        except (ImportError, OSError) as e:  # ImportError: no fcntl
+            return _dump({"ready": False, "error": str(e)})
+        except Exception as e:
+            svc = sys.modules.get("gbcli.services.service_server")
+            if svc is None or not isinstance(e, svc.ServerError):
+                raise
             return _dump({"ready": False, "error": str(e)})
 
     return wrapper
@@ -57,11 +62,13 @@ def _dump(result: Dict[str, Any]) -> str:
 
 
 def _untracked_note(url: str) -> str:
-    return (
-        f"The gbserver at {url} isn't tracked by `gb server` (started by hand, or "
-        "by an older gbmcp), so gbserver_stop can't stop it; stop it where it was "
-        "started."
+    note = (
+        f"The gbserver at {url} isn't tracked here (started by hand, or another "
+        "user's), so gbserver_stop can't stop it."
     )
+    if not _pinned():
+        note += " gbserver_start starts your own on a free port."
+    return note
 
 
 @tool(description="Check whether the local gbserver backend is running and reachable.")
@@ -105,7 +112,9 @@ def gbserver_start() -> str:
     svc = _svc()
     svc.default_port()  # a bad GBSERVER_PORT fails here, clearly
     url = local_server_url()
-    if svc.is_ready(url):
+    # Pinned (e.g. Agent Chat): use whatever serves that port. Unpinned, an
+    # untracked server at the fallback port may be another user's: start our own.
+    if _pinned() and svc.is_ready(url):
         st = svc.status(probe=False)
         tracked = _tracked_here(st, url)
         result: Dict[str, Any] = {
@@ -133,6 +142,7 @@ def gbserver_start() -> str:
         "started": not started.already_running,
         "already_running": started.already_running,
         "ready": st.ready,
+        "tracked": True,
         "url": st.url,
         "pid": st.pid,
         "log_file": str(st.paths.log_file),
@@ -171,7 +181,7 @@ def gbserver_stop() -> str:
                 "url": url,
             }
         )
-    if svc.is_ready(url):
+    if _pinned() and svc.is_ready(url):
         return _dump(
             {
                 "was_running": True,

@@ -47,7 +47,7 @@ def test_start_status_stop_share_the_tracked_server(fake, paths):
 
     started = _call(lifecycle.gbserver_start)
     assert started["started"] and started["ready"]
-    assert started["url"] == f"http://127.0.0.1:{svc.DEFAULT_PORT}"
+    assert started["url"].startswith("http://127.0.0.1:")
     # The same server `gb server status` sees.
     assert svc.status(paths).pid == started["pid"]
 
@@ -64,24 +64,35 @@ def test_start_status_stop_share_the_tracked_server(fake, paths):
     assert _call(lifecycle.gbserver_stop)["was_running"] is False
 
 
-def test_tools_find_a_picked_port(fake, paths):
-    # Something (not a gbserver) holds the first port: the server lands on the next.
-    with occupy(svc.DEFAULT_PORT):
-        started = svc.start(paths=paths, timeout=20).status  # as `gb server start`
-        st = _call(lifecycle.gbserver_status)
-    assert st["url"] == started.url == f"http://127.0.0.1:{svc.DEFAULT_PORT + 1}"
-    assert st["tracked"] and st["ready"]
+def test_tools_find_a_server_gb_server_started(fake, paths):
+    started = svc.start(paths=paths, timeout=20).status  # as `gb server start`
+    st = _call(lifecycle.gbserver_status)
+    assert st["url"] == started.url and st["tracked"] and st["ready"]
 
 
-def test_untracked_server_is_reported_not_stopped(fake, paths, monkeypatch):
+def test_unpinned_start_ignores_an_untracked_server(fake, paths):
+    # On the fallback port: may be another user's, so start our own instead.
     other = FakeReadyServer(svc.DEFAULT_PORT)
     try:
         st = _call(lifecycle.gbserver_status)
         assert st["ready"] and not st["tracked"] and "isn't tracked" in st["note"]
-        stop = _call(lifecycle.gbserver_stop)
-        assert stop["stopped"] is False and "isn't tracked" in stop["error"]
+        assert "gbserver_start starts your own" in st["note"]
+        assert _call(lifecycle.gbserver_stop)["was_running"] is False
+        start = _call(lifecycle.gbserver_start)
+        assert start["started"] and start["url"] != st["url"]
+        assert _call(lifecycle.gbserver_status)["tracked"]
+    finally:
+        other.close()
+
+
+def test_pinned_start_uses_the_server_on_its_port(fake, paths, monkeypatch):
+    other = FakeReadyServer(svc.DEFAULT_PORT)
+    monkeypatch.setenv("GBSERVER_PORT", str(svc.DEFAULT_PORT))
+    try:
         start = _call(lifecycle.gbserver_start)
         assert start["already_running"] and not start["tracked"]
+        stop = _call(lifecycle.gbserver_stop)
+        assert stop["stopped"] is False and "isn't tracked" in stop["error"]
     finally:
         other.close()
 

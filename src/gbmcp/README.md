@@ -19,7 +19,7 @@ Because gbmcp is a separate process, its tools respond even when gbserver is dow
 - `gbserver_start()` — launch `gbserver standalone` and wait until ready (idempotent); returns the `url`. It runs the gbserver of the same install (`python -m gbserver`), so the one-time install (`pip install 'granite.build[standalone]'`, or a checkout's `make venv`) is the only prerequisite. `GBSERVER_SPACE_DIR` sets its `--space-dir`.
 - `gbserver_stop()` — stop it.
 
-These are the same mechanism as the [`gb server`](../../docs/cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background) CLI: one server tracked in `~/.granite.build/server` (`$GB_SERVER_DIR`), with its pid lock, start record and log (`logs/gbserver.log`). The port is the first free one from 8080 unless `GBSERVER_PORT` pins it. A gbserver started by hand isn't tracked: the tools use it if it answers, but `gbserver_stop` won't stop it and `gbserver_start` won't start a second one beside it.
+These are the same mechanism as the [`gb server`](../../docs/cli/gb-cli-reference.md#server--run-a-local-standalone-gbserver-in-the-background) CLI: one server tracked in `~/.granite.build/server` (`$GB_SERVER_DIR`), with its pid lock, start record and log (`logs/gbserver.log`). The OS picks the port unless `GBSERVER_PORT` pins it. A gbserver not tracked here (started by hand, or another user's) is never adopted unless `GBSERVER_PORT` points at it, and `gbserver_stop` won't stop it.
 
 Under Agent Chat, gbserver spawns gbmcp with `GBSERVER_PORT` set to its own port, so there the tools always target the server hosting the chat.
 

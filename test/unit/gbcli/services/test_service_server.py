@@ -106,7 +106,7 @@ def test_busy_port_is_refused_before_launch(fake, paths):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()
-        with pytest.raises(svc.ServerError, match="in use by another process"):
+        with pytest.raises(svc.ServerError, match="in use"):
             svc.start(port=s.getsockname()[1], paths=paths, timeout=20)
     assert not paths.log_file.exists()
 
@@ -119,50 +119,54 @@ def test_listener_on_all_interfaces_is_refused(fake, paths):
             svc.start(port=s.getsockname()[1], paths=paths, timeout=20)
 
 
-def test_no_port_picks_the_next_free_one(fake, paths):
-    with _occupy(svc.DEFAULT_PORT):
-        st = svc.start(paths=paths, timeout=20).status
-    assert st.url == f"http://127.0.0.1:{svc.DEFAULT_PORT + 1}" and st.ready
+def test_no_port_gets_one_from_the_os(fake, paths):
+    st = svc.start(paths=paths, timeout=20).status
+    assert st.ready and st.url.startswith("http://127.0.0.1:")
     launch = ss.read_launch(paths)
-    assert launch["port"] == svc.DEFAULT_PORT + 1 and launch["port_auto"] is True
+    assert launch["port_auto"] is True and st.url.endswith(f":{launch['port']}")
+    assert launch["pid"] == st.pid
 
 
 def test_gbserver_port_env_counts_as_asked_for(fake, paths, monkeypatch):
     monkeypatch.setenv("GBSERVER_PORT", str(svc.DEFAULT_PORT))
     with _occupy(svc.DEFAULT_PORT):
-        with pytest.raises(svc.ServerError, match="in use by another process"):
+        with pytest.raises(svc.ServerError, match="in use; set GBSERVER_PORT"):
             svc.start(paths=paths, timeout=20)
-
-
-def test_all_candidate_ports_busy(fake, paths):
-    socks = [_occupy(svc.DEFAULT_PORT + i) for i in range(svc.AUTO_PORT_TRIES)]
-    try:
-        with pytest.raises(svc.ServerError, match="all in use"):
-            svc.start(paths=paths, timeout=20)
-    finally:
-        for s in socks:
-            s.close()
 
 
 @pytest.mark.parametrize("asked", [True, False])
-def test_untracked_gbserver_on_the_port_is_refused(fake, paths, asked):
+def test_only_availability_decides_the_port(fake, paths, asked):
+    # A gbserver on the port may be another user's: busy is all that counts.
     other = _Gbserver(svc.DEFAULT_PORT)
     try:
-        with pytest.raises(svc.ServerError, match="doesn't track"):
-            svc.start(port=svc.DEFAULT_PORT if asked else None, paths=paths, timeout=20)
+        if asked:
+            with pytest.raises(svc.ServerError, match="in use; pass another --port"):
+                svc.start(port=svc.DEFAULT_PORT, paths=paths, timeout=20)
+        else:
+            st = svc.start(paths=paths, timeout=20).status
+            assert st.ready and not st.url.endswith(f":{svc.DEFAULT_PORT}")
     finally:
         other.close()
 
 
 def test_restart_retries_a_picked_port_then_picks_again(fake, paths):
     first = svc.start(paths=paths, timeout=20).status
-    assert first.url.endswith(f":{svc.DEFAULT_PORT}")
     again = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
     assert again.url == first.url
     svc.stop(paths=paths, timeout=10)
-    with _occupy(svc.DEFAULT_PORT):
+    with _occupy(int(first.url.rsplit(":", 1)[1])):
         moved = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
-    assert moved.url.endswith(f":{svc.DEFAULT_PORT + 1}")
+    assert moved.ready and moved.url != first.url
+
+
+def test_restart_follows_a_newer_hand_run_server(fake, paths):
+    svc.start(paths=paths, timeout=20)
+    svc.stop(paths=paths, timeout=10)
+    # As if `gbserver standalone --service-dir --port P` ran by hand since.
+    hand_port = _free_port()
+    ss.write_state(paths, {"pid": 1, "port": hand_port, "stopped_at": "x"})
+    st = svc.restart(paths=paths, start_timeout=20, stop_timeout=10).status
+    assert st.url.endswith(f":{hand_port}")
 
 
 def test_restart_requires_an_asked_for_port_again(fake, paths):
@@ -318,19 +322,9 @@ def test_small_log_still_drops_extra_rolled_files(paths):
     svc._rotate_logs(paths, max_bytes=10**6, backups=2)
     names = sorted(p.name for p in paths.log_dir.iterdir())
     assert names == ["gbserver.log", "gbserver.log.1", "gbserver.log.2"]
+    # 0 never rolls: it leaves the rolled files alone too.
     svc._rotate_logs(paths, max_bytes=10**6, backups=0)
-    assert [p.name for p in paths.log_dir.iterdir()] == ["gbserver.log"]
-
-
-@pytest.mark.parametrize("asked", [True, False])
-def test_untracked_gbserver_anywhere_in_range_is_refused(fake, paths, asked):
-    # The first port is free; a hand-run gbserver sits on the next.
-    other = _Gbserver(svc.DEFAULT_PORT + 1)
-    try:
-        with pytest.raises(svc.ServerError, match="doesn't track"):
-            svc.start(port=_free_port() if asked else None, paths=paths, timeout=20)
-    finally:
-        other.close()
+    assert len(list(paths.log_dir.iterdir())) == 3
 
 
 def test_restart_rereads_gbserver_port(fake, paths, monkeypatch):
@@ -369,6 +363,28 @@ def test_status_command_reports_a_bad_gbserver_port(monkeypatch, tmp_path):
     assert result.exit_code == 1
     assert "GBSERVER_PORT='auto'" in result.output
     assert "Traceback" not in result.output
+
+
+def test_stop_of_another_users_server_is_a_clear_error(paths, monkeypatch):
+    monkeypatch.setattr(svc, "running_pid", lambda _paths: 4242)
+
+    def deny(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(svc.os, "kill", deny)
+    with pytest.raises(svc.ServerError, match="another user"):
+        svc.stop(paths=paths)
+
+
+def test_lock_timeout_kills_the_launched_server(fake, paths):
+    fake.mode = "no-lock"
+    with pytest.raises(svc.ServerError, match="did not start") as e:
+        svc.start(port=_free_port(), paths=paths, timeout=2)
+    pid = int(str(e.value).split("pid ")[1].split(")")[0])
+    deadline = time.monotonic() + 5
+    while svc._alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not svc._alive(pid)
 
 
 def test_tail_reads_the_last_lines(tmp_path):

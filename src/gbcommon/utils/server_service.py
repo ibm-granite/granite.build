@@ -209,14 +209,21 @@ def write_launch(paths: ServicePaths, launch: Dict[str, Any]) -> None:
     _write_json(paths, paths.launch_file, launch)
 
 
+def local_url(port: int) -> str:
+    """Where clients on this machine reach a server on ``port``; ``--host`` only binds."""
+    return f"http://127.0.0.1:{port}"
+
+
 def tracked_server_url(paths: Optional[ServicePaths] = None) -> Optional[str]:
-    """The URL of the tracked server, if one is running; no network call."""
+    """The local URL of the tracked server, if one is running; no network call."""
     paths = paths or ServicePaths.resolve()
     pid = running_pid(paths)
     if not pid:
         return None
     state = read_state(paths) or {}
-    return state.get("url") if state.get("pid") == pid else None
+    if state.get("pid") != pid or not state.get("port"):
+        return None
+    return local_url(state["port"])
 
 
 def record_started(paths: ServicePaths, **fields: Any) -> None:

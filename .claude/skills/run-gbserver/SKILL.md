@@ -14,7 +14,7 @@ The `mcp__gbmcp__*` tools run as a local stdio process that Claude Code launches
 
 The loop: `gbserver_status` → `gbserver_start` if needed → drive builds. No server to start by hand, and no endpoint to register.
 
-These tools manage the same background server as the `gb server start|stop|restart|status|logs` CLI (tracked in `~/.granite.build/server`, or `$GB_SERVER_DIR`). A server the user started with `gb server start` is the one `gbserver_status` reports, and one you start is the one `gb server status` shows. Its port is picked at start (8080 unless busy), and the build tools follow it, so **always take the URL from `gbserver_status` / `gbserver_start`; never assume 8080.**
+These tools manage the same background server as the `gb server start|stop|restart|status|logs` CLI (tracked in `~/.granite.build/server`, or `$GB_SERVER_DIR`). A server the user started with `gb server start` is the one `gbserver_status` reports, and one you start is the one `gb server status` shows. Its port is picked by the OS at start (restarts reuse it while free), and the build tools follow it, so **always take the URL from `gbserver_status` / `gbserver_start`; never assume 8080.**
 
 ## Lifecycle — a long-lived dev service; leave it running
 
@@ -26,8 +26,9 @@ These tools manage the same background server as the `gb server start|stop|resta
 
 ## Port conflicts and untracked servers
 
-- **Port picked automatically:** with no `GBSERVER_PORT`, `gbserver_start` takes the first free port from 8080 to 8099 and returns its `url`; nothing to do.
-- **`note` / `error` says the gbserver "isn't tracked":** a gbserver the user started by hand (`gbserver standalone`) holds the port. Use it as-is for builds (it's `ready`), but `gbserver_stop` can't stop it, and `gbserver_start` won't start a second one beside it. Ask the user to stop it where they started it if they want a tracked one.
+- **Port picked automatically:** with no `GBSERVER_PORT`, `gbserver_start` gets a free port from the OS and returns its `url`; nothing to do. Busy ports are never a problem then: only availability counts, since a busy one may be another user's server.
+- **`gbserver_status` note says a gbserver "isn't tracked here":** something answers on port 8080 that isn't this user's tracked server — hand-run, or another user's. Don't use it: call `gbserver_start`, which starts the user's own. `gbserver_stop` never stops it.
+- **With `GBSERVER_PORT` set** (pinned), the tools use whatever answers on that port, tracked or not (under Agent Chat it's the chat's own server); if the port is busy with something else, `gbserver_start` fails with "in use".
 - **`note` / `error` says `GBSERVER_PORT` "pins this MCP server":** the session was launched with `GBSERVER_PORT` set, so the tools target that port only. Either use that port, or the user must **exit and relaunch** without it (or with a free one), e.g. `GBSERVER_PORT=<free> claude`. Don't suggest `! … claude`: the `!` prefix runs *inside* the session, so it can't relaunch it.
 
 ## One-time install (prerequisite)

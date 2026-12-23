@@ -37,6 +37,8 @@ from gbcommon.types.deploymentconfig import (
 logger = logging.getLogger(__name__)
 
 LOCAL_CONTEXT = "local"
+# A saved `local` with this (and no server) keeps following the tracked server.
+FOLLOW_LOCAL_KEY = "follow_tracked_server"
 CONFIG_VERSION = 2
 ENV_VAR_CONTEXT = "GB_CONTEXT"
 
@@ -217,19 +219,30 @@ def save_context(
     deployment_config: Optional[DeploymentConfig] = None,
     legacy_env: Optional[str] = None,
     source: str = "server",
+    follows_local: bool = False,
 ) -> None:
+    """Save a context; ``follows_local`` saves ``local`` without pinning its URL."""
     validate_context_name(name)
-    check_local_name(name, server)
+    if not follows_local:
+        check_local_name(name, server)
 
     def apply(cfg):
         contexts = cfg.data.setdefault("contexts", {})
         entry = contexts.setdefault(name, {})
+        if follows_local:
+            entry.pop("server", None)
+            entry.pop("deployment_config", None)
+            entry[FOLLOW_LOCAL_KEY] = True
+            entry.setdefault("created_at", _now())
+            cfg.data.setdefault("config_version", CONFIG_VERSION)
+            return
         if entry.get("server") not in (None, server):
             raise ContextError(
                 f"Context '{name}' already points at {entry['server']}; "
                 "pick another name with --context."
             )
         entry["server"] = server
+        entry.pop(FOLLOW_LOCAL_KEY, None)
         entry.setdefault("created_at", _now())
         if legacy_env:
             entry["legacy_env"] = legacy_env
@@ -266,6 +279,8 @@ class Context:
     """``server`` when ``config`` came from the server, else a fallback."""
     pending: bool = False
     """Not saved yet: a login saves it on success (see ``login_target``)."""
+    follows_local: bool = False
+    """``local`` resolving to the tracked server: URL and config aren't cached."""
 
     def api(self, path: str) -> str:
         return f"{self.server}/api/v1/{path}/"
@@ -296,7 +311,7 @@ class Context:
         return _with_client_overrides(self.raw_config)
 
     def _resolve_config(self) -> DeploymentConfig:
-        if self.is_saved:
+        if self.is_saved and not self.follows_local:
             cached = saved_contexts().get(self.name, {}).get("deployment_config")
             if isinstance(cached, dict) and cached.get("schema_version", 0) <= (
                 SCHEMA_VERSION
@@ -315,11 +330,11 @@ class Context:
         try:
             config = fetch_deployment_config(self.server)
         except ContextError:
-            if self.origin != _BUILTIN:
+            if self.origin != _BUILTIN and not self.follows_local:
                 raise
             # No local server running: behave as standalone.
             config, source = standalone_fallback_config(), "fallback"
-        if persist and self.is_saved:
+        if persist and self.is_saved and not self.follows_local:
             name = self.name
 
             def apply(cfg):
@@ -434,7 +449,7 @@ def follow_local_server() -> None:
     For long-lived processes (gbmcp); costs a lock check and a small file read.
     """
     url = local_server_url()
-    if any(c.origin == _BUILTIN and c.server != url for c in _cache.values()):
+    if any(c.follows_local and c.server != url for c in _cache.values()):
         reset_cache()
 
 
@@ -517,7 +532,14 @@ def _named(name: str, cfg) -> Context:
             legacy_env=entry.get("legacy_env"),
         )
     if name == LOCAL_CONTEXT:
-        return Context(name=LOCAL_CONTEXT, server=local_server_url(), origin=_BUILTIN)
+        saved = bool(entry and entry.get(FOLLOW_LOCAL_KEY))
+        return Context(
+            name=LOCAL_CONTEXT,
+            server=local_server_url(),
+            origin=_FROM_CONFIG if saved else _BUILTIN,
+            legacy_env=(entry or {}).get("legacy_env"),
+            follows_local=True,
+        )
     known = sorted({LOCAL_CONTEXT, *saved_contexts(cfg)})
     raise ContextError(
         f"No context named '{name}'. Known: {', '.join(known)}. "
@@ -719,7 +741,11 @@ def login_target(server: Optional[str] = None, name: Optional[str] = None) -> Co
         if current.origin != _BUILTIN:
             return current
         local = Context(
-            LOCAL_CONTEXT, current.server, _FROM_CONFIG, _config=current.raw_config
+            LOCAL_CONTEXT,
+            current.server,
+            _FROM_CONFIG,
+            _config=current.raw_config,
+            follows_local=True,
         )
         local.config_source, local.pending = current.config_source, True
         return local
@@ -753,6 +779,7 @@ def save_pending(ctx: Context) -> None:
         ctx.raw_config,
         legacy_env=ctx.legacy_env,
         source=ctx.config_source or "server",
+        follows_local=ctx.follows_local,
     )
     ctx.pending = False
     reset_cache()
@@ -798,6 +825,8 @@ def rename_context(old: str, new: str) -> None:
         raise ContextError(f"No saved context named '{old}'.")
     if new in contexts:
         raise ContextError(f"A context named '{new}' already exists.")
+    if contexts[old].get(FOLLOW_LOCAL_KEY):
+        raise ContextError(f"'{old}' follows the local gbserver; it can't be renamed.")
     check_local_name(new, contexts[old].get("server", ""))
 
     def move(c):

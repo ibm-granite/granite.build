@@ -293,11 +293,13 @@ def cli(
 
     paths = server_service.ServicePaths.resolve(service_dir)
     # From the start, so a stop during startup still records stopped_at.
-    previous = signal.signal(signal.SIGTERM, _exit_on_signal)
+    on_main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGTERM, _exit_on_signal) if on_main else None
     try:
         lock = server_service.acquire_server_lock(paths)
     except server_service.AlreadyRunning as e:
-        signal.signal(signal.SIGTERM, previous)
+        if on_main:
+            signal.signal(signal.SIGTERM, previous)
         raise click.ClickException(str(e))
     try:
         server_service.record_started(
@@ -315,7 +317,8 @@ def cli(
     finally:
         server_service.mark_stopped(paths, os.getpid())
         lock.release()
-        signal.signal(signal.SIGTERM, previous)
+        if on_main:
+            signal.signal(signal.SIGTERM, previous)
 
 
 def _browse_host(host: str) -> str:
