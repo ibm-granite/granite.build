@@ -48,11 +48,12 @@ def test_each_header_sits_over_its_own_values(all_spaces, all_users, wide):
         "count": 1,
     }
     client.Space.return_value.list_spaces.return_value = [{"name": "public"}]
-    with patch("gbcli.commands.command_build.GBClient", client), patch(
-        "gbcli.commands.command_build.get_user_token", return_value="token"
-    ), patch("gbcli.commands.command_build.enforce_version_check"), patch(
-        "gbcli.commands.command_build.render_plain", return_value=""
-    ) as render:
+    with (
+        patch("gbcli.commands.command_build.GBClient", client),
+        patch("gbcli.commands.command_build.get_user_token", return_value="token"),
+        patch("gbcli.commands.command_build.enforce_version_check"),
+        patch("gbcli.commands.command_build.render_plain", return_value="") as render,
+    ):
         result = CliRunner().invoke(build_cli, args)
 
     assert result.exit_code == 0, result.output
