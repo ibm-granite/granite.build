@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""PII redaction on skypilot/aws (real EC2), through the same `dpk` step.
+"""PII redaction on skypilot-aws (real EC2), through the same `dpk` step.
 
 The aws counterpart of ``test/slurm-pii/test_skypilot_slurm_dpk_pii.py`` and the
 generality proof on aws: the sibling ``aws-tok`` already shows tokenization working

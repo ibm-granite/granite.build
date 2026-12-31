@@ -13,8 +13,8 @@ target_expectations:
     step_count: 1
     input_artifact_count: 0
     output_artifact_count: 1
-# The Space this test resolves the step (and the skypilot/aws environment +
-# monitors) through: the local Space rendered by `make space` two levels up
+# The Space this test resolves the step (and the monitors; the environment is the
+# rendered skypilot-aws template, space://home/environments/skypilot-aws) through: the local Space rendered by `make space` two levels up
 # (steps/eval/eval-example/skypilot/space/), which carries steps/eval/eval-example/step.yaml
 # and chains (base_uris) to configurations/assets. The build references the step by
 # space://steps/eval/eval-example. This step is not publishable (STEP_PUBLISHABLE :=

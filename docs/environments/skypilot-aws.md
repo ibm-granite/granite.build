@@ -11,6 +11,29 @@ runs the job, and tears them down on cleanup. Unlike the SSH-provisioned
 [SLURM](skypilot-slurm.md) backend, there is no SSH reachability file: AWS is API-provisioned and
 reached through AWS credentials.
 
+### The skypilot-aws template
+
+This repo ships no AWS environment. Render one from the template
+`configurations/templates/environments/skypilot-aws/`: copy its `example-parameters.yaml` to
+`<dir>/skypilot-aws.yaml`, fill it in, and run `make templated-envs ENV_PARAMS_DIR=<dir>`. Builds
+then use `environment_uri: space://home/environments/skypilot-aws`. The example renders plain EC2.
+Set `REGION` and `EFS_FILE_SYSTEM_ID` for BYO EFS (below). Keep `<dir>` out of this repo: an EFS
+id names a filesystem in your account.
+
+| Key | Default | Effect |
+|---|---|---|
+| `ENV_NAME` | (required) | The rendered environment's `name`. The example uses `skypilot-aws`. |
+| `AWS_PROFILE` | `gb-skypilot` | The profile gbserver writes into `~/.aws/credentials` (`aws_credentials`) and SkyPilot selects (`cloud_config.workspaces.default.aws.profile`). |
+| `AWS_ACCESS_KEY_ID_SECRET` | `GB_AWS_ACCESS_KEY_ID` | The *name* of the space secret holding the access key id. |
+| `AWS_SECRET_ACCESS_KEY_SECRET` | `GB_AWS_SECRET_ACCESS_KEY` | The *name* of the space secret holding the secret access key. |
+| `REGION` | `""` | Empty leaves the region to SkyPilot. When set, the auto-queued `hfpull`, `hfpush`, `s3pull` and `s3push` steps launch in `aws/<REGION>`, and build files read it as `{{ environment.variables.REGION }}`. Required with `EFS_FILE_SYSTEM_ID`. |
+| `EFS_FILE_SYSTEM_ID` | `""` | Empty renders plain EC2 (hf pulls inline, cached on the step's instance). Set, it renders `shared_filesystem` with this BYO EFS and `shared_workdir`, and hfpull runs as its own step caching on the EFS. The other `EFS_*` keys and `SHARED_WORKDIR` apply only then. |
+| `EFS_ACCESS_POINT_ID` | `""` | Mount through this access point (`efs.access_point_id`). Needs `EFS_TLS: true` and `amazon-efs-utils` in every step's image. |
+| `EFS_MOUNT_POINT` | `/mnt/gb-shared` | Where every instance mounts the EFS. |
+| `SHARED_WORKDIR` | `/mnt/gb-shared/gbroot` | Root of the per-run workdirs: `EFS_MOUNT_POINT` or a directory below it. |
+| `EFS_CLEANUP_ZONE` | `""` | An AZ of `REGION` with a mount target, for the teardown VM (`efs.cleanup_zone`). Empty lets AWS pick. |
+| `EFS_TLS` | `true` | Mount over TLS (`efs.tls`); required with an access point. |
+
 ## AWS-specific configuration
 
 ### Credentials: `aws_credentials`
@@ -107,23 +130,19 @@ filesystem once multiple are supported. `EnvironmentConfig` validation rejects a
 with no `shared_workdir`, or a `shared_workdir` outside `mount_point`. For the common-schema view see
 [skypilot.md](skypilot.md#shared_filesystem).
 
+With the [skypilot-aws template](#the-skypilot-aws-template), this is a parameter file:
+
 ```yaml
-config:
-  default_cloud: aws
-  shared_workdir: /mnt/gb-shared/gbroot   # Required with shared_filesystem; must be mount_point or a subdir of it.
-  shared_filesystem:
-    provider: efs
-    mount_point: /mnt/gb-shared   # Mounted on each worker.
-    efs:
-      file_system_id: fs-0abc123
-      region: us-east-1           # Must match the workers' region (mount targets are AZ-scoped).
-      tls: true
-      # cleanup_zone: us-east-1a  # Optional. Pin the teardown VM to a mount-target AZ.
-assetstores:
-  - store_uri: space://assetstores/hf
-    pull:  [{ mode: default, config: {} }]   # no cache_path/inline: cache on the shared FS
-    push:  [{ mode: default, config: {} }]
+# <dir>/skypilot-aws.yaml
+REGION: "us-east-1"
+EFS_FILE_SYSTEM_ID: "fs-XXXX"       # from step 3 of the runbook below
+EFS_CLEANUP_ZONE: "us-east-1a"      # optional: an AZ with a mount target
 ```
+
+Then `make templated-envs ENV_PARAMS_DIR=<dir>`. The template emits `shared_filesystem` (`provider:
+efs`, `mount_point: /mnt/gb-shared`, `efs: {file_system_id, region, tls: true}`) and
+`shared_workdir: /mnt/gb-shared/gbroot`, switches the hf pull to the shared cache (`config: {}`),
+and pins the hfpull/hfpush/s3pull/s3push steps to `REGION`; nothing is edited by hand.
 
 The filesystem itself is **bring-your-own** — provision it *once* with the
 [runbook below](#runbook-provision-a-shared-efs-filesystem) (SG for NFS 2049, elastic-throughput
@@ -260,6 +279,9 @@ that space's `environment.yaml`:
        access_point_id: fsap-0abc123
        tls: true
    ```
+
+   With the [skypilot-aws template](#the-skypilot-aws-template), set `EFS_ACCESS_POINT_ID`
+   in the parameter file instead.
 
 **Requirements and behavior**
 
@@ -493,25 +515,20 @@ sky status --refresh    # confirm no clusters remain (each used --down); sky dow
 > `sky status --refresh` and `sky down <name>` for any that linger — a leaked instance bills per hour
 > (far more than the near-$0 empty EFS).
 
-### 8. Reference it from `environment.yaml`
+### 8. Put it in your parameter file
 
-- **EFS-backed `shared_workdir`** (today): mount the EFS on every worker at, say, `/mnt/gb-shared`, and
-  set `shared_workdir: /mnt/gb-shared` (see the [`shared_workdir`](#shared_workdir) note above).
-- **Auto-mounting `shared_filesystem`** (issue #378): once landed, reference the FS directly and drop
-  the instance-local hf cache so `hfpull` caches to the shared FS:
+```yaml
+# <dir>/skypilot-aws.yaml
+REGION: "us-east-1"
+EFS_FILE_SYSTEM_ID: "fs-XXXX"       # from step 3
+EFS_CLEANUP_ZONE: "us-east-1a"      # optional: an AZ with a mount target
+```
 
-  ```yaml
-  config:
-    shared_workdir: /mnt/gb-shared/gbroot   # Required; must be mount_point or a subdir of it.
-    shared_filesystem:
-      provider: efs
-      mount_point: /mnt/gb-shared
-      efs: { file_system_id: fs-XXXX, region: us-east-1, tls: true }
-  assetstores:
-    - store_uri: space://assetstores/hf
-      pull:  [{ mode: default, config: {} }]   # no cache_path/inline: cache on the shared FS
-      push:  [{ mode: default, config: {} }]
-  ```
+Then `make templated-envs ENV_PARAMS_DIR=<dir>`. The template emits `shared_filesystem` and
+`shared_workdir`, switches the hf pull to the shared cache (`config: {}`), and pins the
+hfpull/hfpush/s3pull/s3push steps to `REGION`; nothing is edited by hand. To mount through an
+access point instead, also set `EFS_ACCESS_POINT_ID` (see
+[the access-point section](#per-space-isolation-with-efs-access-points-recommended-for-multi-tenant-byo)).
 
 ### Decommission
 
@@ -574,6 +591,10 @@ config:
           profile: gb-skypilot
 ```
 
+The [skypilot-aws template](#the-skypilot-aws-template) renders exactly this block, from
+`AWS_PROFILE`, `AWS_ACCESS_KEY_ID_SECRET` and `AWS_SECRET_ACCESS_KEY_SECRET` (these values are its
+defaults).
+
 ### 2. Seed the local secret store (standalone)
 
 With `secret_manager: type: local` and no `secrets_dir`, each space reads its secrets from its own
@@ -616,8 +637,9 @@ env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY sky check aws   # expect: AWS:
 
 ```bash
 export GBTEST_MODE=live
-# e.g. the fixture test that provisions one t3.medium in us-east-2:
-pytest -s -m extended --strict-markers \
+# e.g. the fixture test that provisions one t3.medium in us-east-2 (it skips until
+# skypilot-aws is rendered in its plain-EC2 form):
+pytest -s -m templated_cluster --strict-markers \
   test/integration/buildrunner/skypilot_aws/test_1step_image.py
 ```
 
@@ -644,25 +666,31 @@ pytest -s -m extended --strict-markers \
 
 ## Quickstart: run the aws step tests for the first time
 
-The per-cluster **step tests** (`steps/{byoc,eval}/skypilot/test/aws/…` and `steps/data/dpk/skypilot/test/aws-{tok,pii}/…`) provision a real
+The per-cluster **step tests** (`steps/**/skypilot/test/aws*/`, e.g. `steps/data/dpk/skypilot/test/aws-{tok,pii}/`) provision a real
 EC2 instance and are gated so they never launch without credentials. Starting from just an AWS
 access-key pair, with the repo `.venv` built (`make venv` at the repo root):
 
-1. **Give the build its launch credentials.** The committed `environment.yaml` selects the
-   `gb-skypilot` profile, so your key pair needs to reach that profile. Pick one path:
+0. **Render `skypilot-aws` in its plain-EC2 form** (`EFS_FILE_SYSTEM_ID: ""`): the step tests
+   skip until it is rendered, and on the EFS form. See
+   [The skypilot-aws template](#the-skypilot-aws-template).
+
+1. **Give the build its launch credentials.** The rendered `skypilot-aws` selects the
+   `gb-skypilot` profile (`AWS_PROFILE` in its parameter file), so your key pair needs to reach
+   that profile. Pick one path:
 
    **A — recommended (standalone *and* shared): seed the secret store.** gbserver materializes the
    `gb-skypilot` profile from the `GB_AWS_*` secrets at launch, so the *same* `environment.yaml`
    works unchanged in a server deployment (where the server-managed store supplies them) — nothing
    is hand-edited in `~/.aws`.
 
-   Seed them for the **test's own space**: each test space reads `space_secrets/<its space.yaml
-   name>/`, not `public/`. For example, the ephemeral EFS test space is named
-   `ephemeral-efs-e2e` (see `name:` in its `space/space.yaml`). Set `SPACE_NAME` and run once per
-   test space:
+   Seed them for the **test's own space**: each space reads `space_secrets/<its space.yaml
+   name>/`. The step tests and the templated integration tests run in
+   `configurations/spaces/local`, named `public`. A test with its own space reads that space's
+   directory instead: the ephemeral EFS test space, for example, is named `ephemeral-efs-e2e`
+   (see `name:` in its `space/space.yaml`). Set `SPACE_NAME` and run once per space:
 
    ```bash
-   SPACE_NAME=ephemeral-efs-e2e python3 - <<'PY'
+   SPACE_NAME=public python3 - <<'PY'
    import os, base64, json, pathlib
    d = pathlib.Path.home() / ".granite.build" / "space_secrets" / os.environ["SPACE_NAME"]
    d.mkdir(parents=True, exist_ok=True)
@@ -703,9 +731,9 @@ access-key pair, with the repo `.venv` built (`make venv` at the repo root):
 4. **Run a fixture** — this provisions a real EC2 instance, runs the build, and tears it down:
 
    ```bash
-   AWS_PROFILE=gb-skypilot make -C steps/data/dpk/skypilot test TEST_DIR=test/aws-tok
+   AWS_PROFILE=gb-skypilot make -C steps/data/dpk/skypilot test TESTS=test/aws-tok
    # or the heavier pii fixture:
-   AWS_PROFILE=gb-skypilot make -C steps/data/dpk/skypilot test TEST_DIR=test/aws-pii
+   AWS_PROFILE=gb-skypilot make -C steps/data/dpk/skypilot test TESTS=test/aws-pii
    ```
 
    `make test` forces pytest's `-s` (required — a second SkyPilot launch in a captured process
@@ -724,22 +752,19 @@ Region/zone come from the launcher `resources` (`infra`, e.g. `aws/us-east-2`) o
 
 ## Example `environment.yaml`
 
+Render the template: see [The skypilot-aws template](#the-skypilot-aws-template). An excerpt of
+a plain-EC2 rendering:
+
 ```yaml
-name: skypilot-aws
+name: "skypilot-aws"
 type: Skypilot
+subtype: aws
 config:
   default_cloud: aws
-  idle_minutes_to_autostop: 5       # Safety net; per-step cleanup already runs `sky down`.
   aws_credentials:
-    - profile: default
-      aws_access_key_id: AWS_KEY_ID_SECRET
-      aws_secret_access_key: AWS_SECRET_SECRET
-assetstores:
-  - store_uri: space://assetstores/hf
-    pull:
-      - mode: default
-    push:
-      - mode: default
+    - profile: "gb-skypilot"
+      aws_access_key_id: "GB_AWS_ACCESS_KEY_ID"
+      aws_secret_access_key: "GB_AWS_SECRET_ACCESS_KEY"
 ```
 
 ## See also

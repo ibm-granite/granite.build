@@ -120,7 +120,7 @@ Samples and templates often use the `gb` CLI's `$${...}` parameterization, but a
 ```shell
 # 1. Render the executable build from parameters.
 #    (Skip this step if the build file is NOT parameterized.)
-gb build describe -f template/build.yaml --raw --param ENVIRONMENT=skypilot/aws > exec-build.yaml
+gb build describe -f template/build.yaml --raw --param ENVIRONMENT_URI=space://home/environments/skypilot-aws > exec-build.yaml
 
 # 2. Generate the initial buildtest.yaml from the executable build.
 gbtest render exec-build.yaml -o buildtest.yaml

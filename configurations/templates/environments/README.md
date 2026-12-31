@@ -124,7 +124,14 @@ CI/CD hosts, which have no cluster credentials. Today these are the real-cluster
 `test/integration/buildrunner/`, the native-LSF test
 `test/integration/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
 the step tests under
-`steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
+`steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`; and
+the AWS step tests under `steps/**/test/aws*/` and their published copies, and the
+`skypilot_aws/` integration tests (`test_1step_image`, `test_2target`, `test_filemount`, and
+`test_shared_fs`'s BYO classes) on `skypilot-aws`. Each needs one form of the template: the
+plain-EC2 tests skip unless `EFS_FILE_SYSTEM_ID` is empty, and the BYO-EFS tests unless it is
+set (the access-point test also needs `EFS_ACCESS_POINT_ID`), so one rendering runs one family
+(`aws_form_is` in `test/libgbtest/templated_envs.py`). `test_shared_fs`'s ephemeral-EFS tests
+keep their committed environments. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
 
 The SLURM tests name no site values: the `skypilot-slurm` template renders `variables:`

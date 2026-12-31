@@ -72,9 +72,9 @@ unless `AWS_PROFILE` (or the key pair) is exported.
 #### Where the build's AWS creds actually come from (`GB_AWS_*`)
 
 The env vars above are only the **skip gate** — they decide whether the test runs
-on this host. They are **not** how the build authenticates to AWS. The AWS
-`environment.yaml`
-(`configurations/assets/environments/skypilot/aws/environment.yaml`) resolves the
+on this host. They are **not** how the build authenticates to AWS. The rendered
+`skypilot-aws` template
+(`configurations/templates/environments/skypilot-aws/`) resolves the
 secret *names* `GB_AWS_ACCESS_KEY_ID` / `GB_AWS_SECRET_ACCESS_KEY` through the
 space **secret manager** and materializes them into a non-default `gb-skypilot`
 profile that SkyPilot then selects:

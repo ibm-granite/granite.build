@@ -96,7 +96,7 @@ outlives the target:
 | Endpoint | Output URI for a handoff | `output_path` |
 |---|---|---|
 | `skypilot/slurm`, `skypilot/lsf` | `env:///<shared path>` (e.g. under `/shared` on a SLURM site) | explicit, matching the `uri` |
-| `skypilot/aws` | `s3://bucket/…` (the S3 assetstore pushes it; the consumer pulls it) | may be left default |
+| `skypilot-aws` (plain EC2) | `s3://bucket/…` (the S3 assetstore pushes it; the consumer pulls it) | may be left default |
 
 Make the path unique per run (e.g. a `$${PARAM}` or
 `{{ run_metadata.targetsteprun_id | short_hash }}` suffix): a re-run of the same

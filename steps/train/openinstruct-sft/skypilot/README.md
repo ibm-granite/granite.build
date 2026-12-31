@@ -471,7 +471,7 @@ need the image published first.
 
 | | aws | slurm-templated |
 |---|---|---|
-| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
+| environment | `home/environments/skypilot-aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | GPU | `A10G:1` | `{{ environment.variables.GPU_TYPE }}:1` (the environment's GPU model), `memory: "64"` |
 | data | `dataset_mixer_list` (HF id) | bound `dataset` input |
@@ -528,8 +528,8 @@ reuses the published image.
   single-platform image as missing, so this step was published with
   `PUBLISH_REQUIRE_IMAGE=false`.
 - **Legacy recipe compatibility (#569).** The `recipes/granite4-350m/aws/sft`
-  builds use the hand-authored `space://steps/openinstruct-sft` (the `skypilot/aws`
-  asset, unchanged here). They depend on:
+  builds use the hand-authored `space://steps/openinstruct-sft` (the AWS-only
+  asset under `skypilot/aws/steps/`, unchanged here). They depend on:
   - fork-only `finetune.py` flags: `--tokenized_data` (pre-tokenized data),
     `--padfree`, `--reduce_loss`, `--hf_dir`, `--chat_template <file>`;
   - FSDP with `fsdp_accelerate_mamba.yaml` for granite-4;

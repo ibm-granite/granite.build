@@ -10,7 +10,9 @@ serves Skypilot/aws environments only. Otherwise a SLURM or Kubernetes build ask
 for space://steps/hello or space://steps/openinstruct-sft would get the AWS copy.
 """
 
+import os
 import pathlib
+import subprocess
 from typing import List, Optional
 
 import pytest
@@ -60,6 +62,9 @@ _TL_ATTRS = (
     "current_env_class_name",
     "current_env_subtype",
 )
+# The removed environment's URI: nothing may name it (CHANGELOG.md tells its history).
+# Built from parts, so this file doesn't match its own pattern.
+_REMOVED = "space://environments/" + r"skypilot/aws($|[^-a-zA-Z0-9_/])"
 
 
 @pytest.fixture(scope="module", name="envs")
@@ -125,3 +130,16 @@ def test_the_rendered_skypilot_aws_gets_each_step(step_yaml: pathlib.Path, envs)
 def test_no_other_skypilot_env_gets_them(step_yaml: pathlib.Path, env: str, envs):
     resolved = _resolve(step_yaml.parent.name, env, envs)
     assert resolved is None or not resolved.is_relative_to(AWS_STEPS_DIR.resolve())
+
+
+def test_nothing_names_the_removed_environment():
+    """Every build, test, doc and skill moved to space://home/environments/skypilot-aws."""
+    proc = subprocess.run(
+        ["git", "grep", "-nE", _REMOVED, "--", ".", ":!CHANGELOG.md"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "GIT_PAGER": "cat"},
+    )
+    assert proc.returncode == 1, proc.stdout  # 1: no match

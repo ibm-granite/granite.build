@@ -55,7 +55,7 @@ environment_configs:
     ...
 ```
 
-So the shared `skypilot/steps/aux/hf-export` is resolved by `skypilot/slurm/local` and the templated `skypilot-slurm` environment, and is unresolvable for `skypilot/kubernetes` and `skypilot/aws`.  The filter is applied wherever a copy is found (space root, the ordered search, and the env-agnostic fallback), so a copy excluded by sub-type is never a candidate, whichever base it is in.
+So the shared `skypilot/steps/aux/hf-export` is resolved by `skypilot/slurm/local` and the templated `skypilot-slurm` environment, and is unresolvable for `skypilot/kubernetes` and the templated `skypilot-aws`.  The filter is applied wherever a copy is found (space root, the ordered search, and the env-agnostic fallback), so a copy excluded by sub-type is never a candidate, whichever base it is in.
 
 ## Env-class matching against existing `environment_configs`
 

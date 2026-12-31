@@ -282,7 +282,7 @@ The parts in brief:
 - **Environments** are referenced, not defined, in the build:
   `environment_uri:` [`space://environments/bash`](../../configurations/assets/environments/bash/environment.yaml), [`…/docker`](../../configurations/assets/environments/docker/environment.yaml),
   [`…/skypilot/kubernetes`](../../configurations/assets/environments/skypilot/kubernetes/environment.yaml), [`…/skypilot-slurm`](../../configurations/templates/environments/skypilot-slurm/environment.yaml) or
-  [`…/skypilot/aws`](../../configurations/assets/environments/skypilot/aws/environment.yaml). The definitions live in the space. See
+  [`…/skypilot-aws`](../../configurations/templates/environments/skypilot-aws/environment.yaml). The definitions live in the space. See
   [II.2 Environments](#ii2-environments).
 - **Input and output artifacts** are named, URI-addressed data, for example an input
   `base_model: {uri: hf:///ibm-granite/granite-4.0-350m}`, an input
@@ -995,7 +995,7 @@ standard assets, each backend is a separate environment with a matching `subtype
   working AWS credentials. GPU instances are chosen with `accelerators` or `instance_type`.
   Images run under Docker on the host. `s3://` and `cos://` inputs and outputs need the
   environment's `shared_filesystem` (an EFS mount) enabled. Example:
-  [`…/skypilot/aws`](../../configurations/assets/environments/skypilot/aws/environment.yaml).
+  [`…/skypilot-aws`](../../configurations/templates/environments/skypilot-aws/environment.yaml).
 
 ### III.1 `environment.yaml` configuration
 

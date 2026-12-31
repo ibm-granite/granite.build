@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""hf-peft-sft end to end on skypilot/aws (real EC2, one A10G per target).
+"""hf-peft-sft end to end on skypilot-aws (real EC2, one A10G per target).
 
 SUCCESS proves the aws path for QLoRA and aLoRA: the quay.io image pulls, the
 inline `hf download` stages SmolLM2-135M-Instruct, each method trains 3 steps,

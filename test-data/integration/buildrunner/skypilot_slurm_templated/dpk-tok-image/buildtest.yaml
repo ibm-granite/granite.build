@@ -11,7 +11,7 @@ targets:
 target_expectations:
   # step_count 2: the auto-queued hfpull for the hf:// input, plus the dpk step.
   # skypilot/slurm does NOT set `inline: true` on its hf assetstore pull (unlike
-  # skypilot/aws, where the download folds into the step's setup and the count is 1),
+  # plain-EC2 skypilot-aws, where the download folds into the step's setup and the count is 1),
   # so the download is its own step. The env:// output moves no bytes and queues no
   # push step. Same shape as the bare slurm-tok fixture, and as the sibling
   # dpk-pii fixture.

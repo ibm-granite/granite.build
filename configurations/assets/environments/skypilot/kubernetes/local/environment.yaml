@@ -23,7 +23,7 @@ config:
       launcher_config: { resources: { memory: "1+" } }
     hfpush:
       launcher_config: { resources: { memory: "1+" } }
-  # Deep-merged into ~/.sky/config.yaml at launch (as skypilot/aws does for its
+  # Deep-merged into ~/.sky/config.yaml at launch (as skypilot-aws does for its
   # credentials profile). Two things, both about WHICH cluster and HOW pods run:
   cloud_config:
     kubernetes:

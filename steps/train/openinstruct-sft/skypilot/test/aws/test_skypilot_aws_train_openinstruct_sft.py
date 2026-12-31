@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""openinstruct-sft end to end on skypilot/aws (real EC2, one A10G).
+"""openinstruct-sft end to end on skypilot-aws (real EC2, one A10G).
 
 SUCCESS proves the aws path: the quay.io image pulls, the inline `hf download`
 stages SmolLM2-135M, finetune.py trains 3 steps under DeepSpeed ZeRO-3 on HF-id

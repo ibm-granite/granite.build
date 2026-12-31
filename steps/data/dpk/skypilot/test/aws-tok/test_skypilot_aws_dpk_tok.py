@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""DPK tokenization with in-step validation on skypilot/aws (real EC2).
+"""DPK tokenization with in-step validation on skypilot-aws (real EC2).
 
 The aws counterpart of ``test/slurm-tok/test_skypilot_slurm_dpk_tok.py``. Same
 single target — ``transform: tokenization2arrow`` with ``validate: true`` — proven

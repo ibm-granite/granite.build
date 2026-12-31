@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""NeMo-RL SFT end to end on skypilot/aws (real EC2, single multi-GPU node).
+"""NeMo-RL SFT end to end on skypilot-aws (real EC2, single multi-GPU node).
 
 The smallest SFT config (``sft.yaml``) with a tiny base model, proven on a real
 EC2 GPU instance. Reaching SUCCESS proves the whole step path on aws: the NGC
