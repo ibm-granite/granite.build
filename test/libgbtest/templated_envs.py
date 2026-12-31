@@ -9,19 +9,24 @@ with ``make templated-envs ENV_PARAMS_DIR=<dir>``. Builds reference it as
 ``file://$GB_HOME/configurations/assets`` base. A test on one skips, saying how to
 create it, when it has not been rendered (checked at test setup, against the
 ``GB_HOME_DIR`` the build will use), and on CI/CD hosts (``RUNNING_IN_CICD=true``),
-which have no cluster credentials.
+which have no cluster credentials. A test may also pass a ``check`` on the rendered
+environment (e.g. ``aws_form_is``), which skips it when the rendering doesn't suit it.
 """
 
 import functools
 import os
 from pathlib import Path
-from typing import Any, Callable, TypeVar, cast
+from typing import Any, Callable, Optional, TypeVar, cast
 
 import pytest
 
 from gbcommon.types.constants import get_gb_home_dir
 
 _T = TypeVar("_T")
+
+#: Called at test setup with the rendered environment (parsed): a string it returns
+#: skips the test with that reason; None lets the test run.
+EnvCheck = Callable[[dict], Optional[str]]
 
 
 def templated_env_dir(name: str) -> Path:
@@ -39,7 +44,7 @@ def templated_env_dir(name: str) -> Path:
     return Path(home) / "configurations" / "assets" / "home" / "environments" / name
 
 
-def skip_unless_templated_env(name: str) -> None:
+def skip_unless_templated_env(name: str, check: Optional[EnvCheck] = None) -> None:
     """Skip the running test unless the templated environment ``name`` is rendered.
 
     Checked when called, against ``GB_HOME_DIR`` at that moment: the same value
@@ -47,9 +52,12 @@ def skip_unless_templated_env(name: str) -> None:
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
+        check: Optional. Called with the rendered environment, parsed, once it
+            exists; a returned string skips the test with that reason.
 
     Raises:
-        pytest.skip.Exception: The environment's ``environment.yaml`` is missing.
+        pytest.skip.Exception: The environment's ``environment.yaml`` is missing,
+            or ``check`` returned a reason.
     """
     env_yaml = templated_env_dir(name) / "environment.yaml"
     if not env_yaml.is_file():
@@ -59,6 +67,13 @@ def skip_unless_templated_env(name: str) -> None:
             f"<dir>/{name}.yaml (see configurations/templates/environments/README.md)"
             + _old_layout_hint(name)
         )
+    if check is None:
+        return
+    import yaml
+
+    reason = check(yaml.safe_load(env_yaml.read_text(encoding="utf-8")) or {})
+    if reason:
+        pytest.skip(f"templated environment {name} ({env_yaml}): {reason}")
 
 
 def _old_layout_hint(name: str) -> str:
@@ -82,7 +97,7 @@ def _old_layout_hint(name: str) -> str:
     )
 
 
-def requires_templated_env(name: str):
+def requires_templated_env(name: str, check: Optional[EnvCheck] = None):
     """Decorator: skip a test (class or function) unless ``name`` is rendered.
 
     The rendered-environment check runs at test setup, not at import: for a class,
@@ -93,6 +108,7 @@ def requires_templated_env(name: str):
 
     Args:
         name: The template's basename, e.g. ``"skypilot-slurm"``.
+        check: Optional; see skip_unless_templated_env.
 
     Returns:
         The decorator.
@@ -104,13 +120,13 @@ def requires_templated_env(name: str):
 
     def decorate(test: _T) -> _T:
         if isinstance(test, type):
-            _check_before_setup(test, name)
+            _check_before_setup(test, name, check)
             return cast(_T, cicd(test))
         func = cast(Callable[..., Any], test)
 
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            skip_unless_templated_env(name)
+            skip_unless_templated_env(name, check)
             return func(*args, **kwargs)
 
         return cast(_T, cicd(wrapper))
@@ -118,12 +134,13 @@ def requires_templated_env(name: str):
     return decorate
 
 
-def _check_before_setup(cls: type, name: str) -> None:
+def _check_before_setup(cls: type, name: str, check: Optional[EnvCheck] = None) -> None:
     """Make ``cls.setup_method`` check the environment before the original runs.
 
     Args:
         cls: The test class.
         name: The template's basename.
+        check: Optional; see skip_unless_templated_env.
     """
     original = getattr(cls, "setup_method", None)
     # pytest passes ``method`` only to a setup_method with a named parameter after
@@ -132,7 +149,7 @@ def _check_before_setup(cls: type, name: str) -> None:
     pass_method = original is not None and _takes_method(original)
 
     def setup_method(self: Any, method: Any = None) -> None:
-        skip_unless_templated_env(name)
+        skip_unless_templated_env(name, check)
         if original is None:
             return
         if pass_method:
@@ -203,3 +220,68 @@ def templated_env_identity_key(name: str) -> str | None:
             if key:
                 return str(key)
     return None
+
+
+#: The forms of the skypilot-aws template (configurations/templates/environments/
+#: skypilot-aws/): plain EC2, BYO EFS, and BYO EFS mounted through an access point.
+#: One rendered environment has one form, so each AWS build test names the one its
+#: build.yaml/buildtest.yaml assume (e.g. the plain-EC2 step tests' step_count
+#: counts no hfpull step, since hf:// pulls run inline there).
+AWS_EC2 = "ec2"
+AWS_EFS = "efs"
+AWS_EFS_AP = "efs-ap"
+_AWS_FORM_KEYS = {
+    AWS_EC2: "leave EFS_FILE_SYSTEM_ID empty",
+    AWS_EFS: "set EFS_FILE_SYSTEM_ID and REGION, and leave EFS_ACCESS_POINT_ID empty",
+    AWS_EFS_AP: "set EFS_FILE_SYSTEM_ID, REGION and EFS_ACCESS_POINT_ID",
+}
+
+
+def aws_form(env: dict) -> str:
+    """The form of a rendered skypilot-aws environment.
+
+    Args:
+        env: The rendered ``environment.yaml``, parsed.
+
+    Returns:
+        ``AWS_EC2`` without a ``shared_filesystem``; ``AWS_EFS_AP`` when a mount
+        names an ``efs.access_point_id``; ``AWS_EFS`` otherwise.
+    """
+    sfs = (env.get("config") or {}).get("shared_filesystem")
+    if not sfs:
+        return AWS_EC2
+    mounts = sfs if isinstance(sfs, list) else [sfs]
+    for mount in mounts:
+        if ((mount or {}).get("efs") or {}).get("access_point_id"):
+            return AWS_EFS_AP
+    return AWS_EFS
+
+
+def aws_form_is(form: str) -> EnvCheck:
+    """A ``requires_templated_env`` check: the rendered skypilot-aws is of ``form``.
+
+    Args:
+        form: ``AWS_EC2``, ``AWS_EFS`` or ``AWS_EFS_AP``.
+
+    Returns:
+        The check, whose skip reason says which parameter-file keys give ``form``.
+
+    Raises:
+        ValueError: ``form`` is not one of the three.
+    """
+    if form not in _AWS_FORM_KEYS:
+        raise ValueError(
+            f"unknown skypilot-aws form {form!r}; one of {sorted(_AWS_FORM_KEYS)}"
+        )
+
+    def check(env: dict) -> Optional[str]:
+        got = aws_form(env)
+        if got == form:
+            return None
+        return (
+            f"this test needs the {form} form of skypilot-aws, rendered as {got}: "
+            f"{_AWS_FORM_KEYS[form]} in <dir>/skypilot-aws.yaml and re-run "
+            "`make templated-envs ENV_PARAMS_DIR=<dir>`"
+        )
+
+    return check

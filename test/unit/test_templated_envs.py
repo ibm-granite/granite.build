@@ -19,6 +19,11 @@ from libgbtest.site_template import (
     render_templated_home,
 )
 from libgbtest.templated_envs import (
+    AWS_EC2,
+    AWS_EFS,
+    AWS_EFS_AP,
+    aws_form,
+    aws_form_is,
     requires_templated_env,
     skip_unless_templated_env,
     templated_env_dir,
@@ -312,3 +317,108 @@ def test_identity_key_none_when_not_rendered(empty_home: Path) -> None:
 def test_leak_guard_still_matches_old_site_names(text: str) -> None:
     """The leak guard keeps catching the old site's names after its rewording."""
     assert LEAK.search(text)
+
+
+_AWS = "skypilot-aws"
+_EC2_ENV = {"name": "a", "type": "Skypilot", "subtype": "aws", "config": {}}
+_EFS_MOUNT = {
+    "provider": "efs",
+    "mount_point": "/mnt/gb-shared",
+    "efs": {"file_system_id": "fs-0abc123", "region": "us-east-1"},
+}
+_EFS_ENV = {**_EC2_ENV, "config": {"shared_filesystem": _EFS_MOUNT}}
+_EFS_AP_ENV = {
+    **_EC2_ENV,
+    "config": {
+        "shared_filesystem": {
+            **_EFS_MOUNT,
+            "efs": {**_EFS_MOUNT["efs"], "access_point_id": "fsap-0abc123"},
+        }
+    },
+}
+
+
+def _write_aws_env(home: Path, env: dict) -> None:
+    """Write ``env`` as the rendered skypilot-aws environment in GB home ``home``.
+
+    Args:
+        home: The GB home (GB_HOME_DIR).
+        env: The environment mapping to write.
+    """
+    env_dir = home / "configurations/assets/home/environments" / _AWS
+    env_dir.mkdir(parents=True, exist_ok=True)
+    (env_dir / "environment.yaml").write_text(yaml.safe_dump(env), encoding="utf-8")
+
+
+@requires_templated_env(_AWS, check=aws_form_is(AWS_EC2))
+class _NeedsEc2:
+    """A test class that needs the plain-EC2 form."""
+
+    def setup_method(self, method=None):
+        """Record that the original setup ran.
+
+        Args:
+            method: The test method, as pytest passes it.
+        """
+        self.set_up = True
+
+
+@pytest.mark.parametrize(
+    "env, form",
+    [
+        (_EC2_ENV, AWS_EC2),
+        (_EFS_ENV, AWS_EFS),
+        (_EFS_AP_ENV, AWS_EFS_AP),
+        ({**_EC2_ENV, "config": {"shared_filesystem": [_EFS_MOUNT]}}, AWS_EFS),
+        ({"name": "a"}, AWS_EC2),
+    ],
+)
+def test_aws_form(env: dict, form: str) -> None:
+    """The form follows shared_filesystem (a mapping or a list) and access_point_id."""
+    assert aws_form(env) == form
+
+
+def test_check_skips_with_its_reason(empty_home: Path) -> None:
+    """A rendered environment of another form skips, naming the keys to change."""
+    _write_aws_env(empty_home, _EFS_ENV)
+    with pytest.raises(pytest.skip.Exception) as info:
+        skip_unless_templated_env(_AWS, aws_form_is(AWS_EC2))
+    message = str(info.value)
+    assert "needs the ec2 form" in message
+    assert "rendered as efs" in message
+    assert "EFS_FILE_SYSTEM_ID" in message
+    assert "make templated-envs" in message
+
+
+def test_check_lets_its_form_run(empty_home: Path) -> None:
+    """A rendered environment of the wanted form runs."""
+    _write_aws_env(empty_home, _EFS_AP_ENV)
+    skip_unless_templated_env(_AWS, aws_form_is(AWS_EFS_AP))
+
+
+def test_check_is_not_called_when_not_rendered(empty_home: Path) -> None:
+    """Without the file, the usual 'not rendered' skip wins and the check never runs."""
+
+    def boom(env: dict) -> None:
+        raise AssertionError(f"check called with {env}")
+
+    with pytest.raises(pytest.skip.Exception, match="make templated-envs"):
+        skip_unless_templated_env(_AWS, boom)
+
+
+def test_class_check_runs_before_setup(empty_home: Path) -> None:
+    """On a class, the check runs at setup, before the class's own setup_method."""
+    _write_aws_env(empty_home, _EFS_ENV)
+    obj = _NeedsEc2()
+    with pytest.raises(pytest.skip.Exception, match="ec2 form"):
+        obj.setup_method(None)
+    assert not hasattr(obj, "set_up")
+    _write_aws_env(empty_home, _EC2_ENV)
+    obj.setup_method(None)
+    assert obj.set_up
+
+
+def test_aws_form_is_rejects_an_unknown_form() -> None:
+    """A typo in a test's form fails at import, not as a silent skip."""
+    with pytest.raises(ValueError, match="unknown skypilot-aws form"):
+        aws_form_is("ec3")
