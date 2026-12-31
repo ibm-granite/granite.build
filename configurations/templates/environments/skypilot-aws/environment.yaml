@@ -88,7 +88,7 @@ config:
     mount_point: $${EFS_MOUNT_POINT | default("/mnt/gb-shared") | tojson}
     efs:
       file_system_id: $${EFS_FILE_SYSTEM_ID | tojson}
-      region: $${REGION | string | tojson}
+      region: $${(REGION or "") | tojson}
       tls: $${EFS_TLS | default(true) | tojson}
 <%- if EFS_ACCESS_POINT_ID | default("") %>
       # Mount through this access point: every step's image needs amazon-efs-utils.

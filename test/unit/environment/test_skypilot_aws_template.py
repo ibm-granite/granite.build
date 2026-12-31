@@ -211,9 +211,12 @@ def test_access_point_and_cleanup_zone(tmp_path: Path) -> None:
     EnvironmentConfig.model_validate(env)
 
 
-def test_efs_with_an_empty_region_is_refused(tmp_path: Path) -> None:
-    """An EFS id with REGION "" renders, but the environment does not load."""
-    env = _render_with({**_example(), "EFS_FILE_SYSTEM_ID": "fs-0abc123"}, tmp_path)
+@pytest.mark.parametrize("region", ["", None], ids=["empty", "null"])
+def test_efs_with_an_empty_region_is_refused(tmp_path: Path, region: Any) -> None:
+    """An EFS id with REGION "" or null (a blank ``REGION:``) renders, but does not load."""
+    params = {**_example(), "EFS_FILE_SYSTEM_ID": "fs-0abc123", "REGION": region}
+    env = _render_with(params, tmp_path)
+    assert env["config"]["shared_filesystem"]["efs"]["region"] == ""
     with pytest.raises(ValueError, match="region"):
         EnvironmentConfig.model_validate(env)
 
