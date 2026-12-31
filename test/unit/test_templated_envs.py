@@ -321,7 +321,7 @@ def test_leak_guard_still_matches_old_site_names(text: str) -> None:
 
 _AWS = "skypilot-aws"
 _EC2_ENV = {"name": "a", "type": "Skypilot", "subtype": "aws", "config": {}}
-_EFS_MOUNT = {
+_EFS_MOUNT: dict = {
     "provider": "efs",
     "mount_point": "/mnt/gb-shared",
     "efs": {"file_system_id": "fs-0abc123", "region": "us-east-1"},
