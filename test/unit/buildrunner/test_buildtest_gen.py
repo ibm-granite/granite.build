@@ -10,13 +10,13 @@ granite.build:
   name: demo
   targets:
     tokenize:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       outputs:
         tokens: {uri: "s3://b/t", type: dataset}
       steps:
         - step_uri: space://steps/command
     validate:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         tokens: {binding: tokenize.tokens}
       outputs:

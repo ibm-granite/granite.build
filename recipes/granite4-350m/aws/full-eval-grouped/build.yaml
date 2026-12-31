@@ -41,7 +41,7 @@ granite.build:
     # ═══════════════════════════════════════════════════════════════════════════
 
     olmes-grouped:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:
@@ -57,7 +57,7 @@ granite.build:
     # ═══════════════════════════════════════════════════════════════════════════
 
     code-grouped:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:
@@ -73,7 +73,7 @@ granite.build:
     # ═══════════════════════════════════════════════════════════════════════════
 
     safety-grouped:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:
@@ -89,7 +89,7 @@ granite.build:
     # ═══════════════════════════════════════════════════════════════════════════
 
     multilingual-grouped:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:
@@ -105,7 +105,7 @@ granite.build:
     # ═══════════════════════════════════════════════════════════════════════════
 
     bfcl:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:

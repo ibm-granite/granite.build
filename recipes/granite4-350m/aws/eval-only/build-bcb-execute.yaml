@@ -6,7 +6,7 @@ granite.build:
   name: $${NAME}
   targets:
     bcb-execute:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:

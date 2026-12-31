@@ -19,7 +19,7 @@ granite.build:
   name: $${NAME}
   targets:
     sft-training:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model:
           uri: "hf:///ibm-granite/granite-4.0-350m-base"
@@ -55,7 +55,7 @@ granite.build:
               #gradient_accumulation_steps: "8"
 
     multilingual-evals:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model_checkpoint:
           binding: sft-training.checkpoint
@@ -71,7 +71,7 @@ granite.build:
               experiment: "$${NAME}-{{ bindings.model_checkpoint.binding.path.split('/')[-1] | replace('epoch_hf_', 'e') | replace('step_hf_', 's') }}"
 
     bcb-eval:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model_checkpoint:
           binding: sft-training.checkpoint
@@ -99,7 +99,7 @@ granite.build:
               oe_eval_bcb_api_url: "http://localhost:7860/evaluate/"
 
     bfcl:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model_checkpoint:
           binding: sft-training.final

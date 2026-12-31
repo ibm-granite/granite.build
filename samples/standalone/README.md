@@ -136,10 +136,10 @@ The RunPod environment defaults to an NVIDIA A100 80GB GPU. Edit [`configuration
 
 Cloud execution via SkyPilot. Separate environments are provided for AWS (EC2 direct) and Kubernetes backends.
 
-**AWS:** Requires AWS credentials at `~/.aws/credentials`.
+**AWS:** Render the `skypilot-aws` template first (`make templated-envs ENV_PARAMS_DIR=<dir>` with a `<dir>/skypilot-aws.yaml`, see `configurations/templates/environments/README.md`); it needs AWS credentials as the space secrets it names.
 
 ```yaml
-environment_uri: space://environments/skypilot/aws
+environment_uri: space://home/environments/skypilot-aws
 ```
 
 **Kubernetes:** Requires a kubeconfig at `~/.kube/config`. See `docs/operators/setup/skypilot-kubernetes-setup.md` for K8s cluster setup.
