@@ -40,6 +40,10 @@ outputs:
       type: model
 environment_configs:
   Skypilot:
+    # AWS only: this folder holds no environment.yaml (the skypilot-aws template
+    # replaced it, #931), so its steps/ is shared; the subtype keeps the step off
+    # every other SkyPilot sub-type.
+    subtypes: [aws]
     default_launcher: openinstruct-rl
     launchers:
       openinstruct-rl:

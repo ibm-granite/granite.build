@@ -55,6 +55,10 @@ outputs:
       type: model
 environment_configs:
   Skypilot:
+    # AWS only: this folder holds no environment.yaml (the skypilot-aws template
+    # replaced it, #931), so its steps/ is shared; the subtype keeps the step off
+    # every other SkyPilot sub-type.
+    subtypes: [aws]
     # Trains on one machine (accelerate launch --num_machines 1): gbserver refuses, at
     # step creation, a build whose resolved num_nodes is not 1 (compute_config, this
     # launcher's config, or the build's launcher_config).

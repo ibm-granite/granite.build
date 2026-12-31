@@ -119,23 +119,6 @@ def test_legacy_uri_keeps_its_env_colocated_asset(env, envs):
     assert _resolve("space://steps/openinstruct-sft", env, envs) == expected.resolve()
 
 
-@pytest.mark.parametrize("env", ["aws"])
-def test_env_gets_its_own_copy_without_a_subtype(env, envs):
-    """An env's own steps/ is scoped by location (the ``environment.yaml``
-    beside it), so the env gets its own copy even when it runs with no sub-type
-    set.  The copies declare no ``subtypes``; one that did would still be
-    filtered by them, like any other step."""
-    env_dir, _ = envs[env]
-    with SpaceURI.with_current_env_class_name(
-        "Skypilot", env_dir_uri=f"file://{env_dir}", env_subtype=None
-    ):
-        resolved = URI.get_uri(
-            "space://steps/openinstruct-sft", default_scheme="file", secrets={}
-        )
-    expected = env_dir / "steps" / "openinstruct-sft"
-    assert pathlib.Path(resolved.uri.path).resolve() == expected.resolve()
-
-
 def test_slurm_never_gets_an_aws_only_step(envs):
     """``hello`` exists only in aws/steps, so the slurm env can't resolve it."""
     assert _try_resolve("space://steps/hello", "slurm-templated", envs) is None
