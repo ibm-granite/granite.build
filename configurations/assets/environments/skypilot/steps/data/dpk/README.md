@@ -489,13 +489,15 @@ node. What works depends on the endpoint:
 | Endpoint | Output URI for a handoff | `output_path` |
 |---|---|---|
 | `skypilot/slurm/*`, `skypilot/lsf/*` | `env:///shared/…` | explicit, matching the `uri` |
-| `skypilot/aws` | `s3://bucket/…` (the S3 assetstore pushes it; the consumer pulls it) | may be left default |
+| `skypilot-aws`, BYO-EFS form (`EFS_FILE_SYSTEM_ID` set) | `env:///mnt/gb-shared/…` (under `EFS_MOUNT_POINT`, mounted on every instance) or `s3://bucket/…` (the S3 assetstore pushes it; the consumer's s3pull caches on the EFS) | `env://`: explicit, matching the `uri`; `s3://`: may be left default |
+| `skypilot-aws`, plain-EC2 form | none: each step runs on its own instance with no shared filesystem, and the template's s3 store has no pull cache, so an `s3://` input is refused at build planning | — |
 | `skypilot/kubernetes/local` | `env:///shared/…` (the env's shared volume, mounted in every pod) | explicit, matching the `uri` |
 | `skypilot/kubernetes` | none until its shared storage is enabled — the env ships the PVC wiring commented out | — |
 
 On `skypilot/kubernetes`, a cross-target handoff needs its documented shared-storage block
-enabled (a ReadWriteMany PVC as `shared_workdir`, then as `skypilot/kubernetes/local`) or an
-`s3` assetstore added (then as `skypilot/aws`). A node-local `env:///tmp/…` is never safe for a
+enabled (a ReadWriteMany PVC as `shared_workdir`, then as `skypilot/kubernetes/local`). An
+`s3://` handoff also needs that `shared_workdir` (or a pull `cache_path` every pod sees): the
+s3pull step caches there for the consumer. A node-local `env:///tmp/…` is never safe for a
 handoff: the consumer may run on a different node or pod and read an absent directory.
 
 ## Notes and limitations

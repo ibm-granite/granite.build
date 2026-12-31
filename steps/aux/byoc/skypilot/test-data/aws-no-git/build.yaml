@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-aws-byoc-no-git-test
   targets:
     byoc-run:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         # env:// input: a no-op pull (see the aws fixture); keeps the test HF-free.
         env_input:

@@ -9,6 +9,7 @@ repo.
 | Template | URI after rendering | Also copied beside it |
 |---|---|---|
 | `skypilot-slurm/` | `space://home/environments/skypilot-slurm` | — |
+| `skypilot-aws/` | `space://home/environments/skypilot-aws` (plain EC2, or BYO EFS with `EFS_FILE_SYSTEM_ID` and `REGION`, see [docs/environments/skypilot-aws.md](../../../docs/environments/skypilot-aws.md)) | — |
 | `lsf/` | `space://home/environments/lsf` (native `type: Lsf`, see [docs/environments/lsf.md](../../../docs/environments/lsf.md)). **Work in progress:** not yet verified on an LSF cluster (ibm-granite/granite.build#916) | — |
 
 Each template directory holds:
@@ -123,8 +124,18 @@ CI/CD hosts, which have no cluster credentials. Today these are the real-cluster
 `test/integration/buildrunner/`, the native-LSF test
 `test/integration/buildrunner/lsf/` (the builtin `command` step on the `lsf` template), and
 the step tests under
-`steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`. See
+`steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's `test/slurm-sft/`; and
+the AWS step tests under `steps/**/test/aws*/` and their published copies, and the
+`skypilot_aws/` integration tests (`test_1step_image`, `test_2target`, `test_filemount`, and
+`test_shared_fs`'s BYO classes) on `skypilot-aws`. Each needs one form of the template: the
+plain-EC2 tests need `EFS_FILE_SYSTEM_ID` empty, the bare and containerized BYO-EFS tests need
+`EFS_FILE_SYSTEM_ID` set and `EFS_ACCESS_POINT_ID` empty, and the access-point test needs both
+set, so one rendering runs one family (`aws_form_is` in `test/libgbtest/templated_envs.py`).
+`test_shared_fs`'s ephemeral-EFS tests keep their committed environments. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
+
+`recipes/granite-switch/skypilot/aws/` still renders its own `environment-template.yaml` for
+now; moving it onto `skypilot-aws` is a follow-up (#919, #737).
 
 The SLURM tests name no site values: the `skypilot-slurm` template renders `variables:`
 (`GPU_PARTITION`, `CPU_PARTITION` and `GPU_TYPE`, from your parameter file), and their

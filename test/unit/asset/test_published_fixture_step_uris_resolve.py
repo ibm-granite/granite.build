@@ -3,7 +3,7 @@
 """Every published step build-test fixture's ``step_uri`` resolves in its space.
 
 The buildrunner integration fixtures that run on the templated environments
-(``test-data/integration/buildrunner/{lsf,skypilot_slurm_templated}/``) are checked the same way.
+(``test-data/integration/buildrunner/{lsf,skypilot_slurm_templated,skypilot_aws}/``) are checked the same way.
 
 ``make publish-step`` copies each framework step's build tests to
 ``test-data/steps/<category>/<name>/<env>/<cluster>/``, with a ``build.yaml``
@@ -40,6 +40,7 @@ FIXTURE_ROOTS = (
     FIXTURES,
     _TEMPLATED_BUILDRUNNER / "lsf",
     _TEMPLATED_BUILDRUNNER / "skypilot_slurm_templated",
+    _TEMPLATED_BUILDRUNNER / "skypilot_aws",
 )
 DEFAULT_SPACE = REPO_ROOT / "configurations" / "spaces" / "local"
 # The builtin steps, one copy per env class: builtins/steps/<class>/<name>/.

@@ -99,8 +99,8 @@ The two you'll reach for most:
 
 - **`templated_cluster`**: runs on a cluster you configure with `make templated-envs`, which the
   repo cannot start for you. These are the integration tests under
-  `test/integration/buildrunner/{lsf,skypilot_slurm_templated}/` and the step build tests
-  on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
+  `test/integration/buildrunner/{lsf,skypilot_slurm_templated}/`, the templated `skypilot_aws/`
+  ones, and the step build tests on those environments. The default suites exclude them with `-m "not templated_cluster"`. Running them
   needs the [live-cluster env vars](#test-modes-and-environment-variables) below.
 - **`optional_module(<module>, ...)`** — needs an optional package (e.g.
   `kubernetes_asyncio`, from the `thirdparty` extra). Without the named module the test is
@@ -289,8 +289,9 @@ test/
 │                          #   `recipe`; home-isolated like unit/ (libgbtest/home_isolation.py)
 ├── integration/
 │   ├── api/               # REST API tests (mixins; see below)
-│   ├── buildrunner/       # build tests per environment (incl. skypilot_aws: AWS, gated on credentials;
-│   │                      #   {lsf,skypilot_slurm_templated}: @pytest.mark.templated_cluster, templated envs)
+│   ├── buildrunner/       # build tests per environment (skypilot_aws: AWS, on the skypilot-aws template
+│   │                      #   except the ephemeral-EFS tests; {lsf,skypilot_slurm_templated}:
+│   │                      #   @pytest.mark.templated_cluster, templated envs)
 │   ├── buildwatcher/      # build watcher
 │   ├── environment/       # environment backends (docker, SkyPilot SLURM)
 │   ├── lineage/           # OpenLineage service
@@ -398,6 +399,11 @@ are the real-cluster tests:
   `lsf` template (`space://home/environments/lsf`)
 - the step tests under `steps/**/test/slurm-templated*/`, `steps/**/test/lsf/` and nemo-rl's
   `test/slurm-sft/`, plus their published copies under `test/steps/`
+- on the `skypilot-aws` template (`space://home/environments/skypilot-aws`): the AWS step tests
+  under `steps/**/test/aws*/` and their published copies, and the `skypilot_aws/` integration
+  tests except the ephemeral-EFS ones. Each needs one form of the template (plain EC2, BYO EFS,
+  or BYO EFS through an access point) and skips on the others; see
+  [Environment templates](../../configurations/templates/environments/README.md#running-the-build-tests-on-them)
 
 `skypilot_slurm/` and `skypilot_slurm_templated/` sit side by side under
 `test/integration/buildrunner/` but target different clusters: `skypilot_slurm/` runs
@@ -409,7 +415,7 @@ To run them, render the environments once (and again after editing a parameter f
 template change), define the secrets the parameter files name, and then run the tests as usual:
 
 ```bash
-make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, lsf.yaml
+make templated-envs ENV_PARAMS_DIR=<dir>     # <dir>/skypilot-slurm.yaml, lsf.yaml, skypilot-aws.yaml
 
 # a step's own build test, from its local source
 make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
@@ -418,6 +424,8 @@ make -C steps/aux/byoc/skypilot test TESTS=test/slurm-templated
 # tests. Those that push or pull hf:// need HF_TOKEN (see "Live test secrets")
 GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/steps/aux/byoc/skypilot/slurm-templated/
 GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/integration/buildrunner/skypilot_slurm_templated/test_1step.py
+# (AWS: needs AWS credentials, provisions EC2)
+GBTEST_MODE=live .venv/bin/pytest -m templated_cluster test/steps/data/dpk/skypilot/aws-tok/
 ```
 
 Without a rendered environment they **skip**, not fail, with a message naming the missing file

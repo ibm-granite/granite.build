@@ -24,7 +24,7 @@ granite.build:
   name: $${NAME}
   targets:
     rl-if:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs:
         checkpoint:
@@ -57,7 +57,7 @@ granite.build:
               code_server_url: "http://localhost:8001"
 
     multilingual-evals:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model_checkpoint:
           binding: rl-if.checkpoint
@@ -73,7 +73,7 @@ granite.build:
               experiment: "$${NAME}-if-{{ bindings.model_checkpoint.binding.path.split('/')[-1] }}"
 
     bfcl:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model_checkpoint:
           binding: rl-if.final

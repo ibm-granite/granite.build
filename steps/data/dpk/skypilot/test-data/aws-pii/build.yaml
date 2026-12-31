@@ -15,7 +15,7 @@ granite.build:
   targets:
 
     redact:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         docs:
           # Public sanitized DPK pii_redactor fixture. On aws the hf pull is inline,

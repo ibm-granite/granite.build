@@ -14,7 +14,7 @@ granite.build:
   name: skypilot-aws-eval-test
   targets:
     eval-run:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       outputs:
         # env:// output: the step writes results.json under $OUTPUT_DIR and
         # registers it by path. The uri path MUST equal the marker path the step

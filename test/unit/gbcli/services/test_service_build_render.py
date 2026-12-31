@@ -43,14 +43,14 @@ def test_describe_raw_param_resolves(tmp_path):
         filename=str(bp),
         format="yaml",
         raw=True,
-        params=["SUFFIX=1", "ENVIRONMENT=skypilot/aws"],
+        params=["SUFFIX=1", "ENVIRONMENT=skypilot/kubernetes/local"],
     )
     assert "$${" not in out
     doc = yaml.safe_load(out)
     assert doc["granite.build"]["name"] == "demo-1"
     assert (
         doc["granite.build"]["targets"]["t1"]["environment_uri"]
-        == "space://environments/skypilot/aws"
+        == "space://environments/skypilot/kubernetes/local"
     )
 
 

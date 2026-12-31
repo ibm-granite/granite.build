@@ -382,7 +382,7 @@ Single-node SFT of a Granite base model on 10,000 samples of an HF dataset. The
 
 ```yaml
     train:
-      environment_uri: space://environments/$${ENVIRONMENT}
+      environment_uri: $${ENVIRONMENT_URI}
       inputs:
         base_model:
           uri: "$${BASE_MODEL}"
@@ -423,7 +423,8 @@ Single-node SFT of a Granite base model on 10,000 samples of an HF dataset. The
 With parameters such as:
 
 ```yaml
-ENVIRONMENT: "skypilot/aws"
+# The rendered skypilot-aws template (make templated-envs); any environment URI works.
+ENVIRONMENT_URI: "space://home/environments/skypilot-aws"
 BASE_MODEL: "hf:///ibm-granite/granite-3.3-2b-base"
 MODEL_URI: "env:///model"
 ACCELERATORS: "A100-80GB:8"

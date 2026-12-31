@@ -2,7 +2,7 @@ granite.build:
   name: skypilot-aws-byoc-test
   targets:
     byoc-run:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         # env:// input: a shared-FS path pulled as a no-op (pullasset_envstore).
         # The path need not physically exist — EnvURI.exists()/pull() are stubs —

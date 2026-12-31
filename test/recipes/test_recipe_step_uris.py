@@ -26,10 +26,13 @@ _ASSETS = _REPO / "configurations" / "assets"
 # when it is rendered into the GB home's assets.
 _TEMPLATES = _REPO / "configurations" / "templates" / "environments"
 _BUILTINS = _REPO / "src" / "gbserver" / "builtins" / "steps"
-# Steps under the AWS environment's folder: a recipe gets one of these only when its
-# build targets that environment.
+# Steps under the AWS environment's folder (subtypes: [aws]): a recipe gets one of
+# these only when its build targets the skypilot-aws template.
 _AWS_STEPS = _ASSETS / "environments" / "skypilot" / "aws" / "steps"
-_AWS_ENV = re.compile(r"environment_uri:\s*[\"']?space://environments/skypilot/aws\b")
+_AWS_ENV = re.compile(
+    r"environment_uri:\s*[\"']?space://home/environments/skypilot-aws(?=[\"'\s]|$)",
+    re.M,
+)
 _STEP_URI = re.compile(r"step_uri:\s*[\"']?space://steps/([\w./-]+?)[\"']?\s*$", re.M)
 # Known references to steps this repository does not publish:
 # (build.yaml relative to the repo root, step path) -> reason.
@@ -86,8 +89,9 @@ def _step_exists(path: str, on_aws: bool) -> bool:
 
     Args:
         path: The step path below ``space://steps/``.
-        on_aws: Whether the build targets the AWS environment, the only one that
-            gets the copies under ``environments/skypilot/aws/steps/``.
+        on_aws: Whether the build targets the skypilot-aws template; only a
+            Skypilot/aws environment gets the copies under
+            ``environments/skypilot/aws/steps/`` (``subtypes: [aws]``).
 
     Returns:
         Whether a copy the build can resolve exists.

@@ -137,7 +137,7 @@ granite.build:
   version: 0.0.1
   targets:
     pretrain:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       outputs:
         model:
           uri: hf://huggingface.co/my-org/byoc-pretrain-{{ run_metadata.targetsteprun_id | short_hash }}
@@ -153,7 +153,7 @@ granite.build:
                 python pretrain.py --out-dir "$(pwd)/out";
                 echo "GB_ARTIFACT_ID:model GB_ARTIFACT_PATH:$(pwd)/out/model.ckpt"
     run:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         dataset:
           uri: hf:///datasets/org/my-dataset

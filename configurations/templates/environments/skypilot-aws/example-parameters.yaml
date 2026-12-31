@@ -1,0 +1,51 @@
+# EXAMPLE parameters for the template environment.yaml beside this file. Every value is fake.
+#
+# Copy it into your parameter directory under the same name (skypilot-aws.yaml),
+# fill in your account's values, and keep the real one out of this repo: an EFS id
+# names a filesystem in one AWS account. Secrets are named here, never given. Then:
+#
+#   make templated-envs ENV_PARAMS_DIR=<your parameter directory>
+#
+# renders space://home/environments/skypilot-aws into your GB home's assets. See
+# ../README.md and docs/environments/skypilot-aws.md.
+#
+# As given, it renders the plain-EC2 form. For the BYO-EFS form set REGION and
+# EFS_FILE_SYSTEM_ID (and EFS_ACCESS_POINT_ID to mount through an access point).
+
+# ─── Identity and credentials ────────────────────────────────────────
+# The rendered environment's `name`.
+ENV_NAME: "skypilot-aws"
+# The AWS profile gbserver writes into ~/.aws/credentials and SkyPilot selects.
+# Optional; defaults to "gb-skypilot".
+AWS_PROFILE: "gb-skypilot"
+# NAMES of the space secrets holding the access key pair (not the keys).
+# Optional; default to these.
+AWS_ACCESS_KEY_ID_SECRET: "GB_AWS_ACCESS_KEY_ID"
+AWS_SECRET_ACCESS_KEY_SECRET: "GB_AWS_SECRET_ACCESS_KEY"
+
+# ─── Region ──────────────────────────────────────────────────────────
+# "" leaves the region to SkyPilot. When set (e.g. "us-east-1"), the auto-queued
+# hfpull, hfpush, s3pull and s3push steps launch there, and build files read it as
+# {{ environment.variables.REGION }}. Required with EFS: the workers must run in
+# the filesystem's region.
+REGION: ""
+
+# ─── BYO EFS (optional) ──────────────────────────────────────────────
+# A pre-provisioned EFS every instance mounts, so steps on separate instances share
+# files (docs/environments/skypilot-aws.md, "Runbook: provision a shared EFS
+# filesystem"). "" renders the plain-EC2 form; the other EFS keys are then unused.
+# For example "fs-0abc123".
+EFS_FILE_SYSTEM_ID: ""
+# An access point to mount through, e.g. "fsap-0abc123". Needs EFS_TLS true and an
+# image with amazon-efs-utils (mount.efs) for every step. "" mounts the filesystem.
+EFS_ACCESS_POINT_ID: ""
+# Where every instance mounts the EFS.
+EFS_MOUNT_POINT: "/mnt/gb-shared"
+# Root of the per-run build workdirs: EFS_MOUNT_POINT or a directory below it.
+# Defaults to <EFS_MOUNT_POINT>/gbroot.
+SHARED_WORKDIR: "/mnt/gb-shared/gbroot"
+# An AZ of REGION with a mount target, for the teardown VM, e.g. "us-east-1a".
+# "" lets AWS pick, which may be an AZ without one.
+EFS_CLEANUP_ZONE: ""
+# Mount over TLS (required with an access point).
+EFS_TLS: true

@@ -16,8 +16,8 @@ config:
         provision: ephemeral
         region: us-east-1
 assetstores:
-  # Lets hf:// inputs/outputs resolve to an assetstore (mirrors the BYO
-  # aws-shared-fs env). With shared_filesystem set, hfpull runs as its own step
+  # Lets hf:// inputs/outputs resolve to an assetstore (mirrors the skypilot-aws
+  # template's EFS form). With shared_filesystem set, hfpull runs as its own step
   # and caches to ${shared_workdir}/hf_cache (config: {}) rather than
   # instance-locally, so a pulled model actually lands on the ephemeral EFS.
   # Used by the ephemeral-efs/hf full-E2E test; the sibling probe-file test

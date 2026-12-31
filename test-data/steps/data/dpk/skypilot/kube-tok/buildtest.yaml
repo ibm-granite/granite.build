@@ -10,7 +10,7 @@ target_expectations:
   - target_name: tokenize
     # step_count is 3: a separate hfpull step (its own pod, writing to the shared
     # volume, as on slurm) + the dpk step + the hfpush step for the hf:// output.
-    # (skypilot/aws pulls inline and pushes nothing, hence 1 there.)
+    # (plain-EC2 skypilot-aws pulls inline and pushes nothing, hence 1 there.)
     #
     # jobstats_count is not asserted under standalone's NoopLineageStore but is
     # kept accurate. CALIBRATE all four against a lineage run.

@@ -22,7 +22,7 @@ granite.build:
   name: $${NAME}
   targets:
     rl-identity:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs:
         checkpoint:

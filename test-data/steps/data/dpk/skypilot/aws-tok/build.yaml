@@ -10,7 +10,7 @@ granite.build:
   targets:
 
     tokenize:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         docs:
           # Public dataset (DPK's own tokenization fixture) — stages with no creds.

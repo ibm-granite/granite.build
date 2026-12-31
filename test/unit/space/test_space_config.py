@@ -12,6 +12,7 @@ import pathlib
 
 import pytest
 import yaml
+from libgbtest.site_template import render_templated_env
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONFIGURATIONS_DIR = REPO_ROOT / "configurations"
@@ -291,9 +292,13 @@ class TestMergedQuickstartAssets:
         assert data["type"] == "Runpod"
         assert any("s3" in s["store_uri"] for s in data["assetstores"])
 
-    def test_skypilot_aws_environment(self):
-        data = self._load(self.ENVS_DIR / "skypilot" / "aws" / "environment.yaml")
+    def test_skypilot_aws_environment(self, tmp_path):
+        # The committed skypilot/aws environment became the skypilot-aws
+        # template (#931); load it rendered from its example parameters.
+        env_dir = render_templated_env("skypilot-aws", tmp_path / "skypilot-aws")
+        data = self._load(env_dir / "environment.yaml")
         assert data["type"] == "Skypilot"
+        assert data["subtype"] == "aws"
 
     @staticmethod
     def _store_entry(data, scheme):
@@ -330,8 +335,8 @@ class TestMergedQuickstartAssets:
 
     def test_colocated_hello_steps_exist(self):
         # bash/docker/runpod get co-located hello steps; the single
-        # Skypilot hello (under skypilot/aws) resolves for other Skypilot envs
-        # via env-class match.
+        # Skypilot hello (under skypilot/aws/steps, a shared folder) declares
+        # subtypes: [aws], so it serves AWS environments only.
         for env in ("bash", "docker", "runpod"):
             assert (self.ENVS_DIR / env / "steps" / "hello" / "step.yaml").exists()
         assert (

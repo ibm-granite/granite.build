@@ -1,7 +1,7 @@
 # skypilot/aws environment with two shared filesystems: a BYO EFS and an
 # ephemeral one gbserver provisions per build (#422).
 #
-# Ships a PLACEHOLDER file_system_id (fs-0abc123, as the shared-fs fixtures do),
+# Ships a PLACEHOLDER file_system_id (fs-0abc123, the repo's stand-in id),
 # so no real resource id is committed. To run against AWS, use a copy with your
 # own pre-provisioned EFS id (docs/environments/skypilot-aws.md, "Runbook:
 # provision a shared EFS filesystem").

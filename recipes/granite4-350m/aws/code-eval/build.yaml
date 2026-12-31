@@ -30,7 +30,7 @@ granite.build:
   name: $${NAME}
   targets:
     code-evals:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs: {}
       steps:

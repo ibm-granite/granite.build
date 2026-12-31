@@ -21,7 +21,7 @@ granite.build:
   name: $${NAME}
   targets:
     bcb-generate:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs: {}
       outputs:
         checkpoint:
@@ -39,7 +39,7 @@ granite.build:
               experiment: "$${NAME}"
 
     bcb-execute:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         checkpoint:
           binding: bcb-generate.checkpoint

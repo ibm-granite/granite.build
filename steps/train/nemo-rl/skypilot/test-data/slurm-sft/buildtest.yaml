@@ -9,7 +9,7 @@ targets:
 target_expectations:
   - target_name: train
     # step_count is 2, where aws-sft has 1: skypilot/slurm does NOT set
-    # `inline: true` on its hf assetstore pull (skypilot/aws does), so the
+    # `inline: true` on its hf assetstore pull (plain-EC2 skypilot-aws does), so the
     # base-model download is its own hfpull step rather than folded into the
     # nemo-rl step's setup. The env:// output moves no bytes, so it queues no push.
     step_count: 2               # hfpull(base_model) + nemo-rl

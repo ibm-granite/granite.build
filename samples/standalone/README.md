@@ -136,10 +136,10 @@ The RunPod environment defaults to an NVIDIA A100 80GB GPU. Edit [`configuration
 
 Cloud execution via SkyPilot. Separate environments are provided for AWS (EC2 direct) and Kubernetes backends.
 
-**AWS:** Requires AWS credentials at `~/.aws/credentials`.
+**AWS:** Render the `skypilot-aws` template first (`make templated-envs ENV_PARAMS_DIR=<dir>` with a `<dir>/skypilot-aws.yaml`, see `configurations/templates/environments/README.md`); it needs AWS credentials as the space secrets it names.
 
 ```yaml
-environment_uri: space://environments/skypilot/aws
+environment_uri: space://home/environments/skypilot-aws
 ```
 
 **Kubernetes:** Requires a kubeconfig at `~/.kube/config`. See `docs/operators/setup/skypilot-kubernetes-setup.md` for K8s cluster setup.
@@ -192,8 +192,8 @@ configurations/assets/                    # Shared, canonical definitions (resol
     bash/        environment.yaml + steps/hello/   # Local process execution
     docker/      environment.yaml + steps/hello/   # Container execution (alpine:latest)
     runpod/      environment.yaml + steps/hello/   # RunPod GPU cloud
-    skypilot/aws/        environment.yaml + steps/hello/   # SkyPilot on AWS
-    skypilot/kubernetes/ environment.yaml                  # SkyPilot on K8s (Skypilot hello resolves via env-class match)
+    skypilot/aws/        steps/hello/                      # SkyPilot on AWS (AWS-only steps; the environment is the skypilot-aws template)
+    skypilot/kubernetes/ environment.yaml                  # SkyPilot on K8s (the quickstart hello on SkyPilot is AWS-only)
   assetstores/
     local/store.yaml                      # file: URIs
     s3/store.yaml                         # S3-compatible storage

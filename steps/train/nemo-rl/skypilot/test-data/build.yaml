@@ -11,7 +11,7 @@
 # To train on your own data, bind a `dataset` input AND set
 # nemo_rl_config.dataset_override_key to the Hydra key for that config's path.
 #
-# Portable via --param: swap ENVIRONMENT and the model URI scheme.
+# Portable via --param: swap ENVIRONMENT_URI and the model URI scheme.
 #
 # Render/submit:
 #   gb build render -f build.yaml --param-file parameters.yaml           # inspect
@@ -27,7 +27,7 @@ granite.build:
   targets:
 
     train:
-      environment_uri: space://environments/$${ENVIRONMENT}
+      environment_uri: $${ENVIRONMENT_URI}
       inputs:
         # hf:// binding: the SkyPilot launcher injects `hf download` into setup
         # and exposes the local path, which the step feeds to Hydra as

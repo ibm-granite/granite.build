@@ -16,6 +16,11 @@ Run it like the ``aws`` test, with AWS credentials exported::
 
     make -C steps/aux/byoc/skypilot test TESTS=test/aws-no-git
 
+Runs on the rendered ``skypilot-aws`` template,
+``space://home/environments/skypilot-aws``, in its plain-EC2 form. It skips until
+``make templated-envs`` renders it from your ``<dir>/skypilot-aws.yaml`` with
+``EFS_FILE_SYSTEM_ID`` empty, and in CI; it also needs AWS credentials.
+
 Real EC2, so it is in the extended suite only and skips unless AWS credentials
 are in the environment (:func:`gbserver.environment.skypilot.aws_credentials_present`).
 """
@@ -28,10 +33,11 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import AWS_EC2, aws_form_is, requires_templated_env
 
 from gbserver.environment.skypilot import aws_credentials_present
 
-pytestmark = pytest.mark.skypilot_integration
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
@@ -42,6 +48,7 @@ pytestmark = pytest.mark.skypilot_integration
         "(set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or AWS_PROFILE)"
     ),
 )
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EC2))
 class TestSkypilotAwsByocNoGit(AbstractYamlBuildRunnerTest):
     """byoc installs git, clones and runs in an image without git, on aws (EC2)."""
 

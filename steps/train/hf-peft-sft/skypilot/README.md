@@ -418,14 +418,15 @@ takes about 15 seconds. `qlora` needs CUDA, so it is covered only by the build t
 
 ### Build tests
 
-The two build tests are marked `extended` and train three steps per target on real
-GPUs. Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: each
+The two build tests are marked `extended` and `templated_cluster`, and train three steps
+per target on real GPUs. The aws test skips until `skypilot-aws` is rendered in its
+plain-EC2 form (empty `EFS_FILE_SYSTEM_ID`). Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: each
 runs two targets (two launches in one pytest process), which otherwise fails on
 click's captured file descriptors.
 
 | | aws | slurm-templated |
 |---|---|---|
-| environment | `skypilot/aws` | `home/environments/skypilot-slurm` |
+| environment | `home/environments/skypilot-aws` | `home/environments/skypilot-slurm` |
 | image | quay.io ref, pulled at launch | registry ref, cached as a shared `.sqsh` (`slurm_image_cache`) |
 | base model | `hf:///HuggingFaceTB/SmolLM2-135M-Instruct` | `hf:///HuggingFaceTB/SmolLM2-135M` with `args.chat_template_path: HuggingFaceTB/SmolLM2-135M-Instruct`. The Instruct repo also ships 1.7 GB of onnx exports, and the site's hfpull (1 GiB cpu-partition cgroup, whole-repo parallel download) is OOM-killed on it; the base repo is 272 MB with the same vocab |
 | target 1 | `qlora`, `ddp`, `A10G:1` | `lora`, `fsdp`, `H200:2`, `memory: "128"` |

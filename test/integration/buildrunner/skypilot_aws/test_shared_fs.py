@@ -30,10 +30,6 @@ It needs AWS credentials and SkyPilot, and is gated on AWS credentials being
 present, so it auto-skips in CI and on machines without AWS access.
 
 It ADDITIONALLY needs, and self-skips without:
-  * a real, pre-provisioned BYO EFS — gbserver never creates or destroys the
-    filesystem. The fixture Space ships the documented PLACEHOLDER EFS
-    ``file_system_id`` (read here, cloud-free), so a run never provisions against
-    a bogus id until an operator points it at a real one.
   * an HF token — the hf:// input is pulled and the hf:// output is pushed to a
     personal HF namespace (which skips HF Enterprise resource groups), so
     ``HF_TOKEN`` (or ``HUGGING_FACE_HUB_TOKEN``) with write access to that
@@ -42,14 +38,18 @@ It ADDITIONALLY needs, and self-skips without:
 Prerequisites to actually run (locally, in the extended suite):
   1. AWS credentials configured (env vars or ``~/.aws/credentials``).
   2. SkyPilot installed and ``sky check aws`` passing.
-  3. A pre-provisioned BYO EFS (mount targets per worker AZ, an SG allowing NFS
-     2049, root chmod 1777 — see docs/environments/skypilot-aws.md), with its
-     ``file_system_id``/``region`` written into the fixture Space's
-     ``environments/skypilot/aws-shared-fs/environment.yaml``.
+  3. The ``skypilot-aws`` template rendered (``make templated-envs
+     ENV_PARAMS_DIR=<dir>``) from a ``<dir>/skypilot-aws.yaml`` naming your BYO EFS:
+     ``REGION`` and ``EFS_FILE_SYSTEM_ID`` for the bare and containerized tests;
+     add ``EFS_ACCESS_POINT_ID`` for the access-point test. One rendering runs one
+     of the two (``aws_form_is``); the plain-EC2 tests elsewhere need
+     ``EFS_FILE_SYSTEM_ID`` empty. gbserver never creates or destroys a BYO EFS
+     (mount targets per worker AZ, an SG allowing NFS 2049, root chmod 1777 — see
+     docs/environments/skypilot-aws.md).
   4. ``HF_TOKEN`` with write access to the hf:// output namespace.
 
-Each fixture's build.yaml, buildtest.yaml, and the shared test Space live under
-the directory returned by ``_get_yaml_spec_dir`` below.
+Each fixture's build.yaml and buildtest.yaml (and, for the ephemeral fixtures,
+their test Space) live under the directory returned by ``_get_yaml_spec_dir`` below.
 """
 
 import os
@@ -65,67 +65,18 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import (
+    AWS_EFS,
+    AWS_EFS_AP,
+    aws_form_is,
+    requires_templated_env,
+)
 
 # No-leak settle window: EFS/EC2 deletes are eventually consistent, so after
 # teardown poll up to _NO_LEAK_SETTLE_S (every _NO_LEAK_POLL_S) for the tagged
 # resources to disappear before declaring a leak.
 _NO_LEAK_SETTLE_S = 180
 _NO_LEAK_POLL_S = 10
-
-# The documented placeholder file_system_id the fixture Space ships (mirrors the
-# commented example in configurations/assets/environments/skypilot/aws/
-# environment.yaml). A real run replaces it with a validated BYO EFS id; until
-# then the tests self-skip.
-_PLACEHOLDER_EFS_FS_ID = "fs-0abc123"
-
-# The committed fixture Space's aws-shared-fs environment (its shared_filesystem
-# efs block); the build.yaml fixtures reference it as
-# space://environments/skypilot/aws-shared-fs.
-_ENV_YAML = (
-    get_test_data_dir_for(__file__)
-    / "shared-fs"
-    / "space"
-    / "environments"
-    / "skypilot"
-    / "aws-shared-fs"
-    / "environment.yaml"
-)
-
-_PLACEHOLDER_AP_ID = "fsap-0abc123"
-_AP_ENV_YAML = (
-    get_test_data_dir_for(__file__)
-    / "shared-fs-ap"
-    / "space"
-    / "environments"
-    / "skypilot"
-    / "aws-shared-fs-ap"
-    / "environment.yaml"
-)
-
-
-def _fixture_ships_placeholder_ap() -> bool:
-    """True while the AP fixture still ships the placeholder fsid or access point."""
-    try:
-        data = yaml.safe_load(_AP_ENV_YAML.read_text(encoding="utf-8")) or {}
-    except OSError:
-        return True
-    efs = (((data.get("config") or {}).get("shared_filesystem") or {}).get("efs")) or {}
-    return (
-        efs.get("file_system_id", _PLACEHOLDER_EFS_FS_ID) == _PLACEHOLDER_EFS_FS_ID
-        or efs.get("access_point_id", _PLACEHOLDER_AP_ID) == _PLACEHOLDER_AP_ID
-    )
-
-
-_skip_placeholder_ap = pytest.mark.skipif(
-    _fixture_ships_placeholder_ap(),
-    reason=(
-        "AP fixture still ships placeholder ids "
-        f"({_PLACEHOLDER_EFS_FS_ID}/{_PLACEHOLDER_AP_ID}); set shared_filesystem.efs "
-        f"file_system_id + access_point_id in {_AP_ENV_YAML} to a real BYO EFS and "
-        "a per-space access point (PosixUser + RootDirectory) to run the "
-        "containerized AP probe (see docs/environments/skypilot-aws.md)."
-    ),
-)
 
 
 def _aws_credentials_available() -> bool:
@@ -138,21 +89,6 @@ def _aws_credentials_available() -> bool:
 def _hf_token_available() -> bool:
     """True if an HF token is in the environment (the hf:// I/O needs write access)."""
     return bool(os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN"))
-
-
-def _fixture_ships_placeholder_efs() -> bool:
-    """True while the fixture environment.yaml still ships the placeholder EFS id.
-
-    A cloud-free read of the committed shared_filesystem.efs block. Returns True
-    (=> skip) whenever the file_system_id is the placeholder or cannot be read,
-    so a run never provisions EC2/EFS against a bogus filesystem.
-    """
-    try:
-        data = yaml.safe_load(_ENV_YAML.read_text(encoding="utf-8")) or {}
-    except OSError:
-        return True
-    efs = (((data.get("config") or {}).get("shared_filesystem") or {}).get("efs")) or {}
-    return efs.get("file_system_id", _PLACEHOLDER_EFS_FS_ID) == _PLACEHOLDER_EFS_FS_ID
 
 
 # The committed ephemeral fixture Spaces' environments; read (cloud-free) to drive
@@ -260,17 +196,7 @@ pytestmark = [
     ),
 ]
 
-# BYO-only gates (the ephemeral test references no BYO EFS id and needs no HF
-# token, so these must NOT gate it — they decorate the two BYO classes instead).
-_skip_placeholder_efs = pytest.mark.skipif(
-    _fixture_ships_placeholder_efs(),
-    reason=(
-        "fixture Space still ships the placeholder EFS id "
-        f"({_PLACEHOLDER_EFS_FS_ID}); set shared_filesystem.efs "
-        f"file_system_id/region in {_ENV_YAML} to a validated BYO EFS to run "
-        "(see docs/environments/skypilot-aws.md)."
-    ),
-)
+# The hf:// I/O tests' gate (the probe-file tests need no HF token).
 _skip_no_hf_token = pytest.mark.skipif(
     not _hf_token_available(),
     reason=(
@@ -281,7 +207,8 @@ _skip_no_hf_token = pytest.mark.skipif(
 )
 
 
-@_skip_placeholder_efs
+@pytest.mark.templated_cluster
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EFS))
 @_skip_no_hf_token
 class TestSkypilotAwsSharedFsBare(AbstractYamlBuildRunnerTest):
     """Bare EC2: the command step verifies the hf:// input the hidden hfpull step
@@ -293,7 +220,8 @@ class TestSkypilotAwsSharedFsBare(AbstractYamlBuildRunnerTest):
         return get_test_data_dir_for(__file__) / "shared-fs" / "bare"
 
 
-@_skip_placeholder_efs
+@pytest.mark.templated_cluster
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EFS))
 @_skip_no_hf_token
 class TestSkypilotAwsSharedFsContainerized(AbstractYamlBuildRunnerTest):
     """Containerized: the same hfpull -> command -> hfpush flow, but the command
@@ -305,7 +233,8 @@ class TestSkypilotAwsSharedFsContainerized(AbstractYamlBuildRunnerTest):
         return get_test_data_dir_for(__file__) / "shared-fs" / "containerized"
 
 
-@_skip_placeholder_ap
+@pytest.mark.templated_cluster
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EFS_AP))
 class TestSkypilotAwsSharedFsAccessPointContainerized(AbstractYamlBuildRunnerTest):
     """BYO EFS mounted through a per-space access point (#396), producer -> consumer.
 
@@ -320,8 +249,8 @@ class TestSkypilotAwsSharedFsAccessPointContainerized(AbstractYamlBuildRunnerTes
     The target has no inputs/outputs, so no hidden pull/push steps are queued
     (those run on images without ``mount.efs`` and would fail fast under an access
     point; a documented limitation). Hence no HF token gate, mirroring
-    :class:`TestSkypilotAwsEphemeralEfs`; it self-skips while the AP fixture ships
-    placeholder ids.
+    :class:`TestSkypilotAwsEphemeralEfs`; it skips unless the rendered skypilot-aws
+    mounts through an access point.
     """
 
     def _get_yaml_spec_dir(self) -> Path:
@@ -340,7 +269,7 @@ class TestSkypilotAwsEphemeralEfs(AbstractYamlBuildRunnerTest):
     ``$GB_BUILD_WORKDIR`` and the consumer -- on a SEPARATE EC2 instance -- reads it
     back under ``set -eu``; SUCCESS proves the auto-provisioned EFS carried state
     across instances. No BYO ``file_system_id`` is referenced, so (unlike the BYO
-    tests) there is no placeholder-EFS skip, and no HF token is needed (pure
+    tests) there is no skypilot-aws template gate, and no HF token is needed (pure
     command I/O).
 
     **No-leak.** ``test_runner`` is overridden to assert, over boto3, that the
@@ -419,7 +348,7 @@ class TestSkypilotAwsEphemeralEfsHfIO(AbstractYamlBuildRunnerTest):
     auto-provisioned EFS carried a real assetstore pull/push across instances.
 
     Unlike the BYO ``shared-fs`` hf tests this references no ``file_system_id`` (so
-    no placeholder-EFS skip), but it DOES need an HF token for the pull/push
+    no skypilot-aws template gate), but it DOES need an HF token for the pull/push
     (``@_skip_no_hf_token``). No-leak is asserted like the sibling ephemeral tests
     (same ``aws-ephemeral`` env -> ``_EPHEMERAL_ENV_YAML``). Gated ``extended`` +
     AWS credentials; run with ``AWS_PROFILE=gb-skypilot`` and ``PYTEST_ADDOPTS=-s``.

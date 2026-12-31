@@ -8,10 +8,10 @@ targets:
   - train
 target_expectations:
   - target_name: train
-    # step_count is 1: skypilot/aws sets `inline: true` on its hf assetstore pull,
-    # so the base-model download is injected into the nemo-rl step's setup rather
-    # than queued as a separate step. The env:// output moves no bytes, so it
-    # queues no push step.
+    # step_count is 1: skypilot-aws (plain EC2) sets `inline: true` on its hf
+    # assetstore pull, so the base-model download is injected into the nemo-rl step's
+    # setup rather than queued as a separate step. The env:// output moves no bytes,
+    # so it queues no push step.
     step_count: 1
     input_artifact_count: 1     # base_model
     output_artifact_count: 1    # model (env://, registered inline from the marker)

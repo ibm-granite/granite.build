@@ -303,6 +303,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `space://environments/skypilot/aws` is gone; render the `skypilot-aws` template (#931).**
+  `configurations/templates/environments/skypilot-aws/` covers plain EC2 and a BYO EFS, with every
+  value that differs by account in a private parameter file: the EFS ids (`EFS_FILE_SYSTEM_ID`,
+  `EFS_ACCESS_POINT_ID`), `REGION`, and the credential secret names and profile (defaulting to
+  `GB_AWS_ACCESS_KEY_ID` / `GB_AWS_SECRET_ACCESS_KEY` / `gb-skypilot`). With an EFS id it emits
+  `shared_filesystem` and `shared_workdir` and moves hfpull onto EFS; with `REGION` it pins the
+  hfpull/hfpush/s3pull/s3push steps there. `make templated-envs ENV_PARAMS_DIR=<dir>` renders
+  `space://home/environments/skypilot-aws`; change `environment_uri` in your builds to it. The
+  steps under `configurations/assets/environments/skypilot/aws/steps/` stay, now declaring
+  `subtypes: [aws]`, so they serve any Skypilot environment with `subtype: aws`, not only the
+  committed one: for example, your own AWS environment in a space chained to
+  `configurations/assets` now gets `hello` and `sage-eval-*`. The rendered environment's
+  `name` is your `ENV_NAME` (the example uses `skypilot-aws`), no longer
+  `skypilot-standalone`. The AWS build tests are `templated_cluster` tests that skip until the
+  template is rendered in the form they need, except the ephemeral-EFS integration tests in
+  `test/integration/buildrunner/skypilot_aws/test_shared_fs.py`, which keep their committed
+  environments; the BYO-EFS tests no longer read stand-in ids from committed fixtures. Those
+  BYO-EFS tests now run in `configurations/spaces/local` (space `public`), not in their removed
+  test spaces `shared-fs-efs-e2e` and `shared-fs-efs-ap-e2e`, so with the local secret manager
+  seed `GB_AWS_ACCESS_KEY_ID` / `GB_AWS_SECRET_ACCESS_KEY` under
+  `$GB_HOME_DIR/space_secrets/public/` (see the Quickstart in
+  `docs/environments/skypilot-aws.md`). The fms-hf-tuning, hf-peft-sft, nemo-rl and openinstruct-sft
+  exemplar builds take `ENVIRONMENT_URI` instead of `ENVIRONMENT`.
 - **Breaking: the published step images no longer contain uv (#948).** uv is bind-mounted
   into the build steps that run it and is not copied into any image published to
   `quay.io/granitebuild`, so `uv` (and `uvx`) in a container from a newer tag fails with
