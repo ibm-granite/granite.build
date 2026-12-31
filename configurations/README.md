@@ -47,6 +47,9 @@ configurations/
 │       ├── skypilot-slurm/              # -> space://home/environments/skypilot-slurm
 │       │   ├── environment.yaml         # the template ($${KEY} placeholders)
 │       │   └── example-parameters.yaml  # every key, with fake values
+│       ├── skypilot-aws/                # -> space://home/environments/skypilot-aws (EC2 or BYO EFS)
+│       │   ├── environment.yaml
+│       │   └── example-parameters.yaml
 │       └── lsf/                         # -> space://home/environments/lsf (native type: Lsf)
 │           ├── environment.yaml
 │           └── example-parameters.yaml

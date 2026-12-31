@@ -319,8 +319,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `skypilot-standalone`. The AWS build tests are `templated_cluster` tests that skip until the
   template is rendered in the form they need, except the ephemeral-EFS integration tests in
   `test/integration/buildrunner/skypilot_aws/test_shared_fs.py`, which keep their committed
-  environments; the BYO-EFS tests no longer read stand-in ids from committed fixtures. The
-  fms-hf-tuning, hf-peft-sft, nemo-rl and openinstruct-sft
+  environments; the BYO-EFS tests no longer read stand-in ids from committed fixtures. Those
+  BYO-EFS tests now run in `configurations/spaces/local` (space `public`), not in their removed
+  test spaces `shared-fs-efs-e2e` and `shared-fs-efs-ap-e2e`, so with the local secret manager
+  seed `GB_AWS_ACCESS_KEY_ID` / `GB_AWS_SECRET_ACCESS_KEY` under
+  `$GB_HOME_DIR/space_secrets/public/` (see the Quickstart in
+  `docs/environments/skypilot-aws.md`). The fms-hf-tuning, hf-peft-sft, nemo-rl and openinstruct-sft
   exemplar builds take `ENVIRONMENT_URI` instead of `ENVIRONMENT`.
 - **Breaking: the published step images no longer contain uv (#948).** uv is bind-mounted
   into the build steps that run it and is not copied into any image published to
