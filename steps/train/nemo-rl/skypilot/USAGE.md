@@ -96,7 +96,8 @@ outlives the target:
 | Endpoint | Output URI for a handoff | `output_path` |
 |---|---|---|
 | `skypilot/slurm`, `skypilot/lsf` | `env:///<shared path>` (e.g. under `/shared` on a SLURM site) | explicit, matching the `uri` |
-| `skypilot-aws` (plain EC2) | `s3://bucket/…` (the S3 assetstore pushes it; the consumer pulls it) | may be left default |
+| `skypilot-aws`, BYO-EFS form (`EFS_FILE_SYSTEM_ID` set) | `env:///mnt/gb-shared/…` (under `EFS_MOUNT_POINT`, mounted on every instance) or `s3://bucket/…` (the S3 assetstore pushes it; the consumer's s3pull caches on the EFS) | `env://`: explicit, matching the `uri`; `s3://`: may be left default |
+| `skypilot-aws`, plain-EC2 form | none: each step runs on its own instance with no shared filesystem, and the template's s3 store has no pull cache, so an `s3://` input is refused at build planning | — |
 
 Make the path unique per run (e.g. a `$${PARAM}` or
 `{{ run_metadata.targetsteprun_id | short_hash }}` suffix): a re-run of the same

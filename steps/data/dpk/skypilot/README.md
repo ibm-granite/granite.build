@@ -304,9 +304,10 @@ on **different nodes**. What works depends on the endpoint:
 | Endpoint | Output URI | Why |
 |---|---|---|
 | `skypilot/slurm/*`, `skypilot/lsf/*` | `env:///shared/…` + an **explicit** matching `output_path` | `/shared` is the environment's `shared_workdir`, mounted on every node — cross-node safe. The `./output` default will not do here: it lives in the per-target workdir, which is deleted at target teardown. |
-| `skypilot-aws` (plain EC2) | `s3://bucket/…`, `output_path` may be **left default** | Each target gets its own instance with no shared filesystem. The S3 assetstore pushes the staged dir and the consumer pulls it, so a node-local `./output` is fine. |
+| `skypilot-aws`, BYO-EFS form (`EFS_FILE_SYSTEM_ID` set) | `env:///mnt/gb-shared/…` (under `EFS_MOUNT_POINT`) + an **explicit** matching `output_path`, or `s3://bucket/…` with `output_path` **left default** | Every instance mounts the EFS, and `shared_workdir` is on it. The S3 assetstore pushes the staged dir and the consumer's s3pull caches it on the EFS. |
+| `skypilot-aws`, plain-EC2 form | **None** | Each step gets its own instance with no shared filesystem, and the template's s3 store has no pull cache, so an `s3://` input is refused at build planning (it needs `shared_workdir` or a `cache_path`). Set `EFS_FILE_SYSTEM_ID` to hand off. |
 | `skypilot/kubernetes/local` | `env:///shared/…` + an **explicit** matching `output_path` | As on slurm: every pod mounts the env's ReadWriteMany volume at `/shared`, its `shared_workdir`. The `./output` default lives in the per-target workdir, deleted at target teardown. |
-| `skypilot/kubernetes` | **None until shared storage is enabled** — terminal outputs only | Each step is its own pod. The env ships its ReadWriteMany-PVC wiring commented out; once enabled (or with an `s3` assetstore added), hand off as on `skypilot/kubernetes/local` (or plain-EC2 `skypilot-aws`). See `docs/environments/skypilot-kubernetes.md`. |
+| `skypilot/kubernetes` | **None until shared storage is enabled** — terminal outputs only | Each step is its own pod. The env ships its ReadWriteMany-PVC wiring commented out; once enabled, hand off as on `skypilot/kubernetes/local` (`s3://` too, once an `s3` assetstore is added: its pull caches on that `shared_workdir`). See `docs/environments/skypilot-kubernetes.md`. |
 
 A node-local `env:///tmp/…` is **not** safe for a cross-target handoff: if the two targets
 land on different nodes the consumer reads an absent directory.
