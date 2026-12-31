@@ -191,7 +191,7 @@ granite.build:
   name: nemo-rl-sft
   targets:
     train:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         base_model:
           uri: hf:///meta-llama/Llama-3.2-1B

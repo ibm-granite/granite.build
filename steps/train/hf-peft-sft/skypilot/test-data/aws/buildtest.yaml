@@ -5,7 +5,7 @@ targets:
   - alora
 target_expectations:
   - target_name: qlora
-    # skypilot/aws pulls hf:// inputs inline; the env:// output queues no push.
+    # skypilot-aws (plain EC2) pulls hf:// inputs inline; the env:// output queues no push.
     step_count: 1
     input_artifact_count: 1
     output_artifact_count: 1

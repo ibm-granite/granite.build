@@ -26,9 +26,12 @@ one output artifact.
 
 Design notes:
   * Identical to the slurm fixture except ``environment_uri`` points at
-    ``space://environments/skypilot/aws`` — the SAME step (``space://steps/aux/byoc``)
-    is proven on real EC2, resolved through the shared skypilot ``base_uris``
-    chain to ``configurations/assets``.
+    ``space://home/environments/skypilot-aws`` — the SAME step
+    (``space://steps/aux/byoc``) is proven on real EC2. Runs on the rendered
+    ``skypilot-aws`` template, ``space://home/environments/skypilot-aws``, in its
+    plain-EC2 form. It skips until ``make templated-envs`` renders it from your
+    ``<dir>/skypilot-aws.yaml`` with ``EFS_FILE_SYSTEM_ID`` empty, and in CI; it
+    also needs AWS credentials.
   * **Bare node** (``image: ""``) so the command runs directly on the EC2
     instance (no container image needed).
   * **HF-free** (``env://`` in/out) so it needs no HF_TOKEN — only AWS creds.
@@ -48,16 +51,16 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import AWS_EC2, aws_form_is, requires_templated_env
 
 from gbserver.environment.skypilot import aws_credentials_present
 
-pytestmark = pytest.mark.skypilot_integration
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
-# Real-infra build test (provisions a real EC2 instance via Skypilot) — only run
-# in the extended suite (make extended-tests), and only when AWS credentials are
-# present in the environment so it can never provision EC2 by accident. The
-# credential gate is the shared gbserver predicate (aws_credentials_present).
+# Real-infra build test (provisions a real EC2 instance via Skypilot): only run
+# in the extended suite, only when AWS credentials are present, and only on the
+# rendered skypilot-aws template in its plain-EC2 form.
 @extended_testing_only
 @pytest.mark.skipif(
     not aws_credentials_present(),
@@ -66,6 +69,7 @@ pytestmark = pytest.mark.skypilot_integration
         "(set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or AWS_PROFILE)"
     ),
 )
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EC2))
 class TestSkypilotAwsByoc(AbstractYamlBuildRunnerTest):
     """byoc clones a public repo and runs a command end to end on aws (EC2)."""
 

@@ -8,6 +8,12 @@ release image pulls, the launcher's inline ``hf download`` stages the base model
 ``examples/run_sft.py`` trains, ``convert_dcp_to_hf.py`` produces a non-empty HF
 dir, and the ``model`` artifact is registered from the step's marker.
 
+Runs on the rendered ``skypilot-aws`` template,
+``space://home/environments/skypilot-aws``, in its plain-EC2 form (hf:// pulls
+inline, so the fixture's ``step_count`` counts no hfpull step). It skips until
+``make templated-envs`` renders it from your ``<dir>/skypilot-aws.yaml`` with
+``EFS_FILE_SYSTEM_ID`` empty, and in CI; it also needs AWS credentials.
+
 **Real EC2.** It is marked extended AND skips unless AWS credentials are present
 (:func:`gbserver.environment.skypilot.aws_credentials_present`) and a Hub-writable
 ``HF_TOKEN`` will reach the build (:func:`hf_push_skip_reason`). The extended
@@ -31,10 +37,11 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import AWS_EC2, aws_form_is, requires_templated_env
 
 from gbserver.environment.skypilot import aws_credentials_present
 
-pytestmark = pytest.mark.skypilot_integration
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 def hf_push_skip_reason(env: Mapping[str, str]) -> str:
@@ -66,6 +73,7 @@ def hf_push_skip_reason(env: Mapping[str, str]) -> str:
     bool(hf_push_skip_reason(os.environ)),
     reason=hf_push_skip_reason(os.environ) or "HF push available",
 )
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EC2))
 class TestSkypilotAwsNemoRlSft(AbstractYamlBuildRunnerTest):
     """nemo-rl step: single-node SFT end to end on aws (EC2)."""
 

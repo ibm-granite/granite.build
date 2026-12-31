@@ -19,6 +19,12 @@ so the fixture allows a generous timeout. Sequential (no ``runtime_num_processor
 each worker would load its own flair + presidio, so a pool multiplies peak memory;
 the parallel path is covered by ``aws-tok``.
 
+Runs on the rendered ``skypilot-aws`` template,
+``space://home/environments/skypilot-aws``, in its plain-EC2 form (hf:// pulls
+inline, so the fixture's ``step_count`` counts no hfpull step). It skips until
+``make templated-envs`` renders it from your ``<dir>/skypilot-aws.yaml`` with
+``EFS_FILE_SYSTEM_ID`` empty, and in CI; it also needs AWS credentials.
+
 **Real EC2 — never runs by accident.** Extended-suite only AND skips unless AWS
 credentials are present (:func:`gbserver.environment.skypilot.aws_credentials_present`).
 The ``hf://`` input is public, so no HF_TOKEN is needed.
@@ -32,10 +38,11 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import AWS_EC2, aws_form_is, requires_templated_env
 
 from gbserver.environment.skypilot import aws_credentials_present
 
-pytestmark = pytest.mark.skypilot_integration
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
 @extended_testing_only
@@ -46,6 +53,7 @@ pytestmark = pytest.mark.skypilot_integration
         "(set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or AWS_PROFILE)"
     ),
 )
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EC2))
 class TestSkypilotAwsDpkPii(AbstractYamlBuildRunnerTest):
     """dpk step, second transform on aws: pii_redactor with no step change."""
 

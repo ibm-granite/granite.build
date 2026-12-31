@@ -17,9 +17,13 @@ exported::
 ``space/`` directory that the ``buildtest.yaml``'s ``space_uri`` points at is
 always rendered before pytest runs — this test therefore assumes the Space
 already exists and does no rendering of its own. The step is consumed from that
-generated Space by the stable ``space://steps/eval/eval-example`` URI; the environment and
-monitors resolve through ``space.yaml``'s ``base_uris`` chain to
-``configurations/assets``.
+generated Space by the stable ``space://steps/eval/eval-example`` URI; the monitors
+resolve through ``space.yaml``'s ``base_uris`` chain to ``configurations/assets``.
+
+Runs on the rendered ``skypilot-aws`` template,
+``space://home/environments/skypilot-aws``, in its plain-EC2 form. It skips until
+``make templated-envs`` renders it from your ``<dir>/skypilot-aws.yaml`` with
+``EFS_FILE_SYSTEM_ID`` empty, and in CI; it also needs AWS credentials.
 
 Exercises the custom-image ``eval-example`` step as a real build on a cloud backend: the
 container runs ``eval.sh``, which writes a stub ``results.json`` (HF-free —
@@ -48,16 +52,16 @@ from libgbtest.buildrunner.buildtest import (
     get_test_data_dir_for,
 )
 from libgbtest.constants import extended_testing_only
+from libgbtest.templated_envs import AWS_EC2, aws_form_is, requires_templated_env
 
 from gbserver.environment.skypilot import aws_credentials_present
 
-pytestmark = pytest.mark.skypilot_integration
+pytestmark = [pytest.mark.skypilot_integration, pytest.mark.templated_cluster]
 
 
-# Real-infra build test (provisions a real EC2 instance via Skypilot) — only run
-# in the extended suite (make extended-tests), and only when AWS credentials are
-# present in the environment so it can never provision EC2 by accident. The
-# credential gate is the shared gbserver predicate (aws_credentials_present).
+# Real-infra build test (provisions a real EC2 instance via Skypilot): only run
+# in the extended suite, only when AWS credentials are present, and only on the
+# rendered skypilot-aws template in its plain-EC2 form.
 @extended_testing_only
 @pytest.mark.skipif(
     not aws_credentials_present(),
@@ -66,6 +70,7 @@ pytestmark = pytest.mark.skypilot_integration
         "(set AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY or AWS_PROFILE)"
     ),
 )
+@requires_templated_env("skypilot-aws", check=aws_form_is(AWS_EC2))
 class TestSkypilotAwsEval(AbstractYamlBuildRunnerTest):
     """The eval-example step runs its published image end to end on aws (EC2)."""
 

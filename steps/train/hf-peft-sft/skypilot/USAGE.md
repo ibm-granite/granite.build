@@ -421,7 +421,7 @@ GPUs. The `$${...}` values come from a parameter file.
 
 ```yaml
     train:
-      environment_uri: space://environments/$${ENVIRONMENT}
+      environment_uri: $${ENVIRONMENT_URI}
       inputs:
         base_model:
           uri: "hf:///$${BASE_MODEL_ID}"
@@ -470,7 +470,8 @@ With parameters such as:
 
 ```yaml
 # Parameters for build.yaml (gb build start -f build.yaml --parameters-path parameters.yaml).
-ENVIRONMENT: "skypilot/aws"
+# The rendered skypilot-aws template (make templated-envs); any environment URI works.
+ENVIRONMENT_URI: "space://home/environments/skypilot-aws"
 # Public, Apache-2.0. A gated model needs HF_TOKEN in the step env (space secret).
 BASE_MODEL_ID: "ibm-granite/granite-3.3-2b-instruct"
 ADAPTER_URI: "env:///adapter"

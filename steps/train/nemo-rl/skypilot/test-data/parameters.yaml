@@ -4,7 +4,8 @@
 # --- Environment -------------------------------------------------------------
 # Which SkyPilot endpoint to run on. The step's single environment_configs.Skypilot
 # block resolves on every endpoint that can provide the GPUs (aws first).
-ENVIRONMENT: "skypilot/aws"
+# The rendered skypilot-aws template (make templated-envs); any environment URI works.
+ENVIRONMENT_URI: "space://home/environments/skypilot-aws"
 
 # --- Input model -------------------------------------------------------------
 # Base model to train, staged via an hf:// BINDING (assetstore). Llama-3.2-1B is

@@ -64,7 +64,7 @@ granite.build:
   version: 0.0.1
   targets:
     evaluate:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         model:
           uri: hf:///models/ibm-granite/granite-4.2-3b

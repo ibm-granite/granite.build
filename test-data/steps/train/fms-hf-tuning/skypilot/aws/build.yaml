@@ -8,7 +8,7 @@ granite.build:
   # registered from the step's marker. ClearML stays `auto` (no creds => off).
   targets:
     full:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         base_model:
           # Public, tiny (135M, Apache-2.0, ChatML template): no HF_TOKEN needed.
@@ -41,7 +41,7 @@ granite.build:
                 logging_steps: 1
                 seed: 123
     alora:
-      environment_uri: space://environments/skypilot/aws
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         base_model:
           uri: hf:///HuggingFaceTB/SmolLM2-135M-Instruct

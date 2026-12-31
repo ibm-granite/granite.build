@@ -4,7 +4,7 @@ targets:
   - train
 target_expectations:
   - target_name: train
-    # 1: skypilot/aws pulls hf:// inputs inline (injected into the step's setup),
+    # 1: skypilot-aws (plain EC2) pulls hf:// inputs inline (injected into the step's setup),
     # and the env:// output queues no push step.
     step_count: 1
     input_artifact_count: 1     # base_model
