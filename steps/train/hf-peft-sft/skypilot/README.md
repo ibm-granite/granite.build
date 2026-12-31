@@ -418,8 +418,9 @@ takes about 15 seconds. `qlora` needs CUDA, so it is covered only by the build t
 
 ### Build tests
 
-The two build tests are marked `extended` and train three steps per target on real
-GPUs. Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: each
+The two build tests are marked `extended` and `templated_cluster`, and train three steps
+per target on real GPUs. The aws test skips until `skypilot-aws` is rendered in its
+plain-EC2 form (empty `EFS_FILE_SYSTEM_ID`). Both need the image published first, and both need `PYTEST_ADDOPTS=-s`: each
 runs two targets (two launches in one pytest process), which otherwise fails on
 click's captured file descriptors.
 

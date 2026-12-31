@@ -312,9 +312,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hfpull/hfpush/s3pull/s3push steps there. `make templated-envs ENV_PARAMS_DIR=<dir>` renders
   `space://home/environments/skypilot-aws`; change `environment_uri` in your builds to it. The
   steps under `configurations/assets/environments/skypilot/aws/steps/` stay, now declaring
-  `subtypes: [aws]`. The AWS build tests are `templated_cluster` tests that skip until the
-  template is rendered in the form they need; the BYO-EFS tests no longer read stand-in ids
-  from committed fixtures. The fms-hf-tuning, hf-peft-sft, nemo-rl and openinstruct-sft
+  `subtypes: [aws]`, so they serve any Skypilot environment with `subtype: aws`, not only the
+  committed one: for example, your own AWS environment in a space chained to
+  `configurations/assets` now gets `hello` and `sage-eval-*`. The rendered environment's
+  `name` is your `ENV_NAME` (the example uses `skypilot-aws`), no longer
+  `skypilot-standalone`. The AWS build tests are `templated_cluster` tests that skip until the
+  template is rendered in the form they need, except the ephemeral-EFS integration tests in
+  `test/integration/buildrunner/skypilot_aws/test_shared_fs.py`, which keep their committed
+  environments; the BYO-EFS tests no longer read stand-in ids from committed fixtures. The
+  fms-hf-tuning, hf-peft-sft, nemo-rl and openinstruct-sft
   exemplar builds take `ENVIRONMENT_URI` instead of `ENVIRONMENT`.
 - **Breaking: the published step images no longer contain uv (#948).** uv is bind-mounted
   into the build steps that run it and is not copied into any image published to

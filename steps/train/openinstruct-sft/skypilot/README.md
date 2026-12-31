@@ -466,7 +466,9 @@ env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
   pytest test -m "not extended"
 ```
 
-The two build tests are marked `extended` and train three steps on a real GPU. Both
+The two build tests are marked `extended` and `templated_cluster`, and train three steps
+on a real GPU. The aws test skips until `skypilot-aws` is rendered in its plain-EC2 form
+(empty `EFS_FILE_SYSTEM_ID`). Both
 need the image published first.
 
 | | aws | slurm-templated |

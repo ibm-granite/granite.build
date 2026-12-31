@@ -82,7 +82,7 @@ config:
   # AZ, an SG allowing NFS 2049, and the EFS root chmod'd 1777, or an access point
   # (see docs/environments/skypilot-aws.md). shared_workdir must be the mount point
   # or a directory below it.
-  shared_workdir: $${SHARED_WORKDIR | default("/mnt/gb-shared/gbroot") | tojson}
+  shared_workdir: $${SHARED_WORKDIR | default((EFS_MOUNT_POINT | default("/mnt/gb-shared")) ~ "/gbroot") | tojson}
   shared_filesystem:
     provider: efs
     mount_point: $${EFS_MOUNT_POINT | default("/mnt/gb-shared") | tojson}

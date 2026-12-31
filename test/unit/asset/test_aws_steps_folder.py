@@ -142,4 +142,6 @@ def test_nothing_names_the_removed_environment():
         check=False,
         env={**os.environ, "GIT_PAGER": "cat"},
     )
+    grep_ran = proc.returncode in (0, 1)  # 128: not a git checkout
+    assert grep_ran, f"git grep failed ({proc.returncode}): {proc.stderr}"
     assert proc.returncode == 1, proc.stdout  # 1: no match

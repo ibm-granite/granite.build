@@ -24,8 +24,8 @@ from gbcommon.types.constants import get_gb_home_dir
 
 _T = TypeVar("_T")
 
-#: Called at test setup with the rendered environment (parsed): a string it returns
-#: skips the test with that reason; None lets the test run.
+#: Called at test setup with the rendered environment (parsed): a non-empty string it
+#: returns skips the test with that reason; None lets the test run.
 EnvCheck = Callable[[dict], Optional[str]]
 
 

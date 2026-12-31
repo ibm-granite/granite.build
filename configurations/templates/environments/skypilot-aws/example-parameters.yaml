@@ -42,6 +42,7 @@ EFS_ACCESS_POINT_ID: ""
 # Where every instance mounts the EFS.
 EFS_MOUNT_POINT: "/mnt/gb-shared"
 # Root of the per-run build workdirs: EFS_MOUNT_POINT or a directory below it.
+# Defaults to <EFS_MOUNT_POINT>/gbroot.
 SHARED_WORKDIR: "/mnt/gb-shared/gbroot"
 # An AZ of REGION with a mount target, for the teardown VM, e.g. "us-east-1a".
 # "" lets AWS pick, which may be an AZ without one.

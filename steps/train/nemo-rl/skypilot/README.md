@@ -78,7 +78,8 @@ only entrypoint into the image) so they can pin the exact argv the step emits:
 
 The **cluster tests** are marked `extended` and skip unless their backend is
 available. `make test` and a plain `pytest test/` do **not** deselect `extended`, so
-with AWS credentials (or a rendered `skypilot-slurm` environment) present they provision real resources.
+with AWS credentials and a rendered `skypilot-aws` environment in its plain-EC2 form (or a
+rendered `skypilot-slurm` environment) present they provision real resources.
 To run only the unit tests, use `pytest test/ -m "not extended"`.
 
 ### aws-sft (real EC2)

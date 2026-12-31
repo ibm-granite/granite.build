@@ -128,11 +128,14 @@ the step tests under
 the AWS step tests under `steps/**/test/aws*/` and their published copies, and the
 `skypilot_aws/` integration tests (`test_1step_image`, `test_2target`, `test_filemount`, and
 `test_shared_fs`'s BYO classes) on `skypilot-aws`. Each needs one form of the template: the
-plain-EC2 tests skip unless `EFS_FILE_SYSTEM_ID` is empty, and the BYO-EFS tests unless it is
-set (the access-point test also needs `EFS_ACCESS_POINT_ID`), so one rendering runs one family
-(`aws_form_is` in `test/libgbtest/templated_envs.py`). `test_shared_fs`'s ephemeral-EFS tests
-keep their committed environments. See
+plain-EC2 tests need `EFS_FILE_SYSTEM_ID` empty, the bare and containerized BYO-EFS tests need
+`EFS_FILE_SYSTEM_ID` set and `EFS_ACCESS_POINT_ID` empty, and the access-point test needs both
+set, so one rendering runs one family (`aws_form_is` in `test/libgbtest/templated_envs.py`).
+`test_shared_fs`'s ephemeral-EFS tests keep their committed environments. See
 [docs/testing](../../../docs/testing/README.md#tests-on-templated-environments).
+
+`recipes/granite-switch/skypilot/aws/` still renders its own `environment-template.yaml` for
+now; moving it onto `skypilot-aws` is a follow-up (#919, #737).
 
 The SLURM tests name no site values: the `skypilot-slurm` template renders `variables:`
 (`GPU_PARTITION`, `CPU_PARTITION` and `GPU_TYPE`, from your parameter file), and their

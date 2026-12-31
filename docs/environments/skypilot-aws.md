@@ -30,7 +30,7 @@ id names a filesystem in your account.
 | `EFS_FILE_SYSTEM_ID` | `""` | Empty renders plain EC2 (hf pulls inline, cached on the step's instance). Set, it renders `shared_filesystem` with this BYO EFS and `shared_workdir`, and hfpull runs as its own step caching on the EFS. The other `EFS_*` keys and `SHARED_WORKDIR` apply only then. |
 | `EFS_ACCESS_POINT_ID` | `""` | Mount through this access point (`efs.access_point_id`). Needs `EFS_TLS: true` and `amazon-efs-utils` in every step's image. |
 | `EFS_MOUNT_POINT` | `/mnt/gb-shared` | Where every instance mounts the EFS. |
-| `SHARED_WORKDIR` | `/mnt/gb-shared/gbroot` | Root of the per-run workdirs: `EFS_MOUNT_POINT` or a directory below it. |
+| `SHARED_WORKDIR` | `<EFS_MOUNT_POINT>/gbroot` | Root of the per-run workdirs: `EFS_MOUNT_POINT` or a directory below it. |
 | `EFS_CLEANUP_ZONE` | `""` | An AZ of `REGION` with a mount target, for the teardown VM (`efs.cleanup_zone`). Empty lets AWS pick. |
 | `EFS_TLS` | `true` | Mount over TLS (`efs.tls`); required with an access point. |
 

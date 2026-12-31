@@ -199,6 +199,15 @@ def test_efs_mount_keys(tmp_path: Path) -> None:
     assert config["shared_filesystem"]["efs"]["tls"] is False
 
 
+def test_shared_workdir_defaults_below_the_mount_point(tmp_path: Path) -> None:
+    """Without SHARED_WORKDIR, the workdir is <EFS_MOUNT_POINT>/gbroot."""
+    params = {**_example(), **_EFS, "EFS_MOUNT_POINT": "/mnt/efs"}
+    params.pop("SHARED_WORKDIR")
+    env = _render_with(params, tmp_path)
+    assert env["config"]["shared_workdir"] == "/mnt/efs/gbroot"
+    EnvironmentConfig.model_validate(env)
+
+
 def test_access_point_and_cleanup_zone(tmp_path: Path) -> None:
     """EFS_ACCESS_POINT_ID and EFS_CLEANUP_ZONE land in the efs block."""
     env = _render_with(
