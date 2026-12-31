@@ -9,6 +9,7 @@ repo.
 | Template | URI after rendering | Also copied beside it |
 |---|---|---|
 | `skypilot-slurm/` | `space://home/environments/skypilot-slurm` | — |
+| `skypilot-aws/` | `space://home/environments/skypilot-aws` (plain EC2, or BYO EFS with `EFS_FILE_SYSTEM_ID` and `REGION`, see [docs/environments/skypilot-aws.md](../../../docs/environments/skypilot-aws.md)) | — |
 | `lsf/` | `space://home/environments/lsf` (native `type: Lsf`, see [docs/environments/lsf.md](../../../docs/environments/lsf.md)). **Work in progress:** not yet verified on an LSF cluster (ibm-granite/granite.build#916) | — |
 
 Each template directory holds:

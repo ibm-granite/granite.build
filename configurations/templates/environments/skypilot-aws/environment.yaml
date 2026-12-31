@@ -1,0 +1,129 @@
+# SkyPilot-on-AWS environment TEMPLATE. It is not an environment and is in no
+# space: every value that differs by account or site, the EFS ids above all, is a
+# key filled from a private parameter file that never enters this repo.
+# example-parameters.yaml beside it lists every key with a fake value. It is
+# rendered, with every other template that has a parameter file, into the
+# developer's GB home assets:
+#
+#   make templated-envs ENV_PARAMS_DIR=<dir>    # <dir>/skypilot-aws.yaml pairs with this file
+#
+# which writes $GB_HOME/configurations/assets/home/environments/skypilot-aws/.
+# Builds and build tests reference it as space://home/environments/skypilot-aws.
+# See README.md in this directory and docs/environments/skypilot-aws.md.
+#
+# One template, two forms:
+#   * plain EC2 (EFS_FILE_SYSTEM_ID empty): SkyPilot provisions an EC2 instance per
+#     step, and hf:// inputs are pulled inline into the step that reads them.
+#   * BYO EFS (EFS_FILE_SYSTEM_ID and REGION set): every instance mounts a
+#     pre-provisioned EFS, the per-run workdirs live on it (shared_workdir), and
+#     hfpull runs as its own step caching onto it, so a pulled model reaches every
+#     step. EFS_ACCESS_POINT_ID mounts it through an access point.
+#
+# Syntax: the gb CLI's build.yaml parameter syntax, rendered under
+# StrictUndefined, so a key missing from the parameter file is an error unless it
+# has a default here. A value is two dollar signs and the key in braces; a block
+# (an if, a loop) is a Jinja statement between less-than-percent and
+# percent-greater-than. String values go through tojson, which writes a
+# double-quoted YAML string. gbserver's own Jinja templates (double braces,
+# brace-percent) are left as they are.
+name: $${ENV_NAME | tojson}
+type: Skypilot
+subtype: aws
+<%- if REGION | default("") %>
+# The region, for build files: a step that must run beside the EFS mount targets
+# (or in one region for any other reason) sets
+#   launcher_config: { resources: { infra: "aws/{{ environment.variables.REGION }}" } }
+variables:
+  REGION: $${REGION | tojson}
+<%- endif %>
+config:
+  # AWS: SkyPilot provisions EC2 instances directly. No need to hand-author
+  # ~/.aws/credentials: gbserver materializes it at launch from the
+  # aws_credentials block below (see src/gbserver/environment/skypilot_config.py).
+  default_cloud: aws
+  idle_minutes_to_autostop: 5
+  retry:
+    max_retries: 10
+    delay_seconds: 1800
+  # AWS credentials materialized from the space secret manager into a NON-default
+  # profile in ~/.aws/credentials (avoids clobbering an existing [default]). The
+  # values are secret NAMES resolved by the space's secret_manager (local file
+  # store in standalone; server-managed in shared), never literals.
+  aws_credentials:
+    - profile: $${AWS_PROFILE | default("gb-skypilot") | tojson}
+      aws_access_key_id: $${AWS_ACCESS_KEY_ID_SECRET | default("GB_AWS_ACCESS_KEY_ID") | tojson}
+      aws_secret_access_key: $${AWS_SECRET_ACCESS_KEY_SECRET | default("GB_AWS_SECRET_ACCESS_KEY") | tojson}
+  # Select that profile: deep-merged into ~/.sky/config.yaml so SkyPilot's boto3
+  # uses boto3.Session(profile_name=<profile>), which (being an explicit profile)
+  # also disables the AWS_* env-var provider. NOTE: `profile` is only a valid
+  # SkyPilot config key under workspaces.<name>.aws (not the global aws block):
+  # the global form is rejected with "unsupported field 'profile'" and crashes the
+  # API server. 'default' is SkyPilot's default active workspace.
+  cloud_config:
+    workspaces:
+      default:
+        aws:
+          profile: $${AWS_PROFILE | default("gb-skypilot") | tojson}
+<%- if REGION | default("") %>
+  # The auto-queued I/O steps take no launcher_config from a build, so pin them to
+  # REGION here (keyed by step-type slug; a build can still override). With EFS
+  # this keeps them beside the mount targets, which are reachable only in-region.
+  steps:
+<%- for slug in ["hfpull", "hfpush", "s3pull", "s3push"] %>
+    $${slug}:
+      launcher_config:
+        resources:
+          infra: $${("aws/" ~ REGION) | tojson}
+<%- endfor %>
+<%- endif %>
+<%- if EFS_FILE_SYSTEM_ID | default("") %>
+  # BYO, pre-provisioned EFS, so multi-step data flow works across the separate EC2
+  # instances SkyPilot allocates per step. It needs mount targets in every worker
+  # AZ, an SG allowing NFS 2049, and the EFS root chmod'd 1777, or an access point
+  # (see docs/environments/skypilot-aws.md). shared_workdir must be the mount point
+  # or a directory below it.
+  shared_workdir: $${SHARED_WORKDIR | default("/mnt/gb-shared/gbroot") | tojson}
+  shared_filesystem:
+    provider: efs
+    mount_point: $${EFS_MOUNT_POINT | default("/mnt/gb-shared") | tojson}
+    efs:
+      file_system_id: $${EFS_FILE_SYSTEM_ID | tojson}
+      region: $${REGION | string | tojson}
+      tls: $${EFS_TLS | default(true) | tojson}
+<%- if EFS_ACCESS_POINT_ID | default("") %>
+      # Mount through this access point: every step's image needs amazon-efs-utils.
+      access_point_id: $${EFS_ACCESS_POINT_ID | tojson}
+<%- endif %>
+<%- if EFS_CLEANUP_ZONE | default("") %>
+      # Pin the teardown VM to an AZ with a mount target.
+      cleanup_zone: $${EFS_CLEANUP_ZONE | tojson}
+<%- endif %>
+<%- endif %>
+assetstores:
+  # s3:// pulls run as a separate s3pull step and need a cache directory every
+  # worker can see: on plain EC2 (no shared_filesystem, and no cache_path on a
+  # shared mount here) an s3:// input fails at build planning rather than caching
+  # on a path the consumer can't read.
+  - store_uri: space://assetstores/s3/
+    pull:
+      - mode: default
+        config: {}
+    push:
+      - mode: default
+        config: {}
+  - store_uri: space://assetstores/hf
+    pull:
+      - mode: default
+<%- if EFS_FILE_SYSTEM_ID | default("") %>
+        # hfpull runs as its own step and caches to the shared workdir's hf_cache
+        # on EFS, so the model reaches every step's instance.
+        config: {}
+<%- else %>
+        # Pulled inline into the step that reads it, cached on that step's instance.
+        config:
+          cache_path: /tmp/hf_cache
+          inline: true
+<%- endif %>
+    push:
+      - mode: default
+        config: {}
