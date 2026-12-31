@@ -6,8 +6,8 @@
 resolves (#664).
 
 ``recipes/distill/distill/build.yaml`` runs on SkyPilot/SLURM, but these steps
-lived only under the since-removed SkyPilot-LSF environment's ``steps/`` (plus AWS variants of the
-two evals under ``skypilot/aws/steps/``). Neither is an ancestor of a SLURM env,
+lived only under the since-removed SkyPilot-LSF environment's ``steps/`` (plus AWS-only variants of the
+two evals under ``skypilot/aws/steps/``, ``subtypes: [aws]``). Neither is an ancestor of a SLURM env,
 so env-class-match chose between them and its lexicographic tie-break picked the
 AWS evals (``infra: aws/us-east-2``) for SLURM.
 
@@ -94,6 +94,7 @@ def local_overlay(tmp_path: Path) -> Path:
     # The templated environment (make templated-envs), rendered from its
     # example parameters into the home assets' home/environments/.
     render_templated_env("skypilot-slurm", assets / "home/environments/skypilot-slurm")
+    render_templated_env("skypilot-aws", assets / "home/environments/skypilot-aws")
     return assets
 
 
@@ -108,7 +109,7 @@ def _setup(env_key: str, overlay: Optional[Path]) -> Path:
     assert overlay is not None
     return {
         "slurm": overlay / "home/environments/skypilot-slurm",
-        "aws": SKY / "aws",
+        "aws": overlay / "home/environments/skypilot-aws",
         "kubernetes": SKY / "kubernetes",
     }[env_key]
 

@@ -192,7 +192,7 @@ configurations/assets/                    # Shared, canonical definitions (resol
     bash/        environment.yaml + steps/hello/   # Local process execution
     docker/      environment.yaml + steps/hello/   # Container execution (alpine:latest)
     runpod/      environment.yaml + steps/hello/   # RunPod GPU cloud
-    skypilot/aws/        environment.yaml + steps/hello/   # SkyPilot on AWS
+    skypilot/aws/        steps/hello/                      # SkyPilot on AWS (AWS-only steps; the environment is the skypilot-aws template)
     skypilot/kubernetes/ environment.yaml                  # SkyPilot on K8s (Skypilot hello resolves via env-class match)
   assetstores/
     local/store.yaml                      # file: URIs
