@@ -2,8 +2,7 @@
 # TestSkypilotAwsSharedFsAccessPointContainerized in test_shared_fs.py).
 # Two containerized command steps (an image bundling amazon-efs-utils) in one
 # target: the producer writes probe.txt onto the AP-backed per-run workdir, and the
-# consumer (on a SEPARATE instance) reads it back under `set -eu`. Self-skips while
-# the Space's environment ships the placeholder fs-/fsap- ids.
+# consumer (on a SEPARATE instance) reads it back under `set -eu`.
 targets:
   - shared-fs-ap-probe
 target_expectations:
@@ -12,10 +11,9 @@ target_expectations:
     step_count: 2
     input_artifact_count: 0
     output_artifact_count: 0
-# The committed Space (../space) carries environments/skypilot/aws-shared-fs-ap and
-# chains base_uris to configurations/assets, from which space://steps/command
-# resolves. No `make space` render needed.
-space_uri: ../space
+# The public local space (configurations/spaces/local): its file://$GB_HOME/configurations/assets
+# base holds the rendered skypilot-aws, and configurations/assets the steps.
+space_uri: ../../../../../../configurations/spaces/local
 # Only the basic build; skip the cancellation variant.
 tests:
   - runner

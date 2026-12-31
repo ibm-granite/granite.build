@@ -3,10 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-from pathlib import Path
 
 import pytest
-import yaml
 from pydantic import ValidationError
 
 from gbserver.types.environmentconfig import ClusterSshConfigs, EnvironmentConfig
@@ -188,19 +186,6 @@ def test_legacy_shared_workdir_alone_still_valid():
         }
     )
     assert (env.config or {}).get("shared_workdir") == "/shared"
-
-
-def test_committed_fixture_env_validates():
-    p = (
-        Path(__file__).parents[3]
-        / "test-data/integration/buildrunner/skypilot_aws/shared-fs/space"
-        / "environments/skypilot/aws-shared-fs/environment.yaml"
-    )
-    data = yaml.safe_load(p.read_text(encoding="utf-8"))
-    env = EnvironmentConfig.model_validate(data)
-    wd = (env.config or {}).get("shared_workdir")
-    mp = env.config["shared_filesystem"]["mount_point"]
-    assert wd and (wd == mp or wd.startswith(mp.rstrip("/") + "/"))
 
 
 def test_shared_filesystem_rejected_off_aws():

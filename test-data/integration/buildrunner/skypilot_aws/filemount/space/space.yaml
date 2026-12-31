@@ -15,5 +15,5 @@ base_uris:
   # Relative path resolves against this space.yaml's directory (seven `..` up to
   # the repo root).
   - file://../../../../../../configurations/assets
-variables:
-  DEFAULT_ENVIRONMENT: skypilot/aws
+  # The GB home's assets, last: space://home/environments/skypilot-aws (make templated-envs).
+  - file://$GB_HOME/configurations/assets

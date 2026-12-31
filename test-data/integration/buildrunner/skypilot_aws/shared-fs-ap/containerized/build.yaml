@@ -24,9 +24,9 @@ granite.build:
   # AP's PosixUser pins uid/gid, so the consumer's stat shows that uid:gid).
   targets:
     shared-fs-ap-probe:
-      # The aws-shared-fs-ap environment (shared_filesystem efs + access_point_id)
-      # carried by the committed Space at ../space.
-      environment_uri: space://environments/skypilot/aws-shared-fs-ap
+      # The rendered skypilot-aws template (make templated-envs) in its access-point
+      # form (shared_filesystem efs + access_point_id).
+      environment_uri: space://home/environments/skypilot-aws
       steps:
         # Producer: writes a probe file to the AP-backed per-run workdir.
         - step_uri: space://steps/command
@@ -44,9 +44,8 @@ granite.build:
                 echo "wrote probe.txt onto the AP-backed EFS per-run workdir"
             launcher_config:
               resources:
-                # Pin the EFS region (mount targets live in us-east-1); the
-                # shared_filesystem provider also constrains launches to it.
-                infra: "aws/us-east-1"
+                # Pin the EFS region (the rendered skypilot-aws's REGION; mount targets are reachable only in-region).
+                infra: "aws/{{ environment.variables.REGION }}"
                 # t3.small = 2 vCPU / 2 GiB (~$0.02/hr): cheapest reliable size.
                 instance_type: t3.small
                 disk_size: 40
@@ -66,6 +65,6 @@ granite.build:
                 echo "verified probe.txt from a separate instance over the AP-backed EFS"
             launcher_config:
               resources:
-                infra: "aws/us-east-1"
+                infra: "aws/{{ environment.variables.REGION }}"
                 instance_type: t3.small
                 disk_size: 40

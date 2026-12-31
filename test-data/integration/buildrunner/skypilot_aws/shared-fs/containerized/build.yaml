@@ -8,7 +8,8 @@ granite.build:
   # a separate instance.
   targets:
     efs-hfpull-command:
-      environment_uri: space://environments/skypilot/aws-shared-fs
+      # The rendered skypilot-aws template (make templated-envs) in its EFS form.
+      environment_uri: space://home/environments/skypilot-aws
       inputs:
         hf_input:
           uri: hf:///hf-internal-testing/tiny-random-gpt2
@@ -39,6 +40,6 @@ granite.build:
                 echo "GB_ARTIFACT_ID:hf_output GB_ARTIFACT_PATH:$pwd/out"
             launcher_config:
               resources:
-                infra: "aws/us-east-1"
+                infra: "aws/{{ environment.variables.REGION }}"
                 instance_type: t3.small
                 disk_size: 40

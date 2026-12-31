@@ -14,10 +14,9 @@ target_expectations:
     step_count: 3
     input_artifact_count: 1 # hf input
     output_artifact_count: 1 # hf output
-# The committed Space (../space) carries environments/skypilot/aws-shared-fs and
-# chains base_uris to configurations/assets. The `command` step is a gbserver
-# builtin (space://steps/command) resolved regardless of the space.
-space_uri: ../space
+# The public local space (configurations/spaces/local): its file://$GB_HOME/configurations/assets
+# base holds the rendered skypilot-aws, and configurations/assets the steps.
+space_uri: ../../../../../../configurations/spaces/local
 # Only the basic build; skip the cancellation variant.
 tests:
   - runner

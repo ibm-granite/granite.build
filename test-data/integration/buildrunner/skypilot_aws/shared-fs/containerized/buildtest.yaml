@@ -12,7 +12,9 @@ target_expectations:
     step_count: 3
     input_artifact_count: 1 # hf input
     output_artifact_count: 1 # hf output
-space_uri: ../space
+# The public local space (configurations/spaces/local): its file://$GB_HOME/configurations/assets
+# base holds the rendered skypilot-aws, and configurations/assets the steps.
+space_uri: ../../../../../../configurations/spaces/local
 tests:
   - runner
 simulate_step_failure: false
